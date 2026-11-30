@@ -29,8 +29,8 @@ Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <coma
 | `compile [--output <archivo>]` | Desarrollo | Un binario único (por defecto `zenith-app`) con `zen.config.ts`, `cloud/` y `plugins/` enlazados, que arranca en modo producción |
 | `test [--watch] [--coverage] [<suite>]` | Desarrollo | `deno test` sobre `tests/e2e/` (o `tests/e2e/<suite>.test.ts`) del proyecto |
 | `deploy [--target local\|docker\|k8s] [--dry-run]` | Operaciones | Compila el binario y, según el destino, construye una imagen o escribe un manifiesto. No despliega nada |
-| `logs [--follow] [--level] [--service] [--tail N]` | Operaciones | Pide los logs al servidor. Hoy no funciona: el motor no tiene esas rutas |
-| `migrate run\|status\|rollback\|create <nombre>` | Operaciones | Migraciones. Hoy solo funciona `create`: el motor no tiene las rutas de las demás |
+| `logs [--follow] [--level] [--service] [--tail N] [--json]` | Operaciones | Las últimas entradas del log estructurado del servidor, o en directo con `--follow` |
+| `migrate run\|status\|rollback [--steps N]\|create <nombre>` | Operaciones | Crea, aplica, revisa y revierte las migraciones de `migrations/` |
 | `generate docs\|openapi\|schema\|sdk` | Operaciones | Especificación OpenAPI 3.1 y lo que sale de ella ([Referencia de la API](./08-referencia-de-la-api.md)) |
 | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Plugins | Firma de plugins con Ed25519 ([ADR-004](../investigations/adr/04-plugin-signing.md)) |
 | `plugins-lock [dir]` | Plugins | `plugins.lock.json`, con el SHA-256 de cada plugin. Alias: `plugins:lock` |
@@ -90,10 +90,39 @@ Los tres destinos compilan primero el binario en `./zenith-server`.
 
 ### `zen logs` y `zen migrate`
 
-`zen logs` llama a `/zen/logs` y `/zen/logs/stream`, y `zen migrate` a `/zen/migrations/run`, `/status` y
-`/rollback`. El motor no tiene ninguna de esas rutas, así que contra un servidor de hoy no funcionan: `zen logs`
-imprime que el endpoint no está disponible. `zen migrate create <nombre>` sí funciona, porque solo escribe
-`migrations/<fecha>_<nombre>.ts`; nada lo ejecuta después. Está en [Lo que falta](../development/10-lo-que-falta.md).
+Las dos piden la master key, así que funcionan desde la máquina del servidor (o a través de un túnel a
+localhost).
+
+`zen logs` lee `GET /zen/logs`: las últimas entradas del logger estructurado del motor, de la más antigua a la más
+reciente. Con `--follow` abre `GET /zen/logs/stream`, que envía esas mismas entradas y después cada una nueva
+(server-sent events) hasta que pulsas Ctrl+C.
+
+| Opción | Valor |
+|---|---|
+| `--level` | Nivel mínimo: `debug`, `info`, `warn` o `error`. `warn` devuelve también los `error` |
+| `--service` | Solo las entradas de un logger hijo con ese `service` |
+| `--tail` | Cuántas entradas, de 1 a 1000 (100 por defecto) |
+| `--json` | Una entrada JSON por línea en lugar del formato con colores |
+
+El servidor guarda en memoria las últimas 1000 entradas de cada proceso: se pierden al reiniciar y, con varias
+réplicas, cada una tiene las suyas. Lo que los traits escriben con `console.log` directamente no pasa por el
+logger y no aparece. Para el histórico, la plataforma de logs que lea la salida del proceso
+([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)).
+
+`zen migrate create <nombre>` escribe `migrations/<fecha>_<nombre>.ts` con `up(db, schema)` y `down(db, schema)`.
+`zen dev` y `zen compile` registran en el motor cada archivo de `migrations/` al arrancar; uno nuevo necesita
+reiniciar `zen dev`. Después:
+
+| Comando | Ruta | Qué hace |
+|---|---|---|
+| `migrate status` | `GET /zen/migrations/status` | Cada migración, aplicada o pendiente, con la fecha en que se aplicó |
+| `migrate run` | `POST /zen/migrations/run` | Aplica las pendientes en orden de nombre (la fecha del prefijo) y para en la primera que falla |
+| `migrate rollback [--steps N]` | `POST /zen/migrations/rollback` | Revierte las N últimas aplicadas (1 por defecto, hasta 100) con su `down` |
+
+Lo aplicado queda en la clase `_Migration`. Un intento fallido también deja su registro, con `status: "failed"`,
+pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. Un `run` o un `rollback` mientras otro está en
+marcha en el mismo proceso responde 409. Las migraciones no se aplican solas al arrancar: lo decides tú con
+`zen migrate run`.
 
 ### `zen api-keys`
 

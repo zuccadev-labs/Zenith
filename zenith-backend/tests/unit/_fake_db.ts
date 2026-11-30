@@ -49,8 +49,10 @@ export function fakeDb() {
       if (r) return Object.assign(r, structuredClone(data));
       return await db.create(c, { ...where, ...data });
     },
-    delete: async (c: string, where: { objectId: string }) => {
-      rows[c] = table(c).filter((r) => r.objectId !== where.objectId);
+    // By id or by filter, as the db layer's delete(class, {objectId} | where).
+    delete: async (c: string, where: Record<string, unknown> | string) => {
+      const filter = typeof where === "string" ? { objectId: where } : where;
+      rows[c] = table(c).filter((r) => !match(r, filter));
     },
   };
   return db;

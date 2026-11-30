@@ -4,7 +4,7 @@
  *
  * @barrits-trait
  * @barrits-summary ZenithObservability
- * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry
+ * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
  * @barrits-consumes
  * @barrits-state tracer, logger, metrics
  * @barrits-stability experimental
@@ -12,6 +12,8 @@
  */
 import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithErrors } from "../../core/errors.ts";
+import { LogBuffer, type LogLevel, logStream, parseLogQuery } from "./log-buffer.ts";
 
 /** Request duration buckets (seconds): Prometheus' defaults. */
 export const HTTP_DURATION_BUCKETS = [
@@ -57,6 +59,7 @@ export const ObservabilityTrait = createTraitDescriptor({
     "logger",
     "metric-registry",
     "telemetry",
+    "log-buffer",
   ],
   consumes: [],
   state: ["tracer", "logger", "metrics"],
@@ -126,27 +129,37 @@ export const ObservabilityTrait = createTraitDescriptor({
       semconv: { VERSION_1_27_0: "1.27.0" },
     };
 
-    const logger = {
-      info: (msg: string, ...args: any[]) =>
-        console.log(
-          JSON.stringify({ level: "info", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      warn: (msg: string, ...args: any[]) =>
-        console.warn(
-          JSON.stringify({ level: "warn", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      error: (msg: string, ...args: any[]) =>
-        console.error(
-          JSON.stringify({ level: "error", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      debug: (msg: string, ...args: any[]) =>
-        console.debug(
-          JSON.stringify({ level: "debug", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      child: (_bindings: Record<string, any>) => logger,
-      log: (msg: string) =>
-        console.log(JSON.stringify({ level: "info", timestamp: new Date().toISOString(), msg })),
+    // What the logger writes also goes to a bounded in-memory buffer: GET /zen/logs and its stream
+    // (`zen logs`) read it. stdout stays the source for the log platform.
+    const logBuffer = new LogBuffer();
+    const writers: Record<LogLevel, (line: string) => void> = {
+      debug: (l) => console.debug(l),
+      info: (l) => console.log(l),
+      warn: (l) => console.warn(l),
+      error: (l) => console.error(l),
     };
+    const emit = (level: LogLevel, msg: unknown, args: unknown[], service?: string) => {
+      const entry = logBuffer.push(level, msg, args, service);
+      writers[level](
+        JSON.stringify({
+          level,
+          timestamp: entry.timestamp,
+          msg,
+          ...(service ? { service } : {}),
+          ...(args.length ? { args } : {}),
+        }),
+      );
+    };
+    const makeLogger = (service?: string): any => ({
+      info: (msg: string, ...args: any[]) => emit("info", msg, args, service),
+      warn: (msg: string, ...args: any[]) => emit("warn", msg, args, service),
+      error: (msg: string, ...args: any[]) => emit("error", msg, args, service),
+      debug: (msg: string, ...args: any[]) => emit("debug", msg, args, service),
+      child: (bindings: Record<string, any>) =>
+        makeLogger(typeof bindings?.service === "string" ? bindings.service : service),
+      log: (msg: string) => emit("info", msg, [], service),
+    });
+    const logger = makeLogger();
 
     // Prometheus text exposition (0.0.4): one TYPE line per metric, one series per label set. Before,
     // labels were dropped (series of the same metric came out as duplicated lines, which Prometheus
@@ -424,10 +437,61 @@ export const ObservabilityTrait = createTraitDescriptor({
             { status: 200, headers: { "content-type": "application/json" } },
           ),
       },
+      {
+        method: "GET" as const,
+        path: "/zen/logs",
+        _openapi: {
+          tag: "Observability",
+          summary: "Last entries of the engine's structured log (this process, in memory)",
+          parameters: [
+            {
+              name: "level",
+              in: "query",
+              schema: { type: "string", enum: ["debug", "info", "warn", "error"] },
+            },
+            { name: "service", in: "query", schema: { type: "string" } },
+            { name: "since", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 1000 } },
+          ],
+        },
+        handler: (req: Request) => {
+          const q = parseLogQuery(new URL(req.url));
+          if (typeof q === "string") {
+            throw ZenithErrors.invalidQuery(q);
+          }
+          const results = logBuffer.query(q);
+          return Response.json({ results, count: results.length });
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/zen/logs/stream",
+        _openapi: {
+          tag: "Observability",
+          summary: "Server-sent events: the matching backlog, then every new log entry",
+          parameters: [
+            {
+              name: "level",
+              in: "query",
+              schema: { type: "string", enum: ["debug", "info", "warn", "error"] },
+            },
+            { name: "service", in: "query", schema: { type: "string" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 1000 } },
+          ],
+        },
+        handler: (req: Request) => {
+          const q = parseLogQuery(new URL(req.url));
+          if (typeof q === "string") {
+            throw ZenithErrors.invalidQuery(q);
+          }
+          return logStream(logBuffer, q, req.signal);
+        },
+      },
     ];
 
     return {
       "observability-routes": observability_routes,
+      "log-buffer": logBuffer,
       "observability": traitApi,
       "tracer": tracer,
       "logger": logger,

@@ -21,7 +21,7 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { ensureDir } from "@std/fs/ensure-dir";
 import { expandGlob } from "@std/fs/expand-glob";
-import { fromFileUrl, join, relative, resolve } from "@std/path";
+import { basename, fromFileUrl, join, relative, resolve } from "@std/path";
 import { commandTable, helpText } from "./commands/registry.ts";
 
 /** Version of this CLI. */
@@ -193,11 +193,28 @@ async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
       }
     }
   }
+  // migrations/*.ts (`zen migrate create`), always static: `zen migrate run` applies them through the
+  // server, which only knows the ones registered here. Name order is apply order.
+  const migrationFiles: string[] = [];
+  for await (const e of expandGlob(join(cwd, "migrations/*.ts"))) {
+    if (e.isFile) migrationFiles.push(e.path);
+  }
+  migrationFiles.sort();
+  const migrationImports = migrationFiles.map((p, i) =>
+    `import * as migration${i} from "./${relative(zenithDir, p).replace(/\\/g, "/")}";`
+  );
+  const migrationList = migrationFiles.map((p, i) =>
+    `  { name: ${
+      JSON.stringify(basename(p).replace(/\.ts$/, ""))
+    }, up: migration${i}.up, down: migration${i}.down },`
+  );
   await Deno.writeTextFile(
     join(zenithDir, "manifest.ts"),
     `// Generado por zen. No editar.\n${
-      imports.join("\n")
-    }\nexport const linked = ${imports.length};\n`,
+      [...imports, ...migrationImports].join("\n")
+    }\nexport const linked = ${imports.length};\nexport const migrations = [\n${
+      migrationList.join("\n")
+    }\n];\n`,
   );
   const entry = join(zenithDir, "entry.ts");
   await Deno.writeTextFile(
@@ -205,10 +222,12 @@ async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
     `// Generado por zen. No editar.
 import { createZenithApp } from "@zuccadev-labs/zenith";
 import config from "../zen.config.ts";
-import "./manifest.ts";
+import { migrations } from "./manifest.ts";
 
-const { handler } = await createZenithApp(config as any);
+const { engine, handler } = await createZenithApp(config as any);
 if (!handler) throw new Error("Zenith started without HTTP routes.");
+// migrations/ of the project: zen migrate status|run|rollback works on these.
+for (const m of migrations) (engine as any).migrations?.register(m);
 const port = (config as any).port ?? 1337;
 Deno.serve({ port }, (req, info) => {
   // The pipeline needs the client address: master key only from localhost, limits per client.

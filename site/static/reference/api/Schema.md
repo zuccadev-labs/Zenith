@@ -106,3 +106,45 @@
 - **500**: Internal Server Error
 
 ---
+
+## `POST /zen/migrations/rollback`
+**Revert the last applied migrations (body: { steps }, 1 by default)**
+
+### Respuestas
+- **201**: Created
+- **400**: Bad Request - parámetros inválidos
+- **401**: Unauthorized - falta API key, JWT o session token
+- **403**: Forbidden - ACL/CLP denied
+- **404**: Not Found - el recurso no existe
+- **429**: Too Many Requests - rate limit exceeded
+- **500**: Internal Server Error
+
+---
+
+## `POST /zen/migrations/run`
+**Apply the pending migrations, in name order**
+
+### Respuestas
+- **201**: Created
+- **400**: Bad Request - parámetros inválidos
+- **401**: Unauthorized - falta API key, JWT o session token
+- **403**: Forbidden - ACL/CLP denied
+- **404**: Not Found - el recurso no existe
+- **429**: Too Many Requests - rate limit exceeded
+- **500**: Internal Server Error
+
+---
+
+## `GET /zen/migrations/status`
+**Registered migrations and whether each one is applied**
+
+### Respuestas
+- **200**: OK
+- **400**: Bad Request - parámetros inválidos
+- **401**: Unauthorized - falta API key, JWT o session token
+- **403**: Forbidden - ACL/CLP denied
+- **404**: Not Found - el recurso no existe
+- **429**: Too Many Requests - rate limit exceeded
+- **500**: Internal Server Error
+
+---
