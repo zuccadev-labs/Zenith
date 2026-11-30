@@ -70,7 +70,9 @@ La key completa solo se muestra al crearla.
 - Cualquier key puede llevarla: hasta 100 direcciones IPv4 o IPv6, o rangos CIDR.
 - Fuera de la lista, la key se rechaza con 401 y el intento queda en la auditoría
   (`key.rejected`, `reason: ip_not_allowed`).
-- La IP es la del socket. `X-Forwarded-For` solo cuenta si el socket es un proxy declarado en `trustedProxies`.
+- La IP es la del socket. `X-Forwarded-For` solo cuenta si el socket es un proxy declarado en `trustedProxies`, y
+  entonces la IP del cliente es la última de la lista que no sea uno de esos proxies. Una IP reenviada nunca cuenta
+  como local, así que una cabecera no abre la master key.
 
 ### Keys `*`
 
@@ -98,10 +100,11 @@ el periodo de gracia: 24 h por defecto y 30 días como máximo.
 
 La master key no tiene límite por IP.
 
-Cuando una key pasa su límite, durante ese minuto deja de autenticar: la petición sigue como anónima y una ruta
-`user` la rechaza por falta de credenciales, no con 429. Así lo leo en el código (`security/api-keys/middleware.ts`
-y `core/pipeline.ts`, donde nadie lee `apiKeyRejected`); no lo he comprobado con una prueba. Está anotado en
-[Lo que falta](../development/10-lo-que-falta.md).
+Cuando una key pasa su límite, el resto de ese minuto recibe 429 con el código 155, igual que el límite por IP.
+
+El límite por IP se aplica también a las peticiones con API key: desde una sola IP, una key no pasa de 100
+peticiones por minuto aunque su límite sea mayor. Los dos contadores viven en la memoria de cada proceso, así que con
+varias réplicas cada una cuenta por su lado.
 
 No hay cabeceras `X-RateLimit-*` en las respuestas normales, ni planes con límites distintos.
 
@@ -111,7 +114,7 @@ No hay cabeceras `X-RateLimit-*` en las respuestas normales, ni planes con lími
 |---|---|
 | 401 | Credencial ausente, inválida, caducada, revocada o fuera de su lista de IP |
 | 403 | Credencial válida sin el scope de la ruta; una `pk_` que intenta escribir; una API key en `/zen/api-keys` |
-| 429 | Límite por IP |
+| 429 | Límite por IP o límite de la API key |
 
 ## Ver también
 

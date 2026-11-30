@@ -11,12 +11,6 @@ el 2026-11-26.
 
 ## Prioridad alta
 
-### Una API key que pasa su límite no recibe 429
-
-`extractAndVerifyKey` devuelve `reason: "rate_limited"` y la petición sigue como anónima: `ctx.apiKeyRejected`
-lleva el motivo, pero nadie lo lee. Una ruta `user` responde entonces como si faltara la credencial. Debería
-responder 429 con `retry-after`, como el límite por IP. Lo vi leyendo el código; falta una prueba que lo fije.
-
 ### LiveQuery no tiene quien atienda el WebSocket
 
 `mod.ts` toma el manejador de `engine["realtime-pubsub"].handleWebSocket`, pero `RealtimeTrait` provee
@@ -30,11 +24,6 @@ filtrarse por ACL.
 `ZenithMediaRoom` y `useZenithMedia` abren `ws://…/media/<sala>`. `mod.ts` entrega ese socket a
 `engine.handleWebSocket`, pero ningún trait lo implementa, así que la conexión no llega a nada. Ver
 [Medios en tiempo real](../users/11-medios-en-tiempo-real.md).
-
-### Credenciales por defecto de RustFS
-
-Sin `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`, `mod.ts` crea el cliente S3 con `admin`/`admin`. En producción
-debería fallar al arrancar en lugar de usar unas credenciales conocidas.
 
 ### `$inQuery` en el adaptador de Mongo
 
@@ -223,9 +212,31 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Límite por API key, IP detrás de un proxy, RustFS y push (2026-11-30)
+
+- **Una API key que pasaba su límite no recibía 429.** La petición seguía como anónima y una ruta `user` respondía
+  como si faltara la credencial. Ahora responde 429 con el código 155; lo fija una prueba en
+  `tests/integration/pipeline-auth.test.ts`.
+- **Detrás de un proxy de confianza, un cliente podía hacerse pasar por localhost.** Se tomaba la primera entrada de
+  `X-Forwarded-For`, que escribe el cliente, así que `X-Forwarded-For: 127.0.0.1` abría la master key estática.
+  Ahora se recorre desde la derecha saltando los proxies declarados, y una IP reenviada nunca cuenta como local. La
+  prueba que afirmaba lo contrario está cambiada.
+- **La imagen no podía configurar engine-auth ni `trustedProxies`.** `apps.config.ts` los lee ahora del entorno
+  (`ENGINE_AUTH_*`, con prefijo `APP1_`/`APP2_` opcional, y `ZENITH_TRUSTED_PROXIES`); el chart los documenta.
+- **Credenciales por defecto de RustFS.** Sin `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`, en producción el cliente S3
+  ya no usa `admin`/`admin`: no lleva credenciales fijas y el almacenamiento falla al usarse. En desarrollo sigue
+  `admin`/`admin`, con un aviso. No bloquea el arranque porque `objectStorage` es una pieza del núcleo.
+- **`/push` no entregaba nunca.** Los destinos salían de un mapa en memoria que solo llenaba una ruta inalcanzable
+  (`/installations` se reescribe a `/classes/_Installation`). Ahora salen de `_Installation`, por canal o por `where`,
+  con 16 envíos a la vez como máximo. La ruta muerta se quitó: 284 rutas con todas las piezas.
+- **El `preStop` del chart dormía todo el periodo de gracia**, así que Zenith recibía SIGTERM con unos 2 s antes del
+  SIGKILL. Ahora duerme `preStopSleepSeconds` (10).
+
 ### Lo que encontré el 2026-11-26 y no era un fallo
 
-El adaptador de MongoDB sí actualiza `updatedAt`: `buildUpdatePayload` descarta el valor que llega y pone\n`new Date()` en cada `update`. Lo había apuntado como pendiente; leyendo el código no se reproduce. Falta una prueba que\nlo fije.
+El adaptador de MongoDB sí actualiza `updatedAt`: `buildUpdatePayload` descarta el valor que llega y pone
+`new Date()` en cada `update`. Lo había apuntado como pendiente; leyendo el código no se reproduce. Falta una prueba que
+lo fije.
 
 ### El CI corre en cada pull request (2026-11-19)
 

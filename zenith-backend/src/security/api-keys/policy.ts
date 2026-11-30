@@ -17,8 +17,9 @@
  * - Managing keys needs the master key itself: no API key, not even `*`, can mint or revoke keys,
  *   so a stolen key cannot make itself permanent (routes.ts).
  *
- * The client address is the socket's, or the first X-Forwarded-For hop only when the socket is a
- * configured trusted proxy (core/pipeline.ts), so a client cannot choose it.
+ * The client address is the socket's, or, only when the socket is a configured trusted proxy, the
+ * rightmost X-Forwarded-For hop that is not one of those proxies (core/pipeline.ts), so a client cannot
+ * choose it.
  */
 import type { ApiKeyPrefix, ApiKeyScope } from "./types.ts";
 import { parseCidr } from "../../core/net.ts";

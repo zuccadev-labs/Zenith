@@ -51,7 +51,9 @@ export interface ZenithConfig {
   /**
    * IPs of trusted reverse proxies (Nginx, Cloudflare, AWS ALB). X-Forwarded-For is only trusted
    * to find the real client IP when the request comes from one of them; when empty, the TCP socket
-   * address is used. Prevents bypassing IP restrictions with forged headers.
+   * address is used. The client is the rightmost X-Forwarded-For hop that is not one of these proxies,
+   * and a forwarded address never counts as localhost. Prevents bypassing IP restrictions with forged
+   * headers.
    */
   readonly trustedProxies?: string[];
 

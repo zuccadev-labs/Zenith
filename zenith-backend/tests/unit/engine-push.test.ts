@@ -1,7 +1,7 @@
 /**
  * engine-push by its socket: the client, the `enginePush` capability and its consumers (ZenithPush,
  * ZenithNotifications), against an in-memory engine-push on a temporary Unix socket. One more test runs
- * the real daemon when zutool's build is there (`ENGINE_PUSH_BIN`, or the development path).
+ * the real daemon when `ENGINE_PUSH_BIN` points to zutool's engine-push binary.
  */
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -298,8 +298,7 @@ Deno.test("ZenithNotifications: a notification also reaches the user's engine-pu
   assertEquals(await engine.notifications.relayed, null);
 });
 
-const realBin = Deno.env.get("ENGINE_PUSH_BIN") ??
-  "/media/zuccadev/vol-zuccadev1/Development/Programacion/apps/zutool/target/debug/engine-push";
+const realBin = Deno.env.get("ENGINE_PUSH_BIN") ?? "";
 const haveReal = (() => {
   try {
     return Deno.statSync(realBin).isFile;
@@ -361,4 +360,47 @@ Deno.test({
       await Deno.remove(dir, { recursive: true });
     }
   },
+});
+
+Deno.test("ZenithPush: targets come from _Installation (Parse SDK rows, restarts), by channel or where", async () => {
+  const push = await fakeEnginePush();
+  try {
+    const { engine, db } = boot(push.path);
+    // Rows as a Parse SDK leaves them through /classes/_Installation: no pushType, deviceType instead.
+    await db.create("_Installation", {
+      installationId: "ios-1",
+      deviceType: "ios",
+      deviceToken: "b".repeat(64),
+      channels: ["news", "sport"],
+    });
+    await db.create("_Installation", {
+      installationId: "and-1",
+      deviceType: "android",
+      deviceToken: "fcm-token-2",
+      channels: ["sport"],
+    });
+    await db.create("_Installation", {
+      installationId: "web-1",
+      deviceType: "web",
+      channels: ["news"],
+    });
+    const byChannel = await engine.push.send({ channels: ["news"], data: { alert: "a" } });
+    assertEquals(byChannel.sent, 1);
+    assertEquals(byChannel.deliveryLog.map((e: any) => [e.installationId, e.pushType]), [[
+      "ios-1",
+      "apns",
+    ]]);
+    const byWhere = await engine.push.send({
+      where: { deviceType: "android" },
+      data: { alert: "b" },
+    });
+    assertEquals(byWhere.deliveryLog.map((e: any) => e.installationId), ["and-1"]);
+    const both = await engine.push.send({ channels: ["news", "sport"], data: { alert: "c" } });
+    assertEquals(both.sent, 2);
+    assertEquals((await engine.push.send({ data: { alert: "d" } })).sent, 0);
+    await engine.push.subscribe("and-1", "news");
+    assertEquals((await engine.push.send({ channels: ["news"], data: { alert: "e" } })).sent, 2);
+  } finally {
+    await push.close();
+  }
 });

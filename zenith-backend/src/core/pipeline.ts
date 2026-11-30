@@ -119,17 +119,31 @@ export function extractContext(
     const socketIp: string = (req as any).__socketAddr?.hostname ?? "unknown";
     let resolvedClientIp = socketIp;
 
+    let forwardedAddress = false;
     if (proxies.length > 0 && proxies.includes(socketIp)) {
-      // Solo confiamos en el header si viene de un proxy autorizado
-      const forwarded = headers.get("X-Forwarded-For") || headers.get("CF-Connecting-IP");
-      if (forwarded) {
-        // X-Forwarded-For puede ser una lista "client, proxy1, proxy2" — tomamos el primero
-        resolvedClientIp = forwarded.split(",")[0].trim();
+      // Only behind a trusted proxy. X-Forwarded-For is "client-supplied…, hop, hop": proxies append, so
+      // the leftmost entries are whatever the client sent. Walk from the right and take the first address
+      // that is not one of our proxies. Before, the leftmost entry won, so `X-Forwarded-For: 127.0.0.1`
+      // through an appending proxy made the client local.
+      const hops = (headers.get("X-Forwarded-For") ?? "").split(",").map((h) => h.trim())
+        .filter(Boolean);
+      let client: string | undefined;
+      for (let i = hops.length - 1; i >= 0; i--) {
+        client = hops[i];
+        if (!proxies.includes(hops[i])) break;
+      }
+      client ??= headers.get("CF-Connecting-IP")?.trim() || undefined;
+      if (client) {
+        resolvedClientIp = client;
+        forwardedAddress = true;
       }
     }
 
-    const isLocalhost = resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
-      resolvedClientIp === "::ffff:127.0.0.1";
+    // Local means the socket itself is loopback. A forwarded address never counts as local: a header
+    // cannot grant the static master key.
+    const isLocalhost = !forwardedAddress &&
+      (resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
+        resolvedClientIp === "::ffff:127.0.0.1");
 
     let isMasterKeyValid = false;
     let apiKeyCtx: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
@@ -201,6 +215,9 @@ export function extractContext(
       ) {
         apiKeyCtx = { ...apiKeyCtx, reason: "wrong_app" };
       }
+      // A valid key over its per-minute quota is a 429, like the per-IP limit. Before, the request went on as
+      // anonymous and a `user` route answered as if the credential were missing.
+      if (apiKeyCtx?.reason === "rate_limited") throw ZenithErrors.rateLimited();
     }
 
     // ── Legacy Static MasterKey (Restringida a red interna / Localhost) ────────

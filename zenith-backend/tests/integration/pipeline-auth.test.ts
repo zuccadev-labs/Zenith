@@ -434,17 +434,52 @@ Deno.test("integration - IP se confía en X-Forwarded-For si el socket está en 
     audit: false,
   });
 
-  // El socket es 10.0.0.5 (ALB). X-Forwarded-For trae la IP real del cliente.
+  // The socket is 10.0.0.5 (the ALB). The proxy appended the real client after whatever the client sent.
   const req = makeRequest({
     headers: {
-      "x-forwarded-for": "127.0.0.1",
+      "x-forwarded-for": "127.0.0.1, 198.51.100.7",
       "x-parse-master-key": rig.configMasterKey,
     },
     socketIp: "10.0.0.5",
   });
+  const originalWarn = console.warn;
+  console.warn = () => {};
   const ctx = await step(req, PIPELINE_BASE_CTX);
-  // El master key debe ser aceptado porque la IP resuelta es localhost
-  assertEquals(ctx.masterKey, true);
+  console.warn = originalWarn;
+  // The client is the rightmost untrusted hop, and a forwarded address is never local.
+  assertEquals(ctx.clientIp, "198.51.100.7");
+  assertEquals(ctx.masterKey, undefined);
+});
+
+Deno.test("integration - X-Forwarded-For: trusted hops are skipped from the right; a forwarded 127.0.0.1 is not local", async () => {
+  const rig = await newRig();
+  const step = extractContext({
+    configMasterKey: rig.configMasterKey,
+    apiKeyManager: rig.manager,
+    rateLimiter: rig.rateLimiter,
+    trustedProxies: ["10.0.0.5", "10.0.0.6"],
+    audit: false,
+  });
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  const chained = await step(
+    makeRequest({
+      headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.6" },
+      socketIp: "10.0.0.5",
+    }),
+    PIPELINE_BASE_CTX,
+  );
+  const spoofed = await step(
+    makeRequest({
+      headers: { "x-forwarded-for": "127.0.0.1", "x-parse-master-key": rig.configMasterKey },
+      socketIp: "10.0.0.5",
+    }),
+    PIPELINE_BASE_CTX,
+  );
+  console.warn = originalWarn;
+  assertEquals(chained.clientIp, "203.0.113.9");
+  assertEquals(spoofed.clientIp, "127.0.0.1");
+  assertEquals(spoofed.masterKey, undefined);
 });
 
 // Helper para string includes (assertStringIncludes no está exportado en el assert usado)
@@ -453,3 +488,41 @@ function assertStringIncludes(actual: string, expected: string): void {
     throw new Error(`Expected "${actual}" to include "${expected}"`);
   }
 }
+
+Deno.test("integration - API key over its per-minute limit answers 429 (code 155), not anonymous", async () => {
+  const rig = await newRig();
+  const { plaintext } = await rig.manager.create({
+    appId: "app1",
+    prefix: "rk",
+    env: "live",
+    scopes: ["analytics:read"],
+    name: "Limited",
+    createdBy: "test",
+    requestsPerMinute: 2,
+  });
+  const step = extractContext({
+    configMasterKey: rig.configMasterKey,
+    apiKeyManager: rig.manager,
+    rateLimiter: rig.rateLimiter,
+    audit: false,
+  });
+  const call = () =>
+    step(
+      makeRequest({
+        headers: { "authorization": `Bearer ${plaintext}` },
+        socketIp: "203.0.113.42",
+      }),
+      PIPELINE_BASE_CTX,
+    );
+  assertExists((await call()).apiKey);
+  assertExists((await call()).apiKey);
+  let error: any = null;
+  try {
+    await call();
+  } catch (e) {
+    error = e;
+  }
+  assertExists(error, "the third request in the minute must be refused");
+  assertEquals(error.httpStatus, 429);
+  assertEquals(error.code, 155);
+});

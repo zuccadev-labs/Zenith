@@ -417,14 +417,32 @@ export async function createZenithApp(
 
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
+    // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never
+    // falls back to a known pair: the client gets no fixed credentials (the AWS SDK's default chain), so
+    // object storage fails when used instead of answering with admin/admin. Boot is not blocked, because
+    // objectStorage is a core piece and an app that never stores objects must still start.
+    const rustfsAccessKey = Deno.env.get("RUSTFS_ACCESS_KEY");
+    const rustfsSecretKey = Deno.env.get("RUSTFS_SECRET_KEY");
+    const productionMode = Deno.args.includes("--mode=production") ||
+      Deno.env.get("ZENITH_MODE") === "production";
+    let s3Credentials: { accessKeyId: string; secretAccessKey: string } | undefined;
+    if (rustfsAccessKey && rustfsSecretKey) {
+      s3Credentials = { accessKeyId: rustfsAccessKey, secretAccessKey: rustfsSecretKey };
+    } else if (productionMode) {
+      console.warn(
+        "[Zenith] RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set: object storage has no credentials in production.",
+      );
+    } else {
+      console.warn(
+        "[Zenith] RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set: using admin/admin (development only).",
+      );
+      s3Credentials = { accessKeyId: "admin", secretAccessKey: "admin" };
+    }
     const s3Client = new S3Client({
       region: "us-east-1",
       endpoint: s3Uri,
       forcePathStyle: true,
-      credentials: {
-        accessKeyId: Deno.env.get("RUSTFS_ACCESS_KEY") || "admin",
-        secretAccessKey: Deno.env.get("RUSTFS_SECRET_KEY") || "admin",
-      },
+      ...(s3Credentials ? { credentials: s3Credentials } : {}),
     });
     const rustfsPlugin = createRustFSAdapter(s3Client, `${config.appId}-storage`);
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);

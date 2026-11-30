@@ -130,6 +130,21 @@ env:
     value: production
   - name: LOG_LEVEL
     value: info
+  # engine-auth (users and sessions). Without ENGINE_AUTH_ISSUER the user routes answer 503 and every
+  # request is anonymous; with it, a missing client id, audience or ENGINE_AUTH_SESSION_KEY (in the secret)
+  # stops the boot. Each variable can be set per app with the APP1_/APP2_ prefix (APP2_ENGINE_AUTH_AUDIENCE).
+  # - name: ENGINE_AUTH_ISSUER
+  #   value: https://auth.example.com
+  # - name: ENGINE_AUTH_URL          # where Zenith reaches engine-auth, if not the issuer URL
+  #   value: http://engine-auth:8470
+  # - name: ENGINE_AUTH_CLIENT_ID
+  #   value: zenith
+  # - name: ENGINE_AUTH_AUDIENCE
+  #   value: https://api.example.com
+  # The ingress controller's addresses, comma-separated: only from them is X-Forwarded-For trusted. Without
+  # it every client behind the ingress shares the controller's IP (rate limits, engine-auth login lockout).
+  # - name: ZENITH_TRUSTED_PROXIES
+  #   value: 10.0.0.5,10.0.0.6
 
 # ── Secret References (Kubernetes Secrets) ───────────────────────────────────
 # Crea el secret con:
@@ -142,7 +157,12 @@ env:
 #     --from-literal=QDRANT_API_KEY=<key> \
 #     --from-literal=FILE_SIGNING_KEY=$(openssl rand -hex 32) \
 #     --from-literal=AUDIT_SIGNING_KEY=$(openssl rand -hex 32) \
-#     --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32)
+#     --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) \
+#     --from-literal=ENGINE_AUTH_SESSION_KEY=$(openssl rand -base64 32) \
+#     --from-literal=RUSTFS_ACCESS_KEY=<key> \
+#     --from-literal=RUSTFS_SECRET_KEY=<secret>
+# ENGINE_AUTH_SESSION_KEY sella los refresh tokens en _Session: igual en todas las réplicas. Sin las claves
+# de RustFS, en producción el almacenamiento de objetos no tiene credenciales (nunca admin/admin).
 # WEBHOOK_SECRETS_KEY cifra los secretos de los webhooks en la base (ADR-017): igual en todas las réplicas.
 # FILE_SIGNING_KEY y AUDIT_SIGNING_KEY (HMAC, ADR-016) deben ser iguales en todas las réplicas: sin ellas
 # cada réplica usa una clave aleatoria propia y no reconoce lo que firman las demás.
@@ -253,6 +273,9 @@ strategy:
     maxSurge: "25%"
     maxUnavailable: 0
 terminationGracePeriodSeconds: 60
+# preStop sleep so the load balancer stops sending traffic before SIGTERM. Must be well below
+# terminationGracePeriodSeconds: the rest of the period is Zenith's own graceful shutdown.
+preStopSleepSeconds: 10
 topologySpreadConstraints: []
 extraConfig: []
 networkPolicy:

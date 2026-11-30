@@ -7,8 +7,11 @@ export function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
   let seq = 0;
   const eq = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+  // Like Mongo, a scalar matches an array field that contains it.
   const match = (r: Record<string, any>, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => eq(r[k], v));
+    Object.entries(where).every(([k, v]) =>
+      Array.isArray(r[k]) && !Array.isArray(v) ? r[k].includes(v) : eq(r[k], v)
+    );
   const table = (c: string) => (rows[c] ??= []);
   const db = {
     rows,
@@ -25,8 +28,8 @@ export function fakeDb() {
       table(c).push(row);
       return structuredClone(row);
     },
-    update: async (c: string, where: { objectId: string }, data: Record<string, any>) => {
-      const r = table(c).find((x) => x.objectId === where.objectId);
+    update: async (c: string, where: Record<string, unknown>, data: Record<string, any>) => {
+      const r = table(c).find((x) => match(x, where));
       if (r) Object.assign(r, structuredClone(data));
       return structuredClone(r);
     },

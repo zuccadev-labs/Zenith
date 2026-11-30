@@ -6,6 +6,36 @@ export type { ZenithAppDefinition };
 /** The listening port: ZENITH_PORT (the Helm chart sets it from zenith.port), 1337 by default. */
 const PORT = Number(Deno.env.get("ZENITH_PORT") ?? 1337);
 
+/** `APPn_NAME` first, then `NAME`: one engine-auth for every app, or one per app. */
+const envFor = (app: string, name: string): string | undefined =>
+  Deno.env.get(`${app}_${name}`) || Deno.env.get(name) || undefined;
+
+/**
+ * engine-auth from the environment. Without ENGINE_AUTH_ISSUER the app boots without it (user routes
+ * answer 503); with the issuer, a missing client id, audience or session key stops the boot.
+ */
+function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
+  const issuer = envFor(app, "ENGINE_AUTH_ISSUER");
+  if (!issuer) return undefined;
+  const required = (name: string): string => {
+    const value = envFor(app, name);
+    if (!value) throw new Error(`[Zenith] ${app}: ENGINE_AUTH_ISSUER is set but ${name} is missing.`);
+    return value;
+  };
+  return {
+    issuer,
+    url: envFor(app, "ENGINE_AUTH_URL"),
+    clientId: required("ENGINE_AUTH_CLIENT_ID"),
+    audience: required("ENGINE_AUTH_AUDIENCE"),
+    sessionKey: required("ENGINE_AUTH_SESSION_KEY"),
+    provider: envFor(app, "ENGINE_AUTH_PROVIDER"),
+  };
+}
+
+/** Reverse proxies whose X-Forwarded-For is trusted (ZENITH_TRUSTED_PROXIES, comma-separated IPs). */
+const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) => s.trim())
+  .filter(Boolean);
+
 export const apps: ZenithAppDefinition[] = [
   {
     mountPath: "/parse",
@@ -17,6 +47,8 @@ export const apps: ZenithAppDefinition[] = [
       allowClientClassCreation: true,
       enableAnonymousUsers: false,
       cloudCodePath: "./cloud/main.ts",
+      engineAuth: engineAuthFromEnv("APP1"),
+      trustedProxies: TRUSTED_PROXIES,
       
       // DB Segmentada para la App 1
       databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app1_db?directConnection=true",
@@ -44,6 +76,8 @@ export const apps: ZenithAppDefinition[] = [
       port: PORT,
       allowClientClassCreation: false, // Prod app
       enableAnonymousUsers: false,
+      engineAuth: engineAuthFromEnv("APP2"),
+      trustedProxies: TRUSTED_PROXIES,
       
       // DB Segmentada para la App 2
       databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app2_db?directConnection=true",
