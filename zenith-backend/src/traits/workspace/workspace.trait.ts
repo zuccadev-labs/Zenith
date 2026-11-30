@@ -48,6 +48,29 @@ const WORKSPACE_SCHEMAS = {
  * Workspace trait: workspace members, their roles (`admin`, `member`, `guest`) and invitations
  * under `/zen/workspace/*`.
  */
+/**
+ * Who joins when an invitation is accepted. A user joins as themselves (`ctx.user`): a `userId` in
+ * the body that is not theirs is 403, so holding a token never lets anyone sign someone else up. Only
+ * the master key (an administration tool) may name the member in the body.
+ */
+export function invitedMember(body: { userId?: unknown }, ctx: any): string {
+  const self = ctx?.user?.objectId ? String(ctx.user.objectId) : undefined;
+  const named = body?.userId;
+  if (named !== undefined && (typeof named !== "string" || !named)) {
+    throw ZenithErrors.validationFailed("userId debe ser un texto.");
+  }
+  if (ctx?.master === true) {
+    const member = (named as string | undefined) ?? self;
+    if (!member) throw ZenithErrors.validationFailed("userId es obligatorio con la master key.");
+    return member;
+  }
+  if (!self) throw ZenithErrors.unauthorized("Hace falta una sesión para aceptar la invitación.");
+  if (named !== undefined && named !== self) {
+    throw ZenithErrors.forbidden("Solo puedes aceptar una invitación para ti.");
+  }
+  return self;
+}
+
 export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithWorkspace",
   provides: ["workspace_routes", "workspace"],
@@ -127,6 +150,9 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       async acceptInvitation(token: string, userId: string) {
         if (typeof token !== "string" || !token) {
           throw ZenithErrors.validationFailed("token es obligatorio.");
+        }
+        if (typeof userId !== "string" || !userId) {
+          throw ZenithErrors.validationFailed("userId es obligatorio.");
         }
         const invitations = await db.find("WorkspaceInvitation", {
           tokenHash: await sha256Hex(token),
@@ -236,7 +262,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           try {
             const b = await req.json();
-            return jsonRes(await api.acceptInvitation(b.token, b.userId ?? ctx.user?.objectId));
+            return jsonRes(await api.acceptInvitation(b.token, invitedMember(b, ctx)));
           } catch (e) {
             return errRes(e);
           }
