@@ -11,55 +11,22 @@ el 2026-11-30.
 
 ## Prioridad alta
 
-### LiveQuery no tiene quien atienda el WebSocket
+### LiveQuery solo ve lo que pasa en su réplica
 
-`mod.ts` toma el manejador de `engine["realtime-pubsub"].handleWebSocket`, pero `RealtimeTrait` provee
-`realtime`, `realtimeServer` y `liveQuery`, no `realtime-pubsub`, y ningún otro trait lo provee. Toda
-conexión WebSocket recibe `{ code: 107, error: "WebSocket endpoint not found or disabled." }`. No hay pruebas de
-LiveQuery por WebSocket que lo hubieran detectado. Antes de abrirlo a usuarios, además, cada evento tiene que
-filtrarse por ACL.
+Los eventos se publican en memoria del proceso: con varias réplicas, un suscriptor solo se entera de las escrituras
+que atendió su réplica. Para producción con más de una réplica hace falta un bus compartido (el trait de eventos
+sobre Redis o NATS) o fijar las conexiones a una réplica. Además, las escrituras por `Zen.DB` desde Cloud Code no
+generan eventos: solo `/classes` y `/batch`.
 
-### La sala de medios del SDK de cliente no tiene servidor
+### `RealtimeTrait.subscribe` deja un oyente por socket
 
-`ZenithMediaRoom` y `useZenithMedia` abren `ws://…/media/<sala>`. `mod.ts` entrega ese socket a
-`engine.handleWebSocket`, pero ningún trait lo implementa, así que el upgrade responde 400 con el código 107. Ver
-[Medios en tiempo real](../users/11-medios-en-tiempo-real.md).
+Cada llamada registra un oyente en el bus de eventos y nunca lo quita al cerrarse el socket. Lo usa la mensajería
+por canales, no LiveQuery, pero con conexiones que van y vienen la memoria crece.
 
-### `Zen-Internal-Token` no se acepta nunca
+### Descargar archivos ajenos con permiso
 
-El servidor llama a `extractContext` con el objeto de opciones, y esa forma descarta la clave pública: la
-desestructura como `publicKeyStr: _pubKey` y el código lee el parámetro antiguo `publicKeyStr`, que en esa forma
-está vacío (`src/core/pipeline.ts`). Efecto: ningún `Zen-Internal-Token` se acepta, y el acceso master por red no
-existe; la master key estática solo vale desde localhost. Arreglarlo abre acceso master por red firmado con una
-clave privada RSA que el arranque genera y guarda en `_GlobalConfig` de MongoDB (documento `jwt_keys`) o, con
-`VAULT_ADDR`, en Vault: sin Vault, quien pueda leer la base podría firmar tokens master. Antes de activarlo tengo que decidir dónde vive esa clave.
-
-### Subir archivos desde el SDK de cliente
-
-`ZenithFile.save()` hace `POST /files/:filename`, pero las rutas `/files` del trait `storage` no declaran acceso
-y exigen la master key, así que desde el cliente falla. Abrirla a usuarios necesita decidir quién puede subir y
-con qué límites de tamaño y tipo.
-
-### `zen logs` y `zen migrate` llaman a rutas que no existen
-
-`zenith-cli/commands/logs.ts` llama a `/zen/logs`, `/zen/logs/stream`, `/zen/migrations/run` y
-`/zen/migrations/status`, y ningún trait sirve esas rutas. Los comandos se anuncian en el CLI y no funcionan:
-hay que implementar las rutas o retirar los comandos.
-
-### `$inQuery` en el adaptador de Mongo
-
-`$inQuery` ejecuta su subconsulta sin ACL ni CLP sobre cualquier colección. El CRUD lo rechaza a los usuarios. Si
-se quiere ofrecer, el adaptador tiene que pasar la subconsulta por las mismas comprobaciones.
-
-### `POST /zen/workspace/invitations/accept` toma `userId` del cuerpo
-
-Con acceso master (el valor por defecto) es una herramienta de administración. Si se abre a usuarios ([ADR-013](../investigations/adr/13-composition-and-access.md)),
-el miembro debe ser `ctx.user`, nunca el `userId` del cuerpo.
-
-### `zenith-cli/ai_harness.ts`
-
-No lo usa nada. Sus herramientas son simuladas; `process_payment` responde "Payment Dispatched" sin cobrar. No
-debe conectarse a un agente tal como está.
+Quien sube un archivo lo puede descargar con su URL firmada, y la renueva con `GET /zen/files/:filename/url`.
+Compartirlo con otro usuario necesita cambiar el ACL de su `_File`, y eso hoy solo lo hace la master key.
 
 ## Acceso de usuarios
 
@@ -135,8 +102,7 @@ arranque con un error claro.
 
 ### Triggers que se registran y no se ejecutan
 
-los triggers de LiveQuery (`beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`,
-`onLiveQueryEvent`), de media (`beforePublish`, `beforeWatch`, `onStreamEvent`) y `beforePasswordResetRequest`
+`onLiveQueryEvent`, los de media `beforePublish` y `onStreamEvent`, y `beforePasswordResetRequest`
 (el reseteo de contraseña aún responde 501). Se registran, pero ningún trait los lee. Ahora registrarlos avisa una
 vez en el log en vez de fallar en silencio.
 
@@ -341,6 +307,53 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### LiveQuery, sala de medios, `Zen-Internal-Token`, archivos de usuarios y lo demás de prioridad alta (2026-11-30)
+
+- **LiveQuery no tenía quien atendiera el WebSocket.** `mod.ts` buscaba `engine["realtime-pubsub"]`, que no
+  existía, y en `zen dev` ni siquiera había ruta. Ahora `GET /livequery` (pieza `realtime`) habla el protocolo de
+  LiveQuery de Parse por el mismo manejador que el resto de rutas, así que funciona en `zen dev`, en una app
+  compilada y en la imagen. Para suscribirse hace falta sesión (o la master key en las cabeceras, solo desde
+  localhost); las clases con `_` son de master, la clase tiene que existir y su CLP permitir `find`, y `where` pasa
+  por las mismas comprobaciones que en `/classes`. Cada evento se comprueba otra vez contra el CLP y el ACL del
+  objeto para quien está suscrito. Los eventos salen de `/classes` y `/batch`, y `enter`/`leave` se deciden con el
+  objeto antes y después. Corren `beforeConnect`, `beforeSubscribe` y `afterLiveQueryEvent`. Lo fijan
+  `tests/integration/livequery-ws.test.ts` y `realtime-e2e.test.ts`, que corre en el e2e del CI.
+- **La sala de medios del SDK no tenía servidor.** `GET /media/:roomId` (pieza `mediaStream`) hace la señalización:
+  el participante es el `objectId` del usuario con sesión, las ofertas, respuestas y candidatos solo llegan a su
+  destinatario en la misma sala, y `beforeWatch` decide quién entra. Máximo 16 por sala. Lo fija
+  `tests/integration/media-room-ws.test.ts`.
+- **El SDK mandaba dos veces una suscripción hecha mientras conectaba.** Ya no.
+- **`Zen-Internal-Token` no se aceptaba nunca.** La forma con opciones de `extractContext` descartaba la clave
+  pública, así que ningún token pasaba. Ahora lo compruebo en `src/security/internal-token.ts`: algoritmo fijo
+  RS256 (`none` y `HS256` se rechazan antes de mirar la firma), `sub`, `iat` y `exp` obligatorios, vida de 5
+  minutos como máximo y `aud` igual al appId si viene. Un token que no cumple es un 401, nunca una petición
+  anónima; cada uno deja una línea de auditoría y cuenta en `zenith_internal_token_total`, con la alerta
+  `ZenithInternalTokenRejected`. La clave sigue en Vault o en MongoDB, pero en producción sin Vault el acceso queda
+  apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`, porque quien pudiera leer la base podría firmar tokens
+  master. Se firman con `engine.mintInternalToken` o con `signInternalToken`.
+- **Subir archivos desde el SDK de cliente.** `ZenithFile.save()` fallaba porque `POST /files/:filename` solo
+  aceptaba la master key. Ahora sube un usuario con sesión, una API key con `files:write` o la master key; sin
+  credenciales, solo si la app pone `files.allowAnonymous`. Los límites van en `files`: `maxBytes` (10 MiB, contado
+  mientras llega el cuerpo, sin fiarme de `Content-Length`) y `allowedTypes` (imágenes, PDF, texto plano, audio y
+  vídeo comunes; nada que un navegador muestre como página o ejecute, salvo que lo liste la app). Los primeros
+  bytes tienen que coincidir con el tipo declarado. El nombre guardado lleva un prefijo aleatorio, como en Parse;
+  la respuesta trae una URL firmada que vale una hora y el dueño la renueva. Borrar sigue siendo solo master. Lo
+  fija `tests/integration/files-upload.test.ts`.
+- **`zen logs` y `zen migrate` llamaban a rutas que no existían.** Ahora el logger estructurado del motor guarda
+  sus últimas 1000 entradas en memoria y `GET /zen/logs` las sirve con filtros de nivel mínimo, `service`, `since`
+  y `limit`; `GET /zen/logs/stream` las envía en directo como server-sent events. El trait de migraciones sirve
+  `GET /zen/migrations/status`, `POST /zen/migrations/run` y `POST /zen/migrations/rollback`, todas solo master, y
+  `zen dev` y `zen compile` registran en el motor los archivos de `migrations/`. Un intento fallido ya no cuenta
+  como aplicado, y el arranque del monorepo ejecuta la migración inicial (llamaba a un `runPendingMigrations` que
+  no existía).
+- **`$inQuery` ejecutaba su subconsulta sin ACL ni CLP.** Ahora la resuelve el CRUD como quien pregunta: el CLP
+  `find` y el ACL de lectura de la subclase, hasta 5 subconsultas y 1000 objetos por subconsulta (si pasa, 400 en
+  vez de cortar la lista). El adaptador de Mongo ya no ejecuta subconsultas. `$inQuery` y `$notInQuery` quedan
+  abiertos a usuarios en `/classes`.
+- **`POST /zen/workspace/invitations/accept` tomaba `userId` del cuerpo.** Ahora el miembro es el usuario de la
+  sesión; otro `userId` es 403. Solo la master key puede nombrar al miembro. La ruta sigue siendo solo master.
+- **`zenith-cli/ai_harness.ts`** no lo usaba nada y sus herramientas eran simuladas. Lo quité.
 
 ### e2e de engine-auth, alertas de la app de ejemplo y Pages (2026-11-30)
 

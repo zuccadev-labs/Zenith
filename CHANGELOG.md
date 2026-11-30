@@ -16,14 +16,29 @@
   `ZENITH_TRUSTED_PROXIES` takes the trusted proxies as comma-separated IPs.
 - Helm chart: `preStopSleepSeconds` (default 10); `values.yaml` documents the engine-auth variables and the
   `ENGINE_AUTH_SESSION_KEY`, `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` secrets.
+- LiveQuery over WebSocket: `GET /livequery` (`realtime` piece) speaks the Parse LiveQuery protocol through the
+  app's own handler, so it works in `zen dev`, a compiled app and the image. A session (or the master key from
+  localhost) is required; every event is checked against the subscriber's CLP and the object's ACL; `/classes` and
+  `/batch` writes publish to it; `beforeConnect`, `beforeSubscribe` and `afterLiveQueryEvent` run.
+- Media room signalling for the client SDK: `GET /media/:roomId` (`mediaStream` piece). The participant is the
+  signed-in user's objectId, offers, answers and ICE candidates reach only their target, at most 16 per room, and
+  `beforeWatch` decides who joins.
+- Files: signed-in users upload to `POST /files/:filename` from the SDK, with size, type and content limits in
+  `files` (`maxBytes`, default 10 MiB counted while the body streams; `allowedTypes`; `allowAnonymous`). The answer
+  is `{ name, url }` with a one-hour signed URL, and `GET /zen/files/:filename/url` renews it for the owner.
+- `GET /zen/logs` and `GET /zen/logs/stream` (SSE) over an in-memory buffer of the engine's structured log;
+  `zen logs` works against them.
+- `GET /zen/migrations/status`, `POST /zen/migrations/run` and `POST /zen/migrations/rollback`; `zen dev` and
+  `zen compile` register `migrations/*.ts`, and `zen migrate rollback --steps N`.
+- `engine.mintInternalToken()` and `signInternalToken()` to sign a `Zen-Internal-Token`.
 
 ### Changed
 
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
   each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
-- API reference regenerated: 241 routes with the default pieces (it listed 234 and missed `/sessions/me`,
-  `/zen/cells` and the agent session messages).
+- API reference regenerated: 248 routes with the default pieces, 291 with every piece (it listed 234 and missed
+  `/sessions/me`, `/zen/cells` and the agent session messages).
 - `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
   piece, error code, package version or link outside `docs/` does not match the code.
 - Push: `send` takes its targets from `_Installation` (the rows Parse SDKs write), by `channels` and/or `where`;
@@ -36,6 +51,8 @@
 
 ### Removed
 
+- `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated (`process_payment` answered without
+  charging).
 - The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of
   `/classes/_Installation`.
 
@@ -57,8 +74,21 @@
 - engine-auth: a failed session refresh deletes the Parse session only when engine-auth answers `invalid_grant`
   (other errors leave it and the request goes on anonymous); without a JWKS yet, a failed fetch is retried after
   30 s, not on every request.
+- A failed migration no longer counts as applied, and the monorepo boot runs the initial schema migration (it
+  called a `runPendingMigrations` that no trait provides).
+- The client SDK no longer sends twice a LiveQuery subscription made while connecting.
 
 ### Security
+
+- `Zen-Internal-Token` is accepted, and only when sound: RS256 only (`none` and `HS256` are refused), `sub`, `iat`
+  and `exp` required, a 5-minute maximum lifetime, `aud` equal to the appId when present. An invalid one is 401,
+  audited and counted in `zenith_internal_token_total`. In production without Vault it is off unless
+  `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`. Before, the options form of `extractContext` dropped the public key and
+  no token was ever accepted.
+- `$inQuery`/`$notInQuery` run as the caller, with the CLP and read ACL of their class (now allowed for users in
+  `/classes`); the Mongo adapter no longer runs unchecked subqueries.
+- Accepting a workspace invitation joins the session's user; only the master key may name another member.
+- Example app: `jayson` 5 through `overrides`, which drops `stream-json` 1.9.1 (three Dependabot alerts).
 
 - A valid API key over its per-minute quota gets 429 (code 155); before, the request went on as anonymous.
 - Client IP behind trusted proxies: `X-Forwarded-For` is read from the right, skipping `trustedProxies`, and a
