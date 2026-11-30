@@ -432,6 +432,11 @@ export async function createZenithApp(
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
 
+    // Upload limits of POST /files/:filename. An invalid value stops the boot here.
+    const storage =
+      (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["storage"];
+    storage?.configure?.(config.files ?? {});
+
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
     // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never

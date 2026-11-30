@@ -13,8 +13,8 @@ cada servidor lo documenta en la `security` de cada operación.
 | Acceso | Quién entra | Ejemplos |
 |---|---|---|
 | `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files` |
-| `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser` |
-| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, `/files`, `/zen/*`, los módulos de negocio |
+| `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser`, subir a `/files` |
+| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, `/zen/*`, los módulos de negocio |
 
 Lo decidí así en [ADR-013](../investigations/adr/13-composition-and-access.md): denegar por defecto y abrir ruta por
 ruta. Hoy están abiertas a usuarios `/classes` y `/batch` ([ADR-014](../investigations/adr/14-classes-for-users.md));

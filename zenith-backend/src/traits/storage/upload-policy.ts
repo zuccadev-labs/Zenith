@@ -1,0 +1,262 @@
+/**
+ * What `POST /files/:filename` accepts: who may upload, how much and of which types. Pure functions, no I/O
+ * besides reading the request body, so the trait and the tests share them.
+ *
+ * @module
+ */
+
+/** File upload limits of an app (`files` in its configuration). */
+export interface FileUploadConfig {
+  /** Largest upload, in bytes. Default 10 MiB. */
+  readonly maxBytes?: number;
+  /**
+   * Content types accepted (`type/subtype`, lowercase, without parameters). Default
+   * {@link DEFAULT_ALLOWED_TYPES}. A type that a browser renders as a page or runs as code (`text/html`,
+   * `image/svg+xml`, `application/javascript`…) is only accepted if it is listed here explicitly.
+   */
+  readonly allowedTypes?: readonly string[];
+  /** Whether a request without a user, API key or master key may upload. Default `false`. */
+  readonly allowAnonymous?: boolean;
+}
+
+/** The limits once defaults are applied. */
+export interface FileUploadPolicy {
+  readonly maxBytes: number;
+  readonly allowedTypes: ReadonlySet<string>;
+  readonly allowAnonymous: boolean;
+}
+
+export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/** Images, PDF, plain text and common audio and video: nothing a browser runs as a page or a script. */
+export const DEFAULT_ALLOWED_TYPES: readonly string[] = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "application/pdf",
+  "text/plain",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "audio/webm",
+  "audio/mp4",
+  "video/mp4",
+  "video/webm",
+  "video/ogg",
+];
+
+/** Applies the defaults and validates the configuration (an invalid value fails at boot, not per request). */
+export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
+  const maxBytes = config.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new Error(
+      `files.maxBytes: a positive integer of bytes, got ${JSON.stringify(maxBytes)}.`,
+    );
+  }
+  const types = (config.allowedTypes ?? DEFAULT_ALLOWED_TYPES).map((t) => {
+    const norm = normalizeType(t);
+    if (!norm) throw new Error(`files.allowedTypes: ${JSON.stringify(t)} is not a type/subtype.`);
+    return norm;
+  });
+  return {
+    maxBytes,
+    allowedTypes: new Set(types),
+    allowAnonymous: config.allowAnonymous === true,
+  };
+}
+
+/** `Image/PNG; charset=x` → `image/png`; null if it is not `type/subtype`. */
+export function normalizeType(raw: string | null | undefined): string | null {
+  const t = (raw ?? "").split(";")[0].trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(t) ? t : null;
+}
+
+const BY_EXTENSION: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  pdf: "application/pdf",
+  txt: "text/plain",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  json: "application/json",
+  csv: "text/csv",
+  html: "text/html",
+  htm: "text/html",
+  svg: "image/svg+xml",
+  js: "application/javascript",
+  zip: "application/zip",
+};
+
+/** The type a name's extension suggests, or null. */
+export function typeFromName(name: string): string | null {
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  return BY_EXTENSION[ext] ?? null;
+}
+
+/**
+ * The type a client declares: its Content-Type, or the extension when it sends none or the generic
+ * `application/octet-stream` (a Blob without type). Null if neither says anything.
+ */
+export function declaredType(contentType: string | null, name: string): string | null {
+  const header = normalizeType(contentType);
+  if (header && header !== "application/octet-stream") return header;
+  return typeFromName(name) ?? header;
+}
+
+const starts = (b: Uint8Array, sig: number[], at = 0) =>
+  b.length >= at + sig.length && sig.every((v, i) => b[at + i] === v);
+const ascii = (b: Uint8Array, at: number, s: string) =>
+  starts(b, [...s].map((c) => c.charCodeAt(0)), at);
+
+/** What the first bytes say the content is, for the formats with a signature; null if none matches. */
+export function sniffType(b: Uint8Array): string | null {
+  if (starts(b, [0xFF, 0xD8, 0xFF])) return "image/jpeg";
+  if (starts(b, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return "image/png";
+  if (ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a")) return "image/gif";
+  if (ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP")) return "image/webp";
+  if (ascii(b, 0, "RIFF") && ascii(b, 8, "WAVE")) return "audio/wav";
+  if (ascii(b, 4, "ftyp")) {
+    const brand = String.fromCharCode(...b.subarray(8, 12));
+    if (brand === "avif" || brand === "avis") return "image/avif";
+    if (brand.startsWith("M4A")) return "audio/mp4";
+    return "video/mp4";
+  }
+  if (ascii(b, 0, "%PDF-")) return "application/pdf";
+  if (ascii(b, 0, "OggS")) return "application/ogg";
+  if (starts(b, [0x1A, 0x45, 0xDF, 0xA3])) return "video/webm";
+  if (
+    ascii(b, 0, "ID3") || starts(b, [0xFF, 0xFB]) || starts(b, [0xFF, 0xF3]) ||
+    starts(b, [0xFF, 0xF2])
+  ) {
+    return "audio/mpeg";
+  }
+  if (starts(b, [0x50, 0x4B, 0x03, 0x04])) return "application/zip";
+  if (looksLikeMarkup(b)) return "text/html";
+  return null;
+}
+
+/** Whether the text starts like HTML, SVG or XML: what a browser could render as a page. */
+function looksLikeMarkup(b: Uint8Array): boolean {
+  let text = new TextDecoder("utf-8", { fatal: false }).decode(b.subarray(0, 512));
+  text = text.replace(/^﻿/, "").trimStart().toLowerCase();
+  return /^<(!doctype|html|head|body|script|svg|\?xml|iframe|object|embed|meta|style|a\s|img\s|div|!--)/
+    .test(text);
+}
+
+/** Types whose sniffed signature counts as the same family (the container says less than the header). */
+function compatible(declared: string, sniffed: string): boolean {
+  if (declared === sniffed) return true;
+  if (sniffed === "application/ogg") return declared.endsWith("/ogg");
+  if (sniffed === "video/webm") return declared === "audio/webm";
+  if (sniffed === "video/mp4") return declared === "audio/mp4";
+  if (sniffed === "audio/mp4") return declared === "video/mp4";
+  return false;
+}
+
+/**
+ * Null if `bytes` may be stored as `type` under `policy`, otherwise why not. The content has to match the
+ * declared type when its format has a signature, and markup is never accepted under a type that is not markup:
+ * an "image/png" that is really HTML would be a stored XSS once served.
+ */
+export function contentRefusal(
+  type: string | null,
+  bytes: Uint8Array,
+  policy: FileUploadPolicy,
+): string | null {
+  if (!type) return "The file type is missing: send a Content-Type or a name with an extension.";
+  if (!policy.allowedTypes.has(type)) return `Files of type ${type} are not accepted.`;
+  const sniffed = sniffType(bytes);
+  const hasSignature = [...KNOWN_SIGNATURE_TYPES].some((t) => compatible(type, t));
+  if (sniffed && !compatible(type, sniffed)) {
+    return `The content is ${sniffed}, not the declared ${type}.`;
+  }
+  if (!sniffed && hasSignature && bytes.length > 0) {
+    return `The content does not look like ${type}.`;
+  }
+  return null;
+}
+
+const KNOWN_SIGNATURE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "audio/wav",
+  "audio/mp4",
+  "video/mp4",
+  "application/pdf",
+  "application/ogg",
+  "video/webm",
+  "audio/mpeg",
+  "application/zip",
+]);
+
+/**
+ * The stored name, like Parse: `<random hex>_<name>` with the name reduced to letters, digits, `.`, `_` and
+ * `-` (no paths), at most 128 characters. Null if nothing usable is left.
+ */
+export function storedFileName(
+  raw: string,
+  random: string = crypto.randomUUID().replaceAll("-", ""),
+): string | null {
+  const base = raw.split(/[\\/]/).pop() ?? "";
+  const clean = base.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._]+/, "").slice(0, 128);
+  if (!clean || !/[A-Za-z0-9]/.test(clean)) return null;
+  return `${random}_${clean}`;
+}
+
+/** Thrown by {@link readLimited} when the body passes the limit. */
+export class TooLargeError extends Error {
+  constructor(readonly limit: number) {
+    super(`The file is larger than ${limit} bytes.`);
+  }
+}
+
+/**
+ * Reads a body up to `limit` bytes, counting what arrives (Content-Length is only a hint: it can lie or be
+ * absent with chunked transfer). Past the limit it cancels the stream and throws {@link TooLargeError}, so an
+ * oversized upload never sits whole in memory.
+ */
+export async function readLimited(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<Uint8Array> {
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new TooLargeError(limit);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}

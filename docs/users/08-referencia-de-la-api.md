@@ -64,7 +64,7 @@ La `security` de cada operación dice quién puede llamarla ([Acceso y API keys]
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
 | vacía | `public`: el router no pide credenciales |
 
-Con las piezas por defecto, de las 241 rutas, 219 son `master`, 7 son `user` y 15 son públicas. Que haya tan pocas
+Con las piezas por defecto, de las 241 rutas, 218 son `master`, 7 son `user` y 16 son públicas. Que haya tan pocas
 `user` es deliberado: denegar por defecto y abrir ruta por ruta
 ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 
@@ -76,6 +76,7 @@ en su propio manejador.
 | `POST /functions/:functionName` | Lo decide cada función: solo master, salvo `requireUser`, roles o `public: true` |
 | `POST /logout`, `GET /users/me`, `GET /sessions/me` | Quien envía una sesión |
 | `GET /files/:objectId/:filename` | Quien tiene una URL firmada válida (`expires` y `sig`) |
+| `POST /files/:filename` | Un usuario con sesión, una API key con `files:write` o la master key; sin credenciales, solo con `files.allowAnonymous` ([Archivos](./03-archivos.md)) |
 
 ## Ver también
 

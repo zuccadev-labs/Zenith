@@ -37,6 +37,12 @@ export interface ZenithConfig {
   readonly allowedShellCommands?: string[];
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
+  /**
+   * Uploads to `POST /files/:filename`: largest size (`maxBytes`, default 10 MiB), accepted types
+   * (`allowedTypes`, default images, PDF, plain text and common audio and video) and whether a request without
+   * a user may upload (`allowAnonymous`, default `false`).
+   */
+  readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */

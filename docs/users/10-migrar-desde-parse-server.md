@@ -25,7 +25,7 @@ decisiones de seguridad que se apartan de Parse están en los ADR 012 a 015; aqu
 | Esquemas | `/schemas`, `/schemas/:className` | Solo master |
 | Cloud Code | `/functions/:name`, `/jobs/:name`, `Zen.Cloud.define`, `beforeSave` y los demás triggers de objetos, archivos y login | Validadores con la semántica de Parse |
 | Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers` | Solo master; firma Standard Webhooks además de `X-Parse-Webhook-Key` |
-| Archivos | `/files/:filename` | Solo master |
+| Archivos | `/files/:filename` | Subir: usuarios con sesión, con límites de tamaño y tipo (`files`); descargar por nombre y borrar: solo master |
 | Roles | `/roles` | Alias de `/classes/_Role`: solo master, como toda clase que empieza por `_` |
 | Instalaciones | `/installations` | Alias de `/classes/_Installation`: solo master |
 | Cabeceras | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`, `X-Parse-REST-API-Key` | También con prefijo `Zen-`: `Zen-Application-Id`, `Zen-Session-Token`, `Zen-Master-Key`, y `Zen-Api-Key` para la REST API key |

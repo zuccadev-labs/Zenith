@@ -12,6 +12,19 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
+import { denied } from "../../core/router.ts";
+import {
+  contentRefusal,
+  declaredType,
+  type FileUploadConfig,
+  type FileUploadPolicy,
+  readLimited,
+  storedFileName,
+  TooLargeError,
+  uploadPolicy,
+} from "./upload-policy.ts";
+
+export type { FileUploadConfig } from "./upload-policy.ts";
 
 /** Longest life of a signed file URL (the limit of AWS SigV4 presigned URLs). */
 export const MAX_SIGNED_URL_SECONDS = 7 * 24 * 3600;
@@ -53,6 +66,12 @@ export async function verifyFileSignature(
   return await timingSafeEqualString(await signFile(objectId, at), sig);
 }
 
+const fileError = (status: number, code: number, error: string) =>
+  new Response(JSON.stringify({ code, error }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
 export const FileStorageTrait = createTraitDescriptor({
   name: "ZenithFileStorage",
   provides: ["storage-routes", "storage", "fileStore"],
@@ -66,8 +85,19 @@ export const FileStorageTrait = createTraitDescriptor({
     const acl = deps.traits["acl"];
     const cloud = deps.traits["cloud"];
 
+    // Upload limits (`files` in the app configuration): createZenithApp calls configure() at boot.
+    let policy: FileUploadPolicy = uploadPolicy();
+
     const traitApi: any = {
       defaultBucket: "zenith-files",
+
+      /** Sets the upload limits; throws on an invalid configuration so the app does not boot with it. */
+      configure: (config: FileUploadConfig = {}) => {
+        policy = uploadPolicy(config);
+      },
+
+      /** The limits in force (maxBytes, allowedTypes, allowAnonymous). */
+      uploadPolicy: (): FileUploadPolicy => policy,
 
       detectContentType: (filename: string, bytes: Uint8Array): string => {
         const ext = filename.split(".").pop()?.toLowerCase();
@@ -209,8 +239,10 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/files/:filename",
+        access: "public" as const,
         _openapi: {
-          summary: "Upload a file",
+          summary:
+            "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
           parameters: [{
             name: "filename",
             in: "path",
@@ -223,15 +255,61 @@ export const FileStorageTrait = createTraitDescriptor({
             },
           },
         },
-        handler: async (req: Request) => {
-          const filename = decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
-          const data = new Uint8Array(await req.arrayBuffer());
-          const file = await traitApi.upload(filename, data, {
-            contentType: req.headers.get("content-type") || undefined,
+        handler: async (req: Request, ctx: any) => {
+          // Who may upload: a signed-in user, an API key with files:write or the master key; without any of
+          // them only if the app sets files.allowAnonymous. The route is "public" so that switch can open it,
+          // and the same check as the router's "user" access runs here.
+          const userId: string | undefined = ctx?.auth?.userId;
+          if (!policy.allowAnonymous || userId || ctx?.apiKey || ctx?.masterKey) {
+            const refusal = denied("user", ctx ?? {}, "files:write");
+            if (refusal) return refusal;
+          }
+          let raw: string;
+          try {
+            raw = decodeURIComponent(
+              String(ctx?.params?.filename ?? new URL(req.url).pathname.split("/")[2]),
+            );
+          } catch {
+            raw = "";
+          }
+          const name = storedFileName(raw);
+          if (!name) return fileError(400, 122, "Invalid file name.");
+          // Content-Length only lets an honest oversized upload fail before any byte is read; the real
+          // limit is the count readLimited keeps while the body arrives.
+          const length = Number(req.headers.get("content-length") ?? NaN);
+          if (Number.isFinite(length) && length > policy.maxBytes) {
+            await req.body?.cancel().catch(() => {});
+            return fileError(413, 130, `The file is larger than ${policy.maxBytes} bytes.`);
+          }
+          let data: Uint8Array;
+          try {
+            data = await readLimited(req.body, policy.maxBytes);
+          } catch (e) {
+            if (e instanceof TooLargeError) return fileError(413, 130, e.message);
+            throw e;
+          }
+          const type = declaredType(req.headers.get("content-type"), raw);
+          const why = contentRefusal(type, data, policy);
+          if (why) return fileError(415, 130, why);
+          const owner = userId ?? null;
+          const file = await traitApi.upload(name, data, {
+            contentType: type!,
+            // Readable and writable by its owner only (and the master key): the ACL guards the _File
+            // record. Contents are served by name to the master key or through a signed URL.
+            acl: owner ? { [owner]: { read: true, write: true } } : {},
+            metadata: {
+              owner,
+              originalName: raw.slice(0, 256),
+              ...(ctx?.apiKey?.id ? { apiKeyId: ctx.apiKey.id } : {}),
+            },
           });
-          return new Response(JSON.stringify(file), {
+          // The Parse answer: name and URL, with the prefix the app is mounted under, as signed URLs.
+          const prefix = req.headers.get("x-forwarded-prefix") ?? "";
+          const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
+          const url = `${mount}/files/${encodeURIComponent(file.name)}`;
+          return new Response(JSON.stringify({ name: file.name, url }), {
             status: 201,
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", location: url },
           });
         },
       },

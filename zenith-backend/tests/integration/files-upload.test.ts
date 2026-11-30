@@ -1,0 +1,266 @@
+/**
+ * POST /files/:filename through the real router and storage trait (in-memory db, files in a temp directory):
+ * who may upload, the size limit counted while the body streams, the accepted types and the content sniff,
+ * and DELETE staying master-only.
+ */
+import { assert, assertEquals, assertMatch, assertThrows } from "@std/assert";
+import { ZenithRouter } from "../../src/core/router.ts";
+import { FileStorageTrait } from "../../src/traits/storage/storage.trait.ts";
+import {
+  contentRefusal,
+  readLimited,
+  sniffType,
+  storedFileName,
+  TooLargeError,
+  uploadPolicy,
+} from "../../src/traits/storage/upload-policy.ts";
+import { fakeDb } from "../unit/_fake_db.ts";
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 1, 2, 3]);
+const USER = { appId: "app", auth: { userId: "u1" } } as any;
+const ANON = { appId: "app" } as any;
+const MASTER = { appId: "app", masterKey: true } as any;
+
+async function rig(files: Record<string, unknown> = {}) {
+  const dir = await Deno.makeTempDir({ prefix: "zenith-files-" });
+  Deno.env.set("ZENITH_FILES_DIR", dir);
+  const db = fakeDb();
+  const caps = (FileStorageTrait as any).create({ traits: { db, acl: null, cloud: null } });
+  caps.storage.configure(files);
+  const router = new ZenithRouter();
+  for (const r of caps["storage-routes"]) {
+    router.on(r.method, r.path, r.handler, r.access ?? "master", r.scope);
+  }
+  const dispatch = router.dispatch();
+  const call = (method: string, path: string, ctx: any, init: RequestInit = {}) =>
+    dispatch(new Request(`http://localhost${path}`, { method, ...init }), ctx);
+  const cleanup = async () => {
+    Deno.env.delete("ZENITH_FILES_DIR");
+    await Deno.remove(dir, { recursive: true });
+  };
+  return { db, dir, call, cleanup };
+}
+
+/** A body that streams `chunks` chunks of `size` bytes and records how many were pulled. */
+function streamed(chunks: number, size: number) {
+  const state = { pulled: 0 };
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (state.pulled >= chunks) return c.close();
+      state.pulled++;
+      c.enqueue(new Uint8Array(size).fill(0x41));
+    },
+  });
+  return { body, state };
+}
+
+Deno.test("files - a signed-in user uploads: 201 with the Parse answer, a random prefix and the owner", async () => {
+  const { db, dir, call, cleanup } = await rig();
+  try {
+    const res = await call("POST", "/files/my%20photo.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(res.status, 201);
+    const body = await res.json();
+    assertMatch(body.name, /^[0-9a-f]{32}_my_photo\.png$/);
+    assertEquals(body.url, `/files/${body.name}`);
+    assertEquals(res.headers.get("location"), body.url);
+    const [rec] = db.rows["_File"];
+    assertEquals(rec.name, body.name);
+    assertEquals(rec.contentType, "image/png");
+    assertEquals(rec.metadata.owner, "u1");
+    assertEquals(rec.ACL, { u1: { read: true, write: true } });
+    assertEquals(await Deno.readFile(`${dir}/${rec.storageKey}`), PNG);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - without a user the upload is refused (401) and nothing is stored", async () => {
+  const { db, call, cleanup } = await rig();
+  try {
+    const res = await call("POST", "/files/a.png", ANON, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(res.status, 401);
+    assertEquals((await res.json()).code, 209);
+    assertEquals(db.rows["_File"], undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - files.allowAnonymous opens the upload without a user, with no owner", async () => {
+  const { db, call, cleanup } = await rig({ allowAnonymous: true });
+  try {
+    const res = await call("POST", "/files/a.png", ANON, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(res.status, 201);
+    assertEquals(db.rows["_File"][0].metadata.owner, null);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - an API key needs files:write", async () => {
+  const { call, cleanup } = await rig();
+  try {
+    const keyCtx = (scopes: string[]) => ({ appId: "app", apiKey: { id: "k1", scopes } }) as any;
+    const init = () => ({ body: PNG, headers: { "content-type": "image/png" } });
+    assertEquals((await call("POST", "/files/a.png", keyCtx(["data:read"]), init())).status, 403);
+    assertEquals((await call("POST", "/files/a.png", keyCtx(["files:write"]), init())).status, 201);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - past maxBytes: 413 counted while streaming, without Content-Length and without reading it all", async () => {
+  const { db, call, cleanup } = await rig({ maxBytes: 1024 });
+  try {
+    const { body, state } = streamed(1000, 512); // 500 KiB on offer
+    const res = await call("POST", "/files/big.txt", USER, {
+      body,
+      headers: { "content-type": "text/plain" },
+      duplex: "half",
+    } as RequestInit);
+    assertEquals(res.status, 413);
+    assertEquals((await res.json()).code, 130);
+    assert(state.pulled < 10, `read ${state.pulled} chunks of a body far past the limit`);
+    assertEquals(db.rows["_File"], undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - a Content-Length past maxBytes is refused before reading the body", async () => {
+  const { call, cleanup } = await rig({ maxBytes: 10 });
+  try {
+    const res = await call("POST", "/files/a.txt", USER, {
+      body: "x".repeat(11),
+      headers: { "content-type": "text/plain", "content-length": "11" },
+    });
+    assertEquals(res.status, 413);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - a type outside allowedTypes, or content that lies about its type, is refused (415)", async () => {
+  const { db, call, cleanup } = await rig();
+  try {
+    const html = new TextEncoder().encode("<!doctype html><script>alert(1)</script>");
+    const cases: Array<[string, string, Uint8Array<ArrayBuffer>]> = [
+      ["page.html", "text/html", html],
+      ["logo.svg", "image/svg+xml", new TextEncoder().encode("<svg onload=alert(1)>")],
+      ["app.js", "application/javascript", new TextEncoder().encode("alert(1)")],
+      ["fake.png", "image/png", html], // markup behind an image type
+      ["note.txt", "text/plain", html], // markup behind plain text
+      ["fake.pdf", "application/pdf", PNG], // another format's signature
+      ["blank.png", "image/png", new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], // no PNG signature
+    ];
+    for (const [name, type, body] of cases) {
+      const res = await call("POST", `/files/${name}`, USER, {
+        body,
+        headers: { "content-type": type },
+      });
+      assertEquals(res.status, 415, `${name} as ${type}`);
+      assertEquals((await res.json()).code, 130);
+    }
+    assertEquals(db.rows["_File"], undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - a type listed explicitly in allowedTypes is accepted", async () => {
+  const { call, cleanup } = await rig({ allowedTypes: ["application/json"] });
+  try {
+    const res = await call("POST", "/files/data.json", USER, {
+      body: '{"a":1}',
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+    assertEquals(res.status, 201);
+    const png = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(png.status, 415, "the explicit list replaces the defaults");
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - a Blob without type falls back to the extension", async () => {
+  const { db, call, cleanup } = await rig();
+  try {
+    const res = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "application/octet-stream" },
+    });
+    assertEquals(res.status, 201);
+    assertEquals(db.rows["_File"][0].contentType, "image/png");
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - DELETE stays master-only", async () => {
+  const { db, call, cleanup } = await rig();
+  try {
+    const up = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    const { name } = await up.json();
+    const asUser = await call("DELETE", `/files/${name}`, USER);
+    assertEquals(asUser.status, 403);
+    assertEquals(db.rows["_File"].length, 1);
+    const asMaster = await call("DELETE", `/files/${name}`, MASTER);
+    assertEquals(asMaster.status, 204);
+    assertEquals(db.rows["_File"].length, 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - an unusable name is refused (400, code 122)", async () => {
+  const { call, cleanup } = await rig();
+  try {
+    const res = await call("POST", "/files/....", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(res.status, 400);
+    assertEquals((await res.json()).code, 122);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("upload-policy - names, sniffing, limits and configuration", async () => {
+  assertEquals(storedFileName("../../etc/passwd", "r"), "r_passwd");
+  assertEquals(storedFileName("a b<c>.png", "r"), "r_a_b_c_.png");
+  assertEquals(storedFileName("...", "r"), null);
+  assertEquals(storedFileName("x".repeat(300), "r")!.length, 2 + 128);
+  assertEquals(sniffType(PNG), "image/png");
+  assertEquals(sniffType(new TextEncoder().encode("  \n<SVG xmlns=…>")), "text/html");
+  assertEquals(
+    contentRefusal("text/plain", new TextEncoder().encode("hola"), uploadPolicy()),
+    null,
+  );
+  assertThrows(() => uploadPolicy({ maxBytes: 0 }));
+  assertThrows(() => uploadPolicy({ allowedTypes: ["png"] }));
+  const { body } = streamed(3, 4);
+  assertEquals((await readLimited(body, 12)).length, 12);
+  let err: unknown;
+  try {
+    await readLimited(streamed(4, 4).body, 12);
+  } catch (e) {
+    err = e;
+  }
+  assert(err instanceof TooLargeError);
+});

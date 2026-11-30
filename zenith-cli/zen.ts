@@ -141,6 +141,8 @@ export default {
   cloudCodePath: "./cloud/main.ts",
   pluginsPath: "./plugins",
   features: {},
+  // Subidas a POST /files desde las apps: tamaño máximo, sin sesión no (allowedTypes cambia los tipos).
+  files: { maxBytes: 10 * 1024 * 1024, allowAnonymous: false },
 };
 `,
   );
