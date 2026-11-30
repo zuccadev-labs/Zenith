@@ -327,6 +327,14 @@ exime solo nuestros paquetes, `@zuccadev-labs/barrits` y `@zuccadev-labs/zutool-
 construye con las versiones exactas del lock y sus hashes, sin volver a resolverlas. La protección de 24 h solo se
 aplica al añadir o actualizar una dependencia.
 
+### Alertas de `stream-json` en la app de ejemplo
+
+Dependabot abre tres alertas (prototype pollution en `Assembler`, filtros O(profundidad²) y el parser JSONC) sobre
+`stream-json` 1.9.1 en `sdk/Typescript/example/vite-react-app/package-lock.json`. Llega por `jayson`, que pide
+`^1.9.1`, desde `@solana/web3.js`. La versión corregida es la 3.6.0, que renombró los módulos y es ESM, así que forzarla
+con `overrides` rompe `jayson`. La app no la ejecuta: `@solana/web3.js` usa `jayson/lib/client/browser`, que no
+importa `stream-json`, y el build (`dist/assets`) no la contiene. Queda abierta hasta que `jayson` la actualice.
+
 ### Dependencias que no están en su última versión
 
 El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepciones, forzadas por compatibilidad:
