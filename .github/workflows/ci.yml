@@ -30,6 +30,9 @@ concurrency:
 env:
   DENO_VERSION: "2.9.8"
   NODE_VERSION: "26"
+  # devzucca/zutool at a fixed commit, so the e2e is reproducible: a new commit there does not change this CI.
+  # To move to a newer engine-auth, replace it with the commit you want and let the e2e job run.
+  ZUTOOL_REF: ae447daeee000cac509a1649defbfc773b5088bd
 
 jobs:
   engine:
@@ -108,8 +111,11 @@ jobs:
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 
   # End to end with the real engine-auth: it builds engine-auth and libzutool_auth from devzucca/zutool
-  # (private, another account). Enabled with the repository variable ZUTOOL_E2E=true and the secret
-  # ZUTOOL_DEPLOY_KEY: a read-only deploy key of devzucca/zutool (only that repository, cannot write).
+  # (private, another account) at ZUTOOL_REF. Enabled with the repository variable ZUTOOL_E2E=true and two
+  # read-only deploy keys, each valid for one repository and unable to write:
+  # - ZUTOOL_DEPLOY_KEY, of devzucca/zutool, for the checkout;
+  # - ENGINES_DEPLOY_KEY, of zuccadev-labs/engines, for cargo: zutool takes zutool-core, engine-kit and
+  #   zutool-capture from there as a git dependency at a tag.
   e2e-engine-auth:
     name: e2e (engine-auth, MongoDB)
     runs-on: ubuntu-24.04
@@ -123,8 +129,27 @@ jobs:
         with:
           persist-credentials: false
           repository: devzucca/zutool
+          ref: ${{ env.ZUTOOL_REF }}
           ssh-key: ${{ secrets.ZUTOOL_DEPLOY_KEY }}
           path: zutool
+      # cargo fetches with the git CLI (zutool's .cargo/config.toml sets git-fetch-with-cli). Only the URL of
+      # zuccadev-labs/engines is rewritten to SSH, with its own key and GitHub's published host key: no other
+      # fetch sees the key, and a host that is not GitHub is refused.
+      - name: Read access to zuccadev-labs/engines
+        env:
+          ENGINES_DEPLOY_KEY: ${{ secrets.ENGINES_DEPLOY_KEY }}
+        run: |
+          if [ -z "${ENGINES_DEPLOY_KEY:-}" ]; then
+            echo "::error title=ENGINES_DEPLOY_KEY::Missing secret: cargo cannot fetch the private git dependency github.com/zuccadev-labs/engines. Add a read-only deploy key to that repository and its private half as this secret."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/engines_deploy_key"
+          hosts="$RUNNER_TEMP/github_known_hosts"
+          ( umask 077; printf '%s\n' "$ENGINES_DEPLOY_KEY" > "$key" )
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
+          git config --global url."ssh://git@github.com/zuccadev-labs/engines".insteadOf "https://github.com/zuccadev-labs/engines"
+          git config --global core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

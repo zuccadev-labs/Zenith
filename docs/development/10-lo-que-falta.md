@@ -327,14 +327,6 @@ exime solo nuestros paquetes, `@zuccadev-labs/barrits` y `@zuccadev-labs/zutool-
 construye con las versiones exactas del lock y sus hashes, sin volver a resolverlas. La protección de 24 h solo se
 aplica al añadir o actualizar una dependencia.
 
-### Alertas de `stream-json` en la app de ejemplo
-
-Dependabot abre tres alertas (prototype pollution en `Assembler`, filtros O(profundidad²) y el parser JSONC) sobre
-`stream-json` 1.9.1 en `sdk/Typescript/example/vite-react-app/package-lock.json`. Llega por `jayson`, que pide
-`^1.9.1`, desde `@solana/web3.js`. La versión corregida es la 3.6.0, que renombró los módulos y es ESM, así que forzarla
-con `overrides` rompe `jayson`. La app no la ejecuta: `@solana/web3.js` usa `jayson/lib/client/browser`, que no
-importa `stream-json`, y el build (`dist/assets`) no la contiene. Queda abierta hasta que `jayson` la actualice.
-
 ### Dependencias que no están en su última versión
 
 El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepciones, forzadas por compatibilidad:
@@ -349,6 +341,20 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### e2e de engine-auth, alertas de la app de ejemplo y Pages (2026-11-30)
+
+- **El e2e de engine-auth fallaba al compilar zutool.** zutool toma `zutool-core`, `engine-kit` y `zutool-capture`
+  de `zuccadev-labs/engines` (privado) como dependencia git, y el CI solo tenía la deploy key de zutool. Ahora hay
+  una segunda deploy key de solo lectura, la de `engines` (secreto `ENGINES_DEPLOY_KEY`), que cargo usa por SSH
+  solo para la URL de ese repositorio y con la clave de host publicada por GitHub. zutool se trae en un commit fijo
+  (`ZUTOOL_REF` en `ci.yml`), así que un commit nuevo en zutool no cambia el CI de Zenith.
+- **Tres alertas de Dependabot sobre `stream-json` 1.9.1** en la app de ejemplo. Llegaba por `jayson` 4, desde
+  `@solana/web3.js`. `jayson` 5 ya no depende de `stream-json` y su cliente de navegador, el único que usa
+  `@solana/web3.js`, tiene la misma API; `overrides` fija `jayson` en `^5.1.0`. `npm audit` queda en cero.
+- **La alerta de secret scanning `whsec_…`** es el vector de prueba público de Standard Webhooks y solo está en el
+  historial anterior a la reescritura; la cerré como «used in tests».
+- **GitHub Pages** está activado con origen «GitHub Actions»: `pages.yml` publica al llegar a `main`.
 
 ### Límite por API key, IP detrás de un proxy, RustFS y push (2026-11-30)
 
