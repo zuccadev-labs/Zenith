@@ -106,15 +106,15 @@ export async function extractAndVerifyKey(
   opts: ExtractKeyOpts = {},
 ): Promise<ApiKeyContext> {
   const auth = headers.get("authorization");
-  let plaintext: string | null = null;
-  if (auth?.startsWith("Bearer ")) {
-    plaintext = auth.slice(7);
-  } else {
-    plaintext = headers.get("x-api-key") ??
-      headers.get("zen-api-key") ??
-      headers.get("x-parse-rest-api-key") ??
-      null;
-  }
+  const bearer = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
+  // A Bearer is an API key only when it looks like one (sk_/pk_/rk_). The client SDK sends the session
+  // token as Bearer too (r:… or an engine-auth JWT); before, that hid the API key in the other headers,
+  // and every request of a signed-in user was audited as a rejected key.
+  const plaintext: string | null = (bearer && /^(sk|pk|rk)_/.test(bearer) ? bearer : null) ??
+    headers.get("x-api-key") ??
+    headers.get("zen-api-key") ??
+    headers.get("x-parse-rest-api-key") ??
+    null;
 
   if (!plaintext) {
     return { reason: "no_key_provided" };

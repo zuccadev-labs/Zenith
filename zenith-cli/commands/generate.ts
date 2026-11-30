@@ -610,7 +610,7 @@ Uso:
 
 Flags:
   --out <dir>      Directorio de salida (default: ./docs)
-  --url <url>      URL del servidor (default: http://localhost:3000)
+  --url <url>      URL del servidor (default: http://localhost:1337)
   --app-id <id>    App ID (default: my_app)
   --title <text>   Título del API
   --version <v>    Versión del API (default: 1.0.0)

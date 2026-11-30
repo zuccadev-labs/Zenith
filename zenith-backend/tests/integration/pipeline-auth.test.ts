@@ -163,7 +163,9 @@ Deno.test("integration - API key malformada: ctx.apiKeyRejected=malformed, maste
 
   const req = makeRequest({
     headers: {
-      "authorization": "Bearer not-a-real-key",
+      // A Bearer that is not key-shaped is not taken as an API key (it may be a session token); a
+      // malformed key in an API key header still is.
+      "x-api-key": "not-a-real-key",
       "x-parse-master-key": rig.configMasterKey, // master key presente
     },
   });
@@ -558,4 +560,32 @@ Deno.test("integration - Zen-Internal-Token: master only with a valid signature 
   assertEquals(valid, true);
   assertEquals(noExp, undefined, "a token without exp would never expire");
   assertEquals(expired, undefined);
+});
+
+Deno.test("integration - a session token as Bearer does not hide the API key in X-API-Key", async () => {
+  const rig = await newRig();
+  const { plaintext } = await rig.manager.create({
+    appId: "app1",
+    prefix: "pk",
+    env: "live",
+    scopes: ["data:read"],
+    name: "Web",
+    createdBy: "test",
+  });
+  const step = extractContext({
+    configMasterKey: rig.configMasterKey,
+    apiKeyManager: rig.manager,
+    rateLimiter: rig.rateLimiter,
+    audit: false,
+  });
+  // What the client SDK sends for a signed-in user: the session as Bearer and the key in its header.
+  const ctx = await step(
+    makeRequest({
+      headers: { "authorization": `Bearer r:${"a".repeat(64)}`, "x-api-key": plaintext },
+      socketIp: "203.0.113.42",
+    }),
+    PIPELINE_BASE_CTX,
+  );
+  assertExists(ctx.apiKey);
+  assertEquals(ctx.apiKeyRejected, undefined);
 });

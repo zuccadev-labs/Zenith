@@ -255,6 +255,15 @@ export function selectTraits(config: ZenithConfig): unknown[] {
 }
 
 /**
+ * Production mode: `--mode=production` (what `zen compile`, `zen deploy` and the image bake in) or
+ * ZENITH_MODE=production. One rule everywhere: before, the plugin loader and Cloud Code looked only at the
+ * flag, while the bootstrap key and RustFS also honoured the variable.
+ */
+function isProductionMode(): boolean {
+  return Deno.args.includes("--mode=production") || Deno.env.get("ZENITH_MODE") === "production";
+}
+
+/**
  * Composes and bootstraps a complete Zenith Engine instance for the given application configuration.
  *
  * Orchestrates the full startup sequence:
@@ -423,8 +432,7 @@ export async function createZenithApp(
     // objectStorage is a core piece and an app that never stores objects must still start.
     const rustfsAccessKey = Deno.env.get("RUSTFS_ACCESS_KEY");
     const rustfsSecretKey = Deno.env.get("RUSTFS_SECRET_KEY");
-    const productionMode = Deno.args.includes("--mode=production") ||
-      Deno.env.get("ZENITH_MODE") === "production";
+    const productionMode = isProductionMode();
     let s3Credentials: { accessKeyId: string; secretAccessKey: string } | undefined;
     if (rustfsAccessKey && rustfsSecretKey) {
       s3Credentials = { accessKeyId: rustfsAccessKey, secretAccessKey: rustfsSecretKey };
@@ -587,7 +595,7 @@ export async function createZenithApp(
           console.warn(`[SecOps] ⚠️ No se encontró plugins.lock.json en ${lockfilePath}.`);
           // Without a lock, production refuses to load plugins. With no plugin files there is nothing to
           // verify: before, the binary of a fresh `zen init` project (empty plugins/) aborted at boot.
-          if (Deno.args.includes("--mode=production")) {
+          if (isProductionMode()) {
             let pluginFiles = 0;
             try {
               for await (const e of Deno.readDir(config.pluginsPath)) {
@@ -617,7 +625,7 @@ export async function createZenithApp(
         }
 
         const crypto = await import("node:crypto");
-        const isProduction = Deno.args.includes("--mode=production");
+        const isProduction = isProductionMode();
 
         for await (const entry of Deno.readDir(config.pluginsPath)) {
           if (!entry.isFile) continue;
@@ -664,7 +672,7 @@ export async function createZenithApp(
                 if (e instanceof Deno.errors.NotFound) {
                   throw new Error(
                     `[SecOps H-05] ABORT: Plugin '${entry.name}' has no .manifest.json but trust store is configured. ` +
-                      `Run 'zen plugin sign --author=<id> ${entry.name}' to sign it.`,
+                      `Run 'zen plugin sign ${entry.name} --author=<id>' to sign it.`,
                   );
                 }
                 throw e;
@@ -702,7 +710,7 @@ export async function createZenithApp(
     }
 
     if (config.cloudCodePath) {
-      const isProduction = Deno.args.includes("--mode=production");
+      const isProduction = isProductionMode();
       if (!isProduction) {
         const cloudFunctions = engine["cloud-functions"] as CloudFunctionService | undefined;
         if (cloudFunctions?.loadCloudCode) {
