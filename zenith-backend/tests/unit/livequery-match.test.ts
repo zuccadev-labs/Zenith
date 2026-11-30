@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
-import { liveQueryWhere, matchesWhere } from "../../src/traits/realtime/match.ts";
+import { liveQueryWhere, matchesWhere, safeRegexSource } from "../../src/traits/realtime/match.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 
 const obj = {
@@ -54,4 +54,35 @@ Deno.test("livequery match: geo operators are refused at subscribe time", () => 
   );
   assertEquals(e.code, 102);
   assertEquals(liveQueryWhere({ n: 1 }), { n: 1 });
+});
+
+Deno.test("livequery match - $regex: catastrophic patterns are refused at subscribe time and never run", () => {
+  for (
+    const ok of ["^ab", "foo.*bar", "[a-z]+@x\\.com", "(ab)+", "(?:x|y)", "a{2,5}", "\\(a+\\)+"]
+  ) {
+    assert(safeRegexSource(ok), ok);
+    liveQueryWhere({ f: { $regex: ok } });
+  }
+  for (
+    const bad of [
+      "(a+)+$",
+      "(a|aa)*",
+      "((ab)*)+",
+      "(\\w+\\s?)*$",
+      "(a)\\1",
+      "(?<x>a)\\k<x>",
+      "x".repeat(257),
+      "(a",
+    ]
+  ) {
+    assert(!safeRegexSource(bad), bad);
+    assertThrows(() => liveQueryWhere({ f: { $regex: bad } }));
+  }
+  // Even if one reached the matcher, it is not compiled.
+  assertEquals(matchesWhere({ f: "a".repeat(40) + "!" }, { f: { $regex: "(a+)+$" } }), false);
+});
+
+Deno.test("livequery match - a dotted path never walks into the prototype", () => {
+  assertEquals(matchesWhere({ a: {} }, { "a.constructor": { $exists: true } }), false);
+  assertEquals(matchesWhere({ a: {} }, { "a.__proto__": { $exists: true } }), false);
 });

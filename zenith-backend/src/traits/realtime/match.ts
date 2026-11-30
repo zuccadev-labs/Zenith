@@ -21,6 +21,54 @@ const GEO = new Set([
   "$within",
 ]);
 
+/** Longest `$regex` a subscription may carry. */
+const MAX_REGEX_SOURCE = 256;
+
+/**
+ * Whether a client `$regex` is safe to run in the server process. V8's engine backtracks, so a pattern with a
+ * quantified group that itself holds a quantifier (`(a+)+`, `(a|aa)*`) or a backreference can take exponential
+ * time on a short string. Those are refused at subscribe time, together with anything longer than
+ * {@link MAX_REGEX_SOURCE}; what remains runs in linear or low polynomial time on inputs of at most
+ * {@link MAX_REGEX_INPUT} characters.
+ */
+export function safeRegexSource(src: string): boolean {
+  if (src.length > MAX_REGEX_SOURCE) return false;
+  if (/\\[1-9]|\\k</.test(src)) return false;
+  // A group closed by ")" and followed by a quantifier, whose body holds a quantifier or an alternation.
+  const stack: { quantified: boolean; alternation: boolean }[] = [];
+  let quantifiedInside = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") {
+      i++;
+      continue;
+    }
+    if (c === "[") {
+      const end = src.indexOf("]", i + 1);
+      if (end < 0) return false;
+      i = end;
+      continue;
+    }
+    if (c === "(") {
+      stack.push({ quantified: quantifiedInside, alternation: false });
+      quantifiedInside = false;
+      continue;
+    }
+    if (c === "|" && stack.length > 0) stack[stack.length - 1].alternation = true;
+    if (c === ")") {
+      const group = stack.pop();
+      if (!group) return false;
+      const next = src[i + 1];
+      const groupQuantified = next === "*" || next === "+" || next === "?" || next === "{";
+      if (groupQuantified && (quantifiedInside || group.alternation)) return false;
+      quantifiedInside = group.quantified || quantifiedInside || groupQuantified;
+      continue;
+    }
+    if (c === "*" || c === "+" || c === "{") quantifiedInside = true;
+  }
+  return stack.length === 0;
+}
+
 /** Longest string a `$regex` is run against: the expression runs in the server process, once per event. */
 const MAX_REGEX_INPUT = 10_000;
 
@@ -35,6 +83,12 @@ export function liveQueryWhere(where: Doc): Doc {
           `LiveQuery does not support ${k}.`,
         );
       }
+      if (k === "$regex" && (typeof x !== "string" || !safeRegexSource(x))) {
+        throw new ZenithError(
+          ZenithErrorCode.INVALID_QUERY,
+          `LiveQuery $regex must be at most ${MAX_REGEX_SOURCE} characters, without backreferences or nested quantifiers.`,
+        );
+      }
       walk(x, depth + 1);
     }
   };
@@ -46,6 +100,9 @@ function pathValue(obj: Doc, path: string): unknown {
   let cur: unknown = obj;
   for (const part of path.split(".")) {
     if (cur === null || cur === undefined || typeof cur !== "object") return undefined;
+    // Read only, never written; own properties only, so `__proto__` or `constructor` in a path reach nothing.
+    if (!Object.hasOwn(cur, part)) return undefined;
+    // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
     cur = (cur as Doc)[part];
   }
   return cur;
@@ -106,7 +163,10 @@ function regexOf(pattern: string, options: unknown): RegExp | null {
     if (f === "i" || f === "m" || f === "s") flags += f;
     if (f === "x") src = src.replace(/\\\s|\s+/g, (m) => (m.startsWith("\\") ? m : ""));
   }
+  if (!safeRegexSource(src)) return null;
   try {
+    // The source passed safeRegexSource: no backreferences, no nested quantifiers, at most 256 characters.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     return new RegExp(src, flags);
   } catch {
     return null;
