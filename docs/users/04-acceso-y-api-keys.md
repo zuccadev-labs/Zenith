@@ -14,7 +14,7 @@ cada servidor lo documenta en la `security` de cada operación.
 |---|---|---|
 | `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files` |
 | `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser` |
-| `master` | La master key, solo desde localhost | `/schemas`, `/files`, `/zen/*`, los módulos de negocio |
+| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, `/files`, `/zen/*`, los módulos de negocio |
 
 Lo decidí así en [ADR-013](../investigations/adr/13-composition-and-access.md): denegar por defecto y abrir ruta por
 ruta. Hoy están abiertas a usuarios `/classes` y `/batch` ([ADR-014](../investigations/adr/14-classes-for-users.md));
@@ -29,6 +29,7 @@ el resto se abre trait por trait ([Lo que falta](../development/10-lo-que-falta.
 | `Authorization: Bearer <valor>` | Un token de sesión, un token de acceso de engine-auth o una API key |
 | `X-API-Key`, `Zen-API-Key` o `X-Parse-REST-API-Key` | Una API key |
 | `X-Parse-Master-Key` (o `Zen-Master-Key`) | La master key. Fuera de localhost se rechaza y se avisa en el log |
+| `Zen-Internal-Token` | Un JWT firmado con la clave de la app: acceso master por red, de vida corta ([abajo](#acceso-master-por-red-zen-internal-token)) |
 
 Si una petición se autentica con una API key, la master key que traiga no se tiene en cuenta.
 
@@ -110,6 +111,58 @@ por una IP fija.
 La key nueva conserva los scopes, la lista de IP y la duración de la anterior. La anterior sigue valiendo durante
 el periodo de gracia: 24 h por defecto y 30 días como máximo.
 
+## Acceso master por red: `Zen-Internal-Token`
+
+La master key estática solo vale desde localhost. Un servicio mío que llama desde otra máquina (otro nodo, un job,
+un hook de despliegue) entra con `Zen-Internal-Token`: un JWT firmado con la clave RSA de la app. Lo acepto solo si
+cumple todo esto:
+
+- cabecera `alg: "RS256"`; cualquier otro algoritmo (`none`, `HS256`…) se rechaza sin mirar la firma;
+- firma válida con la clave pública de la app;
+- `sub` (quién llama: el nombre del nodo o del servicio), `iat` y `exp`;
+- `exp - iat` de 5 minutos como máximo, con 30 s de margen de reloj;
+- `aud`, si viene, igual al `appId`.
+
+Un token que viene y no cumple es un 401, nunca una petición anónima. Cada token, aceptado o no, deja una línea de
+auditoría (`event.dataset: zenith.internal_token`, con `sub` o el motivo del rechazo) y cuenta en la métrica
+`zenith_internal_token_total{outcome="accepted"|"rejected"}`.
+
+### Dónde vive la clave
+
+El arranque genera el par RSA la primera vez y lo guarda:
+
+| Entorno | Dónde | `Zen-Internal-Token` |
+|---|---|---|
+| Con `VAULT_ADDR` | Vault, `zenith/<appId>/jwt-keys` | Activo |
+| Desarrollo, sin Vault | MongoDB, `_GlobalConfig`, documento `jwt_keys` | Activo |
+| Producción, sin Vault | MongoDB | Apagado, salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` |
+
+En producción sin Vault lo apago porque la clave privada estaría en la base de datos, junto a los datos: quien
+pueda leerla (una copia de seguridad, una réplica de lectura, un usuario de informes) podría firmar tokens master.
+Leer la base se convertiría en acceso master. Si lo aceptas, `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` lo enciende; el
+arranque deja escrito en el log cuál de los tres casos aplica.
+
+### Cómo se firma uno
+
+Desde el propio servidor, con el engine que devuelve `createZenithApp`:
+
+```ts
+const token = engine.mintInternalToken!({ sub: "billing-job", ttlSec: 60 });
+```
+
+Desde otro servicio que lee la clave privada de Vault:
+
+```ts
+import { signInternalToken } from "@zuccadev-labs/zenith";
+
+const token = signInternalToken(privateKeyPem, { sub: "billing-job", appId: "miapp", ttlSec: 60 });
+await fetch("https://api.example.com/schemas", {
+  headers: { "X-Parse-Application-Id": "miapp", "Zen-Internal-Token": token },
+});
+```
+
+`ttlSec` vale 60 por defecto y no puede pasar de 300. Firma un token por llamada o por lote corto; no lo guardes.
+
 ## Límites de peticiones
 
 | Límite | Cuánto | Respuesta al pasarlo |
@@ -118,7 +171,7 @@ el periodo de gracia: 24 h por defecto y 30 días como máximo.
 | Por IP, en el resto de rutas | 100 por minuto | 429, código 155 |
 | Por API key | El de su tipo, o `--rpm` | Ver abajo |
 
-La master key no tiene límite por IP.
+La master key y `Zen-Internal-Token` no tienen límite por IP.
 
 Cuando una key pasa su límite, el resto de ese minuto recibe 429 con el código 155, igual que el límite por IP.
 
@@ -132,7 +185,7 @@ No hay cabeceras `X-RateLimit-*` en las respuestas normales, ni planes con lími
 
 | Respuesta | Cuándo |
 |---|---|
-| 401 | Credencial ausente, inválida, caducada, revocada o fuera de su lista de IP |
+| 401 | Credencial ausente, inválida, caducada, revocada o fuera de su lista de IP; un `Zen-Internal-Token` que no cumple o con el acceso por red apagado |
 | 403 | Credencial válida sin el scope de la ruta; una `pk_` que intenta escribir; una API key en `/zen/api-keys` |
 | 429 | Límite por IP o límite de la API key |
 

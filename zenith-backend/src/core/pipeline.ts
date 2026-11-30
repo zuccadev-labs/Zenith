@@ -14,6 +14,7 @@ import { ZenithError, ZenithErrors } from "./errors.ts";
 import type { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { extractAndVerifyKey, PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
+import { verifyInternalToken } from "../security/internal-token.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
 
@@ -64,6 +65,35 @@ export interface ExtractContextOpts {
   onMasterKey?: () => void;
   /** Called for each request authenticated by an API key, with the key's environment (live/test). */
   onApiKey?: (env: string) => void;
+  /** Called for each `Zen-Internal-Token` seen (`zenith_internal_token_total{outcome}`). */
+  onInternalToken?: (outcome: "accepted" | "rejected") => void;
+}
+
+/** One ECS line per `Zen-Internal-Token` seen, accepted or not: master access over the network is audited. */
+function auditInternalToken(
+  result: { ok: true; claims: { sub: string; exp: number } } | { ok: false; reason: string },
+  clientIp: string,
+  enabled: boolean,
+): void {
+  if (!enabled) return;
+  const line = JSON.stringify({
+    "@timestamp": new Date().toISOString(),
+    "log.level": result.ok ? "info" : "warn",
+    "event.kind": "event",
+    "event.category": "authentication",
+    "event.action": result.ok ? "internal_token.accepted" : "internal_token.rejected",
+    "event.dataset": "zenith.internal_token",
+    "event.outcome": result.ok ? "success" : "failure",
+    "client.ip": clientIp,
+    ...(result.ok
+      ? { "actor.id": result.claims.sub, "token.expires": result.claims.exp }
+      : { "reason": result.reason }),
+    "message": result.ok
+      ? `Zen-Internal-Token accepted for ${result.claims.sub}`
+      : `Zen-Internal-Token rejected: ${result.reason}`,
+  });
+  if (result.ok) console.log(line);
+  else console.warn(line);
 }
 
 // ─── Pasos Estándar del Pipeline ──────────────────────────────────────────────
@@ -75,8 +105,8 @@ export interface ExtractContextOpts {
  * que es inyectado por el handler de Deno.serve. X-Forwarded-For solo se confía
  * si la petición proviene de una IP en `trustedProxies`.
  *
- * [SecOps H-03] JWT `Zen-Internal-Token` valida firma RSA-SHA256 Y claims
- * (exp, iat, sub) para prevenir tokens eternos o de futuro.
+ * [SecOps H-03] `Zen-Internal-Token`: JWT RS256 con alg fijo, `sub`, `iat` y `exp` obligatorios, vida
+ * máxima de 5 minutos y `aud` igual al appId si viene (src/security/internal-token.ts). Uno inválido es 401.
  *
  * [SecOps H-2/H-3 mitigado] API keys estilo Stripe son el método de auth
  * preferido. Si se provee `apiKeyManager` y la request trae una key válida,
@@ -85,16 +115,20 @@ export interface ExtractContextOpts {
  */
 export function extractContext(
   optsOrConfigMasterKey: string | ExtractContextOpts,
-  publicKeyStr?: string,
-  trustedProxies: string[] = [],
+  legacyPublicKey?: string,
+  legacyTrustedProxies: string[] = [],
 ): PipelineStep {
   // Compat: aceptar signature vieja (string, string, string[]) o nueva (objeto)
   const opts: ExtractContextOpts = typeof optsOrConfigMasterKey === "string"
-    ? { configMasterKey: optsOrConfigMasterKey, publicKeyStr, trustedProxies }
+    ? {
+      configMasterKey: optsOrConfigMasterKey,
+      publicKeyStr: legacyPublicKey,
+      trustedProxies: legacyTrustedProxies,
+    }
     : optsOrConfigMasterKey;
   const {
     configMasterKey,
-    publicKeyStr: _pubKey,
+    publicKeyStr,
     trustedProxies: proxies = [],
     apiKeyManager,
     rateLimiter,
@@ -148,57 +182,26 @@ export function extractContext(
     let isMasterKeyValid = false;
     let apiKeyCtx: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
 
-    // ── Zero-Trust JWT MasterKey Authentication (H-03 mejorado) ───────────────
+    // ── Zen-Internal-Token: master access over the network (src/security/internal-token.ts) ────────
+    // A token that is present and does not verify is a 401, never a silent fall back to anonymous: the
+    // caller meant to be master and must learn it is not. Before, the options form dropped the public key
+    // (it was destructured as `_pubKey` and the legacy positional parameter was read), so no token was ever
+    // accepted.
     const internalToken = headers.get("Zen-Internal-Token");
-    if (internalToken && publicKeyStr) {
-      try {
-        const nodeCrypto = await import("node:crypto");
-        const parts = internalToken.split(".");
-        if (parts.length === 3) {
-          // Verificar firma RSA-SHA256
-          const verify = nodeCrypto.createVerify("RSA-SHA256");
-          verify.update(`${parts[0]}.${parts[1]}`);
-          verify.end();
-          const signature = parts[2].replace(/-/g, "+").replace(/_/g, "/");
-          const isSignatureValid = verify.verify(publicKeyStr, signature, "base64");
-
-          if (isSignatureValid) {
-            // [H-03] Decodificar y validar claims del payload
-            const payloadJson = Buffer.from(
-              parts[1].replace(/-/g, "+").replace(/_/g, "/"),
-              "base64",
-            ).toString("utf-8");
-            const payload = JSON.parse(payloadJson);
-
-            const nowSeconds = Math.floor(Date.now() / 1000);
-            const clockSkewSeconds = 30; // Tolerancia de reloj de 30 segundos
-
-            // `exp` is required: a token without it gave master access forever.
-            if (typeof payload.exp !== "number") {
-              console.warn(`[SecOps] JWT rechazado: falta el claim 'exp'`);
-            } // Verificar expiración (exp)
-            else if (nowSeconds > payload.exp + clockSkewSeconds) {
-              console.warn(
-                `[SecOps] JWT rechazado: token expirado (exp=${payload.exp}, now=${nowSeconds})`,
-              );
-            } // Verificar issued-at no es del futuro (iat)
-            else if (payload.iat && payload.iat > nowSeconds + clockSkewSeconds) {
-              console.warn(
-                `[SecOps] JWT rechazado: token emitido en el futuro (iat=${payload.iat}, now=${nowSeconds})`,
-              );
-            } // Verificar sub está presente (identidad del nodo)
-            else if (!payload.sub) {
-              console.warn(
-                `[SecOps] JWT rechazado: falta el claim 'sub' (identidad del nodo emisor)`,
-              );
-            } else {
-              isMasterKeyValid = true;
-            }
-          }
-        }
-      } catch (_e) {
-        // Fallo silencioso — no conceder acceso
+    if (internalToken) {
+      const result = publicKeyStr
+        ? verifyInternalToken(internalToken, publicKeyStr, { appId: expectedAppId })
+        : { ok: false as const, reason: "disabled" as const };
+      auditInternalToken(result, resolvedClientIp, doAudit);
+      opts.onInternalToken?.(result.ok ? "accepted" : "rejected");
+      if (!result.ok) {
+        throw ZenithErrors.unauthorized(
+          result.reason === "disabled"
+            ? "Zen-Internal-Token is not enabled on this server."
+            : "Invalid Zen-Internal-Token.",
+        );
       }
+      isMasterKeyValid = true;
     }
 
     // ── API Key Authentication (Stripe-style) — método preferido ────────────

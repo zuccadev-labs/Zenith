@@ -78,6 +78,7 @@ secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista com
 | `ENGINE_AUTH_PROVIDER` | env | Proveedor de contraseñas para `/login`: `local` (por defecto) o el id de un proveedor LDAP |
 | `ENGINE_AUTH_SESSION_KEY` | secret | Sella los refresh tokens guardados en `_Session`; el mismo valor en todas las réplicas. Obligatoria con `ENGINE_AUTH_ISSUER` |
 | `ZENITH_TRUSTED_PROXIES` | env | IPs del ingress controller separadas por comas. Solo de ellas se lee `X-Forwarded-For`; sin ella todos los clientes comparten la IP del controller en los límites de peticiones |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE` | env | `mongo` enciende `Zen-Internal-Token` en producción sin Vault, con su clave de firma en MongoDB. Sin Vault y sin ella, el acceso master por red está apagado |
 | `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Credenciales del almacenamiento de objetos. En producción, sin ellas el cliente S3 no tiene credenciales y el almacenamiento falla al usarse |
 
 Cada variable `ENGINE_AUTH_*` puede definirse por app con el prefijo `APP1_`/`APP2_` (`APP2_ENGINE_AUTH_AUDIENCE`).

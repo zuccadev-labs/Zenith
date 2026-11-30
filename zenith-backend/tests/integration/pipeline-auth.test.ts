@@ -17,7 +17,11 @@
 
 // deno-lint-ignore-file no-unused-vars
 import { assertEquals, assertExists, type assertNotEquals, assertStrictEquals } from "@std/assert";
+import { assertThrows } from "@std/assert";
+import { createHmac, generateKeyPairSync } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { extractContext } from "../../src/core/pipeline.ts";
+import { internalTokenPolicy, signInternalToken } from "../../src/security/internal-token.ts";
 import { ApiKeyManager } from "../../src/security/api-keys/manager.ts";
 import { InMemoryStore } from "../../src/security/api-keys/store.ts";
 import { PerKeyRateLimiter } from "../../src/security/api-keys/middleware.ts";
@@ -529,37 +533,136 @@ Deno.test("integration - API key over its per-minute limit answers 429 (code 155
   assertEquals(error.code, 155);
 });
 
-Deno.test("integration - Zen-Internal-Token: master only with a valid signature and an exp in the future", async () => {
+// ─── Zen-Internal-Token ─────────────────────────────────────────────────────
+
+async function internalTokenRig() {
   const nodeCrypto = await import("node:crypto");
-  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  const b64url = (v: string | Buffer) =>
+  const pair = () => {
+    const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+    });
+    return {
+      pub: publicKey.export({ type: "spki", format: "pem" }).toString(),
+      priv: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    };
+  };
+  const good = pair();
+  const other = pair();
+  const b64url = (v: string | Uint8Array) =>
     Buffer.from(v).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const mint = (claims: Record<string, unknown>) => {
-    const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  /** A hand-made token, to build the broken ones signInternalToken refuses to produce. */
+  const raw = (
+    header: Record<string, unknown>,
+    claims: Record<string, unknown>,
+    privPem = good.priv,
+  ) => {
+    const head = b64url(JSON.stringify(header));
     const body = b64url(JSON.stringify(claims));
-    const sig = nodeCrypto.createSign("RSA-SHA256").update(`${head}.${body}`).sign(privateKey);
+    const sig = nodeCrypto.createSign("RSA-SHA256").update(`${head}.${body}`).sign(privPem);
     return `${head}.${body}.${b64url(sig)}`;
   };
   const rig = await newRig();
-  // The legacy signature (masterKey, publicKey) is the only one that passes the public key today: the
-  // options form drops it (development/10-lo-que-falta.md), so the server never accepts these tokens.
-  const step = extractContext(rig.configMasterKey, pem);
+  // The options form, as server.trait.ts builds it: before, it dropped the public key and no token passed.
+  const step = extractContext({
+    configMasterKey: rig.configMasterKey,
+    publicKeyStr: good.pub,
+    appId: "app1",
+    audit: false,
+  });
+  const as = async (token: string) => {
+    try {
+      const ctx = await step(
+        makeRequest({ headers: { "zen-internal-token": token }, socketIp: "203.0.113.42" }),
+        PIPELINE_BASE_CTX,
+      );
+      return { master: ctx.masterKey, status: 200 };
+    } catch (e) {
+      return { master: undefined, status: (e as any).httpStatus as number };
+    }
+  };
+  return { good, other, raw, as, b64url, rig };
+}
+
+Deno.test("integration - Zen-Internal-Token: a valid token is master from a non-local address (options form)", async () => {
+  const { good, as } = await internalTokenRig();
+  const token = signInternalToken(good.priv, { sub: "node-1", appId: "app1", ttlSec: 60 });
+  assertEquals(await as(token), { master: true, status: 200 });
+  // Without aud it is accepted too: the key is already one per app.
+  assertEquals(await as(signInternalToken(good.priv, { sub: "node-1" })), {
+    master: true,
+    status: 200,
+  });
+});
+
+Deno.test("integration - Zen-Internal-Token: every broken token is a 401, never anonymous", async () => {
+  const { good, other, raw, as, b64url } = await internalTokenRig();
   const now = Math.floor(Date.now() / 1000);
-  const originalWarn = console.warn;
-  console.warn = () => {};
-  const as = async (token: string) =>
-    (await step(
-      makeRequest({ headers: { "zen-internal-token": token }, socketIp: "203.0.113.42" }),
+  const rs = { alg: "RS256", typ: "JWT" };
+  const cases: Record<string, string> = {
+    "expired": raw(rs, { sub: "n", iat: now - 600, exp: now - 400 }),
+    "no exp": raw(rs, { sub: "n", iat: now }),
+    "no iat": raw(rs, { sub: "n", exp: now + 60 }),
+    "no sub": raw(rs, { iat: now, exp: now + 60 }),
+    "lifetime over 5 minutes": raw(rs, { sub: "n", iat: now, exp: now + 3600 }),
+    "issued in the future": raw(rs, { sub: "n", iat: now + 600, exp: now + 700 }),
+    "wrong key": signInternalToken(other.priv, { sub: "n", appId: "app1" }),
+    "wrong audience": signInternalToken(good.priv, { sub: "n", appId: "app2" }),
+    "alg none": `${b64url(JSON.stringify({ alg: "none" }))}.${
+      b64url(JSON.stringify({ sub: "n", iat: now, exp: now + 60 }))
+    }.`,
+    "alg HS256 signed with the public key": (() => {
+      const head = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+      const body = b64url(JSON.stringify({ sub: "n", iat: now, exp: now + 60 }));
+      const mac = createHmac("sha256", good.pub).update(`${head}.${body}`).digest();
+      return `${head}.${body}.${b64url(mac)}`;
+    })(),
+    "tampered claims": (() => {
+      const [h, , s] = signInternalToken(good.priv, { sub: "n", appId: "app1" }).split(".");
+      return `${h}.${b64url(JSON.stringify({ sub: "admin", iat: now, exp: now + 60 }))}.${s}`;
+    })(),
+    "garbage": "not-a-jwt",
+  };
+  for (const [name, token] of Object.entries(cases)) {
+    assertEquals(await as(token), { master: undefined, status: 401 }, name);
+  }
+});
+
+Deno.test("integration - Zen-Internal-Token: with the keys off (production without Vault) a token is a 401", async () => {
+  const { good } = await internalTokenRig();
+  const step = extractContext({ configMasterKey: "x".repeat(64), publicKeyStr: "", audit: false });
+  let status = 0;
+  try {
+    await step(
+      makeRequest({
+        headers: { "zen-internal-token": signInternalToken(good.priv, { sub: "n" }) },
+        socketIp: "203.0.113.42",
+      }),
       PIPELINE_BASE_CTX,
-    )).masterKey;
-  const valid = await as(mint({ sub: "node-1", iat: now, exp: now + 60 }));
-  const noExp = await as(mint({ sub: "node-1", iat: now }));
-  const expired = await as(mint({ sub: "node-1", iat: now - 600, exp: now - 300 }));
-  console.warn = originalWarn;
-  assertEquals(valid, true);
-  assertEquals(noExp, undefined, "a token without exp would never expire");
-  assertEquals(expired, undefined);
+    );
+  } catch (e) {
+    status = (e as any).httpStatus;
+  }
+  assertEquals(status, 401);
+});
+
+Deno.test("Zen-Internal-Token: the key store policy", () => {
+  assertEquals(internalTokenPolicy({ vault: true, production: true }).enabled, true);
+  assertEquals(internalTokenPolicy({ vault: false, production: false }).enabled, true);
+  assertEquals(internalTokenPolicy({ vault: false, production: true }).enabled, false);
+  assertEquals(
+    internalTokenPolicy({ vault: false, production: true, keystore: "mongo" }).enabled,
+    true,
+  );
+});
+
+Deno.test("Zen-Internal-Token: signInternalToken refuses a lifetime over 5 minutes and an empty sub", () => {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" },
+  });
+  assertThrows(() => signInternalToken(privateKey, { sub: "n", ttlSec: 301 }));
+  assertThrows(() => signInternalToken(privateKey, { sub: "" }));
 });
 
 Deno.test("integration - a session token as Bearer does not hide the API key in X-API-Key", async () => {

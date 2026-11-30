@@ -3,7 +3,7 @@
  *
  * @barrits-trait
  * @barrits-summary ZenithCoreServer
- * @barrits-provides getHandler, initKeys
+ * @barrits-provides getHandler, initKeys, mintInternalToken
  * @barrits-consumes authentication, ratelimit, telemetry
  * @barrits-tags uses:billing-metering
  * @barrits-state serverInstance
@@ -25,25 +25,41 @@ import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
 import { PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
+import { signInternalToken } from "../security/internal-token.ts";
 
 export const ServerTrait = createTraitDescriptor({
   name: "ZenithCoreServer",
-  provides: ["getHandler", "initKeys"],
+  provides: ["getHandler", "initKeys", "mintInternalToken"],
   consumes: ["authentication", "ratelimit", "telemetry"],
   tags: ["uses:billing-metering"],
   state: ["serverInstance"],
   runtimes: ["deno"],
   create: (deps: Record<string, unknown>) => {
     let _publicKey = "";
+    let _privateKey = "";
+    let _appId: string | undefined;
     // [H-2/H-3 mitigation] API key manager + rate limiter, one per app. The store depends on the
     // app's database (MongoDB when available), so it is built with the first handler.
     let apiKeys: { manager: ApiKeyManager; store: ReturnType<typeof apiKeyStoreFor> } | null = null;
     const perKeyRateLimiter = new PerKeyRateLimiter();
     return {
-      initKeys: (_privateKey: string, publicKey: string) => {
+      // Empty keys turn Zen-Internal-Token off: the boot passes them empty in production without Vault
+      // (internalTokenPolicy in src/security/internal-token.ts).
+      initKeys: (privateKey: string, publicKey: string) => {
+        _privateKey = privateKey;
         _publicKey = publicKey;
       },
+      /** A `Zen-Internal-Token` for this app, signed with its key: master access for `sub`, `ttlSec` ≤ 300. */
+      mintInternalToken: (opts: { sub: string; ttlSec?: number }) => {
+        if (!_privateKey) {
+          throw new Error(
+            "Zen-Internal-Token is off on this server (production without Vault; see ZENITH_INTERNAL_TOKEN_KEYSTORE).",
+          );
+        }
+        return signInternalToken(_privateKey, { ...opts, appId: _appId });
+      },
       getHandler: (config: ZenithConfig) => {
+        _appId = config.appId;
         // barrits hands every composed capability, live, under `traits`.
         const caps = (deps as any).traits as Record<string, any>;
         const obs = caps["telemetry"];
@@ -83,6 +99,8 @@ export const ServerTrait = createTraitDescriptor({
             onMasterKey: () => caps["metric-registry"]?.increment("zenith_master_key_usage_total"),
             onApiKey: (env) =>
               caps["metric-registry"]?.increment("zenith_api_key_requests_total", { env }),
+            onInternalToken: (outcome) =>
+              caps["metric-registry"]?.increment("zenith_internal_token_total", { outcome }),
           }),
           applyCORS("*"),
           validateAppId(config.appId),

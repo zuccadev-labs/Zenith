@@ -10,7 +10,8 @@ completa, con reglas, patrones y verificación, está en `docs/agents/README.md`
 - Una pieza del motor es un trait con una entrada en `zenith-backend/src/traits/catalog.ts`. Un comando de `zen`
   es un trait en `zenith-cli/commands/registry.ts`.
 - Cada ruta declara `access` (`public`, `user` o `master`); sin declarar es `master`. La master key solo vale desde
-  localhost. `Zen-Internal-Token` está en el código, pero el servidor no lo acepta hoy: no lo documentes como acceso.
+  localhost. `Zen-Internal-Token` (JWT RS256, vida de 5 min como máximo) es el acceso master por red; en
+  producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (`docs/users/04-acceso-y-api-keys.md`).
 - Verificación: la tabla de `docs/agents/README.md`. Un cambio que toca rutas, comandos, piezas o errores pasa
   también `tools/docs-coverage.ts`.
 - Documentación en `docs/`, en español, por áreas (`users`, `agents`, `development`, `investigations`,

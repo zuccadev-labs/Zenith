@@ -51,9 +51,9 @@ que no declaran nada son `master`. El `/openapi.json` en vivo documenta exactame
 router, con ese acceso como su `security`.
 
 - **Master key:** la clave estática solo se acepta desde localhost. Una dirección reenviada
-  (`X-Forwarded-For`, aunque venga de un proxy de confianza) nunca cuenta como localhost. El código tiene
-  además un camino con un `Zen-Internal-Token` firmado (JWT) para acceso master por la red, pero hoy el
-  servidor nunca lo acepta: no hay que contar con él.
+  (`X-Forwarded-For`, aunque venga de un proxy de confianza) nunca cuenta como localhost. El acceso master
+  por la red usa un `Zen-Internal-Token`: un JWT RS256 firmado con la clave de la app, de 5 minutos como
+  máximo. En producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`.
 - **API keys:** una key llega a una ruta `user` solo dentro de sus scopes (`data:read`, `data:write`…), y una
   ruta que no declara scope no acepta API keys. Cualquier key puede limitarse a IPs o rangos CIDR
   (`allowedIps`). El scope `*` actúa como la master key, así que es solo para keys secretas (`sk_`), que

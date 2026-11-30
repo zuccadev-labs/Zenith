@@ -52,9 +52,9 @@ Routes that declare nothing are `master`. The live `/openapi.json` documents exa
 router mounts, with this access as its `security`.
 
 - **Master key:** the static key is accepted only from localhost. A forwarded address
-  (`X-Forwarded-For`, even from a trusted proxy) never counts as localhost. The code also has a signed
-  `Zen-Internal-Token` (JWT) path for network master access, but the server never accepts it today:
-  do not rely on it.
+  (`X-Forwarded-For`, even from a trusted proxy) never counts as localhost. Master access over the network
+  takes a `Zen-Internal-Token`: an RS256 JWT signed with the app's key, living 5 minutes at most. In
+  production without Vault it is off unless `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`.
 - **API keys:** a key reaches a `user` route only within its scopes (`data:read`, `data:write`…), and
   a route that declares no scope does not accept API keys. Any key may be locked to IPs or CIDR ranges
   (`allowedIps`). Scope `*` acts as the master key, so it is only for secret keys (`sk_`), which must

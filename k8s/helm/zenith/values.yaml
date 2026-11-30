@@ -145,6 +145,11 @@ env:
   # it every client behind the ingress shares the controller's IP (rate limits, engine-auth login lockout).
   # - name: ZENITH_TRUSTED_PROXIES
   #   value: 10.0.0.5,10.0.0.6
+  # Zen-Internal-Token (master access over the network) signs with a key from Vault. Without VAULT_ADDR it is
+  # off in production; "mongo" turns it on with the key in MongoDB, so whoever reads the database could
+  # mint master tokens.
+  # - name: ZENITH_INTERNAL_TOKEN_KEYSTORE
+  #   value: mongo
 
 # ── Secret References (Kubernetes Secrets) ───────────────────────────────────
 # Crea el secret con:

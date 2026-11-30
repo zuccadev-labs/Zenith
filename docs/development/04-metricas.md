@@ -45,6 +45,7 @@ raspaba nada.
 | `http_request_duration_seconds` | histogram (buckets de Prometheus, 5 ms – 10 s) | `method`, `route` | ídem |
 | `zenith_master_key_usage_total` | counter | — | `core/pipeline.ts` (`onMasterKey`), solo la master key estática |
 | `zenith_api_key_requests_total` | counter | `env` (`live`/`test`) | `core/pipeline.ts` (`onApiKey`) |
+| `zenith_internal_token_total` | counter | `outcome` (`accepted`/`rejected`) | `core/pipeline.ts` (`onInternalToken`), cada `Zen-Internal-Token` recibido. La alerta `ZenithInternalTokenRejected` salta con rechazos durante 5 min |
 | `zenith_circuit_breaker_state` | gauge (1 el estado actual, 0 los demás) | `circuit`, `state` (`CLOSED`/`OPEN`/`HALF_OPEN`) | `resilience/circuit.breaker.trait.ts` |
 | `zenith_jobs_total` | counter | `type`, `result` | cola duradera ([ADR-017](../investigations/adr/17-webhooks-hooks-event-bus.md)) |
 | `zenith_job_duration_ms` | summary (count y sum) | `type`, `result` | ídem |
@@ -72,7 +73,7 @@ de objetos da `unmatched`.
 
 ## Alertas
 
-La fuente es `observability/prometheus/zenith-alerts.yaml` (28 reglas). El chart incluye una copia en
+La fuente es `observability/prometheus/zenith-alerts.yaml` (29 reglas). El chart incluye una copia en
 `k8s/helm/zenith/files/` y el CI comprueba con `cmp` que sea idéntica. `prometheusRule.groups` solo sirve para grupos
 extra, y está vacío en `values.yaml` y en `values-prod.yaml`. Antes, producción repetía 7 reglas, con etiquetas que el
 código no emite, y promtool las rechazaba por duplicadas.

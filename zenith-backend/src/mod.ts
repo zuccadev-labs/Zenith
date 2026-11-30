@@ -55,6 +55,7 @@ import { MongoClient } from "mongodb";
 import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
+import { internalTokenPolicy } from "./security/internal-token.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createNeo4jAdapter } from "./adapters/database/neo4j.adapter.ts";
@@ -82,6 +83,13 @@ export {
   createOpenAIEmbedProvider,
 } from "./traits/vectordb/vectordb.trait.ts";
 export type { EmbedFn } from "./traits/vectordb/vectordb.trait.ts";
+// Zen-Internal-Token: mint and check outside the engine (a service holding the key from Vault).
+export {
+  INTERNAL_TOKEN_MAX_LIFETIME_SEC,
+  signInternalToken,
+  verifyInternalToken,
+} from "./security/internal-token.ts";
+export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
 export { installERPPlugin } from "./plugins/erp.plugin.ts";
@@ -571,7 +579,29 @@ export async function createZenithApp(
       }
     }
 
-    if (engine.initKeys) engine.initKeys(privateKeyStr, publicKeyStr);
+    // Zen-Internal-Token signs with this pair. In production without Vault it stays off unless the operator
+    // accepts the key living in MongoDB (internalTokenPolicy): whoever reads the database could mint master
+    // tokens.
+    const internalTokens = internalTokenPolicy({
+      vault: !!vaultAddr,
+      production: isProductionMode(),
+      keystore: Deno.env.get("ZENITH_INTERNAL_TOKEN_KEYSTORE"),
+    });
+    if (internalTokens.enabled) {
+      console.log(`[ZenithBoot] 🔑 Zen-Internal-Token on (${internalTokens.reason}).`);
+    } else {
+      console.warn(
+        `[ZenithBoot] Zen-Internal-Token off: ${internalTokens.reason}. The signing key would sit in MongoDB, ` +
+          "so anyone who can read the database could mint master tokens. Configure VAULT_ADDR, or set " +
+          "ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo to accept that.",
+      );
+    }
+    if (engine.initKeys) {
+      engine.initKeys(
+        internalTokens.enabled ? privateKeyStr : "",
+        internalTokens.enabled ? publicKeyStr : "",
+      );
+    }
 
     if (engine.schema_init) await engine.schema_init(config);
     if (engine.observability_init) engine.observability_init();

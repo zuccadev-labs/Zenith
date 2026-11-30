@@ -151,8 +151,10 @@ export interface AiService {
  * Exposed by CryptoTrait.
  */
 export interface CryptoService {
-  /** Injects the RSA key pair (PEM) used to sign and verify JWTs. */
+  /** Injects the RSA key pair (PEM) used to sign and verify JWTs. Empty keys turn Zen-Internal-Token off. */
   initKeys: (privateKey: string, publicKey: string) => void;
+  /** Mints a `Zen-Internal-Token` for this app (RS256, `aud` = appId, `ttlSec` ≤ 300, default 60). */
+  mintInternalToken: (opts: { sub: string; ttlSec?: number }) => string;
 }
 
 /**
@@ -237,6 +239,8 @@ export interface EngineAPI {
   ai_init?: AiService["ai_init"];
   /** Injects the RSA keys used for JWTs. */
   initKeys?: CryptoService["initKeys"];
+  /** Mints a `Zen-Internal-Token` (master access over the network) for this app. */
+  mintInternalToken?: CryptoService["mintInternalToken"];
   /** Sets the E2EE mode. */
   setE2EEMode?: MediaService["setE2EEMode"];
   /** Takes over a media streaming WebSocket. */
