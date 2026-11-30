@@ -62,5 +62,8 @@ jobs:
         run: |
           version="$(jq -r .version package.json)"
           [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but package.json says $version"; exit 1; }
-          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi
-          npm publish --provenance --access public
+          # No install scripts in a job that can mint an npm publishing token: dependencies install with
+          # --ignore-scripts and the build runs explicitly (prepublishOnly is skipped for the same reason).
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; fi
+          if jq -e '.scripts.build' package.json > /dev/null; then npm run build; fi
+          npm publish --provenance --access public --ignore-scripts

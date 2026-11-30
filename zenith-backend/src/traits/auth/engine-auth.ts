@@ -92,6 +92,8 @@ export interface Identity {
 
 /** Parse Server error: `{code, error}` with an HTTP status. */
 export class ParseError extends Error {
+  /** engine-auth's own error code (`invalid_grant`, …) when the error came from it. */
+  engineError?: string;
   constructor(readonly code: number, message: string, readonly status = 400) {
     super(message);
     this.name = "ParseError";
@@ -104,6 +106,7 @@ export const P = {
   INTERNAL_SERVER_ERROR: 1,
   CONNECTION_FAILED: 100,
   OBJECT_NOT_FOUND: 101,
+  INVALID_KEY_NAME: 105,
   INVALID_JSON: 107,
   VALIDATION_ERROR: 142,
   INVALID_EMAIL_ADDRESS: 125,
@@ -233,6 +236,7 @@ export class EngineAuthFacade {
   readonly #rawKey: Uint8Array;
   #jwks: { keys: unknown[] } | null = null;
   #jwksAt = 0;
+  #jwksFailedAt = 0;
   readonly #cache = new Map<string, { id: Identity; until: number }>();
 
   constructor(cfg: EngineAuthConfig, db: AuthCrud, opts: FacadeOptions = {}) {
@@ -282,6 +286,11 @@ export class EngineAuthFacade {
         "An email is required (engine-auth accounts are reached by email).",
       );
     }
+    // Internal fields (`_rperm`, `_wperm`, any `_…`) and keys Mongo cannot store (`$`, `.`) are refused
+    // before engine-auth creates the account: before, `_rperm` went into _User, and a `$` key made the
+    // insert fail after the account existed.
+    const bad = Object.keys(body).find((k) => !RESERVED.has(k) && /^_|[$.]/.test(k));
+    if (bad) throw new ParseError(P.INVALID_KEY_NAME, `Invalid field name: ${bad}.`, 400);
     const tokens = await this.#engine<Tokens>("/api/signup", {
       clientId: this.#cfg.clientId,
       email,
@@ -507,8 +516,10 @@ export class EngineAuthFacade {
         refresh_token: refresh,
       });
     } catch (e) {
-      if (e instanceof ParseError && e.status === 400) {
+      if (e instanceof ParseError && e.engineError === "invalid_grant") {
         // invalid_grant: the session ended in engine-auth (logout elsewhere, disabled account, reuse).
+        // Only then: before, any 4xx (a proxy's 403, a misrouted 404, invalid_client) deleted it, so a
+        // transient misconfiguration logged out everyone who refreshed during it.
         await this.#db.delete(SESSIONS, doc.objectId);
       } else {
         // engine-auth unreachable: deny this request, keep the session for when it is back.
@@ -623,6 +634,9 @@ export class EngineAuthFacade {
   async #loadJwks(force: boolean): Promise<boolean> {
     const age = Date.now() - this.#jwksAt;
     if (this.#jwks && (force ? age < JWKS_MIN_REFETCH_MS : age < JWKS_TTL_MS)) return false;
+    // Without a set yet, a failed fetch still waits 30 s: before, while engine-auth was down every bearer
+    // that looked like a JWT triggered a fetch that could hang for 10 s.
+    if (!this.#jwks && Date.now() - this.#jwksFailedAt < JWKS_MIN_REFETCH_MS) return false;
     try {
       const r = await this.#fetch(`${this.#cfg.url}/.well-known/jwks.json`, {
         redirect: "error",
@@ -637,6 +651,7 @@ export class EngineAuthFacade {
     } catch (e) {
       this.#log(`JWKS fetch failed: ${(e as Error).message}`);
       this.#jwksAt = Date.now() - JWKS_TTL_MS + JWKS_MIN_REFETCH_MS; // retry in 30 s, keep the old set
+      this.#jwksFailedAt = Date.now();
       return false;
     }
   }
@@ -690,7 +705,12 @@ export class EngineAuthFacade {
     try {
       body = text ? JSON.parse(text) : {};
     } catch { /* non-JSON error page */ }
-    if (!r.ok) throw fromEngine(r.status, body as { error?: string; error_description?: string });
+    if (!r.ok) {
+      const engineBody = body as { error?: string; error_description?: string };
+      const err = fromEngine(r.status, engineBody);
+      if (typeof engineBody.error === "string") err.engineError = engineBody.error;
+      throw err;
+    }
     return body;
   }
 

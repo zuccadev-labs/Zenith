@@ -526,3 +526,36 @@ Deno.test("integration - API key over its per-minute limit answers 429 (code 155
   assertEquals(error.httpStatus, 429);
   assertEquals(error.code, 155);
 });
+
+Deno.test("integration - Zen-Internal-Token: master only with a valid signature and an exp in the future", async () => {
+  const nodeCrypto = await import("node:crypto");
+  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  const b64url = (v: string | Buffer) =>
+    Buffer.from(v).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const mint = (claims: Record<string, unknown>) => {
+    const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    const body = b64url(JSON.stringify(claims));
+    const sig = nodeCrypto.createSign("RSA-SHA256").update(`${head}.${body}`).sign(privateKey);
+    return `${head}.${body}.${b64url(sig)}`;
+  };
+  const rig = await newRig();
+  // The legacy signature (masterKey, publicKey) is the only one that passes the public key today: the
+  // options form drops it (development/10-lo-que-falta.md), so the server never accepts these tokens.
+  const step = extractContext(rig.configMasterKey, pem);
+  const now = Math.floor(Date.now() / 1000);
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  const as = async (token: string) =>
+    (await step(
+      makeRequest({ headers: { "zen-internal-token": token }, socketIp: "203.0.113.42" }),
+      PIPELINE_BASE_CTX,
+    )).masterKey;
+  const valid = await as(mint({ sub: "node-1", iat: now, exp: now + 60 }));
+  const noExp = await as(mint({ sub: "node-1", iat: now }));
+  const expired = await as(mint({ sub: "node-1", iat: now - 600, exp: now - 300 }));
+  console.warn = originalWarn;
+  assertEquals(valid, true);
+  assertEquals(noExp, undefined, "a token without exp would never expire");
+  assertEquals(expired, undefined);
+});

@@ -334,7 +334,12 @@ export const FileStorageTrait = createTraitDescriptor({
             // which sends it as X-Forwarded-Prefix). Only a plain path prefix is accepted.
             const prefix = req.headers.get("x-forwarded-prefix") ?? "";
             const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
-            return new Response(JSON.stringify({ url: `${mount}${path}`, expiresIn }), {
+            // The app id goes in the query: the pipeline requires it on every request, and whoever
+            // opens a signed URL sends no headers. Before, the URL answered 401.
+            const appId = typeof ctx?.appId === "string" && ctx.appId
+              ? `&appId=${encodeURIComponent(ctx.appId)}`
+              : "";
+            return new Response(JSON.stringify({ url: `${mount}${path}${appId}`, expiresIn }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });

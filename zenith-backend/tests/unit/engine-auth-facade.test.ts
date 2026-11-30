@@ -1,0 +1,149 @@
+/**
+ * EngineAuthFacade without the real engine: fetch and the zutool feature are injected
+ * (FacadeOptions). Covers the error paths that the end-to-end tests (real binary) cannot force:
+ * sign-up field names, refresh failures that must not end a session, and the JWKS backoff.
+ */
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import { type AuthCrud, EngineAuthFacade, ParseError } from "../../src/traits/auth/engine-auth.ts";
+
+type Row = Record<string, any>;
+
+/** In-memory AuthCrud: equality and `$lt`, enough for the facade. */
+function memCrud() {
+  const tables: Record<string, Row[]> = {};
+  const t = (c: string) => (tables[c] ??= []);
+  let seq = 0;
+  const match = (r: Row, w: Row = {}) =>
+    Object.entries(w).every(([k, v]) =>
+      v && typeof v === "object" && "$lt" in v ? r[k] < (v as { $lt: number }).$lt : r[k] === v
+    );
+  const crud: AuthCrud = {
+    find: async (c, q) => t(c).filter((r) => match(r, q.where)).map((r) => ({ ...r })),
+    findOne: async (c, q) => {
+      const r = t(c).find((x) => match(x, q.where));
+      return r ? { ...r } : null;
+    },
+    insert: async (c, d) => {
+      const row = { objectId: d.objectId ?? `o${++seq}`, ...d };
+      t(c).push(row);
+      return { ...row };
+    },
+    update: async (c, id, d) => {
+      const r = t(c).find((x) => x.objectId === id);
+      if (r) Object.assign(r, d);
+      return r;
+    },
+    updateIf: async (c, id, cond, d) => {
+      const r = t(c).find((x) => x.objectId === id && match(x, cond));
+      if (!r) return null;
+      Object.assign(r, d);
+      return { ...r };
+    },
+    delete: async (c, id) => {
+      tables[c] = t(c).filter((x) => x.objectId !== id);
+    },
+  };
+  return { crud, tables };
+}
+
+const b64u = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const jwt = (claims: Row) => `eyJhbGciOiJFUzI1NiJ9.${b64u(JSON.stringify(claims))}.sig`;
+const tokens = (exp: number) => ({
+  access_token: jwt({ sub: "u1", exp }),
+  refresh_token: "rt-1",
+  token_type: "Bearer",
+  expires_in: 900,
+});
+
+/** A fake engine-auth: each path answers what the test sets; every call is recorded. */
+function fakeEngine() {
+  const calls: string[] = [];
+  const answers: Record<string, () => Response> = {
+    "/.well-known/jwks.json": () => Response.json({ keys: [] }),
+    "/api/signup": () => Response.json(tokens(Math.floor(Date.now() / 1000) + 900)),
+  };
+  const fetchFn = (async (input: string | URL | Request) => {
+    const path = new URL(String(input instanceof Request ? input.url : input)).pathname;
+    calls.push(path);
+    const a = answers[path];
+    return a ? a() : new Response("not found", { status: 404 });
+  }) as typeof fetch;
+  const feature = {
+    call: <T>(_op: string, _args: unknown) =>
+      ({ sub: "u1", groups: [], scope: "", client_id: "zenith" }) as T,
+  };
+  return { calls, answers, fetchFn, feature };
+}
+
+const cfg = {
+  issuer: "https://auth.test",
+  clientId: "zenith",
+  audience: "https://api.test",
+  sessionKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))),
+};
+
+function facade() {
+  const db = memCrud();
+  const engine = fakeEngine();
+  const f = new EngineAuthFacade(cfg, db.crud, {
+    fetch: engine.fetchFn,
+    feature: engine.feature as never,
+    log: () => {},
+  });
+  return { f, db, engine };
+}
+
+Deno.test("engine-auth facade: sign-up refuses internal and unstorable field names before the account exists", async () => {
+  for (const key of ["_rperm", "_wperm", "_anything", "a.b", "$where"]) {
+    const { f, engine } = facade();
+    const e = await assertRejects(
+      () =>
+        f.signUp({ email: "a@example.com", password: "Str0ng!Pass", [key]: ["*"] }, "203.0.113.1"),
+      ParseError,
+    );
+    assertEquals(e.code, 105, key);
+    assert(!engine.calls.includes("/api/signup"), `${key}: engine-auth must not be called`);
+  }
+  const { f } = facade();
+  const ok = await f.signUp(
+    { email: "a@example.com", password: "Str0ng!Pass", nickname: "ana" },
+    "203.0.113.1",
+  );
+  assert(ok.sessionToken.startsWith("r:"));
+});
+
+Deno.test("engine-auth facade: a failed refresh ends the session only on invalid_grant", async () => {
+  const { f, db, engine } = facade();
+  const { sessionToken } = await f.signUp(
+    { email: "a@example.com", password: "Str0ng!Pass" },
+    "203.0.113.1",
+  );
+  const sessions = () => db.tables["_Session"] ?? [];
+  const expireAccess = () => {
+    for (const s of sessions()) Object.assign(s, { accessExp: 0, leaseUntil: 0 });
+  };
+
+  // A proxy's 403 or a misrouted 404 on /oauth/token: this request is anonymous, the session stays.
+  for (const status of [403, 404]) {
+    engine.answers["/oauth/token"] = () =>
+      Response.json({ error: status === 403 ? "forbidden" : "not_found" }, { status });
+    expireAccess();
+    assertEquals(await f.verifySession(sessionToken), null);
+    assertEquals(sessions().length, 1, `HTTP ${status} must keep the session`);
+  }
+
+  // engine-auth says the grant is gone: the session ends.
+  engine.answers["/oauth/token"] = () =>
+    Response.json({ error: "invalid_grant", error_description: "revoked" }, { status: 400 });
+  expireAccess();
+  assertEquals(await f.verifySession(sessionToken), null);
+  assertEquals(sessions().length, 0);
+});
+
+Deno.test("engine-auth facade: without a JWKS yet, a failed fetch is not retried for 30 s", async () => {
+  const { f, engine } = facade();
+  engine.answers["/.well-known/jwks.json"] = () => new Response("down", { status: 503 });
+  const bearer = jwt({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 900 });
+  for (let i = 0; i < 5; i++) await f.verifySession(bearer);
+  assertEquals(engine.calls.filter((p) => p === "/.well-known/jwks.json").length, 1);
+});

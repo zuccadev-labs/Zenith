@@ -10,6 +10,7 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
+import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 /** Request duration buckets (seconds): Prometheus' defaults. */
@@ -418,7 +419,8 @@ export const ObservabilityTrait = createTraitDescriptor({
         _openapi: { summary: "Service version info" },
         handler: async () =>
           new Response(
-            JSON.stringify({ name: "zenith-backend", version: "1.0.0", deno: Deno.version.deno }),
+            // The published version; the runtime's version is not disclosed. Before: a fixed "1.0.0".
+            JSON.stringify({ name: "zenith-backend", version: ZENITH_VERSION }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
       },

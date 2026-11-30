@@ -35,6 +35,9 @@ export class ZenithUser extends ZenithObject {
 
   public async signUp(): Promise<this> {
     const res = await RESTController.request("POST", "/users", this.toJSON());
+    // The password is sent once and never kept: before, it stayed in the attributes and was written in
+    // plain text to localStorage with the current user.
+    this._forget("password");
     this.set(res);
     await this._saveCurrentUser();
     return this;
@@ -65,7 +68,8 @@ export class ZenithUser extends ZenithObject {
       await Zenith.setSessionTokenAsync(this.sessionToken);
     }
     const { ZenithStorage } = await import('../core/StorageController.js');
-    await ZenithStorage.setItem(`Zenith/${Zenith.getConfig().appId}/currentUser`, JSON.stringify(this.toJSON()));
+    const { password: _password, ...stored } = this.toJSON();
+    await ZenithStorage.setItem(`Zenith/${Zenith.getConfig().appId}/currentUser`, JSON.stringify(stored));
   }
 
   /**

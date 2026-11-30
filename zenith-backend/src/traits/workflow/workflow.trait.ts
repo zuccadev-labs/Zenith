@@ -11,6 +11,7 @@
  * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { safeFetch } from "../../security/outbound-http.ts";
 
 export const WorkflowTrait = createTraitDescriptor({
   name: "ZenithWorkflow",
@@ -98,11 +99,14 @@ export const WorkflowTrait = createTraitDescriptor({
               );
               execution.results.push({ action: action.type, result: r });
             } else if (action.type === "http") {
-              const r = await fetch(action.config.url, {
+              // Same outbound client as webhooks and automations: https only, no private or metadata
+              // destinations, no redirects, a timeout (security/outbound-http.ts). Before: a raw fetch.
+              const r = await safeFetch(String(action.config.url), {
                 method: action.config.method || "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify(action.config.body || context),
               });
+              await r.body?.cancel();
               execution.results.push({ action: action.type, status: r.status });
             } else if (action.type === "db-write") {
               const r = await db.create(action.config.className, action.config.data);

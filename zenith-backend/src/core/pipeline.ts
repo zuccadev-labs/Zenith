@@ -173,8 +173,11 @@ export function extractContext(
             const nowSeconds = Math.floor(Date.now() / 1000);
             const clockSkewSeconds = 30; // Tolerancia de reloj de 30 segundos
 
-            // Verificar expiración (exp)
-            if (payload.exp && nowSeconds > payload.exp + clockSkewSeconds) {
+            // `exp` is required: a token without it gave master access forever.
+            if (typeof payload.exp !== "number") {
+              console.warn(`[SecOps] JWT rechazado: falta el claim 'exp'`);
+            } // Verificar expiración (exp)
+            else if (nowSeconds > payload.exp + clockSkewSeconds) {
               console.warn(
                 `[SecOps] JWT rechazado: token expirado (exp=${payload.exp}, now=${nowSeconds})`,
               );

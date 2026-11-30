@@ -220,7 +220,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: docker build -t zenith-backend:${{ github.sha }} zenith-backend/
+        env:
+          SHA: ${{ github.sha }}
+        run: docker build -t "zenith-backend:$SHA" zenith-backend/
       - name: Trivy (CRITICAL/HIGH with a fix available)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -231,18 +233,20 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
       - name: SBOM (CycloneDX) of the image
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: zenith-backend:${{ github.sha }}
           format: cyclonedx-json
           output-file: zenith-backend.cdx.json
           upload-artifact: false
       - name: Image ID (what the signature covers)
-        run: docker image inspect zenith-backend:${{ github.sha }} --format '{{.Id}}' > zenith-backend.image-id
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        env:
+          SHA: ${{ github.sha }}
+        run: docker image inspect "zenith-backend:$SHA" --format '{{.Id}}' > zenith-backend.image-id
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: env.COSIGN_PRIVATE_KEY != ''
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       - name: Sign SBOM and image ID, attest SLSA provenance (cosign, own key, no public transparency log)
         if: env.COSIGN_PRIVATE_KEY != ''
         run: |
@@ -356,7 +360,7 @@ jobs:
       - name: Kubernetes policies (Checkov on the rendered manifests; reviewed skips in .checkov.yaml)
         run: |
           cp .checkov.yaml "$RUNNER_TEMP/chart/"
-          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.5 \
+          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.11 \
             --config-file /m/.checkov.yaml -d /m --framework kubernetes --quiet --compact
       - name: Alert rules (promtool)
         run: |
@@ -374,17 +378,17 @@ jobs:
           fetch-depth: 0 # the whole history: a secret removed later is still leaked
       - name: Secrets (gitleaks, whole history)
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo \
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo \
             --no-banner --redact --gitleaks-ignore-path /repo/.gitleaksignore
       - name: Static analysis (Semgrep OSS, p/default; WARNING and above fail)
         run: |
-          docker run --rm -v "$PWD:/src" semgrep/semgrep:1.186.0 semgrep scan --config p/default \
+          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.187.0 semgrep scan --config p/default \
             --metrics=off --severity WARNING --severity ERROR --error \
             /src/zenith-backend/src /src/zenith-cli /src/sdk/Typescript/src
-      # Free and open source, in place of what GitHub sells for private repositories (supply-chain.md).
+      # Free and open source, in place of what GitHub sells for private repositories (docs/development/05-cadena-de-suministro.md).
       - name: Workflows (zizmor and actionlint)
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/zizmorcore/zizmor:1.32.0 \
+          docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/zizmorcore/zizmor:1.33.1 \
             --offline --min-severity medium .github/workflows
           docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color=false
       - name: Dockerfile (hadolint)
@@ -395,7 +399,7 @@ jobs:
             --ignorefile /src/.trivyignore.yaml --exit-code 1 /src
       - name: Dockerfile and workflows (Checkov)
         run: |
-          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.5 --config-file /src/.checkov.yaml \
+          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.11 --config-file /src/.checkov.yaml \
             -d /src --framework dockerfile github_actions --quiet --compact
       - name: npm dependencies (OSV-Scanner; per-directory osv-scanner.toml for reviewed exceptions)
         run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1 scan source -r /src

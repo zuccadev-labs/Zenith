@@ -26,6 +26,7 @@ ehthumbs.db
 /stack.txt
 /check.log
 /prompt.md
+/prompt/
 /test_e2e.ts
 
 # ----- Embedded external repositories (not part of Zenith monorepo) -----

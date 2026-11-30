@@ -17,7 +17,7 @@ COPY deno.json deno.lock ./
 RUN deno install --frozen
 
 COPY src/ src/
-COPY apps.config.ts config-loader.ts zen.config.ts ./
+COPY apps.config.ts config-loader.ts ./
 
 # mod.ts loads apps.config.ts and config-loader.ts with a computed import(), which `deno compile`
 # cannot follow: --include embeds them (without it the binary failed at startup: "Module not found").

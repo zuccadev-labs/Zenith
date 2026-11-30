@@ -330,7 +330,7 @@ export async function createZenithApp(
         path: "/swagger",
         handler: (_req: Request, _ctx: unknown) =>
           new Response(
-            `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${config.appId} — Zenith API Docs</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css"/></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",presets:[SwaggerUIBundle.presets.apis,SwaggerUIBundle.SwaggerUIStandalonePreset],layout:"BaseLayout",deepLinking:true,persistAuthorization:true})</script></body></html>`,
+            `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${config.appId} — Zenith API Docs</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous"/></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script><script>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",presets:[SwaggerUIBundle.presets.apis,SwaggerUIBundle.SwaggerUIStandalonePreset],layout:"BaseLayout",deepLinking:true,persistAuthorization:false})</script></body></html>`,
             { status: 200, headers: { "Content-Type": "text/html" } },
           ),
       },
@@ -585,10 +585,22 @@ export async function createZenithApp(
           );
         } catch (_e) {
           console.warn(`[SecOps] ⚠️ No se encontró plugins.lock.json en ${lockfilePath}.`);
+          // Without a lock, production refuses to load plugins. With no plugin files there is nothing to
+          // verify: before, the binary of a fresh `zen init` project (empty plugins/) aborted at boot.
           if (Deno.args.includes("--mode=production")) {
-            throw new Error(
-              `[SecOps] ABORT: Missing plugins.lock.json at project root in Production Mode. ACE Prevention. Run 'zenith plugins:lock' to generate it.`,
-            );
+            let pluginFiles = 0;
+            try {
+              for await (const e of Deno.readDir(config.pluginsPath)) {
+                if (e.isFile && (e.name.endsWith(".ts") || e.name.endsWith(".js"))) pluginFiles++;
+              }
+            } catch (dirErr) {
+              if (!(dirErr instanceof Deno.errors.NotFound)) throw dirErr;
+            }
+            if (pluginFiles > 0) {
+              throw new Error(
+                `[SecOps] ABORT: Missing plugins.lock.json at project root in Production Mode. ACE Prevention. Run 'zen plugins-lock' to generate it.`,
+              );
+            }
           }
         }
 
@@ -628,7 +640,7 @@ export async function createZenithApp(
             if (!lockfile[entry.name] && isProduction) {
               throw new Error(
                 `[SecOps] ABORT: Plugin '${entry.name}' not found in plugins.lock.json. ` +
-                  `Run 'zenith plugins:lock' to register it.`,
+                  `Run 'zen plugins-lock' to register it.`,
               );
             }
 
@@ -652,7 +664,7 @@ export async function createZenithApp(
                 if (e instanceof Deno.errors.NotFound) {
                   throw new Error(
                     `[SecOps H-05] ABORT: Plugin '${entry.name}' has no .manifest.json but trust store is configured. ` +
-                      `Run 'zenith plugin sign ${entry.name}' to sign it.`,
+                      `Run 'zen plugin sign --author=<id> ${entry.name}' to sign it.`,
                   );
                 }
                 throw e;
