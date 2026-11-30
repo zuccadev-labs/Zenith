@@ -446,7 +446,7 @@
       "name": "Storage",
       "item": [
         {
-          "name": "Upload a file",
+          "name": "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
           "request": {
             "method": "POST",
             "header": [
@@ -6738,7 +6738,7 @@
       "name": "Files",
       "item": [
         {
-          "name": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days)",
+          "name": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
           "request": {
             "method": "GET",
             "header": [

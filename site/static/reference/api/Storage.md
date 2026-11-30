@@ -3,7 +3,7 @@
 > Upload/download de archivos (RustFS/S3/IPFS). Parse-Server compat.
 
 ## `POST /files/{filename}`
-**Upload a file**
+**Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |

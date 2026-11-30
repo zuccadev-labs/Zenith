@@ -1424,7 +1424,7 @@
     "/files/{filename}": {
       "post": {
         "operationId": "post_files_By_filename",
-        "summary": "Upload a file",
+        "summary": "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
         "tags": [
           "Storage"
         ],
@@ -1520,11 +1520,7 @@
             }
           }
         },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
+        "security": []
       },
       "get": {
         "operationId": "get_files_By_filename",
@@ -15940,7 +15936,7 @@
     "/zen/files/{filename}/url": {
       "get": {
         "operationId": "get_zen_files_By_filename_url",
-        "summary": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days)",
+        "summary": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
         "tags": [
           "Files"
         ],
@@ -16029,7 +16025,20 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "files:read"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "files:read"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }

@@ -3,7 +3,7 @@
 
 
 ## `GET /zen/files/{filename}/url`
-**Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days)**
+**Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
