@@ -372,7 +372,7 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   `admin`/`admin`, con un aviso. No bloquea el arranque porque `objectStorage` es una pieza del núcleo.
 - **`/push` no entregaba nunca.** Los destinos salían de un mapa en memoria que solo llenaba una ruta inalcanzable
   (`/installations` se reescribe a `/classes/_Installation`). Ahora salen de `_Installation`, por canal o por `where`,
-  con 16 envíos a la vez como máximo. La ruta muerta se quitó: 284 rutas con todas las piezas.
+  con 16 envíos a la vez como máximo. La ruta muerta se quitó: una ruta menos con todas las piezas.
 - **El `preStop` del chart dormía todo el periodo de gracia**, así que Zenith recibía SIGTERM con unos 2 s antes del
   SIGKILL. Ahora duerme `preStopSleepSeconds` (10).
 - **La URL firmada de un archivo respondía 401.** `GET /zen/files/:filename/url` devolvía una URL sin Application

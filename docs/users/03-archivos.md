@@ -6,9 +6,9 @@ tipo: guia
 # ¿Cómo subo, sirvo y comparto archivos?
 
 Con `/files/:filename`, la ruta de Parse Server. Subir lo puede un usuario con sesión, desde el SDK de cliente, con
-los límites de tamaño y tipo que fija la app. Descargar por nombre y borrar siguen siendo solo para la master key.
-Para que alguien sin credenciales descargue un archivo, el servidor genera una URL firmada que caduca y que se abre
-sin cabeceras.
+los límites de tamaño y tipo que fija la app, y la respuesta trae una URL firmada que vale una hora y se abre sin
+cabeceras. Quien subió el archivo pide otra cuando caduca. Descargar por nombre y borrar siguen siendo solo para la
+master key.
 
 ## Quién puede hacer qué
 
@@ -16,7 +16,7 @@ sin cabeceras.
 |---|---|
 | `POST /files/:filename` | Un usuario con sesión, una API key con el scope `files:write` o la master key. Sin credenciales, solo si la app pone `files.allowAnonymous: true` |
 | `GET /files/:filename` | La master key |
-| `GET /zen/files/:filename/url` (URL firmada) | La master key |
+| `GET /zen/files/:filename/url` (URL firmada) | La master key, para cualquier archivo; un usuario o una API key con `files:read`, para los archivos que su ACL le deja leer (los que subió). Un archivo que no puede leer responde 404, como uno que no existe |
 | `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida |
 | `DELETE /files/:filename` | La master key, como en Parse Server |
 
@@ -68,7 +68,8 @@ files: {
      -H "Content-Type: application/pdf" --data-binary @informe.pdf
    ```
 
-   Responde 201 con `{ "name": "…", "url": "/files/…" }` y la misma URL en `Location`, como Parse Server. El nombre
+   Responde 201 con `{ "name": "…", "url": "/files/<id>/<nombre>?expires=…&sig=…&appId=…" }` y la misma URL en
+   `Location`, como Parse Server. La `url` es firmada: se abre sin cabeceras durante una hora. El nombre
    guardado lleva delante 32 caracteres aleatorios y un `_` (`3f9c…_informe.pdf`), y del nombre original solo quedan
    letras, dígitos, `.`, `_` y `-`, hasta 128 caracteres: dos subidas de `informe.pdf` no chocan, y nadie puede
    adivinar el nombre de un archivo ajeno. Detrás de un proxy que manda `X-Forwarded-Prefix`, la `url` empieza por ese

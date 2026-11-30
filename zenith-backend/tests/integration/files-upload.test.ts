@@ -64,13 +64,14 @@ Deno.test("files - a signed-in user uploads: 201 with the Parse answer, a random
     assertEquals(res.status, 201);
     const body = await res.json();
     assertMatch(body.name, /^[0-9a-f]{32}_my_photo\.png$/);
-    assertEquals(body.url, `/files/${body.name}`);
+    // A signed URL the client opens without headers; GET /files/:filename by name is master-only.
+    assertMatch(body.url, /^\/files\/[^/]+\/[^?]+\?expires=\d+&sig=[0-9a-f]+&appId=app$/);
     assertEquals(res.headers.get("location"), body.url);
     const [rec] = db.rows["_File"];
     assertEquals(rec.name, body.name);
     assertEquals(rec.contentType, "image/png");
     assertEquals(rec.metadata.owner, "u1");
-    assertEquals(rec.ACL, { u1: { read: true, write: true } });
+    assertEquals(rec.ACL, { u1: { r: true, w: true } });
     assertEquals(await Deno.readFile(`${dir}/${rec.storageKey}`), PNG);
   } finally {
     await cleanup();
@@ -263,4 +264,35 @@ Deno.test("upload-policy - names, sniffing, limits and configuration", async () 
     err = e;
   }
   assert(err instanceof TooLargeError);
+});
+
+Deno.test("files - the owner renews a signed URL and opens it; another user and anonymous get nothing", async () => {
+  const { call, cleanup } = await rig();
+  try {
+    const up = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    const { name, url } = await up.json();
+    const opened = await call("GET", url, ANON);
+    assertEquals(opened.status, 200);
+    assertEquals(new Uint8Array(await opened.arrayBuffer()), PNG);
+
+    const renewed = await call("GET", `/zen/files/${encodeURIComponent(name)}/url`, USER);
+    assertEquals(renewed.status, 200);
+    assertMatch((await renewed.json()).url, /\?expires=\d+&sig=[0-9a-f]+&appId=app$/);
+
+    const other = { appId: "app", auth: { userId: "u2" } } as any;
+    const refused = await call("GET", `/zen/files/${encodeURIComponent(name)}/url`, other);
+    assertEquals(refused.status, 404);
+    await refused.body?.cancel();
+    const anon = await call("GET", `/zen/files/${encodeURIComponent(name)}/url`, ANON);
+    assertEquals(anon.status, 401);
+    await anon.body?.cancel();
+    const master = await call("GET", `/zen/files/${encodeURIComponent(name)}/url`, MASTER);
+    assertEquals(master.status, 200);
+    await master.body?.cancel();
+  } finally {
+    await cleanup();
+  }
 });

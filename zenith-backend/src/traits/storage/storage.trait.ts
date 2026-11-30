@@ -12,7 +12,8 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
-import { denied } from "../../core/router.ts";
+import { callerFields, denied } from "../../core/router.ts";
+import { aclAllows } from "../rest/crud.guard.ts";
 import {
   contentRefusal,
   declaredType,
@@ -296,7 +297,7 @@ export const FileStorageTrait = createTraitDescriptor({
             contentType: type!,
             // Readable and writable by its owner only (and the master key): the ACL guards the _File
             // record. Contents are served by name to the master key or through a signed URL.
-            acl: owner ? { [owner]: { read: true, write: true } } : {},
+            acl: owner ? { [owner]: { r: true, w: true } } : {},
             metadata: {
               owner,
               originalName: raw.slice(0, 256),
@@ -304,9 +305,17 @@ export const FileStorageTrait = createTraitDescriptor({
             },
           });
           // The Parse answer: name and URL, with the prefix the app is mounted under, as signed URLs.
+          // `url` opens without headers for an hour (a signed URL, like the ones /zen/files/:filename/url
+          // renews): GET /files/:filename by name stays master-only.
           const prefix = req.headers.get("x-forwarded-prefix") ?? "";
           const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
-          const url = `${mount}/files/${encodeURIComponent(file.name)}`;
+          const signed = await traitApi.presignedUrl(file.name, 3600).catch(() => null);
+          const appQuery = typeof ctx?.appId === "string" && ctx.appId
+            ? `&appId=${encodeURIComponent(ctx.appId)}`
+            : "";
+          const url = signed
+            ? `${mount}${signed}${appQuery}`
+            : `${mount}/files/${encodeURIComponent(file.name)}`;
           return new Response(JSON.stringify({ name: file.name, url }), {
             status: 201,
             headers: { "content-type": "application/json", location: url },
@@ -389,19 +398,36 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/files/:filename/url",
-        access: "master" as const,
+        access: "user" as const,
+        scope: "files:read" as const,
         _openapi: {
-          summary: "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days)",
+          summary:
+            "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
           tags: ["Files"],
         },
         handler: async (req: Request, ctx: any) => {
           const raw = new URL(req.url).searchParams.get("expiresIn");
           const expiresIn = raw === null ? 3600 : Number(raw);
+          let filename: string;
           try {
-            const path = await traitApi.presignedUrl(
-              decodeURIComponent(String(ctx?.params?.filename ?? "")),
-              expiresIn,
-            );
+            filename = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          } catch {
+            filename = "";
+          }
+          // Without the master key, only a file the caller may read; a file they cannot read answers like
+          // a missing one, so the route does not reveal which names exist.
+          const caller = callerFields(ctx ?? {});
+          if (!caller.master) {
+            const [record] = filename ? await db.find("_File", { name: filename }) : [];
+            if (!record || !aclAllows(record.ACL, "r", { ...caller, user: caller.user ?? null })) {
+              return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
+                status: 404,
+                headers: { "content-type": "application/json" },
+              });
+            }
+          }
+          try {
+            const path = await traitApi.presignedUrl(filename, expiresIn);
             if (!path) {
               return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
                 status: 404,

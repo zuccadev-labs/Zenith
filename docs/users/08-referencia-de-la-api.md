@@ -64,7 +64,7 @@ La `security` de cada operación dice quién puede llamarla ([Acceso y API keys]
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
 | vacía | `public`: el router no pide credenciales |
 
-Con las piezas por defecto, de las 246 rutas, 223 son `master`, 7 son `user` y 16 son públicas. Que haya tan pocas
+Con las piezas por defecto, de las 246 rutas, 222 son `master`, 8 son `user` y 16 son públicas. Que haya tan pocas
 `user` es deliberado: denegar por defecto y abrir ruta por ruta
 ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 
