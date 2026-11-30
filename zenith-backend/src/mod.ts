@@ -833,8 +833,14 @@ if (import.meta.main) {
       );
     }
 
-    if (engine.runPendingMigrations) {
-      await engine.runPendingMigrations([initialSchemaMigration]);
+    // The engine's own schema migration, through the migration trait like a project's migrations/: it is
+    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
+    const migrations =
+      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
+        .migrations;
+    if (migrations) {
+      migrations.register(initialSchemaMigration);
+      await migrations.migrate();
     }
   }
 
