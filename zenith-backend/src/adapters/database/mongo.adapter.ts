@@ -143,17 +143,13 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
                   ],
                 },
               };
-            } else if (v.$inQuery) {
-              // Subqueries: Using aggregation pipeline is much faster, but
-              // implementing a full subquery via aggregation here requires $lookup.
-              // For basic $inQuery in Mongo, we can run the subquery and use $in.
-              // A robust implementation would construct an aggregation pipeline,
-              // but Parse's original approach runs the inner query first.
-              const innerDocs = await db.collection(v.$inQuery.className).find(
-                v.$inQuery.where || {},
-              ).project({ _id: 1 }).toArray();
-              const ids = innerDocs.map((d) => d._id.toString());
-              mongoWhere[key] = { $in: ids };
+            } else if (v.$inQuery || v.$notInQuery) {
+              // Subqueries are resolved above the adapter, by the CRUD, with the ACL and CLP of the
+              // caller (resolveSubqueries in traits/rest/crud.trait.ts). Running one here would read
+              // any collection with no checks, as this branch did before.
+              throw new Error(
+                "$inQuery/$notInQuery reach the database adapter unresolved: resolve them in the CRUD",
+              );
             } else {
               mongoWhere[key] = value;
             }

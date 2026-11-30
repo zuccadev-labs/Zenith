@@ -57,6 +57,11 @@ export function callerOf(ctx: any): Caller {
   };
 }
 
+/** Subqueries (`$inQuery`/`$notInQuery`) per query, nested ones included. */
+export const MAX_SUBQUERIES = 5;
+/** Objects one subquery may match. */
+export const MAX_SUBQUERY_RESULTS = 1000;
+
 const forbidden = (msg: string) => new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 403);
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -152,6 +157,67 @@ export const RestCrudTrait = createTraitDescriptor({
       return obj;
     };
 
+    /**
+     * Runs the `$inQuery`/`$notInQuery` of `where` as the caller and replaces each with a condition
+     * on the pointer's objectId (`field.objectId` `$in`/`$nin` the ids it may read). Each subquery
+     * passes the CLP `find` of its class and its read ACL, as a find on that class would, so a
+     * subquery cannot tell whether hidden objects exist. A subquery that matches more than
+     * MAX_SUBQUERY_RESULTS objects is an error rather than a cut list: a cut `$nin` would let
+     * hidden objects through.
+     */
+    const resolveSubqueries = async (
+      where: Doc,
+      caller: Caller,
+      budget = { left: MAX_SUBQUERIES },
+    ): Promise<Doc> => {
+      const out: Doc = {};
+      const extra: Doc[] = [];
+      for (const [k, v] of Object.entries(where)) {
+        if ((k === "$or" || k === "$and" || k === "$nor") && Array.isArray(v)) {
+          const subs: Doc[] = [];
+          for (const sub of v) subs.push(await resolveSubqueries(sub, caller, budget));
+          out[k] = subs;
+          continue;
+        }
+        if (
+          v && typeof v === "object" && !Array.isArray(v) &&
+          ("$inQuery" in v || "$notInQuery" in v)
+        ) {
+          const { $inQuery, $notInQuery, ...rest } = v as Doc;
+          if (Object.keys(rest).length) out[k] = rest;
+          for (const [op, sub] of [["$in", $inQuery], ["$nin", $notInQuery]] as const) {
+            if (sub === undefined) continue;
+            if (--budget.left < 0) {
+              throw ZenithErrors.invalidQuery(`At most ${MAX_SUBQUERIES} subqueries per query.`);
+            }
+            extra.push({ [`${k}.objectId`]: { [op]: await subqueryIds(sub, caller, budget) } });
+          }
+          continue;
+        }
+        out[k] = v;
+      }
+      if (extra.length) out.$and = [...(out.$and ?? []), ...extra];
+      return out;
+    };
+
+    const subqueryIds = async (
+      sub: Doc,
+      caller: Caller,
+      budget: { left: number },
+    ): Promise<string[]> => {
+      const className = sub?.className;
+      await classFor(className, "find", caller);
+      const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
+      const filter = withReadAcl(await resolveSubqueries(inner, caller, budget), caller);
+      const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
+      if (rows.length > MAX_SUBQUERY_RESULTS) {
+        throw ZenithErrors.invalidQuery(
+          `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,
+        );
+      }
+      return rows.filter((r) => aclAllows(r.ACL, "r", caller)).map((r) => String(r.objectId));
+    };
+
     /** API keys only do what their scopes cover; batch operations go through here too. */
     const keyMayDo = (ctx: any, op: DataOperation, className: string) => {
       const why = missingKeyScope(ctx ?? {}, dataScope(op, className));
@@ -180,7 +246,7 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
 
-        const filter = withReadAcl(where, caller);
+        const filter = withReadAcl(await resolveSubqueries(where, caller), caller);
         let results: Doc[] = limit === 0
           ? []
           : await db.find(className, filter, { limit, skip, order });

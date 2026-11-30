@@ -51,12 +51,21 @@ Deno.test("where: Parse operators pass, code and cross-collection operators do n
     $or: [{ a: 1 }, { "b.c": { $exists: true } }],
   };
   assertEquals(clientWhere(ok), ok);
+  // Subqueries pass in shape; the CRUD runs them with the CLP and ACL of their class.
+  const sub = { post: { $inQuery: { className: "Post", where: { title: "x" } } } };
+  assertEquals(clientWhere(sub), sub);
+  assertEquals(
+    code(() => clientWhere({ post: { $inQuery: { className: "bad name", where: {} } } })),
+    103,
+  );
   assertEquals(clientWhere(undefined), {});
   for (
     const bad of [
       { $where: "sleep(1000)" },
       { $expr: { $gt: ["$a", 1] } },
-      { owner: { $inQuery: { className: "ApiKey", where: {} } } },
+      { owner: { $inQuery: "ApiKey" } },
+      { owner: { $inQuery: { className: "ApiKey", where: {}, keys: "x" } } },
+      { owner: { $notInQuery: { className: "Post", where: { $where: "1" } } } },
       { owner: { $select: { query: { className: "ApiKey" }, key: "x" } } },
       { a: { $function: {} } },
       { a: { $eq: { $gt: 1 } } },

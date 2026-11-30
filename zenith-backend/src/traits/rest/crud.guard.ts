@@ -8,8 +8,10 @@
  * - Class names are Parse identifiers. Classes starting with `_` (`_User`, `_Session`…) are the
  *   server's own: master key only.
  * - `where` accepts the Parse query operators on an allowlist. Anything else (`$where`, `$expr`,
- *   `$function`, `$inQuery` on another class…) is refused: they run code on the database or read
- *   collections the ACL never sees.
+ *   `$function`, `$select`…) is refused: they run code on the database or read collections the ACL
+ *   never sees. `$inQuery` and `$notInQuery` are allowed in shape only: the CRUD runs each subquery
+ *   itself, with the CLP and the read ACL of its class for the same caller (`resolveSubqueries` in
+ *   crud.trait.ts), and the database never sees them.
  * - Writes accept Parse field names only; `objectId`, `createdAt` and `updatedAt` belong to the
  *   server.
  * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`.
@@ -78,6 +80,8 @@ const GEO_OPS = new Set([
   "$within",
 ]);
 const LOGIC_OPS = new Set(["$or", "$and", "$nor"]);
+/** Parse subqueries on a Pointer field: `{ field: { $inQuery: { className, where } } }`. */
+export const SUBQUERY_OPS = new Set(["$inQuery", "$notInQuery"]);
 
 function checkValue(v: unknown, depth: number): void {
   if (depth > MAX_DEPTH) throw fail(ZenithErrorCode.INVALID_QUERY, "Query nested too deeply.");
@@ -106,6 +110,19 @@ function checkCondition(field: string, cond: unknown, depth: number): void {
   for (const [op, v] of Object.entries(cond as Doc)) {
     if (GEO_OPS.has(op)) {
       checkValue(op === "$within" ? { box: (v as Doc)?.$box } : v, depth + 1);
+      continue;
+    }
+    if (SUBQUERY_OPS.has(op)) {
+      const sub = v as Doc;
+      if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
+        throw fail(ZenithErrorCode.INVALID_QUERY, `${op} takes { className, where }.`);
+      }
+      const extra = Object.keys(sub).filter((k) => k !== "className" && k !== "where");
+      if (extra.length) {
+        throw fail(ZenithErrorCode.INVALID_QUERY, `${op} takes only className and where.`);
+      }
+      clientClassName(sub.className);
+      clientWhere(sub.where, depth + 1);
       continue;
     }
     if (!FIELD_OPS.has(op)) {

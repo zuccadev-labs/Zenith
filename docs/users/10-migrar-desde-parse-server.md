@@ -43,6 +43,7 @@ decisiones de seguridad que se apartan de Parse están en los ADR 012 a 015; aqu
 | `GET /login?username=…` | 405; solo `POST` | Las credenciales no van en la URL |
 | REST API key única | API keys con scopes, lista de IP y rotación | [ADR-015](../investigations/adr/15-api-key-access-policy.md) |
 | Un hook `after*` que falla puede romper la petición | Se registra y no deshace la operación | El objeto ya está guardado |
+| `$inQuery` y `$notInQuery` sin límites | Cada subconsulta corre como quien pregunta, con el CLP `find` y el ACL de lectura de su clase. Hasta 5 por consulta y 1000 objetos por subconsulta; si pasa de 1000 responde 400 en vez de cortar la lista | Una subconsulta no sirve para adivinar objetos que no puedes leer. `$select` y `$dontSelect` no existen |
 
 ## Por qué es así
 

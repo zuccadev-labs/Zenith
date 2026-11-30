@@ -198,13 +198,22 @@ Deno.test({
 
       // Query injection.
       for (
-        const where of [{ $where: "sleep(100) || true" }, {
-          title: { $inQuery: { className: "Secret", where: {} } },
-        }, { "ACL.*.r": { $exists: false } }]
+        const where of [{ $where: "sleep(100) || true" }, { "ACL.*.r": { $exists: false } }]
       ) {
         const r = await call("GET", `/classes/Note${q(where)}`, { token: bob.token });
         assertEquals(r.status, 400, JSON.stringify(where));
       }
+      // A subquery runs as the user, with the CLP of its class: Secret has no schema, so 403, as a
+      // find on Secret itself.
+      assertEquals(
+        (await call(
+          "GET",
+          `/classes/Note${q({ title: { $inQuery: { className: "Secret", where: {} } } })}`,
+          { token: bob.token },
+        )).status,
+        403,
+        "$inQuery on a class the user cannot find",
+      );
       const bad = await call("POST", "/classes/Note", {
         token: bob.token,
         body: { title: { $gt: "" } },
