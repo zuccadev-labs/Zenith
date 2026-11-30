@@ -5,7 +5,11 @@
   "brand": "zenith",
   "defaultTheme": "dark",
   "locale": "es",
+  "url": "https://zuccadev-labs.github.io",
+  "baseUrl": "/Zenith/",
   "logo": { "src": "img/logo.svg", "alt": "Zenith" },
+  "favicon": "img/logo.svg",
+  "image": "img/social-card.png",
   "docs": {
     "path": "../docs",
     "areas": [

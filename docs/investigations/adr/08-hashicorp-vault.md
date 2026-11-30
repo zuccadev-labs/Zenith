@@ -158,4 +158,4 @@ VAULT_TEST_ADDR=https://localhost:8200 VAULT_TEST_TOKEN=root \
 - [Vault docs oficiales](https://developer.hashicorp.com/vault/docs)
 - [H-4 en auditoría de seguridad](../previas/06-security-microservices-audit.md)
 - [00_intro.md](../previas/00-intro.md) — Stack target
-- `stack.txt` — Integraciones confirmadas
+- `stack.txt` — Integraciones confirmadas (notas locales; no están en el repositorio)
