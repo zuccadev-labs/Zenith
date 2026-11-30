@@ -90,8 +90,8 @@ Cambios de este repaso:
 
 ## Dashboard
 
-`observability/grafana/zenith-sre-overview.json` tiene 22 paneles. Una fila nueva, «Background work, resilience and
-security», muestra:
+`observability/grafana/zenith-sre-overview.json` tiene 21 paneles y una fila (22 entradas en `panels`).
+La fila «Background work, resilience and security» agrupa:
 
 - jobs por tipo y resultado, su backlog y su duración media;
 - intentos y mensajes de webhooks;

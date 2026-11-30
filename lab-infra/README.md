@@ -113,17 +113,24 @@ lab-infra/
 
 ### Zenith Backend
 
-| Endpoint | URL | Puerto |
-|---|---|---|
-| **REST API** | `http://192.168.14.50:1337` | `1337` |
-| **OpenAPI/Swagger** | `http://192.168.14.50:1337/openapi.json` | — |
-| **Health** | `http://192.168.14.50:1337/health` | — |
-| **Metrics** (Prometheus) | `http://192.168.14.50:1337/metrics` (master key) o el listener de métricas ([Métricas](../docs/development/04-metricas.md)) | — |
-| **GraphQL** | `http://192.168.14.50:1337/graphql` | — |
-| **TimeSeries** (Grafana DS) | `http://192.168.14.50:1337/timeseries` | — |
-| **IoT Devices** | `http://192.168.14.50:1337/iot/devices` | — |
-| **Workflows** | `http://192.168.14.50:1337/workflows` | — |
-| **Audit Log** | `http://192.168.14.50:1337/compliance/audit` | — |
+Zenith no forma parte de `docker/docker-compose.yml`: se arranca aparte (en la VM o en otra máquina de la LAN)
+y usa los servicios de arriba. Las URLs suponen que corre en la VM. Con `zenith-backend/apps.config.ts` las dos
+apps se montan en `/parse` y se distinguen por la cabecera `X-Parse-Application-Id` (o `Zen-Application-Id`).
+
+| Endpoint | URL |
+|---|---|
+| **REST API** | `http://192.168.14.50:1337/parse` |
+| **OpenAPI** | `http://192.168.14.50:1337/parse/openapi.json` |
+| **Health** (sin Application ID) | `http://192.168.14.50:1337/health` |
+| **Metrics** (Prometheus) | El listener de métricas (`ZENITH_METRICS_PORT`, [Métricas](../docs/development/04-metricas.md)); `/parse/metrics` pide la master key |
+| **GraphQL** | `http://192.168.14.50:1337/parse/graphql` |
+| **TimeSeries** | `POST /parse/timeseries/write`, `/parse/timeseries/query`, `/parse/timeseries/grafana` |
+| **IoT Devices** | `http://192.168.14.50:1337/parse/iot/devices` |
+| **Workflows** | `http://192.168.14.50:1337/parse/workflows` |
+| **Audit Log** | `http://192.168.14.50:1337/parse/compliance/audit` |
+
+La master key estática solo vale desde localhost: desde otra máquina de la LAN las rutas que la piden
+(las de TimeSeries, las métricas en `/parse/metrics`) responden 401/403.
 
 ## Primeros pasos
 
@@ -185,9 +192,7 @@ curl -f http://192.168.14.50:8081    # Zitadel
 # Verificar servicios UBB
 curl -f http://192.168.14.50:58000/health          # SurrealDB
 curl -f http://192.168.14.50:56333/collections     # Qdrant
-curl -f http://192.168.14.50:1337/health           # Zenith Backend
-curl -f http://192.168.14.50:1337/timeseries/health # TimeSeries / Grafana DS
-curl    http://192.168.14.50:1337/plans             # Feature Plans
+curl -f http://192.168.14.50:1337/health           # Zenith Backend (si está arrancado)
 ```
 
 ### 6. Verificar conectividad MQTT (IoT)
@@ -209,17 +214,15 @@ mosquitto_sub \
   -t zenith/commands/zenith/test-device-01
 ```
 
-### 7. Configurar Grafana con TimeSeries de Zenith
+### 7. Grafana con TimeSeries de Zenith: no funciona tal como está
 
-```
-1. Abrir Grafana
-2. Configuración → Data Sources → Add data source
-3. Seleccionar: "Simple JSON" (plugin requerido: grafana-simple-json-datasource)
-4. URL: http://192.168.14.50:1337/timeseries
-5. Headers: X-Parse-Application-Id: <appId> | X-Parse-Master-Key: <masterKey>
-6. Guardar y probar
-7. En un nuevo panel: target format "<deviceId>:<metric>" — ej. "pump-A3:temperature"
-```
+El laboratorio no incluye Grafana, y la integración no funciona hoy:
+
+- El único manejador para Grafana es `POST /timeseries/grafana` (`zenith-backend/src/traits/timeseries/timeseries.trait.ts`),
+  que recibe `targets` y `range` y devuelve series con el formato `"<deviceId>:<metric>"`. El plugin «Simple JSON»
+  llama a `/`, `/search` y `/query` bajo la URL configurada, y ninguna de esas rutas existe.
+- La ruta no declara acceso, así que pide la master key, y la master key estática solo se acepta desde localhost.
+  Grafana en otra máquina no puede autenticarse.
 
 ## Seguridad
 

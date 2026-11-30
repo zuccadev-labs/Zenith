@@ -7,26 +7,76 @@
 
 ## Unreleased
 
+### Added
+
+- Server image (`zenith-backend/apps.config.ts`): engine-auth from the environment (`ENGINE_AUTH_ISSUER`,
+  `ENGINE_AUTH_URL`, `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE`, `ENGINE_AUTH_SESSION_KEY`,
+  `ENGINE_AUTH_PROVIDER`, optionally per app with the `APP1_`/`APP2_` prefix). Without `ENGINE_AUTH_ISSUER` it stays
+  off (user routes answer 503); with it, a missing client id, audience or session key stops the boot.
+  `ZENITH_TRUSTED_PROXIES` takes the trusted proxies as comma-separated IPs.
+- Helm chart: `preStopSleepSeconds` (default 10); `values.yaml` documents the engine-auth variables and the
+  `ENGINE_AUTH_SESSION_KEY`, `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` secrets.
+
 ### Changed
 
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
-  each area's `archivo/`.
+  each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
 - API reference regenerated: 241 routes with the default pieces (it listed 234 and missed `/sessions/me`,
   `/zen/cells` and the agent session messages).
 - `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
   piece, error code, package version or link outside `docs/` does not match the code.
+- Push: `send` takes its targets from `_Installation` (the rows Parse SDKs write), by `channels` and/or `where`;
+  the push type comes from `pushType` or from `deviceType` (`ios` → APNs, `android` → FCM). 16 deliveries at a time.
+- `GET /version` answers `{"name":"zenith-backend","version":"<engine version>"}`, without the Deno version.
+- `GET /zen/files/:filename/url` returns a URL that carries `appId`, so it opens without headers.
+- RustFS: in production, without `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` the S3 client gets no fixed credentials;
+  development falls back to `admin`/`admin` with a warning.
+- Helm chart: `preStop` sleeps `preStopSleepSeconds` instead of the whole termination grace period.
+
+### Removed
+
+- The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of
+  `/classes/_Installation`.
 
 ### Fixed
 
 - `zen generate --help` listed `openapi | docs | postman`; the subcommands are `docs | openapi | schema | sdk`.
+- `zen generate --help` gave `localhost:3000` as the default URL; it is `localhost:1337`.
+- `zen deploy --target k8s`: the manifest used port 3000 and a `/healthz` probe that does not exist and passed no
+  `ZENITH_APP_ID`; it now uses 1337, a TCP readiness probe and reads `ZENITH_APP_ID` from the secret. With
+  `--target docker --push`, a failed push no longer reports success.
+- Production mode is the same everywhere in the engine: `--mode=production` or `ZENITH_MODE=production` (the
+  plugin loader and Cloud Code looked only at the flag).
+- With a signed-in user, the client SDK's API key is checked again: a `Bearer` counts as an API key only when it
+  starts with `sk_`, `pk_` or `rk_` (the SDK sends the session as `Bearer` too).
 - Helm chart: the README and `values.yaml` asked for `MASTER_KEY` and `JWT_SECRET`; the image reads
   `APP1_MASTER_KEY` and `APP2_MASTER_KEY`.
+- Production mode requires `plugins.lock.json` only when the plugins folder has `.ts`/`.js` files: the binary of a
+  fresh `zen init` project no longer aborts at boot. The errors name `zen plugins-lock` and `zen plugin sign`.
+- engine-auth: a failed session refresh deletes the Parse session only when engine-auth answers `invalid_grant`
+  (other errors leave it and the request goes on anonymous); without a JWKS yet, a failed fetch is retried after
+  30 s, not on every request.
+
+### Security
+
+- A valid API key over its per-minute quota gets 429 (code 155); before, the request went on as anonymous.
+- Client IP behind trusted proxies: `X-Forwarded-For` is read from the right, skipping `trustedProxies`, and a
+  forwarded address never counts as localhost, so a header cannot open the master key.
+- `@zuccadev-labs/zenith-client`: `ZenithUser.signUp()` no longer keeps the password in the object nor writes it to
+  storage with the current user.
+- engine-auth sign-up refuses field names that start with `_` or contain `$` or `.` (400, code 105) before creating
+  the account.
+- `/swagger` loads `swagger-ui-dist` 5.36.0 with SRI hashes and does not persist authorization.
+- Workflow `http` actions only reach public `https` destinations: no private or metadata addresses, no redirects,
+  with a timeout.
 
 ## Packages — 2026-11-19
 
 `@zuccadev-labs/zenith` 0.2.0 and `@zuccadev-labs/zenith-cli` 0.3.0 (JSR); `@zuccadev-labs/zenith-client` 0.2.0 and
-`@zuccadev-labs/create-zenith` 0.1.0 (npm, first release).
+`@zuccadev-labs/create-zenith` 0.1.0 (npm). Earlier the same day `@zuccadev-labs/zenith` 0.1.0 and
+`@zuccadev-labs/zenith-cli` 0.2.0 went to JSR, and a `0.0.0-stage` of `zenith-client` and `create-zenith` to npm;
+the versions above supersede them.
 
 ### Added
 
@@ -38,8 +88,7 @@
   - `celld` provider (experimental, `cells.celld.experimental: true`): generated `wrangler.json` and entry, HTTP
     client with a bearer token; tested end to end against celld 0.6.3 (`celld dev`).
   - ADK agent sessions run as cells: history reaches the model, one turn at a time per session.
-- Every exported symbol of both JSR packages is documented (`deno doc --lint` clean); types referenced by the public
-  API (`ZenithConfig`, `EngineAPI`, adapters, vector DB types, `EmbedFn`…) are exported.
+- Every exported symbol of both JSR packages is documented; types referenced by the public API (`ZenithConfig`, `EngineAPI`, adapters, vector DB types, `EmbedFn`…) are exported.
 - Supply chain: keyless Sigstore signature of the server image (public Rekor log) and GitHub attestations for its
   build provenance and SBOM, besides the own-key cosign signature; packages released from CI through OIDC with
   provenance (`release.yml`, one tag per package).

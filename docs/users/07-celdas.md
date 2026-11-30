@@ -23,31 +23,27 @@ flujo.
 ## Escribir una celda
 
 Una clase normal con constructor `(ctx, env)` es la forma más portable: corre igual en Zenith, en celld y en
-Cloudflare.
+Cloudflare. El ejemplo solo usa `ctx`.
 
 ```ts
 // cloud/main.ts
-import { Zen } from "@zuccadev-labs/zenith";
+import { type DurableObjectState, Zen } from "@zuccadev-labs/zenith";
 
 export class Room {
-  constructor(ctx, env) {
-    this.ctx = ctx;
+  constructor(private ctx: DurableObjectState) {
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS msgs (at INTEGER, user TEXT, text TEXT)");
   }
-  async post(user, text) {
+  async post(user: string, text: string): Promise<number> {
     this.ctx.storage.sql.exec("INSERT INTO msgs VALUES (?, ?, ?)", Date.now(), user, text);
-    const n = ((await this.ctx.storage.get("count")) ?? 0) + 1;
+    const n = ((await this.ctx.storage.get<number>("count")) ?? 0) + 1;
     await this.ctx.storage.put("count", n);
     if (n === 1) await this.ctx.storage.setAlarm(Date.now() + 24 * 3600_000); // limpieza diaria
     return n;
   }
   recent(limit = 20) {
-    return this.ctx.storage.sql.exec(
-      "SELECT * FROM msgs ORDER BY at DESC LIMIT ?",
-      limit,
-    ).toArray();
+    return this.ctx.storage.sql.exec("SELECT * FROM msgs ORDER BY at DESC LIMIT ?", limit).toArray();
   }
-  async alarm(info) {
+  async alarm() {
     this.ctx.storage.sql.exec("DELETE FROM msgs WHERE at < ?", Date.now() - 7 * 24 * 3600_000);
     await this.ctx.storage.setAlarm(Date.now() + 24 * 3600_000);
   }
@@ -56,10 +52,15 @@ export class Room {
 Zen.Cells.define("Room", Room, { binding: "ROOMS" });
 
 Zen.Cloud.define("postMessage", async (req) => {
-  if (!req.user) throw new Error("login required"); // los ids no son credenciales
-  return await Zen.Cells.get("ROOMS", req.params.room).post(req.user.objectId, req.params.text);
-});
+  if (!req.user) throw new Error("login required"); // una API key pasa requireUser, pero no es un usuario
+  const room = Zen.Cells.get<Room>("ROOMS", String(req.params.room));
+  return await room.post(req.user.objectId, String(req.params.text));
+}, { requireUser: true });
 ```
+
+`requireUser: true` hace falta: una función sin validador solo la llama la master key, y con la master key no hay
+`req.user`. El nombre de la celda no es una credencial; quién puede escribir en ella lo decide la función.
+`Zen.Cells.get<Room>` tipa el _stub_: `room.post` se comprueba contra la clase.
 
 También se puede extender `DurableObject`, que Zenith exporta: guarda `this.ctx` y `this.env`.
 
@@ -84,7 +85,7 @@ También se puede extender `DurableObject`, que Zenith exporta: guarda `this.ctx
 - **`ctx.blockConcurrencyWhile(fn)`:** ningún otro evento entra hasta que `fn` termina. Límite: 30 s.
 - **`ctx.waitUntil(promesa)`** y **`ctx.abort()`**.
 - **`alarm({ retryCount, isRetry })`:** si lanza, se reintenta con espera exponencial: 2 s, 4 s… hasta
-  `alarmRetries` veces.
+  `alarmRetries` veces (6 por defecto).
 
 ### El modelo de concurrencia
 
@@ -116,8 +117,28 @@ export default {
 };
 ```
 
-Un consumidor de cola se registra con `engine.cells.consume("EMAILS", async (batch, env) => { … })`. Los mensajes
-sin `ack` (porque el consumidor lanza o llama a `retry()`) vuelven a la cola de trabajos con su espera.
+| Campo | Por defecto | Qué hace |
+|---|---|---|
+| `provider` | `local` | `local` o `celld` (este necesita `celld.experimental: true`) |
+| `dir` | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`) |
+| `maxResidentCells` | 1000 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla |
+| `maxStorageBytesPerCell` | 256 MiB | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla |
+| `hibernateAfterMs` | 60 000 | Inactividad antes de hibernar |
+| `blockTimeoutMs` | 30 000 | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia |
+| `alarmRetries` | 6 | Reintentos de una alarma que lanza |
+| `alarmRetryBaseMs` | 2000 | Espera antes del primer reintento; se dobla en cada uno |
+| `vars` | | Variables que recibe cada celda en `env` |
+| `kv` | | Espacios `KVNamespace` (`local`), cada uno sobre una celda |
+| `queues` | | Productores `Queue` (`local`), sobre la cola de trabajos |
+| `celld.url` | | URL del listener de Workers (o del ingress) de la flota |
+| `celld.tokenEnv` | `ZENITH_CELLS_TOKEN` | Variable de entorno con el token |
+| `celld.token` | | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código |
+| `celld.experimental` | | Tiene que ser `true` |
+
+Los consumidores de cola se registran con `consume("EMAILS", async (batch, env) => { … })` de la capacidad `cells`,
+la que reciben los traits y el `engine` que devuelve `createZenithApp`. `Zen.Cells` no lo expone, así que desde
+Cloud Code no se registra un consumidor. Los mensajes sin `ack` (porque el consumidor lanza o llama a `retry()`)
+vuelven a la cola de trabajos con su espera.
 
 ## Administración (solo master key)
 
@@ -218,14 +239,4 @@ Para desarrollo, `startCelldDev({ projectDir, port, token })` arranca `celld dev
 
 ## Pruebas
 
-```bash
-cd zenith-backend
-TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --unstable-kv tests/unit/cells-*.test.ts
-```
-
-- **`cells-local`:** ids, _input gate_, `blockConcurrencyWhile`, hibernación, alarmas (reintentos, reinicio),
-  storage, SQL, transacciones y límites.
-- **`cells-bindings`:** KV, Queue, `Zen.Cells` y rutas de administración.
-- **`cells-agents`:** las sesiones de agentes como celdas.
-- **`cells-celld`:** proyecto generado, _router_, cliente HTTP y la prueba _end-to-end_ contra `celld dev`. Esta
-  última se salta si no hay `CELLD_BIN` y `ESBUILD_DIR`, ni copias en `$HOME/.cache/zutool-tmp/celld-bin`.
+Las pruebas de las celdas y cómo se ejecutan están en [Pruebas](../development/02-pruebas.md).

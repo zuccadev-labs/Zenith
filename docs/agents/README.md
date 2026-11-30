@@ -74,7 +74,7 @@ El router la monta, la OpenAPI la documenta y la prueba de paridad comprueba que
 | `deno task test:integration` (en `zenith-backend/`) | Integración; necesita MongoDB ([Pruebas](../development/02-pruebas.md)) |
 | `deno test --allow-all --no-check --unstable-kv --frozen` (en `zenith-cli/`) | El CLI, con `zen init` y `zen dev` de punta a punta |
 | `npx tsc --noEmit -p .` (en `sdk/Typescript/`) | Tipos del SDK de cliente |
-| `deno run -A --unstable-kv --config zenith-cli/deno.json tools/docs-coverage.ts` | Que la documentación cubre rutas, comandos, piezas, errores y versiones |
+| `deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts` | Que la documentación cubre rutas, comandos, piezas, errores y versiones |
 | `node <zuix>/zudocs/bin/zudocs.mjs verify --strict --config site/zudocs.config.json` | Estructura, enlaces y anclas de `docs/` |
 | `deno publish --dry-run --allow-dirty` (en `zenith-backend/` y `zenith-cli/`) | Que los paquetes de JSR se pueden publicar |
 

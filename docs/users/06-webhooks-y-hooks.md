@@ -12,7 +12,7 @@ Las dos formas, una al lado de la otra:
 
 | | Webhooks (`/zen/webhooks`) | Cloud Code Hooks (`/hooks`, Parse Server) |
 |---|---|---|
-| Para qué | Avisar de eventos: `Contact.created`, `Deal.won`… | Que una URL externa resuelva una función de Cloud Code o un trigger |
+| Para qué | Avisar de eventos: `Todo.created`, `CRM.dealUpdated`… | Que una URL externa resuelva una función de Cloud Code o un trigger |
 | Cuándo | Después, de forma asíncrona y con reintentos | Durante la petición, de forma síncrona |
 | Formato | Standard Webhooks 1.0 | El de Parse Server, más la firma Standard Webhooks |
 | Pieza | `webhooks` | `cloudHooks` |
@@ -22,7 +22,7 @@ Las dos son solo para la master key y se pueden apagar en caliente (`/zen/featur
 ## Webhooks
 
 ```bash
-zen webhook create --url https://api.example.com/zenith --events "Contact.*,Deal.won" --name crm
+zen webhook create --url https://api.example.com/zenith --events "Todo.*,CRM.dealUpdated" --name crm
 # ⚠️  Secret (solo visible ahora): whsec_…
 # Configura el secreto en el receptor y verifica el endpoint (hasta entonces no recibe nada):
 zen webhook verify <id>
@@ -33,28 +33,70 @@ zen webhook recover <id> --since 2026-11-10T00:00:00Z
 zen webhook rotate-secret <id> --grace-hours 24
 ```
 
+### Eventos
+
+Un endpoint recibe los eventos del bus que encajan con su lista: el nombre exacto, `Prefijo.*` o `*`.
+
+| Quién lo emite | Eventos |
+|---|---|
+| CRUD de `/classes` | `<Clase>.created`, `<Clase>.updated`, `<Clase>.deleted` (`Todo.created`…) |
+| CRM | `CRM.contactCreated`, `CRM.contactUpdated`, `CRM.contactDeleted`, `CRM.leadCreated`, `CRM.leadUpdated`, `CRM.leadDeleted`, `CRM.leadConverted`, `CRM.dealCreated`, `CRM.dealUpdated`, `CRM.dealDeleted` |
+| Sincronización de correo | `CRM.emailReceived` |
+
+No hay un evento para un trato ganado: cambiar la etapa de un trato emite `CRM.dealUpdated`.
+
 ### Verificar en el receptor
 
 Con la biblioteca oficial de Standard Webhooks (`npm i standardwebhooks`; también existe para Go, Python, Ruby,
 PHP, Java, C#, Rust y Elixir):
 
 ```ts
+import { createHmac } from "node:crypto";
+import express from "express";
 import { Webhook } from "standardwebhooks";
 
-const wh = new Webhook(process.env.ZENITH_WEBHOOK_SECRET); // whsec_…
+const secret = process.env.ZENITH_WEBHOOK_SECRET!; // whsec_…
+const wh = new Webhook(secret);
+const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+const verificationKey = createHmac("sha256", key).update("wev-v1").digest();
+
+const app = express();
 app.post("/zenith", express.raw({ type: "application/json" }), (req, res) => {
   const event = wh.verify(req.body, req.headers); // lanza si la firma o la hora no son válidas
+  const challenge = req.get("webhook-challenge");
+  if (challenge) {
+    // Verificación del endpoint (zen webhook verify): no es una entrega.
+    const answer = createHmac("sha256", verificationKey).update(challenge).digest("base64");
+    res.set("webhook-challenge-response", `v1,${answer}`).sendStatus(204);
+    return;
+  }
   // Deduplica por req.headers["webhook-id"]: no cambia entre reintentos.
   res.sendStatus(204);
 });
 ```
 
-- **Verificación del endpoint:** una petición con la cabecera `webhook-challenge` no es una entrega. Se responde
-  con `webhook-challenge-response: v1,base64(HMAC(HMAC(clave, "wev-v1"), desafío))`, donde `clave` son los bytes
-  del secreto (`whsec_…` decodificado). Así lo define la extensión `endpoint-verification` de Standard Webhooks.
+- **Verificación del endpoint:** un endpoint nuevo empieza sin verificar y no recibe nada hasta que
+  `zen webhook verify` le manda una petición firmada con la cabecera `webhook-challenge`, que no es una entrega. El
+  receptor responde 2xx con `webhook-challenge-response: v1,base64(HMAC(HMAC(clave, "wev-v1"), desafío))`, donde
+  `clave` son los bytes del secreto (`whsec_…` decodificado). Así lo define la extensión `endpoint-verification` de
+  Standard Webhooks. Un receptor que no contesta el desafío no pasa la verificación. Cambiar la URL del endpoint lo
+  devuelve a sin verificar.
 - **Responder rápido:** el receptor debe responder 2xx en menos de 15 s y hacer el trabajo después.
 - **Retirar un endpoint:** 410 Gone lo desactiva al momento.
-- **Throttling:** 429 o 503 con `retry-after` retrasa el siguiente intento.
+- **Throttling:** 429, 502, 503 o 504 con `retry-after` (segundos o fecha) retrasan el siguiente intento como mínimo
+  hasta esa hora; lo que pida más allá de 24 h se recorta a 24 h. Nunca lo adelantan respecto al calendario.
+
+### Reintentos
+
+| Qué | Cómo |
+|---|---|
+| Calendario | Un intento inmediato y nueve reintentos: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h, con ±10 % de variación. Unas 75 h en total |
+| Fallo | Cualquier respuesta que no sea 2xx, incluidas las redirecciones, que no se siguen |
+| Mensaje agotado | Queda `failed`; `zen webhook redeliver` o `recover` lo vuelven a mandar |
+| Endpoint desactivado | Tras 5 mensajes agotados seguidos, o con un 410. Se emite el evento `webhook.endpoint.disabled` |
+
+Los mensajes viven en la base de datos (`ZenithWebhookMessage`): sobreviven a un reinicio y varias instancias se
+reparten las entregas sin duplicarlas.
 
 ### Producción
 
@@ -62,6 +104,7 @@ app.post("/zenith", express.raw({ type: "application/json" }), (req, res) => {
 |---|---|
 | `WEBHOOK_SECRETS_KEY` | Cifra los secretos de los endpoints en la base. Igual en todas las réplicas. Sin ella se guardan en claro y se avisa |
 | `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo desarrollo: permite `http` y destinos privados (localhost) |
+| `ZENITH_WEBHOOKS_VERIFY=0` | Los endpoints nuevos empiezan activos, sin pasar la verificación |
 
 **Protección SSRF de Zenith:**
 - solo `https`;
@@ -77,12 +120,17 @@ admitir.
 ## Cloud Code Hooks (Parse Server)
 
 ```bash
-curl -X POST -H "X-Parse-Master-Key: $MASTER" -H "content-type: application/json" \
-  -d '{"functionName":"score","url":"https://hooks.example.com/score"}' http://localhost:1337/hooks/functions
-curl -X POST -H "X-Parse-Master-Key: $MASTER" -H "content-type: application/json" \
-  -d '{"className":"GameScore","triggerName":"beforeSave","url":"https://hooks.example.com/gs"}' http://localhost:1337/hooks/triggers
-curl -X PUT  -H "X-Parse-Master-Key: $MASTER" -d '{"__op":"Delete"}' http://localhost:1337/hooks/functions/score
+H=(-H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" -H "content-type: application/json")
+curl -X POST "${H[@]}" -d '{"functionName":"score","url":"https://hooks.example.com/score"}' \
+  http://localhost:1337/hooks/functions
+curl -X POST "${H[@]}" -d '{"className":"GameScore","triggerName":"beforeSave","url":"https://hooks.example.com/gs"}' \
+  http://localhost:1337/hooks/triggers
+curl -X PUT "${H[@]}" -d '{"__op":"Delete"}' http://localhost:1337/hooks/functions/score
 ```
+
+Una función registrada en `/hooks/functions` no tiene validador, así que solo la llama la master key, igual que una
+función de `Zen.Cloud.define` sin validador. Un cliente con sesión o con API key recibe la misma respuesta que ante
+una función que no existe. Si la misma función existe en Cloud Code, el hook la sustituye hasta que se borra.
 
 **El receptor:**
 - recibe `POST` con `{ functionName, params, master, user, … }` o `{ triggerName, object, original, … }`;
@@ -105,22 +153,28 @@ Respecto a Parse Server:
 
 ```ts
 // Solo master (por defecto, ADR-013): sin validador, o con solo `fields`.
-Zen.Cloud.define("recalcular", async () => { /* … */ });
+Zen.Cloud.define("recalculate", async () => { /* … */ });
 
 // Usuarios con sesión, y API keys con functions:invoke; los params se validan como en Parse.
-Zen.Cloud.define("comentar", async (req) => { /* … */ }, {
+Zen.Cloud.define("comment", async (req) => { /* … */ }, {
   requireUser: true,
-  fields: { texto: { required: true, type: "string" }, tono: { options: ["neutro", "formal"], default: "neutro" } },
+  fields: { text: { required: true, type: "string" }, tone: { options: ["neutral", "formal"], default: "neutral" } },
 });
 
 // Cualquiera, sin sesión.
-Zen.Cloud.define("estado", () => "ok", { public: true });
+Zen.Cloud.define("status", () => "ok", { public: true });
 
-// Triggers: corren en el servidor real (antes no se ejecutaban).
+// Triggers.
 Zen.Cloud.beforeSave("Todo", (req) => {
-  if (!req.object.title) throw new Error("title is required"); // → 400 { code: 142, error: "title is required" }
-  req.object.slug = String(req.object.title).toLowerCase();    // se guarda
+  const todo = req.object as Record<string, unknown>; // req.object es de solo lectura en su tipo
+  if (!todo.title) throw new Error("title is required"); // → 400 { code: 142, error: "title is required" }
+  todo.slug = String(todo.title).toLowerCase();          // se guarda
 }, { requireUser: true, fields: { owner: { constant: true } } });
+
+// Un error con su código de Parse.
+Zen.Cloud.define("reserve", async () => {
+  throw Object.assign(new Error("No seats left"), { code: 141 }); // → 400 { code: 141, error: "No seats left" }
+}, { requireUser: true });
 ```
 
 **Validadores** (`traits/cloud/validator.ts`) con la semántica de Parse Server:
@@ -143,7 +197,10 @@ Una función inexistente responde como una cerrada.
 
 - Un error lanzado en un `before*` o en `afterFind` llega al cliente como 400 / 142 con su mensaje. Un `ZenithError`
   conserva su código.
-- `response.error(código, mensaje)` responde 400 con ese código.
+- Una función que lanza un error con `code` entero responde 400 con ese código; sin `code`, con 141. En tiempo de
+  ejecución la función recibe también un segundo argumento, una función `(código, mensaje)` que lanza ese error: no
+  es un objeto `response` con `.error`, como en Parse Server. El tipo `CloudFunctionHandler` no lo declara, así que
+  `deno check` rechaza un manejador con dos parámetros; en código con tipos se lanza el error directamente.
 - Un fallo en `afterSave`/`afterDelete` se registra en el log y no se devuelve, porque el objeto ya está guardado.
 
 **Qué triggers corren:**

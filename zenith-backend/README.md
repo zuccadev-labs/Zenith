@@ -25,24 +25,45 @@ Cloud code in a project:
 ```ts
 import { Zen } from "@zuccadev-labs/zenith";
 
-Zen.Cloud.define("hello", (req) => ({ message: `hola ${req.params.name ?? "mundo"}` }));
+// A function without a validator is master-only; requireUser opens it to signed-in users.
+Zen.Cloud.define("hello", (req) => ({ message: `hola ${req.params.name ?? "mundo"}` }), { requireUser: true });
 Zen.Cloud.beforeSave("Todo", (req) => { if (!req.object.title) throw new Error("title is required"); });
 ```
 
 ## Requirements
 
-- Deno 2.4 or later, run with `--unstable-kv` (the engine uses Deno KV).
-- MongoDB (the default database adapter).
-- Users and sessions come from engine-auth (`config.engineAuth`, ADR-012). Without it the user routes answer 503.
+- Deno, run with `--unstable-kv` (the engine uses Deno KV). CI tests it on Deno 2.9.8; `create-zenith`
+  refuses anything older than 2.4.
+- MongoDB (the default database adapter). Without `databaseURI` the engine connects to
+  `mongodb://localhost:27614`.
+- Users and sessions come from engine-auth (`config.engineAuth`, ADR-012): a running engine-auth, and the
+  native library `libzutool_auth`, which the engine loads through FFI (`--allow-ffi`) from
+  `engineAuth.libDir` or `$ZUTOOL_LIB_DIR` to verify access tokens. Without `engineAuth` the user routes
+  answer 503.
+
+I have not run the engine on Deno 2.4 itself; 2.9.8 is the version CI uses.
 
 ## Access model
 
-Every route declares who may call it (ADR-013): `public`, `user` (session or API key) or `master`
-(master key, accepted only from localhost). Routes that declare nothing are `master`. An API key
-reaches a `user` route only within its scopes (`data:read`, `data:write`…), and a route that declares
-no scope does not accept API keys. Any key may be locked to IPs or CIDR ranges (`allowedIps`); a key
-with scope `*` must be, must expire within 90 days and cannot manage keys (ADR-015). The live
-`/openapi.json` documents exactly the routes the router mounts, with this access as its `security`.
+Every route declares who may call it (ADR-013): `public`, `user` (session or API key) or `master`.
+Routes that declare nothing are `master`. The live `/openapi.json` documents exactly the routes the
+router mounts, with this access as its `security`.
+
+- **Master key:** the static key is accepted only from localhost. A forwarded address
+  (`X-Forwarded-For`, even from a trusted proxy) never counts as localhost. The code also has a signed
+  `Zen-Internal-Token` (JWT) path for network master access, but the server never accepts it today:
+  do not rely on it.
+- **API keys:** a key reaches a `user` route only within its scopes (`data:read`, `data:write`…), and
+  a route that declares no scope does not accept API keys. Any key may be locked to IPs or CIDR ranges
+  (`allowedIps`). Scope `*` acts as the master key, so it is only for secret keys (`sk_`), which must
+  then have an allowlist (not `0.0.0.0/0` or `::/0`) and expire within 90 days. No API key, not even
+  `*`, can create, rotate or revoke keys (ADR-015).
+- **Key storage:** with a MongoDB `databaseURI` (`mongodb://` or `mongodb+srv://`) keys are stored in
+  the database and shared by every instance; otherwise they live in memory and are lost on restart.
+- **Bootstrap key:** outside production mode (`--mode=production` or `ZENITH_MODE=production`), an app
+  with no active key gets one at boot: an `sk_live` key with scope `*`, valid for 24 hours and only from
+  `127.0.0.1` and `::1`, printed once to stdout. In production mode nothing is created; keys are
+  made with `zen api-keys create`.
 
 ## License
 

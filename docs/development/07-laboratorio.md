@@ -63,6 +63,9 @@ Todos los servicios se levantaron en local, con volúmenes vacíos y las version
   - Novu 3.19: sano, sin errores de cola;
   - CoreDNS 1.15 resuelve `zen.ll` y los nombres externos.
 
+Después de esa prueba, Dependabot (grupo `lab-images`) subió en el compose MariaDB a 13.0.2, Postal a 3.4.0 y Novu
+a 3.20.0.
+
 ## Procedimiento
 
 1. **Comprobar `lab-infra/.env`.** Debe tener todas las variables de `.env.example`, incluida `LUX_PASSWORD`.
@@ -91,3 +94,8 @@ docker compose --env-file .env up -d
 sudo systemctl start zenith-lab-init
 ```
 `down -v` borra **todos** los volúmenes del laboratorio, y no se puede deshacer.
+
+## Lo que no he comprobado
+
+El laboratorio con las versiones que fija hoy `lab-infra/docker/docker-compose.yml` (MariaDB 13.0.2, Postal 3.4.0,
+Novu 3.20.0): la lista de comprobaciones de arriba es de las versiones anteriores.

@@ -15,5 +15,17 @@ Only the latest release of each package receives security fixes while the projec
 
 ## Supply chain
 
-Releases are built by CI from this repository. The server image is signed with cosign (`zenith-backend/cosign.pub`)
-and carries SLSA provenance and a CycloneDX SBOM; see `docs/development/05-cadena-de-suministro.md`.
+Releases are built by CI from this repository; JSR and npm packages are published by `release.yml` through
+GitHub OIDC (npm with provenance). CI builds the server image on every run, with a CycloneDX SBOM. It is published
+to a registry, and signed there, only on `main` and only when the repository has the `COSIGN_PRIVATE_KEY` secret and
+the `ZENITH_REGISTRY` variable. A published image then carries:
+
+- a cosign signature with the project's own key (`zenith-backend/cosign.pub`), plus SLSA provenance and SBOM
+  attestations signed with that key;
+- a keyless Sigstore signature for the `ci.yml` workflow identity on `main`, recorded in the public Rekor log;
+- GitHub artifact attestations for its build provenance and SBOM (`gh attestation verify oci://<image> -R
+  zuccadev-labs/Zenith`).
+
+With the secret but without the registry (or off `main`), only the SBOM and the image ID are signed, as files kept
+with the run. Without the secret nothing is signed or published. See
+`docs/development/05-cadena-de-suministro.md`.

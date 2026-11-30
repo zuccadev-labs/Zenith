@@ -3,14 +3,31 @@
 > The chart is not published to a chart repository: install it from this folder. Tested on kind with Calico on
 > 2026-11-11 (`docs/development/02-pruebas.md`).
 
-Production-grade Helm chart for deploying Zenith BaaS on Kubernetes.
+Helm chart for deploying Zenith on Kubernetes. All paths below are relative to the repository root.
+
+## Image
+
+No pipeline publishes the image to GHCR. The `image` defaults (`ghcr.io/zuccadev-labs/zenith-backend` in
+`values.yaml`; `ghcr.io` + `zuccadev-labs/zenith-backend:v1.0.0` in `values-prod.yaml`) point at an image that
+does not exist. CI pushes the image from `main` to the Zot registry as `<registry>/zenith/zenith-backend:<commit sha>`,
+signed with cosign (`docs/development/06-registro-de-imagenes.md`). Override the image with it, preferably by digest:
+
+```bash
+--set image.registry=<registry> \
+--set image.repository=zenith/zenith-backend \
+--set image.tag=<commit sha> \
+--set image.digest=sha256:<digest>
+```
+
+With `image.tag` empty the chart uses `appVersion` from `Chart.yaml` (`1.0.0`), never `latest`.
 
 ## TL;DR
 
 ```bash
 helm install zenith k8s/helm/zenith \
   --namespace zenith --create-namespace \
-  --values k8s/helm/zenith/values-prod.yaml
+  --values k8s/helm/zenith/values-prod.yaml \
+  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
 ```
 
 ## Prerequisites
@@ -28,7 +45,8 @@ See `values.yaml` for the full list of options. Common overrides:
 | Parameter            | Description                          | Default                |
 | -------------------- | ------------------------------------ | ---------------------- |
 | `replicaCount`       | number of pods                       | `2`                    |
-| `image.tag`          | image tag                            | `latest`               |
+| `image.tag`          | image tag                            | `""` (`appVersion`)  |
+| `image.digest`       | `sha256:…` pin, appended to the tag   | `""`                   |
 | `zenith.appId`       | Zenith app id                        | `zenith-production`    |
 | `ingress.hosts[0].host` | public hostname                  | `api.zenith.example.com` |
 | `autoscaling.maxReplicas` | HPA max                         | `50`                   |
@@ -37,6 +55,28 @@ See `values.yaml` for the full list of options. Common overrides:
 | `networkPolicy.enabled` | enable microsegmentation         | `false`                 |
 | `serviceMonitor.enabled` | Prometheus scraping             | `false`                 |
 | `prometheusRule.enabled` | alert rules                    | `false`                 |
+| `terminationGracePeriodSeconds` | pod grace period        | `60`                    |
+| `preStopSleepSeconds` | preStop sleep before SIGTERM, so the load balancer drains; the rest of the grace period is Zenith's own shutdown | `10` |
+
+## Environment variables
+
+The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain values go in `env`, secrets in the
+`zenith-secrets` Secret (`envFrom`). `values.yaml` lists them commented out.
+
+| Variable | Where | What it does |
+| -------- | ----- | ------------ |
+| `APP1_MASTER_KEY`, `APP2_MASTER_KEY` | secret | Master key of each app, 64 characters or more |
+| `MONGO_URI`, `SCYLLA_URI` | secret | Database URIs |
+| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`, `WEBHOOK_SECRETS_KEY` | secret | Same value in every replica; without the first two each replica uses its own random key |
+| `ENGINE_AUTH_ISSUER` | env | Turns engine-auth (users and sessions) on. Without it the user routes answer 503 |
+| `ENGINE_AUTH_URL` | env | Where Zenith reaches engine-auth, if not the issuer URL |
+| `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE` | env | Required when `ENGINE_AUTH_ISSUER` is set: without them the boot stops |
+| `ENGINE_AUTH_PROVIDER` | env | Password provider for `/login`: `local` (default) or the id of an LDAP provider |
+| `ENGINE_AUTH_SESSION_KEY` | secret | Seals the refresh tokens kept in `_Session`; same value in every replica. Required with `ENGINE_AUTH_ISSUER` |
+| `ZENITH_TRUSTED_PROXIES` | env | Comma-separated IPs of the ingress controller. Only from them is `X-Forwarded-For` read; without it every client shares the controller's IP for rate limits |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Object storage credentials. In production, without them the S3 client has no credentials and storage fails when used |
+
+Each `ENGINE_AUTH_*` variable can be set per app with the `APP1_`/`APP2_` prefix (`APP2_ENGINE_AUTH_AUDIENCE`).
 
 ## Production deployment
 
@@ -50,12 +90,16 @@ kubectl -n zenith create secret generic zenith-secrets \
   --from-literal=SCYLLA_URI='…' \
   --from-literal=FILE_SIGNING_KEY=$(openssl rand -hex 32) \
   --from-literal=AUDIT_SIGNING_KEY=$(openssl rand -hex 32) \
-  --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32)
+  --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) \
+  --from-literal=ENGINE_AUTH_SESSION_KEY=$(openssl rand -base64 32) \
+  --from-literal=RUSTFS_ACCESS_KEY='…' \
+  --from-literal=RUSTFS_SECRET_KEY='…'
 
-# 2. Install with production values
+# 2. Install with production values and the Zot image (see Image)
 helm install zenith k8s/helm/zenith \
   --namespace zenith \
-  --values values-prod.yaml
+  --values k8s/helm/zenith/values-prod.yaml \
+  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
 ```
 
 The image reads `APP1_MASTER_KEY` and `APP2_MASTER_KEY` (64 characters or more, `zenith-backend/apps.config.ts`)
@@ -65,9 +109,9 @@ cert-manager) on a test cluster is still pending (`docs/development/10-lo-que-fa
 ## Upgrading
 
 ```bash
-helm upgrade zenith ./zenith \
+helm upgrade zenith k8s/helm/zenith \
   --namespace zenith \
-  --values values-prod.yaml \
+  --values k8s/helm/zenith/values-prod.yaml \
   --wait
 ```
 
@@ -80,8 +124,8 @@ helm uninstall zenith --namespace zenith
 ## Testing the chart
 
 ```bash
-helm install zenith ./zenith --dry-run --debug
-helm install zenith ./zenith --namespace zenith-test --create-namespace
+helm install zenith k8s/helm/zenith --dry-run --debug
+helm install zenith k8s/helm/zenith --namespace zenith-test --create-namespace
 helm test zenith --namespace zenith-test
 ```
 
@@ -94,6 +138,8 @@ zenith/
 ├── values-prod.yaml
 ├── .helmignore
 ├── README.md
+├── files/
+│   └── zenith-alerts.yaml
 └── templates/
     ├── _helpers.tpl
     ├── configmap.yaml

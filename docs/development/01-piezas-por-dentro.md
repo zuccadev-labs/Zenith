@@ -42,10 +42,13 @@ una biblioteca nativa o una implementación en memoria.
 
 Reglas:
 - **Inyectable para pruebas.** El adaptador acepta su cliente o su biblioteca como opción (`fetch`, `feature`).
-  Así se prueba sin el motor real, como hace `engine-auth.ts`.
+  Así se prueba sin el motor real: `tests/unit/engine-auth-facade.test.ts` inyecta `fetch` y la feature en la
+  fachada de `engine-auth.ts`.
 - **Una capacidad por responsabilidad** (`user-manager`, `storage`, `vectordb`…). Cambiar de motor es cambiar
   de adaptador, no de consumidores.
 - **Opcional cuando se puede.** Si las demás piezas pueden vivir sin el motor, lo declaran con `uses:` y el
   adaptador es una pieza más del catálogo, que se enciende y se apaga como las otras.
-- **Versionado independiente.** Cada motor publica su paquete (JSR, npm o la biblioteca nativa) y Zenith fija la
-  versión en `deno.json`. Mejorar un motor no obliga a tocar las demás piezas.
+- **Versionado independiente.** Cada motor publica su paquete (JSR, npm o la biblioteca nativa) y Zenith declara
+  un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.1`, `@zuccadev-labs/zutool-ffi@^0.1.0`); la
+  versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
+  entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.

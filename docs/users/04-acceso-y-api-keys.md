@@ -48,6 +48,18 @@ zen api-keys revoke --id <keyId> --reason "filtrada"
 
 La key completa solo se muestra al crearla.
 
+Con `databaseURI` de MongoDB (`mongodb://` o `mongodb+srv://`), las keys se guardan en la base de datos y las
+comparten todas las instancias. Con cualquier otra base de datos viven en la memoria del proceso y se pierden al
+reiniciar; el servidor lo avisa en el log.
+
+### La key de arranque
+
+Fuera del modo producción, si la app no tiene ninguna key activa, el servidor crea una al arrancar y la imprime en
+la salida estándar, una sola vez: `sk_live_…`, scope `*`, caduca en 24 horas y solo vale desde `127.0.0.1` y `::1`.
+Sirve para empezar sin la master key; después se crea una key propia y se revoca esta. En modo producción
+(`--mode=production` o `ZENITH_MODE=production`) no se crea: el servidor avisa en el log y las keys se crean con
+`zen api-keys create`.
+
 ### Tipos
 
 | Prefijo | Para | Scopes por defecto | Peticiones por minuto |
@@ -62,8 +74,16 @@ La key completa solo se muestra al crearla.
 
 - `recurso:acción` concede una operación; `recurso:*`, todas las de ese recurso; `*`, todo.
 - Una ruta `user` solo acepta API keys si declara un scope. Si no lo declara, las rechaza.
+- `--scopes` sustituye los scopes por defecto del tipo. Lo que dice la tabla de arriba (una `pk_` solo lee) vale
+  para una key creada sin `--scopes`.
 - En el CRUD: leer pide `data:read`; crear, `data:create`; modificar o incrementar, `data:write`; borrar,
-  `data:delete`. En `_User`, `users:read` y `users:write`. `/batch` comprueba cada suboperación.
+  `data:delete`. `/batch` comprueba cada suboperación.
+- `users:read` y `users:write` no abren nada hoy: el CRUD los pide para `_User`, pero las clases que empiezan por
+  `_` solo admiten la master key, así que una key sin `*` recibe 403 de todos modos. Tampoco hay una ruta para que
+  un usuario edite su propio perfil: `PUT /users/:id` se reescribe a `/classes/_User/:id`, que es `master`.
+- Una función de Cloud Code con `requireUser: true` acepta una API key con `functions:invoke`. Una función que pide
+  roles (`requireAnyUserRoles`, `requireAllUserRoles`) no acepta nunca una API key sin sesión: la key representa a
+  un servicio, no a un usuario con roles.
 
 ### Lista de IP (`allowedIps`)
 

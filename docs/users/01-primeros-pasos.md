@@ -15,8 +15,10 @@ crea una tarea y la consulta.
 
 ## Antes de empezar
 
-- Deno 2.4 o posterior.
-- MongoDB. Para probar: `docker run -d --name zenith-mongo -p 27017:27017 --memory 1g mongo:9`.
+- Deno. La CI prueba con 2.9.8; `create-zenith` rechaza versiones anteriores a 2.4.
+- MongoDB. Para probar: `docker run -d --name zenith-mongo -p 127.0.0.1:27017:27017 --memory 1g mongo:9`. El
+  `.env` que genera `zen init` apunta a `mongodb://127.0.0.1:27017/<app>`. Publicar el puerto solo en `127.0.0.1`
+  evita dejar una base sin contraseña abierta a la red.
 - Para el paso 7, un engine-auth al que apunte `engineAuth` en `zen.config.ts` (ver
   [Usuarios y sesiones](./02-usuarios-y-sesiones.md)). Sin él, el resto funciona y las rutas de usuario responden
   503.
@@ -54,11 +56,15 @@ sobrescribe un proyecto que ya existe.
 Resultado esperado:
 
 ```bash
-curl http://localhost:1337/health
+curl -H "X-Parse-Application-Id: miapp" http://localhost:1337/health
 ```
 
 responde, y `http://localhost:1337/swagger` muestra la API del proyecto. `/openapi.json` documenta exactamente las
 rutas que ha montado el router.
+
+Toda petición lleva el Application ID, en la cabecera `X-Parse-Application-Id` o en el parámetro `?appId=`; sin él,
+incluso `/health` responde 401. Solo `/openapi.json` y `/swagger` se sirven sin él. El `appId` es el nombre del
+proyecto (`ZENITH_APP_ID` en `.env`).
 
 ## Paso 3: definir una clase
 
@@ -137,6 +143,24 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 Con React: `import { ZenithProvider, useZenithQuery } from "@zuccadev-labs/zenith-client/react"`. Hay un ejemplo
 completo con Vite en `sdk/Typescript/example/vite-react-app`.
 
+La tarea se guarda con la ACL de quien la crea: solo `alice` la lee y la modifica. Zenith no hace públicos los
+objetos que llegan sin ACL, como Parse Server. Con una API key y sin sesión no hay creador, así que la petición tiene
+que traer su propia ACL; sin ella responde 400 con código 123. Con una key creada con `zen api-keys create`:
+
+```bash
+curl -X POST http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-API-Key: $ZENITH_API_KEY" -H "Content-Type: application/json" \
+  -d '{"title": "Buy milk", "done": false, "ACL": {"*": {"read": true}}}'
+```
+
+Límites de las consultas y lotes, para cualquier credencial:
+
+| Qué | Límite |
+|---|---|
+| `limit` | 100 por defecto; un valor mayor que 1000 se queda en 1000 |
+| `skip` | De 0 a 100 000; fuera de ese rango, 400 |
+| `/batch` | De 1 a 50 operaciones por petición; se ejecutan una a una, sin transacción |
+
 ## Comprueba el resultado
 
 `open` contiene la tarea recién creada. Con la master key, `GET /classes/Todo` la devuelve también.
@@ -147,8 +171,28 @@ completo con Vite en `sdk/Typescript/example/vite-react-app`.
 zen compile --output miapp-server
 ```
 
-Genera un binario con `cloud/` y `plugins/` dentro. `zen deploy --target docker` o `--target k8s` lo despliega
-([El comando zen](./12-cli-zen.md)).
+Genera un binario con `cloud/` y `plugins/` dentro, que arranca en modo producción (`--mode=production` queda
+dentro del binario). `zen deploy` compila el mismo binario; con `--target docker` o `--target k8s` además lo
+despliega ([El comando zen](./12-cli-zen.md)).
+
+Qué cambia en modo producción:
+
+| Qué | En desarrollo | En producción |
+|---|---|---|
+| Cloud Code | Se importa de `cloudCodePath` al arrancar | No se importa: vale lo que `zen compile` enlazó dentro del binario. Cambiar `cloud/` exige compilar otra vez |
+| `plugins.lock.json` | Opcional; si existe, un hash distinto descarta el plugin | Obligatorio cuando la carpeta de plugins tiene archivos `.ts` o `.js` (`zen plugins-lock`). Un plugin que no está en el lock detiene el arranque |
+| Un plugin que falla al cargar | Se salta con un aviso; `ZENITH_STRICT_PLUGINS=true` detiene el arranque | Detiene el arranque |
+| Key de arranque | Se crea una `sk_live` de 24 h si la app no tiene keys ([Acceso y API keys](./04-acceso-y-api-keys.md#la-key-de-arranque)) | No se crea |
+| Credenciales de RustFS | `admin`/`admin` si faltan `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` | Ninguna fija: el almacenamiento de objetos falla al usarse |
+
+Si hay un trust store de autores (`zen plugin`), cada plugin necesita su `<archivo>.manifest.json` firmado
+(`zen plugin sign <archivo> --author=<id>`). Un plugin sin manifiesto o con una firma que no cuadra se salta en
+desarrollo y detiene el arranque en producción, como cualquier otro fallo de carga.
+
+El modo producción es `--mode=production`, que el binario de `zen compile` ya lleva, o `ZENITH_MODE=production`
+en el entorno: cualquiera de los dos activa toda la columna.
+
+Sin `databaseURI`, el motor se conecta a `mongodb://localhost:27614`.
 
 ## Siguientes pasos
 

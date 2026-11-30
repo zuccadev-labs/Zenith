@@ -10,17 +10,19 @@ proyecto. Aquí está lo necesario para crear un backend con `zen`, hablar con �
 
 ## Servidor y cliente
 
-Son dos cosas distintas y conviene no mezclarlas.
+Son dos cosas distintas: el SDK de servidor crea y ejecuta el backend; el de cliente solo habla con uno que ya está
+en marcha.
 
 | | SDK de servidor | SDK de cliente |
 |---|---|---|
 | Para qué | Crear y ejecutar tu backend | Que una app (web, móvil, IoT) hable con un backend en marcha |
 | Paquetes | `@zuccadev-labs/zenith` (el motor) y `@zuccadev-labs/zenith-cli` (el comando `zen`), en JSR; `@zuccadev-labs/create-zenith` en npm | `@zuccadev-labs/zenith-client`, en npm |
-| Dónde corre | Deno 2.4 o posterior | Navegador, Node, Deno y React |
+| Dónde corre | Deno (la CI prueba 2.9.8; `create-zenith` pide 2.4 o posterior) | Navegador, Node, Deno y React |
 | Crea proyectos | Sí, con `zen init` | No |
 
-En `sdk/` del repositorio solo está hecho el SDK de TypeScript. Las carpetas de Android, Apple, Dart, Flutter,
-.NET, PHP y Swift están vacías, y `sdk/arduino` solo trae una cabecera MQTT (`ZenithIoT.h`).
+En `sdk/` del repositorio, el SDK completo es el de TypeScript. `sdk/arduino` trae una biblioteca MQTT para la
+pieza `iot` (`ZenithIoT.h` y `ZenithIoT.cpp`) y un ejemplo para ESP32 (`examples/esp32_factory_sensor`). Las
+carpetas de Android, Apple, Dart, Flutter, .NET, PHP y Swift están vacías.
 
 ## Documentos
 

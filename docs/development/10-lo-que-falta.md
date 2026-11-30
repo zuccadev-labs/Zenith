@@ -7,14 +7,14 @@ tipo: referencia
 
 Lo de arriba es lo que más me importa arreglar: fallos de seguridad y cosas que se anuncian y no funcionan. Debajo
 va lo pendiente por área y, al final, el archivo de lo resuelto, con su fecha. La última revisión completa la hice
-el 2026-11-26.
+el 2026-11-30.
 
 ## Prioridad alta
 
 ### LiveQuery no tiene quien atienda el WebSocket
 
 `mod.ts` toma el manejador de `engine["realtime-pubsub"].handleWebSocket`, pero `RealtimeTrait` provee
-`realtime`, `realtimeServer` y `liveQuery`, no `realtime-pubsub`, y ningún otro trait lo provee. Leído así, toda
+`realtime`, `realtimeServer` y `liveQuery`, no `realtime-pubsub`, y ningún otro trait lo provee. Toda
 conexión WebSocket recibe `{ code: 107, error: "WebSocket endpoint not found or disabled." }`. No hay pruebas de
 LiveQuery por WebSocket que lo hubieran detectado. Antes de abrirlo a usuarios, además, cada evento tiene que
 filtrarse por ACL.
@@ -22,8 +22,29 @@ filtrarse por ACL.
 ### La sala de medios del SDK de cliente no tiene servidor
 
 `ZenithMediaRoom` y `useZenithMedia` abren `ws://…/media/<sala>`. `mod.ts` entrega ese socket a
-`engine.handleWebSocket`, pero ningún trait lo implementa, así que la conexión no llega a nada. Ver
+`engine.handleWebSocket`, pero ningún trait lo implementa, así que el upgrade responde 400 con el código 107. Ver
 [Medios en tiempo real](../users/11-medios-en-tiempo-real.md).
+
+### `Zen-Internal-Token` no se acepta nunca
+
+El servidor llama a `extractContext` con el objeto de opciones, y esa forma descarta la clave pública: la
+desestructura como `publicKeyStr: _pubKey` y el código lee el parámetro antiguo `publicKeyStr`, que en esa forma
+está vacío (`src/core/pipeline.ts`). Efecto: ningún `Zen-Internal-Token` se acepta, y el acceso master por red no
+existe; la master key estática solo vale desde localhost. Arreglarlo abre acceso master por red firmado con una
+clave privada RSA que el arranque genera y guarda en `_GlobalConfig` de MongoDB (documento `jwt_keys`) o, con
+`VAULT_ADDR`, en Vault: sin Vault, quien pueda leer la base podría firmar tokens master. Antes de activarlo tengo que decidir dónde vive esa clave.
+
+### Subir archivos desde el SDK de cliente
+
+`ZenithFile.save()` hace `POST /files/:filename`, pero las rutas `/files` del trait `storage` no declaran acceso
+y exigen la master key, así que desde el cliente falla. Abrirla a usuarios necesita decidir quién puede subir y
+con qué límites de tamaño y tipo.
+
+### `zen logs` y `zen migrate` llaman a rutas que no existen
+
+`zenith-cli/commands/logs.ts` llama a `/zen/logs`, `/zen/logs/stream`, `/zen/migrations/run` y
+`/zen/migrations/status`, y ningún trait sirve esas rutas. Los comandos se anuncian en el CLI y no funcionan:
+hay que implementar las rutas o retirar los comandos.
 
 ### `$inQuery` en el adaptador de Mongo
 
@@ -58,6 +79,30 @@ debe filtrar cada evento por ACL, como ya hace el CRUD.
 No deben abrirse nunca a usuarios: `/shell/*`, `/runner/*`, `/secrets/*`, `/edge/deploy`, `/ratelimit/*`,
 `/schemas` y `/migrations`.
 
+### Las rutas `/roles` del trait `acl` no se alcanzan
+
+El router reescribe `/roles` a `/classes/_Role` (`src/core/router.ts`) antes de buscar la ruta, así que
+`GET/POST /roles` y `/roles/:roleName/users/:userId` de `src/traits/security/acl.trait.ts` nunca se ejecutan. Hay
+que quitarlas o cambiar su prefijo.
+
+### El límite por IP también limita a las API keys
+
+El límite global por IP (100 peticiones por minuto, `src/core/pipeline.ts`) se aplica también a las peticiones con
+API key, así que un límite por key mayor que 100 no se alcanza desde una sola IP. Además, los dos limitadores
+cuentan en memoria de cada proceso: con varias réplicas, el límite real se multiplica por el número de réplicas.
+
+### Una API key inválida junto a una sesión válida se ignora
+
+Si la key se rechaza pero la sesión es buena, la petición sigue como ese usuario: la key rechazada no deja rastro
+en el contexto ni es un error. Debería responder 401, o al menos quedar en la auditoría.
+
+### Los clientes no pueden registrar su instalación
+
+`/installations` es un alias de `/classes/_Installation`, y toda clase que empieza por `_` es solo master en el
+CRUD. Un SDK de Parse crea su propia instalación desde el dispositivo, y `/push` toma ahora sus destinos de
+`_Installation`, así que hoy solo el servidor (master) puede dar de alta dispositivos. Abrirlo necesita decidir qué
+campos puede escribir un cliente (`deviceToken`, `channels`) y que cada instalación solo la cambie quien la creó.
+
 ### Sesiones de agentes para usuarios
 
 Las rutas de sesiones son solo para la master key. Antes de abrirlas a usuarios hay que comprobar que la sesión
@@ -65,10 +110,21 @@ Las rutas de sesiones son solo para la master key. Antes de abrirlas a usuarios 
 
 ## Autenticación
 
+### `linkWith` y `verifyEmail` del SDK no pueden funcionar
+
+`ZenithUser.verifyEmail` llama a una ruta que el servidor no tiene, y `linkWith` registra con `authData`, que el
+registro de engine-auth no acepta (400, código 201). O se implementan en el servidor, o se retiran del SDK.
+
 ### Lo que espera a engine-auth
 
 - recuperación de contraseña y verificación de correo: hoy responden 501;
 - MFA (TOTP y passkeys).
+
+### Errores de engine-auth que salen con el código equivocado
+
+- En `/users/me`, si `auth.verify` de zutool lanza un `ZutoolError`, `#check` no lo captura y la respuesta es 500.
+- El cliente de celld (`src/traits/cells/celld.ts`) tiene un timeout fijo de 30 s, acepta mandar su token por
+  `http` sin TLS y convierte los errores de red en 400 `bad_request` en lugar de 502/503.
 
 ### ScyllaDB y las sesiones
 
@@ -84,6 +140,19 @@ los triggers de LiveQuery (`beforeConnect`, `beforeSubscribe`, `afterLiveQueryEv
 (el reseteo de contraseña aún responde 501). Se registran, pero ningún trait los lee. Ahora registrarlos avisa una
 vez en el log en vez de fallar en silencio.
 
+### `response.error()` en las funciones Cloud lanza `TypeError`
+
+Una función Cloud recibe como segundo argumento una función suelta `(code, message)` que lanza el error
+(`src/traits/cloud/cloudcode.trait.ts`). El código escrito para Parse llama a `response.error(...)`, y eso lanza
+`TypeError` porque la función no tiene `error`. Hay que pasar un objeto con `error` (y `success`), o documentar la
+forma actual.
+
+### El tipo de las funciones Cloud no declara el segundo argumento
+
+En ejecución, un handler recibe `(req, fail)`, donde `fail(code, message)` lanza. `CloudFunctionHandler` en
+`src/core/cloud.ts` solo declara `req`, así que un handler de dos parámetros no pasa `deno check`. Y `ZenithError`
+no se exporta del paquete: el código tipado tiene que lanzar `Object.assign(new Error(msg), { code })`.
+
 ### Rutas `express` que nadie sirve
 
 `CloudCodeTrait.express.get/post/put/delete` guarda las rutas en un mapa que ningún componente lee, así que nunca se
@@ -96,9 +165,14 @@ ambas o retirar `express`. Su envoltorio ya espera al handler; antes, un handler
 
 ### Conectar `defineSchema` con `SchemaManagementTrait`
 
-Cada uno tiene su propio registro de clases. Conviene unificarlos para que las clases de los plugins aparezcan en las rutas de esquemas.
+Cada uno tiene su propio registro de clases. Hay que unificarlos para que las clases de los plugins aparezcan en las rutas de esquemas.
 
 ## Celdas
+
+### `consume` no está en `Zen.Cells`
+
+`engine.cells.consume()` registra el consumidor de una cola (`src/traits/cells/api.ts`), pero `Zen.Cells`
+(`src/traits/cells/registry.ts`) no lo expone: solo se puede llamar con el motor en la mano.
 
 ### Proveedor celld en producción
 
@@ -124,6 +198,23 @@ Queue cableados.
 
 Faltan cuotas de CPU y de peticiones por celda, y contadores de celdas en `observability`.
 
+## Facturación
+
+### `features.saas` usa un Stripe simulado
+
+`src/adapters/billing/stripe.adapter.ts` no habla con Stripe: `verifyWebhookSignature` da por buena cualquier
+firma de más de 5 caracteres y los identificadores son inventados. Hoy nada lo llama. Además, `POST /billing/webhook`
+no declara acceso, así que exige la master key y Stripe no podría entregar sus eventos. Antes de activar
+`features.saas` hace falta el cliente real, la verificación de la firma con el secreto del webhook y la ruta
+pública.
+
+## Observabilidad
+
+### `/ready` no comprueba nada
+
+`ready()` de `src/traits/observability/observability.trait.ts` pone `database` y `cache` a `"ok"` sin consultar
+nada, así que `/ready` responde 200 aunque la base esté caída. Tiene que hacer una consulta real a cada una.
+
 ## Plugin de e-commerce
 
 ### Migrar carritos y órdenes a `ownerId`
@@ -147,6 +238,27 @@ El carrito usa una sola moneda y debe coincidir con la de la regla del destino. 
 `ScyllaAdapter` no implementa `updateIf`, así que el checkout no funciona sobre ese motor: falla con un error claro en lugar de arriesgar una sobreventa.
 
 ## Herramientas
+
+### El nombre de la base ignora el de la URI
+
+`createMongoAdapter(mongoClient.db(config.appId))` usa el `appId` como nombre de la base y descarta la ruta de
+`databaseURI`. Con el `.env` de `zen init` coinciden, porque la ruta es el `appId`; con otra URI, los datos van a una
+base distinta de la que dice la URI.
+
+### Plugins en el binario de `zen compile`
+
+El binario enlaza `plugins/` de forma estática, y el cargador de plugins también importa `./plugins` del disco al
+arrancar. No lo he probado, pero leído así un plugin se cargaría dos veces si la carpeta está junto al binario.
+
+### `zen plugin sign` pide siempre la clave pública
+
+Aunque la clave privada llegue por `--key` o `ZENITH_PLUGIN_KEY`, el comando busca `~/.zenith/keys/<autor>.pub`
+y falla sin ella.
+
+### En desarrollo, un plugin alterado solo se salta
+
+Si el hash de un plugin no coincide con `plugins.lock.json`, en desarrollo se avisa y se salta el plugin; solo
+`ZENITH_STRICT_PLUGINS=true` detiene el arranque. En producción siempre lo detiene.
 
 ### `zenith-backend/scripts/zen.ts`: un segundo `zen` antiguo
 
@@ -179,6 +291,24 @@ Pendiente:
 desplegar `values-prod.yaml` completo, con ingress-nginx, Vault y cert-manager, en un clúster de
 prueba.
 
+### Imágenes fijadas solo por etiqueta
+
+Las imágenes base del Dockerfile (`denoland/deno:2.9.8`, `debian:13-slim`) y las de las herramientas del CI que
+corren con `docker run` están fijadas por etiqueta, sin digest (salvo gitleaks). Dependabot no actualiza las
+imágenes de `docker run`: se suben a mano.
+
+### Imagen por defecto del chart y módulo de Terraform
+
+- El chart apunta por defecto a `ghcr.io/zuccadev-labs/zenith-backend`, donde ningún pipeline publica; la imagen
+  está en el registro Zot (`k8s/helm/zenith/README.md`).
+- El módulo de `infra/terraform` no se puede aplicar: no tiene archivos `.tf` en su raíz y el `source` de
+  `envs/prod` apunta a una ruta que no existe (`infra/terraform/README.md`).
+
+### Una ruta local en el historial de Git
+
+El historial de este repositorio público contiene una ruta absoluta de la máquina de desarrollo (estaba en
+`zenith-backend/tests/unit/engine-push.test.ts`). Quitarla exige reescribir el historial.
+
 ### Notas de la imagen Docker
 
 - **Base de ejecución:** `debian:13-slim`. distroless no sirve porque `@node-rs/argon2` busca `/usr/bin/ldd`
@@ -200,7 +330,7 @@ aplica al añadir o actualizar una dependencia.
 ### Dependencias que no están en su última versión
 
 El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepciones, forzadas por compatibilidad:
-- **TypeScript 6.0.3 en el ejemplo de Vite:** typescript-eslint 8.72 solo admite `<6.1`. El SDK ya usa TypeScript 7.
+- **TypeScript 6.0.3 en el ejemplo de Vite:** typescript-eslint 8.74 solo admite `<6.1`. El SDK ya usa TypeScript 7.
 - **`@solana/web3.js` 1.99:** la 3.x existe, pero el wallet-adapter exige `^1.99`.
 - **Proxmox en Pulumi:** se usa `VmLegacy`, el recurso estable de la v8; `Vm` está marcado como experimental.
 
@@ -231,20 +361,64 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   con 16 envíos a la vez como máximo. La ruta muerta se quitó: 284 rutas con todas las piezas.
 - **El `preStop` del chart dormía todo el periodo de gracia**, así que Zenith recibía SIGTERM con unos 2 s antes del
   SIGKILL. Ahora duerme `preStopSleepSeconds` (10).
+- **La URL firmada de un archivo respondía 401.** `GET /zen/files/:filename/url` devolvía una URL sin Application
+  ID, y el enlace no se abría sin cabeceras. Ahora lleva `&appId=<app>`.
+- **El SDK de cliente guardaba la contraseña.** `ZenithUser.signUp()` la dejaba en el objeto y la escribía en
+  `localStorage` con el usuario actual. Ya no.
+- **El binario de un proyecto recién creado no arrancaba en producción.** Exigía `plugins.lock.json` aunque no
+  hubiera plugins; ahora solo si la carpeta de plugins tiene archivos `.ts`/`.js`. Los mensajes nombran los comandos
+  reales (`zen plugins-lock`, `zen plugin sign <file> --author=<id>`), y la pista de arranque de producción es un
+  comando `zen api-keys` válido.
+- **`Zen-Internal-Token` aceptaba tokens sin `exp`.** Ahora lo exige. El token sigue sin aceptarse en el servidor
+  (ver [arriba](#zen-internal-token-no-se-acepta-nunca)).
+- **Fachada de engine-auth:**
+  - un refresco fallido borraba la sesión de Parse con cualquier error; ahora solo con `invalid_grant`, y con los
+    demás la petición sigue como anónima;
+  - el registro aceptaba nombres de campo que empiezan por `_` o contienen `$` o `.`; ahora responde 400 (código 105)
+    antes de crear la cuenta;
+  - sin JWKS todavía, una descarga fallida ya no se reintenta hasta pasados 30 s.
+
+  `tests/unit/engine-auth-facade.test.ts` lo prueba sin el motor real.
+- **`/swagger`** carga `swagger-ui-dist` 5.36.0 con hashes SRI y `persistAuthorization` en `false` (guardaba la
+  clave en `localStorage`).
+- **`/version`** devuelve la versión publicada (`src/version.ts`), sin la versión de Deno.
+- **Las acciones `http` de los workflows** no filtraban el destino. Ahora pasan por `safeFetch`: solo https, sin
+  destinos privados ni de metadatos, sin redirecciones y con timeout.
+- **`zenith-backend/zen.config.ts`** no lo cargaba nada y traía una master key por defecto: borrado.
+- **CI y publicación:** gitleaks y Semgrep montan el repositorio de solo lectura; Semgrep 1.187.0, zizmor 1.33.1,
+  Checkov 3.4.11, `sbom-action` v0.24.4 y cosign v3.1.6. `release.yml` instala con `npm ci --ignore-scripts`,
+  construye con `npm run build` explícito y publica con `--ignore-scripts`. Los paquetes npm tienen `.npmrc` con
+  `min-release-age=1` y Dependabot espera un día.
+- **La prueba de mTLS** (`tests/unit/mtls.test.ts`) vuelve a pasar.
+- **Con un usuario con sesión, la API key del SDK no se comprobaba.** El SDK manda la sesión como
+  `Authorization: Bearer`, y el servidor tomaba cualquier `Bearer` por una API key, así que ignoraba la de
+  `X-API-Key` y auditaba cada petición como `key.rejected`. Ahora un `Bearer` solo cuenta como API key si empieza
+  por `sk_`, `pk_` o `rk_`; lo fija una prueba en `tests/integration/pipeline-auth.test.ts`.
+- **El modo producción se decidía de dos formas.** El cargador de plugins y Cloud Code solo miraban
+  `--mode=production`; el resto también `ZENITH_MODE=production`. Ahora todo `mod.ts` usa las dos.
+- **`zen deploy`.** El manifiesto de `k8s` usaba el puerto 3000, una sonda `/healthz` que no existe y no pasaba
+  `ZENITH_APP_ID`; ahora usa el 1337, una sonda TCP y lee `ZENITH_APP_ID` del secret. Con `docker --push`, una
+  subida fallida terminaba con ✅; ahora el comando falla. La ayuda de `zen generate` daba `localhost:3000` como URL
+  por defecto; es `localhost:1337`.
 
 ### Lo que encontré el 2026-11-26 y no era un fallo
 
 El adaptador de MongoDB sí actualiza `updatedAt`: `buildUpdatePayload` descarta el valor que llega y pone
-`new Date()` en cada `update`. Lo había apuntado como pendiente; leyendo el código no se reproduce. Falta una prueba que
+`new Date()` en cada `update`. Lo había apuntado como pendiente, pero el código no lo hace. Falta una prueba que
 lo fije.
 
 ### El CI corre en cada pull request (2026-11-19)
 
-Antes de abrir el repositorio, GitHub no lanzaba las ejecuciones en el repositorio privado y `tools/ship.sh` las\nlanzaba a mano. Con el repositorio público, `ci.yml` corre en cada push a `main` y en cada pull request, y las\natestaciones de GitHub, la firma *keyless* y los rulesets de `main` están activos\n([Cadena de suministro](./05-cadena-de-suministro.md)).
+Antes de abrir el repositorio, GitHub no lanzaba las ejecuciones en el repositorio privado y `tools/ship.sh` las
+lanzaba a mano. Con el repositorio público, `ci.yml` corre en cada push a `main` y en cada pull request, y las
+atestaciones de GitHub, la firma *keyless* y los rulesets de `main` están activos
+([Cadena de suministro](./05-cadena-de-suministro.md)).
 
 ### Publicación: hecha el 2026-11-19
 
-Lo que preparé el 2026-11-10 y publiqué después ([Publicación](../package/README.md)):\n\nLos paquetes pasaban `deno publish --dry-run` y `npm pack`, con licencia MIT:
+Lo que preparé el 2026-11-10 y publiqué después ([Publicación](../package/README.md)):
+
+Los paquetes pasaban `deno publish --dry-run` y `npm pack`, con licencia MIT:
 - **Servidor:** `@zuccadev-labs/zenith` 0.1.0 (motor, con los subpaths `./openapi` y `./plugin-signing`) y
   `@zuccadev-labs/zenith-cli` 0.2.0 (`zen`), en JSR; `@zuccadev-labs/create-zenith` 0.1.0, en npm.
 - **Cliente:** `@zuccadev-labs/zenith-client` 0.2.0, en npm. Antes se llamaba `@zuccadev-labs/zenith-sdk`; se

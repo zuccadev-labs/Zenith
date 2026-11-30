@@ -6,7 +6,7 @@ tipo: guia
 # ¿Cómo subo, sirvo y comparto archivos?
 
 Con `/files/:filename`, la ruta de Parse Server, usando la master key. Para que alguien sin credenciales descargue
-un archivo, el servidor genera una URL firmada que caduca.
+un archivo, el servidor genera una URL firmada que caduca y que se abre sin cabeceras.
 
 ## Requisitos
 
@@ -25,19 +25,29 @@ un archivo, el servidor genera una URL firmada que caduca.
      -H "Content-Type: application/pdf" --data-binary @informe.pdf
    ```
 
-2. **Descargar:** `GET /files/informe.pdf`, con la master key.
+   Responde 201 con el registro del archivo. El nombre no es único: subir otra vez `informe.pdf` crea un segundo
+   registro con su propio contenido, y no reemplaza el primero.
 
-3. **Compartir:** pide una URL firmada. `expiresIn` va en segundos, de 1 a 7 días; por defecto, una hora.
+2. **Descargar:** `GET /files/informe.pdf`, con la master key. Si hay varios archivos con ese nombre, devuelve el
+   primero que encuentra la base de datos.
+
+3. **Compartir:** pide una URL firmada. `expiresIn` va en segundos, de 1 a 604800 (7 días); por defecto, 3600. Fuera
+   de ese rango responde 400 con código 142, y un archivo que no existe, 404 con código 101.
 
    ```bash
    curl "http://localhost:1337/zen/files/informe.pdf/url?expiresIn=86400" \
      -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
    ```
 
-   La URL apunta a `GET /files/:objectId/:filename?expires=…&sig=…`, que es pública. El tope de 7 días es el mismo
-   que el de las URLs prefirmadas de S3 (SigV4).
+   Responde `{"url": "…", "expiresIn": 86400}`. La `url` es una ruta relativa al servidor:
+   `/files/:objectId/:filename?expires=…&sig=…&appId=miapp`. Esa ruta es pública y lleva el Application ID en la
+   query, así que un navegador la abre tal cual, sin cabeceras. Detrás de un proxy que manda `X-Forwarded-Prefix`
+   (el servidor multi-app monta las apps bajo `/parse`), la ruta empieza por ese prefijo. La URL se genera
+   para el primer archivo con ese nombre y queda ligada a su `objectId`. El tope de 7 días
+   es el mismo que el de las URLs prefirmadas de S3 (SigV4).
 
-4. **Borrar:** `DELETE /files/informe.pdf`, con la master key.
+4. **Borrar:** `DELETE /files/informe.pdf`, con la master key. Como al descargar, borra el primer archivo con ese
+   nombre que encuentra.
 
 ## Dónde se guardan
 
@@ -59,8 +69,11 @@ subida y el borrado, como en Parse Server.
 | Las URLs firmadas dejan de valer al reiniciar | Falta `FILE_SIGNING_KEY` | Fijarla, igual en todas las réplicas |
 | `ZenithFile.save()` falla desde el SDK de cliente | El SDK sube con la sesión del usuario y la ruta solo acepta la master key | Subir desde un backend de confianza, o exponer una función de Cloud Code que lo haga |
 
-Lo último lo deduzco del código (`sdk/Typescript/src/objects/ZenithFile.ts` frente a
-`zenith-backend/src/traits/storage/storage.trait.ts`); no lo he probado contra un servidor.
+## Lo que no he comprobado
+
+- Que `ZenithFile.save()` falle contra un servidor real. Lo deduzco del código: el SDK
+  (`sdk/Typescript/src/objects/ZenithFile.ts`) sube con la sesión del usuario, y la ruta de
+  `zenith-backend/src/traits/storage/storage.trait.ts` es `master`.
 
 ## Relacionado
 

@@ -17,15 +17,18 @@ procedencia.
 | `@zuccadev-labs/zenith-client` | 0.2.0 | npm | `sdk/Typescript/` | `zenith-client-v*` |
 | `@zuccadev-labs/create-zenith` | 0.1.0 | npm | `create-zenith/` | `create-zenith-v*` |
 
-Las primeras versiones salieron el 2026-11-19. `tools/docs-coverage.ts` comprueba que esta tabla da la versión de
-cada manifiesto.
+Todas salieron el 2026-11-19. Ese día, antes de las de la tabla, también se publicaron `@zuccadev-labs/zenith` 0.1.0
+y `@zuccadev-labs/zenith-cli` 0.2.0 en JSR, y `0.0.0-stage` de `@zuccadev-labs/zenith-client` y de
+`@zuccadev-labs/create-zenith` en npm (lo dicen `https://jsr.io/@zuccadev-labs/<paquete>/meta.json` y
+`npm view <paquete> time`). `tools/docs-coverage.ts` comprueba que esta tabla da la versión de cada manifiesto.
 
 ## Publicar una versión
 
 1. Subir la versión en el manifiesto del paquete (`deno.json` o `package.json`) y anotar el cambio en
    `CHANGELOG.md`.
-2. Si cambia la versión del motor, cambiar también `ENGINE_VERSION` en `zenith-cli/zen.ts`: es la que `zen init`
-   escribe en los proyectos nuevos.
+2. Si cambia la versión del motor, cambiar también `ZENITH_VERSION` en `zenith-backend/src/version.ts` (la que
+   responde `GET /version`) y `ENGINE_VERSION` en `zenith-cli/zen.ts` (la que `zen init` escribe en los proyectos
+   nuevos). Un test de cada paquete falla si no coinciden con `zenith-backend/deno.json`.
 3. Fusionar, crear la etiqueta y subirla:
 
    ```bash

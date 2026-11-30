@@ -5,8 +5,9 @@ tipo: referencia
 
 # ¿Qué significa cada código de error?
 
-Un error llega como `{ "code": <número>, "error": "<mensaje>" }` con un estado HTTP acorde. Los códigos por debajo
-de 300 son los de Parse Server, con el mismo número; del 300 en adelante son rangos propios de Zenith. Están en
+Un error llega como `{ "code": <número>, "error": "<mensaje>" }` con un estado HTTP acorde. Por debajo de 300 casi
+todos los códigos son los de Parse Server con el mismo número, pero no todos: las diferencias están en
+[su sección](#diferencias-con-parse-server). Del 300 en adelante son rangos propios de Zenith. Están en
 `ZenithErrorCode`, en `zenith-backend/src/core/errors.ts`, y el SDK de cliente exporta el mismo enum.
 
 ## Resumen
@@ -25,7 +26,7 @@ try {
 }
 ```
 
-## Parse Server: API (1 y 100 a 299)
+## API (1 y 100 a 299)
 
 | Nombre | Código | Significado |
 |---|---|---|
@@ -68,7 +69,7 @@ try {
 | `INVALID_EVENT_NAME` | 160 | Nombre de evento no válido |
 | `CLASS_NOT_EMPTY` | 255 | No se borra una clase que tiene objetos |
 
-## Parse Server: usuarios y sesiones (200 a 212)
+## Usuarios y sesiones (200 a 212)
 
 | Nombre | Código | Significado |
 |---|---|---|
@@ -131,14 +132,39 @@ try {
 | `SHELL_EXECUTION_FAILED` | 601 | Falló el comando de shell |
 | `PLUGIN_INITIALIZATION_ERROR` | 602 | Falló la inicialización de un plugin |
 
+## Diferencias con Parse Server
+
+Comparado con `ParseError` del SDK de JavaScript de Parse, en el paquete `parse` 5.3.0
+(https://www.npmjs.com/package/parse/v/5.3.0, archivo `lib/browser/ParseError.js`):
+
+| Código | En Zenith | En Parse |
+|---|---|---|
+| -1 | No está en el enum, pero lo emite engine-auth (`zenith-backend/src/traits/auth/engine-auth.ts`) cuando el registro está cerrado (403) y en lo que aún no ofrece (501) | `OTHER_CAUSE` |
+| 113 | `PUSH_MISCONFIGURED` | No existe |
+| 115 | No existe | `PUSH_MISCONFIGURED` |
+| 117, 118 | `INVALID_LIMIT_ERROR`, `INVALID_SKIP_ERROR` | No existen |
+| 143 | `WEBHOOK_ERROR` | `INVALID_IMAGE_DATA` |
+| 150 | `INVALID_IMAGE_DATA` | No existe |
+| 205 | `AUTH_DATA_ERROR` | `EMAIL_NOT_FOUND` |
+| 210 | `MFA_REQUIRED` | `MFA_ERROR` |
+| 211 | `ACCOUNT_LOCKED` | `MFA_TOKEN_REQUIRED` |
+| 212 | `UNAUTHORIZED` | No existe |
+| 255 | `CLASS_NOT_EMPTY` | `INVALID_SCHEMA_OPERATION` |
+| 600, 601, 602 | `SHELL_COMMAND_NOT_ALLOWED`, `SHELL_EXECUTION_FAILED`, `PLUGIN_INITIALIZATION_ERROR` | `AGGREGATE_ERROR`, `FILE_READ_ERROR`, `X_DOMAIN_REQUEST` |
+
+Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y tamaño de archivos), 159
+(`DUPLICATE_REQUEST`), 161, 162 y 250 a 252 (`authData` vinculada). Una app de Parse que compare `error.code` con
+`Parse.Error.PUSH_MISCONFIGURED`, `INVALID_IMAGE_DATA`, `EMAIL_NOT_FOUND` o los de MFA tiene que revisarlo.
+
 ## Valores y restricciones
 
 - El estado HTTP no es el código: un `VALIDATION_ERROR` responde 400 y un `REQUEST_LIMIT_EXCEEDED`, 429.
 - `response.error(código, mensaje)` en Cloud Code responde 400 con ese código.
 - El SDK de cliente no tiene todavía los tres códigos del rango 600 (`SHELL_COMMAND_NOT_ALLOWED`,
   `SHELL_EXECUTION_FAILED` y `PLUGIN_INITIALIZATION_ERROR`).
-- Los rangos propios están definidos, pero hoy el motor solo emite unos pocos (los de shell, entre otros). No he
-  revisado código por código cuáles llegan de verdad a un cliente.
+- De los rangos propios, el motor solo usa hoy 600 y 601, en `Zen.Shell` (`zenith-backend/src/core/cloud.ts`). Los
+  demás están definidos y nada los emite.
+- engine-auth responde 105 (`INVALID_KEY_NAME`) al registro con un campo que empieza por `_` o contiene `$` o `.`.
 
 ## Ver también
 

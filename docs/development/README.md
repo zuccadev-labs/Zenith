@@ -41,7 +41,7 @@ Este sitio se compila con zudocs desde una copia de zuix:
 ```bash
 node <zuix>/zudocs/bin/zudocs.mjs verify --strict --config site/zudocs.config.json
 node <zuix>/zudocs/bin/zudocs.mjs build --config site/zudocs.config.json
-deno run -A --unstable-kv --config zenith-cli/deno.json tools/docs-coverage.ts
+deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts
 ```
 
 `docs-coverage.ts` también corre en el CI. Falla si la referencia de la API está desfasada, si un comando de `zen`,

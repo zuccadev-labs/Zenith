@@ -58,7 +58,7 @@ que `topology` incluya ese nodo (por defecto: `http`, `runner`, `ai`, `graphql` 
 | `graphql` | transport | sí, nodo `graphql` |  | API GraphQL |
 | `ai` | ai | no, nodo `ai` |  | Capa de IA (LLM y tokens) |
 | `runner` | platform | sí, nodo `runner` |  | Runner y API de shell |
-| `grpc` | transport | sí, nodo `grpc` |  | Transporte gRPC entre nodos |
+| `grpc` | transport | sí, nodo `grpc` (no está en la topología por defecto) |  | Transporte gRPC entre nodos |
 | `zeromq` | transport | sí, nodo `zeromq` |  | Transporte ZeroMQ entre nodos |
 | `e2eeMedia` | security | no | `e2ee_media` | Claves E2EE y señalización SFrame |
 | `featureFlags` | platform | núcleo |  | Flags por plan y kill switches |
@@ -95,8 +95,8 @@ que `topology` incluya ese nodo (por defecto: `http`, `runner`, `ai`, `graphql` 
 | `calendarSync` | integrations | sí |  | Sincronización de calendario |
 | `automation` | integrations | sí |  | Reglas de automatización |
 
-`selectTraits(config)` aplica estas reglas al catálogo. Cuando lo cambié de una cadena de `if` a esta lista,
-comprobé en siete configuraciones que salía la misma lista y en el mismo orden (`feature-catalog.test.ts`).
+`selectTraits(config)` aplica estas reglas al catálogo. `feature-catalog.test.ts` fija el orden de arranque y los
+valores por defecto que salen de él.
 
 ## Activar y desactivar
 
@@ -118,18 +118,19 @@ export default {
 - **Una clave desconocida** se avisa en el log: suele ser una errata, como `webhoks`.
 - **Una pieza activa con una dependencia apagada** detiene el arranque. No falla a mitad de una petición.
 
-La prueba `each optional feature can be turned off alone and the engine still composes` apaga cada pieza
-opcional, una por una, y compone el motor. Así apareció que `automation` declaraba `notifications` y `emailSync`
-como obligatorias (`consumes`) aunque funciona sin ellas. Ahora son opcionales (`uses:`).
+Cada pieza opcional se puede apagar sola y el motor sigue componiendo; la prueba `each optional feature can be
+turned off alone and the engine still composes` lo comprueba pieza por pieza. Una dependencia sin la que la pieza
+funciona se declara como `uses:<capacidad>`, no en `consumes`.
 
 ### En caliente
 
 Las piezas cargadas se pueden apagar sin reiniciar. Solo con la master key:
 
 ```bash
-curl -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" http://localhost:1337/zen/features
-curl -X PUT -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" -H "content-type: application/json" \
-     -d '{"enabled": false}' http://localhost:1337/zen/features/blogForum
+curl -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+     http://localhost:1337/zen/features
+curl -X PUT -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+     -H "content-type: application/json" -d '{"enabled": false}' http://localhost:1337/zen/features/blogForum
 ```
 
 - **Rutas:** las de una pieza apagada responden 404, como si no se hubiera cargado. El router sabe de qué pieza es

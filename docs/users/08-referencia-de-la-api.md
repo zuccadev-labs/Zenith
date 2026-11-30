@@ -18,15 +18,29 @@ las piezas por defecto: 241 rutas.
 | Colección de Postman | [zenith.postman.json](pathname:///reference/zenith.postman.json) |
 | Markdown por sección | [api/](pathname:///reference/README.md), un archivo por etiqueta (44) |
 
-En un servidor en marcha: `http://localhost:1337/openapi.json` y `http://localhost:1337/swagger`.
+En un servidor en marcha: `http://localhost:1337/openapi.json` y `http://localhost:1337/swagger`. La de un servidor
+en marcha añade además `/functions/<nombre>` y `/jobs/<nombre>` por cada función y job de Cloud Code que tenga
+registrados; la que genera `zen generate` no los conoce.
 
 ## Generarla
 
 ```bash
 zen generate docs                     # openapi.json, api/*.md, zenith.postman.json e index.html en ./docs
 zen generate openapi --out spec.json  # solo la especificación
-zen generate schema                   # los esquemas registrados
+zen generate schema [--json]          # los nombres de components.schemas, o el JSON con --json
+zen generate sdk                      # interfaces TypeScript en sdk/Typescript/src/types/zenith.generated.ts
 ```
+
+| Subcomando | Escribe |
+|---|---|
+| `docs` | En `--out` (por defecto `./docs`): `openapi.json`, `api/` con un Markdown por etiqueta, la colección de Postman `zenith.postman.json` y el portal Redoc `index.html`. Es el único que genera Postman y Redoc |
+| `openapi` | Solo la especificación: `<--out>/openapi.json`, o `--out` tal cual si acaba en `.json` |
+| `schema` | Nada: imprime `components.schemas` |
+| `sdk` | `sdk/Typescript/src/types/zenith.generated.ts`, relativo a la carpeta actual, con una interfaz por esquema |
+
+Opciones: `--out`, `--app-id` (por defecto `ZENITH_APP_ID` o `my_app`), `--title`, `--version` y `--url`, la URL
+del servidor que figura en la especificación y en Postman. `--url` toma `ZENITH_SERVER_URL` o, sin ella,
+`http://localhost:1337`.
 
 Dentro de un proyecto, `zen generate` lee `features` y `topology` de `zen.config.ts`, así que documenta las rutas
 de ese proyecto. Fuera de un proyecto usa las piezas por defecto y lo avisa. No arranca el servidor ni necesita
@@ -48,11 +62,20 @@ La `security` de cada operación dice quién puede llamarla ([Acceso y API keys]
 |---|---|
 | `masterKey` | `master`: la master key, desde localhost |
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
-| vacía | `public` |
+| vacía | `public`: el router no pide credenciales |
 
 Con las piezas por defecto, de las 241 rutas, 219 son `master`, 7 son `user` y 15 son públicas. Que haya tan pocas
 `user` es deliberado: denegar por defecto y abrir ruta por ruta
 ([ADR-013](../investigations/adr/13-composition-and-access.md)).
+
+Que una ruta sea pública para el router no quiere decir que la pueda usar cualquiera: algunas comprueban el acceso
+en su propio manejador.
+
+| Ruta | Quién puede |
+|---|---|
+| `POST /functions/:functionName` | Lo decide cada función: solo master, salvo `requireUser`, roles o `public: true` |
+| `POST /logout`, `GET /users/me`, `GET /sessions/me` | Quien envía una sesión |
+| `GET /files/:objectId/:filename` | Quien tiene una URL firmada válida (`expires` y `sig`) |
 
 ## Ver también
 

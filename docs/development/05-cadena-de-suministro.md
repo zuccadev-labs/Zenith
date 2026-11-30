@@ -13,25 +13,29 @@ gratuito de GitHub desde que el repositorio es público (2026-11-19).
 
 | Paso | Herramienta | Falla el CI si… |
 |---|---|---|
-| Secretos en todo el historial | gitleaks 8.30.1 | aparece un secreto que no está en `.gitleaksignore`, donde cada falso positivo revisado figura por su huella |
-| Análisis estático (SAST) | Semgrep OSS 1.185, reglas `p/default` | hay un hallazgo WARNING o ERROR |
-| Vulnerabilidades de la imagen | Trivy 0.69 (acción v0.36.0) | hay una CRITICAL o HIGH con arreglo disponible |
-| Inventario de componentes | syft (CycloneDX 1.7) | — (se publica como artefacto) |
-| Firma del SBOM y del ID de la imagen | cosign 3.1.4, con clave propia | la firma no verifica con `zenith-backend/cosign.pub` |
+| Secretos en todo el historial | gitleaks 8.30.1, con el repositorio montado de solo lectura | aparece un secreto que no está en `.gitleaksignore`, donde cada falso positivo revisado figura por su huella |
+| Análisis estático (SAST) | Semgrep OSS 1.187.0, reglas `p/default`, con el repositorio montado de solo lectura | hay un hallazgo WARNING o ERROR |
+| Vulnerabilidades de la imagen | `aquasecurity/trivy-action` v0.36.0, que sin `version` usa su Trivy por defecto, v0.70.0 | hay una CRITICAL o HIGH con arreglo disponible |
+| Inventario de componentes | syft vía `anchore/sbom-action` v0.24.4 (CycloneDX 1.7) | — (se publica como artefacto) |
+| Firma del SBOM y del ID de la imagen | cosign v3.1.6 (`cosign-installer` v4.1.4), con clave propia | la firma no verifica con `zenith-backend/cosign.pub` |
 | Provenance SLSA v1 | `tools/supply-chain/slsa-provenance.sh` + `cosign attest-blob` | la atestación no verifica |
 | Publicación en el registro (desde `main`) | Zot propio + `cosign sign`/`attest` sobre el digest | la firma o la provenance no verifican |
 | Firma *keyless* de la imagen (desde `main`) | cosign con la identidad OIDC del workflow, en el log público Rekor | la firma no verifica con la identidad exacta de `ci.yml@refs/heads/main` |
-| Atestaciones de GitHub (desde `main`) | `actions/attest` 4.2: provenance SLSA y SBOM CycloneDX sobre el digest | — (las verifica `gh attestation verify`) |
-| Paquetes npm y JSR | `release.yml` por tag, OIDC sin tokens; npm `--provenance`, JSR con provenance del repositorio vinculado | la versión del tag no es la del manifiesto |
+| Atestaciones de GitHub (desde `main`) | `actions/attest` 4.2.2: provenance SLSA y SBOM CycloneDX sobre el digest | — (las verifica `gh attestation verify`) |
+| Paquetes npm y JSR | `release.yml` por tag, OIDC sin tokens; npm con `npm ci --ignore-scripts`, `npm run build` explícito y `npm publish --provenance --ignore-scripts`; JSR con provenance del repositorio vinculado | la versión del tag no es la del manifiesto |
 | Vulnerabilidades de dependencias npm | OSV-Scanner 2.7 (`osv-scanner.toml` por carpeta para excepciones revisadas, con fecha de caducidad) | hay una vulnerabilidad conocida |
 | Vulnerabilidades de dependencias Deno | `deno audit` (OSV-Scanner no lee `deno.lock`) | hay una vulnerabilidad conocida |
-| Infraestructura como código | Trivy config 0.76 (`.trivyignore.yaml`) y Checkov 3.4 (`.checkov.yaml`, y sobre el chart renderizado) | un hallazgo HIGH/CRITICAL sin justificar |
+| Infraestructura como código | Trivy config 0.76 (`.trivyignore.yaml`) y Checkov 3.4.11 (`.checkov.yaml`, y sobre el chart renderizado) | un hallazgo HIGH/CRITICAL sin justificar |
 | Dockerfile | hadolint 2.15 | un aviso |
-| Workflows de GitHub Actions | zizmor 1.32 (medio y superior) y actionlint 1.7 | inyección de plantillas, credenciales persistidas, acciones sin fijar… |
-| Dependencias | Dependabot (Deno, npm, Docker, Compose y Actions) | — (abre PR semanales) |
+| Workflows de GitHub Actions | zizmor 1.33.1 (medio y superior) y actionlint 1.7 | inyección de plantillas, credenciales persistidas, acciones sin fijar… |
+| Dependencias | Dependabot (Deno, npm, Docker, Compose y Actions), con un día de espera (`cooldown`) antes de proponer una versión | — (abre PR semanales) |
 
 Todas las Actions de terceros están fijadas por SHA de commit, con la versión en un comentario; Dependabot las
-actualiza.
+actualiza. Las herramientas que corren con `docker run` (gitleaks, Semgrep, zizmor, Trivy config, Checkov…) están
+fijadas por etiqueta y Dependabot no las ve: se suben a mano.
+
+Las dependencias tampoco entran el mismo día que se publican: los paquetes Deno tienen `minimumDependencyAge`, los
+de npm un `.npmrc` con `min-release-age=1` y Dependabot el `cooldown` de un día.
 
 ## Activar la firma (una vez)
 
@@ -39,8 +43,10 @@ actualiza.
 > cifrada y su contraseña quedaron en `~/.config/zenith/cosign/` (0600) de la máquina que la generó: muévelas a un
 > gestor de secretos. Para rotarla, repite estos pasos.
 
-La firma usa **una clave propia** y **no** publica nada en el log de transparencia público de Sigstore. La firma
-*keyless* sí lo haría, y con ella el nombre de este repositorio privado y de su workflow. Esa es la razón.
+Esta firma usa **una clave propia** y no publica nada en el log de transparencia público de Sigstore. La elegí
+cuando el repositorio era privado: la firma *keyless* habría publicado en Rekor el nombre del repositorio y de su
+workflow. Desde que es público, `ci.yml` firma además cada imagen de `main` sin clave, con registro en Rekor
+([Verificar sin nuestra clave](#verificar-sin-nuestra-clave-keyless-y-atestaciones-de-github)).
 
 ```bash
 cosign generate-key-pair        # pide una contraseña; crea cosign.key (privada) y cosign.pub (pública)
@@ -62,8 +68,8 @@ cosign verify-blob --key zenith-backend/cosign.pub --insecure-ignore-tlog=true \
 docker image inspect zenith-backend:<tag> --format '{{.Id}}'   # tiene que ser el ID firmado
 ```
 
-`--insecure-ignore-tlog=true` es necesario porque, a propósito, no se publica en el log de transparencia; la
-confianza la da la clave pública versionada. Una modificación de un solo byte en lo firmado hace fallar la
+`--insecure-ignore-tlog=true` es necesario porque la firma con clave propia no se publica en el log de
+transparencia; la confianza la da la clave pública versionada. Una modificación de un solo byte en lo firmado hace fallar la
 verificación (probado en local).
 
 ## Verificar la provenance y la imagen del registro

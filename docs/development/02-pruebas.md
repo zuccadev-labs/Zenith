@@ -30,6 +30,31 @@ hasta que pasa contra servicios reales, no solo en pruebas unitarias; este docum
 | Punta a punta | `createZenithApp` con MongoDB y engine-auth reales, peticiones HTTP y comprobación en la base (`tests/integration/pieces-e2e.test.ts`, `boot.test.ts`, `engine-auth.test.ts`, `classes.test.ts`) | Local, y CI con `ZUTOOL_E2E` (necesita el binario de engine-auth) |
 | Imagen | Build, escaneo de Trivy y arranque del contenedor con MongoDB y ScyllaDB | CI (build y Trivy) y local (arranque) |
 
+Dos pruebas unitarias cubren motores de zutool sin el motor real:
+
+- `tests/unit/engine-auth-facade.test.ts` prueba la fachada de engine-auth (`src/traits/auth/engine-auth.ts`) con
+  `fetch` y la feature de zutool inyectados: nombres de campo en el registro, refrescos fallidos que no deben cerrar
+  la sesión y la espera tras un fallo al pedir el JWKS. Son los caminos de error que la prueba punta a punta no puede
+  forzar.
+- `tests/unit/engine-push.test.ts` prueba el cliente de engine-push con dobles; su prueba contra el daemon real solo
+  corre si `ENGINE_PUSH_BIN` apunta al binario de engine-push de zutool.
+
+### Celdas
+
+```bash
+cd zenith-backend && TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --unstable-kv tests/unit/cells-*.test.ts
+```
+
+| Suite | Qué cubre |
+|---|---|
+| `cells-local` | Ids, puerta de entrada, `blockConcurrencyWhile`, hibernación, alarmas, almacenamiento, SQL, transacciones y límites |
+| `cells-bindings` | KV, Queue, `Zen.Cells` y las rutas de administración |
+| `cells-agents` | Agentes sobre celdas |
+| `cells-celld` | Proyecto generado, router, cliente HTTP y una prueba de punta a punta contra `celld dev` |
+
+La prueba de punta a punta de `cells-celld` se salta sin `CELLD_BIN` y `ESBUILD_DIR` (o sus copias en
+`$HOME/.cache/zutool-tmp/celld-bin`).
+
 ## Todo en local
 
 ```bash
@@ -75,7 +100,7 @@ que `lab-infra/docker/docker-compose.yml`. Necesita `ZENITH_MASTER_KEY`, `MONGO_
 engine-auth; sin ellos sus 20 pruebas se omiten.
 
 ```bash
-docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.1.15 \
+docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.3.6 \
   --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
 docker run -d --rm --name zenith-it-lux -p 127.0.0.1:29079:6379 -e LUX_BIND_HOST=0.0.0.0 -e LUX_PASSWORD=$LUXPW \
   ghcr.io/lux-db/lux:0.37.1
@@ -104,7 +129,7 @@ Durante la pausa el driver de MongoDB espera en lugar de fallar, y el trabajo co
 docker build -t zenith-backend:local zenith-backend/
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image \
   --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 zenith-backend:local
-docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.1.15 \
+docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.3.6 \
   --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
 docker run -d --name zenith-smoke --network host --read-only --tmpfs /tmp:exec -v zenith-smoke-data:/data \
   -e APP1_MASTER_KEY=$(openssl rand -hex 40) -e APP2_MASTER_KEY=$(openssl rand -hex 40) \

@@ -4,7 +4,17 @@
 > domains, regions). Nothing here is running; the current deployment paths are the Helm chart (`k8s/helm/zenith`)
 > and the lab (`lab-infra/`).
 
-Production-grade Terraform module for deploying Zenith on AWS.
+A Terraform module for deploying Zenith on AWS, as designed. It cannot be applied as it stands:
+
+- Terraform only reads the `.tf` files at the root of a module directory, and `modules/zenith-aws/` has none:
+  every file is in a subfolder (`main/`, `variables/`, `outputs/`, `iam/`), so the module declares no resources,
+  variables or outputs.
+- `envs/prod/main.tf` uses `source = "../modules/zenith-aws"`, which resolves to `infra/terraform/envs/modules/`,
+  a path that does not exist. The module is at `infra/terraform/modules/zenith-aws`, i.e. `../../modules/zenith-aws`
+  from `envs/prod/`.
+
+Using it would need the `.tf` files moved to the module root and the `source` fixed. The sections below describe
+the design as written.
 
 ## Architecture
 
@@ -50,6 +60,8 @@ Production-grade Terraform module for deploying Zenith on AWS.
 
 ## Module structure
 
+This is the layout on disk; as explained above, Terraform reads none of these files as part of the module.
+
 ```
 zenith-aws/
 ├── main/
@@ -69,6 +81,8 @@ zenith-aws/
 ```
 
 ## Usage
+
+What `envs/prod/main.tf` declares (the `source` path is wrong, see above):
 
 ```hcl
 # envs/prod/main.tf
@@ -111,4 +125,5 @@ terraform apply tfplan
 | Data transfer         | ~$300              |
 | **Total**             | **~$9 200 / month**|
 
-For 10 K RPS sustained at 70 % utilization. See `docs/customer/tco.md`.
+Estimate for 10 K RPS sustained at 70 % utilization, from the hosted-service design; never measured. The cost
+analysis it came from is archived in `docs/users/archivo/02-coste-total.md`.

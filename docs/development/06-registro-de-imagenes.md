@@ -12,7 +12,8 @@ proxy, porque el proxy gratuito corta las subidas de más de 100 MB. La contrase
 
 ## Por qué
 
-GHCR da 500 MB a los repos privados del plan gratuito, y las atestaciones de GitHub exigen Enterprise.
+Lo monté cuando el repositorio era privado: GHCR daba 500 MB a los repos privados del plan gratuito, y las
+atestaciones de GitHub exigían Enterprise. Ningún pipeline publica la imagen en GHCR.
 [Zot](https://zotregistry.dev) es un registro OCI 1.1 de código abierto (Apache-2.0). Guarda las firmas y
 atestaciones de cosign como *referrers* de la imagen, sin etiquetas aparte, y es un binario único con poca memoria.
 La imagen de Zenith comprimida ocupa unos 97 MB.
@@ -58,10 +59,10 @@ El script es aditivo:
 Las contraseñas se generan en tu máquina y al servidor solo llegan los hashes. Al final muestra una vez la contraseña
 de `reader`.
 
-Con la clave de cosign configurada (`supply-chain.md`), cada CI de `main` hace esto:
+Con la clave de cosign configurada ([Cadena de suministro](./05-cadena-de-suministro.md)), cada CI de `main` hace esto:
 
 1. publica `zenith/zenith-backend:<sha>`;
-2. lo firma;
+2. lo firma con la clave propia y, además, sin clave (identidad OIDC del workflow, registrada en Rekor);
 3. le adjunta la provenance SLSA y el SBOM;
 4. lo verifica;
 5. deja la referencia por digest en el archivo `zenith-backend.image-ref` del artefacto `sbom-zenith-backend-<sha>`

@@ -5,8 +5,8 @@ tipo: explicacion
 
 # ¿Qué funciona igual que en Parse Server y qué cambia?
 
-Los SDK de Parse hablan con Zenith por las mismas rutas y cabeceras, con los mismos códigos de error. Lo que cambia
-es casi todo a propósito: la master key solo vale desde localhost, `/classes` solo acepta clases definidas y los
+Los SDK de Parse hablan con Zenith por las mismas rutas y cabeceras, y casi todos los códigos de error coinciden.
+Lo que cambia es casi todo a propósito: la master key solo vale desde localhost, `/classes` solo acepta clases definidas y los
 usuarios viven en engine-auth. No hay herramienta de migración de datos.
 
 ## Contexto
@@ -21,14 +21,15 @@ decisiones de seguridad que se apartan de Parse están en los ADR 012 a 015; aqu
 | Qué | Rutas | Notas |
 |---|---|---|
 | Objetos | `/classes/:className`, `/classes/:className/:objectId`, `/batch` | Abiertas a usuarios, con ACL y CLP |
-| Usuarios | `POST /users`, `/login`, `/logout`, `/users/me`, `/sessions/me` | `/users/:id` se resuelve como `/classes/_User/:id` |
+| Usuarios | `POST /users`, `/login`, `/logout`, `/users/me`, `/sessions/me` | `/users/:id` se resuelve como `/classes/_User/:id`, solo master |
 | Esquemas | `/schemas`, `/schemas/:className` | Solo master |
 | Cloud Code | `/functions/:name`, `/jobs/:name`, `Zen.Cloud.define`, `beforeSave` y los demás triggers de objetos, archivos y login | Validadores con la semántica de Parse |
 | Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers` | Solo master; firma Standard Webhooks además de `X-Parse-Webhook-Key` |
 | Archivos | `/files/:filename` | Solo master |
-| Roles | `/roles` | Solo master |
-| Cabeceras | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`, `X-Parse-REST-API-Key` | También con prefijo `Zen-` |
-| Errores | `{ code, error }` | Mismos números que Parse por debajo de 300 ([Errores](./09-errores.md)) |
+| Roles | `/roles` | Alias de `/classes/_Role`: solo master, como toda clase que empieza por `_` |
+| Instalaciones | `/installations` | Alias de `/classes/_Installation`: solo master |
+| Cabeceras | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`, `X-Parse-REST-API-Key` | También con prefijo `Zen-`: `Zen-Application-Id`, `Zen-Session-Token`, `Zen-Master-Key`, y `Zen-Api-Key` para la REST API key |
+| Errores | `{ code, error }` | Casi todos los números de Parse por debajo de 300; los que difieren están en [Errores](./09-errores.md#diferencias-con-parse-server) |
 
 ### Distinto a propósito
 
@@ -56,14 +57,18 @@ Faltan, o no funcionan todavía:
 | Qué | Estado |
 |---|---|
 | Recuperación de contraseña y verificación de email | 501 ([Usuarios y sesiones](./02-usuarios-y-sesiones.md)) |
-| LiveQuery por WebSocket | Leyendo el código, el WebSocket no tiene manejador ([Lo que falta](../development/10-lo-que-falta.md)) |
+| LiveQuery por WebSocket | Ningún trait atiende el WebSocket: el servidor responde 400 (código 107) a la conexión ([Lo que falta](../development/10-lo-que-falta.md)) |
 | Triggers de LiveQuery (`beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`) y `beforePasswordResetRequest` | Se registran y avisan en el log, pero no se ejecutan |
-| `/config`, `/serverInfo`, `/installations`, `/push`, `/aggregate`, `/purge`, listar `/sessions` | No existen |
+| `/config`, `/serverInfo`, `/aggregate`, `/purge`, listar `/sessions` | No existen |
+| `POST /push` | Solo con la pieza `push` encendida (apagada por defecto), y solo master. Envía a las filas de `_Installation` que eligen `channels` y `where` |
 | Herramienta para copiar los datos de una base de Parse | No existe |
 
-Los datos de una base MongoDB de Parse no los he probado contra Zenith. La diferencia que sé que exige trabajo son
-los usuarios: sus contraseñas tienen que pasar a engine-auth, y `_User.objectId` pasa a ser el `sub` de
-engine-auth.
+Los usuarios exigen trabajo: sus contraseñas tienen que pasar a engine-auth, y `_User.objectId` pasa a ser el `sub`
+de engine-auth.
+
+## Lo que no he comprobado
+
+- Una base MongoDB de Parse servida por Zenith: no la he probado.
 
 ## Para seguir
 

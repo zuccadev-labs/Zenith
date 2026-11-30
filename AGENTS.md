@@ -5,15 +5,18 @@ completa, con reglas, patrones y verificación, está en `docs/agents/README.md`
 
 - Monorepo: `zenith-backend/` (el motor, `@zuccadev-labs/zenith` en JSR), `zenith-cli/` (`zen`,
   `@zuccadev-labs/zenith-cli` en JSR), `sdk/Typescript/` (`@zuccadev-labs/zenith-client` en npm) y
-  `create-zenith/` (npm). Las otras carpetas de `sdk/` están vacías.
+  `create-zenith/` (npm). `sdk/arduino/` tiene una librería MQTT (`ZenithIoT.h`, `ZenithIoT.cpp`) y un ejemplo
+  para ESP32; las demás carpetas de `sdk/` están vacías.
 - Una pieza del motor es un trait con una entrada en `zenith-backend/src/traits/catalog.ts`. Un comando de `zen`
   es un trait en `zenith-cli/commands/registry.ts`.
 - Cada ruta declara `access` (`public`, `user` o `master`); sin declarar es `master`. La master key solo vale desde
-  localhost.
+  localhost. `Zen-Internal-Token` está en el código, pero el servidor no lo acepta hoy: no lo documentes como acceso.
 - Verificación: la tabla de `docs/agents/README.md`. Un cambio que toca rutas, comandos, piezas o errores pasa
   también `tools/docs-coverage.ts`.
 - Documentación en `docs/`, en español, por áreas (`users`, `agents`, `development`, `investigations`,
-  `package`). El sitio se compila con zudocs (`site/zudocs.config.json`).
+  `package`). El sitio se compila con zudocs (`site/zudocs.config.json`), del repositorio público
+  [zuix](https://github.com/zuccadev-labs/zuix) en el commit que fija `.github/workflows/pages.yml`, y se publica en
+  https://zuccadev-labs.github.io/Zenith/.
 - No se editan a mano: `site/static/reference/` (sale de `zen generate docs`).
 - Un agente no publica ni crea etiquetas de publicación.
 - Nada de rutas absolutas, credenciales ni datos privados en lo versionado.

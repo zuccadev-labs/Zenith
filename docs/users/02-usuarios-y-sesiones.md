@@ -47,6 +47,10 @@ acceso en local, por FFI, contra el JWKS en caché.
    Responde 201 con `objectId`, `createdAt` y `sessionToken`, como Parse Server. La cuenta se crea en engine-auth y el perfil en `_User`, con
    `objectId` igual al `sub` de engine-auth, así que las ACL y los punteros siguen funcionando.
 
+   El email es obligatorio, porque las cuentas de engine-auth se identifican por él: sin `email` responde 400 con
+   código 204, y sin `password`, 400 con código 201. Un campo cuyo nombre empieza por `_` o contiene `$` o `.`
+   responde 400 con código 105, antes de crear la cuenta.
+
 2. **Iniciar sesión**, con nombre de usuario o email:
 
    ```bash
@@ -77,10 +81,13 @@ user.password = "a-long-passphrase";
 await user.signUp();
 
 await ZenithUser.logIn("alice", "a-long-passphrase");
-ZenithUser.current();               // el usuario guardado en el almacenamiento del SDK
+await ZenithUser.currentAsync();    // el usuario guardado en el almacenamiento del SDK
 await ZenithUser.become(token);     // retomar una sesión por su token
 await ZenithUser.logOut();
 ```
+
+`ZenithUser.current()` solo devuelve lo que el SDK tiene en memoria: al cargar la página es `null` hasta que
+`currentAsync()` lee el almacenamiento.
 
 En React, `useZenithUser` de `@zuccadev-labs/zenith-client/react`.
 
@@ -113,8 +120,13 @@ En React, `useZenithUser` de `@zuccadev-labs/zenith-client/react`.
 | `POST /verificationEmailRequest` (`ZenithUser.requestEmailVerification`) | 501 | Lo mismo con la verificación de email |
 | MFA | No existe | Pendiente en engine-auth |
 
-Preferí que respondan 501 a que funcionen a medias. `ZenithUser.verifyEmail` y `ZenithUser.linkWith` existen en el
-SDK de cliente, pero no he comprobado que el servidor los atienda.
+Preferí que respondan 501 a que funcionen a medias. Dos métodos del SDK de cliente no tienen servidor que los
+atienda:
+
+| Método | Qué pasa |
+|---|---|
+| `ZenithUser.verifyEmail` | Llama a `POST /verifyEmail`, una ruta que el servidor no tiene. Está marcado como obsoleto |
+| `ZenithUser.linkWith` | Manda `authData` a `POST /users` sin contraseña: responde 400, código 201, «A password is required.» |
 
 ## Problemas frecuentes
 

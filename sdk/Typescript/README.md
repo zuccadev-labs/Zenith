@@ -8,7 +8,8 @@ CLI) see [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
 npm install @zuccadev-labs/zenith-client
 ```
 
-Not published yet: from the monorepo, `npm run build` here and `npm install <path>/sdk/Typescript`.
+Published on npm as `@zuccadev-labs/zenith-client` (0.2.0). From a clone of the monorepo, `npm run build` here
+and `npm install <path>/sdk/Typescript` installs the local build instead.
 
 ## Use
 
@@ -35,10 +36,23 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
 - **Users:** login and sign-up need engine-auth configured on the server (`engineAuth`); without it
   they answer 503. Password reset and e-mail verification answer 501 for now.
 - **Master key:** never in a browser. The server accepts it only from localhost.
-- **Server-only routes:** cloud functions (`ZenithCloud.run`), files, LiveQuery and the business
-  modules (CRM, ERP, notifications…) are master-only today (ADR-013), so from a browser they fail.
+- **Cloud functions** (`ZenithCloud.run`): a function is master-only unless its validator opens it
+  (ADR-013). `{ requireUser: true }` opens it to signed-in users and to API keys with
+  `functions:invoke`; a role requirement (`requireAnyUserRoles`, `requireAllUserRoles`) opens it to
+  users with those roles, never to an API key alone; `{ public: true }` opens it to anyone.
+- **Files:** uploading (`ZenithFile.save()`) is master-only, so from a browser it fails. To hand a
+  file to a client, a trusted backend asks for a signed URL (`GET /zen/files/:filename/url`, master
+  key); that URL opens with no headers until it expires.
+- **Server-only routes:** LiveQuery and the business modules (CRM, ERP, notifications…) are
+  master-only today (ADR-013), so from a browser they fail.
 - **API keys** (`restApiKey`): an `sk_` key belongs in trusted backends, never in a browser. A key
-  only does what its scopes allow (a `pk_` key reads; writes answer 403).
+  only does what its scopes allow. Created without `--scopes`, it gets its type's defaults: a `pk_`
+  key then reads and its writes answer 403; with explicit scopes it does what they say.
+- **How the SDK sends `restApiKey`:** as `X-Parse-REST-API-Key` and `Zen-Api-Key`, only when
+  neither `javascriptKey` nor `clientKey` is set (and not on master-key calls). With a session it
+  also sends `Authorization: Bearer <sessionToken>`; the server takes a Bearer as an API key only
+  when it starts with `sk_`, `pk_` or `rk_`, so it still checks the key in the other header, and the
+  key's scopes limit what the signed-in user can do on routes open to users.
 
 ## License
 
