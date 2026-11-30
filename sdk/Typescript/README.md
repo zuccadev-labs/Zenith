@@ -1,5 +1,7 @@
 # @zuccadev-labs/zenith-client
 
+**English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/sdk/Typescript/README.es.md)
+
 Zenith's **client SDK** for JavaScript and TypeScript (browser, Node, Deno, React). It talks to a
 running Zenith server; it does not create or run one. For the server side (the engine and the `zen`
 CLI) see [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).

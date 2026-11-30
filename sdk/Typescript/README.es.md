@@ -1,0 +1,62 @@
+# @zuccadev-labs/zenith-client
+
+[English](./README.md) | **Español**
+
+El **SDK de cliente** de Zenith para JavaScript y TypeScript (navegador, Node, Deno, React). Habla con un
+servidor de Zenith en marcha; no crea ni ejecuta ninguno. Para el lado del servidor (el motor y el CLI `zen`)
+está [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
+
+```bash
+npm install @zuccadev-labs/zenith-client
+```
+
+Publicado en npm como `@zuccadev-labs/zenith-client` (0.2.0). Desde un clon del monorepo, `npm run build` en esta
+carpeta y `npm install <path>/sdk/Typescript` instalan en su lugar la build local.
+
+## Uso
+
+```ts
+import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
+
+Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1337" });
+
+await ZenithUser.logIn("alice", "s3cret");                  // POST /login; la sesión se conserva
+
+const todo = new ZenithObject("Todo");
+todo.set({ title: "Buy milk", done: false });
+await todo.save();                                          // POST /classes/Todo
+
+const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find();
+```
+
+React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
+
+## Lo que el servidor tiene que permitir antes
+
+- **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
+  que la app active `allowClientClassCreation` (ADR-014).
+- **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
+  (`engineAuth`); sin él responden 503. El restablecimiento de contraseña y la verificación de correo responden
+  501 por ahora.
+- **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
+- **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
+  (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con
+  `functions:invoke`; un requisito de roles (`requireAnyUserRoles`, `requireAllUserRoles`) la abre a los usuarios
+  con esos roles, nunca a una API key sola; `{ public: true }` la abre a cualquiera.
+- **Archivos:** subir (`ZenithFile.save()`) es solo de master, así que desde un navegador falla. Para darle un
+  archivo a un cliente, un backend de confianza pide una URL firmada (`GET /zen/files/:filename/url`, master
+  key); esa URL se abre sin cabeceras hasta que caduca.
+- **Rutas solo de servidor:** LiveQuery y los módulos de negocio (CRM, ERP, notificaciones…) son solo de master
+  hoy (ADR-013), así que desde un navegador fallan.
+- **API keys** (`restApiKey`): una key `sk_` va en backends de confianza, nunca en un navegador. Una key solo
+  hace lo que permiten sus scopes. Creada sin `--scopes`, recibe los de su tipo por defecto: una key `pk_`
+  entonces lee y sus escrituras responden 403; con scopes explícitos hace lo que estos dicen.
+- **Cómo envía el SDK `restApiKey`:** como `X-Parse-REST-API-Key` y `Zen-Api-Key`, solo cuando no hay ni
+  `javascriptKey` ni `clientKey` (y nunca en llamadas con master key). Con una sesión envía además
+  `Authorization: Bearer <sessionToken>`; el servidor toma un Bearer como API key solo cuando empieza por `sk_`,
+  `pk_` o `rk_`, así que sigue comprobando la key de la otra cabecera, y los scopes de la key limitan lo que el
+  usuario con sesión puede hacer en las rutas abiertas a usuarios.
+
+## Licencia
+
+MIT

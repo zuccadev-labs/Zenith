@@ -1,5 +1,7 @@
 # @zuccadev-labs/zenith
 
+**English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/zenith-backend/README.es.md)
+
 The Zenith engine: a Parse Server–compatible backend for Deno, composed from
 [barrits](https://jsr.io/@zuccadev-labs/barrits) traits. This is the **server SDK** together with the
 `zen` CLI ([`@zuccadev-labs/zenith-cli`](https://jsr.io/@zuccadev-labs/zenith-cli)). Apps that only

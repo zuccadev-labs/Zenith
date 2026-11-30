@@ -1,5 +1,7 @@
 # Zenith AWS Infrastructure (Terraform)
 
+**English** | [Español](./README.es.md)
+
 > **Not deployed.** A design for an AWS deployment of a hosted Zenith service that does not exist (`zenith.io`
 > domains, regions). Nothing here is running; the current deployment paths are the Helm chart (`k8s/helm/zenith`)
 > and the lab (`lab-infra/`).

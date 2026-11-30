@@ -1,0 +1,163 @@
+# Chart de Helm de Zenith
+
+[English](./README.md) | **Español**
+
+> El chart no está publicado en ningún repositorio de charts: se instala desde esta carpeta. Probado en kind con
+> Calico el 2026-11-11 (`docs/development/02-pruebas.md`).
+
+Chart de Helm para desplegar Zenith en Kubernetes. Todas las rutas de abajo son relativas a la raíz del
+repositorio.
+
+## Imagen
+
+Ningún pipeline publica la imagen en GHCR. Los valores por defecto de `image`
+(`ghcr.io/zuccadev-labs/zenith-backend` en `values.yaml`; `ghcr.io` + `zuccadev-labs/zenith-backend:v1.0.0` en
+`values-prod.yaml`) apuntan a una imagen que no existe. La CI sube la imagen desde `main` al registro Zot como
+`<registry>/zenith/zenith-backend:<commit sha>`, firmada con cosign (`docs/development/06-registro-de-imagenes.md`).
+Hay que sobrescribir la imagen con esa, preferiblemente por digest:
+
+```bash
+--set image.registry=<registry> \
+--set image.repository=zenith/zenith-backend \
+--set image.tag=<commit sha> \
+--set image.digest=sha256:<digest>
+```
+
+Con `image.tag` vacío el chart usa `appVersion` de `Chart.yaml` (`1.0.0`), nunca `latest`.
+
+## En resumen
+
+```bash
+helm install zenith k8s/helm/zenith \
+  --namespace zenith --create-namespace \
+  --values k8s/helm/zenith/values-prod.yaml \
+  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
+```
+
+## Requisitos previos
+
+- Kubernetes 1.27+
+- Helm 3.10+
+- Cert-manager (para TLS)
+- Prometheus Operator (para ServiceMonitor + PrometheusRule)
+- Un ingress controller (recomendado nginx)
+
+## Configuración
+
+La lista completa de opciones está en `values.yaml`. Los valores que más se sobrescriben:
+
+| Parámetro            | Descripción                          | Por defecto            |
+| -------------------- | ------------------------------------ | ---------------------- |
+| `replicaCount`       | número de pods                       | `2`                    |
+| `image.tag`          | etiqueta de la imagen                | `""` (`appVersion`)  |
+| `image.digest`       | fijación `sha256:…`, añadida a la etiqueta | `""`             |
+| `zenith.appId`       | app id de Zenith                     | `zenith-production`    |
+| `ingress.hosts[0].host` | nombre de host público            | `api.zenith.example.com` |
+| `autoscaling.maxReplicas` | máximo del HPA                  | `50`                   |
+| `resources.limits.cpu` | límite de CPU                      | `2000m`                 |
+| `resources.limits.memory` | límite de memoria              | `1Gi`                   |
+| `networkPolicy.enabled` | activa la microsegmentación      | `false`                 |
+| `serviceMonitor.enabled` | scraping de Prometheus          | `false`                 |
+| `prometheusRule.enabled` | reglas de alerta               | `false`                 |
+| `terminationGracePeriodSeconds` | periodo de gracia del pod | `60`                    |
+| `preStopSleepSeconds` | espera de preStop antes del SIGTERM, para que el balanceador de carga drene; el resto del periodo de gracia es el apagado propio de Zenith | `10` |
+
+## Variables de entorno
+
+La configuración de la imagen (`zenith-backend/apps.config.ts`) lee estas. Los valores normales van en `env`; los
+secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista comentadas.
+
+| Variable | Dónde | Qué hace |
+| -------- | ----- | -------- |
+| `APP1_MASTER_KEY`, `APP2_MASTER_KEY` | secret | Master key de cada app, de 64 caracteres o más |
+| `MONGO_URI`, `SCYLLA_URI` | secret | URIs de las bases de datos |
+| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`, `WEBHOOK_SECRETS_KEY` | secret | El mismo valor en todas las réplicas; sin las dos primeras cada réplica usa su propia clave aleatoria |
+| `ENGINE_AUTH_ISSUER` | env | Activa engine-auth (usuarios y sesiones). Sin ella las rutas de usuario responden 503 |
+| `ENGINE_AUTH_URL` | env | Dónde alcanza Zenith a engine-auth, si no es la URL del issuer |
+| `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE` | env | Obligatorias cuando `ENGINE_AUTH_ISSUER` está definida: sin ellas el arranque se detiene |
+| `ENGINE_AUTH_PROVIDER` | env | Proveedor de contraseñas para `/login`: `local` (por defecto) o el id de un proveedor LDAP |
+| `ENGINE_AUTH_SESSION_KEY` | secret | Sella los refresh tokens guardados en `_Session`; el mismo valor en todas las réplicas. Obligatoria con `ENGINE_AUTH_ISSUER` |
+| `ZENITH_TRUSTED_PROXIES` | env | IPs del ingress controller separadas por comas. Solo de ellas se lee `X-Forwarded-For`; sin ella todos los clientes comparten la IP del controller en los límites de peticiones |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Credenciales del almacenamiento de objetos. En producción, sin ellas el cliente S3 no tiene credenciales y el almacenamiento falla al usarse |
+
+Cada variable `ENGINE_AUTH_*` puede definirse por app con el prefijo `APP1_`/`APP2_` (`APP2_ENGINE_AUTH_AUDIENCE`).
+
+## Despliegue en producción
+
+```bash
+# 1. Crear el namespace y los secretos
+kubectl create namespace zenith
+kubectl -n zenith create secret generic zenith-secrets \
+  --from-literal=APP1_MASTER_KEY=$(openssl rand -hex 40) \
+  --from-literal=APP2_MASTER_KEY=$(openssl rand -hex 40) \
+  --from-literal=MONGO_URI='mongodb://…' \
+  --from-literal=SCYLLA_URI='…' \
+  --from-literal=FILE_SIGNING_KEY=$(openssl rand -hex 32) \
+  --from-literal=AUDIT_SIGNING_KEY=$(openssl rand -hex 32) \
+  --from-literal=WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) \
+  --from-literal=ENGINE_AUTH_SESSION_KEY=$(openssl rand -base64 32) \
+  --from-literal=RUSTFS_ACCESS_KEY='…' \
+  --from-literal=RUSTFS_SECRET_KEY='…'
+
+# 2. Instalar con los valores de producción y la imagen de Zot (ver Imagen)
+helm install zenith k8s/helm/zenith \
+  --namespace zenith \
+  --values k8s/helm/zenith/values-prod.yaml \
+  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
+```
+
+La imagen lee `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más, `zenith-backend/apps.config.ts`) y las
+URIs de las bases de datos del entorno. Desplegar el `values-prod.yaml` completo (ingress-nginx, Vault,
+cert-manager) en un clúster de pruebas sigue pendiente (`docs/development/10-lo-que-falta.md`).
+
+## Actualizar
+
+```bash
+helm upgrade zenith k8s/helm/zenith \
+  --namespace zenith \
+  --values k8s/helm/zenith/values-prod.yaml \
+  --wait
+```
+
+## Desinstalar
+
+```bash
+helm uninstall zenith --namespace zenith
+```
+
+## Probar el chart
+
+```bash
+helm install zenith k8s/helm/zenith --dry-run --debug
+helm install zenith k8s/helm/zenith --namespace zenith-test --create-namespace
+helm test zenith --namespace zenith-test
+```
+
+## Estructura del chart
+
+```
+zenith/
+├── Chart.yaml
+├── values.yaml
+├── values-prod.yaml
+├── .helmignore
+├── README.md
+├── README.es.md
+├── files/
+│   └── zenith-alerts.yaml
+└── templates/
+    ├── _helpers.tpl
+    ├── configmap.yaml
+    ├── deployment.yaml
+    ├── hpa.yaml
+    ├── ingress.yaml
+    ├── networkpolicy.yaml
+    ├── pdb.yaml
+    ├── prometheusrule.yaml
+    ├── secret.yaml
+    ├── service.yaml
+    ├── serviceaccount.yaml
+    ├── servicemonitor.yaml
+    └── tests/
+        └── test-connection.yaml
+```

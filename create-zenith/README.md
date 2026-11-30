@@ -1,5 +1,7 @@
 # @zuccadev-labs/create-zenith
 
+**English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/create-zenith/README.es.md)
+
 ```bash
 npm create @zuccadev-labs/zenith myapp
 ```

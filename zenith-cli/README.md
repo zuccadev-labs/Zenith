@@ -1,5 +1,7 @@
 # @zuccadev-labs/zenith-cli
 
+**English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/zenith-cli/README.es.md)
+
 `zen`, the Zenith CLI. With the engine ([`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith))
 it is Zenith's **server SDK**: it creates, runs, compiles and operates Zenith projects. Client apps
 use [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-labs/zenith-client) instead.

@@ -1,5 +1,7 @@
 # Zenith Helm Chart
 
+**English** | [Español](./README.es.md)
+
 > The chart is not published to a chart repository: install it from this folder. Tested on kind with Calico on
 > 2026-11-11 (`docs/development/02-pruebas.md`).
 
@@ -138,6 +140,7 @@ zenith/
 ├── values-prod.yaml
 ├── .helmignore
 ├── README.md
+├── README.es.md
 ├── files/
 │   └── zenith-alerts.yaml
 └── templates/
