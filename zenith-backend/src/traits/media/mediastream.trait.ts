@@ -1,20 +1,23 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Media streaming (HLS/DASH), live ingest endpoint, transcoding queue, bandwidth adaptation. Parse Server-compatible media file handling.
+ * Also the signaling of the client SDK's media room (`GET /media/:roomId`, WebSocket; see media-room.ts).
  *
  * @barrits-trait
  * @barrits-summary ZenithMediaStream
- * @barrits-provides mediastream-routes, mediastream, streaming
+ * @barrits-provides mediastream-routes, mediastream, streaming, mediaRooms
  * @barrits-consumes db, storage
  * @barrits-state activeStreams
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { sessionAuthenticator } from "../../core/ws.ts";
+import { createMediaRoomServer } from "./media-room.ts";
 
 export const MediaStreamTrait = createTraitDescriptor({
   name: "ZenithMediaStream",
-  provides: ["mediastream-routes", "mediastream", "streaming"],
+  provides: ["mediastream-routes", "mediastream", "streaming", "mediaRooms"],
   consumes: ["db", "storage"],
   state: ["activeStreams"],
   runtimes: ["deno"],
@@ -23,6 +26,9 @@ export const MediaStreamTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
     const storage = deps.traits["storage"];
+    const mediaRooms = createMediaRoomServer({
+      authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+    });
 
     const traitApi: any = {
       activeStreams: new Map<string, { channelId: string; startedAt: number; viewers: number }>(),
@@ -72,6 +78,29 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
     };
 
     const mediastream_routes = [
+      {
+        method: "GET" as const,
+        path: "/media/:roomId",
+        // Open so the socket can be upgraded; the room asks for a session in `join` (see media-room.ts).
+        access: "public",
+        _openapi: {
+          tag: "Media",
+          summary: "Media room signaling (WebSocket)",
+          description:
+            "Upgrade to a WebSocket: join with a user session, then offers, answers and ICE candidates are relayed only to their target in the same room. peer_joined and peer_left announce the members.",
+          parameters: [
+            { name: "roomId", in: "path", required: true, schema: { type: "string" } },
+            { name: "appId", in: "query", schema: { type: "string" } },
+          ],
+          responses: {
+            "101": { description: "Switching to WebSocket" },
+            "400": { description: "Invalid room id" },
+            "426": { description: "Not a WebSocket upgrade" },
+          },
+        },
+        handler: (req: Request, ctx: any) =>
+          Promise.resolve(mediaRooms.handleUpgrade(req, ctx, String(ctx.params?.roomId ?? ""))),
+      },
       {
         method: "POST" as const,
         path: "/streams/:channelId/start",
@@ -140,6 +169,7 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
     return {
       "mediastream-routes": mediastream_routes,
       "mediastream": traitApi,
+      "mediaRooms": mediaRooms,
       "streaming": traitApi,
     };
   },

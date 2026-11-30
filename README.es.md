@@ -74,8 +74,9 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
 - La master key solo vale desde localhost (una dirección reenviada por un proxy nunca cuenta como localhost), y casi
   todas las rutas fuera de `/classes`, `/batch` y las de usuarios son solo para ella ([Acceso y API keys](docs/users/04-acceso-y-api-keys.md)).
 - Los usuarios viven en engine-auth: sin `engineAuth` configurado, las rutas de usuario responden 503.
-- LiveQuery por WebSocket y la sala de medios del SDK de cliente no funcionan hoy. Esto y lo demás que falta está
-  en [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) y la sala de medios del SDK de cliente (`/media/:roomId`) funcionan por WebSocket dentro
+  de un proceso: con varias réplicas, un cliente solo se entera de lo que pasa en la suya
+  ([LiveQuery](docs/users/13-livequery.md)). Lo que falta está en [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repositorio
 

@@ -58,8 +58,8 @@ Faltan, o no funcionan todavía:
 | Qué | Estado |
 |---|---|
 | Recuperación de contraseña y verificación de email | 501 ([Usuarios y sesiones](./02-usuarios-y-sesiones.md)) |
-| LiveQuery por WebSocket | Ningún trait atiende el WebSocket: el servidor responde 400 (código 107) a la conexión ([Lo que falta](../development/10-lo-que-falta.md)) |
-| Triggers de LiveQuery (`beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`) y `beforePasswordResetRequest` | Se registran y avisan en el log, pero no se ejecutan |
+| LiveQuery por WebSocket | Funciona en `/livequery`, pero pide sesión para suscribirse, los eventos solo salen de `/classes` y `/batch`, no cruzan réplicas y no admite consultas geográficas ([LiveQuery](./13-livequery.md)) |
+| `beforePasswordResetRequest` | Se registra y avisa en el log, pero no se ejecuta |
 | `/config`, `/serverInfo`, `/aggregate`, `/purge`, listar `/sessions` | No existen |
 | `POST /push` | Solo con la pieza `push` encendida (apagada por defecto), y solo master. Envía a las filas de `_Installation` que eligen `channels` y `where` |
 | Herramienta para copiar los datos de una base de Parse | No existe |

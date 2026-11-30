@@ -44,6 +44,8 @@ X-Parse-Master-Key: <master-key>              # rutas master, desde localhost
 - [HR](./api/HR.md) (2 endpoints)
 - [Hooks](./api/Hooks.md) (8 endpoints)
 - [Inventory](./api/Inventory.md) (1 endpoints)
+- [LiveQuery](./api/LiveQuery.md) (1 endpoints)
+- [Media](./api/Media.md) (1 endpoints)
 - [Mediastream](./api/Mediastream.md) (3 endpoints)
 - [Meta](./api/Meta.md) (2 endpoints)
 - [Metadata](./api/Metadata.md) (9 endpoints)

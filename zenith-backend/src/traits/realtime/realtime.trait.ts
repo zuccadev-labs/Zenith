@@ -1,29 +1,36 @@
 /**
- * Realtime/WebSocket layer: channel-based pub/sub, live query subscriptions (server-push on matching data changes), presence tracking, room management, heartbeat.
+ * Realtime/WebSocket layer: the LiveQuery server (`GET /livequery`, Parse LiveQuery protocol, see livequery.ts),
+ * plus in-process channel pub/sub and presence for other traits.
  *
  * @barrits-trait
  * @barrits-summary ZenithRealtime
- * @barrits-provides realtime, realtimeServer, liveQuery
- * @barrits-consumes db
+ * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
+ * @barrits-consumes db, schema
  * @barrits-tags uses:events
  * @barrits-state channels, subscribers
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { sessionAuthenticator } from "../../core/ws.ts";
+import { createLiveQueryServer } from "./livequery.ts";
 
 export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
-  provides: ["realtime", "realtimeServer", "liveQuery"],
-  consumes: ["db"],
+  provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery"],
+  consumes: ["db", "schema"],
   tags: ["uses:events"],
   state: ["channels", "subscribers"],
   runtimes: ["deno"],
   summary:
-    "Realtime/WebSocket layer: channel-based pub/sub, live query subscriptions (server-push on matching data changes), presence tracking, room management, heartbeat.",
+    "Realtime/WebSocket layer: LiveQuery over WebSocket (Parse protocol, ACL and CLP on every event), channel pub/sub and presence.",
   create: (deps: Record<string, any>) => {
-    const db = deps.traits["db"];
     const events = deps.traits["events"];
+    // Read at call time: barrits fills `traits` as the composition goes on.
+    const liveQuery = createLiveQueryServer({
+      schema: { resolve: (c: string) => deps.traits["schema"].resolve(c) },
+      authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+    });
 
     const traitApi: any = {
       channels: new Map<string, Set<WebSocket>>(),
@@ -61,36 +68,38 @@ export const RealtimeTrait = createTraitDescriptor({
         return sent;
       },
 
-      liveQuery: async (className: string, query: any, socket: WebSocket) => {
-        const key = `${className}:${JSON.stringify(query)}`;
-        if (!traitApi.subscribers.has(key)) traitApi.subscribers.set(key, new Set());
-        traitApi.subscribers.get(key)!.add({ socket, query });
-        const initial = await db.find(className, query);
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: "initial", className, query, results: initial }));
-        }
-        if (events) {
-          events.on(`${className}.created`, async (obj: any) => {
-            const subs = traitApi.subscribers.get(key);
-            if (!subs) return;
-            for (const sub of subs) {
-              if (sub.socket.readyState === WebSocket.OPEN) {
-                sub.socket.send(JSON.stringify({ type: "create", className, object: obj }));
-              }
-            }
-          });
-        }
-      },
-
       presence: (channel: string, userId: string, status: "online" | "offline") => {
         return traitApi.broadcast(`${channel}:presence`, { userId, status, timestamp: Date.now() });
       },
     };
 
+    const realtime_routes = [
+      {
+        method: "GET" as const,
+        path: "/livequery",
+        // The route is open so the socket can be upgraded; the protocol authenticates: `connect` and
+        // `subscribe` carry the session, and nothing is sent without one (or the master key).
+        access: "public",
+        _openapi: {
+          tag: "LiveQuery",
+          summary: "LiveQuery WebSocket (Parse LiveQuery protocol)",
+          description:
+            "Upgrade to a WebSocket and speak the Parse LiveQuery protocol: connect, subscribe, update, unsubscribe; events create, enter, update, leave, delete. Each event is filtered by the class CLP and the object ACL of the subscriber.",
+          parameters: [{ name: "appId", in: "query", schema: { type: "string" } }],
+          responses: {
+            "101": { description: "Switching to WebSocket" },
+            "426": { description: "Not a WebSocket upgrade" },
+          },
+        },
+        handler: (req: Request, ctx: any) => Promise.resolve(liveQuery.handleUpgrade(req, ctx)),
+      },
+    ];
+
     return {
+      "realtime-routes": realtime_routes,
       "realtime": traitApi,
       "realtimeServer": traitApi,
-      "liveQuery": traitApi,
+      "liveQuery": liveQuery,
     };
   },
 });

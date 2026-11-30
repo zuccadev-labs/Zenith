@@ -86,6 +86,20 @@ export const RestCrudTrait = createTraitDescriptor({
 
     const hooks = (caller: Caller) => ({ user: caller.user ?? undefined, master: caller.master });
 
+    /** Tells LiveQuery (realtime trait) about a write. It filters per subscriber; a failure never fails the write. */
+    const liveQuery = (
+      op: "create" | "update" | "delete",
+      className: string,
+      obj: Doc,
+      orig?: Doc,
+    ) => {
+      const lq = deps.traits["liveQuery"];
+      if (typeof lq?.publish !== "function") return;
+      void Promise.resolve(lq.publish(op, className, obj, orig)).catch((e: unknown) =>
+        console.error("[ZenithRestCrud] LiveQuery publish failed:", e)
+      );
+    };
+
     /** Checks that `caller` may run `op` on `className`; returns its schema (or null for the master key). */
     const classFor = async (className: string, op: ClpOp, caller: Caller, creating = false) => {
       clientClassName(className);
@@ -294,6 +308,7 @@ export const RestCrudTrait = createTraitDescriptor({
         const created = await db.create(className, data);
         await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
         deps.traits["events"]?.emit?.(`${className}.created`, created);
+        liveQuery("create", className, created);
         deps.traits["federation"]?.replicate?.(className, "create", created);
         return created;
       },
@@ -327,6 +342,7 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
         deps.traits["events"]?.emit?.(`${className}.updated`, updated);
+        liveQuery("update", className, updated, existing);
         deps.traits["federation"]?.replicate?.(className, "update", updated);
         return updated;
       },
@@ -340,6 +356,7 @@ export const RestCrudTrait = createTraitDescriptor({
         await db.delete(className, objectId);
         await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
         deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
+        liveQuery("delete", className, existing);
         deps.traits["federation"]?.replicate?.(className, "delete", existing);
         return {};
       },

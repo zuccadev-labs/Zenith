@@ -27,7 +27,7 @@ hasta que pasa contra servicios reales, no solo en pruebas unitarias; este docum
 |---|---|---|
 | Unitarias | Módulos aislados, con dobles (`tests/unit/_fake_db.ts`) | Local y CI |
 | Integración | Adaptadores contra MongoDB 9.0.8 (standalone y replica set), SurrealDB y Vault | Local y CI |
-| Punta a punta | `createZenithApp` con MongoDB y engine-auth reales, peticiones HTTP y comprobación en la base (`tests/integration/pieces-e2e.test.ts`, `boot.test.ts`, `engine-auth.test.ts`, `classes.test.ts`) | Local, y CI con `ZUTOOL_E2E` (necesita el binario de engine-auth) |
+| Punta a punta | `createZenithApp` con MongoDB y engine-auth reales, peticiones HTTP y comprobación en la base (`tests/integration/pieces-e2e.test.ts`, `boot.test.ts`, `engine-auth.test.ts`, `classes.test.ts`, `realtime-e2e.test.ts`) | Local, y CI con `ZUTOOL_E2E` (necesita el binario de engine-auth) |
 | Imagen | Build, escaneo de Trivy y arranque del contenedor con MongoDB y ScyllaDB | CI (build y Trivy) y local (arranque) |
 
 Dos pruebas unitarias cubren motores de zutool sin el motor real:

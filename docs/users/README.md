@@ -40,6 +40,7 @@ carpetas de Android, Apple, Dart, Flutter, .NET, PHP y Swift están vacías.
 | [Migrar desde Parse Server](./10-migrar-desde-parse-server.md) | ¿Qué funciona igual que en Parse Server y qué cambia? |
 | [Medios en tiempo real](./11-medios-en-tiempo-real.md) | ¿Qué hay hoy de vídeo, audio y streaming? |
 | [El comando zen](./12-cli-zen.md) | ¿Qué hace cada comando de `zen`? |
+| [LiveQuery](./13-livequery.md) | ¿Cómo recibo en la app los cambios de una clase en tiempo real? |
 
 Lo que falta o falla, con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos
 que describían un servicio alojado que no existe están en [el archivo](./archivo/README.md).

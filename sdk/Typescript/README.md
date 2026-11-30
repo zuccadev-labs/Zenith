@@ -45,8 +45,11 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
 - **Files:** uploading (`ZenithFile.save()`) is master-only, so from a browser it fails. To hand a
   file to a client, a trusted backend asks for a signed URL (`GET /zen/files/:filename/url`, master
   key); that URL opens with no headers until it expires.
-- **Server-only routes:** LiveQuery and the business modules (CRM, ERP, notifications…) are
-  master-only today (ADR-013), so from a browser they fail.
+- **LiveQuery and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
+  events of a query filtered by the class CLP and each object's ACL; `ZenithMediaRoom` needs a session
+  to join a room.
+- **Server-only routes:** the business modules (CRM, ERP, notifications…) are master-only today
+  (ADR-013), so from a browser they fail.
 - **API keys** (`restApiKey`): an `sk_` key belongs in trusted backends, never in a browser. A key
   only does what its scopes allow. Created without `--scopes`, it gets its type's defaults: a `pk_`
   key then reads and its writes answer 403; with explicit scopes it does what they say.

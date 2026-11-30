@@ -103,6 +103,12 @@
       "name": "Inventory"
     },
     {
+      "name": "LiveQuery"
+    },
+    {
+      "name": "Media"
+    },
+    {
       "name": "Mediastream"
     },
     {
@@ -3108,6 +3114,34 @@
         ]
       }
     },
+    "/livequery": {
+      "get": {
+        "operationId": "get_livequery",
+        "summary": "LiveQuery WebSocket (Parse LiveQuery protocol)",
+        "description": "Upgrade to a WebSocket and speak the Parse LiveQuery protocol: connect, subscribe, update, unsubscribe; events create, enter, update, leave, delete. Each event is filtered by the class CLP and the object ACL of the subscriber.",
+        "tags": [
+          "LiveQuery"
+        ],
+        "parameters": [
+          {
+            "name": "appId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to WebSocket"
+          },
+          "426": {
+            "description": "Not a WebSocket upgrade"
+          }
+        },
+        "security": []
+      }
+    },
     "/login": {
       "post": {
         "operationId": "post_login",
@@ -3347,6 +3381,45 @@
                 }
               }
             }
+          }
+        },
+        "security": []
+      }
+    },
+    "/media/{roomId}": {
+      "get": {
+        "operationId": "get_media_By_roomId",
+        "summary": "Media room signaling (WebSocket)",
+        "description": "Upgrade to a WebSocket: join with a user session, then offers, answers and ICE candidates are relayed only to their target in the same room. peer_joined and peer_left announce the members.",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to WebSocket"
+          },
+          "400": {
+            "description": "Invalid room id"
+          },
+          "426": {
+            "description": "Not a WebSocket upgrade"
           }
         },
         "security": []

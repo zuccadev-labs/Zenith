@@ -172,7 +172,8 @@ jobs:
           ZUTOOL_LIB_DIR: ${{ github.workspace }}/zutool/target/debug
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
-            tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts
+            tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
+            tests/integration/realtime-e2e.test.ts
 
   cli:
     name: cli

@@ -317,17 +317,13 @@ export interface ZenCloudAPI {
 }
 
 /**
- * Triggers Zenith registers but does not run yet (LiveQuery, media streams, password reset): no trait reads them.
- * Registering one warns once instead of failing silently. Pending in docs/pending.md.
+ * Triggers Zenith registers but does not run yet (media publish and stream events, password reset): no trait reads
+ * them. Registering one warns once instead of failing silently. The LiveQuery ones run in
+ * traits/realtime/livequery.ts, and `beforeWatch` guards joining a media room (traits/media/media-room.ts).
  */
 const NOT_WIRED = new Set([
   "beforePasswordResetRequest",
-  "beforeConnect",
-  "beforeSubscribe",
-  "afterLiveQueryEvent",
-  "onLiveQueryEvent",
   "beforePublish",
-  "beforeWatch",
   "onStreamEvent",
 ]);
 const warned = new Set<string>();

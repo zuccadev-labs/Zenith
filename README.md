@@ -76,8 +76,9 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 - The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and almost
   every route outside `/classes`, `/batch` and the user routes is for it alone ([Acceso y API keys](docs/users/04-acceso-y-api-keys.md)).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
-- LiveQuery over WebSocket and the client SDK's media room do not work today. This and everything else that is
-  missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) and the client SDK's media room (`/media/:roomId`) work over WebSocket within one
+  process: with several replicas, a client only hears about what happens on its own replica
+  ([LiveQuery](docs/users/13-livequery.md)). What is missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repository
 

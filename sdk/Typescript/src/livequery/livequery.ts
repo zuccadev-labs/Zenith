@@ -93,7 +93,6 @@ export class ZenithLiveQueryClient {
   private _subscriptions: Map<number, ZenithLiveQuerySubscription> = new Map();
   private _reconnectDelay = 1000;
   private _isConnected = false;
-  private _pendingSubscriptions: ZenithLiveQuerySubscription[] = [];
 
   /**
    * Opens the WebSocket connection. Called automatically by subscribe().
@@ -146,10 +145,9 @@ export class ZenithLiveQueryClient {
     switch (msg.op) {
       case "connected":
         this._isConnected = true;
-        // Send all pending subscriptions
+        // Every subscription once: the ones made while connecting and, after a reconnection, the old ones.
+        // (Before, a subscription made while connecting was in both lists and was sent twice.)
         this._subscriptions.forEach(sub => this._sendSubscribe(sub));
-        this._pendingSubscriptions.forEach(sub => this._sendSubscribe(sub));
-        this._pendingSubscriptions = [];
         break;
 
       case "subscribed":
@@ -211,13 +209,10 @@ export class ZenithLiveQueryClient {
 
     if (!this._ws || this._ws.readyState === WebSocket.CLOSED || this._ws.readyState === WebSocket.CLOSING) {
       this.open();
-      this._pendingSubscriptions.push(sub as any);
     } else if (this._isConnected) {
       this._sendSubscribe(sub as any);
-    } else {
-      // Connecting — will be sent when "connected" arrives
-      this._pendingSubscriptions.push(sub as any);
     }
+    // Otherwise it is sent when "connected" arrives, with the others.
 
     return sub;
   }

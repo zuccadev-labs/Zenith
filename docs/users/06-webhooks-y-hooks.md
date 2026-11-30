@@ -210,11 +210,13 @@ Una función inexistente responde como una cerrada.
 | `beforeSave`, `afterSave`, `beforeFind`, `afterFind`, `beforeDelete`, `afterDelete` | CRUD de `/classes` |
 | `beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile`, `afterDeleteFile` | almacenamiento de archivos |
 | `beforeLogin`, `afterLogin`, `beforeLogout`, `afterLogout` | engine-auth (ver abajo) |
+| `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent` (y su alias `onLiveQueryEvent`) | LiveQuery ([LiveQuery](./13-livequery.md)) |
+| `beforeWatch` | al entrar en una sala de medios ([Medios en tiempo real](./11-medios-en-tiempo-real.md)) |
 
 `beforeLogin` corre después de comprobar las credenciales y antes de crear la sesión. Si rechaza el login, se revoca
 también lo que engine-auth ya había emitido. El logout no se bloquea nunca.
 
-Los de LiveQuery, media y `beforePasswordResetRequest` todavía no corren: al registrarlos se avisa en el log (ver
+`beforePublish`, `onStreamEvent` y `beforePasswordResetRequest` todavía no corren: al registrarlos se avisa en el log (ver
 [Lo que falta](../development/10-lo-que-falta.md)).
 
 Funcionan igual en `zen dev` y en una app compilada, porque se leen del registro global en el momento de ejecutarse.

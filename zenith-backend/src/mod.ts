@@ -787,15 +787,6 @@ if (import.meta.main) {
     string,
     Map<string, {
       httpHandler: (req: Request) => Promise<Response>;
-      liveQueryWsHandler?: (
-        socket: WebSocket,
-        authPayload: { appId: string; sessionToken: string | undefined },
-      ) => void;
-      mediaWsHandler?: (
-        socket: WebSocket,
-        roomId: string,
-        authPayload: { appId: string; sessionToken: string | undefined },
-      ) => void;
     }>
   >();
 
@@ -814,16 +805,8 @@ if (import.meta.main) {
         mountedApps.set(appDef.mountPath, new Map());
       }
 
-      const realtimeApi = engine["realtime-pubsub"];
-      const liveQueryWsHandler = realtimeApi?.handleWebSocket;
-
-      const mediaWsHandler = engine.handleWebSocket;
-
-      mountedApps.get(appDef.mountPath)!.set(appDef.config.appId, {
-        httpHandler: handler,
-        liveQueryWsHandler,
-        mediaWsHandler,
-      });
+      // WebSockets (/livequery, /media/:roomId) go through the same handler: their routes upgrade the request.
+      mountedApps.get(appDef.mountPath)!.set(appDef.config.appId, { httpHandler: handler });
       console.log(`🔗 Mounted App ID '${appDef.config.appId}' at ${appDef.mountPath}`);
     } else {
       console.log(
@@ -894,33 +877,6 @@ if (import.meta.main) {
           }
 
           if (appEntry) {
-            if (req.headers.get("upgrade") === "websocket") {
-              const sessionToken = req.headers.get("Zen-Session-Token") ??
-                req.headers.get("X-Parse-Session-Token") ??
-                url.searchParams.get("sessionToken") ??
-                undefined;
-
-              const authPayload = { appId: appIdHeader ?? "", sessionToken };
-
-              if (url.pathname.includes("/media/") && appEntry.mediaWsHandler) {
-                const { socket, response } = Deno.upgradeWebSocket(req);
-                const roomId = url.pathname.split("/media/")[1]?.split("?")[0] || "global";
-                appEntry.mediaWsHandler(socket, roomId, authPayload);
-                return response;
-              }
-
-              if (appEntry.liveQueryWsHandler) {
-                const { socket, response } = Deno.upgradeWebSocket(req);
-                appEntry.liveQueryWsHandler(socket, authPayload);
-                return response;
-              }
-
-              return new Response(
-                JSON.stringify({ code: 107, error: "WebSocket endpoint not found or disabled." }),
-                { status: 400, headers: { "Content-Type": "application/json" } },
-              );
-            }
-
             const newPathname = url.pathname.slice(mountPath.length) || "/";
             const newUrl = new URL(newPathname + url.search, url.origin);
             // The app sees paths without its mount: X-Forwarded-Prefix tells it (absolute URLs it
@@ -940,6 +896,10 @@ if (import.meta.main) {
             // rate limits per client). Without it every request looked local.
             (newReq as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info
               .remoteAddr as Deno.NetAddr;
+            // A WebSocket route upgrades the request the server received, not this rewritten copy (core/ws.ts).
+            if ((req.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
+              (newReq as unknown as { __upgradeSource: Request }).__upgradeSource = req;
+            }
             return await appEntry.httpHandler(newReq);
           } else {
             return new Response(
