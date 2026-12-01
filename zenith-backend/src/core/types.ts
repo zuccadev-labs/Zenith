@@ -102,6 +102,17 @@ export interface ZenithConfig {
     readonly fanout?: "local" | "mongo";
   };
 
+  /** Request limits (per IP and per API key). */
+  readonly rateLimit?: {
+    /**
+     * Where they count (security/rate-limit-store.ts): `memory` in this process, so with N replicas the real limit
+     * is N times; `mongo` in a `_RateLimit` collection of the app's database shared by every replica, counting in
+     * memory while MongoDB fails. By default `mongo` in production mode and `memory` otherwise;
+     * `ZENITH_RATE_LIMIT_STORE` overrides both.
+     */
+    readonly store?: "memory" | "mongo";
+  };
+
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */
   readonly mediaLiveQuery?: {
     readonly classNames: string[];

@@ -33,6 +33,13 @@ el resto se abre trait por trait ([Lo que falta](../development/10-lo-que-falta.
 
 Si una petición se autentica con una API key, la master key que traiga no se tiene en cuenta.
 
+Una API key que viene y no vale (desconocida, con el secreto mal, revocada, caducada, fuera de su lista de IP o de
+otra app) es un 401 con el código 212, aunque la petición traiga además una sesión válida o la master key: quien la
+manda quería usarla, y tiene que enterarse de que falla. Antes se descartaba en silencio y la petición seguía como
+el usuario de la sesión. El rechazo queda en la auditoría (`key.rejected`, con el motivo). Solo cuenta como API key
+lo que tiene su forma (`sk_…`, `pk_…`, `rk_…`): la REST API key que mandan los SDK de Parse en
+`X-Parse-REST-API-Key` no es una key de Zenith y se ignora, como siempre.
+
 ## API keys
 
 Se gestionan con `zen api-keys` o con `/zen/api-keys`, solo con la master key: ninguna API key puede crear, rotar
@@ -168,24 +175,45 @@ await fetch("https://api.example.com/schemas", {
 | Límite | Cuánto | Respuesta al pasarlo |
 |---|---|---|
 | Por IP, en `/login` y `POST /users` | 10 por minuto | 429, código 155 |
-| Por IP, en el resto de rutas | 100 por minuto | 429, código 155 |
-| Por API key | El de su tipo, o `--rpm` | Ver abajo |
+| Por IP, en el resto de rutas, sin API key | 100 por minuto | 429, código 155 |
+| Por API key | El de su tipo, o `--rpm` (0 es sin límite) | 429, código 155 |
 
-La master key y `Zen-Internal-Token` no tienen límite por IP.
+La master key y `Zen-Internal-Token` no tienen límite.
 
-Cuando una key pasa su límite, el resto de ese minuto recibe 429 con el código 155, igual que el límite por IP.
+Una petición con una API key válida se cuenta en el límite de su key, no en el de su IP: una key de 1000 por minuto
+llega a 1000 desde una sola máquina. La excepción son `/login` y `POST /users`, que siguen contando por IP también
+con key, porque una `pk_` va dentro de cada cliente y no debe levantar la protección contra fuerza bruta.
 
-El límite por IP se aplica también a las peticiones con API key: desde una sola IP, una key no pasa de 100
-peticiones por minuto aunque su límite sea mayor. Los dos contadores viven en la memoria de cada proceso, así que con
-varias réplicas cada una cuenta por su lado.
+Los contadores van por ventanas fijas de un minuto. Una ventana fija deja pasar hasta el doble justo en el cambio de
+minuto; lo acepto, porque estos límites están contra el abuso, no para facturar.
 
-No hay cabeceras `X-RateLimit-*` en las respuestas normales, ni planes con límites distintos.
+### Dónde se cuenta: `rateLimit.store`
+
+| `rateLimit.store` | Dónde | Cuándo |
+|---|---|---|
+| `memory` | En la memoria del proceso | Por defecto fuera del modo producción. Con N réplicas, el límite real es N veces el configurado |
+| `mongo` | En la colección `_RateLimit` de la base de datos de la app | Por defecto en modo producción (`--mode=production` o `ZENITH_MODE=production`). Todas las réplicas comparten la cuenta |
+
+```ts
+rateLimit: { store: "mongo" },
+```
+
+`ZENITH_RATE_LIMIT_STORE=memory|mongo` manda sobre la configuración. Con `mongo`, cada ventana es un documento que
+se incrementa con `$inc` atómico y que un índice TTL borra al acabar el minuto; no hace falta Redis.
+
+Si MongoDB falla o tarda más de un segundo en contestar, la petición se cuenta en la memoria del proceso y el log
+avisa, como mucho una vez por minuto. Lo decidí así (abrir, no cerrar) porque un limitador no debe tumbar la API:
+mientras la base no contesta, el límite vuelve a ser por réplica, que es lo mismo que `memory`.
+
+No hay cabeceras `X-RateLimit-*` en las respuestas normales, ni planes con límites distintos. `GET` y
+`DELETE /ratelimit/:key` (master) leen y reinician la cuenta del minuto de una clave: `api:<ip>`, `auth:<ip>` o
+`key:<id>`.
 
 ## Errores
 
 | Respuesta | Cuándo |
 |---|---|
-| 401 | Credencial ausente, inválida, caducada, revocada o fuera de su lista de IP; un `Zen-Internal-Token` que no cumple o con el acceso por red apagado |
+| 401 | Credencial ausente, inválida, caducada, revocada o fuera de su lista de IP (una API key rechazada da 401 aunque venga con una sesión válida); un `Zen-Internal-Token` que no cumple o con el acceso por red apagado |
 | 403 | Credencial válida sin el scope de la ruta; una `pk_` que intenta escribir; una API key en `/zen/api-keys` |
 | 429 | Límite por IP o límite de la API key |
 

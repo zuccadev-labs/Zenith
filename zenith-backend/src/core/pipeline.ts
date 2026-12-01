@@ -15,6 +15,8 @@ import type { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { extractAndVerifyKey, PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
 import { verifyInternalToken } from "../security/internal-token.ts";
+import { audit } from "../security/api-keys/audit.ts";
+import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
 
@@ -220,10 +222,17 @@ export function extractContext(
         apiKeyCtx.record.appId !== expectedAppId
       ) {
         apiKeyCtx = { ...apiKeyCtx, reason: "wrong_app" };
+        if (doAudit) await audit.rejected("wrong_app", apiKeyCtx.record!.id, resolvedClientIp);
       }
       // A valid key over its per-minute quota is a 429, like the per-IP limit. Before, the request went on as
       // anonymous and a `user` route answered as if the credential were missing.
       if (apiKeyCtx?.reason === "rate_limited") throw ZenithErrors.rateLimited();
+      // A Zenith API key that does not verify (unknown, wrong secret, revoked, expired, outside its IP list, of
+      // another app) is a 401, like a broken Zen-Internal-Token: the caller meant to use it and must learn it
+      // failed. Before, it was dropped and the request went on as the session's user, or anonymous. The refusal
+      // is audited (key.rejected) by extractAndVerifyKey. A value that is not shaped like our keys (the REST API
+      // key a Parse SDK sends in X-Parse-REST-API-Key) is not a credential of ours and is ignored.
+      if (apiKeyCtx?.reason && apiKeyCtx.presented) throw ZenithErrors.apiKeyInvalid();
     }
 
     // ── Legacy Static MasterKey (Restringida a red interna / Localhost) ────────
@@ -373,13 +382,29 @@ export function resolveAuthentication(authService: any): PipelineStep {
   };
 }
 
+/** What the per-IP limit needs from the ratelimit trait (traits/security/ratelimit.trait.ts). */
+export interface IpRateLimiter {
+  limit(key: string, max: number, windowMs: number): Promise<{ allowed: boolean }>;
+}
+
+/** A store as an {@link IpRateLimiter}: for tests and callers without the trait. */
+export function storeLimiter(store: RateLimitStore): IpRateLimiter {
+  return {
+    limit: async (key, max, windowMs) => ({ allowed: (await store.hit(key, windowMs)) <= max }),
+  };
+}
+
 /**
  * Paso 5: Rate Limiting.
  * Verifica que el cliente (IP) no haya excedido la cuota de peticiones.
  * Esto es infraestructura pura del core — el usuario nunca lo ve.
  * Endpoints sensibles como /login y /users tienen cuotas más estrictas.
+ *
+ * A request authenticated by an API key is governed by that key's own limit (checked in extractContext), not by
+ * the per-IP one: before, a key allowed more than 100 a minute could not pass 100 from one address. The count
+ * lives where the ratelimit trait keeps it (memory, or MongoDB shared by every replica).
  */
-export function applyRateLimit(rateLimiter: any): PipelineStep {
+export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
   // Defaults: 100 req/min global, 10 req/min para auth endpoints
   const GLOBAL_MAX = 100;
   const AUTH_MAX = 10;
@@ -388,7 +413,7 @@ export function applyRateLimit(rateLimiter: any): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     // Master Key bypasses rate limiting
     if (ctx.masterKey) return ctx;
-    if (!rateLimiter?.consume) throw ZenithErrors.internal("rate limiter unavailable");
+    if (!rateLimiter?.limit) throw ZenithErrors.internal("rate limiter unavailable");
 
     const url = new URL(req.url);
     // [H-02] The address resolved by extractContext (socket, or X-Forwarded-For only behind a
@@ -398,13 +423,13 @@ export function applyRateLimit(rateLimiter: any): PipelineStep {
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
     const isSensitive = url.pathname === "/login" ||
       (url.pathname === "/users" && req.method === "POST");
+    // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
+    // client, so it must not lift the per-address limit against brute force.
+    if (ctx.apiKey && !isSensitive) return ctx;
     const limit = isSensitive ? AUTH_MAX : GLOBAL_MAX;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 
-    const r = await rateLimiter.consume(bucket, 1, {
-      max: limit,
-      refillPerSecond: limit / (WINDOW_MS / 1000),
-    });
+    const r = await rateLimiter.limit(bucket, limit, WINDOW_MS);
     if (!r.allowed) throw ZenithErrors.rateLimited();
     return ctx;
   };

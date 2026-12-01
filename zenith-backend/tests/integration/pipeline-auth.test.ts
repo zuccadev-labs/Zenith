@@ -146,13 +146,25 @@ Deno.test("integration - API key con scope * autentica como super admin, solo de
   assertExists(ctx.apiKey);
   assertEquals(ctx.apiKey.scopes, ["*"]);
 
-  const outside = await step(
-    makeRequest({ headers: { "authorization": `Bearer ${plaintext}` }, socketIp: "203.0.113.9" }),
-    PIPELINE_BASE_CTX,
+  // Outside its allowlist the key is not a credential: 401, not anonymous.
+  await assertUnauthorized(() =>
+    step(
+      makeRequest({ headers: { "authorization": `Bearer ${plaintext}` }, socketIp: "203.0.113.9" }),
+      PIPELINE_BASE_CTX,
+    )
   );
-  assertEquals(outside.apiKey, undefined, "outside its allowlist the key is not a credential");
-  assertEquals(outside.apiKeyRejected, "ip_not_allowed");
 });
+
+async function assertUnauthorized(fn: () => Promise<unknown>) {
+  let error: any = null;
+  try {
+    await fn();
+  } catch (e) {
+    error = e;
+  }
+  assertExists(error, "a rejected API key must be refused");
+  assertEquals([error.httpStatus, error.code], [401, 212]);
+}
 
 // ─── Tests: API key inválida → master key fallback ─────────────────────────
 
@@ -180,7 +192,7 @@ Deno.test("integration - API key malformada: ctx.apiKeyRejected=malformed, maste
   assertEquals(ctx.masterKey, true); // master key granted (estamos en localhost)
 });
 
-Deno.test("integration - API key con secret incorrecto: ctx.apiKeyRejected=wrong_secret", async () => {
+Deno.test("integration - API key con secret incorrecto: 401 (wrong_secret)", async () => {
   const rig = await newRig();
   const { record } = await rig.manager.create({
     appId: "app1",
@@ -201,12 +213,10 @@ Deno.test("integration - API key con secret incorrecto: ctx.apiKeyRejected=wrong
   });
 
   const req = makeRequest({ headers: { "authorization": `Bearer ${tampered}` } });
-  const ctx = await step(req, PIPELINE_BASE_CTX);
-  assertEquals(ctx.apiKey, undefined);
-  assertEquals(ctx.apiKeyRejected, "wrong_secret");
+  await assertUnauthorized(() => step(req, PIPELINE_BASE_CTX));
 });
 
-Deno.test("integration - API key revocada: ctx.apiKeyRejected=revoked", async () => {
+Deno.test("integration - API key revocada: 401 (revoked)", async () => {
   const rig = await newRig();
   const { plaintext, record } = await rig.manager.create({
     appId: "app1",
@@ -226,8 +236,61 @@ Deno.test("integration - API key revocada: ctx.apiKeyRejected=revoked", async ()
   });
 
   const req = makeRequest({ headers: { "authorization": `Bearer ${plaintext}` } });
-  const ctx = await step(req, PIPELINE_BASE_CTX);
-  assertEquals(ctx.apiKeyRejected, "revoked");
+  await assertUnauthorized(() => step(req, PIPELINE_BASE_CTX));
+});
+
+Deno.test("integration - a rejected API key next to a valid session is a 401, not the session's user", async () => {
+  const rig = await newRig();
+  const { plaintext, record } = await rig.manager.create({
+    appId: "app1",
+    prefix: "pk",
+    env: "live",
+    scopes: ["data:read"],
+    name: "Web",
+    createdBy: "test",
+  });
+  await rig.manager.revoke(record.id, "admin", "test");
+  const step = extractContext({
+    configMasterKey: rig.configMasterKey,
+    apiKeyManager: rig.manager,
+    rateLimiter: rig.rateLimiter,
+    audit: false,
+  });
+  // The session (as the SDK sends it) would verify; the key does not, and that decides.
+  await assertUnauthorized(() =>
+    step(
+      makeRequest({
+        headers: { "x-parse-session-token": `r:${"a".repeat(64)}`, "x-api-key": plaintext },
+        socketIp: "203.0.113.42",
+      }),
+      PIPELINE_BASE_CTX,
+    )
+  );
+  // A key of another app too.
+  const other = await rig.manager.create({
+    appId: "app2",
+    prefix: "pk",
+    env: "live",
+    scopes: ["data:read"],
+    name: "Other app",
+    createdBy: "test",
+  });
+  const app1 = extractContext({
+    configMasterKey: rig.configMasterKey,
+    apiKeyManager: rig.manager,
+    rateLimiter: rig.rateLimiter,
+    audit: false,
+    appId: "app1",
+  });
+  await assertUnauthorized(() =>
+    app1(makeRequest({ headers: { "x-api-key": other.plaintext } }), PIPELINE_BASE_CTX)
+  );
+  // The REST API key a Parse SDK sends is not shaped like ours: ignored, as before.
+  const parse = await step(
+    makeRequest({ headers: { "x-parse-rest-api-key": "parse-rest-key" } }),
+    PIPELINE_BASE_CTX,
+  );
+  assertEquals(parse.apiKeyRejected, "malformed");
 });
 
 // ─── Tests: Sin API key, master key ────────────────────────────────────────

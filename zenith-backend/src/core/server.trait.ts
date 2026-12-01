@@ -24,6 +24,7 @@ import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
 import { PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
+import type { RateLimitStore } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { signInternalToken } from "../security/internal-token.ts";
 
@@ -41,7 +42,12 @@ export const ServerTrait = createTraitDescriptor({
     // [H-2/H-3 mitigation] API key manager + rate limiter, one per app. The store depends on the
     // app's database (MongoDB when available), so it is built with the first handler.
     let apiKeys: { manager: ApiKeyManager; store: ReturnType<typeof apiKeyStoreFor> } | null = null;
-    const perKeyRateLimiter = new PerKeyRateLimiter();
+    // Per-key limits count in the ratelimit trait's store (memory, or MongoDB shared by every replica): the
+    // same store as the per-IP limit, chosen at boot (mod.ts, `rateLimit.store`).
+    const perKeyRateLimiter = new PerKeyRateLimiter(() =>
+      ((deps as { traits?: Record<string, { store?: RateLimitStore }> }).traits?.["ratelimit"])
+        ?.store
+    );
     return {
       // Empty keys turn Zen-Internal-Token off: the boot passes them empty in production without Vault
       // (internalTokenPolicy in src/security/internal-token.ts).

@@ -15,15 +15,16 @@
  *   El pipeline llama a `extractContext(headers, url, ip)`. Esta función
  *   añade verificación de API keys en el campo `auth.apiKey`.
  *
- * Rate limiting por key:
- *   Implementado con un sliding window in-memory. Para producción multi-nodo,
- *   usar Redis (Phase 1).
+ * Rate limiting por key: with a store (security/rate-limit-store.ts, the server passes the ratelimit trait's), a
+ * fixed one-minute window counted in memory or in MongoDB shared by every replica; without one, a sliding window
+ * in this process.
  */
 
 import { audit } from "./audit.ts";
 import { hasScope, normalizeScopes } from "./scopes.ts";
 import type { ApiKeyManager } from "./manager.ts";
 import type { ApiKeyRecord, ApiKeyScope } from "./types.ts";
+import type { RateLimitStore } from "../rate-limit-store.ts";
 
 // ─── Rate limiter (sliding window in-memory) ─────────────────────────────────
 
@@ -32,18 +33,24 @@ interface RateLimitEntry {
 }
 
 /**
- * Rate limiter por key. In-memory; adecuado para single-node.
- * Para multi-nodo, reemplazar por Redis con ZADD/ZRANGEBYSCORE.
+ * Per-key limit (`rateLimit.requestsPerMinute`). With a store it counts there (`key:<id>`, one-minute windows);
+ * without one, in a sliding window of this process.
  */
 export class PerKeyRateLimiter {
   private readonly windows = new Map<string, RateLimitEntry>();
 
+  /** @param store The store, or a getter for it (the boot chooses it after the server is built). */
+  constructor(private readonly store?: RateLimitStore | (() => RateLimitStore | undefined)) {}
+
   /**
-   * @returns true si la request está dentro del límite, false si fue rechazada.
+   * @returns true si la request está dentro del límite, false si fue rechazada. A promise when counting in a store.
    */
-  check(record: ApiKeyRecord, now = Date.now()): boolean {
+  check(record: ApiKeyRecord, now = Date.now()): boolean | Promise<boolean> {
     const limit = record.rateLimit.requestsPerMinute;
     if (limit <= 0) return true; // 0 o negativo = sin límite
+
+    const store = typeof this.store === "function" ? this.store() : this.store;
+    if (store) return store.hit(`key:${record.id}`, 60_000, now).then((n) => n <= limit);
 
     let entry = this.windows.get(record.id);
     if (!entry) {
@@ -74,6 +81,9 @@ export class PerKeyRateLimiter {
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
+/** What a Zenith API key looks like (`sk_live_…`, `pk_test_…`, `rk_…`). */
+const KEY_SHAPE = /^(sk|pk|rk)_/;
+
 export interface ApiKeyContext {
   /** Registro de la key verificada (si válida) */
   record?: ApiKeyRecord;
@@ -81,6 +91,11 @@ export interface ApiKeyContext {
   scopes?: ApiKeyScope[];
   /** Motivo de rechazo (si inválida) */
   reason?: string;
+  /**
+   * The credential is shaped like a Zenith API key (`sk_`/`pk_`/`rk_`), so the caller meant to authenticate
+   * with it. Other values (the REST API key a Parse SDK sends in `X-Parse-REST-API-Key`) are not keys of ours.
+   */
+  presented?: boolean;
 }
 
 export interface ExtractKeyOpts {
@@ -110,7 +125,7 @@ export async function extractAndVerifyKey(
   // A Bearer is an API key only when it looks like one (sk_/pk_/rk_). The client SDK sends the session
   // token as Bearer too (r:… or an engine-auth JWT); before, that hid the API key in the other headers,
   // and every request of a signed-in user was audited as a rejected key.
-  const plaintext: string | null = (bearer && /^(sk|pk|rk)_/.test(bearer) ? bearer : null) ??
+  const plaintext: string | null = (bearer && KEY_SHAPE.test(bearer) ? bearer : null) ??
     headers.get("x-api-key") ??
     headers.get("zen-api-key") ??
     headers.get("x-parse-rest-api-key") ??
@@ -121,30 +136,36 @@ export async function extractAndVerifyKey(
   }
 
   const clientIp = opts.resolveClientIp?.(headers);
+  const presented = KEY_SHAPE.test(plaintext);
   const result = await manager.verify(plaintext, clientIp);
 
   if (!result.valid) {
     if (opts.audit !== false) {
       await audit.rejected(result.reason, result.keyId, clientIp);
     }
-    return { reason: result.reason };
+    return { reason: result.reason, presented };
   }
 
   const record = result.key;
 
   // Rate limit
-  if (!rateLimiter.check(record)) {
+  if (!(await rateLimiter.check(record))) {
     if (opts.audit !== false) {
       await audit.rateLimited(record, clientIp);
     }
-    return { record, scopes: normalizeScopes(record.scopes), reason: "rate_limited" };
+    return {
+      record,
+      scopes: normalizeScopes(record.scopes),
+      reason: "rate_limited",
+      presented: true,
+    };
   }
 
   if (opts.audit !== false) {
     await audit.verified(record, clientIp);
   }
 
-  return { record, scopes: normalizeScopes(record.scopes) };
+  return { record, scopes: normalizeScopes(record.scopes), presented: true };
 }
 
 /**

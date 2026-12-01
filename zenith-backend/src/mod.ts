@@ -68,6 +68,13 @@ import type { ZenithConfig } from "./core/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
 import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
+import {
+  memoryRateLimitStore,
+  mongoRateLimitStore,
+  type RateLimitStore,
+  rateLimitStoreKind,
+  withMemoryFallback,
+} from "./security/rate-limit-store.ts";
 
 export { createSurrealAdapter, SurrealClient } from "./adapters/database/surreal.adapter.ts";
 export type { SurrealConfig } from "./adapters/database/surreal.adapter.ts";
@@ -428,6 +435,21 @@ export async function createZenithApp(
         fanoutKind === "mongo" ? mongoFanout(mongoClient.db(config.appId)) : localFanout(),
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Request limits (per IP and per API key): in this process, or in this app's database for every replica. A
+    // MongoDB that fails or is slow never refuses requests: they count in memory meanwhile (fail open, logged).
+    const rateLimiter = engineCaps["ratelimit"] as
+      | { useStore?: (s: RateLimitStore) => void }
+      | undefined;
+    if (rateLimiter?.useStore) {
+      const kind = rateLimitStoreKind(config.rateLimit?.store, isProductionMode());
+      rateLimiter.useStore(
+        kind === "mongo"
+          ? withMemoryFallback(mongoRateLimitStore(mongoClient.db(config.appId)))
+          : memoryRateLimitStore(),
+      );
+      console.log(`[ZenithBoot] Rate limit store: ${kind}`);
     }
 
     // engine-auth: users, sessions and token verification. A bad configuration stops the boot

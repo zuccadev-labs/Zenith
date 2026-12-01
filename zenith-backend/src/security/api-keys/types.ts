@@ -110,7 +110,8 @@ export type ApiKeyInvalidReason =
   | "expired" // expirada
   | "rotated_grace_over" // periodo de gracia de rotación terminado
   | "ip_not_allowed" // la IP del cliente está fuera de la política de la key
-  | "policy_missing"; // key con scope * sin lista de IP (dato antiguo): se rechaza
+  | "policy_missing" // key con scope * sin lista de IP (dato antiguo): se rechaza
+  | "wrong_app"; // key válida, pero de otra app (el store puede ser compartido)
 
 /**
  * Resultado de generar una key nueva. El `plaintext` solo se devuelve UNA VEZ.
