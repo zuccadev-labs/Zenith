@@ -171,6 +171,40 @@ saber:
 Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
 (`tests/unit/scylla-adapter.test.ts`). En la CI no hay ScyllaDB, así que no está probado contra un clúster real.
 
+## Variables de entorno del motor
+
+Las que lee el motor, en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,
+`ZENITH_DATABASE_URI`, `ZENITH_PORT`) las lee su `zen.config.ts` ([El comando zen](./12-cli-zen.md)); las de la
+imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…), `apps.config.ts`
+(`k8s/helm/zenith/README.md`).
+
+| Variable | Para qué | Sin ella |
+|---|---|---|
+| `ZENITH_MODE` | `production` activa el modo producción, igual que `--mode=production` ([Primeros pasos](./01-primeros-pasos.md#llevarlo-a-producción)) | Desarrollo |
+| `ZENITH_FILES_DIR` | Carpeta del contenido de `/files` ([Archivos](./03-archivos.md)) | `./.zenith-storage` |
+| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY` | Firman las URLs de archivos y las entradas de auditoría de `compliance`. Igual en todas las réplicas | Una clave aleatoria por proceso, con un aviso |
+| `WEBHOOK_SECRETS_KEY`, `ZENITH_WEBHOOKS_ALLOW_PRIVATE`, `ZENITH_WEBHOOKS_VERIFY` | Webhooks ([Webhooks](./06-webhooks-y-hooks.md#producción)) | Secretos en claro, con un aviso; solo `https` público; verificación obligatoria |
+| `ZENITH_WEBHOOK_KEY` (o `PARSE_SERVER_WEBHOOK_KEY`), `ZENITH_HOOKS_SECRET` | Cloud Code Hooks ([Webhooks](./06-webhooks-y-hooks.md#cloud-code-hooks-parse-server)) | Sin cabecera ni firma |
+| `ZENITH_RATE_LIMIT_STORE` | `memory` o `mongo` ([Acceso](./04-acceso-y-api-keys.md#dónde-se-cuenta-ratelimitstore)) | `rateLimit.store` |
+| `ZENITH_LIVEQUERY_FANOUT` | `local` o `mongo` ([LiveQuery](./13-livequery.md#varias-réplicas)) | `liveQuery.fanout` |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE` | `mongo` enciende `Zen-Internal-Token` en producción sin Vault ([Acceso](./04-acceso-y-api-keys.md#dónde-vive-la-clave)) | Apagado en producción sin Vault |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token` | Sin Vault |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | Credenciales del almacenamiento de objetos (`objectStorage`) | `admin`/`admin` en desarrollo; ninguna en producción |
+| `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENTS` | Pieza `billing` ([Facturación](./14-facturacion.md#configuración)) | Facturación apagada en desarrollo; en producción no arranca |
+| `ZENITH_IOT_MQTT_SECRET` | Secreto compartido con EMQX en `/iot/mqtt/*` (cabecera `Zen-MQTT-Secret`) | En producción esas rutas responden 503; en desarrollo funcionan y lo avisan |
+| `ZENITH_METRICS_PORT`, `ZENITH_METRICS_HOST` | Listener aparte de `/metrics` ([Métricas](../development/04-metricas.md#cómo-se-raspa)) | Sin listener |
+| `ZENITH_CELLS_DIR`, `ZENITH_CELLS_TOKEN` | Carpeta de las celdas locales y token de celld ([Celdas](./07-celdas.md#configuración)) | `.zenith/cells`; sin token |
+| `ENGINE_PUSH_SOCKET` | Socket de engine-push (pieza `enginePush`) | `$XDG_RUNTIME_DIR/zutool/engine-push.sock`, o `<tmp>/zutool-<uid>/engine-push.sock` |
+| `ZENITH_ALLOW_UNVERIFIED_PLUGINS` | `true` salta, con un aviso, un plugin que no pasa sus comprobaciones; solo en desarrollo. `ZENITH_STRICT_PLUGINS` ya no hace nada | El arranque se detiene |
+| `ZENITH_LOGS_PATH` | Además de la salida estándar, `Zen.Logger` escribe en `<carpeta>/zenith.log` | Solo la salida estándar |
+| `LUX_DB_URL` | Caché de LuxDB por HTTP para `Zen.Config` | Deno KV |
+| `ZENITH_REGION` | Origen de los cambios que replica `federation` | `default` |
+| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Neo4j, solo con `features.graph`, que no es una pieza del catálogo | `bolt://localhost:7687`, `neo4j` y una contraseña insegura, con un aviso |
+
+`ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH`, `ZENITH_TLS_REQUIRE_CLIENT`,
+`ZENITH_TLS_MIN_VERSION` y `ZENITH_PEER_SPKI_PINS` las lee `traits/cluster/mtls.ts`, que ninguna pieza del catálogo
+carga hoy ([ADR-002](../investigations/adr/02-mtls.md)).
+
 ## Ver también
 
 - [Cómo se añade una pieza o se acopla un motor](../development/01-piezas-por-dentro.md).
