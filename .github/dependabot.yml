@@ -21,6 +21,9 @@ updates:
     groups:
       npm-minor-patch: { update-types: [minor, patch] }
 
+  # Base images of the Dockerfile, pinned as tag@sha256: Dependabot moves the tag and the digest together.
+  # The images of the workflows' `docker run` lines are not covered by any ecosystem: they are bumped by hand
+  # (tools/supply-chain/image-pins.sh --latest lists the ones whose tag moved).
   - package-ecosystem: docker
     directory: "/zenith-backend"
     schedule: { interval: weekly, day: monday }
