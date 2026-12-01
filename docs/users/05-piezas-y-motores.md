@@ -199,7 +199,10 @@ imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`�
 | `ZENITH_LOGS_PATH` | Además de la salida estándar, `Zen.Logger` escribe en `<carpeta>/zenith.log` | Solo la salida estándar |
 | `LUX_DB_URL` | Caché de LuxDB por HTTP para `Zen.Config` | Deno KV |
 | `ZENITH_REGION` | Origen de los cambios que replica `federation` | `default` |
-| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Neo4j, solo con `features.graph`, que no es una pieza del catálogo | `bolt://localhost:7687`, `neo4j` y una contraseña insegura, con un aviso |
+
+Zenith no tiene integración con Neo4j: `features.graph` no es una pieza y el arranque lo avisa como clave desconocida.
+Antes el arranque conectaba con ella un adaptador simulado, con `unsafe_default` como contraseña si faltaba
+`NEO4J_PASSWORD`; lo quité, así que `NEO4J_URI`, `NEO4J_USER` y `NEO4J_PASSWORD` ya no se leen.
 
 `ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH`, `ZENITH_TLS_REQUIRE_CLIENT`,
 `ZENITH_TLS_MIN_VERSION` y `ZENITH_PEER_SPKI_PINS` las lee `traits/cluster/mtls.ts`, que ninguna pieza del catálogo
