@@ -19,7 +19,10 @@
  *
  * Cloud Code: `beforeConnect` (key `LiveQuery`), `beforeSubscribe` (key: the class; it may change `request.query`)
  * and `afterLiveQueryEvent` (key `LiveQuery`; `request.sendEvent = false` drops the event, and it may change
- * `request.object`). A trigger that throws refuses the connection or the subscription.
+ * `request.object`). A trigger that throws refuses the connection or the subscription. `onLiveQueryEvent` (key
+ * `LiveQuery`) observes the server, as in Parse Server: `ws_connect`, `ws_disconnect`, `connect`, `subscribe` (also
+ * for `update`), `unsubscribe`, `connect_error` and `subscribe_error`, with the `clients` and `subscriptions` of this
+ * process. It does not block the socket, and what it throws is only logged.
  *
  * Events come from the writes of `/classes` and `/batch` (the CRUD calls {@link LiveQueryServer.publish}) in this
  * process. With several replicas, a client only hears about writes made on the replica it is connected to.
@@ -124,6 +127,34 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
 
   const hookCaller = (c: SocketCaller) => ({ user: c.user ?? undefined, master: c.master });
 
+  const counts = () => ({
+    clients: connections.size,
+    subscriptions: [...connections].reduce((n, c) => n + c.subs.size, 0),
+  });
+
+  /** `onLiveQueryEvent` (Parse Server): observes; it never blocks the socket and what it throws is only logged. */
+  const notify = (event: string, conn: Connection, extra: Doc = {}) => {
+    const request: Doc = {
+      event,
+      ...counts(),
+      clientId: conn.clientId,
+      sessionToken: conn.sessionToken,
+      useMasterKey: conn.caller.master,
+      ...hookCaller(conn.caller),
+      installationId: conn.installationId,
+      className: undefined,
+      ...extra,
+    };
+    try {
+      void runTrigger("onLiveQueryEvent", "LiveQuery", request).catch((e) =>
+        log(`onLiveQueryEvent (${event}) failed`, e)
+      );
+    } catch (e) {
+      log(`onLiveQueryEvent (${event}) failed`, e);
+    }
+  };
+  const errorOf = (code: number, message: string) => ({ error: { code, message } });
+
   const sendError = (
     conn: Connection,
     code: number,
@@ -225,6 +256,11 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       const c = await deps.authenticate(token);
       if (!c) {
         sendError(conn, ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.", false);
+        notify(
+          "connect_error",
+          conn,
+          errorOf(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token."),
+        );
         return conn.guard.close(4001, "Invalid session token.");
       }
       caller = conn.headerCaller.master ? { ...c, master: true } : c;
@@ -239,12 +275,15 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         sessionToken: token,
       });
     } catch (e) {
-      sendError(conn, ZenithErrorCode.SCRIPT_FAILED, (e as Error)?.message ?? "Refused.", false);
+      const message = (e as Error)?.message ?? "Refused.";
+      sendError(conn, ZenithErrorCode.SCRIPT_FAILED, message, false);
+      notify("connect_error", conn, errorOf(ZenithErrorCode.SCRIPT_FAILED, message));
       return conn.guard.close(4003, "Refused by beforeConnect.");
     }
     conn.caller = caller;
     conn.connected = true;
     conn.guard.send({ op: "connected", clientId: conn.clientId });
+    notify("connect", conn);
   };
 
   /** subscribe and update (same request id, new query). */
@@ -318,18 +357,25 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         sessionToken: token ?? conn.sessionToken,
       });
       conn.guard.send({ op: "subscribed", clientId: conn.clientId, requestId: id });
+      notify("subscribe", conn, {
+        requestId: id,
+        className,
+        sessionToken: token ?? conn.sessionToken,
+      });
     } catch (e) {
       const err = e instanceof ZenithError
         ? e
         : fail(ZenithErrorCode.LIVEQUERY_SUBSCRIPTION_ERROR, "Subscription failed.");
       if (!(e instanceof ZenithError)) log("subscribe failed", e);
       sendError(conn, err.code, err.message, false, id);
+      notify("subscribe_error", conn, { requestId: id, ...errorOf(err.code, err.message) });
     }
   };
 
   const onUnsubscribe = (conn: Connection, msg: Doc) => {
     const id = msg.requestId as number;
-    if (!conn.subs.delete(id)) {
+    const sub = conn.subs.get(id);
+    if (!sub || !conn.subs.delete(id)) {
       return sendError(
         conn,
         ZenithErrorCode.LIVEQUERY_SUBSCRIPTION_ERROR,
@@ -339,6 +385,11 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       );
     }
     conn.guard.send({ op: "unsubscribed", clientId: conn.clientId, requestId: id });
+    notify("unsubscribe", conn, {
+      requestId: id,
+      className: sub.className,
+      sessionToken: sub.sessionToken,
+    });
   };
 
   const onMessage = async (conn: Connection, data: unknown) => {
@@ -470,6 +521,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     socket.onopen = () => {
       connections.add(conn);
       ensureRecheck();
+      notify("ws_connect", conn);
       timer = setTimeout(() => {
         if (!conn.connected) conn.guard.close(4000, "connect not received.");
       }, limits.connectTimeoutMs);
@@ -480,8 +532,9 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     socket.onclose = () => {
       clearTimeout(timer);
       conn.subs.clear();
-      connections.delete(conn);
+      const opened = connections.delete(conn);
       stopRecheckIfIdle();
+      if (opened) notify("ws_disconnect", conn);
     };
     socket.onerror = () => {/* onclose follows */};
     return response;

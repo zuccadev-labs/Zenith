@@ -19,6 +19,17 @@
  *
  * Who may join which room: any signed-in user of the app, unless Cloud Code says otherwise with
  * `Zen.Cloud.beforeWatch` (key `MediaStream`, request `{roomId, user, master}`): if it throws, the join is refused.
+ *
+ * What a member publishes: every `offer` and `answer` describes the media its sender sends to the target, so
+ * `Zen.Cloud.beforePublish` (key `MediaStream`, request `{roomId, participantId, target, type, sdp, user, master}`)
+ * runs before relaying each one. If it throws, the signal is dropped and the sender gets `{type: "error", code: 355}`
+ * (its socket stays open); if it replaces `request.sdp`, the target receives that one. ICE candidates are relayed
+ * without it.
+ *
+ * `Zen.Cloud.onStreamEvent` (key `MediaStream`) is told, after the fact, of `join`, `leave` and `publish` (an offer or
+ * answer relayed), with `{event, roomId, participantId, participants, target?, type?, user, master}`. It only
+ * observes: it does not hold the socket, and what it throws is only logged.
+ *
  * Rooms live in this process and in this app: with several replicas, two members only meet on the same replica.
  */
 import { ZenithErrorCode } from "../../core/errors.ts";
@@ -66,6 +77,7 @@ interface Member {
   username?: string;
   e2ee: boolean;
   guard: ReturnType<typeof socketGuard>;
+  caller: SocketCaller;
 }
 
 export interface MediaRoomServer {
@@ -90,6 +102,32 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
   const refuse = (guard: Member["guard"], code: number, error: string, close: number) => {
     guard.send({ type: "error", code, error });
     guard.close(close, error.slice(0, 120));
+  };
+
+  const hookCaller = (m: Member) => ({ user: m.caller.user ?? undefined, master: m.caller.master });
+
+  /** `onStreamEvent`: observes after the fact; it never holds the socket and what it throws is only logged. */
+  const notify = (
+    event: "join" | "leave" | "publish",
+    roomId: string,
+    member: Member,
+    extra: Record<string, unknown> = {},
+  ) => {
+    const request = {
+      event,
+      roomId,
+      participantId: member.participantId,
+      participants: rooms.get(roomId)?.size ?? 0,
+      ...hookCaller(member),
+      ...extra,
+    };
+    try {
+      void runTrigger("onStreamEvent", "MediaStream", request).catch((e) =>
+        log(`onStreamEvent (${event}) failed`, e)
+      );
+    } catch (e) {
+      log(`onStreamEvent (${event}) failed`, e);
+    }
   };
 
   const handleUpgrade = (
@@ -120,14 +158,16 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       if (!me) return;
       const room = rooms.get(roomId);
       // Only if this socket is still the member's: a replaced socket leaves nothing behind.
-      if (room?.get(me.participantId) === me) {
-        room.delete(me.participantId);
+      const left = me;
+      me = undefined;
+      if (room?.get(left.participantId) === left) {
+        room.delete(left.participantId);
         for (const other of room.values()) {
-          other.guard.send({ type: "peer_left", participantId: me.participantId });
+          other.guard.send({ type: "peer_left", participantId: left.participantId });
         }
         if (room.size === 0) rooms.delete(roomId);
+        notify("leave", roomId, left);
       }
-      me = undefined;
     };
 
     const join = async (msg: Record<string, unknown>) => {
@@ -193,6 +233,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         username: cleanName(msg.username),
         e2ee: msg.e2eeMode === "strict_sframe",
         guard,
+        caller,
       };
       room.set(participantId, me);
       if (previous) previous.guard.close(4002, "Joined from another connection.");
@@ -207,28 +248,65 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         if (other === me) continue;
         other.guard.send({ type: "peer_joined", participantId, username: me.username });
       }
+      notify("join", roomId, me);
     };
 
-    const relay = (msg: Record<string, unknown>) => {
-      const room = rooms.get(roomId);
-      const target = typeof msg.target === "string" ? room?.get(msg.target) : undefined;
-      if (!me || !target || target === me) {
-        return guard.send({
-          type: "error",
-          code: ZenithErrorCode.OBJECT_NOT_FOUND,
-          error: "Unknown target.",
-        });
+    const unknownTarget = () =>
+      guard.send({
+        type: "error",
+        code: ZenithErrorCode.OBJECT_NOT_FOUND,
+        error: "Unknown target.",
+      });
+    const targetOf = (msg: Record<string, unknown>) => {
+      const target = typeof msg.target === "string"
+        ? rooms.get(roomId)?.get(msg.target)
+        : undefined;
+      return me && target && target !== me ? target : undefined;
+    };
+
+    const relay = async (msg: Record<string, unknown>) => {
+      let target = targetOf(msg);
+      if (!me || !target) return unknownTarget();
+      let sdp = msg.sdp;
+      const publishes = msg.type === "offer" || msg.type === "answer";
+      if (publishes) {
+        const sender = me;
+        const request = {
+          roomId,
+          participantId: sender.participantId,
+          target: target.participantId,
+          type: msg.type,
+          sdp,
+          ...hookCaller(sender),
+        };
+        try {
+          await runTrigger("beforePublish", "MediaStream", request);
+        } catch (e) {
+          return guard.send({
+            type: "error",
+            code: ZenithErrorCode.MEDIA_UNAUTHORIZED,
+            error: (e as Error)?.message ?? "Refused by beforePublish.",
+          });
+        }
+        sdp = request.sdp;
+        // The trigger ran asynchronously: the sender or the target may have left meanwhile.
+        if (me !== sender) return;
+        target = targetOf(msg);
+        if (!target) return unknownTarget();
       }
       target.guard.send({
         type: me.e2ee ? "e2ee_signal" : "standard_signal",
         senderId: me.participantId,
         payload: {
           type: msg.type,
-          ...(msg.sdp !== undefined ? { sdp: msg.sdp } : {}),
+          ...(sdp !== undefined ? { sdp } : {}),
           ...(msg.candidate !== undefined ? { candidate: msg.candidate } : {}),
           ...(me.username ? { username: me.username } : {}),
         },
       });
+      if (publishes) {
+        notify("publish", roomId, me, { target: target.participantId, type: msg.type });
+      }
     };
 
     const onMessage = async (data: unknown) => {
@@ -258,7 +336,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       if (!me) {
         return refuse(guard, ZenithErrorCode.MEDIA_UNAUTHORIZED, "Send join first.", 4001);
       }
-      if (typeof msg.type === "string" && SIGNALS.has(msg.type)) return relay(msg);
+      if (typeof msg.type === "string" && SIGNALS.has(msg.type)) return await relay(msg);
       guard.send({
         type: "error",
         code: ZenithErrorCode.INVALID_JSON,

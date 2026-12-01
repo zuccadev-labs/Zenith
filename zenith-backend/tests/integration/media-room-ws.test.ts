@@ -184,3 +184,90 @@ Deno.test("media room: invalid room ids and plain GETs are refused before the up
   assertEquals(bad.status, 400);
   await bad.body?.cancel();
 });
+
+Deno.test("media room: beforePublish refuses or rewrites offers and answers; candidates skip it", async () => {
+  const seen: any[] = [];
+  const r = rig({
+    runTrigger: async (category, _key, req: any) => {
+      if (category !== "beforePublish") return { ran: false };
+      seen.push({ ...req });
+      if (req.sdp?.sdp === "forbidden") throw new Error("No video here");
+      if (req.type === "answer") req.sdp = { type: "answer", sdp: "rewritten" };
+      return { ran: true };
+    },
+  });
+  try {
+    const ana = await r.join("pub", "t-ana", "Ana");
+    await ana.nextOf("joined");
+    const bob = await r.join("pub", "t-bob", "Bob");
+    await bob.nextOf("joined");
+    await ana.nextOf("peer_joined");
+
+    ana.send({ type: "offer", target: "bob", sdp: { type: "offer", sdp: "forbidden" } });
+    const err = await ana.nextOf("error");
+    assertEquals([err.code, err.error], [355, "No video here"]);
+    assert(await bob.silent(), "a refused offer is not relayed");
+
+    ana.send({ type: "offer", target: "bob", sdp: { type: "offer", sdp: "v=0" } });
+    assertEquals((await bob.nextOf("standard_signal")).payload.sdp, { type: "offer", sdp: "v=0" });
+    bob.send({ type: "answer", target: "ana", sdp: { type: "answer", sdp: "v=0" } });
+    assertEquals((await ana.nextOf("standard_signal")).payload.sdp, {
+      type: "answer",
+      sdp: "rewritten",
+    });
+    bob.send({ type: "candidate", target: "ana", candidate: { candidate: "c1" } });
+    await ana.nextOf("standard_signal");
+
+    assertEquals(
+      seen.map((s) => [s.type, s.participantId, s.target, s.roomId, s.user?.objectId]),
+      [
+        ["offer", "ana", "bob", "pub", "ana"],
+        ["offer", "ana", "bob", "pub", "ana"],
+        ["answer", "bob", "ana", "pub", "bob"],
+      ],
+    );
+    await ana.close();
+    await bob.close();
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("media room: onStreamEvent hears join, publish and leave; a failing one changes nothing", async () => {
+  const events: any[] = [];
+  const r = rig({
+    runTrigger: async (category, _key, req: any) => {
+      if (category !== "onStreamEvent") return { ran: false };
+      events.push(req);
+      throw new Error("observer bug");
+    },
+  });
+  try {
+    const ana = await r.join("ev", "t-ana");
+    await ana.nextOf("joined");
+    const bob = await r.join("ev", "t-bob");
+    await bob.nextOf("joined");
+    await ana.nextOf("peer_joined");
+    ana.send({ type: "offer", target: "bob", sdp: { type: "offer", sdp: "v=0" } });
+    await bob.nextOf("standard_signal");
+    await bob.close();
+    await ana.nextOf("peer_left");
+    await ana.close();
+    for (let i = 0; i < 50 && events.length < 5; i++) {
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+    assertEquals(
+      events.map((e) => [e.event, e.participantId, e.participants, e.target, e.roomId]),
+      [
+        ["join", "ana", 1, undefined, "ev"],
+        ["join", "bob", 2, undefined, "ev"],
+        ["publish", "ana", 2, "bob", "ev"],
+        ["leave", "bob", 1, undefined, "ev"],
+        ["leave", "ana", 0, undefined, "ev"],
+      ],
+    );
+    assertEquals(events[2].type, "offer");
+  } finally {
+    await r.stop();
+  }
+});

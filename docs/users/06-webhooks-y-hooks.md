@@ -217,13 +217,18 @@ Una función inexistente responde como una cerrada.
 | `beforeSave`, `afterSave`, `beforeFind`, `afterFind`, `beforeDelete`, `afterDelete` | CRUD de `/classes` |
 | `beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile`, `afterDeleteFile` | almacenamiento de archivos |
 | `beforeLogin`, `afterLogin`, `beforeLogout`, `afterLogout` | engine-auth (ver abajo) |
-| `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent` (y su alias `onLiveQueryEvent`) | LiveQuery ([LiveQuery](./13-livequery.md)) |
-| `beforeWatch` | al entrar en una sala de medios ([Medios en tiempo real](./11-medios-en-tiempo-real.md)) |
+| `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`, `onLiveQueryEvent` | LiveQuery ([LiveQuery](./13-livequery.md)) |
+| `beforeWatch`, `beforePublish`, `onStreamEvent` | salas de medios ([Medios en tiempo real](./11-medios-en-tiempo-real.md)) |
 
 `beforeLogin` corre después de comprobar las credenciales y antes de crear la sesión. Si rechaza el login, se revoca
 también lo que engine-auth ya había emitido. El logout no se bloquea nunca.
 
-`beforePublish`, `onStreamEvent` y `beforePasswordResetRequest` todavía no corren: al registrarlos se avisa en el log (ver
-[Lo que falta](../development/10-lo-que-falta.md)).
+`onLiveQueryEvent` y `onStreamEvent` solo observan: corren después del hecho, no frenan el socket y lo que lanzan
+se registra en el log. `onLiveQueryEvent` era antes un alias de `afterLiveQueryEvent`; ahora recibe los eventos del
+servidor de LiveQuery, como en Parse Server.
+
+`beforePasswordResetRequest` se registra, pero todavía no corre: `/requestPasswordReset` responde 501 hasta que
+engine-auth ofrezca el reseteo, y al registrarlo se avisa en el log. Correrá antes de pedir el reseteo, y si lanza lo
+rechazará, como `beforeLogin`.
 
 Funcionan igual en `zen dev` y en una app compilada, porque se leen del registro global en el momento de ejecutarse.

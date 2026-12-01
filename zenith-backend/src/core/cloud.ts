@@ -196,6 +196,68 @@ export async function invokeCloudFunction(
   }
 }
 
+/** What `Zen.Cloud.onLiveQueryEvent` receives (Parse Server's LiveQuery event handler request). */
+export interface CloudLiveQueryEventRequest {
+  readonly event:
+    | "ws_connect"
+    | "ws_disconnect"
+    | "connect"
+    | "subscribe"
+    | "unsubscribe"
+    | "connect_error"
+    | "subscribe_error";
+  /** Open sockets on this process, after the event. */
+  readonly clients: number;
+  /** Subscriptions on this process, after the event. */
+  readonly subscriptions: number;
+  readonly clientId?: string;
+  readonly sessionToken?: string;
+  readonly useMasterKey: boolean;
+  readonly installationId?: string;
+  readonly user?: { objectId: string; roles?: string[] };
+  /** `subscribe`, `unsubscribe` and `subscribe_error`: the subscription. */
+  readonly requestId?: number;
+  readonly className?: string;
+  /** `connect_error` and `subscribe_error`: what went wrong. */
+  readonly error?: { code: number; message: string };
+}
+
+export type CloudLiveQueryEventHandler = (
+  request: CloudLiveQueryEventRequest,
+) => Promise<void> | void;
+
+/** What `Zen.Cloud.beforePublish` receives: an offer or answer a media room member is about to send. */
+export interface CloudMediaPublishRequest {
+  readonly roomId: string;
+  /** The sender. */
+  readonly participantId: string;
+  /** The member the signal goes to. */
+  readonly target: string;
+  readonly type: "offer" | "answer";
+  /** The session description as the client sent it; replace it to change what the target receives. */
+  sdp: unknown;
+  readonly user?: { objectId: string; roles?: string[] };
+  readonly master: boolean;
+}
+
+export type CloudMediaPublishHandler = (request: CloudMediaPublishRequest) => Promise<void> | void;
+
+/** What `Zen.Cloud.onStreamEvent` receives: something that happened in a media room. */
+export interface CloudStreamEventRequest {
+  readonly event: "join" | "leave" | "publish";
+  readonly roomId: string;
+  readonly participantId: string;
+  /** Members of the room after the event. */
+  readonly participants: number;
+  /** `publish`: the member the offer or answer went to, and which one it was. */
+  readonly target?: string;
+  readonly type?: "offer" | "answer";
+  readonly user?: { objectId: string; roles?: string[] };
+  readonly master: boolean;
+}
+
+export type CloudStreamEventHandler = (request: CloudStreamEventRequest) => Promise<void> | void;
+
 /** Handler de un Trigger de ciclo de vida */
 export type CloudTriggerHandler = (request: CloudTriggerRequest) => Promise<void> | void;
 
@@ -255,6 +317,7 @@ type TriggerCategory =
   | "beforeConnect"
   | "beforeSubscribe"
   | "afterLiveQueryEvent"
+  | "onLiveQueryEvent"
   | "beforePublish"
   | "beforeWatch"
   | "onStreamEvent"
@@ -301,6 +364,7 @@ for (
     "beforeConnect",
     "beforeSubscribe",
     "afterLiveQueryEvent",
+    "onLiveQueryEvent",
     "beforePublish",
     "beforeWatch",
     "onStreamEvent",
@@ -367,10 +431,10 @@ export interface ZenCloudAPI {
     validator?: CloudValidator,
   ): void;
   afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  onLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforePublish(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void;
+  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void;
   beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  onStreamEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void;
   beforeSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   beforeDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
@@ -385,21 +449,20 @@ export interface ZenCloudAPI {
 }
 
 /**
- * Triggers Zenith registers but does not run yet (media publish and stream events, password reset): no trait reads
- * them. Registering one warns once instead of failing silently. The LiveQuery ones run in
- * traits/realtime/livequery.ts, and `beforeWatch` guards joining a media room (traits/media/media-room.ts).
+ * Triggers Zenith registers but does not run yet: `beforePasswordResetRequest`, because password reset answers 501
+ * until engine-auth supports it. Registering one warns once instead of failing silently. The LiveQuery ones run in
+ * traits/realtime/livequery.ts; `beforeWatch`, `beforePublish` and `onStreamEvent` in the media room
+ * (traits/media/media-room.ts).
  */
 const NOT_WIRED = new Set([
   "beforePasswordResetRequest",
-  "beforePublish",
-  "onStreamEvent",
 ]);
 const warned = new Set<string>();
 function warnNotWired(category: string): void {
   if (!NOT_WIRED.has(category) || warned.has(category)) return;
   warned.add(category);
   console.warn(
-    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet (see docs/pending.md).`,
+    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet: password reset answers 501 until engine-auth supports it.`,
   );
 }
 
@@ -565,7 +628,6 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.beforeConnect()`.
    */
   beforeConnect(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforeConnect");
     // "LiveQuery" as a pseudo-class name for connection events
     _triggers.get("beforeConnect")!.set("LiveQuery", { handler, validator });
   },
@@ -579,7 +641,6 @@ export const ZenCloud: ZenCloudAPI = {
     handler: CloudTriggerHandler,
     validator?: CloudValidator,
   ): void {
-    warnNotWired("beforeSubscribe");
     _triggers.get("beforeSubscribe")!.set(className, { handler, validator });
   },
 
@@ -588,23 +649,32 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.afterLiveQueryEvent()`.
    */
   afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("afterLiveQueryEvent");
     _triggers.get("afterLiveQueryEvent")!.set("LiveQuery", { handler, validator });
   },
 
-  /** Alias para retrocompatibilidad con las primeras versiones de Zenith */
-  onLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("onLiveQueryEvent");
-    this.afterLiveQueryEvent(handler, validator);
+  /**
+   * LiveQuery server events, as `Parse.Cloud.onLiveQueryEvent()`: `ws_connect`, `ws_disconnect`, `connect`,
+   * `subscribe`, `unsubscribe` and the errors `connect_error`, `subscribe_error`, with the open `clients` and
+   * `subscriptions` of this process. It only observes: what it returns or throws changes nothing. Before, it was an
+   * alias of `afterLiveQueryEvent`; that one still sees each object event.
+   */
+  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void {
+    _triggers.get("onLiveQueryEvent")!.set("LiveQuery", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
-   * Trigger antes de que un usuario publique un stream de medios.
-   * Permite validar ancho de banda, tokens o rechazar la creación del stream.
+   * Before a member of a media room sends an offer or an answer to another one (`Zen.Cloud.beforePublish`): what it
+   * describes is the media that member publishes to that peer. Throwing refuses that signal; changing `request.sdp`
+   * changes what the peer receives.
    */
-  beforePublish(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforePublish");
-    _triggers.get("beforePublish")!.set("MediaStream", { handler, validator });
+  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void {
+    _triggers.get("beforePublish")!.set("MediaStream", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
@@ -612,16 +682,18 @@ export const ZenCloud: ZenCloudAPI = {
    * Útil para paywalls o restricción por geolocalización.
    */
   beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforeWatch");
     _triggers.get("beforeWatch")!.set("MediaStream", { handler, validator });
   },
 
   /**
-   * Trigger genérico para eventos del ciclo de vida del stream (inicio, parada, bitrate).
+   * Media room events (`join`, `leave`, `publish`), after they happen. It only observes: what it returns or throws
+   * changes nothing.
    */
-  onStreamEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("onStreamEvent");
-    _triggers.get("onStreamEvent")!.set("MediaStream", { handler, validator });
+  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void {
+    _triggers.get("onStreamEvent")!.set("MediaStream", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**

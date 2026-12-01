@@ -22,7 +22,7 @@ nunca toca los medios.
 | `mediaStream` (encendida por defecto) | `GET /media/:roomId` (WebSocket de la sala), `POST /streams/:channelId/start`, `POST /streams/:channelId/stop`, `GET /streams/:channelId/manifest.m3u8` | La sala pide una sesión de usuario al entrar; las rutas de streams, `master` |
 | `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | `POST /e2ee/keys`, `GET /e2ee/keys/:userId`, `POST /sframe/rooms`, `POST /sframe/rooms/:roomId/join`, `POST /sframe/rooms/:roomId/rotate` | `master`: las rutas no declaran acceso |
 | SDK de cliente | `ZenithMediaRoom` y, en React, `useZenithMedia({ roomId, userId, username, mode, audio, video })`. `mode` es `strict_sframe` (cifrado en el cliente) o `hop_by_hop`, que el hook pasa a la sala como `e2eeMode: "off"`: sin cifrado de extremo a extremo. `username` es el nombre que se muestra | Abre `<serverURL en ws>/media/<sala>?appId=…&sessionToken=…` |
-| Cloud Code | `Zen.Cloud.beforeWatch` decide quién entra en una sala; `onStreamEvent` y `beforePublish` | `beforeWatch` corre; los otros dos se registran, pero no se ejecutan |
+| Cloud Code | `Zen.Cloud.beforeWatch` decide quién entra en una sala, `beforePublish` qué ofertas y respuestas pasan, y `onStreamEvent` se entera de lo que ocurre | Los tres corren en la sala (ver abajo) |
 
 **La sala, paso a paso:**
 
@@ -51,6 +51,36 @@ Zen.Cloud.beforeWatch(async (request) => {
 
 Sin ese trigger, el nombre de la sala es lo único que la protege: conviene que sea difícil de adivinar.
 
+**Qué publica cada uno.** En una malla no hay un «stream» que se crea en el servidor: cada oferta y cada respuesta
+describe lo que su emisor manda a un participante concreto. Por eso decidí que `beforePublish` corra antes de
+reenviar cada `offer` y cada `answer` (los candidatos ICE pasan sin él):
+
+```ts
+Zen.Cloud.beforePublish(async (request) => {
+  // request.roomId, request.participantId (quien la manda), request.target, request.type ("offer" | "answer"),
+  // request.sdp, request.user, request.master.
+  if (!(await puedeEmitir(request.user!.objectId, request.roomId))) {
+    throw new Error("En esta sala solo escuchas."); // no se reenvía; el emisor recibe {type: "error", code: 355}
+  }
+  // Cambiar request.sdp cambia lo que recibe el destino (por ejemplo, para limitar el ancho de banda).
+});
+```
+
+Un `beforePublish` que lanza descarta esa señal y le manda el error al emisor, cuyo socket sigue abierto.
+
+**Qué pasa en la sala.** `onStreamEvent` se entera, después, de `join`, `leave` y `publish` (una oferta o respuesta
+reenviada):
+
+```ts
+Zen.Cloud.onStreamEvent((request) => {
+  // request.event, request.roomId, request.participantId, request.participants (miembros después del evento),
+  // request.target y request.type en `publish`, request.user, request.master.
+  Zen.Logger.info(`${request.event} en ${request.roomId}`, { participants: request.participants });
+});
+```
+
+Solo observa: no frena el socket, y lo que lance se registra en el log sin cambiar nada.
+
 ## Límites
 
 - **Malla, no SFU.** Cada participante se conecta con todos los demás, así que la sala admite 16 como máximo; más
@@ -61,7 +91,8 @@ Sin ese trigger, el nombre de la sala es lo único que la protege: conviene que 
   conectados a la misma.
 - **Topes por socket:** mensajes de hasta 64 KiB, 200 mensajes cada 10 s, 10 s para mandar `join`, 1000 salas por
   proceso. El servidor hace ping solo y cierra el socket que no contesta en 60 s.
-- **`onStreamEvent` y `beforePublish` no corren**: avisan en el log al registrarse.
+- **`beforePublish` no ve los medios**, solo la descripción de sesión que los anuncia. Dos participantes que se
+  pasan la señalización por otro canal no pasan por él.
 
 Lo pendiente está en [Lo que falta](../development/10-lo-que-falta.md). La versión anterior de este documento,
 que describía un marco de medios completo, está en el [archivo](./archivo/04-medios-webrtc-original.md).

@@ -941,6 +941,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "POST" as const,
       path: "/requestPasswordReset",
       _openapi: { summary: "Not available yet (501)" },
+      // When engine-auth offers the reset, run Zen.Cloud.beforePasswordResetRequest here first (key `_User`,
+      // runRegistryTrigger), as beforeLogin runs above: a trigger that throws refuses the request.
       handler: notYet("Password reset"),
     },
     {

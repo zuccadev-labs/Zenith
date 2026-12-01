@@ -54,6 +54,21 @@ suscripción o cambiar `request.query`, y `afterLiveQueryEvent` corre antes de m
 `request.sendEvent = false` no se manda, y puede cambiar `request.object`. Lo que devuelve `beforeSubscribe` vuelve a
 pasar por las comprobaciones de `where`.
 
+`Zen.Cloud.onLiveQueryEvent` observa el servidor, como en Parse Server: recibe `ws_connect`, `ws_disconnect`,
+`connect`, `subscribe` (también al cambiar una suscripción con `update`), `unsubscribe`, `connect_error` y
+`subscribe_error`, con `clients` y `subscriptions` (los de este proceso, después del evento), `clientId`,
+`sessionToken`, `useMasterKey`, `installationId`, `user` y, según el evento, `requestId`, `className` o `error`. No
+frena el socket, y lo que lanza solo se registra en el log.
+
+```ts
+Zen.Cloud.onLiveQueryEvent(({ event, clients, subscriptions }) => {
+  Zen.Logger.info(`livequery ${event}`, { clients, subscriptions });
+});
+```
+
+Antes, `onLiveQueryEvent` era un alias de `afterLiveQueryEvent`. Ya no: quien lo usaba para filtrar eventos de
+objetos tiene que pasar a `afterLiveQueryEvent`.
+
 **De dónde salen los eventos.** De las escrituras de `/classes`, `/batch` y `Zen.DB` (Cloud Code): las tres avisan a
 LiveQuery después de guardar. Un trait que escribe directamente en la base no genera eventos.
 

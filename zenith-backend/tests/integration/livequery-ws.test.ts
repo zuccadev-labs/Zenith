@@ -310,3 +310,55 @@ Deno.test("livequery: a plain GET is not upgraded", async () => {
   assertEquals(res.status, 426);
   await res.body?.cancel();
 });
+
+Deno.test("livequery: onLiveQueryEvent observes connects, subscriptions and disconnects", async () => {
+  const events: any[] = [];
+  const r = rig({
+    runTrigger: async (category, _key, req: any) => {
+      if (category !== "onLiveQueryEvent") return { ran: false };
+      events.push(req);
+      throw new Error("an observer that fails changes nothing");
+    },
+  });
+  const settle = async (n: number) => {
+    for (let i = 0; i < 50 && events.length < n; i++) {
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+  };
+  try {
+    const ana = await r.client("t-ana");
+    await ana.nextOf("connected");
+    ana.send({ op: "subscribe", requestId: 1, query: { className: "Note", where: {} } });
+    await ana.nextOf("subscribed");
+    ana.send({ op: "subscribe", requestId: 2, query: { className: "Nope", where: {} } });
+    await ana.nextOf("error");
+    ana.send({ op: "unsubscribe", requestId: 1 });
+    await ana.nextOf("unsubscribed");
+    await ana.close();
+    await settle(6);
+    const nobody = await r.client("t-nobody");
+    await nobody.nextOf("error");
+    await nobody.closed;
+    await settle(9);
+    const anaId = events[0].clientId;
+    const anaEvents = events.filter((e) => e.clientId === anaId);
+    assertEquals(
+      anaEvents.map((e) => [e.event, e.clients, e.subscriptions, e.requestId, e.className]),
+      [
+        ["ws_connect", 1, 0, undefined, undefined],
+        ["connect", 1, 0, undefined, undefined],
+        ["subscribe", 1, 1, 1, "Note"],
+        ["subscribe_error", 1, 1, 2, undefined],
+        ["unsubscribe", 1, 0, 1, "Note"],
+        ["ws_disconnect", 0, 0, undefined, undefined],
+      ],
+    );
+    assertEquals(anaEvents[1].sessionToken, "t-ana");
+    assertEquals([anaEvents[1].useMasterKey, anaEvents[1].user.objectId], [false, "ana"]);
+    assertEquals(anaEvents[3].error.code, 119);
+    const other = events.filter((e) => e.clientId !== anaId).map((e) => e.event);
+    assertEquals(other, ["ws_connect", "connect_error", "ws_disconnect"]);
+  } finally {
+    await r.stop();
+  }
+});

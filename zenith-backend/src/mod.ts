@@ -104,6 +104,9 @@ export type {
   CloudFunctionHandler,
   CloudFunctionRequest,
   CloudFunctionResponse,
+  CloudLiveQueryEventRequest,
+  CloudMediaPublishRequest,
+  CloudStreamEventRequest,
   CloudValidator,
 } from "./core/cloud.ts";
 // What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
