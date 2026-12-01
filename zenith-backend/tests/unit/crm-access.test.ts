@@ -1,0 +1,201 @@
+/**
+ * CRM routes open to users: the server sets the owner and the ACL, the body is an allowlist, lists filter in the
+ * query, a record shared to a workspace is read by its members and changed by its admins and members, another
+ * user's record is a 404, and API keys without a session are refused.
+ */
+import { assertEquals } from "@std/assert";
+import { CRMTrait } from "../../src/traits/crm/crm.trait.ts";
+import { anon, keyOnly, master, memDb, routerFor, user } from "./_route_harness.ts";
+
+function setup() {
+  const db = memDb();
+  const t = (CRMTrait as any).create({ traits: { db } });
+  return { db, call: routerFor(t.crm_routes), crm: t.crm };
+}
+
+const member = (db: any, userId: string, workspaceId: string, role = "member") =>
+  db.create("WorkspaceMember", {
+    user: { __type: "Pointer", className: "_User", objectId: userId },
+    workspaceId,
+    role,
+    status: "active",
+  });
+
+const contact = (name = "Ana") => ({ name, email: `${name.toLowerCase()}@example.test` });
+
+Deno.test("crm: the owner and the ACL are the server's; derived fields are refused", async () => {
+  const { call, db } = setup();
+  const res = await call(user("u1"), "POST", "/zen/crm/contacts", contact());
+  assertEquals(res.status, 201);
+  assertEquals(res.body.owner.objectId, "u1");
+  assertEquals(res.body.ACL, { u1: { r: true, w: true } });
+
+  for (
+    const forged of [
+      { ...contact(), owner: { __type: "Pointer", className: "_User", objectId: "u2" } },
+      { ...contact(), ownerId: "u2" },
+      { ...contact(), score: 99 },
+      { ...contact(), ACL: { "*": { read: true } } },
+    ]
+  ) {
+    assertEquals((await call(user("u1"), "POST", "/zen/crm/contacts", forged)).status, 400);
+  }
+  assertEquals(db.rows.Contact.length, 1);
+
+  // A user shares with another user, and still keeps its own access.
+  const shared = await call(user("u1"), "POST", "/zen/crm/contacts", {
+    ...contact("Bea"),
+    ACL: { u2: { read: true } },
+  });
+  assertEquals(shared.body.ACL, { u2: { r: true }, u1: { r: true, w: true } });
+  assertEquals(
+    (await call(user("u2"), "GET", `/zen/crm/contacts/${shared.body.objectId}`)).status,
+    200,
+  );
+  assertEquals(
+    (await call(user("u2"), "PUT", `/zen/crm/contacts/${shared.body.objectId}`, { title: "x" }))
+      .status,
+    403,
+  );
+
+  // The master key names the owner.
+  const byMaster = await call(master, "POST", "/zen/crm/deals", {
+    title: "Big",
+    stage: "proposal",
+    ownerId: "u3",
+  });
+  assertEquals(byMaster.status, 201);
+  assertEquals(byMaster.body.ACL, { u3: { r: true, w: true } });
+  assertEquals(
+    (await call(user("u3"), "GET", `/zen/crm/deals/${byMaster.body.objectId}`)).status,
+    200,
+  );
+});
+
+Deno.test("crm: another user's record is a 404 everywhere; lists and the pipeline only show readable ones", async () => {
+  const { call, db } = setup();
+  const mine =
+    (await call(user("u1"), "POST", "/zen/crm/deals", { title: "A", stage: "won", amount: 10 }))
+      .body;
+  const theirs = (await call(user("u2"), "POST", "/zen/crm/deals", {
+    title: "B",
+    stage: "won",
+    amount: 99,
+  })).body;
+  // A record written before the routes were open (no ACL) is the master key's.
+  await db.create("Deal", { title: "Legacy", stage: "won", amount: 5 });
+
+  for (const [method, body] of [["GET"], ["PUT", { title: "hacked" }], ["DELETE"]] as const) {
+    assertEquals(
+      (await call(user("u1"), method, `/zen/crm/deals/${theirs.objectId}`, body)).status,
+      404,
+    );
+  }
+  assertEquals((await call(user("u1"), "GET", "/zen/crm/deals/nope")).status, 404);
+
+  const list = await call(user("u1"), "GET", "/zen/crm/deals?count=1&limit=1");
+  assertEquals(list.body.results.map((d: any) => d.objectId), [mine.objectId]);
+  assertEquals(list.body.count, 1);
+  // A client `where` cannot widen the filter.
+  const widened = await call(
+    user("u1"),
+    "GET",
+    `/zen/crm/deals?where=${
+      encodeURIComponent(JSON.stringify({ $or: [{ title: "B" }, { title: "Legacy" }] }))
+    }`,
+  );
+  assertEquals(widened.body.results, []);
+  assertEquals(
+    (await call(user("u1"), "GET", `/zen/crm/deals?where=${encodeURIComponent('{"$where":"1"}')}`))
+      .status,
+    400,
+  );
+
+  const summary = await call(user("u1"), "GET", "/zen/crm/pipeline/summary");
+  assertEquals([summary.body.totalDeals, summary.body.grandTotal], [1, 10]);
+  assertEquals((await call(master, "GET", "/zen/crm/pipeline/summary")).body.totalDeals, 3);
+  assertEquals((await call(master, "GET", "/zen/crm/deals")).body.results.length, 3);
+});
+
+Deno.test("crm: a record shared to a workspace: members read it, admins and members change it, guests only read", async () => {
+  const { call, db } = setup();
+  await member(db, "u1", "W1");
+  await member(db, "u2", "W1", "member");
+  await member(db, "u3", "W1", "guest");
+  await member(db, "u4", "W2");
+
+  // Only a writer of the workspace shares to it.
+  assertEquals(
+    (await call(user("u4"), "POST", "/zen/crm/contacts", { ...contact(), workspaceId: "W1" }))
+      .status,
+    404,
+  );
+  assertEquals(
+    (await call(user("u3"), "POST", "/zen/crm/contacts", { ...contact(), workspaceId: "W1" }))
+      .status,
+    404,
+  );
+  const c =
+    (await call(user("u1"), "POST", "/zen/crm/contacts", { ...contact(), workspaceId: "W1" }))
+      .body;
+  const path = `/zen/crm/contacts/${c.objectId}`;
+  assertEquals((await call(user("u2"), "GET", path)).status, 200);
+  assertEquals((await call(user("u3"), "GET", path)).status, 200);
+  assertEquals((await call(user("u4"), "GET", path)).status, 404);
+  assertEquals((await call(user("u2"), "PUT", path, { title: "CEO" })).status, 200);
+  assertEquals((await call(user("u3"), "PUT", path, { title: "x" })).status, 403);
+  // Who sees it is the owner's decision.
+  assertEquals((await call(user("u2"), "PUT", path, { workspaceId: null })).status, 403);
+  assertEquals((await call(user("u2"), "GET", "/zen/crm/contacts")).body.results.length, 1);
+  assertEquals((await call(user("u1"), "PUT", path, { workspaceId: null })).status, 200);
+  assertEquals((await call(user("u2"), "GET", path)).status, 404);
+});
+
+Deno.test("crm: a lead points at a readable contact; qualify and convert need write access to the lead", async () => {
+  const { call } = setup();
+  const theirContact = (await call(user("u2"), "POST", "/zen/crm/contacts", contact("Bob"))).body;
+  assertEquals(
+    (await call(user("u1"), "POST", "/zen/crm/leads", { contactId: theirContact.objectId }))
+      .status,
+    404,
+  );
+  const c = (await call(user("u1"), "POST", "/zen/crm/contacts", contact())).body;
+  const lead = await call(user("u1"), "POST", "/zen/crm/leads", {
+    contactId: c.objectId,
+    value: 50_000,
+    stage: "qualified",
+  });
+  assertEquals(lead.status, 201);
+  assertEquals(lead.body.contact.objectId, c.objectId);
+  const id = lead.body.objectId;
+
+  assertEquals((await call(user("u2"), "POST", `/zen/crm/leads/${id}/qualify`)).status, 404);
+  const q = await call(user("u1"), "POST", `/zen/crm/leads/${id}/qualify`);
+  assertEquals(q.status, 200);
+  assertEquals(q.body.score, 30);
+  assertEquals((await call(user("u1"), "PUT", `/zen/crm/leads/${id}`, { score: 100 })).status, 400);
+
+  assertEquals((await call(user("u2"), "POST", `/zen/crm/leads/${id}/convert`, {})).status, 404);
+  assertEquals(
+    (await call(user("u1"), "POST", `/zen/crm/leads/${id}/convert`, { owner: "u2" })).status,
+    400,
+  );
+  const conv = await call(user("u1"), "POST", `/zen/crm/leads/${id}/convert`, { dealTitle: "Won" });
+  assertEquals(conv.status, 200);
+  assertEquals(conv.body.deal.ACL, { u1: { r: true, w: true } });
+  assertEquals((await call(user("u1"), "GET", `/zen/crm/leads/${id}`)).body.stage, "won");
+  assertEquals(
+    (await call(user("u2"), "GET", `/zen/crm/deals/${conv.body.deal.objectId}`)).status,
+    404,
+  );
+});
+
+Deno.test("crm: anonymous callers and API keys without a session are refused", async () => {
+  const { call } = setup();
+  assertEquals((await call(anon, "GET", "/zen/crm/contacts")).status, 401);
+  assertEquals((await call(keyOnly, "GET", "/zen/crm/contacts")).status, 403);
+  assertEquals(
+    (await call(keyOnly, "POST", "/zen/crm/deals", { title: "x", stage: "y" })).status,
+    403,
+  );
+});
