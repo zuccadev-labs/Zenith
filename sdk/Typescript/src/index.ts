@@ -25,6 +25,23 @@ export type { LiveQueryEvent, LiveQueryErrorCallback, SubscriptionCallback } fro
 export { ZenithMediaRoom } from "./media/media.js";
 export type { MediaRoomOptions } from "./media/media.js";
 
+// ─── End-to-end encryption keys ──────────────────────────────────────────────
+export {
+  ZenithE2EE,
+  MemoryE2EEKeyStore,
+  IndexedDBE2EEKeyStore,
+  E2EE_ALGORITHMS,
+} from "./e2ee/ZenithE2EE.js";
+export type {
+  E2EEAlgorithm,
+  E2EEPublicKey,
+  E2EEPeerKey,
+  E2EEDeviceKey,
+  E2EEKeyStore,
+  ZenithE2EEOptions,
+  DeriveOptions,
+} from "./e2ee/ZenithE2EE.js";
+
 // ─── Business Logic (CRM / ERP) ──────────────────────────────────────────────
 export { ZenithCRM } from "./crm/ZenithCRM.js";
 export type {
