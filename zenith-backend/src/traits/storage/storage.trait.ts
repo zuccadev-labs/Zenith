@@ -13,7 +13,8 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
 import { callerFields, denied } from "../../core/router.ts";
-import { aclAllows } from "../rest/crud.guard.ts";
+import { aclAllows, normalizeAcl } from "../rest/crud.guard.ts";
+import { ZenithError } from "../../core/errors.ts";
 import {
   contentRefusal,
   declaredType,
@@ -453,6 +454,62 @@ export const FileStorageTrait = createTraitDescriptor({
               headers: { "content-type": "application/json" },
             });
           }
+        },
+      },
+      {
+        method: "PUT" as const,
+        path: "/zen/files/:filename/acl",
+        access: "user" as const,
+        scope: "files:write" as const,
+        _openapi: {
+          summary:
+            'Replace a file\'s ACL ({"ACL": {...}}, Parse form): whoever the current ACL lets write (the uploader, by default) shares the file; readers then renew their own signed URL',
+          tags: ["Files"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["ACL"],
+                  properties: { ACL: { type: "object", additionalProperties: true } },
+                },
+              },
+            },
+          },
+        },
+        handler: async (req: Request, ctx: any) => {
+          const json = (status: number, body: unknown) =>
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { "content-type": "application/json" },
+            });
+          let filename: string;
+          try {
+            filename = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          } catch {
+            filename = "";
+          }
+          const fields = callerFields(ctx ?? {});
+          const caller = { ...fields, user: fields.user ?? null };
+          const [record] = filename ? await db.find("_File", { name: filename }) : [];
+          // A file the caller cannot read answers like a missing one; readable but not writable is a 403.
+          if (!record || !aclAllows(record.ACL, "r", caller)) {
+            return json(404, { code: 101, error: "file not found" });
+          }
+          if (!aclAllows(record.ACL, "w", caller)) {
+            return json(403, { code: 119, error: "The file's ACL does not let you change it." });
+          }
+          let acl;
+          try {
+            const body = await req.json();
+            acl = normalizeAcl(body?.ACL);
+          } catch (e) {
+            if (e instanceof ZenithError) return json(400, { code: e.code, error: e.message });
+            return json(400, { code: 107, error: "The body must be JSON with an ACL object." });
+          }
+          await db.update("_File", { objectId: record.objectId }, { ACL: acl });
+          return json(200, { name: record.name, ACL: acl });
         },
       },
       {

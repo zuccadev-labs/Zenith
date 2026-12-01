@@ -38,7 +38,7 @@ X-Parse-Master-Key: <master-key>              # rutas master, desde localhost
 - [Email](./api/Email.md) (11 endpoints)
 - [Favorites](./api/Favorites.md) (3 endpoints)
 - [Features](./api/Features.md) (2 endpoints)
-- [Files](./api/Files.md) (1 endpoints)
+- [Files](./api/Files.md) (2 endpoints)
 - [Forum](./api/Forum.md) (7 endpoints)
 - [GRAPHQL](./api/GRAPHQL.md) (2 endpoints)
 - [HR](./api/HR.md) (2 endpoints)

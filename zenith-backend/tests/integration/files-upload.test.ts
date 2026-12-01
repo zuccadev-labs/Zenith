@@ -296,3 +296,59 @@ Deno.test("files - the owner renews a signed URL and opens it; another user and 
     await cleanup();
   }
 });
+
+Deno.test("files - the owner shares a file through its ACL; the reader renews a URL but cannot reshare", async () => {
+  const { db, call, cleanup } = await rig();
+  try {
+    const up = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    const { name } = await up.json();
+    const path = `/zen/files/${encodeURIComponent(name)}`;
+    const U2 = { appId: "app", auth: { userId: "u2" } } as any;
+    const U3 = { appId: "app", auth: { userId: "u3" } } as any;
+    const put = (ctx: any, body: unknown) =>
+      call("PUT", `${path}/acl`, ctx, {
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+
+    // Before sharing, u2 cannot see it, not even to change it: same answer as a missing file.
+    const early = await put(U2, { ACL: { u2: { read: true, write: true } } });
+    assertEquals(early.status, 404);
+    await early.body?.cancel();
+
+    const shared = await put(USER, {
+      ACL: { u1: { read: true, write: true }, u2: { read: true } },
+    });
+    assertEquals(shared.status, 200);
+    assertEquals((await shared.json()).ACL, { u1: { r: true, w: true }, u2: { r: true } });
+    assertEquals(db.rows["_File"][0].ACL, { u1: { r: true, w: true }, u2: { r: true } });
+
+    const renewed = await call("GET", `${path}/url`, U2);
+    assertEquals(renewed.status, 200);
+    const opened = await call("GET", (await renewed.json()).url, ANON);
+    assertEquals(new Uint8Array(await opened.arrayBuffer()), PNG);
+    const stranger = await call("GET", `${path}/url`, U3);
+    assertEquals(stranger.status, 404);
+    await stranger.body?.cancel();
+
+    const reshare = await put(U2, { ACL: { u2: { read: true, write: true } } });
+    assertEquals(reshare.status, 403);
+    assertEquals((await reshare.json()).code, 119);
+    const bad = await put(USER, { ACL: { "bad id!": { read: true } } });
+    assertEquals(bad.status, 400);
+    assertEquals((await bad.json()).code, 123);
+    const anon = await put(ANON, { ACL: {} });
+    assertEquals(anon.status, 401);
+    await anon.body?.cancel();
+    const keyOnlyRead = await put({ appId: "app", apiKey: { id: "k", scopes: ["files:read"] } }, {
+      ACL: {},
+    });
+    assertEquals(keyOnlyRead.status, 403);
+    await keyOnlyRead.body?.cancel();
+  } finally {
+    await cleanup();
+  }
+});
