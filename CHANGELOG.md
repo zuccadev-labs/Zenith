@@ -103,7 +103,8 @@
 - `zen generate --help` listed `openapi | docs | postman`; the subcommands are `docs | openapi | schema | sdk`.
 - `zen generate --help` gave `localhost:3000` as the default URL; it is `localhost:1337`.
 - `zen deploy --target k8s`: the manifest used port 3000 and a `/healthz` probe that does not exist and passed no
-  `ZENITH_APP_ID`; it now uses 1337, a TCP readiness probe and reads `ZENITH_APP_ID` from the secret. With
+  `ZENITH_APP_ID`; it now uses 1337, probes `/healthz` and `/readyz` (served by the project's `.zenith/entry.ts`
+  without the Application-Id) and reads `ZENITH_APP_ID` from the secret. With
   `--target docker --push`, a failed push no longer reports success.
 - Production mode is the same everywhere in the engine: `--mode=production` or `ZENITH_MODE=production` (the
   plugin loader and Cloud Code looked only at the flag).

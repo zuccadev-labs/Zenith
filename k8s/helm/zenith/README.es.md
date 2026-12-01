@@ -101,6 +101,7 @@ secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista com
 | `ZENITH_TRUSTED_PROXIES` | env | IPs del ingress controller separadas por comas. Solo de ellas se lee `X-Forwarded-For`; sin ella todos los clientes comparten la IP del controller en los límites de peticiones |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE` | env | `mongo` enciende `Zen-Internal-Token` en producción sin Vault, con su clave de firma en MongoDB. Sin Vault y sin ella, el acceso master por red está apagado |
 | `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Credenciales del almacenamiento de objetos. En producción, sin ellas el cliente S3 no tiene credenciales y el almacenamiento falla al usarse |
+| `RUSTFS_URI` | env | Dirección del almacenamiento de objetos (S3); sin ella, `http://localhost:8614` |
 
 Cada variable `ENGINE_AUTH_*` puede definirse por app con el prefijo `APP1_`/`APP2_` (`APP2_ENGINE_AUTH_AUDIENCE`).
 

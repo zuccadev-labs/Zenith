@@ -30,7 +30,7 @@ arrancar. `plugins.lock.json` (`zen plugins-lock`) es obligatorio solo si la car
 |               | `compile [--output]`                               | Binario único, modo producción                                                                                  |
 |               | `test`                                             | `deno test` sobre `tests/e2e/` del proyecto (que `zen init` no crea)                                            |
 | Operaciones   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compila `./zenith-server` y después construye una imagen o escribe un manifiesto. No despliega nada (ver abajo) |
-|               | `logs`, `migrate`                                  | No funcionan contra el servidor actual: el motor no tiene las rutas `/zen/logs` ni `/zen/migrations`            |
+|               | `logs`, `migrate`                                  | El búfer de log del servidor (`/zen/logs`) y las migraciones de `migrations/` (`/zen/migrations`), con la master key |
 |               | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 a partir de las rutas que monta el proyecto, y lo que sale de ella                                  |
 | Plugins       | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Firma de plugins con Ed25519                                                                                    |
 |               | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 de cada plugin)                                                                    |
@@ -54,8 +54,9 @@ carpeta actual. Usan la master key, que el servidor solo acepta desde localhost.
   `<--registry>:<--tag>`, por defecto `registry.io/zenith:latest`; solo se sube con `--push`, y si la subida falla,
   el comando falla.
 - `--target k8s`: escribe `k8s/zenith-deploy.yaml` (namespace `--namespace`, por defecto `zenith`) y no lo aplica.
-  El contenedor escucha en el 1337 (`ZENITH_PORT`) con una sonda de disponibilidad TCP (toda ruta de un proyecto
-  `zen`, `/health` incluida, pide el Application-Id), y lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y
+  El contenedor escucha en el 1337 (`ZENITH_PORT`) con las sondas `GET /healthz` (vida) y `GET /readyz`
+  (disponibilidad: 503 mientras la base no contesta), las dos rutas de un proyecto `zen` que no piden el
+  Application-Id, y lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y
   `ZENITH_DATABASE_URI` del secret `zenith-secrets` (claves `app-id`, `master-key`, `database-uri`).
 
 ### api-keys

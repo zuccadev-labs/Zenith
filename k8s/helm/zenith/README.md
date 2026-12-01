@@ -100,6 +100,7 @@ The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain v
 | `ZENITH_TRUSTED_PROXIES` | env | Comma-separated IPs of the ingress controller. Only from them is `X-Forwarded-For` read; without it every client shares the controller's IP for rate limits |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE` | env | `mongo` turns `Zen-Internal-Token` on in production without Vault, with its signing key in MongoDB. Without Vault and without it, network master access is off |
 | `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | secret | Object storage credentials. In production, without them the S3 client has no credentials and storage fails when used |
+| `RUSTFS_URI` | env | Object storage (S3) endpoint; without it, `http://localhost:8614` |
 
 Each `ENGINE_AUTH_*` variable can be set per app with the `APP1_`/`APP2_` prefix (`APP2_ENGINE_AUTH_AUDIENCE`).
 

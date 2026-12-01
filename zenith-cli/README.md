@@ -30,7 +30,7 @@ then only the plugins listed in it, with a matching hash, load.
 |              | `compile [--output]`                               | Single binary, production mode                                                                        |
 |              | `test`                                             | `deno test` over the project's `tests/e2e/` (which `zen init` does not create)                        |
 | Operations   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compiles `./zenith-server`, then builds an image or writes a manifest. It deploys nothing (see below) |
-|              | `logs`, `migrate`                                  | Do not work against today's server: the engine has no `/zen/logs` or `/zen/migrations` routes         |
+|              | `logs`, `migrate`                                  | The server's log buffer (`/zen/logs`) and the project's `migrations/` (`/zen/migrations`), master key |
 |              | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 from the routes the project mounts, and what comes from it                                |
 | Plugins      | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Ed25519 plugin signing                                                                                |
 |              | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 of each plugin)                                                          |
@@ -52,8 +52,9 @@ directory. They use the master key, which the server accepts only from localhost
 - `--target docker`: `docker build` with the project's `./Dockerfile`, which `zen init` does not create. Image
   `<--registry>:<--tag>`, default `registry.io/zenith:latest`; pushed only with `--push`, and a failed push fails the command.
 - `--target k8s`: writes `k8s/zenith-deploy.yaml` (namespace `--namespace`, default `zenith`) and does not apply it.
-  The container listens on 1337 (`ZENITH_PORT`) with a TCP readiness probe (every route of a `zen` project,
-  `/health` included, asks for the Application-Id), and reads `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` and
+  The container listens on 1337 (`ZENITH_PORT`) with `GET /healthz` (liveness) and `GET /readyz` (readiness: 503
+  while the database does not answer) as probes, the two routes of a `zen` project that skip the Application-Id,
+  and reads `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` and
   `ZENITH_DATABASE_URI` from the `zenith-secrets` secret (keys `app-id`, `master-key`, `database-uri`).
 
 ### api-keys
