@@ -23,10 +23,11 @@ source "proxmox-clone" "zenith" {
 
   os       = "l26"
   cpu_type = "host"
-  cores    = 4
-  memory   = 12288
+  cores    = 6
+  memory   = 16384
 
-  # El disco de 60GB ya viene incluido en el template 9005 (en local-lvm-1tb)
+  # The 60 GB disk comes from template 9005 (local-lvm-1tb); Pulumi grows the clone (VM 902) to 100 GB
+  # and cloud-init grows the root partition at first boot.
 
   scsi_controller = "virtio-scsi-single"
 

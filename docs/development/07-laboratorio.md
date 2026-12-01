@@ -30,15 +30,20 @@ y Scylla crecen claramente con uso.
 
 **Imágenes:** ~16 GB. Las tres de Novu ocupan casi 7.
 
-| | Mínimo (funciona) | Recomendado |
+| | Mínimo (funciona) | Recomendado (lo que se aprovisiona) |
 |---|---|---|
-| vCPU | 4 (lo actual) | 6 |
-| RAM | 12 GB (lo actual) | 16 GB |
-| Disco | 60 GB (lo actual, justo) | 100 GB |
+| vCPU | 4 | 6 |
+| RAM | 12 GB | 16 GB |
+| Disco | 60 GB (justo) | 100 GB |
+
+Desde el 2026-12-01 el código aprovisiona lo recomendado: 6 vCPU y 16 GB en `lab-infra/pulumi/index.ts` (VM 902) y
+en la plantilla de Packer (`lab-infra/packer/zenith-lab.pkr.hcl`), y 100 GB de disco en Pulumi. El disco de la
+plantilla sigue siendo el de 60 GB de la imagen base; Pulumi agranda el del clon a 100 GB y cloud-init debería
+agrandar la partición raíz en el primer arranque. No lo he comprobado todavía en el Proxmox del laboratorio:
+después de `./start.sh`, `df -h /` en la VM tiene que dar ~100 GB.
 
 **Disco:** con 60 GB el sistema y las imágenes ya ocupan ~20 GB. Una actualización descarga las imágenes nuevas
-antes de borrar las viejas, y los datos y logs crecen. Los valores están en `pulumi/index.ts` (VM) y en la
-plantilla de Packer.
+antes de borrar las viejas, y los datos y logs crecen.
 
 ## Qué se probó y se corrigió antes de recrearlo
 

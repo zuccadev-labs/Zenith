@@ -31,19 +31,19 @@ const zenithLabVm = new proxmoxve.VmLegacy(vmName, {
 
     // ── Hardware ──────────────────────────────────────────────────────
     cpu: {
-        cores:  4,
+        cores:  6,
         type:   "host",   // rendimiento máximo para un lab
         sockets: 1,
     },
     memory: {
-        dedicated: 12288,  // 12 GB
+        dedicated: 16384,  // 16 GB
     },
 
     // ── Disco principal (en el pool local-lvm-1tb) ────────────────────
     disks: [{
         datastoreId: storageId,
         interface:   "scsi0",
-        size:        60,         // 60 GB — suficiente para todos los contenedores
+        size:        100,        // 100 GB: images (~16 GB), their updates, data and logs (docs/development/07-laboratorio.md)
         fileFormat:  "raw",
         discard:     "on",       // TRIM para SSD/SSD-like
         iothread:    true,
