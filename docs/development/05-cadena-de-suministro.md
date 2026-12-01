@@ -15,6 +15,7 @@ gratuito de GitHub desde que el repositorio es público (2026-11-19).
 |---|---|---|
 | Secretos en todo el historial | gitleaks 8.30.1, con el repositorio montado de solo lectura | aparece un secreto que no está en `.gitleaksignore`, donde cada falso positivo revisado figura por su huella |
 | Análisis estático (SAST) | Semgrep OSS 1.187.0, reglas `p/default`, con el repositorio montado de solo lectura | hay un hallazgo WARNING o ERROR |
+| Análisis semántico | CodeQL (`codeql.yml`, `javascript-typescript` sin compilación, consultas `security-extended`), en cada push y PR a `main` y cada lunes | — (los hallazgos van a las alertas de *code scanning* del repositorio) |
 | Vulnerabilidades de la imagen | `aquasecurity/trivy-action` v0.36.0, que sin `version` usa su Trivy por defecto, v0.70.0 | hay una CRITICAL o HIGH con arreglo disponible |
 | Inventario de componentes | syft vía `anchore/sbom-action` v0.24.4 (CycloneDX 1.7) | — (se publica como artefacto) |
 | Firma del SBOM y del ID de la imagen | cosign v3.1.6 (`cosign-installer` v4.1.4), con clave propia | la firma no verifica con `zenith-backend/cosign.pub` |
@@ -22,17 +23,30 @@ gratuito de GitHub desde que el repositorio es público (2026-11-19).
 | Publicación en el registro (desde `main`) | Zot propio + `cosign sign`/`attest` sobre el digest | la firma o la provenance no verifican |
 | Firma *keyless* de la imagen (desde `main`) | cosign con la identidad OIDC del workflow, en el log público Rekor | la firma no verifica con la identidad exacta de `ci.yml@refs/heads/main` |
 | Atestaciones de GitHub (desde `main`) | `actions/attest` 4.2.2: provenance SLSA y SBOM CycloneDX sobre el digest | — (las verifica `gh attestation verify`) |
+| Imagen del motor en GHCR (por tag `zenith-v*`) | `release.yml`, trabajo `ghcr`: Trivy, `docker push` a `ghcr.io/zuccadev-labs/zenith-backend:<versión>`, `cosign sign` *keyless* y `actions/attest` sobre el digest | la versión del tag no es la de `deno.json`, la etiqueta ya existe en GHCR, o la firma no verifica |
 | Paquetes npm y JSR | `release.yml` por tag, OIDC sin tokens; npm con `npm ci --ignore-scripts`, `npm run build` explícito y `npm publish --provenance --ignore-scripts`; JSR con provenance del repositorio vinculado | la versión del tag no es la del manifiesto |
 | Vulnerabilidades de dependencias npm | OSV-Scanner 2.7 (`osv-scanner.toml` por carpeta para excepciones revisadas, con fecha de caducidad) | hay una vulnerabilidad conocida |
 | Vulnerabilidades de dependencias Deno | `deno audit` (OSV-Scanner no lee `deno.lock`) | hay una vulnerabilidad conocida |
 | Infraestructura como código | Trivy config 0.76 (`.trivyignore.yaml`) y Checkov 3.4.11 (`.checkov.yaml`, y sobre el chart renderizado) | un hallazgo HIGH/CRITICAL sin justificar |
+| Terraform | `terraform fmt -check` y `terraform validate` (1.17.2) sobre `infra/terraform/envs/prod`, sin credenciales | el formato o la configuración no son válidos |
+| Imágenes fijadas por digest | `tools/supply-chain/image-pins.sh` sobre el Dockerfile y los workflows | una imagen está fijada solo por etiqueta |
 | Dockerfile | hadolint 2.15 | un aviso |
 | Workflows de GitHub Actions | zizmor 1.33.1 (medio y superior) y actionlint 1.7 | inyección de plantillas, credenciales persistidas, acciones sin fijar… |
 | Dependencias | Dependabot (Deno, npm, Docker, Compose y Actions), con un día de espera (`cooldown`) antes de proponer una versión | — (abre PR semanales) |
 
 Todas las Actions de terceros están fijadas por SHA de commit, con la versión en un comentario; Dependabot las
-actualiza. Las herramientas que corren con `docker run` (gitleaks, Semgrep, zizmor, Trivy config, Checkov…) están
-fijadas por etiqueta y Dependabot no las ve: se suben a mano.
+actualiza.
+
+Las imágenes de contenedor están fijadas por digest, con la etiqueta delante para leerlas (`imagen:etiqueta@sha256:…`,
+el digest del índice multiarquitectura): las bases del Dockerfile (`denoland/deno`, `debian`) y todas las que el CI
+ejecuta con `docker run` (MongoDB, SurrealDB, Vault, Helm, kubeconform, Checkov, promtool, gitleaks, Semgrep,
+zizmor, actionlint, hadolint, Trivy, OSV-Scanner y Terraform). Una etiqueta que se mueve en el registro ya no cambia
+lo que corre el CI. `tools/supply-chain/image-pins.sh` hace fallar el CI si alguna queda solo con etiqueta.
+
+Dependabot actualiza las del Dockerfile (ecosistema `docker`), etiqueta y digest juntos. Las de `docker run` no
+las ve ningún ecosistema de Dependabot, así que se suben a mano: `tools/supply-chain/image-pins.sh --latest` lista
+las que tienen la etiqueta apuntando a otro digest, y `docker buildx imagetools inspect <imagen:etiqueta>` da el
+digest nuevo.
 
 Las dependencias tampoco entran el mismo día que se publican: los paquetes Deno tienen `minimumDependencyAge`, los
 de npm un `.npmrc` con `min-release-age=1` y Dependabot el `cooldown` de un día.
@@ -102,18 +116,47 @@ gh attestation verify oci://<registro>/zenith/zenith-backend@sha256:… -R zucca
 
 La firma con clave propia se mantiene: sirve sin conexión y sin depender de Sigstore.
 
+## La imagen de cada versión en GHCR
+
+Cuando empujo una etiqueta `zenith-v<versión>`, `release.yml` construye la imagen, la analiza con Trivy y la sube a
+`ghcr.io/zuccadev-labs/zenith-backend:<versión>` con el `GITHUB_TOKEN` del workflow (`packages: write` solo en ese
+trabajo). La firma sin clave y la atestación de procedencia de GitHub quedan sobre el digest. Es la imagen a la que
+apunta el chart de Helm por defecto: `appVersion` de `Chart.yaml` es la versión del motor, y el trabajo avisa si no
+coinciden. La etiqueta de GHCR se puede sobrescribir, así que el trabajo se niega a subir una versión que ya existe.
+
+El paquete de GHCR nace privado. La primera vez que se publique hay que hacerlo público en la configuración del
+paquete en GitHub; después, `values-prod.yaml` no necesita `imagePullSecrets`. Se verifica así:
+
+```bash
+cosign verify ghcr.io/zuccadev-labs/zenith-backend@sha256:… \
+  --certificate-identity-regexp '^https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/tags/zenith-v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/zuccadev-labs/zenith-backend@sha256:… -R zuccadev-labs/Zenith
+```
+
+## La imagen por dentro
+
+- **Base de ejecución:** `debian:13-slim`. distroless no sirve porque `@node-rs/argon2` busca `/usr/bin/ldd` para
+  elegir el binario de glibc.
+- **Sistema de archivos de solo lectura:** hay que montar `/data` con escritura y `/tmp` con escritura y `exec`;
+  ahí se extraen y se cargan los addons nativos.
+- **URI de los servicios:** `apps.config.ts` las lee del entorno y no trae ninguna dirección fija. En producción
+  (`ZENITH_MODE=production`, el valor de la imagen), sin `MONGO_URI` el arranque se detiene con un mensaje que la
+  nombra; en desarrollo usa `mongodb://localhost:27017`. `SCYLLA_URI`, `RUSTFS_URI` y `REDIS_URI` son opcionales:
+  sin `SCYLLA_URI` ninguna app conecta con ScyllaDB, y sin `RUSTFS_URI` el almacenamiento de objetos apunta a un
+  RustFS local. Antes traía por defecto las IP del laboratorio, y la imagen intentaba conectar con ellas.
+
 ## Lo que GitHub cobra y cómo se cubre gratis
 
 | De pago en un repo privado | Alternativa libre en uso |
 |---|---|
-| CodeQL (licencia: solo código abierto) | Semgrep OSS, Trivy, Checkov, hadolint, zizmor, actionlint, OSV-Scanner, `deno audit` |
+| CodeQL (licencia: solo código abierto) | Semgrep OSS, Trivy, Checkov, hadolint, zizmor, actionlint, OSV-Scanner, `deno audit`. Con el repositorio público, CodeQL ya corre (`codeql.yml`) |
 | Atestaciones de GitHub (Enterprise) | Provenance SLSA v1 firmada con cosign y clave propia, sin log público |
-| Registro con espacio (GHCR: 500 MB) | Zot propio ([Registro de imágenes](./06-registro-de-imagenes.md)). La imagen comprimida pesa ~97 MB |
+| Registro con espacio (GHCR: 500 MB) | Zot propio ([Registro de imágenes](./06-registro-de-imagenes.md)). La imagen comprimida pesa ~97 MB. Con el repositorio público, las versiones del motor también van a GHCR (`release.yml`) |
 | Protección de ramas / rulesets | `.githooks/pre-push` + `tools/ship.sh` (push → CI de ese commit → veredicto) |
 | CI en cada push | `tools/ship.sh` lanza el CI del commit empujado y espera su resultado |
 
 ## Pendiente para el futuro
 
-- **CodeQL.** Con el repositorio público su licencia ya lo permite; añadirlo es el siguiente paso de análisis.
 - La tabla anterior describe el repositorio cuando era privado. Hoy las atestaciones de GitHub, la firma *keyless*
   y los rulesets (`main` sin force-push ni borrado) ya están activos.
