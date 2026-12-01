@@ -16,10 +16,14 @@ hasta que pasa contra servicios reales, no solo en pruebas unitarias; este docum
 | `integration` | Integración contra MongoDB 9.0.8 (standalone y replica set), SurrealDB 4 y Vault 2 con TLS; también la prueba de carga |
 | `e2e-engine-auth` | Punta a punta con engine-auth real. Solo corre con la variable de repositorio `ZUTOOL_E2E=true` y dos deploy keys de solo lectura: la de zutool (`ZUTOOL_DEPLOY_KEY`), que se trae en el commit `ZUTOOL_REF`, y la de `zuccadev-labs/engines` (`ENGINES_DEPLOY_KEY`), de donde cargo toma las piezas universales. Los dos repositorios son privados |
 | `cli` | Formato, tipos y pruebas del CLI, `zen init` y `zen dev` de punta a punta, publicación simulada y `tools/docs-coverage.ts` |
-| `sdk` | `npm ci` y tipos del SDK de cliente |
+| `sdk` | `npm ci`, tipos y pruebas (`npm test`) del SDK de cliente |
 | `image` | Build de la imagen, Trivy, SBOM, firma y publicación en el registro propio |
 | `chart` | Helm lint y render, kubeconform, promtool sobre las alertas |
+| `terraform` | `terraform fmt -check` y `validate` del módulo de AWS (a través de `envs/prod`), sin credenciales |
 | `security` | gitleaks sobre todo el historial, Semgrep, zizmor, actionlint, hadolint, Trivy config, Checkov y OSV-Scanner |
+
+Aparte, `.github/workflows/codeql.yml` pasa CodeQL (`javascript-typescript`) por el TypeScript del monorepo en cada
+pull request, en cada push a `main` y cada lunes.
 
 ## Niveles
 
@@ -194,7 +198,7 @@ helm test zenith -n zenith
 
 Se comprueba:
 
-- **el pod llega a Ready**, con las sondas en `/health`;
+- **el pod llega a Ready**, con las sondas de vida y arranque en `/health` y la de disponibilidad en `/ready`;
 - **pasa `helm test`;**
 - **la NetworkPolicy se aplica** (pod con las etiquetas de Zenith frente a pod sin ellas):
   - salida: solo DNS, las bases de datos declaradas y HTTPS;

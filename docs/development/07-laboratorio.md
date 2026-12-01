@@ -92,9 +92,10 @@ dispositivo como contraseña, y EMQX se lo pregunta a Zenith por HTTP:
   laboratorio y en el entorno de Zenith. En producción, sin esa variable, responden 503; en desarrollo funcionan
   sin ella y lo avisan. EMQX manda también `X-Parse-Application-Id` con `ZENITH_APP_ID`.
 - **Límites.** Tras 10 fallos de un mismo dispositivo en un minuto, Zenith lo deniega sin mirar el token durante el
-  resto de la ventana (en memoria, por réplica). Además, las peticiones de EMQX pasan por el límite general por IP
-  del servidor (100 por minuto): todas llegan desde la IP del broker, así que una flota grande que se reconecta a
-  la vez puede recibir 429 y reintentar. Para muchas conexiones simultáneas habría que eximir esa IP; no está hecho.
+  resto de la ventana (en memoria, por réplica). Las llamadas de EMQX a `/iot/mqtt/*` con el secreto compartido no
+  cuentan en el límite general por IP del servidor (100 por minuto, `core/pipeline.ts`): todas llegan desde la IP
+  del broker, y una flota que se reconecta a la vez recibiría 429. Sin el secreto (en desarrollo, sin
+  `ZENITH_IOT_MQTT_SECRET`) sí cuentan.
 - **Cuentas de servicio.** Un usuario que no es un dispositivo recibe `ignore` y EMQX prueba su base de datos
   propia (el segundo autenticador). Esas cuentas necesitan reglas en la autorización de EMQX o `is_superuser`.
 

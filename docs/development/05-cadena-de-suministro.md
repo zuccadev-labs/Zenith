@@ -25,7 +25,7 @@ gratuito de GitHub desde que el repositorio es público (2026-11-19).
 | Atestaciones de GitHub (desde `main`) | `actions/attest` 4.2.2: provenance SLSA y SBOM CycloneDX sobre el digest | — (las verifica `gh attestation verify`) |
 | Imagen del motor en GHCR (por tag `zenith-v*`) | `release.yml`, trabajo `ghcr`: Trivy, `docker push` a `ghcr.io/zuccadev-labs/zenith-backend:<versión>`, `cosign sign` *keyless* y `actions/attest` sobre el digest | la versión del tag no es la de `deno.json`, la etiqueta ya existe en GHCR, o la firma no verifica |
 | Paquetes npm y JSR | `release.yml` por tag, OIDC sin tokens; npm con `npm ci --ignore-scripts`, `npm run build` explícito y `npm publish --provenance --ignore-scripts`; JSR con provenance del repositorio vinculado | la versión del tag no es la del manifiesto |
-| Vulnerabilidades de dependencias npm | OSV-Scanner 2.7 (`osv-scanner.toml` por carpeta para excepciones revisadas, con fecha de caducidad) | hay una vulnerabilidad conocida |
+| Vulnerabilidades de dependencias npm | OSV-Scanner 2.7 (un `osv-scanner.toml` en la carpeta del paquete para las excepciones revisadas, con fecha de caducidad; hoy no hay ninguno) | hay una vulnerabilidad conocida |
 | Vulnerabilidades de dependencias Deno | `deno audit` (OSV-Scanner no lee `deno.lock`) | hay una vulnerabilidad conocida |
 | Infraestructura como código | Trivy config 0.76 (`.trivyignore.yaml`) y Checkov 3.4.11 (`.checkov.yaml`, y sobre el chart renderizado) | un hallazgo HIGH/CRITICAL sin justificar |
 | Terraform | `terraform fmt -check` y `terraform validate` (1.17.2) sobre `infra/terraform/envs/prod`, sin credenciales | el formato o la configuración no son válidos |

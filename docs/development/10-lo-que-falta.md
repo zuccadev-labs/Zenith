@@ -258,7 +258,7 @@ laboratorio y `apps.config.ts` sin las IP del laboratorio.
   reales (`zen plugins-lock`, `zen plugin sign <file> --author=<id>`), y la pista de arranque de producción es un
   comando `zen api-keys` válido.
 - **`Zen-Internal-Token` aceptaba tokens sin `exp`.** Ahora lo exige. El token sigue sin aceptarse en el servidor
-  (ver [arriba](#zen-internal-token-no-se-acepta-nunca)).
+  (ver [arriba](#livequery-sala-de-medios-zen-internal-token-archivos-de-usuarios-y-lo-demás-de-prioridad-alta-2026-11-30)).
 - **Fachada de engine-auth:**
   - un refresco fallido borraba la sesión de Parse con cualquier error; ahora solo con `invalid_grant`, y con los
     demás la petición sigue como anónima;
