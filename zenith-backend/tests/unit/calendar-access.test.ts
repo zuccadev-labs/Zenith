@@ -1,0 +1,213 @@
+/**
+ * Calendar routes open to users: a user connects its own channel (the credentials are never returned), its events
+ * and slots carry the channel's ACL (also when a sync writes them), a sync links events only to CRM records the
+ * owner may read, another user's channel or event is a 404, and booking stays with the master key.
+ */
+import { assertEquals } from "@std/assert";
+import { CalendarSyncTrait } from "../../src/traits/calendar/calendar.sync.trait.ts";
+import { anon, keyOnly, master, memDb, routerFor, user } from "./_route_harness.ts";
+
+const future = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+
+function setup() {
+  const db = memDb();
+  const t = (CalendarSyncTrait as any).create({ traits: { db } });
+  return { db, call: routerFor(t.calendar_routes), api: t.calendarSync };
+}
+
+async function channelOf(call: any, id: string, extra: Record<string, unknown> = {}) {
+  const r = await call(user(id), "POST", "/zen/calendar/channels", {
+    name: `${id} cal`,
+    email: `${id}@example.test`,
+    provider: "custom",
+    credentials: { refreshToken: "secret-token" },
+    ...extra,
+  });
+  assertEquals(r.status, 201, JSON.stringify(r.body));
+  return r.body;
+}
+
+Deno.test("calendar: a user's channel is its own and its credentials never come back", async () => {
+  const { call, db } = setup();
+  const ch = await channelOf(call, "u1");
+  assertEquals(ch.credentials, undefined);
+  assertEquals(ch.createdBy.objectId, "u1");
+  assertEquals(ch.ACL, { u1: { r: true, w: true } });
+  assertEquals(db.rows.CalendarChannel[0].credentials, { refreshToken: "secret-token" });
+  assertEquals(
+    (await call(user("u1"), "POST", "/zen/calendar/channels", {
+      email: "a@example.test",
+      provider: "custom",
+      status: "paused",
+    })).status,
+    400,
+  );
+
+  const list = await call(user("u1"), "GET", "/zen/calendar/channels");
+  assertEquals(list.body.results.map((c: any) => [c.objectId, c.credentials]), [[
+    ch.objectId,
+    undefined,
+  ]]);
+  assertEquals((await call(user("u2"), "GET", "/zen/calendar/channels")).body.results, []);
+  assertEquals(
+    (await call(master, "GET", "/zen/calendar/channels")).body.results[0].credentials,
+    undefined,
+  );
+
+  assertEquals(
+    (await call(user("u2"), "POST", `/zen/calendar/channels/${ch.objectId}/sync`)).status,
+    404,
+  );
+  assertEquals(
+    (await call(user("u1"), "POST", `/zen/calendar/channels/${ch.objectId}/sync`)).status,
+    200,
+  );
+  assertEquals(
+    (await call(user("u2"), "DELETE", `/zen/calendar/channels/${ch.objectId}`)).status,
+    404,
+  );
+  assertEquals(
+    (await call(user("u1"), "DELETE", `/zen/calendar/channels/${ch.objectId}`)).status,
+    204,
+  );
+});
+
+Deno.test("calendar: events and slots carry the channel's ACL; another user's are a 404", async () => {
+  const { call } = setup();
+  const ch = await channelOf(call, "u1");
+  const theirs = await channelOf(call, "u2");
+  const ev = await call(user("u1"), "POST", "/zen/calendar/events", {
+    channelId: ch.objectId,
+    title: "Demo",
+    startAt: future(1),
+    endAt: future(2),
+  });
+  assertEquals(ev.status, 201);
+  assertEquals(ev.body.ACL, { u1: { r: true, w: true } });
+  const id = ev.body.objectId;
+
+  // Not in someone else's channel, and not with server fields.
+  assertEquals(
+    (await call(user("u1"), "POST", "/zen/calendar/events", {
+      channelId: theirs.objectId,
+      title: "x",
+      startAt: future(1),
+      endAt: future(2),
+    })).status,
+    404,
+  );
+  assertEquals(
+    (await call(user("u1"), "PUT", `/zen/calendar/events/${id}`, { externalId: "x" })).status,
+    400,
+  );
+  for (const [method, body] of [["GET"], ["PUT", { title: "x" }], ["DELETE"]] as const) {
+    assertEquals((await call(user("u2"), method, `/zen/calendar/events/${id}`, body)).status, 404);
+  }
+  assertEquals((await call(user("u1"), "GET", "/zen/calendar/events")).body.total, 1);
+  assertEquals((await call(user("u2"), "GET", "/zen/calendar/events")).body.total, 0);
+  assertEquals(
+    (await call(user("u2"), "POST", "/zen/calendar/conflicts", {
+      channelId: ch.objectId,
+      startAt: future(1),
+      endAt: future(2),
+    })).status,
+    404,
+  );
+  const conflicts = await call(user("u1"), "POST", "/zen/calendar/conflicts", {
+    channelId: ch.objectId,
+    startAt: future(1),
+    endAt: future(3),
+  });
+  assertEquals(conflicts.body.hasConflicts, true);
+
+  // Linking to a CRM record the user cannot read is a 404.
+  assertEquals(
+    (await call(user("u1"), "PUT", `/zen/calendar/events/${id}`, {
+      targetClassName: "Contact",
+      targetId: "C404",
+    })).status,
+    404,
+  );
+
+  const slot = await call(user("u1"), "POST", `/zen/calendar/channels/${ch.objectId}/slots`, {
+    startAt: future(5),
+    endAt: future(6),
+  });
+  assertEquals(slot.body.ACL, { u1: { r: true, w: true } });
+  assertEquals(
+    (await call(user("u2"), "GET", `/zen/calendar/channels/${ch.objectId}/slots`)).status,
+    404,
+  );
+  assertEquals(
+    (await call(user("u1"), "GET", `/zen/calendar/channels/${ch.objectId}/slots`)).body.results
+      .length,
+    1,
+  );
+  // Booking for someone else stays with the master key.
+  assertEquals(
+    (await call(user("u2"), "POST", `/zen/calendar/slots/${slot.body.objectId}/book`, {
+      email: "x@example.test",
+    })).status,
+    403,
+  );
+  const booked = await call(master, "POST", `/zen/calendar/slots/${slot.body.objectId}/book`, {
+    email: "x@example.test",
+  });
+  assertEquals(booked.body.event.ACL, { u1: { r: true, w: true } });
+
+  // iCal feeds: the channel's owner only (the feed itself is checked below, through the API).
+  assertEquals(
+    (await call(user("u2"), "GET", `/zen/calendar/ics/channel/${ch.objectId}`)).status,
+    404,
+  );
+});
+
+Deno.test("calendar: a sync writes events with the channel's ACL and links only CRM records the owner reads", async () => {
+  const { call, db, api } = setup();
+  const ch = await channelOf(call, "u1");
+  const mine = await db.create("Contact", {
+    email: "mine@example.test",
+    ACL: { u1: { r: true, w: true } },
+  });
+  await db.create("Contact", { email: "hidden@example.test", ACL: { u2: { r: true, w: true } } });
+  api.registerAdapter({
+    provider: "custom",
+    fetchEvents: async () => [
+      {
+        externalId: "e1",
+        title: "With mine",
+        startAt: future(1),
+        endAt: future(2),
+        attendees: [{ email: "mine@example.test" }],
+      },
+      {
+        externalId: "e2",
+        title: "With hidden",
+        startAt: future(3),
+        endAt: future(4),
+        attendees: [{ email: "hidden@example.test" }],
+      },
+    ],
+    createEvent: async () => ({ externalId: "x" }),
+    updateEvent: async () => {},
+    deleteEvent: async () => {},
+  });
+  const res = await call(user("u1"), "POST", `/zen/calendar/channels/${ch.objectId}/sync`);
+  assertEquals(res.body.created, 2);
+  const byId = Object.fromEntries(db.rows.CalendarEvent.map((e: any) => [e.externalId, e]));
+  assertEquals(byId.e1.targetId, mine.objectId);
+  assertEquals(byId.e2.targetId, null);
+  assertEquals(byId.e1.ACL, { u1: { r: true, w: true } });
+  assertEquals((await call(user("u2"), "GET", "/zen/calendar/events")).body.total, 0);
+
+  const ics = await api.icsForRecord("Contact", mine.objectId, { user: { objectId: "u2" } });
+  assertEquals((await ics.text()).includes("BEGIN:VEVENT"), false);
+  const own = await api.icsForRecord("Contact", mine.objectId, { user: { objectId: "u1" } });
+  assertEquals((await own.text()).includes("SUMMARY:With mine"), true);
+});
+
+Deno.test("calendar: anonymous callers and API keys without a session are refused", async () => {
+  const { call } = setup();
+  assertEquals((await call(anon, "GET", "/zen/calendar/events")).status, 401);
+  assertEquals((await call(keyOnly, "GET", "/zen/calendar/channels")).status, 403);
+});
