@@ -1,5 +1,5 @@
 import type { ZenithConfig } from "./src/core/types.ts";
-import { requireEnv, type ZenithAppDefinition } from "./config-loader.ts";
+import { requireEnv, serviceURI, type ZenithAppDefinition } from "./config-loader.ts";
 
 export type { ZenithAppDefinition };
 
@@ -36,6 +36,16 @@ function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
 const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) => s.trim())
   .filter(Boolean);
 
+/**
+ * Optional services, never a fixed address: without SCYLLA_URI no app connects to ScyllaDB; without RUSTFS_URI
+ * object storage points at a local RustFS (src/mod.ts).
+ */
+const SERVICE_URIS = {
+  authDatabaseURI: serviceURI("SCYLLA_URI", undefined, { required: false }),
+  mediaStorageURI: serviceURI("RUSTFS_URI", undefined, { required: false }),
+  cacheURI: serviceURI("REDIS_URI", undefined, { required: false }),
+};
+
 export const apps: ZenithAppDefinition[] = [
   {
     mountPath: "/parse",
@@ -50,11 +60,9 @@ export const apps: ZenithAppDefinition[] = [
       engineAuth: engineAuthFromEnv("APP1"),
       trustedProxies: TRUSTED_PROXIES,
       
-      // DB Segmentada para la App 1
-      databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app1_db?directConnection=true",
-      authDatabaseURI: Deno.env.get("SCYLLA_URI") || "192.168.14.50:53042",
-      mediaStorageURI: Deno.env.get("RUSTFS_URI") || "http://192.168.14.50:8614",
-      cacheURI: Deno.env.get("REDIS_URI") || "redis://192.168.14.50:53079",
+      // One database per app. In production a missing MONGO_URI stops the boot (serviceURI).
+      databaseURI: serviceURI("MONGO_URI", "mongodb://localhost:27017/app1_db"),
+      ...SERVICE_URIS,
 
       // App 1: B2C E-Commerce & SaaS
       features: {
@@ -79,11 +87,9 @@ export const apps: ZenithAppDefinition[] = [
       engineAuth: engineAuthFromEnv("APP2"),
       trustedProxies: TRUSTED_PROXIES,
       
-      // DB Segmentada para la App 2
-      databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app2_db?directConnection=true",
-      authDatabaseURI: Deno.env.get("SCYLLA_URI") || "192.168.14.50:53042",
-      mediaStorageURI: Deno.env.get("RUSTFS_URI") || "http://192.168.14.50:8614",
-      cacheURI: Deno.env.get("REDIS_URI") || "redis://192.168.14.50:53079",
+      // One database per app. In production a missing MONGO_URI stops the boot (serviceURI).
+      databaseURI: serviceURI("MONGO_URI", "mongodb://localhost:27017/app2_db"),
+      ...SERVICE_URIS,
 
       // App 2: Pura Infraestructura (Ataque Surface Reducida)
       features: {
