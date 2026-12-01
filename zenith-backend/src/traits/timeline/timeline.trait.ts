@@ -1,13 +1,22 @@
-// deno-lint-ignore-file no-unused-vars
 /**
  * Timeline Trait — Feed de actividad unificado por record.
  *
  * Agrega en orden cronológico: Notes, Tasks, Comments, Attachments,
  * Activities (ScyllaDB), y eventos de sistema (cambios de stage, etc.)
  * en un único endpoint por record. Patrón usado por Twenty y HubSpot.
+ *
+ * Open to signed-in users (`access: "user"`) with the rule of the collaboration trait: the timeline of a record
+ * is readable only by who may read the record through `/classes` (CLP `get` and read ACL); otherwise it is a
+ * 404. Notes, tasks, comments and attachments on the record follow it. An Activity carries its own data (who
+ * did what), so a user sees one only if it has an ACL that lets that user read it; one without an ACL is the
+ * master key's.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
+import { aclAllows } from "../rest/crud.guard.ts";
+import { callerOf } from "../rest/crud.trait.ts";
+import { canReadRecord, recordRef } from "../rest/record-access.ts";
 
 /** Mapa de tipo → ícono sugerido para el frontend */
 const TIMELINE_ICON: Record<string, string> = {
@@ -26,14 +35,14 @@ const TIMELINE_ICON: Record<string, string> = {
  * @barrits-trait ZenithTimeline
  * @barrits-summary ZenithTimeline
  * @barrits-provides timeline_routes, timeline
- * @barrits-consumes db
+ * @barrits-consumes db, schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithTimeline",
   provides: ["timeline_routes", "timeline"],
-  consumes: ["db"],
+  consumes: ["db", "schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -42,6 +51,7 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const schema = deps.traits["schema"];
 
     const api = {
       /**
@@ -52,7 +62,14 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
         className: string,
         objectId: string,
         opts: { limit: number; skip: number },
+        ctx: any = { master: true },
       ) {
+        const caller = callerOf(ctx);
+        if (!caller.master && !caller.user) throw ZenithErrors.unauthorized();
+        recordRef(className, objectId);
+        if (!(await canReadRecord({ db, schema }, className, objectId, caller))) {
+          throw ZenithErrors.notFound(className, objectId);
+        }
         const where = { targetClassName: className, targetId: objectId };
 
         // Cargar todas las fuentes en paralelo
@@ -78,7 +95,12 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...tag("Task", tasks),
           ...tag("Comment", comments),
           ...tag("Attachment", attachments),
-          ...tag("Activity", activities),
+          ...tag(
+            "Activity",
+            caller.master
+              ? activities
+              : activities.filter((a: any) => a.ACL != null && aclAllows(a.ACL, "r", caller)),
+          ),
         ];
 
         // Ordenar por createdAt descendente (más reciente primero)
@@ -96,6 +118,7 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const timeline_routes = [
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/timeline/:className/:objectId",
         _openapi: {
@@ -110,11 +133,13 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
           try {
             const p = pathParams("/zen/timeline/:className/:objectId", req.url)!;
             const url = new URL(req.url);
-            const opts = {
-              limit: Math.min(parseInt(url.searchParams.get("limit") ?? "20", 10), 100),
-              skip: parseInt(url.searchParams.get("skip") ?? "0", 10),
-            };
-            return jsonRes(await api.getTimeline(p.className, p.objectId, opts));
+            const limit = Number(url.searchParams.get("limit") ?? "20");
+            const skip = Number(url.searchParams.get("skip") ?? "0");
+            if (!Number.isInteger(limit) || limit < 0 || !Number.isInteger(skip) || skip < 0) {
+              throw ZenithErrors.validationFailed("limit and skip must be non-negative integers.");
+            }
+            const opts = { limit: Math.min(limit, 100), skip };
+            return jsonRes(await api.getTimeline(p.className, p.objectId, opts, ctx));
           } catch (e) {
             return errRes(e);
           }
