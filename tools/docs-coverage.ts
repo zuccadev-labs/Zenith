@@ -81,13 +81,28 @@ if (added.length || removed.length) {
 }
 
 // 2. Route counts in current documents: "N rutas" is the default features; "N rutas con todas las piezas", every
-// feature that scripts/generate-openapi.ts --all-features turns on. A count inside a dated note ("el 2026-11-10…")
-// tells the past and is written as "N rutas de entonces", which is not checked.
-const allSrc = read("zenith-backend/scripts/generate-openapi.ts");
-const allStart = allSrc.indexOf("{", allSrc.indexOf("const ALL_FEATURES"));
-const allFeatures = Function(
-  `return (${allSrc.slice(allStart, allSrc.indexOf("};", allStart) + 1)})`,
-)();
+// feature of ALL_FEATURES on. A count inside a dated note ("el 2026-11-10…") tells the past and is written as
+// "N rutas de entonces", which is not checked. ALL_FEATURES lived in zenith-backend/scripts/generate-openapi.ts,
+// removed with the stale swagger.json it wrote (site/static/reference/openapi.json is the published spec).
+const allFeatures = {
+  saas: true,
+  ai: true,
+  ecommerce: true,
+  gdpr: true,
+  edge: true,
+  events: true,
+  web3: true,
+  federation: true,
+  e2ee_media: true,
+  vectordb: true,
+  iot: true,
+  agents: true,
+  timeseries: true,
+  workflow: true,
+  multiTenant: true,
+  compliance: true,
+  push: true,
+};
 const liveAll = routesOf(generateProjectOpenApi({ appId: "miapp", features: allFeatures }));
 for (const [f, t] of Object.entries(text)) {
   for (const m of t.matchAll(/(\d{3}) rutas( con todas las piezas| de entonces)?/g)) {

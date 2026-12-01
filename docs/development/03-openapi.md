@@ -43,7 +43,13 @@ Una ruta puede sobrescribirla con `_openapi.security`.
 | Servidor en marcha | `GET /openapi.json` y `GET /swagger` (públicas) | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/` |
 | Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`) | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía |
 | Desde código | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi` | Lo mismo que `zen generate openapi` |
-| El motor | `deno run -A --unstable-kv scripts/generate-openapi.ts [--all-features]` en `zenith-backend/` | Escribe `swagger.json` |
+| La referencia publicada | `zen generate docs --out site/static/reference --app-id miapp`, desde una carpeta sin `zen.config.ts` | `site/static/reference/openapi.json`, la spec con las piezas por defecto que publica el sitio; `tools/docs-coverage.ts` comprueba que no esté desfasada |
+
+`zenith-backend/swagger.json` y el script que lo escribía (`scripts/generate-openapi.ts`) ya no existen: lo
+regeneraba alguien a mano, nada lo leía (ni el Dockerfile, ni la CI, ni la documentación) y se había quedado
+atrás, con rutas `/roles` que ya no se montan. Lo quité en vez de añadirlo a las comprobaciones porque
+`site/static/reference/openapi.json` ya es la spec canónica y sí se comprueba; dos copias de lo mismo solo
+sirven para que una se quede vieja.
 
 Con `zen dev` las rutas cuelgan de la raíz (`/swagger`). En el arranque multi-app de
 `apps.config.ts` cuelgan del `mountPath` de cada app (por ejemplo `/parse/swagger`). Un binario hecho
