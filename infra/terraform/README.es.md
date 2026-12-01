@@ -6,17 +6,13 @@
 > `zenith.io`, regiones). Nada de esto está en marcha; los caminos de despliegue actuales son el chart de Helm
 > (`k8s/helm/zenith`) y el laboratorio (`lab-infra/`).
 
-Un módulo de Terraform para desplegar Zenith en AWS, tal como se diseñó. Tal como está no se puede aplicar:
+Un módulo de Terraform para desplegar Zenith en AWS, y el módulo raíz que lo aplica en producción
+(`envs/prod`). Tiene el formato correcto y es válido: el CI le pasa `terraform fmt -check` y `terraform validate`
+(trabajo `terraform`, imagen `hashicorp/terraform` fijada, sin credenciales de AWS). Nunca se ha hecho un `plan`
+contra una cuenta real de AWS.
 
-- Terraform solo lee los archivos `.tf` de la raíz de la carpeta de un módulo, y `modules/zenith-aws/` no tiene
-  ninguno: todos están en subcarpetas (`main/`, `variables/`, `outputs/`, `iam/`), así que el módulo no declara
-  recursos, variables ni outputs.
-- `envs/prod/main.tf` usa `source = "../modules/zenith-aws"`, que se resuelve a `infra/terraform/envs/modules/`,
-  una ruta que no existe. El módulo está en `infra/terraform/modules/zenith-aws`, es decir,
-  `../../modules/zenith-aws` desde `envs/prod/`.
-
-Para usarlo habría que mover los archivos `.tf` a la raíz del módulo y corregir el `source`. Las secciones de
-abajo describen el diseño tal como está escrito.
+`validate` se ejecuta sobre `envs/prod`, no sobre el módulo solo: el módulo pide un segundo proveedor de AWS
+(`aws.replica`, la región de la réplica de los uploads) que solo configura un módulo raíz.
 
 ## Arquitectura
 
@@ -52,8 +48,8 @@ abajo describen el diseño tal como está escrito.
 | ------------------ | ------------------ | ------------------------------------ |
 | VPC                | 3 AZ               | Subredes públicas + privadas, NAT GW |
 | Clúster EKS        | Kubernetes 1.29    | 1 grupo de nodos gestionado          |
-| DocumentDB         | Compatible con MongoDB | 3 instancias, cifrado en reposo  |
-| ElastiCache Redis  | Modo clúster       | TLS + token de autenticación         |
+| DocumentDB         | Compatible con MongoDB | 3 instancias, cifrado en reposo (recursos del proveedor: el módulo de RDS no admite DocumentDB) |
+| ElastiCache Redis  | Grupo de replicación | 1 primario + 2 réplicas, failover, TLS + token de autenticación |
 | Buckets S3         | uploads, logs      | Cifrados con KMS, ciclo de vida, CRR (prod) |
 | ALB                | Application LB     | TLS 1.3, certificado ACM, preparado para WAF |
 | Route53 + ACM      | DNS + TLS          | Validación automática por DNS        |
@@ -62,39 +58,38 @@ abajo describen el diseño tal como está escrito.
 
 ## Estructura del módulo
 
-Esta es la disposición en disco; como se explica arriba, Terraform no lee ninguno de estos archivos como parte
-del módulo.
-
 ```
-zenith-aws/
-├── main/
-│   ├── versions.tf
-│   ├── vpc.tf
-│   ├── eks.tf
-│   ├── mongodb.tf
-│   ├── redis.tf
-│   ├── s3.tf
-│   └── dns-alb.tf
-├── variables/
-│   └── variables.tf
-├── outputs/
-│   └── outputs.tf
-└── iam/
-    └── iam.tf
+infra/terraform/
+├── envs/prod/
+│   ├── main.tf                # proveedores (us-east-1 y la réplica en us-west-2), backend S3, llamada al módulo
+│   └── .terraform.lock.hcl    # versiones y hashes de los proveedores
+└── modules/zenith-aws/
+    ├── versions.tf            # proveedores requeridos, alias aws.replica
+    ├── variables.tf
+    ├── outputs.tf
+    ├── vpc.tf
+    ├── eks.tf                 # EKS (access entries), IRSA del VPC CNI, rol eks-admin
+    ├── mongodb.tf             # DocumentDB
+    ├── redis.tf
+    ├── s3.tf                  # uploads (+ réplica y replicación en prod), logs
+    ├── dns-alb.tf             # zona de Route53, ACM, ALB
+    └── iam.tf                 # rol IRSA de Zenith, rol de replicación
 ```
 
 ## Uso
 
-Lo que declara `envs/prod/main.tf` (la ruta de `source` está mal, ver arriba):
+`envs/prod/main.tf`, resumido:
 
 ```hcl
-# envs/prod/main.tf
 module "zenith" {
-  source = "../modules/zenith-aws"
+  source = "../../modules/zenith-aws"
 
-  environment = "prod"
-  aws_region  = "us-east-1"
+  providers = {
+    aws         = aws
+    aws.replica = aws.replica
+  }
 
+  environment        = "prod"
   cluster_name       = "zenith-prod"
   kubernetes_version = "1.29"
 
@@ -105,6 +100,10 @@ module "zenith" {
 }
 ```
 
+El target group del ALB (output `alb_target_group_arn`) se une al Service de Zenith con un `TargetGroupBinding`
+del AWS Load Balancer Controller, que este módulo no instala. Las contraseñas de DocumentDB y Redis las genera
+Terraform y quedan en su estado (backend S3 cifrado); Zenith lee sus URI del Secret `zenith-secrets` del chart.
+
 ## Despliegue
 
 ```bash
@@ -112,6 +111,14 @@ cd infra/terraform/envs/prod
 terraform init
 terraform plan -out=tfplan
 terraform apply tfplan
+```
+
+Para comprobarlo sin credenciales de AWS, como hace el CI:
+
+```bash
+cd infra/terraform
+terraform fmt -check -recursive
+cd envs/prod && terraform init -backend=false -lockfile=readonly && terraform validate
 ```
 
 ## Coste estimado (us-east-1, prod)

@@ -9,6 +9,7 @@
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
+# - terraform:   fmt -check and validate of the AWS module (through envs/prod), no credentials.
 # - security:    gitleaks (whole history), Semgrep OSS, zizmor + actionlint, hadolint, Trivy config, Checkov and
 #                OSV-Scanner: open-source stand-ins for what GitHub sells for private repositories.
 name: CI
@@ -393,6 +394,23 @@ jobs:
           docker run --rm -v "$PWD/observability/prometheus:/r:ro" -v "$RUNNER_TEMP/chart:/m:ro" \
             --entrypoint promtool prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 check rules \
             /r/zenith-alerts.yaml /m/values.rules.yaml /m/values-prod.rules.yaml
+
+  # The AWS module is formatted and valid (providers and community modules resolved, no AWS credentials):
+  # validated through envs/prod, the root module that configures its providers.
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fmt and validate
+        run: |
+          tf() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/infra/terraform:/w" -w "/w/$1" \
+            hashicorp/terraform:1.17.2@sha256:6e9c1e647c31a960dc9b59e13272f9111d90010c10b717f77ffb324767660475 "${@:2}"; }
+          tf . fmt -check -recursive -diff
+          tf envs/prod init -backend=false -input=false -lockfile=readonly
+          tf envs/prod validate
 
   security:
     name: secrets and static analysis

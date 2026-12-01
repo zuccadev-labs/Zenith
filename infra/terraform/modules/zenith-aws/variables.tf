@@ -7,12 +7,6 @@ variable "environment" {
   }
 }
 
-variable "aws_region" {
-  description = "AWS region."
-  type        = string
-  default     = "us-east-1"
-}
-
 variable "cluster_name" {
   description = "EKS cluster name."
   type        = string
@@ -75,11 +69,6 @@ variable "mongodb_instance_class" {
   default = "db.r6g.xlarge"
 }
 
-variable "mongodb_allocated_storage_gb" {
-  type    = number
-  default = 1000
-}
-
 variable "redis_node_type" {
   type    = string
   default = "cache.r6g.large"
@@ -90,14 +79,10 @@ variable "domain_name" {
   default = "api.zenith.io"
 }
 
-variable "vault_address" {
-  type    = string
-  default = "https://vault.zenith.internal:8200"
-}
-
 variable "backup_retention_days" {
-  type    = number
-  default = 30
+  description = "Days of DocumentDB backups (1 to 35)."
+  type        = number
+  default     = 30
 }
 
 variable "cluster_admin_cidrs" {

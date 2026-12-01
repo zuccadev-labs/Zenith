@@ -2,11 +2,11 @@ module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "~> 20.8"
 
-  name               = var.cluster_name
-  kubernetes_version = var.kubernetes_version
+  cluster_name    = var.cluster_name
+  cluster_version = var.kubernetes_version
 
   vpc_id     = module.vpc.vpc_id
-  subnet_ids = module.vpc.private_subnet_ids
+  subnet_ids = module.vpc.private_subnets
 
   # The Kubernetes API is private; public access only from the administrators' networks, when given (before:
   # open to 0.0.0.0/0).
@@ -33,12 +33,12 @@ module "eks" {
 
   eks_managed_node_groups = {
     main = {
-      name            = "main"
-      instance_types  = var.node_instance_types
-      min_size        = var.node_group_min_size
-      max_size        = var.node_group_max_size
-      desired_size    = var.node_group_desired_size
-      capacity_type   = "ON_DEMAND"
+      name           = "main"
+      instance_types = var.node_instance_types
+      min_size       = var.node_group_min_size
+      max_size       = var.node_group_max_size
+      desired_size   = var.node_group_desired_size
+      capacity_type  = "ON_DEMAND"
 
       block_device_mappings = {
         xvda = {
@@ -65,14 +65,21 @@ module "eks" {
     }
   }
 
-  manage_aws_auth_configmap = true
-  aws_auth_roles = [
-    {
-      rolearn  = module.eks_admin_role.iam_role_arn
-      username = "admin"
-      groups   = ["system:masters"]
-    },
-  ]
+  # Cluster access through EKS access entries (the aws-auth ConfigMap is gone since v20 of the module): whoever
+  # creates the cluster, and the eks-admin role below.
+  authentication_mode                      = "API"
+  enable_cluster_creator_admin_permissions = true
+  access_entries = {
+    admin = {
+      principal_arn = aws_iam_role.eks_admin.arn
+      policy_associations = {
+        admin = {
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+          access_scope = { type = "cluster" }
+        }
+      }
+    }
+  }
 
   tags = {
     Environment = var.environment
@@ -80,10 +87,10 @@ module "eks" {
 }
 
 module "vpc_cni_irsa" {
-  source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts"
+  source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
   version = "~> 5.30"
 
-  name = "zenith-${var.environment}-vpc-cni"
+  role_name = "zenith-${var.environment}-vpc-cni"
 
   attach_vpc_cni_policy = true
   vpc_cni_enable_ipv4   = true

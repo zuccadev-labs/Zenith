@@ -1,20 +1,24 @@
-module "redis" {
-  source  = "terraform-aws-modules/elasticache/aws"
-  version = "~> 2.0"
+# ElastiCache Redis: one primary and two replicas across the AZs, automatic failover, TLS and an auth token.
+resource "aws_elasticache_replication_group" "redis" {
+  replication_group_id = "zenith-${var.environment}-redis"
+  description          = "Zenith ${var.environment} Redis"
 
-  name                 = "zenith-${var.environment}-redis"
   engine               = "redis"
   engine_version       = "7.1"
   node_type            = var.redis_node_type
-  num_cache_nodes      = 3
-  parameter_group_name = "default.redis7.1"
+  num_cache_clusters   = 3
+  parameter_group_name = "default.redis7"
   port                 = 6379
 
-  subnet_group_name    = aws_elasticache_subnet_group.redis.name
-  security_group_ids   = [aws_security_group.redis.id]
-  apply_immediately    = false
-  maintenance_window   = "Sun:03:00-Sun:05:00"
-  snapshot_window      = "05:00-07:00"
+  automatic_failover_enabled = true
+  multi_az_enabled           = true
+
+  subnet_group_name  = aws_elasticache_subnet_group.redis.name
+  security_group_ids = [aws_security_group.redis.id]
+
+  apply_immediately        = false
+  maintenance_window       = "sun:03:00-sun:05:00"
+  snapshot_window          = "05:00-07:00"
   snapshot_retention_limit = 7
 
   at_rest_encryption_enabled = true
@@ -29,7 +33,7 @@ module "redis" {
 
 resource "aws_elasticache_subnet_group" "redis" {
   name       = "zenith-${var.environment}-redis"
-  subnet_ids = module.vpc.private_subnet_ids
+  subnet_ids = module.vpc.private_subnets
 }
 
 resource "aws_security_group" "redis" {

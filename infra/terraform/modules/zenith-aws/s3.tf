@@ -1,3 +1,8 @@
+locals {
+  # Cross-region replication of the uploads, only in prod.
+  replicate_uploads = var.environment == "prod"
+}
+
 module "s3_uploads" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "~> 4.0"
@@ -23,16 +28,9 @@ module "s3_uploads" {
         sse_algorithm     = "aws:kms"
         kms_master_key_id = aws_kms_key.uploads.arn
       }
+      bucket_key_enabled = true
     }
   }
-
-  cross_region_replication = var.environment == "prod" ? {
-    role_arn = aws_iam_role.s3_replication.arn
-    destination = {
-      bucket = module.s3_uploads_replica.bucket
-      storage_class = "STANDARD_IA"
-    }
-  } : null
 
   block_public_acls       = true
   block_public_policy     = true
@@ -43,12 +41,15 @@ module "s3_uploads" {
 module "s3_uploads_replica" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "~> 4.0"
-  count   = var.environment == "prod" ? 1 : 0
+  count   = local.replicate_uploads ? 1 : 0
   providers = {
     aws = aws.replica
   }
 
   bucket = "zenith-${var.environment}-uploads-replica"
+
+  # Replication needs versioning on both buckets.
+  versioning = { enabled = true }
 
   server_side_encryption_configuration = {
     rule = {
@@ -59,14 +60,51 @@ module "s3_uploads_replica" {
       bucket_key_enabled = true
     }
   }
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
 }
 
 resource "aws_kms_key" "uploads_replica" {
-  count                   = var.environment == "prod" ? 1 : 0
+  count                   = local.replicate_uploads ? 1 : 0
   provider                = aws.replica
   description             = "KMS key for the upload bucket replica"
   deletion_window_in_days = 30
   enable_key_rotation     = true
+}
+
+resource "aws_s3_bucket_replication_configuration" "uploads" {
+  count  = local.replicate_uploads ? 1 : 0
+  role   = aws_iam_role.s3_replication[0].arn
+  bucket = module.s3_uploads.s3_bucket_id
+
+  rule {
+    id     = "all"
+    status = "Enabled"
+
+    filter {}
+
+    delete_marker_replication {
+      status = "Enabled"
+    }
+
+    source_selection_criteria {
+      sse_kms_encrypted_objects {
+        status = "Enabled"
+      }
+    }
+
+    destination {
+      bucket        = module.s3_uploads_replica[0].s3_bucket_arn
+      storage_class = "STANDARD_IA"
+
+      encryption_configuration {
+        replica_kms_key_id = aws_kms_key.uploads_replica[0].arn
+      }
+    }
+  }
 }
 
 module "s3_logs" {
@@ -89,13 +127,18 @@ module "s3_logs" {
     id      = "expire-old-logs"
     enabled = true
     expiration = {
-      days = 2555  # 7 years for compliance
+      days = 2555 # 7 years for compliance
     }
     transition = [{
       days          = 90
       storage_class = "GLACIER"
     }]
   }]
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
 }
 
 resource "aws_kms_key" "uploads" {

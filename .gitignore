@@ -168,3 +168,6 @@ lighthouse-report/
 # Build output: hundreds of MB each, rebuilt from source; releases attach them, git does not carry them.
 *.exe
 /zenith-backend/bin/
+
+# Terraform working directories
+.terraform/
