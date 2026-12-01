@@ -37,6 +37,23 @@ usuario dueño de los datos.
 | `favtags` | `/zen/favorites`, `toggle` y `reorder` | Los del propio usuario; `reorder` ignora los ids ajenos |
 | `workspace` | Las seis rutas | Leer: miembro activo del workspace. Cambiar a otros e invitar: `admin`. Salir: cualquiera. Aceptar una invitación: el usuario de la sesión, para sí mismo |
 | `agents` | Las sesiones de `/zen/agents/:agentId/sessions` | Solo agentes con `userAccess: true` y solo sesiones propias ([Celdas](./07-celdas.md#sesiones-de-usuarios)) |
+| `views` | Las cinco rutas de `/zen/views` | El dueño es el usuario de la sesión, nunca el cuerpo. Leer: el dueño, los miembros activos del workspace al que está compartida (`isShared` y `workspaceId`) y, si la compartió la master key sin workspace, todos. Cambiar y borrar: el dueño. Un usuario comparte solo con un workspace del que es miembro activo |
+| `collaboration` | Notas, tareas, comentarios y adjuntos | Lo que cuelga de un registro se ve como el registro (abajo). El autor lo pone el servidor; cambia y borra solo el autor. Quien tiene asignada una tarea la mueve (`status`, `position`). Una tarea sin registro es de su autor y de quien la tiene asignada; un usuario se asigna tareas solo a sí mismo. Los adjuntos pasan los límites de `POST /files`, el archivo queda legible solo por quien lo subió y la lista da a los demás lectores una URL firmada de una hora |
+| `timeline` | `/zen/timeline/:className/:objectId` | La misma regla que `collaboration`. Una `Activity` se ve solo si lleva un ACL que deja leerla a ese usuario; sin ACL es de la master key |
+| `blogForum` | Posts, hilos, respuestas, aceptar una respuesta y votar | Un post publicado lo lee cualquier usuario; un borrador o un archivado, solo su autor. Un post premium sale sin el cuerpo para quien no es su autor (no hay todavía comprobación de suscripción). Cada autor edita y borra lo suyo; el autor de un hilo acepta una respuesta. Las categorías privadas y sus hilos son de la master key. Votar: solo a posts, hilos y respuestas que se pueden leer, uno por usuario |
+| `e2ee-keys` | `/e2ee/keys` | Cada usuario publica y revoca sus claves públicas, una activa por dispositivo; cualquiera con sesión lee las activas de otro. El servidor no genera ni guarda claves privadas ([Medios](./11-medios-en-tiempo-real.md#claves-públicas-e2ee)) |
+
+En `views`, `collaboration`, `timeline` y `blogForum` cada escritura tiene su lista de campos: un campo que no está
+en ella es un error 142, no se guarda en silencio. Así un cliente no fija el autor, el dueño ni los contadores
+mandándolos en el cuerpo.
+
+**Lo que cuelga de un registro.** Una nota, un comentario, una tarea o un adjunto apuntan a un registro de cualquier
+clase (`targetClassName` y `targetId`). Decidí que se vean exactamente como el registro: un usuario los lee y los
+añade solo si puede leer ese registro por `/classes`, con las mismas reglas que `GET /classes/:className/:objectId`
+(clase definida en el esquema, CLP `get` y ACL de lectura del objeto). Un registro que no puede leer, exista o no,
+es un 404, y también lo son sus notas. Las clases que empiezan por `_` y las colecciones internas de las piezas (su
+CLP solo deja a la master key) no sirven de destino. La comprobación no ejecuta los triggers `beforeFind` y
+`afterFind`: es un permiso, no una lectura. El código está en `zenith-backend/src/traits/rest/record-access.ts`.
 
 Siguen siendo `master`, y por qué:
 
@@ -47,10 +64,10 @@ Siguen siendo `master`, y por qué:
 | `notifications` (`POST /zen/notifications`) | Un usuario podría mandar a cualquiera un aviso que parece del sistema |
 | `favtags` (tags) | Las etiquetas son de todos (o de un workspace), sin dueño ni ACL, y sus asignaciones nombran registros que quien pregunta puede no poder leer |
 | `agents` (`/run`, `GET /zen/agents`), `agentOrchestrator`, `ai` | Las herramientas de los agentes leen con el acceso del servidor, y cada llamada al modelo cuesta; no hay cuota por usuario |
-| `crm`, `erp`, `collaboration`, `timeline`, `blogforum`, `views`, `calendar`, `email`, `automation` | Sus datos no tienen ACL por objeto, y las escrituras guardan el cuerpo casi tal cual (`views` acepta `owner` del cliente). Abrirlos pide antes un modelo de permisos por objeto y una lista de campos; `timeline` agrega notas y comentarios de `collaboration`, así que va detrás |
+| `crm`, `erp`, `calendar`, `email`, `automation` | Sus datos no tienen ACL por objeto, y las escrituras guardan el cuerpo casi tal cual. Abrirlos pide antes un modelo de permisos por objeto y una lista de campos, como los de `collaboration` |
+| `blogForum` (`POST /zen/forum/categories`) y la moderación | Crear categorías, marcar un post como premium, fijar o cerrar un hilo y tocar lo de otros es moderación |
 | `search`, `csv`, `graphql` | Leen o escriben clases enteras sin pasar por el ACL del CRUD |
-| `e2ee-keys` | `POST /e2ee/keys` genera el par en el servidor y tira la clave privada: hay que rediseñarlo (que el cliente suba su clave pública) antes de abrirlo |
-| `push` (`/push`), `billing`, `events`, `crypto`, `vectordb`, `timeseries`, `iot`, `web3`, `sframe`, `mediastream` (salvo `/media/:roomId`) | Mandan, cobran o firman en nombre del servidor, o no tienen un dueño por dato. No los he revisado uno a uno más allá de eso |
+| `push` (`/push`), `billing`, `events`, `crypto`, `vectordb`, `timeseries`, `iot`, `web3`, `sframe` (salas SFrame), `mediastream` (salvo `/media/:roomId`) | Mandan, cobran o firman en nombre del servidor, o no tienen un dueño por dato. No los he revisado uno a uno más allá de eso |
 
 ## Credenciales
 
