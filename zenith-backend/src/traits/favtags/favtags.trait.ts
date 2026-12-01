@@ -17,6 +17,9 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, now, pathParams, ptr, sortResults } from "../../core/trait-utils.ts";
 
+const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 const FAVTAGS_SCHEMAS = {
   Favorite: {
     user: { type: "Pointer", targetClass: "_User", required: true },
@@ -75,6 +78,13 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         targetClassName: string,
         targetId: string,
       ): Promise<{ added: boolean; favorite?: any }> {
+        // Plain strings only: they go into a database filter, where an object would be an operator.
+        if (typeof targetClassName !== "string" || !CLASS_NAME.test(targetClassName)) {
+          throw ZenithErrors.validationFailed("targetClassName must be a class name.");
+        }
+        if (typeof targetId !== "string" || !OBJECT_ID.test(targetId)) {
+          throw ZenithErrors.validationFailed("targetId must be an objectId.");
+        }
         const existing = await db.find("Favorite", {
           "user.objectId": userId,
           targetClassName,
@@ -96,13 +106,24 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { added: true, favorite };
       },
 
-      async reorder(userId: string, orderedIds: string[]) {
+      /** Reorders the user's own favorites; ids that are not theirs are ignored (before, any favorite moved). */
+      async reorder(userId: string, orderedIds: unknown) {
+        if (
+          !Array.isArray(orderedIds) || orderedIds.length > 1000 ||
+          !orderedIds.every((id) => typeof id === "string")
+        ) {
+          throw ZenithErrors.validationFailed("ids must be an array of objectIds.");
+        }
+        const mine = new Set(
+          (await db.find("Favorite", { "user.objectId": userId })).map((f: any) => f.objectId),
+        );
+        const own = (orderedIds as string[]).filter((id) => mine.has(id));
         await Promise.all(
-          orderedIds.map((objectId, i) =>
+          own.map((objectId, i) =>
             db.update("Favorite", { objectId }, { position: i, updatedAt: now() })
           ),
         );
-        return { success: true };
+        return { success: true, reordered: own.length };
       },
     };
 
@@ -190,8 +211,10 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const favtags_routes = [
-      // Favorites
+      // Favorites: each user its own (access user). Tags stay master: they are shared by everyone (or a
+      // workspace) and have no owner or ACL, and their assignments name records the caller may not read.
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/favorites",
         _openapi: { summary: "Listar favoritos del usuario", tags: ["Favorites"] },
@@ -205,6 +228,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/favorites/toggle",
         _openapi: { summary: "Agregar/quitar favorito (toggle idempotente)", tags: ["Favorites"] },
@@ -219,6 +243,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "PUT" as const,
         path: "/zen/favorites/reorder",
         _openapi: { summary: "Reordenar favoritos (drag & drop)", tags: ["Favorites"] },

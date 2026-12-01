@@ -67,7 +67,7 @@ Deno.test("workspace: API keys are not served here (one system: /zen/api-keys, A
 Deno.test("workspace: a user accepts only for themselves; the master key may name the member", async () => {
   const { db, api, routes } = setup();
   const accept = routes.find((r) => r.path === "/zen/workspace/invitations/accept") as any;
-  assertEquals(accept.access, undefined, "still master-only by default");
+  assertEquals(accept.access, "user", "open to signed-in users");
   const tokenOf = async () => {
     const inv = await api.invite("ws1", "ana@example.com", "member", {});
     return new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;

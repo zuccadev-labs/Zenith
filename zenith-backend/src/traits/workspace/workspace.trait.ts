@@ -19,7 +19,7 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
-import { errRes, jsonRes, NO_CONTENT, now, pathParams, ptr } from "../../core/trait-utils.ts";
+import { errRes, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
 import { randomHex, sha256Hex } from "../../core/crypto.ts";
 
 const WORKSPACE_SCHEMAS = {
@@ -164,6 +164,18 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
           await db.update("WorkspaceInvitation", { objectId: inv.objectId }, { status: "expired" });
           throw ZenithErrors.invalidRequest("La invitación ha expirado.");
         }
+        // Already a member: the invitation is used up, the membership stays as it is (no second row).
+        const [already] = await db.find("WorkspaceMember", {
+          workspaceId: inv.workspaceId,
+          "user.objectId": userId,
+        });
+        if (already) {
+          await db.update("WorkspaceInvitation", { objectId: inv.objectId }, {
+            status: "accepted",
+            acceptedAt: now(),
+          });
+          return already;
+        }
         const member = await db.create("WorkspaceMember", {
           user: ptr("_User", userId),
           workspaceId: inv.workspaceId,
@@ -183,17 +195,62 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // The routes are open to signed-in users (access user), and each one checks the caller's membership of the
+    // workspace it touches: reading takes an active member, changing others takes an admin. A workspace the
+    // caller is not in does not exist for it (404). The master key does everything. API keys are not accepted: a
+    // key is a service, not a member.
+
+    const ROLES = ["admin", "member", "guest"];
+    const STATUSES = ["active", "inactive", "suspended"];
+
+    /** The caller's active membership of `workspaceId`, or null. */
+    const membershipOf = async (workspaceId: unknown, ctx: any) => {
+      const userId = ctx?.user?.objectId;
+      if (!userId || typeof workspaceId !== "string" || !workspaceId) return null;
+      const [m] = await db.find("WorkspaceMember", {
+        workspaceId,
+        "user.objectId": String(userId),
+        status: "active",
+      });
+      return m ?? null;
+    };
+
+    /** Throws unless the caller is the master or an active member (`admin` if `adminOnly`) of the workspace. */
+    const requireMember = async (workspaceId: unknown, ctx: any, adminOnly = false) => {
+      if (ctx?.master) return null;
+      if (!ctx?.user?.objectId) throw ZenithErrors.unauthorized();
+      const m = await membershipOf(workspaceId, ctx);
+      if (!m) throw ZenithErrors.notFound("Workspace", String(workspaceId));
+      if (adminOnly && m.role !== "admin") {
+        throw ZenithErrors.forbidden("Only a workspace admin may do this.");
+      }
+      return m;
+    };
+
+    /** The member `objectId` if the caller may see it (any active member of its workspace), else 404. */
+    const visibleMember = async (objectId: string, ctx: any) => {
+      const target = await db.read("WorkspaceMember", objectId);
+      if (!target) throw ZenithErrors.notFound("WorkspaceMember", objectId);
+      if (ctx?.master) return { target, me: null };
+      const me = await membershipOf(target.workspaceId, ctx);
+      if (!me) throw ZenithErrors.notFound("WorkspaceMember", objectId);
+      return { target, me };
+    };
+
     // ── Rutas ─────────────────────────────────────────────────────────────────
 
     const workspace_routes = [
       // Members
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/:workspaceId/members",
         _openapi: { summary: "Listar Miembros del Workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/:workspaceId/members", req.url)!;
+            await requireMember(p.workspaceId, ctx);
             return jsonRes(await api.listMembers(p.workspaceId));
           } catch (e) {
             return errRes(e);
@@ -201,40 +258,70 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/members/:objectId",
         _openapi: { summary: "Obtener Miembro por ID", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
-            return jsonRes(await api.getMember(p.objectId));
+            return jsonRes((await visibleMember(p.objectId, ctx)).target);
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "PUT" as const,
         path: "/zen/workspace/members/:objectId",
         _openapi: { summary: "Actualizar rol/estado del Miembro", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
-            return jsonRes(await api.updateMember(p.objectId, await req.json(), ctx));
+            const body = await req.json();
+            if (!body || typeof body !== "object" || Array.isArray(body)) {
+              throw ZenithErrors.validationFailed("The body must be a JSON object.");
+            }
+            if (body.role !== undefined && !ROLES.includes(body.role)) {
+              throw ZenithErrors.validationFailed(`role must be one of ${ROLES.join(", ")}.`);
+            }
+            if (body.status !== undefined && !STATUSES.includes(body.status)) {
+              throw ZenithErrors.validationFailed(`status must be one of ${STATUSES.join(", ")}.`);
+            }
+            if (body.avatarUrl !== undefined && typeof body.avatarUrl !== "string") {
+              throw ZenithErrors.validationFailed("avatarUrl must be a string.");
+            }
+            const { target, me } = await visibleMember(p.objectId, ctx);
+            // An admin changes anyone in its workspace; a member only its own avatar.
+            if (me && me.role !== "admin") {
+              const self = target.objectId === me.objectId;
+              const onlyAvatar = Object.keys(body).every((k) => k === "avatarUrl");
+              if (!self || !onlyAvatar) {
+                throw ZenithErrors.forbidden("Only a workspace admin may change members.");
+              }
+            }
+            return jsonRes(await api.updateMember(p.objectId, body, ctx));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/workspace/members/:objectId",
         _openapi: { summary: "Eliminar Miembro del Workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
+            const { target, me } = await visibleMember(p.objectId, ctx);
+            // An admin removes anyone in its workspace; anyone may leave.
+            if (me && me.role !== "admin" && target.objectId !== me.objectId) {
+              throw ZenithErrors.forbidden("Only a workspace admin may remove members.");
+            }
             await api.removeMember(p.objectId, ctx);
-            return NO_CONTENT;
+            return new Response(null, { status: 204 });
           } catch (e) {
             return errRes(e);
           }
@@ -242,13 +329,21 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
       // Invitations
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/workspace/:workspaceId/invitations",
         _openapi: { summary: "Invitar Miembro al Workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/:workspaceId/invitations", req.url)!;
+            await requireMember(p.workspaceId, ctx, true);
             const b = await req.json();
+            if (typeof b?.email !== "string") {
+              throw ZenithErrors.validationFailed("email es obligatorio para invitar.");
+            }
+            if (b.role !== undefined && !ROLES.includes(b.role)) {
+              throw ZenithErrors.validationFailed(`role must be one of ${ROLES.join(", ")}.`);
+            }
             return jsonRes(await api.invite(p.workspaceId, b.email, b.role, ctx), 201);
           } catch (e) {
             return errRes(e);
@@ -256,6 +351,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/workspace/invitations/accept",
         _openapi: { summary: "Aceptar Invitación", tags: ["Workspace"] },

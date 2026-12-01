@@ -23,7 +23,6 @@ import { ZenithErrors } from "../../core/errors.ts";
 import {
   errRes,
   jsonRes,
-  NO_CONTENT,
   now,
   parsePage,
   pathParams,
@@ -182,10 +181,13 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { results, unreadCount, total: all.length };
       },
 
-      async markRead(objectId: string, userId: string) {
+      async markRead(objectId: string, userId: string, master = false) {
         const notif = await db.read("Notification", objectId);
         if (!notif) throw ZenithErrors.notFound("Notification", objectId);
-        if (notif.userId !== userId) throw ZenithErrors.forbidden();
+        // Someone else's notification does not exist for the caller (no 403 that confirms it does).
+        if (!master && notif.userId !== userId) {
+          throw ZenithErrors.notFound("Notification", objectId);
+        }
         return db.update("Notification", { objectId }, {
           isRead: true,
           readAt: now(),
@@ -207,10 +209,13 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { markedRead: unread.length };
       },
 
-      async delete(objectId: string, userId: string) {
+      async delete(objectId: string, userId: string, master = false) {
         const notif = await db.read("Notification", objectId);
         if (!notif) throw ZenithErrors.notFound("Notification", objectId);
-        if (notif.userId !== userId) throw ZenithErrors.forbidden();
+        // Someone else's notification does not exist for the caller (no 403 that confirms it does).
+        if (!master && notif.userId !== userId) {
+          throw ZenithErrors.notFound("Notification", objectId);
+        }
         await db.delete("Notification", { objectId });
         return { success: true };
       },
@@ -243,35 +248,47 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
+    /** The signed-in caller, or the refusal: these routes act on the caller's own notifications. */
+    const me = (ctx: any): string => {
+      const u = ctx?.user?.objectId;
+      if (!u) throw ZenithErrors.unauthorized("Notifications need a signed-in user.");
+      return String(u);
+    };
+
+    // Reading, marking and deleting are the caller's own notifications (access user; another user's is a 404).
+    // Creating one for somebody else stays master: a user could otherwise send anyone a notification that looks
+    // like the system's. API keys are not accepted: a key is a service, not the user the notifications are for.
     const notifications_routes = [
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications",
         _openapi: { summary: "Listar notificaciones del usuario", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
-            const u = ctx.user?.objectId;
-            if (!u) return errRes(ZenithErrors.unauthorized());
-            return jsonRes(await api.list(u, queryParams(new URL(req.url))));
+            return jsonRes(await api.list(me(ctx), queryParams(new URL(req.url))));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "PUT" as const,
         path: "/zen/notifications/:objectId/read",
         _openapi: { summary: "Marcar notificación como leída", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId/read", req.url)!;
-            return jsonRes(await api.markRead(p.objectId, ctx.user?.objectId));
+            if (ctx?.master) return jsonRes(await api.markRead(p.objectId, "", true));
+            return jsonRes(await api.markRead(p.objectId, me(ctx)));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/notifications/read-all",
         _openapi: {
@@ -280,21 +297,23 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
         handler: async (_req: Request, ctx: any) => {
           try {
-            return jsonRes(await api.markAllRead(ctx.user?.objectId));
+            return jsonRes(await api.markAllRead(me(ctx)));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/notifications/:objectId",
         _openapi: { summary: "Eliminar notificación", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId", req.url)!;
-            await api.delete(p.objectId, ctx.user?.objectId);
-            return NO_CONTENT;
+            if (ctx?.master) await api.delete(p.objectId, "", true);
+            else await api.delete(p.objectId, me(ctx));
+            return new Response(null, { status: 204 });
           } catch (e) {
             return errRes(e);
           }
@@ -315,6 +334,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications/stream",
         _openapi: {
@@ -322,9 +342,14 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
           tags: ["Notifications"],
         },
         handler: async (req: Request, ctx: any) => {
-          const userId = ctx.user?.objectId ?? new URL(req.url).searchParams.get("userId");
-          if (!userId) return errRes(ZenithErrors.unauthorized());
-          return api.createStream(userId);
+          try {
+            // Only the master may name the user (`?userId=`); a user streams its own. Before, the query
+            // parameter worked for anyone, so it would have opened every user's stream.
+            const named = new URL(req.url).searchParams.get("userId");
+            return api.createStream(ctx?.master && named ? named : me(ctx));
+          } catch (e) {
+            return errRes(e);
+          }
         },
       },
     ];
