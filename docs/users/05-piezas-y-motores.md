@@ -69,7 +69,7 @@ que `topology` incluya ese nodo (por defecto: `http`, `runner`, `ai`, `graphql` 
 | `workflow` | integrations | no |  | Motor de flujos (disparador y acción) |
 | `multiTenant` | security | no |  | Multi-tenant con aislamiento por fila |
 | `compliance` | security | no |  | Cumplimiento y auditoría inmutable |
-| `cache` | platform | sí |  | Caché LRU y Redis con invalidación por etiquetas |
+| `cache` | platform | sí |  | Caché con TTL e invalidación por etiquetas: en memoria, o Redis/LuxDB con `cacheURI` |
 | `enginePush` | integrations | sí |  | Avisos por engine-push de zutool (socket local): dispositivos, Telegram, Slack y email |
 | `push` | integrations | no |  | Notificaciones push (FCM y APNs) |
 | `queue` | platform | sí |  | Cola de trabajos persistente (reintentos, DLQ, prioridad) |
@@ -197,6 +197,7 @@ imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`�
 | `ENGINE_PUSH_SOCKET` | Socket de engine-push (pieza `enginePush`) | `$XDG_RUNTIME_DIR/zutool/engine-push.sock`, o `<tmp>/zutool-<uid>/engine-push.sock` |
 | `ZENITH_ALLOW_UNVERIFIED_PLUGINS` | `true` salta, con un aviso, un plugin que no pasa sus comprobaciones; solo en desarrollo. `ZENITH_STRICT_PLUGINS` ya no hace nada | El arranque se detiene |
 | `ZENITH_LOGS_PATH` | Además de la salida estándar, `Zen.Logger` escribe en `<carpeta>/zenith.log` | Solo la salida estándar |
+| `cacheURI` (`REDIS_URI` en el servidor multi-app) | Redis o LuxDB para la pieza `cache`, por RESP: `redis://[usuario:contraseña@]host:puerto[/db]`, o `rediss://` con TLS (una CA privada, con `DENO_CERT`). Las claves van bajo `zenith:<appId>:`, así que varias apps comparten servidor y `clear()` solo borra las suyas | Caché en memoria, por proceso. Si no responde al arrancar: en producción el arranque se detiene; en desarrollo se avisa y se queda en memoria. Una vez arrancado, un fallo de lectura es un fallo de caché y uno de escritura se salta, con un aviso; `/ready` lo comprueba |
 | `LUX_DB_URL` | Caché de LuxDB por HTTP para `Zen.Config` | Deno KV |
 | `ZENITH_REGION` | Origen de los cambios que replica `federation` | `default` |
 | `ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH` | CA, certificado y clave del nodo para el mTLS de `grpc` ([ADR-002](../investigations/adr/02-mtls.md)). El mismo certificado sirve de servidor y de cliente | `/etc/zenith/tls/ca.pem`, `node.pem` y `node.key`. Si no existen: en producción con `grpc` el arranque se detiene; en desarrollo, gRPC sin TLS con `--mode=development`, con un aviso |

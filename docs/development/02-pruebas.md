@@ -92,6 +92,23 @@ export ZENITH_TEST_SURREAL_URL=http://127.0.0.1:28800 VAULT_TEST_ADDR=https://12
 export DENO_CERT=$TMPDIR/vault-ca.pem
 ```
 
+Redis para la pieza `cache` (`tests/integration/cache-redis.test.ts`), en claro y con TLS; los certificados salen de
+openssl, con una CA de prueba y un certificado para `localhost` firmado por ella en `$TMPDIR/redis-tls`:
+
+```bash
+docker run -d --rm --name zenith-it-redis -p 127.0.0.1:26391:6379 -p 127.0.0.1:26392:6380 \
+  -v $TMPDIR/redis-tls:/tls:ro \
+  redis@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738 \
+  redis-server --requirepass $REDISPW --tls-port 6380 --tls-cert-file /tls/redis.pem \
+  --tls-key-file /tls/redis.key --tls-ca-cert-file /tls/ca.pem --tls-auth-clients no
+export ZENITH_TEST_REDIS="redis://:$REDISPW@127.0.0.1:26391" \
+  ZENITH_TEST_REDIS_TLS="rediss://:$REDISPW@localhost:26392" ZENITH_TEST_REDIS_CA=$TMPDIR/redis-tls/ca.pem
+```
+
+La imagen es `redis:7` fijada por digest. Con `ZENITH_TEST_MONGO`, la misma prueba arranca una app con `cacheURI` y
+comprueba que `/ready` mira la caché. No la he pasado contra LuxDB: el laboratorio usa LuxDB como `REDIS_URI`, y la
+caché usa `SCAN`, `SADD`, `SMEMBERS`, `PTTL`, `PEXPIRE` y `SET … PX`, que LuxDB tendría que soportar.
+
 Sin un servicio, sus pruebas se omiten (`ignored`) en lugar de fallar. Con todos levantados no se omite ninguna.
 La primera ejecución contra SurrealDB 4 (la versión del laboratorio) encontró que el adaptador estaba escrito para
 2.x: no creaba el namespace ni la base, usaba `type::thing` (ahora `type::record`) y fallaba al leer una tabla aún

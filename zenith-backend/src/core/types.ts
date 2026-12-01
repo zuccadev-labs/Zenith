@@ -154,6 +154,11 @@ export interface ZenithConfig {
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
   /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
   readonly databaseURI?: string;
+  /**
+   * Redis or LuxDB for the cache piece (`redis://[user:pass@]host:port[/db]`, `rediss://` for TLS). Without
+   * it the cache is in memory, per process. Unreachable at boot: production stops, development warns.
+   */
+  readonly cacheURI?: string;
 
   /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
   readonly aiConfig?: {

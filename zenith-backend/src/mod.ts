@@ -54,6 +54,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
+import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
@@ -509,6 +510,17 @@ export async function createZenithApp(
     >)["cells"];
     cells?.configure?.({ appId: config.appId, ...(config.cells ?? {}) });
     cells?.start?.();
+
+    // The cache piece on Redis/LuxDB when the app names one (cacheURI, REDIS_URI in apps.config.ts):
+    // unreachable, production stops here and development stays in memory with a warning.
+    const cache = engineCaps["cache"] as Parameters<typeof connectCache>[0] | undefined;
+    if (cache?.useAdapter) {
+      const kind = await connectCache(cache, config.cacheURI, {
+        appId: config.appId,
+        production: isProductionMode(),
+      });
+      console.log(`[ZenithBoot] Cache: ${kind === "external" ? "Redis/LuxDB" : "in memory"}`);
+    }
 
     // /classes for users: only schema-defined classes unless the app opts into client class creation.
     const crud =

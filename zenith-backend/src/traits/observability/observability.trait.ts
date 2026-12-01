@@ -434,7 +434,12 @@ export const ObservabilityTrait = createTraitDescriptor({
               : crud.find("_SCHEMA", { where: {}, limit: 1 });
         }
         const cache = deps.traits?.["cache"];
-        if (cache?.adapter) checks.cache = () => cache.adapter.get("__zenith_ready__");
+        if (cache?.adapter) {
+          checks.cache = () =>
+            typeof cache.adapter.ping === "function"
+              ? cache.adapter.ping()
+              : cache.adapter.get("__zenith_ready__");
+        }
         return await runReadyChecks(checks, {
           log: (component, e) =>
             logger.warn(`[ready] ${component} check failed: ${(e as Error)?.message ?? e}`),
