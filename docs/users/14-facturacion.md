@@ -32,7 +32,7 @@ export default { appId: "crm", features: { saas: true } };
 | Ruta | Acceso | Qué hace |
 |---|---|---|
 | `POST /billing/customers` | master | Crea el cliente en Stripe (`userId`, `email`, `name`) y lo guarda en `_BillingCustomer` |
-| `POST /billing/subscriptions` | master | Suscribe un cliente a un precio (`customerId`, `priceId`, `trialDays`) |
+| `POST /billing/subscriptions` | master | Suscribe un cliente a un precio (`customerId`, `priceId`, `trialDays`) y guarda la suscripción en `_BillingSubscription` |
 | `POST /billing/webhook` | public | Recibe los eventos de Stripe; la autenticación es la firma |
 
 Un error de Stripe sale con su mensaje y, en `provider`, su `type`, su `code` y el id de la petición de Stripe. El
@@ -132,6 +132,25 @@ billing.onEvent("invoice.paid", async (event) => {
 });
 ```
 
+## ¿Tiene este usuario una suscripción activa?
+
+Zenith guarda un espejo de cada suscripción en `_BillingSubscription`: `subscriptionId`, `customerId`, `userId`,
+`status`, `priceIds` y `currentPeriodEnd`. Lo escribe al crearla con `POST /billing/subscriptions` y con cada evento
+`customer.subscription.*` del webhook, ya verificado y antes de los handlers, así que un handler ve ya el estado
+nuevo. El `userId` sale del `_BillingCustomer` del cliente o, si la suscripción se creó fuera de Zenith, de su
+`metadata.userId`. Para que el espejo siga a Stripe, el endpoint del webhook tiene que recibir
+`customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`.
+
+```ts
+await engine.billing.hasActiveSubscription(userId); // true | false
+await engine.billing.hasActiveSubscription(userId, { priceIds: ["price_premium"] });
+```
+
+Cuenta como activa una suscripción en `active` o `trialing` cuyo periodo no ha terminado. La pieza `blogForum` lo
+usa para los posts premium ([Acceso y API keys](./04-acceso-y-api-keys.md#qué-rutas-están-abiertas-a-usuarios)).
+Decidí leer el espejo y no preguntar a Stripe en cada lectura: un post premium se lee muchas más veces de las que
+cambia una suscripción, y el webhook ya trae cada cambio firmado.
+
 ## Cómo está probado
 
 `tests/unit/billing-metering.test.ts` prueba la medición (ventanas, réplicas, fallos de escritura, envío a Stripe
@@ -139,4 +158,5 @@ con un `fetch` simulado, rechazos, cuotas y el 429 del servidor) con una base en
 `tests/integration/billing-metering-mongo.test.ts` lo repite contra MongoDB real, con cuatro réplicas sumando en la
 misma ventana. No lo he probado contra Stripe real. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
 reintentos con la misma clave, timeout, errores) y las firmas se calculan en la prueba con WebCrypto, aparte del
-código que verifican. No lo he probado contra la API real de Stripe.
+código que verifican. No lo he probado contra la API real de Stripe. `tests/unit/blogforum-entitlement.test.ts` prueba
+el espejo de suscripciones (al crear, con eventos del webhook, el fin del periodo y el filtro por precios).

@@ -24,7 +24,9 @@ ruta. Qué está abierto hoy, y por qué lo demás sigue cerrado, está [abajo](
 Revisé las rutas `master` del motor compuesto con todas las piezas, trait por trait. Abrí las que guardan datos con
 dueño y cuyo handler puede comprobarlo; lo de otro usuario responde 404, no 403, para no confirmar que existe. Las
 rutas `user` de esta tabla no aceptan API keys sin sesión (no declaran scope): una key es un servicio, no el
-usuario dueño de los datos.
+usuario dueño de los datos. Las excepciones son `search`, la exportación de `csv` y `graphql`: leen y escriben a
+través del CRUD, así que una API key entra con los mismos scopes por clase que en `/classes` (`data:read`,
+`data:write`).
 
 | Pieza | Abierto | Regla |
 |---|---|---|
@@ -35,17 +37,34 @@ usuario dueño de los datos.
 | `realtime` | `/livequery` | Sesión para suscribirse; cada evento se filtra por ACL ([LiveQuery](./13-livequery.md)) |
 | `notifications` | Listar, marcar leídas, borrar y el stream SSE | Las del propio usuario. `?userId=` en el stream solo lo acepta la master key |
 | `favtags` | `/zen/favorites`, `toggle` y `reorder` | Los del propio usuario; `reorder` ignora los ids ajenos |
+| `favtags` | Las ocho rutas de `/zen/tags` | Una etiqueta es personal (su dueño la lee, la cambia y la asigna), de workspace (sus miembros activos la leen y la asignan; sus `admin` la crean, la cambian y la borran) o global (de la master key, como todas las de antes de la migración `favtags_001_tag_scope`). Asignar, quitar y listar solo tocan registros que el usuario puede leer por `/classes` (abajo); los registros de una etiqueta se filtran igual |
+| `search` | `/zen/search` y `/zen/search/suggest` | Lo que el usuario leería con `GET /classes/:className`: clase del esquema, CLP `find` y ACL de lectura en la consulta; las clases `_` y las colecciones de las piezas se saltan. El modo `semantic` es de la master key |
+| `csv` | `GET /zen/csv/export/:className` y `/zen/csv/schema` | La exportación lee por el CRUD como `/classes`, con columnas de una lista permitida (nunca `ACL`), celdas que una hoja de cálculo no ejecuta y un máximo de 10.000 filas |
+| `graphql` | `GET` y `POST /graphql` | Cada operación (`get`, `find`, `create`, `update`, `delete`) llama al CRUD como el usuario: CLP, ACL, `where` validado, ACL por defecto y triggers. Introspección abierta; `GET` solo consultas; límites de tamaño, operaciones y profundidad |
 | `workspace` | Las seis rutas | Leer: miembro activo del workspace. Cambiar a otros e invitar: `admin`. Salir: cualquiera. Aceptar una invitación: el usuario de la sesión, para sí mismo |
 | `agents` | Las sesiones de `/zen/agents/:agentId/sessions` | Solo agentes con `userAccess: true` y solo sesiones propias ([Celdas](./07-celdas.md#sesiones-de-usuarios)) |
 | `views` | Las cinco rutas de `/zen/views` | El dueño es el usuario de la sesión, nunca el cuerpo. Leer: el dueño, los miembros activos del workspace al que está compartida (`isShared` y `workspaceId`) y, si la compartió la master key sin workspace, todos. Cambiar y borrar: el dueño. Un usuario comparte solo con un workspace del que es miembro activo |
 | `collaboration` | Notas, tareas, comentarios y adjuntos | Lo que cuelga de un registro se ve como el registro (abajo). El autor lo pone el servidor; cambia y borra solo el autor. Quien tiene asignada una tarea la mueve (`status`, `position`). Una tarea sin registro es de su autor y de quien la tiene asignada; un usuario se asigna tareas solo a sí mismo. Los adjuntos pasan los límites de `POST /files`, el archivo queda legible solo por quien lo subió y la lista da a los demás lectores una URL firmada de una hora |
 | `timeline` | `/zen/timeline/:className/:objectId` | La misma regla que `collaboration`. Una `Activity` se ve solo si lleva un ACL que deja leerla a ese usuario; sin ACL es de la master key |
-| `blogForum` | Posts, hilos, respuestas, aceptar una respuesta y votar | Un post publicado lo lee cualquier usuario; un borrador o un archivado, solo su autor. Un post premium sale sin el cuerpo para quien no es su autor (no hay todavía comprobación de suscripción). Cada autor edita y borra lo suyo; el autor de un hilo acepta una respuesta. Las categorías privadas y sus hilos son de la master key. Votar: solo a posts, hilos y respuestas que se pueden leer, uno por usuario |
+| `blogForum` | Posts, hilos, respuestas, aceptar una respuesta, votar y los miembros de una categoría | Un post publicado lo lee cualquier usuario; un borrador o un archivado, solo su autor. Un post premium sale sin el cuerpo (`locked: true`) salvo para su autor y para quien tiene derecho: una suscripción activa en `billing` ([Facturación](./14-facturacion.md#tiene-este-usuario-una-suscripción-activa)) o un permiso que da el operador. Cada autor edita y borra lo suyo; el autor de un hilo acepta una respuesta. Una categoría privada la leen y escriben sus miembros (su lista, y los miembros activos de su workspace si tiene `workspaceId`); los demás reciben 404. La lista la llevan la master key y los `admin` de ese workspace. Votar: solo a posts, hilos y respuestas que se pueden leer, uno por usuario |
 | `e2ee-keys` | `/e2ee/keys` | Cada usuario publica y revoca sus claves públicas, una activa por dispositivo; cualquiera con sesión lee las activas de otro. El servidor no genera ni guarda claves privadas ([Medios](./11-medios-en-tiempo-real.md#claves-públicas-e2ee)) |
 
 En `views`, `collaboration`, `timeline` y `blogForum` cada escritura tiene su lista de campos: un campo que no está
 en ella es un error 142, no se guarda en silencio. Así un cliente no fija el autor, el dueño ni los contadores
 mandándolos en el cuerpo.
+
+**Search, csv y graphql pasan por el CRUD.** Antes leían colecciones enteras con el acceso del servidor. Ahora cada
+lectura y escritura es una llamada a la API del CRUD (`listClass`, `getObject`, `createObject`…) con el contexto
+de la petición, así que no hay una segunda implementación de las reglas que pueda quedarse atrás: lo que un usuario
+no ve en `/classes` tampoco aparece en una búsqueda, una exportación o una consulta GraphQL. El código está en
+`zenith-backend/src/traits/search/`, `csv/` y `graphql/`. El esquema GraphQL es genérico (`find(className: …)`,
+objetos como el escalar `JSON`), no el de un tipo por clase que genera Parse Server: no lo he hecho compatible con
+los clientes GraphQL de Parse.
+
+Para un índice de OpenSearch, el adaptador guarda con cada documento quién puede leerlo (`_readers`, sacado de su
+ACL) y una búsqueda que pasa `caller` filtra por los principales de ese usuario antes de paginar. El CLP de la clase
+no está en el índice: quien busque en nombre de un usuario comprueba antes el CLP `find`. `/zen/search` no usa
+OpenSearch todavía; busca en la base de datos.
 
 **Lo que cuelga de un registro.** Una nota, un comentario, una tarea o un adjunto apuntan a un registro de cualquier
 clase (`targetClassName` y `targetId`). Decidí que se vean exactamente como el registro: un usuario los lee y los
@@ -62,11 +81,10 @@ Siguen siendo `master`, y por qué:
 | `shell`, `runner`, `secrets`, `edge` (`/edge/deploy`), `ratelimit`, `schema`, `migration` | Administración e infraestructura. No se abren nunca |
 | `observability` (`/metrics`, `/zen/logs`), `features`, `cells`, `hooks`, `marketplace`, `cache`, `queue`, `federation`, `tenant`, `webhooks`, `compliance`, `segmentation` y GDPR | Lo mismo: operan el servidor o leen datos de todos |
 | `notifications` (`POST /zen/notifications`) | Un usuario podría mandar a cualquiera un aviso que parece del sistema |
-| `favtags` (tags) | Las etiquetas son de todos (o de un workspace), sin dueño ni ACL, y sus asignaciones nombran registros que quien pregunta puede no poder leer |
 | `agents` (`/run`, `GET /zen/agents`), `agentOrchestrator`, `ai` | Las herramientas de los agentes leen con el acceso del servidor, y cada llamada al modelo cuesta; no hay cuota por usuario |
 | `crm`, `erp`, `calendar`, `email`, `automation` | Sus datos no tienen ACL por objeto, y las escrituras guardan el cuerpo casi tal cual. Abrirlos pide antes un modelo de permisos por objeto y una lista de campos, como los de `collaboration` |
-| `blogForum` (`POST /zen/forum/categories`) y la moderación | Crear categorías, marcar un post como premium, fijar o cerrar un hilo y tocar lo de otros es moderación |
-| `search`, `csv`, `graphql` | Leen o escriben clases enteras sin pasar por el ACL del CRUD |
+| `blogForum` (`POST /zen/forum/categories`, `/zen/blog/premium/grants`) y la moderación | Crear categorías, marcar un post como premium, dar o quitar el acceso premium, fijar o cerrar un hilo y tocar lo de otros es moderación |
+| `csv` (`POST /zen/csv/import/:className`) | Escribe filas en bloque con `db.create`, sin los controles por objeto del CRUD (CLP `create`, ACL por defecto, validación de tipos, `beforeSave`). Decidí no abrirla fila a fila por el CRUD: un CSV trae texto sin tipos que habría que convertir por campo del esquema, y no dice el ACL de cada fila. Quien necesite cargar registros como usuario tiene `/batch`, que pasa por el CRUD |
 | `push` (`/push`), `billing`, `events`, `crypto`, `vectordb`, `timeseries`, `iot`, `web3`, `sframe` (salas SFrame), `mediastream` (salvo `/media/:roomId`) | Mandan, cobran o firman en nombre del servidor, o no tienen un dueño por dato. No los he revisado uno a uno más allá de eso |
 
 ## Credenciales
