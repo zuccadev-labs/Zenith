@@ -49,6 +49,7 @@ import {
   verifyPlugin,
 } from "./security/plugin-signing/mod.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
+import { mongoDatabaseName } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
@@ -408,7 +409,9 @@ export async function createZenithApp(
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
-    const mongoPlugin = createMongoAdapter(mongoClient.db(config.appId));
+    // The database named in the URI path wins; without one, the appId names it.
+    const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
+    const mongoPlugin = createMongoAdapter(appDb);
 
     // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
     // Scylla used to block every boot.
@@ -443,7 +446,7 @@ export async function createZenithApp(
     if (liveQueryServer?.useFanout) {
       const fanoutKind = liveQueryFanoutKind(config);
       await liveQueryServer.useFanout(
-        fanoutKind === "mongo" ? mongoFanout(mongoClient.db(config.appId)) : localFanout(),
+        fanoutKind === "mongo" ? mongoFanout(appDb) : localFanout(),
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
     }
@@ -582,7 +585,7 @@ export async function createZenithApp(
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);
 
-    const globalConfigCol = mongoClient.db(config.appId).collection<
+    const globalConfigCol = appDb.collection<
       { _id: string; [k: string]: unknown }
     >("_GlobalConfig");
     let privateKeyStr: string;

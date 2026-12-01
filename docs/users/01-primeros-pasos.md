@@ -194,6 +194,12 @@ en el entorno: cualquiera de los dos activa toda la columna.
 
 Sin `databaseURI`, el motor se conecta a `mongodb://localhost:27614`.
 
+La base de MongoDB de la app es la que nombra la ruta de `databaseURI` (`shop` en
+`mongodb://db:27017/shop?replicaSet=rs0`); si la URI no nombra ninguna, se usa el `appId`. Ahí van las clases, la
+colección `_GlobalConfig` con las claves de firma y la colección del fan-out de LiveQuery. Un nombre que MongoDB no
+acepta (con `.`, `/`, `$`, espacios…) detiene el arranque. Con el `.env` de `zen init` las dos coinciden, porque la
+ruta es el `appId`.
+
 ## Siguientes pasos
 
 - [Usuarios y sesiones](./02-usuarios-y-sesiones.md): engine-auth y lo que todavía responde 501.
