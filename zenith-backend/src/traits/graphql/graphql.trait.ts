@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * GraphQL endpoint with auto-generated schema from REST CRUD, custom resolvers, subscriptions over WebSocket, persisted queries, query depth/complexity limits.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithGraphQL
  * @barrits-summary ZenithGraphQL
  * @barrits-provides graphql-routes, graphql, gqlExecutor
  * @barrits-consumes acl, crud, db, schema
@@ -10,8 +13,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const GraphQLTrait = createTraitDescriptor({
   name: "ZenithGraphQL",
   provides: ["graphql-routes", "graphql", "gqlExecutor"],

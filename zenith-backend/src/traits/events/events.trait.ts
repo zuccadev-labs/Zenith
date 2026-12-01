@@ -3,8 +3,11 @@
  * últimos 10 000 en memoria para reproducirlos y expone `/events/emit` y `/events/replay`. Es opcional
  * (`features.events`). El bus, en cambio, es núcleo, así que los demás traits publican y se suscriben
  * aunque esta pieza esté apagada.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithEventStreaming
  * @barrits-summary ZenithEventStreaming
  * @barrits-provides events-routes, eventStore
  * @barrits-consumes db, events
@@ -12,8 +15,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const EventStreamingTrait = createTraitDescriptor({
   name: "ZenithEventStreaming",
   provides: ["events-routes", "eventStore"],

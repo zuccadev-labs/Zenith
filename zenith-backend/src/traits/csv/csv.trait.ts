@@ -8,13 +8,6 @@
  *
  * Clases soportadas: Contact, Lead, Deal, Account, Product, Employee, Invoice.
  * Patrón: el trait no tiene lógica de negocio — delega a db.create/db.find.
- *
- * @barrits-trait
- * @barrits-summary ZenithCSV
- * @barrits-provides csv_routes, csvManager
- * @barrits-consumes db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -179,6 +172,13 @@ function toCSV(rows: Record<string, any>[], fields: string[]): string {
 /**
  * CSV trait: bulk import (multipart upload, validated per class, inserted in batches) and export
  * (query and filters to CSV) of the CRM/ERP classes, under `/zen/csv/*`.
+ *
+ * @barrits-trait ZenithCSV
+ * @barrits-summary ZenithCSV
+ * @barrits-provides csv_routes, csvManager
+ * @barrits-consumes db
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCSV",

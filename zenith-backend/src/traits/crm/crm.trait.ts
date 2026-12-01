@@ -10,14 +10,6 @@
  *   - Contact, Lead, Deal, Account, Pipeline, Campaign → MongoDB (documentos)
  *   - Activity                                         → ScyllaDB (stream de eventos)
  *   - CRM_Insight                                      → VectorDB (embeddings IA / RAG)
- *
- * @barrits-trait
- * @barrits-summary ZenithCRMTrait
- * @barrits-provides crm_routes, crm
- * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -175,6 +167,14 @@ function errorResponse(err: any): Response {
  * CRM trait: contacts, leads, deals, accounts, pipelines and campaigns, with lead qualification
  * and conversion, under `/zen/crm/*`. Documents go to the main database and activities to the
  * event store.
+ *
+ * @barrits-trait ZenithCRMTrait
+ * @barrits-summary ZenithCRMTrait
+ * @barrits-provides crm_routes, crm
+ * @barrits-consumes acl, cloud, db, telemetry
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCRMTrait",

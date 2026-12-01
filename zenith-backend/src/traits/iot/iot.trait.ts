@@ -1,14 +1,5 @@
 /**
  * IoT device management: device registry with token-based auth, SenML telemetry ingestion, MQTT bridge, alert rules, time-series downsampling.
- *
- * @barrits-trait
- * @barrits-summary ZenithIoT
- * @barrits-provides iot-routes, iot, deviceManager
- * @barrits-consumes db
- * @barrits-tags uses:events
- * @barrits-state devices, alertRules
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -92,6 +83,16 @@ export interface SenMLRecord {
   u?: string;
 }
 
+/**
+ * @barrits-trait ZenithIoT
+ * @barrits-summary ZenithIoT
+ * @barrits-provides iot-routes, iot, deviceManager
+ * @barrits-consumes db
+ * @barrits-tags uses:events
+ * @barrits-state devices, alertRules
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const IoTTrait = createTraitDescriptor({
   name: "ZenithIoT",
   provides: ["iot-routes", "iot", "deviceManager"],

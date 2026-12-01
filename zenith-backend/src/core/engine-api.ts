@@ -7,9 +7,6 @@
  *
  * Cloud Code developers do NOT use this directly.
  * They use the public `Zen.Cloud`, `Zen.DB`, etc. API defined in `cloud.ts`.
- *
- * @barrits-trait
- * @barrits-summary Engine API contracts — typed service interfaces
  */
 
 import type { ZenithConfig } from "./types.ts";

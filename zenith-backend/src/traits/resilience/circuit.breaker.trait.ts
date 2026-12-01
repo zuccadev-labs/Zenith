@@ -1,7 +1,13 @@
 /**
  * Circuit breaker pattern: fail-fast when downstream services are unhealthy, automatic recovery probes, configurable thresholds, fallback handlers.
+ */
+import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * Circuit breaker trait: named breakers that fail fast while a downstream service is unhealthy,
+ * probe it to recover, and run a fallback when open.
  *
- * @barrits-trait
+ * @barrits-trait ZenithCircuitBreaker
  * @barrits-summary ZenithCircuitBreaker
  * @barrits-provides circuit-breaker, circuitBreaker, resilience
  * @barrits-consumes
@@ -9,12 +15,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  * @barrits-tags uses:metric-registry
- */
-import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-
-/**
- * Circuit breaker trait: named breakers that fail fast while a downstream service is unhealthy,
- * probe it to recover, and run a fallback when open.
  */
 export const CircuitBreakerTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCircuitBreaker",

@@ -8,14 +8,6 @@
  * Smart DB Routing:
  *   - Product, Warehouse, Inventory, Order, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
- *
- * @barrits-trait
- * @barrits-summary ZenithERPTrait
- * @barrits-provides erp_routes, erp
- * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -216,6 +208,14 @@ function recalculateTotals(
 /**
  * ERP trait: products, warehouses, inventory, orders, invoices, payments and employees under
  * `/zen/erp/*`, with stock adjustments, order fulfilment and an immutable audit log.
+ *
+ * @barrits-trait ZenithERPTrait
+ * @barrits-summary ZenithERPTrait
+ * @barrits-provides erp_routes, erp
+ * @barrits-consumes acl, cloud, db, telemetry
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithERPTrait",

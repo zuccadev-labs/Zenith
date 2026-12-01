@@ -1,13 +1,5 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
- *
- * @barrits-trait
- * @barrits-summary ZenithCloudCode
- * @barrits-provides cloudcode-routes, custom-routes, cloud, triggers, cloud-functions
- * @barrits-consumes acl, db, schema
- * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { fromFileUrl, toFileUrl } from "@std/path";
@@ -58,6 +50,15 @@ export interface FileTriggerSet {
   afterDelete?: CloudTriggerHandler;
 }
 
+/**
+ * @barrits-trait ZenithCloudCode
+ * @barrits-summary ZenithCloudCode
+ * @barrits-provides cloudcode-routes, custom-routes, cloud, triggers, cloud-functions
+ * @barrits-consumes acl, db, schema
+ * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const CloudCodeTrait = createTraitDescriptor({
   name: "ZenithCloudCode",
   provides: ["cloudcode-routes", "custom-routes", "cloud", "triggers", "cloud-functions"],

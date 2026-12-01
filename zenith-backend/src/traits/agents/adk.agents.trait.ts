@@ -18,14 +18,6 @@
  *   - marketing_writer  : Genera emails, posts, campañas desde contexto CRM
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
- *
- * @barrits-trait
- * @barrits-summary ZenithADKAgents
- * @barrits-provides adk_routes, adkAgents
- * @barrits-consumes db
- * @barrits-tags uses:ai, uses:events, uses:vectordb, uses:cells
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -108,6 +100,14 @@ const TOOL_REGISTRY = new Map<string, ADKTool>();
  * built-in CRM/marketing agents: `crm_assistant`, `lead_scorer`, `marketing_writer`,
  * `segment_analyzer` and `support_agent`. Consumes `db`; uses `ai`, `events` and `vectordb`
  * when present (without `ai`, runs return a placeholder answer).
+ *
+ * @barrits-trait ZenithADKAgents
+ * @barrits-summary ZenithADKAgents
+ * @barrits-provides adk_routes, adkAgents
+ * @barrits-consumes db
+ * @barrits-tags uses:ai, uses:events, uses:vectordb, uses:cells
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithADKAgents",

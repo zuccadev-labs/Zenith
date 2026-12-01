@@ -10,14 +10,6 @@
  *
  * Configured after composition with `config.enginePush` (`socket`, `timeoutMs`); without it, the socket
  * of the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`).
- *
- * @barrits-trait
- * @barrits-summary ZenithEnginePush
- * @barrits-provides enginePush
- * @barrits-consumes
- * @barrits-state enginePushConfig
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -167,6 +159,15 @@ export function createEnginePushApi(
   return api;
 }
 
+/**
+ * @barrits-trait ZenithEnginePush
+ * @barrits-summary ZenithEnginePush
+ * @barrits-provides enginePush
+ * @barrits-consumes
+ * @barrits-state enginePushConfig
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const EnginePushTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithEnginePush",
   provides: ["enginePush"],

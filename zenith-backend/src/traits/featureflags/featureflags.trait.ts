@@ -1,14 +1,6 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Feature flag engine: per-plan gating, percentage rollouts, A/B testing, user-level overrides, runtime toggling without restart.
- *
- * @barrits-trait
- * @barrits-summary ZenithFeatureFlags
- * @barrits-provides featureflags, featureFlagManager
- * @barrits-consumes db
- * @barrits-state overrides
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -193,6 +185,14 @@ export const FEATURE_FLAGS: Record<
  * evaluates {@link FEATURE_FLAGS} (runtime overrides first, then plan gating and a per-user hash
  * for percentage rollouts), `setOverride` / `clearOverride` toggle flags at runtime, and
  * `getLimits` / `checkLimit` read {@link PLAN_LIMITS}.
+ *
+ * @barrits-trait ZenithFeatureFlags
+ * @barrits-summary ZenithFeatureFlags
+ * @barrits-provides featureflags, featureFlagManager
+ * @barrits-consumes db
+ * @barrits-state overrides
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const FeatureFlagsTrait = createTraitDescriptor({
   name: "ZenithFeatureFlags",

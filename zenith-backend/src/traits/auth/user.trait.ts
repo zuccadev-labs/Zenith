@@ -1,13 +1,5 @@
 /**
  * Users, sessions and request authentication, Parse Server-compatible, delegated to engine-auth.
- *
- * @barrits-trait
- * @barrits-summary ZenithUserManagement
- * @barrits-provides user-routes, user-manager, authentication
- * @barrits-consumes database-crud
- * @barrits-state engineAuth
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -26,6 +18,14 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  * `user-manager.configure(config.engineAuth)` runs once after composition (the database adapter is
  * injected after composition too). Until then every route answers 503 and every token is
  * anonymous: nothing is accepted without engine-auth.
+ *
+ * @barrits-trait ZenithUserManagement
+ * @barrits-summary ZenithUserManagement
+ * @barrits-provides user-routes, user-manager, authentication
+ * @barrits-consumes database-crud
+ * @barrits-state engineAuth
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const UserManagementTrait = createTraitDescriptor({
   name: "ZenithUserManagement",

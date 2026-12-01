@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Time-series data store: high-cardinality metric ingestion, downsampling, retention policies, Grafana datasource API, Prometheus remote_write compatibility.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithTimeSeries
  * @barrits-summary ZenithTimeSeries
  * @barrits-provides timeseries-routes, timeseries, timeSeriesManager
  * @barrits-consumes db
@@ -10,8 +13,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const TimeSeriesTrait = createTraitDescriptor({
   name: "ZenithTimeSeries",
   provides: ["timeseries-routes", "timeseries", "timeSeriesManager"],

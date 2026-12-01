@@ -1,13 +1,5 @@
 /**
  * Schema migration runner with up/down support, transaction wrapping, and tracking of applied migrations per Zenith app instance.
- *
- * @barrits-trait
- * @barrits-summary ZenithMigration
- * @barrits-provides migrations, migration-runner, migration-routes
- * @barrits-consumes db, schema
- * @barrits-state registeredMigrations, appliedMigrations
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -17,6 +9,15 @@ export interface ZenithMigration {
   down: (db: any, schema: any) => Promise<void>;
 }
 
+/**
+ * @barrits-trait ZenithMigration
+ * @barrits-summary ZenithMigration
+ * @barrits-provides migrations, migration-runner, migration-routes
+ * @barrits-consumes db, schema
+ * @barrits-state registeredMigrations, appliedMigrations
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const MigrationTrait = createTraitDescriptor({
   name: "ZenithMigration",
   provides: ["migrations", "migration-runner", "migration-routes"],

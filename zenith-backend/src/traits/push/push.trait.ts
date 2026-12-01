@@ -5,15 +5,6 @@
  * subscription per installation (owner `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the
  * device token as target) and `push/send` to it. Without engine-push, `send` records the delivery
  * (`_PushDelivery`) without sending, as before.
- *
- * @barrits-trait
- * @barrits-summary ZenithPush
- * @barrits-provides push-routes, push, pushManager
- * @barrits-consumes db
- * @barrits-tags uses:enginePush
- * @barrits-state installations, pushChannels
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -33,6 +24,15 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
  * Push trait: device installations (stored in `_Installation`, created through `/classes/_Installation` or
  * `registerInstallation`) and the Parse-compatible `/push` endpoint.
  * Delivers through engine-push when it answers; otherwise only records the delivery.
+ *
+ * @barrits-trait ZenithPush
+ * @barrits-summary ZenithPush
+ * @barrits-provides push-routes, push, pushManager
+ * @barrits-consumes db
+ * @barrits-tags uses:enginePush
+ * @barrits-state installations, pushChannels
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithPush",

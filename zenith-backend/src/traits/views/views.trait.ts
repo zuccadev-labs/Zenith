@@ -5,13 +5,6 @@
  * Cada vista almacena: tipo, filtros activos, campos visibles/ocultos,
  * sorts y posición de columnas Kanban. Permite a cualquier frontend
  * reconstruir el estado exacto de una vista guardada sin lógica propia.
- *
- * @barrits-trait
- * @barrits-summary ZenithViews
- * @barrits-provides views_routes, views
- * @barrits-consumes cloud, db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -57,6 +50,13 @@ const VIEWS_SCHEMAS = {
 /**
  * Views trait: saved views (Kanban, table, calendar, list) with their filters, visible fields,
  * sorts and column layout, under `/zen/views`, so any frontend can restore a view as saved.
+ *
+ * @barrits-trait ZenithViews
+ * @barrits-summary ZenithViews
+ * @barrits-provides views_routes, views
+ * @barrits-consumes cloud, db
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithViews",

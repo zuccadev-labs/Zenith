@@ -8,13 +8,6 @@
  *
  * Integración con SchemaManagementTrait: delega la persistencia
  * en _SCHEMA y llama a db.upsert para aplicar el schema al driver.
- *
- * @barrits-trait
- * @barrits-summary ZenithMetadata
- * @barrits-provides metadata_routes, metadata
- * @barrits-consumes db, schema
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -144,6 +137,13 @@ const SYSTEM_CLASSES = new Set([
  * under `/zen/metadata` (`metadata_routes`). Objects are persisted in `_CustomObject` and their
  * fields are applied to the class schema through the `schema` capability, so a new entity gets
  * CRUD, views, search and API support without a redeploy.
+ *
+ * @barrits-trait ZenithMetadata
+ * @barrits-summary ZenithMetadata
+ * @barrits-provides metadata_routes, metadata
+ * @barrits-consumes db, schema
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithMetadata",

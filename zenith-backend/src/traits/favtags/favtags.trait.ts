@@ -5,13 +5,6 @@
  * Favorites: cualquier usuario puede marcar cualquier record como favorito.
  * Tags: etiquetas globales de colores, aplicables a cualquier record vía
  *       TagAssignment (mismo patrón Target polimórfico que Collaboration).
- *
- * @barrits-trait
- * @barrits-summary ZenithFavoritesTags
- * @barrits-provides favtags_routes, favorites, tags
- * @barrits-consumes cloud, db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -46,6 +39,13 @@ const FAVTAGS_SCHEMAS = {
 /**
  * Favorites and tags trait: per-user favorites on any record and global colored tags assignable
  * to any record, under `/zen/favorites` and `/zen/tags`.
+ *
+ * @barrits-trait ZenithFavoritesTags
+ * @barrits-summary ZenithFavoritesTags
+ * @barrits-provides favtags_routes, favorites, tags
+ * @barrits-consumes cloud, db
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithFavoritesTags",

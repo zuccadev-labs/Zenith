@@ -8,14 +8,6 @@
  * Las API keys no viven aquí: hay un solo sistema, `security/api-keys` (`/zen/api-keys`, ADR-015).
  * Este trait tenía otro (`/zen/apikeys`, clase ZenithApiKey): las keys se guardaban con SHA-256 sin
  * sal y ningún middleware las aceptaba.
- *
- * @barrits-trait
- * @barrits-summary ZenithWorkspace
- * @barrits-provides workspace_routes, workspace
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -71,6 +63,15 @@ export function invitedMember(body: { userId?: unknown }, ctx: any): string {
   return self;
 }
 
+/**
+ * @barrits-trait ZenithWorkspace
+ * @barrits-summary ZenithWorkspace
+ * @barrits-provides workspace_routes, workspace
+ * @barrits-consumes cloud, db
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithWorkspace",
   provides: ["workspace_routes", "workspace"],

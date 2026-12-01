@@ -1,13 +1,6 @@
 /**
  * The `db` capability the feature traits are written against, on top of whichever adapter provides
  * `database-crud` (MongoDB, ScyllaDB, SurrealDB).
- *
- * @barrits-trait
- * @barrits-summary ZenithDb
- * @barrits-provides db
- * @barrits-consumes database-crud
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -111,6 +104,14 @@ export function createDb(crud: () => Crud) {
   return api;
 }
 
+/**
+ * @barrits-trait ZenithDb
+ * @barrits-summary ZenithDb
+ * @barrits-provides db
+ * @barrits-consumes database-crud
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const DbTrait = createTraitDescriptor({
   name: "ZenithDb",
   provides: ["db"],

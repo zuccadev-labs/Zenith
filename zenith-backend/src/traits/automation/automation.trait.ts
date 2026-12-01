@@ -16,14 +16,6 @@
  *
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
- *
- * @barrits-trait
- * @barrits-summary ZenithAutomation
- * @barrits-provides automation_routes, automation
- * @barrits-consumes db
- * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -407,6 +399,14 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
  * `update_record`, `send_notification`, `send_email`, `send_webhook`, `run_agent`, tags,
  * `assign_record`, `create_note`, `wait`, `run_sequence`) or project-registered ones.
  * Consumes `db`; uses `adkAgents`, `events`, `emailSync` and `notifications` when present.
+ *
+ * @barrits-trait ZenithAutomation
+ * @barrits-summary ZenithAutomation
+ * @barrits-provides automation_routes, automation
+ * @barrits-consumes db
+ * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithAutomation",

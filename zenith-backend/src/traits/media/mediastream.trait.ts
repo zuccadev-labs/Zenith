@@ -2,8 +2,13 @@
 /**
  * Media streaming (HLS/DASH), live ingest endpoint, transcoding queue, bandwidth adaptation. Parse Server-compatible media file handling.
  * Also the signaling of the client SDK's media room (`GET /media/:roomId`, WebSocket; see media-room.ts).
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { sessionAuthenticator } from "../../core/ws.ts";
+import { createMediaRoomServer } from "./media-room.ts";
+
+/**
+ * @barrits-trait ZenithMediaStream
  * @barrits-summary ZenithMediaStream
  * @barrits-provides mediastream-routes, mediastream, streaming, mediaRooms
  * @barrits-consumes db, storage
@@ -11,10 +16,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { sessionAuthenticator } from "../../core/ws.ts";
-import { createMediaRoomServer } from "./media-room.ts";
-
 export const MediaStreamTrait = createTraitDescriptor({
   name: "ZenithMediaStream",
   provides: ["mediastream-routes", "mediastream", "streaming", "mediaRooms"],

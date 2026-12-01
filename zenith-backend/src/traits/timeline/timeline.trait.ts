@@ -5,13 +5,6 @@
  * Agrega en orden cronológico: Notes, Tasks, Comments, Attachments,
  * Activities (ScyllaDB), y eventos de sistema (cambios de stage, etc.)
  * en un único endpoint por record. Patrón usado por Twenty y HubSpot.
- *
- * @barrits-trait
- * @barrits-summary ZenithTimeline
- * @barrits-provides timeline_routes, timeline
- * @barrits-consumes db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
@@ -29,6 +22,13 @@ const TIMELINE_ICON: Record<string, string> = {
 /**
  * Timeline trait: the chronological activity feed of one record (notes, tasks, comments,
  * attachments, activities and system events) at `/zen/timeline/:className/:objectId`.
+ *
+ * @barrits-trait ZenithTimeline
+ * @barrits-summary ZenithTimeline
+ * @barrits-provides timeline_routes, timeline
+ * @barrits-consumes db
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithTimeline",

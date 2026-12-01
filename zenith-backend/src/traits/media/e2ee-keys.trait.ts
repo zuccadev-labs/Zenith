@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * End-to-end encryption key server: ephemeral key distribution for WebRTC insertable streams, MLS-like ratchet key updates, per-user key pairs, signed pre-keys.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithE2EEKeys
  * @barrits-summary ZenithE2EEKeys
  * @barrits-provides e2ee-keys-routes, e2ee-keys, keyServer
  * @barrits-consumes db
@@ -10,8 +13,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const E2EEKeysTrait = createTraitDescriptor({
   name: "ZenithE2EEKeys",
   provides: ["e2ee-keys-routes", "e2ee-keys", "keyServer"],

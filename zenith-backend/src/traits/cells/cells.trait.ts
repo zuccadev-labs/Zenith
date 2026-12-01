@@ -12,15 +12,6 @@
  * - **Admin API** (master key only): `GET /zen/cells`, `GET /zen/cells/:binding`,
  *   `POST /zen/cells/:binding/:name/rpc/:method` (`{ args }`) and
  *   `POST /zen/cells/:binding/:name/hibernate`.
- *
- * @barrits-trait
- * @barrits-summary ZenithCells
- * @barrits-provides cells-routes, cells
- * @barrits-consumes
- * @barrits-tags uses:queue
- * @barrits-state cellsConfig
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
@@ -141,7 +132,18 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
   ];
 }
 
-/** The `cells` feature: the capability, its admin routes and the local/celld providers. */
+/**
+ * The `cells` feature: the capability, its admin routes and the local/celld providers.
+ *
+ * @barrits-trait ZenithCells
+ * @barrits-summary ZenithCells
+ * @barrits-provides cells-routes, cells
+ * @barrits-consumes
+ * @barrits-tags uses:queue
+ * @barrits-state cellsConfig
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCells",
   provides: ["cells-routes", "cells"],

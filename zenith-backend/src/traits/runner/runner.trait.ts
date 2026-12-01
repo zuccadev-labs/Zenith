@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Code runner: sandboxed Deno worker pool for executing user-submitted scripts, custom logic functions, and cloud functions. Memory/CPU limits, timeout enforcement.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithRunner
  * @barrits-summary ZenithRunner
  * @barrits-provides runner-routes, runner, codeRunner
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const RunnerTrait = createTraitDescriptor({
   name: "ZenithRunner",
   provides: ["runner-routes", "runner", "codeRunner"],

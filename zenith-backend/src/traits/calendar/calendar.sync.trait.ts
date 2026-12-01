@@ -16,14 +16,6 @@
  *   - Booking de slots (appointment scheduling)
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
- *
- * @barrits-trait
- * @barrits-summary ZenithCalendarSync
- * @barrits-provides calendar_routes, calendarSync
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -193,6 +185,14 @@ const CALENDAR_SCHEMA = {
  * synced events to CRM records by attendee email, manages bookable slots, detects conflicts and
  * serves iCal feeds. Provides the `calendarSync` API and the `/zen/calendar/*` routes; consumes
  * `cloud` and `db`.
+ *
+ * @barrits-trait ZenithCalendarSync
+ * @barrits-summary ZenithCalendarSync
+ * @barrits-provides calendar_routes, calendarSync
+ * @barrits-consumes cloud, db
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCalendarSync",

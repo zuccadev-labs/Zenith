@@ -1,13 +1,5 @@
 /**
  * Parse Server-compatible schema management: add/update/delete columns, set CLP (class-level permissions), validate objects against schema, system class protection.
- *
- * @barrits-trait
- * @barrits-summary ZenithSchemaManagement
- * @barrits-provides schema-routes, schema, schemaValidator
- * @barrits-consumes db
- * @barrits-state schemas, systemClasses
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -51,6 +43,15 @@ function codeSchema(className: string): any {
   };
 }
 
+/**
+ * @barrits-trait ZenithSchemaManagement
+ * @barrits-summary ZenithSchemaManagement
+ * @barrits-provides schema-routes, schema, schemaValidator
+ * @barrits-consumes db
+ * @barrits-state schemas, systemClasses
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const SchemaManagementTrait = createTraitDescriptor({
   name: "ZenithSchemaManagement",
   provides: ["schema-routes", "schema", "schemaValidator"],

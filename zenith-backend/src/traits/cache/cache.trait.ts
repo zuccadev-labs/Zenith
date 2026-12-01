@@ -1,20 +1,20 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Cache facade: in-memory LRU + Redis adapter, TTL-based expiry, tag-based invalidation, write-through/write-behind patterns, cache stampede prevention.
- *
- * @barrits-trait
- * @barrits-summary ZenithCache
- * @barrits-provides cache-routes, cache, cacheManager
- * @barrits-consumes
- * @barrits-state store, adapter
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 /**
  * Cache trait: an in-memory LRU cache (or a Redis adapter) with TTL expiry and tag-based
  * invalidation, exposed as `cache` and over `/cache/:key`.
+ *
+ * @barrits-trait ZenithCache
+ * @barrits-summary ZenithCache
+ * @barrits-provides cache-routes, cache, cacheManager
+ * @barrits-consumes
+ * @barrits-state store, adapter
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCache",

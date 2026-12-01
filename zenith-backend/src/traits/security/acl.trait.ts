@@ -1,7 +1,10 @@
 /**
  * Parse Server-compatible ACL (Access Control List) and CLP (Class-Level Permissions) enforcement. Role inheritance, public read/write, per-user grants, master key bypass.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithACL
  * @barrits-summary ZenithACL
  * @barrits-provides acl, aclEnforcer
  * @barrits-consumes db
@@ -9,8 +12,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const ACLTrait = createTraitDescriptor({
   name: "ZenithACL",
   provides: ["acl", "aclEnforcer"],

@@ -10,12 +10,6 @@
  *
  * El registro persistente y la reproducción son de `EventStreamingTrait` (`features.events`), que se
  * suscribe a este bus.
- *
- * @barrits-trait
- * @barrits-summary ZenithEventBus
- * @barrits-provides events, eventBus
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -61,6 +55,13 @@ export function createEventBus(
   return bus;
 }
 
+/**
+ * @barrits-trait ZenithEventBus
+ * @barrits-summary ZenithEventBus
+ * @barrits-provides events, eventBus
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const EventBusTrait = createTraitDescriptor({
   name: "ZenithEventBus",
   provides: ["events", "eventBus"],

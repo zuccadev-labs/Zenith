@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * AI agent layer: multi-provider LLM access (Anthropic, OpenAI, Ollama), tool-calling registry, ReAct loop, conversation memory, prompt templates, cost tracking.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithAI
  * @barrits-summary ZenithAI
  * @barrits-provides ai-routes, ai, aiProvider
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const AITrait = createTraitDescriptor({
   name: "ZenithAI",
   provides: ["ai-routes", "ai", "aiProvider"],

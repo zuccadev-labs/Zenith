@@ -1,14 +1,5 @@
 /**
  * Compliance engine: immutable audit trail (append-only, signed), PII registry with field-level encryption, GDPR/SOC2/HIPAA support, data retention policies, breach notification hooks.
- *
- * @barrits-trait
- * @barrits-summary ZenithCompliance
- * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
- * @barrits-consumes db
- * @barrits-tags uses:vault
- * @barrits-state auditLog, piiFields
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey } from "../../core/crypto.ts";
@@ -61,6 +52,16 @@ export type DataClassification =
   | "pii"
   | "phi";
 
+/**
+ * @barrits-trait ZenithCompliance
+ * @barrits-summary ZenithCompliance
+ * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
+ * @barrits-consumes db
+ * @barrits-tags uses:vault
+ * @barrits-state auditLog, piiFields
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const ComplianceTrait = createTraitDescriptor({
   name: "ZenithCompliance",
   provides: ["compliance-routes", "compliance", "auditLogger", "piiRegistry"],

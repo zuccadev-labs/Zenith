@@ -17,14 +17,6 @@
  *   para otra que sí lo tenga.
  * - **API HTTP** (solo master key): `POST /queue/enqueue`, `GET /queue/jobs?status=` y
  *   `POST /queue/jobs/:jobId/retry`.
- *
- * @barrits-trait
- * @barrits-summary ZenithJobQueue
- * @barrits-provides queue-routes, queue, jobQueue
- * @barrits-consumes db
- * @barrits-tags uses:metric-registry
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { claimDue, isLeased } from "../../core/outbox.ts";
@@ -353,5 +345,13 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
 /**
  * Durable job queue trait: jobs are `_Job` records, so they survive restarts and are shared
  * between instances without duplication; workers register per job type (`/queue/*` routes).
+ *
+ * @barrits-trait ZenithJobQueue
+ * @barrits-summary ZenithJobQueue
+ * @barrits-provides queue-routes, queue, jobQueue
+ * @barrits-consumes db
+ * @barrits-tags uses:metric-registry
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const JobQueueTrait: AnyTraitDescriptor = createJobQueueTrait();

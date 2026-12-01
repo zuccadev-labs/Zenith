@@ -10,13 +10,6 @@
  *
  * Patrón Adaptador: cada plugin registra su propio Trait mediante
  * `registerPlugin()`. El motor los compone en el pipeline de Barrits.
- *
- * @barrits-trait
- * @barrits-summary ZenithPluginMarketplace
- * @barrits-provides marketplace_routes, pluginRegistry
- * @barrits-consumes db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -96,6 +89,13 @@ const PLUGIN_ADAPTERS = new Map<string, { manifest: PluginManifest; adapter: any
  * `/zen/plugins/*` HTTP API used by `zen plugin`: browse the catalog, install, enable, disable,
  * reconfigure and uninstall) and `pluginRegistry`, where plugins register their adapters at
  * startup. Installations are persisted through the `db` capability.
+ *
+ * @barrits-trait ZenithPluginMarketplace
+ * @barrits-summary ZenithPluginMarketplace
+ * @barrits-provides marketplace_routes, pluginRegistry
+ * @barrits-consumes db
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithPluginMarketplace",

@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Shell command execution trait for system-administration endpoints. Sandboxed via Deno permissions, command whitelist, audit trail, SoD (separation of duties) checks.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithShellAPI
  * @barrits-summary ZenithShellAPI
  * @barrits-provides shell-routes, shell, commandRunner
  * @barrits-consumes telemetry
@@ -10,8 +13,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const ShellApiTrait = createTraitDescriptor({
   name: "ZenithShellAPI",
   provides: ["shell-routes", "shell", "commandRunner"],

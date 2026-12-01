@@ -1,13 +1,5 @@
 /**
  * MongoDB adapter for Zenith — Document database integration.
- *
- * @barrits-trait
- * @barrits-summary ZenithDatabaseMongo
- * @barrits-provides database-crud, injectMongoPlugin
- * @barrits-consumes
- * @barrits-state mongo_plugin
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
@@ -261,6 +253,14 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
 
 /**
  * TRAIT BARRITS: Inyector del plugin en el ecosistema Zenith
+ *
+ * @barrits-trait ZenithDatabaseMongo
+ * @barrits-summary ZenithDatabaseMongo
+ * @barrits-provides database-crud, injectMongoPlugin
+ * @barrits-consumes
+ * @barrits-state mongo_plugin
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const DatabaseMongoTrait = createTraitDescriptor({
   name: "ZenithDatabaseMongo",

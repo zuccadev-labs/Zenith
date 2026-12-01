@@ -1,13 +1,5 @@
 /**
  * SaaS billing over a payments adapter (Stripe): customers, subscriptions, metered usage, invoices and the provider's webhook.
- *
- * @barrits-trait
- * @barrits-summary ZenithBilling
- * @barrits-provides billing-routes, billing, billingManager
- * @barrits-consumes db
- * @barrits-state billingAdapter
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { BillingAdapter } from "../../adapters/billing/types.ts";
@@ -45,6 +37,15 @@ function providerError(e: unknown): Response {
   throw e;
 }
 
+/**
+ * @barrits-trait ZenithBilling
+ * @barrits-summary ZenithBilling
+ * @barrits-provides billing-routes, billing, billingManager
+ * @barrits-consumes db
+ * @barrits-state billingAdapter
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const BillingTrait = createTraitDescriptor({
   name: "ZenithBilling",
   provides: ["billing-routes", "billing", "billingManager"],

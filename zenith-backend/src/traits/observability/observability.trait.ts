@@ -1,15 +1,6 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * OpenTelemetry traces, structured JSON logs, Prometheus-compatible metrics (with remote_write and Loki shipper for Phase 1.G). Telemetry middleware for inbound HTTP/WS/gRPC.
- *
- * @barrits-trait
- * @barrits-summary ZenithObservability
- * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
- * @barrits-consumes
- * @barrits-tags uses:database-crud, uses:cache
- * @barrits-state tracer, logger, metrics
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -99,6 +90,16 @@ export async function runReadyChecks(
   };
 }
 
+/**
+ * @barrits-trait ZenithObservability
+ * @barrits-summary ZenithObservability
+ * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
+ * @barrits-consumes
+ * @barrits-tags uses:database-crud, uses:cache
+ * @barrits-state tracer, logger, metrics
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const ObservabilityTrait = createTraitDescriptor({
   name: "ZenithObservability",
   provides: [

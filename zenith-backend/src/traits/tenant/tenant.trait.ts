@@ -1,14 +1,6 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Multi-tenant management: tenant registry, RLS (row-level security) enforcement, isolation strategies (shared/schema/db-per-tenant), per-tenant feature flags, tenant-scoped API keys.
- *
- * @barrits-trait
- * @barrits-summary ZenithTenant
- * @barrits-provides tenant-routes, tenant, tenantManager
- * @barrits-consumes db
- * @barrits-state tenants
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -39,6 +31,14 @@ export interface TenantConfig {
  * queries to a tenant by adding `_tenantId`) and `tenant-routes` (`POST /tenants`,
  * `GET /tenants`, `GET /tenants/:tenantId`). The registry is kept in memory and new tenants are
  * also written to the `_Tenant` class.
+ *
+ * @barrits-trait ZenithTenant
+ * @barrits-summary ZenithTenant
+ * @barrits-provides tenant-routes, tenant, tenantManager
+ * @barrits-consumes db
+ * @barrits-state tenants
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const TenantTrait = createTraitDescriptor({
   name: "ZenithTenant",

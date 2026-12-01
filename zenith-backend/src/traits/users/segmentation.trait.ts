@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * GDPR/LGPD-compliant user segmentation: dynamic segments based on rules, consent-aware exports, data subject access request (DSAR) fulfillment, right-to-be-forgotten.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithSegmentation
  * @barrits-summary ZenithSegmentation
  * @barrits-provides segmentation-routes, segmentation, audienceManager
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const SegmentationTrait = createTraitDescriptor({
   name: "ZenithSegmentation",
   provides: ["segmentation-routes", "segmentation", "audienceManager"],

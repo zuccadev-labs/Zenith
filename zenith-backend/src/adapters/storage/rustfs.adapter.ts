@@ -1,13 +1,5 @@
 /**
  * RustFS / S3-compatible storage adapter for Zenith — Object storage integration.
- *
- * @barrits-trait
- * @barrits-summary ZenithRustFSAdapter
- * @barrits-provides file-storage, injectRustFSPlugin
- * @barrits-consumes
- * @barrits-state rustfs_plugin
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { StorageAdapter } from "../../core/types.ts";
@@ -124,6 +116,14 @@ export function createRustFSAdapter(client: S3Client, bucket: string): StorageAd
 
 /**
  * TRAIT BARRITS: Inyector del plugin de almacenamiento en el ecosistema Zenith
+ *
+ * @barrits-trait ZenithRustFSAdapter
+ * @barrits-summary ZenithRustFSAdapter
+ * @barrits-provides file-storage, injectRustFSPlugin
+ * @barrits-consumes
+ * @barrits-state rustfs_plugin
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const StorageRustfsTrait = createTraitDescriptor({
   name: "ZenithRustFSAdapter",

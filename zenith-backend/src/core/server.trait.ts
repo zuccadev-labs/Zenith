@@ -1,14 +1,5 @@
 /**
  * Core Zenith server: builds the HTTP handler from all traits, initializes API keys, rate limiting, CORS, and app ID validation.
- *
- * @barrits-trait
- * @barrits-summary ZenithCoreServer
- * @barrits-provides getHandler, initKeys, mintInternalToken
- * @barrits-consumes authentication, ratelimit, telemetry
- * @barrits-tags uses:billing-metering
- * @barrits-state serverInstance
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -28,6 +19,16 @@ import type { RateLimitStore } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { signInternalToken } from "../security/internal-token.ts";
 
+/**
+ * @barrits-trait ZenithCoreServer
+ * @barrits-summary ZenithCoreServer
+ * @barrits-provides getHandler, initKeys, mintInternalToken
+ * @barrits-consumes authentication, ratelimit, telemetry
+ * @barrits-tags uses:billing-metering
+ * @barrits-state serverInstance
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const ServerTrait = createTraitDescriptor({
   name: "ZenithCoreServer",
   provides: ["getHandler", "initKeys", "mintInternalToken"],

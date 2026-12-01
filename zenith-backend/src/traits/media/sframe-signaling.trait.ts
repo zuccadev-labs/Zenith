@@ -1,7 +1,10 @@
 /**
  * WebRTC SFrame selective-encryption signaling: per-participant key distribution for selective forward secrecy, room-based key rotation, sender/receiver scope negotiation.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithSFrameSignaling
  * @barrits-summary ZenithSFrameSignaling
  * @barrits-provides sframe-signaling-routes, sframe-signaling, signaling
  * @barrits-consumes db
@@ -9,8 +12,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const SFrameSignalingTrait = createTraitDescriptor({
   name: "ZenithSFrameSignaling",
   provides: ["sframe-signaling-routes", "sframe-signaling", "signaling"],

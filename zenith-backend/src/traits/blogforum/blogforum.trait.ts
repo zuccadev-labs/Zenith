@@ -6,14 +6,6 @@
  * Forum: categorías, hilos, respuestas, votos, resolución de respuesta.
  * Ambos usan el patrón polimórfico del CollaborationTrait para
  * Comments y Attachments — no duplica lógica.
- *
- * @barrits-trait
- * @barrits-summary ZenithBlogForum
- * @barrits-provides blogforum_routes, blog, forum
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -105,6 +97,14 @@ function readingTime(bodyText?: string): number {
 /**
  * Blog and forum trait: blog posts (drafts, tags, SEO, paywall) and forum categories, threads,
  * replies, votes and accepted answers, under `/zen/blog/*`, `/zen/forum/*` and `/zen/content/vote`.
+ *
+ * @barrits-trait ZenithBlogForum
+ * @barrits-summary ZenithBlogForum
+ * @barrits-provides blogforum_routes, blog, forum
+ * @barrits-consumes cloud, db
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithBlogForum",

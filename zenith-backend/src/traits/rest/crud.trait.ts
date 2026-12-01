@@ -16,15 +16,6 @@
  *
  * One server class is open to clients: `_Installation` (Parse `/installations`), so a device registers itself
  * with or without a session; create, get and update only, its own installation only (installations.ts).
- *
- * @barrits-trait
- * @barrits-summary ZenithRestCrud
- * @barrits-provides crud-routes, crud
- * @barrits-consumes cloud, db, schema
- * @barrits-tags uses:events, uses:federation
- * @barrits-state registeredCollections
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -78,6 +69,16 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
     headers: { "content-type": "application/json", ...headers },
   });
 
+/**
+ * @barrits-trait ZenithRestCrud
+ * @barrits-summary ZenithRestCrud
+ * @barrits-provides crud-routes, crud
+ * @barrits-consumes cloud, db, schema
+ * @barrits-tags uses:events, uses:federation
+ * @barrits-state registeredCollections
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const RestCrudTrait = createTraitDescriptor({
   name: "ZenithRestCrud",
   provides: ["crud-routes", "crud"],

@@ -1,7 +1,10 @@
 /**
  * WASM-based edge computing runtime: deploy WASM modules that execute on edge nodes close to users, V8 isolate pooling, request/response transformation.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithEdge
  * @barrits-summary ZenithEdge
  * @barrits-provides edge-routes, edge, edgeRuntime
  * @barrits-consumes db
@@ -9,8 +12,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const EdgeTrait = createTraitDescriptor({
   name: "ZenithEdge",
   provides: ["edge-routes", "edge", "edgeRuntime"],

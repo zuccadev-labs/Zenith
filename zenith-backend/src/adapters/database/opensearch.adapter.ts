@@ -1,13 +1,5 @@
 /**
  * OpenSearch / Elasticsearch adapter for Zenith — Full-text and vector search.
- *
- * @barrits-trait
- * @barrits-summary ZenithOpenSearch
- * @barrits-provides search-engine, injectOpenSearchPlugin
- * @barrits-consumes
- * @barrits-state opensearch_plugin
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { SearchAdapter } from "../../core/types.ts";
@@ -89,6 +81,14 @@ export function createOpenSearchAdapter(client: any): SearchAdapter {
 
 /**
  * TRAIT BARRITS: Inyector del motor de Búsqueda OpenSearch
+ *
+ * @barrits-trait ZenithOpenSearch
+ * @barrits-summary ZenithOpenSearch
+ * @barrits-provides search-engine, injectOpenSearchPlugin
+ * @barrits-consumes
+ * @barrits-state opensearch_plugin
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const OpenSearchTrait = createTraitDescriptor({
   name: "ZenithOpenSearch",

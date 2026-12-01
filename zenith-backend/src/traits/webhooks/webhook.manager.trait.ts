@@ -21,14 +21,6 @@
  * - **En caliente:** con la pieza `webhooks` apagada (`/zen/features`) no se encolan ni se entregan
  *   mensajes. Un endpoint pausado acumula los mensajes y los entrega al reanudarse; uno sin verificar
  *   no recibe eventos, porque todavía no consta su consentimiento.
- *
- * @barrits-trait
- * @barrits-summary ZenithWebhookManager
- * @barrits-provides webhook_mgmt_routes, webhookManager
- * @barrits-consumes db
- * @barrits-tags uses:events, uses:cloud, uses:runtime-features, uses:metric-registry
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -727,5 +719,13 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
 /**
  * Webhook manager trait: endpoints subscribed to bus events receive them signed (Standard
  * Webhooks), through a database outbox with retries; managed under `/zen/webhooks`.
+ *
+ * @barrits-trait ZenithWebhookManager
+ * @barrits-summary ZenithWebhookManager
+ * @barrits-provides webhook_mgmt_routes, webhookManager
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:cloud, uses:runtime-features, uses:metric-registry
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const WebhookManagerTrait: AnyTraitDescriptor = createWebhookManagerTrait();

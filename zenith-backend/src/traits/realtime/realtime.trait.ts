@@ -4,8 +4,14 @@
  *
  * `liveQuery.publish` delivers a write to this replica's sockets and hands it to the fan-out (fanout.ts), which
  * carries it to the other replicas; `liveQuery.useFanout` installs one (the boot does, from `liveQuery.fanout`).
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { sessionAuthenticator } from "../../core/ws.ts";
+import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
+import { type LiveQueryFanout, localFanout } from "./fanout.ts";
+
+/**
+ * @barrits-trait ZenithRealtime
  * @barrits-summary ZenithRealtime
  * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
  * @barrits-consumes db, schema
@@ -14,11 +20,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { sessionAuthenticator } from "../../core/ws.ts";
-import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
-import { type LiveQueryFanout, localFanout } from "./fanout.ts";
-
 export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
   provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery"],

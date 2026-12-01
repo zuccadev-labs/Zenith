@@ -1,13 +1,5 @@
 /**
  * ScyllaDB / Cassandra adapter for Zenith — Wide-column database integration.
- *
- * @barrits-trait
- * @barrits-summary ZenithDatabaseScylla
- * @barrits-provides database-crud, injectScyllaPlugin
- * @barrits-consumes
- * @barrits-state scylla_plugin
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
@@ -277,6 +269,14 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
 
 /**
  * TRAIT BARRITS: Inyector del plugin de ScyllaDB
+ *
+ * @barrits-trait ZenithDatabaseScylla
+ * @barrits-summary ZenithDatabaseScylla
+ * @barrits-provides database-crud, injectScyllaPlugin
+ * @barrits-consumes
+ * @barrits-state scylla_plugin
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const DatabaseScyllaTrait = createTraitDescriptor({
   name: "ZenithDatabaseScylla",

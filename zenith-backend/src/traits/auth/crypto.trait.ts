@@ -1,8 +1,12 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Argon2id password hashing, HMAC-SHA256 signing, AES-256-GCM symmetric encryption (Fortune 500-grade).
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { randomBytes, randomHex, sha256Hex, toHex } from "../../core/crypto.ts";
+
+/**
+ * @barrits-trait ZenithCrypto
  * @barrits-summary ZenithCrypto
  * @barrits-provides crypto-routes, hash, hmac, encrypt, decrypt
  * @barrits-consumes
@@ -10,9 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { randomBytes, randomHex, sha256Hex, toHex } from "../../core/crypto.ts";
-
 export const CryptoTrait = createTraitDescriptor({
   name: "ZenithCrypto",
   provides: ["crypto-routes", "hash", "hmac", "encrypt", "decrypt"],

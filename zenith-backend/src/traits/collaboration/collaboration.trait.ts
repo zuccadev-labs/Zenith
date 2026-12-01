@@ -10,14 +10,6 @@
  * Smart DB Routing:
  *   - Note, Task, Attachment → MongoDB
  *   - Comment               → MongoDB (con TTL opcional para cleanup)
- *
- * @barrits-trait
- * @barrits-summary ZenithCollaboration
- * @barrits-provides collaboration_routes, collaboration
- * @barrits-consumes cloud, db, fileStore, storage
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -81,6 +73,14 @@ const COLLAB_SCHEMAS = {
  * Collaboration trait: notes, tasks, comments and attachments that can be linked to a record of
  * any class through `targetClassName` + `targetId` (`/zen/notes`, `/zen/tasks`, `/zen/comments`,
  * `/zen/attachments`).
+ *
+ * @barrits-trait ZenithCollaboration
+ * @barrits-summary ZenithCollaboration
+ * @barrits-provides collaboration_routes, collaboration
+ * @barrits-consumes cloud, db, fileStore, storage
+ * @barrits-tags uses:events
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCollaboration",

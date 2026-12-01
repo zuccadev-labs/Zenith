@@ -28,13 +28,6 @@
  *   sustituía, porque vuelve a resolverse desde el registro global de Cloud Code.
  * - **Triggers after\*:** si el hook falla, se registra y no se deshace la operación ya hecha. Los
  *   before\* sí la detienen.
- *
- * @barrits-trait
- * @barrits-summary ZenithCloudHooks
- * @barrits-provides hooks_routes, cloudHooks
- * @barrits-consumes cloud, db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -437,4 +430,12 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
   });
 }
 
+/**
+ * @barrits-trait ZenithCloudHooks
+ * @barrits-summary ZenithCloudHooks
+ * @barrits-provides hooks_routes, cloudHooks
+ * @barrits-consumes cloud, db
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const CloudHooksTrait: AnyTraitDescriptor = createCloudHooksTrait();

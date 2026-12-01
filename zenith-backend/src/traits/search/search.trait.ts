@@ -5,14 +5,6 @@
  * Indexa Contact, Deal, Lead, Account, Product, Note (bodyText)
  * en un solo endpoint unificado con relevancia por score.
  * Reutiliza el FilterParser de trait-utils para condiciones avanzadas.
- *
- * @barrits-trait
- * @barrits-summary ZenithSearch
- * @barrits-provides search_routes, search
- * @barrits-consumes db
- * @barrits-tags uses:vectordb
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -39,6 +31,14 @@ const SEARCH_INDEX: Record<string, string[]> = {
  * Search trait: one full-text search endpoint over the business classes (contacts, deals, leads,
  * accounts, products, notes…) ranked by score, plus suggestions (`/zen/search`,
  * `/zen/search/suggest`).
+ *
+ * @barrits-trait ZenithSearch
+ * @barrits-summary ZenithSearch
+ * @barrits-provides search_routes, search
+ * @barrits-consumes db
+ * @barrits-tags uses:vectordb
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithSearch",

@@ -1,7 +1,11 @@
 /**
  * iPaaS-style workflow engine: define trigger→action pipelines, schedule with cron, retry policies, conditional branching, error handling, persistent execution history.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { safeFetch } from "../../security/outbound-http.ts";
+
+/**
+ * @barrits-trait ZenithWorkflow
  * @barrits-summary ZenithWorkflow
  * @barrits-provides workflow-routes, workflow, workflowEngine
  * @barrits-consumes cloud, db
@@ -10,9 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { safeFetch } from "../../security/outbound-http.ts";
-
 export const WorkflowTrait = createTraitDescriptor({
   name: "ZenithWorkflow",
   provides: ["workflow-routes", "workflow", "workflowEngine"],

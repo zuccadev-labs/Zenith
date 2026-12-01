@@ -1,7 +1,11 @@
 /**
  * gRPC server with mTLS, SPKI pinning (per ADR-002), reflection support, and protocol-buffer codecs for cluster-internal RPC and external clients.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { Buffer } from "node:buffer";
+
+/**
+ * @barrits-trait ZenithgRPC
  * @barrits-summary ZenithgRPC
  * @barrits-provides grpc, grpc-server
  * @barrits-consumes telemetry
@@ -10,9 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { Buffer } from "node:buffer";
-
 export const gRPCTrait = createTraitDescriptor({
   name: "ZenithgRPC",
   provides: ["grpc", "grpc-server"],

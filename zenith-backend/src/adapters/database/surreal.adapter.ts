@@ -1,13 +1,5 @@
 /**
  * SurrealDB adapter for Zenith — Multi-model (document + graph + SQL) database integration.
- *
- * @barrits-trait
- * @barrits-summary ZenithDatabaseSurreal
- * @barrits-provides database-crud, surreal-client
- * @barrits-consumes
- * @barrits-state surrealAdapter, surrealClient
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
@@ -428,6 +420,14 @@ export function createSurrealAdapter(client: SurrealClient): DatabaseAdapter {
 
 /**
  * TRAIT BARRITS: Inyector del adaptador SurrealDB en el ecosistema Zenith.
+ *
+ * @barrits-trait ZenithDatabaseSurreal
+ * @barrits-summary ZenithDatabaseSurreal
+ * @barrits-provides database-crud, surreal-client
+ * @barrits-consumes
+ * @barrits-state surrealAdapter, surrealClient
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const DatabaseSurrealTrait = createTraitDescriptor({
   name: "ZenithDatabaseSurreal",

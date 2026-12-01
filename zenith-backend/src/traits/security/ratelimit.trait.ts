@@ -1,14 +1,6 @@
 /**
  * Request limits counted in fixed windows, in this process's memory or in MongoDB shared by every replica
  * (security/rate-limit-store.ts). The pipeline's per-IP limit and the per-key limit of the API keys count here.
- *
- * @barrits-trait
- * @barrits-summary ZenithRateLimit
- * @barrits-provides ratelimit-routes, ratelimit, rateLimiter
- * @barrits-consumes telemetry
- * @barrits-state rateLimitStore
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { memoryRateLimitStore, type RateLimitStore } from "../../security/rate-limit-store.ts";
@@ -16,6 +8,15 @@ import { memoryRateLimitStore, type RateLimitStore } from "../../security/rate-l
 /** The window the admin routes look at: the pipeline's limits are per minute. */
 const ADMIN_WINDOW_MS = 60_000;
 
+/**
+ * @barrits-trait ZenithRateLimit
+ * @barrits-summary ZenithRateLimit
+ * @barrits-provides ratelimit-routes, ratelimit, rateLimiter
+ * @barrits-consumes telemetry
+ * @barrits-state rateLimitStore
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const RateLimitTrait = createTraitDescriptor({
   name: "ZenithRateLimit",
   provides: ["ratelimit-routes", "ratelimit", "rateLimiter"],

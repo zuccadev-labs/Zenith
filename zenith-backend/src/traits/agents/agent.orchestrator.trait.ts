@@ -1,14 +1,5 @@
 /**
  * Agent orchestrator: define agents with system prompts and tools, execute ReAct loop (Thought → Action → Observation), persist conversation history, support multi-agent handoff.
- *
- * @barrits-trait
- * @barrits-summary ZenithAgentOrchestrator
- * @barrits-provides agent-orchestrator-routes, agent-orchestrator, agents
- * @barrits-consumes
- * @barrits-tags uses:ai
- * @barrits-state agents, agentTools
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -63,6 +54,16 @@ export interface AgentRunResult {
   durationMs: number;
 }
 
+/**
+ * @barrits-trait ZenithAgentOrchestrator
+ * @barrits-summary ZenithAgentOrchestrator
+ * @barrits-provides agent-orchestrator-routes, agent-orchestrator, agents
+ * @barrits-consumes
+ * @barrits-tags uses:ai
+ * @barrits-state agents, agentTools
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const AgentOrchestratorTrait = createTraitDescriptor({
   name: "ZenithAgentOrchestrator",
   provides: ["agent-orchestrator-routes", "agent-orchestrator", "agents"],

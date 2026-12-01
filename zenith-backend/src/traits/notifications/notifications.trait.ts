@@ -9,14 +9,6 @@
  * Con `enginePush` (engine-push de zutool, por su socket) cada notificación llega además a los
  * dispositivos, Telegram, Slack o email que el usuario tenga suscritos (titular
  * `zenith:<app>:<userId>`), sin esperar. Si engine-push no contesta, queda solo in-app, como antes.
- *
- * @barrits-trait
- * @barrits-summary ZenithNotifications
- * @barrits-provides notifications_routes, notifications
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events, uses:enginePush
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -63,6 +55,14 @@ function pushSSE(userId: string, payload: unknown): void {
  * Notifications trait: in-app notifications with read state under `/zen/notifications`, streamed
  * live over Server-Sent Events at `/zen/notifications/stream`, and also delivered through
  * engine-push when `enginePush` is configured.
+ *
+ * @barrits-trait ZenithNotifications
+ * @barrits-summary ZenithNotifications
+ * @barrits-provides notifications_routes, notifications
+ * @barrits-consumes cloud, db
+ * @barrits-tags uses:events, uses:enginePush
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithNotifications",

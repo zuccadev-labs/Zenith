@@ -1,7 +1,12 @@
 /**
  * ZeroMQ-based cluster transport for ultra-low latency inter-node messaging via Rust FFI.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+let clusterLib: Deno.DynamicLibrary<any> | null = null;
+
+/**
+ * @barrits-trait ZenithZeroMQ
  * @barrits-summary ZenithZeroMQ
  * @barrits-provides cluster-transport
  * @barrits-consumes
@@ -9,10 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
-let clusterLib: Deno.DynamicLibrary<any> | null = null;
-
 export const ZeroMQTrait = createTraitDescriptor({
   name: "ZenithZeroMQ",
   provides: ["cluster-transport"],

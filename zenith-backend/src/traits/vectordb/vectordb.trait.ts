@@ -1,13 +1,5 @@
 /**
  * Vector database for semantic search and RAG: pluggable embedders (Ollama, OpenAI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.
- *
- * @barrits-trait
- * @barrits-summary ZenithVectorDB
- * @barrits-provides vectordb-routes, vectordb, vectorStore
- * @barrits-consumes db
- * @barrits-state collections, embedder, vectorAdapter
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -73,6 +65,15 @@ function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
 }
 
+/**
+ * @barrits-trait ZenithVectorDB
+ * @barrits-summary ZenithVectorDB
+ * @barrits-provides vectordb-routes, vectordb, vectorStore
+ * @barrits-consumes db
+ * @barrits-state collections, embedder, vectorAdapter
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const VectorDBTrait = createTraitDescriptor({
   name: "ZenithVectorDB",
   provides: ["vectordb-routes", "vectordb", "vectorStore"],
