@@ -7,7 +7,8 @@
  * Who may do what (the routes are open to signed-in users, `access: "user"`, except creating categories and
  * granting premium access):
  * - A published post is read by every user; a draft or an archived post only by its author. A premium post is
- *   listed without its body (`locked: true`) for anyone who is not its author nor entitled. A user is entitled
+ *   listed without its body (`locked: true`) for anyone who is not its author nor entitled; so is a premium forum
+ *   thread, which also hides its replies and takes no reply from them. A user is entitled
  *   when the billing piece says it has an active subscription (`hasActiveSubscription`, optionally to the prices
  *   set with `configurePremium`) or when an operator granted it access (`PremiumGrant`, master-only routes under
  *   `/zen/blog/premium/grants`). Without billing composed, only grants count.
@@ -262,6 +263,15 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         return post;
       }
       const { body: _b, bodyText: _t, ...rest } = post;
+      return { ...rest, locked: true };
+    };
+
+    /** A premium thread without its body (and, opened, without its replies) for whoever postView would lock. */
+    const threadView = async (thread: any, ctx: any, isEntitled: () => Promise<boolean>) => {
+      if (!thread?.isPremium || ctx?.master || isAuthor(thread, ctx) || (await isEntitled())) {
+        return thread;
+      }
+      const { body: _b, bodyText: _t, replies: _r, ...rest } = thread;
       return { ...rest, locked: true };
     };
 
@@ -557,16 +567,19 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         const safeOrder = typeof order === "string" && /^-?[A-Za-z]{1,64}$/.test(order)
           ? order
           : "-lastReplyAt";
-        return {
-          results: sortResults(all, safeOrder).slice(skip || 0, (skip || 0) + (limit || 100)),
-        };
+        const isEntitled = entitlementOf(ctx);
+        const page = sortResults(all, safeOrder).slice(skip || 0, (skip || 0) + (limit || 100));
+        return { results: await Promise.all(page.map((t: any) => threadView(t, ctx, isEntitled))) };
       },
 
-      /** A thread with its replies (oldest first). */
+      /** A thread with its replies (oldest first); a premium one is locked like a premium post. */
       async getThread(objectId: string, ctx: any = { master: true }) {
         const thread = await threadFor(objectId, ctx);
         await db.update("ForumThread", { objectId }, { viewCount: (thread.viewCount ?? 0) + 1 })
           .catch(() => {});
+        const isEntitled = entitlementOf(ctx);
+        const locked = await threadView(thread, ctx, isEntitled);
+        if (locked !== thread) return locked;
         const replies = await db.find("ForumReply", { "thread.objectId": objectId });
         return { ...thread, replies: sortResults(replies, "createdAt") };
       },
@@ -637,6 +650,9 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         const thread = await threadFor(threadId, ctx);
         if (thread.status === "closed" && !ctx?.master) {
           throw ZenithErrors.forbidden("El hilo está cerrado.");
+        }
+        if ((await threadView(thread, ctx, entitlementOf(ctx))) !== thread) {
+          throw ZenithErrors.forbidden("Premium thread: replying needs premium access.");
         }
         let parent = null;
         if (parentId !== undefined && parentId !== null) {

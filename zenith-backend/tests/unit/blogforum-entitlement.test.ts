@@ -237,3 +237,35 @@ Deno.test("forum: private categories are read and posted to by their members onl
     "a removed member loses the category",
   );
 });
+
+Deno.test("premium: a premium forum thread is locked (no body, no replies, no replying) unless entitled", async () => {
+  const { call } = setup();
+  const cat = (await call(master, "POST", "/zen/forum/categories", { name: "General" })).body;
+  const t = (await call(user("author"), "POST", "/zen/forum/threads", {
+    title: "Pro tips",
+    categoryId: cat.objectId,
+    bodyText: "the secret",
+  })).body;
+  await call(master, "PUT", `/zen/forum/threads/${t.objectId}`, { isPremium: true });
+  await call(user("author"), "POST", `/zen/forum/threads/${t.objectId}/replies`, {
+    body: { t: "r" },
+  });
+
+  const open = async (u: string) =>
+    (await call(user(u), "GET", `/zen/forum/threads/${t.objectId}`)).body;
+  const locked = await open("u2");
+  assertEquals([locked.locked, locked.bodyText, locked.replies], [true, undefined, undefined]);
+  const listed = (await call(user("u2"), "GET", "/zen/forum/threads")).body.results[0];
+  assertEquals([listed.locked, listed.bodyText], [true, undefined]);
+  assertEquals(
+    (await call(user("u2"), "POST", `/zen/forum/threads/${t.objectId}/replies`, {
+      body: { t: "x" },
+    })).status,
+    403,
+  );
+  assertEquals((await open("author")).replies.length, 1);
+
+  await call(master, "PUT", "/zen/blog/premium/grants/u2", {});
+  const full = await open("u2");
+  assertEquals([full.locked, full.bodyText, full.replies.length], [undefined, "the secret", 1]);
+});
