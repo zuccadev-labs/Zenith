@@ -10,11 +10,31 @@ repositorio.
 
 ## Imagen
 
-Ningún pipeline publica la imagen en GHCR. Los valores por defecto de `image`
-(`ghcr.io/zuccadev-labs/zenith-backend` en `values.yaml`; `ghcr.io` + `zuccadev-labs/zenith-backend:v1.0.0` en
-`values-prod.yaml`) apuntan a una imagen que no existe. La CI sube la imagen desde `main` al registro Zot como
+Por defecto el chart usa `ghcr.io/zuccadev-labs/zenith-backend:<appVersion>`. `appVersion` de `Chart.yaml` es la
+versión del motor (`zenith-backend/deno.json`), y el trabajo `ghcr` de `.github/workflows/release.yml` construye la
+imagen y la sube ahí cuando el mantenedor empuja una etiqueta `zenith-v<versión>`: analizada con Trivy, firmada
+sin clave con cosign (Sigstore, la identidad OIDC del workflow) y con la atestación de procedencia de GitHub. El
+trabajo se añadió después de la 0.2.0, así que la primera imagen en GHCR llega con la siguiente versión del motor;
+hasta entonces, se usa la imagen del CI en Zot.
+
+En producción, fija el digest:
+
+```bash
+--set image.digest=sha256:<digest>
+```
+
+Para verificar una imagen de GHCR:
+
+```bash
+cosign verify ghcr.io/zuccadev-labs/zenith-backend@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/zuccadev-labs/Zenith/.github/workflows/release.yml@refs/tags/zenith-v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/zuccadev-labs/zenith-backend@sha256:<digest> -R zuccadev-labs/Zenith
+```
+
+El CI también sube la imagen de cada commit de `main` al registro Zot como
 `<registry>/zenith/zenith-backend:<commit sha>`, firmada con cosign (`docs/development/06-registro-de-imagenes.md`).
-Hay que sobrescribir la imagen con esa, preferiblemente por digest:
+Para desplegar una de esas:
 
 ```bash
 --set image.registry=<registry> \
@@ -23,7 +43,7 @@ Hay que sobrescribir la imagen con esa, preferiblemente por digest:
 --set image.digest=sha256:<digest>
 ```
 
-Con `image.tag` vacío el chart usa `appVersion` de `Chart.yaml` (`1.0.0`), nunca `latest`.
+Con `image.tag` vacío el chart usa `appVersion`, nunca `latest`.
 
 ## En resumen
 
@@ -31,7 +51,7 @@ Con `image.tag` vacío el chart usa `appVersion` de `Chart.yaml` (`1.0.0`), nunc
 helm install zenith k8s/helm/zenith \
   --namespace zenith --create-namespace \
   --values k8s/helm/zenith/values-prod.yaml \
-  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
+  --set image.digest=sha256:<digest>
 ```
 
 ## Requisitos previos
@@ -100,11 +120,11 @@ kubectl -n zenith create secret generic zenith-secrets \
   --from-literal=RUSTFS_ACCESS_KEY='…' \
   --from-literal=RUSTFS_SECRET_KEY='…'
 
-# 2. Instalar con los valores de producción y la imagen de Zot (ver Imagen)
+# 2. Instalar con los valores de producción y la imagen de GHCR fijada por digest (ver Imagen)
 helm install zenith k8s/helm/zenith \
   --namespace zenith \
   --values k8s/helm/zenith/values-prod.yaml \
-  --set image.registry=<registry> --set image.repository=zenith/zenith-backend --set image.tag=<commit sha>
+  --set image.digest=sha256:<digest>
 ```
 
 La imagen lee `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más, `zenith-backend/apps.config.ts`) y las
