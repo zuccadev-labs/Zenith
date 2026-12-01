@@ -13,7 +13,8 @@ const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const PASSWORD = "otra frase larga para zenith";
 
 Deno.test({
-  name: "business routes for users: collaboration, timeline, views, blog and E2EE keys",
+  name:
+    "business routes for users: collaboration, timeline, views, blog, E2EE keys, search, csv, graphql, tags and forum",
   ignore: !MONGO || !BIN || !LIB_DIR,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -168,6 +169,83 @@ Deno.test({
       assertEquals(got.body.publicKey, spki);
       const stored = await client.db(appId).collection("_E2EEKey").findOne({ userId: ana.id });
       assert(stored && !("privateKey" in stored) && stored.status === "active");
+
+      // ── search, csv export and graphql: through the CRUD, as /classes ─────────
+      const searched = async (token: string, q: string) =>
+        (await call("GET", `/zen/search?types=Deal,Vault&q=${q}`, { token })).body.results
+          .map((r: any) => r.objectId).sort();
+      assertEquals(await searched(bob.token, ""), [open], "bob reads only the public deal");
+      assertEquals(await searched(ana.token, ""), [mine, open].sort());
+      assertEquals(await searched(ana.token, "B"), [open], "case-insensitive $regex in MongoDB");
+      const csv = await handler!(
+        Object.assign(
+          new Request(`http://zenith.test/zen/csv/export/Deal?fields=name`, {
+            headers: { "X-Parse-Application-Id": appId, "X-Parse-Session-Token": bob.token },
+          }),
+          { __socketAddr: { hostname: "198.51.100.41" } },
+        ),
+      );
+      assertEquals((await csv.text()).trim().split("\n"), ["name", "b"]);
+      const gql = await call("POST", "/graphql", {
+        token: bob.token,
+        body: { query: `{ find(className: "Deal") { results } }` },
+      });
+      assertEquals(gql.body.data.find.results.map((r: any) => r.objectId), [open]);
+      const gqlVault = await call("POST", "/graphql", {
+        token: bob.token,
+        body: { query: `{ find(className: "Vault") { results } }` },
+      });
+      assertEquals(gqlVault.body.errors[0].extensions.code, 119, "CLP find closed");
+
+      // ── tags ──────────────────────────────────────────────────────────────────
+      const tag = await call("POST", "/zen/tags", { token: ana.token, body: { name: "mine" } });
+      assertEquals(tag.body.scope, "personal");
+      assertEquals(
+        (await call("POST", `/zen/tags/${tag.body.objectId}/assign`, {
+          token: ana.token,
+          body: { targetClassName: "Deal", targetId: mine },
+        })).status,
+        201,
+      );
+      assertEquals(
+        (await call("GET", `/zen/tags/record/Deal/${mine}`, { token: bob.token })).status,
+        404,
+      );
+      assertEquals((await call("GET", "/zen/tags", { token: bob.token })).body.results, []);
+
+      // ── premium posts and private categories ─────────────────────────────────
+      const premium = await call("POST", "/zen/blog/posts", {
+        token: ana.token,
+        body: { title: "premium", status: "published", body: { t: 1 } },
+      });
+      await call("PUT", `/zen/blog/posts/${premium.body.objectId}`, {
+        master: true,
+        body: { isPremium: true },
+      });
+      assertEquals(
+        (await call("GET", "/zen/blog/posts/premium", { token: bob.token })).body.locked,
+        true,
+      );
+      await call("PUT", `/zen/blog/premium/grants/${bob.id}`, { master: true, body: {} });
+      assertEquals(
+        (await call("GET", "/zen/blog/posts/premium", { token: bob.token })).body.body,
+        { t: 1 },
+      );
+      const staff = await call("POST", "/zen/forum/categories", {
+        master: true,
+        body: { name: "Staff", isPrivate: true },
+      });
+      const catIds = async (token: string) =>
+        (await call("GET", "/zen/forum/categories", { token })).body.results.map((c: any) =>
+          c.name
+        );
+      assertEquals(await catIds(bob.token), []);
+      await call("POST", `/zen/forum/categories/${staff.body.objectId}/members`, {
+        master: true,
+        body: { userId: bob.id },
+      });
+      assertEquals(await catIds(bob.token), ["Staff"]);
+      assertEquals(await catIds(ana.token), []);
     } finally {
       await client.db(appId).dropDatabase().catch(() => {});
       await client.close();

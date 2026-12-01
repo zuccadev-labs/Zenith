@@ -8,7 +8,7 @@
  * come from the CRUD (`crud.listClass`) as the caller, page by page, so the class must be in the schema and pass
  * its CLP `find`, the read ACL is in the database query, triggers and API key scopes apply, and server classes
  * and the traits' closed collections are refused for users. The columns come from an allowlist (the class's
- * export fields, or its schema fields), never `ACL`; the export stops at MAX_EXPORT_ROWS; and the CSV is written
+ * export fields and its schema fields), never `ACL`; the export stops at MAX_EXPORT_ROWS; and the CSV is written
  * as the pages arrive. A cell that starts with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`, so a spreadsheet
  * does not run it as a formula.
  *
@@ -211,12 +211,11 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
     const crud = deps.traits["crud"];
     const schema = deps.traits["schema"];
 
-    /** The columns `className` may export: its export fields, else its schema fields (never `ACL`). */
+    /** The columns `className` may export: its export fields and its schema fields (never `ACL`). */
     const allowedColumns = async (className: string): Promise<string[]> => {
-      if (EXPORT_FIELDS[className]) return EXPORT_FIELDS[className];
       const def = await schema?.resolve?.(className).catch(() => null);
       const names = Object.keys(def?.fields ?? {}).filter((k) => k !== "ACL");
-      return [...new Set([...SERVER_COLUMNS, ...names])];
+      return [...new Set([...(EXPORT_FIELDS[className] ?? SERVER_COLUMNS), ...names])];
     };
 
     const api = {

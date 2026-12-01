@@ -11,8 +11,8 @@
  * - `beforeFind`/`afterFind` triggers and API key scopes (`data:read` per class) apply as in `/classes`.
  *
  * The term becomes a case-insensitive `$regex` (escaped) on the class's searchable fields, so the database does
- * the matching; the score is computed on the rows it returns. Classes without a configured field list are
- * searched on their `String` fields from the schema.
+ * the matching; the score is computed on the rows it returns. A class is searched on its configured fields
+ * (SEARCH_INDEX) and on its `String` fields from the schema.
  *
  * `mode=semantic` (VectorDB) is the master key's: the vector index does not carry ACLs, so a user falls back
  * to the text search.
@@ -86,14 +86,17 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
     const vectordb = deps.traits["vectordb"];
     const MASTER = { master: true };
 
-    /** The fields to search in `className`: the configured ones, else its String fields in the schema. */
+    /**
+     * The fields to search in `className`: the configured ones (SEARCH_INDEX) plus its String fields in the
+     * schema, so a project's own class with the same name as a configured one is searched on its own fields.
+     */
     const fieldsOf = async (className: string): Promise<string[]> => {
-      if (SEARCH_INDEX[className]) return SEARCH_INDEX[className];
       const def = await schema?.resolve?.(className).catch(() => null);
-      return Object.entries(def?.fields ?? {})
+      const fromSchema = Object.entries(def?.fields ?? {})
         .filter(([k, f]: [string, any]) => f?.type === "String" && k !== "objectId")
         .map(([k]) => k)
         .slice(0, MAX_SCHEMA_FIELDS);
+      return [...new Set([...(SEARCH_INDEX[className] ?? []), ...fromSchema])];
     };
 
     /**
