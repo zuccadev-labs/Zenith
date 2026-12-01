@@ -292,8 +292,8 @@ laboratorio y `apps.config.ts` sin las IP del laboratorio.
 ### Lo que encontré el 2026-11-26 y no era un fallo
 
 El adaptador de MongoDB sí actualiza `updatedAt`: `buildUpdatePayload` descarta el valor que llega y pone
-`new Date()` en cada `update`. Lo había apuntado como pendiente, pero el código no lo hace. Falta una prueba que
-lo fije.
+`new Date()` en cada `update`. Lo había apuntado como pendiente, pero el código no lo hace. Desde el 2026-12-01 lo
+fija `tests/integration/mongo-adapter-updated-at.test.ts`.
 
 ### El CI corre en cada pull request (2026-11-19)
 
