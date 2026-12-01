@@ -3,7 +3,7 @@
  *
  * @barrits-trait
  * @barrits-summary ZenithACL
- * @barrits-provides acl-routes, acl, aclEnforcer
+ * @barrits-provides acl, aclEnforcer
  * @barrits-consumes db
  * @barrits-state roleCache
  * @barrits-stability experimental
@@ -13,7 +13,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 export const ACLTrait = createTraitDescriptor({
   name: "ZenithACL",
-  provides: ["acl-routes", "acl", "aclEnforcer"],
+  provides: ["acl", "aclEnforcer"],
   consumes: ["db"],
   state: ["roleCache"],
   runtimes: ["deno"],
@@ -111,70 +111,10 @@ export const ACLTrait = createTraitDescriptor({
       },
     };
 
-    const acl_routes = [
-      {
-        method: "POST" as const,
-        path: "/roles",
-        _openapi: {
-          summary: "Create a new role",
-          requestBody: {
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: { name: { type: "string" }, ACL: { type: "object" } },
-                  required: ["name"],
-                },
-              },
-            },
-          },
-        },
-        handler: async (req: Request) => {
-          const body = await req.json() as { name: string; ACL?: any };
-          const role = await traitApi.createRole(body.name, body.ACL);
-          return new Response(JSON.stringify(role), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-      {
-        method: "GET" as const,
-        path: "/roles",
-        _openapi: { summary: "List all roles" },
-        handler: async () => {
-          const roles = await db.find("_Role", {});
-          return new Response(JSON.stringify({ results: roles }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/roles/:roleName/users/:userId",
-        _openapi: {
-          summary: "Add a user to a role",
-          parameters: [
-            { name: "roleName", in: "path", required: true, schema: { type: "string" } },
-            { name: "userId", in: "path", required: true, schema: { type: "string" } },
-          ],
-        },
-        handler: async (req: Request) => {
-          const parts = new URL(req.url).pathname.split("/");
-          const roleName = decodeURIComponent(parts[2]);
-          const userId = parts[4];
-          await traitApi.addUserToRole(roleName, userId);
-          return new Response(JSON.stringify({ success: true }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-    ];
-
+    // No routes. Roles are Parse's `/roles`, which the router serves as `/classes/_Role` (core/router.ts):
+    // create with POST, add members with PUT and `users: {__op: "AddUnique", objects: [pointer]}`. The
+    // `/roles` routes this trait used to declare were shadowed by that alias and never ran.
     return {
-      "acl-routes": acl_routes,
       "acl": traitApi,
       "aclEnforcer": traitApi,
     };
