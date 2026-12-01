@@ -4,6 +4,7 @@
  * snapshot and flushes the logs. Against a fake receiver on localhost; the outbound rules (https only in
  * production, no credentials in the URL) refuse bad values at boot.
  */
+import { decodeWriteRequest, snappyDecode } from "../../src/observability/remote-write-wire.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { configureShipping, metricsToTimeSeries } from "../../src/observability/shipping.ts";
 import { ObservabilityTrait } from "../../src/traits/observability/observability.trait.ts";
@@ -19,7 +20,10 @@ function receiver() {
     got.push({
       path: new URL(req.url).pathname,
       headers: req.headers,
-      body: await req.json(),
+      // remote_write is protobuf + snappy; Loki takes JSON.
+      body: req.headers.get("content-encoding") === "snappy"
+        ? { timeseries: decodeWriteRequest(snappyDecode(new Uint8Array(await req.arrayBuffer()))) }
+        : await req.json(),
     });
     return new Response(null, { status: 204 });
   });

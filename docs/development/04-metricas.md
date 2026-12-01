@@ -51,9 +51,11 @@ con las etiquetas `job=zenith`, `app`, `level` y, si la hay, `service`. Autentic
   dentro del clúster. Las redirecciones no se siguen.
 - Arranca con el resto del trabajo en segundo plano y se para con `SIGTERM` o `SIGINT`: el proceso empuja una última
   instantánea y vacía el búfer de logs antes de salir (como mucho 5 s por pieza).
-- El formato de remote_write es el JSON que decidió el ADR, no protobuf con snappy. Lo he probado contra un receptor
-  falso en local (`tests/unit/telemetry-shipping.test.ts`), no contra Mimir, Cortex ni VictoriaMetrics, y el
-  receptor de Prometheus espera protobuf. Loki sí acepta JSON en `/loki/api/v1/push`.
+- El formato de remote_write es el de la spec 1.0: un `WriteRequest` en protobuf comprimido con snappy
+  (`src/observability/remote-write-wire.ts`), que es lo único que aceptan Prometheus, Mimir, Cortex, Thanos y
+  VictoriaMetrics. Lo probé contra Prometheus con `--web.enable-remote-write-receiver`: la serie llega con su valor
+  y sus etiquetas. La ruta por defecto es `/api/v1/push` (Mimir y Cortex); para Prometheus pon la URL entera,
+  `PROMETHEUS_REMOTE_WRITE_URL=https://prometheus.example/api/v1/write`. Loki recibe JSON en `/loki/api/v1/push`.
 
 ## Catálogo
 

@@ -3,25 +3,12 @@
  *
  * Push de métricas a Prometheus/Cortex/Mimir/Thanos/VictoriaMetrics.
  *
- * ## Decisión de implementación: JSON wire format
+ * ## Wire format
  *
- * El spec oficial de `remote_write` (Prometheus 2.x) usa **Protocol Buffers +
- * Snappy framing**. Sin embargo, todos los backends populares — Cortex,
- * Mimir, Thanos, VictoriaMetrics, Grafana Cloud — aceptan también JSON
- * con `Content-Type: application/json` como wire format alternativo.
- *
- * Adoptamos JSON por las siguientes razones:
- *
- *   1. **Mantenibilidad**: protobuf + snappy framing requiere ~500 LOC de
- *      código defensivo (varint, length-delimited, snappy block format
- *      con hash table de 4-elementos). JSON es trivial y portable.
- *   2. **Interoperabilidad**: 100% compatible con los 5 backends principales
- *      sin feature flag.
- *   3. **Throughput aceptable**: con flush cada 15s y ~100 series, el body
- *      es < 50 KB, donde la diferencia gzip vs snappy es despreciable.
- *
- * Limitación documentada: para pushes de > 10 MB (outlier BaaS con 10M
- * series activas), gzip+protobuf+snappy es ~3x más eficiente. Roadmap v2.
+ * El de la spec de `remote_write` 1.0: un `WriteRequest` en Protocol Buffers comprimido con Snappy
+ * (`remote-write-wire.ts`), con `Content-Type: application/x-protobuf` y `Content-Encoding: snappy`. Es lo único que
+ * aceptan el receptor de Prometheus, Mimir, Cortex, Thanos y VictoriaMetrics; una versión anterior mandaba JSON,
+ * que ninguno acepta.
  *
  * ## Backpressure y retry
  *
@@ -43,6 +30,7 @@
  */
 
 import type { Label, TimeSeries } from "./metric-registry.ts";
+import { encodeWriteRequest, snappyEncode } from "./remote-write-wire.ts";
 
 export interface RemoteWriteConfig {
   /** Endpoint base, ej. `https://prometheus-prod-01.example.com`. */
@@ -239,10 +227,11 @@ export class PrometheusRemoteWriter {
   }
 
   private async send(batch: readonly TimeSeries[]): Promise<void> {
-    const body = serializeToJson(batch, this.config.globalLabels);
+    const body = snappyEncode(encodeWriteRequest(batch, this.config.globalLabels));
     const url = this.url();
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
+      "Content-Type": "application/x-protobuf",
+      "Content-Encoding": "snappy",
       "User-Agent": this.config.userAgent,
       "X-Prometheus-Remote-Write-Version": "0.1.0",
     };
@@ -299,54 +288,6 @@ export class PrometheusRemoteWriter {
 }
 
 // ── Serialization ──────────────────────────────────────────────────────────
-
-/**
- * Serializa TimeSeries a JSON wire format compatible con Cortex/Mimir/Thanos.
- *
- * Schema simplificado (subset del protobuf WriteRequest):
- * ```json
- * {
- *   "timeseries": [
- *     {
- *       "labels": [{"name": "__name__", "value": "metric_name"}, ...],
- *       "samples": [{"value": 1.0, "timestamp": 1700000000000}]
- *     }
- *   ]
- * }
- * ```
- */
-export function serializeToJson(
-  series: readonly TimeSeries[],
-  globalLabels: readonly Label[] = [],
-): string {
-  const now = Date.now();
-  const grouped = new Map<string, TimeSeries[]>();
-  for (const ts of series) {
-    // group por combinación de labels (excepto __name__) — un sample por push
-    // es lo más simple; Cortex lo agrega internamente.
-    const key = ts.labels.map((l) => `${l.name}=${l.value}`).join("\x00");
-    const list = grouped.get(key) ?? [];
-    list.push(ts);
-    grouped.set(key, list);
-  }
-
-  const timeseries = [...grouped.values()].map((group) => {
-    const labels = group[0].labels;
-    return {
-      labels: labels.map((l) => ({ name: l.name, value: l.value })),
-      samples: group.map((ts) => ({
-        value: ts.value,
-        timestamp: ts.timestamp ?? now,
-      })),
-    };
-  });
-
-  const payload: Record<string, unknown> = { timeseries };
-  if (globalLabels.length > 0) {
-    payload["globalLabels"] = globalLabels.map((l) => ({ name: l.name, value: l.value }));
-  }
-  return JSON.stringify(payload);
-}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
