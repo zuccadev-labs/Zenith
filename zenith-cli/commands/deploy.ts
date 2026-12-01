@@ -115,11 +115,16 @@ spec:
         resources:
           requests: { cpu: "500m", memory: "512Mi" }
           limits:   { cpu: "2",    memory: "2Gi"  }
-        # TCP, not HTTP: every route of a zen project, /health included, asks for the Application-Id.
+        # /healthz and /readyz answer without the Application-Id (.zenith/entry.ts); /readyz checks the database.
+        livenessProbe:
+          httpGet: { path: /healthz, port: 1337 }
+          initialDelaySeconds: 15
+          periodSeconds: 10
         readinessProbe:
-          tcpSocket: { port: 1337 }
+          httpGet: { path: /readyz, port: 1337 }
           initialDelaySeconds: 10
           periodSeconds: 5
+          timeoutSeconds: 3
 ---
 apiVersion: v1
 kind: Service

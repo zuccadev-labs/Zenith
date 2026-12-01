@@ -171,3 +171,6 @@ lighthouse-report/
 
 # Terraform working directories
 .terraform/
+
+# Local agent worktrees (Claude Code)
+/.claude/worktrees/

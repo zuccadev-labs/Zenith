@@ -379,6 +379,14 @@ Deno.test("ZenithPush: targets come from _Installation (Parse SDK rows, restarts
       deviceToken: "fcm-token-2",
       channels: ["sport"],
     });
+    // The Parse Android SDK still writes pushType "gcm": it is FCM.
+    await db.create("_Installation", {
+      installationId: "gcm-1",
+      deviceType: "android",
+      pushType: "gcm",
+      deviceToken: "fcm-token-3",
+      channels: ["legacy"],
+    });
     await db.create("_Installation", {
       installationId: "web-1",
       deviceType: "web",
@@ -394,7 +402,12 @@ Deno.test("ZenithPush: targets come from _Installation (Parse SDK rows, restarts
       where: { deviceType: "android" },
       data: { alert: "b" },
     });
-    assertEquals(byWhere.deliveryLog.map((e: any) => e.installationId), ["and-1"]);
+    assertEquals(byWhere.deliveryLog.map((e: any) => e.installationId).sort(), ["and-1", "gcm-1"]);
+    const legacy = await engine.push.send({ channels: ["legacy"], data: { alert: "g" } });
+    assertEquals(legacy.deliveryLog.map((e: any) => [e.installationId, e.pushType]), [[
+      "gcm-1",
+      "fcm",
+    ]]);
     const both = await engine.push.send({ channels: ["news", "sport"], data: { alert: "c" } });
     assertEquals(both.sent, 2);
     assertEquals((await engine.push.send({ data: { alert: "d" } })).sent, 0);

@@ -161,3 +161,20 @@ Deno.test("rate limit: the trait counts in the store the boot gives it; its admi
 Deno.test("rate limit: without a limiter the pipeline fails closed", async () => {
   await assertRejects(() => applyRateLimit(undefined)(req("/x"), anon));
 });
+
+Deno.test("rate limit: EMQX with the shared MQTT secret is not held to the per-IP limit; without it, it is", async () => {
+  Deno.env.set("ZENITH_IOT_MQTT_SECRET", "s".repeat(32));
+  try {
+    const step = applyRateLimit(storeLimiter(memoryRateLimitStore()));
+    const mqtt = (secret?: string) => {
+      const r = req("/iot/mqtt/auth", "POST");
+      if (secret) r.headers.set("Zen-MQTT-Secret", secret);
+      return r;
+    };
+    for (let i = 0; i < 150; i++) assertEquals(await status(step, mqtt("s".repeat(32)), anon), 200);
+    for (let i = 0; i < 100; i++) assertEquals(await status(step, mqtt("wrong"), anon), 200);
+    assertEquals(await status(step, mqtt("wrong"), anon), 429);
+  } finally {
+    Deno.env.delete("ZENITH_IOT_MQTT_SECRET");
+  }
+});

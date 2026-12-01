@@ -87,8 +87,9 @@ Los tres destinos compilan primero el binario en `./zenith-server`.
   imagen es `<registro>:<etiqueta>`: `--registry` (por defecto `registry.io/zenith`) y `--tag` (por defecto
   `latest`). Solo la sube con `--push`; si la subida falla, el comando falla.
 - **`--target k8s`**: escribe `k8s/zenith-deploy.yaml` en el namespace `--namespace` (por defecto `zenith`) y no lo
-  aplica. El contenedor escucha en el 1337 (`ZENITH_PORT`) y la sonda de disponibilidad es TCP, porque toda ruta
-  de un proyecto `zen`, `/health` incluida, pide el Application-Id. Lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y
+  aplica. El contenedor escucha en el 1337 (`ZENITH_PORT`). Las sondas son `GET /healthz` (vida) y `GET /readyz`
+  (disponibilidad: responde 503 si la base no contesta), las dos rutas de un proyecto `zen` que no piden el
+  Application-Id; las sirve `.zenith/entry.ts` y solo dicen si el proceso y su base responden. Lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y
   `ZENITH_DATABASE_URI` del secret `zenith-secrets` (claves `app-id`, `master-key` y `database-uri`), que hay que
   crear antes.
 - **`--dry-run`**: imprime el plan sin compilar.

@@ -338,6 +338,7 @@ export const RestCrudTrait = createTraitDescriptor({
       saveInstallation: async (
         body: Record<string, any>,
         ctx: any,
+        retried = false,
       ): Promise<{ object: Doc; created: boolean }> => {
         const caller = callerOf(ctx);
         if (caller.master) {
@@ -377,14 +378,21 @@ export const RestCrudTrait = createTraitDescriptor({
           };
         }
         if (!data.deviceType) throw ZenithErrors.validationFailed("deviceType is required.");
-        return {
-          object: await insert(
-            INSTALLATION,
-            opsOnCreate({ ...data, ACL: installationAcl(caller) }),
-            caller,
-          ),
-          created: true,
-        };
+        try {
+          return {
+            object: await insert(
+              INSTALLATION,
+              opsOnCreate({ ...data, ACL: installationAcl(caller) }),
+              caller,
+            ),
+            created: true,
+          };
+        } catch (e) {
+          // Another registration of the same device won the race (unique index on installationId, see mod.ts):
+          // answer as if it had arrived second, through the update path and its ownership check.
+          if ((e as { code?: number }).code !== 11000 || retried) throw e;
+          return await traitApi.saveInstallation(body, ctx, true);
+        }
       },
 
       createObject: async (className: string, body: Record<string, any>, ctx: any) => {

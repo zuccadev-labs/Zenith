@@ -194,3 +194,29 @@ Deno.test("installations: listing, counting and deleting stay master; the master
   assertEquals((await call(master, "DELETE", `/installations/${body.objectId}`)).status, 200);
   assertEquals(db.rows._Installation.length, 0);
 });
+
+Deno.test("installations: two first registrations of one device racing end as one row (unique index)", async () => {
+  const { db, call } = setup();
+  // As MongoDB with the unique index on installationId: both find nothing, the second insert fails with 11000.
+  const find = db.find, create = db.create;
+  db.find = async (...a: Parameters<typeof find>) => {
+    const r = await find(...a);
+    await new Promise((res) => setTimeout(res, 5));
+    return r;
+  };
+  db.create = async (c: string, data: Doc) => {
+    if (
+      c === "_Installation" &&
+      db.rows._Installation?.some((r) => r.installationId === data.installationId)
+    ) {
+      throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+    }
+    return await create(c, data);
+  };
+  const [a, b] = await Promise.all([
+    call(device("dev-r"), "POST", "/installations", reg()),
+    call(device("dev-r"), "POST", "/installations", reg({ badge: 2 })),
+  ]);
+  assertEquals([a.status, b.status].sort(), [200, 201]);
+  assertEquals(db.rows._Installation.length, 1);
+});

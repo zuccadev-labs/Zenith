@@ -408,6 +408,16 @@ export async function createZenithApp(
     // The database named in the URI path wins; without one, the appId names it.
     const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
     const mongoPlugin = createMongoAdapter(appDb);
+    // One _Installation per device id: two first registrations racing would otherwise create twins.
+    await appDb.collection("_Installation").createIndex(
+      { installationId: 1 },
+      { unique: true, partialFilterExpression: { installationId: { $type: "string" } } },
+    ).catch((e: unknown) =>
+      console.warn(
+        "[ZenithBoot] _Installation.installationId is not unique yet (duplicate rows?); devices may register twice:",
+        (e as Error).message,
+      )
+    );
 
     // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
     // Scylla used to block every boot.

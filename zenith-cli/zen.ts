@@ -241,7 +241,16 @@ if (!handler) throw new Error("Zenith started without HTTP routes.");
 // migrations/ of the project: zen migrate status|run|rollback works on these.
 for (const m of migrations) (engine as any).migrations?.register(m);
 const port = (config as any).port ?? 1337;
-Deno.serve({ port }, (req, info) => {
+const ready = (engine as any).observability?.ready as (() => Promise<{ status?: string }>) | undefined;
+Deno.serve({ port }, async (req, info) => {
+  // Probes for Kubernetes and load balancers, without the Application-Id every other route needs (zen deploy's
+  // manifest cannot know it: it lives in a Secret). They say only whether the process and its database answer.
+  const path = new URL(req.url).pathname;
+  if (req.method === "GET" && (path === "/healthz" || path === "/readyz")) {
+    if (path === "/healthz" || !ready) return Response.json({ status: "ok" });
+    const report = await ready();
+    return Response.json(report, { status: report.status === "ready" ? 200 : 503 });
+  }
   // The pipeline needs the client address: master key only from localhost, limits per client.
   (req as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info.remoteAddr as Deno.NetAddr;
   return handler(req);

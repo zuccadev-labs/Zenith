@@ -55,7 +55,9 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
     /** A stored `_Installation` row as a push target; rows without a token or provider are skipped. */
     const toInstallation = (r: Record<string, any>): Installation | null => {
       const installationId = r.installationId ?? r.objectId;
-      const pushType = r.pushType ??
+      // Parse's Android SDK still writes `gcm` (FCM's former name) and the iOS one may leave it empty.
+      const declared = r.pushType === "gcm" ? "fcm" : r.pushType;
+      const pushType = declared ??
         (r.deviceType === "ios" ? "apns" : r.deviceType === "android" ? "fcm" : undefined);
       if (!installationId || !r.deviceToken || (pushType !== "fcm" && pushType !== "apns")) {
         return null;

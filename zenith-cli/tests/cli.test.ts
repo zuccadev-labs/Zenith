@@ -413,6 +413,11 @@ Zen.Cloud.beforeSave("Todo", (req: any) => {
           },
           body: JSON.stringify(body),
         });
+      // The probes zen deploy's manifest uses answer without the Application-Id.
+      for (const probe of ["/healthz", "/readyz"]) {
+        const res = await fetch(`http://127.0.0.1:${port}${probe}`);
+        assertEquals(res.status, 200, `${probe}: ${await res.text()}`);
+      }
       const r = await call("/functions/hello", { name: "zen" }, { "X-Parse-Master-Key": master });
       const text = await r.text();
       assertEquals(r.status, 200, text);

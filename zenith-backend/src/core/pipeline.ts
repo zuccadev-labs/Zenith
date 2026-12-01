@@ -404,6 +404,13 @@ export function storeLimiter(store: RateLimitStore): IpRateLimiter {
  * the per-IP one: before, a key allowed more than 100 a minute could not pass 100 from one address. The count
  * lives where the ratelimit trait keeps it (memory, or MongoDB shared by every replica).
  */
+/** The request carries the IoT trait's shared MQTT secret (`Zen-MQTT-Secret`, `ZENITH_IOT_MQTT_SECRET`). */
+async function isMqttBroker(req: Request): Promise<boolean> {
+  const secret = Deno.env.get("ZENITH_IOT_MQTT_SECRET");
+  const given = req.headers.get("zen-mqtt-secret");
+  return !!secret && !!given && await timingSafeEqualString(given, secret);
+}
+
 export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
   // Defaults: 100 req/min global, 10 req/min para auth endpoints
   const GLOBAL_MAX = 100;
@@ -426,6 +433,9 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
     // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
     // client, so it must not lift the per-address limit against brute force.
     if (ctx.apiKey && !isSensitive) return ctx;
+    // EMQX calls /iot/mqtt/* from one address for every device of the fleet: with the shared secret, the per-device
+    // failure limit of the IoT trait governs those calls, not the per-IP one (a fleet reconnecting would get 429).
+    if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;
     const limit = isSensitive ? AUTH_MAX : GLOBAL_MAX;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 
