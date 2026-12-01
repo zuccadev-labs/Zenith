@@ -5,7 +5,7 @@
 import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { COMMANDS, commandTable, helpText } from "../commands/registry.ts";
-import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand } from "../zen.ts";
+import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand, writeEntry } from "../zen.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const tmp = () => Deno.makeTempDir({ prefix: "zen-cli-" });
@@ -70,6 +70,69 @@ Deno.test("plugins-lock: SHA-256 of each plugin, sorted, in the project root", a
   ).join("");
   assertEquals(lock["a.ts"], expected);
   await inDir(dir, async () => assertEquals(await main(["plugins-lock", "./missing"]), 1));
+});
+
+Deno.test("compile entry: plugins are checked and linked once, never imported from plugins/ on disk", async () => {
+  const dir = await tmp();
+  await Deno.mkdir(join(dir, "plugins"));
+  await Deno.mkdir(join(dir, "cloud"));
+  await Deno.writeTextFile(join(dir, "cloud", "main.ts"), "export {};\n");
+  await Deno.writeTextFile(join(dir, "plugins", "a.ts"), "export const a = 1;\n");
+  // Production rules: without plugins.lock.json nothing is linked.
+  await inDir(
+    dir,
+    () => assertRejects(() => writeEntry(dir, true), Error, "plugins.lock.json is missing"),
+  );
+  await inDir(dir, async () => assertEquals(await main(["plugins-lock"]), 0));
+  await writeEntry(dir, true);
+  const manifest = await Deno.readTextFile(join(dir, ".zenith", "manifest.ts"));
+  assertMatch(manifest, /^import "\.\/\.\.\/cloud\/main\.ts";$/m);
+  assertMatch(
+    manifest,
+    /\{ name: "a\.ts", sha256: "[0-9a-f]{64}", load: \(\) => import\("\.\/\.\.\/plugins\/a\.ts"\) \}/,
+  );
+  assert(!/^import "[^"]*plugins/m.test(manifest), "plugins are not imported statically");
+  assertMatch(await Deno.readTextFile(join(dir, ".zenith", "entry.ts")), /linkedPlugins: plugins/);
+  // A plugin changed after the lock: the build stops.
+  await Deno.writeTextFile(join(dir, "plugins", "a.ts"), "export const a = 'tampered';\n");
+  await assertRejects(() => writeEntry(dir, true), Error, "integrity check FAILED for 'a.ts'");
+  // zen dev links nothing: the engine reads plugins/ itself.
+  await writeEntry(dir, false);
+  assertMatch(
+    await Deno.readTextFile(join(dir, ".zenith", "manifest.ts")),
+    /export const plugins = undefined;/,
+  );
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("plugin sign: the private key alone is enough (no ~/.zenith/keys/<author>.pub)", async () => {
+  const { buildKeyId, generateKeyPair, verifyPluginSignature } = await import(
+    "@zuccadev-labs/zenith/plugin-signing"
+  );
+  const home = await tmp();
+  const plugin = join(home, "p.ts");
+  await Deno.writeTextFile(plugin, "export const p = 1;\n");
+  const kp = await generateKeyPair();
+  const out = await new Deno.Command(Deno.execPath(), {
+    args: [
+      "run",
+      "-A",
+      "--no-check",
+      new URL("../zen.ts", import.meta.url).pathname,
+      "plugin",
+      "sign",
+      plugin,
+      "--author=acme",
+    ],
+    env: { HOME: home, USERPROFILE: home, ZENITH_PLUGIN_KEY: kp.privateKey },
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+  const manifest = JSON.parse(await Deno.readTextFile(`${plugin}.manifest.json`));
+  assertEquals(manifest.plugin.author.keyId, buildKeyId("acme", kp.publicKey));
+  assert(await verifyPluginSignature({ manifest, publicKeyB64: kp.publicKey }));
+  await Deno.remove(home, { recursive: true });
 });
 
 Deno.test("init: the project structure, a random master key, never overwrites", async () => {

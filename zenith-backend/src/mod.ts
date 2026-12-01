@@ -43,11 +43,7 @@ import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { startBackground } from "./core/lifecycle.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
-import {
-  loadMergedTrustStore,
-  parseManifest,
-  verifyPlugin,
-} from "./security/plugin-signing/mod.ts";
+import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
 import { mongoDatabaseName } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
@@ -689,133 +685,22 @@ export async function createZenithApp(
     if (engine.ratelimit_init) await engine.ratelimit_init();
     if (engine.ai_init) engine.ai_init(config);
 
-    if (config.pluginsPath) {
-      console.log(`[ZenithBoot] 🔌 Loading plugins from ${config.pluginsPath}...`);
+    if (config.pluginsPath || config.linkedPlugins) {
+      console.log(
+        `[ZenithBoot] 🔌 Loading plugins from ${
+          config.linkedPlugins ? "the binary" : config.pluginsPath
+        }...`,
+      );
       try {
-        let lockfile: Record<string, string> = {};
-
-        const lockfilePath = `${Deno.cwd()}/plugins.lock.json`;
-        try {
-          const lockContent = await Deno.readTextFile(lockfilePath);
-          lockfile = JSON.parse(lockContent);
-          console.log(
-            `[SecOps] ✅ plugins.lock.json cargado desde raíz del proyecto (${lockfilePath})`,
-          );
-        } catch (_e) {
-          console.warn(`[SecOps] ⚠️ No se encontró plugins.lock.json en ${lockfilePath}.`);
-          // Without a lock, production refuses to load plugins. With no plugin files there is nothing to
-          // verify: before, the binary of a fresh `zen init` project (empty plugins/) aborted at boot.
-          if (isProductionMode()) {
-            let pluginFiles = 0;
-            try {
-              for await (const e of Deno.readDir(config.pluginsPath)) {
-                if (e.isFile && (e.name.endsWith(".ts") || e.name.endsWith(".js"))) pluginFiles++;
-              }
-            } catch (dirErr) {
-              if (!(dirErr instanceof Deno.errors.NotFound)) throw dirErr;
-            }
-            if (pluginFiles > 0) {
-              throw new Error(
-                `[SecOps] ABORT: Missing plugins.lock.json at project root in Production Mode. ACE Prevention. Run 'zen plugins-lock' to generate it.`,
-              );
-            }
-          }
-        }
-
-        let trust = null;
-        try {
-          trust = await loadMergedTrustStore();
-          if (trust.keys.length > 0) {
-            console.log(
-              `[SecOps H-05] ✅ Trust store cargado: ${trust.keys.length} clave(s) de autor confiable(s).`,
-            );
-          }
-        } catch (e) {
-          console.warn(`[SecOps H-05] ⚠️ No se pudo cargar trust store: ${(e as Error).message}`);
-        }
-
-        const crypto = await import("node:crypto");
-        const isProduction = isProductionMode();
-
-        for await (const entry of Deno.readDir(config.pluginsPath)) {
-          if (!entry.isFile) continue;
-          if (!entry.name.endsWith(".ts") && !entry.name.endsWith(".js")) continue;
-
-          try {
-            const absPath = await Deno.realPath(`${config.pluginsPath}/${entry.name}`);
-
-            const fileContent = await Deno.readFile(absPath);
-            const hash = crypto.createHash("sha256").update(fileContent).digest("hex");
-
-            if (lockfile[entry.name] && lockfile[entry.name] !== hash) {
-              throw new Error(
-                `[SecOps] ABORT: Plugin integrity check FAILED for '${entry.name}'. ` +
-                  `Expected ${lockfile[entry.name].substring(0, 16)}... but got ${
-                    hash.substring(0, 16)
-                  }...`,
-              );
-            }
-            if (!lockfile[entry.name] && isProduction) {
-              throw new Error(
-                `[SecOps] ABORT: Plugin '${entry.name}' not found in plugins.lock.json. ` +
-                  `Run 'zen plugins-lock' to register it.`,
-              );
-            }
-
-            if (trust && trust.keys.length > 0) {
-              const manifestPath = `${absPath}.manifest.json`;
-              try {
-                const manifestRaw = await Deno.readTextFile(manifestPath);
-                const manifest = parseManifest(manifestRaw);
-                const result = await verifyPlugin({ pluginPath: absPath, manifest, trust });
-                if (!result.ok) {
-                  throw new Error(
-                    `[SecOps H-05] ABORT: Plugin signature verification FAILED for '${entry.name}': ${result.reason}${
-                      result.detail ? ` (${result.detail})` : ""
-                    }`,
-                  );
-                }
-                console.log(
-                  `  [H-05] ✅ ${entry.name} signed by ${result.author} (keyId: ${result.keyId})`,
-                );
-              } catch (e) {
-                if (e instanceof Deno.errors.NotFound) {
-                  throw new Error(
-                    `[SecOps H-05] ABORT: Plugin '${entry.name}' has no .manifest.json but trust store is configured. ` +
-                      `Run 'zen plugin sign ${entry.name} --author=<id>' to sign it.`,
-                  );
-                }
-                throw e;
-              }
-            }
-
-            const pluginUrl = `file:///${absPath.replace(/\\/g, "/")}`;
-            console.log(
-              `  -> Loading plugin: ${entry.name} [SHA-256: ${hash.substring(0, 16)}...]`,
-            );
-            await import(pluginUrl);
-            console.log(`  ✅ Loaded plugin: ${entry.name}`);
-          } catch (err) {
-            const msg = `[PluginLoader] Failed to load '${entry.name}': ${(err as Error).message}`;
-            if (isProduction) {
-              console.error(msg);
-              throw err;
-            }
-            console.warn(
-              `${msg} — skipping. Set ZENITH_STRICT_PLUGINS=true to abort on plugin errors.`,
-            );
-            if (Deno.env.get("ZENITH_STRICT_PLUGINS") === "true") throw err;
-          }
-        }
+        await loadPlugins({
+          dir: config.pluginsPath,
+          linked: config.linkedPlugins,
+          production: isProductionMode(),
+          lockfilePath: `${Deno.cwd()}/plugins.lock.json`,
+        });
       } catch (err) {
-        if (err instanceof Deno.errors.NotFound) {
-          console.log(
-            `[ZenithBoot] 🔌 Plugin directory '${config.pluginsPath}' not found, skipping.`,
-          );
-        } else {
-          console.error(`[ZenithBoot] ❌ Error loading plugins:`, err);
-          throw err;
-        }
+        console.error(`[ZenithBoot] ❌ Error loading plugins:`, err);
+        throw err;
       }
     }
 

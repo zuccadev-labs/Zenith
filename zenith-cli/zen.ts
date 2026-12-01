@@ -177,20 +177,27 @@ Zen.Cloud.define("hello", () => ({ message: "Hola desde Zenith Cloud Code" }));
 }
 
 /**
- * .zenith/entry.ts: the program `zen dev` runs and `zen compile` links. With `staticLink`, cloud/
- * and plugins/ are imported statically (a compiled binary cannot import project files later).
+ * .zenith/entry.ts: the program `zen dev` runs and `zen compile` links. With `staticLink`, cloud/ is imported
+ * statically and plugins/ is linked as `linkedPlugins` (a compiled binary cannot import project files later):
+ * the plugins are checked here, with the production rules, and the engine loads them from the binary instead
+ * of reading plugins/ from disk, so each runs once and only the checked copy runs. Exported for the tests.
  */
-async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
+export async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
   const zenithDir = join(cwd, ".zenith");
   await ensureDir(zenithDir);
+  const rel = (p: string) => `./${relative(zenithDir, p).replace(/\\/g, "/")}`;
   const imports: string[] = [];
+  const linkedPlugins: string[] = [];
   if (staticLink) {
-    for (const glob of ["plugins/**/*.{ts,tsx}", "cloud/**/*.{ts,tsx}"]) {
-      for await (const e of expandGlob(join(cwd, glob))) {
-        if (e.isFile) {
-          imports.push(`import "./${relative(zenithDir, e.path).replace(/\\/g, "/")}";`);
-        }
-      }
+    for await (const e of expandGlob(join(cwd, "cloud/**/*.{ts,tsx}"))) {
+      if (e.isFile) imports.push(`import ${JSON.stringify(rel(e.path))};`);
+    }
+    for (const p of await checkLinkedPlugins(join(cwd, "plugins"), cwd)) {
+      linkedPlugins.push(
+        `  { name: ${JSON.stringify(p.name)}, sha256: ${
+          JSON.stringify(p.sha256)
+        }, load: () => import(${JSON.stringify(rel(p.path))}) },`,
+      );
     }
   }
   // migrations/*.ts (`zen migrate create`), always static: `zen migrate run` applies them through the
@@ -201,7 +208,7 @@ async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
   }
   migrationFiles.sort();
   const migrationImports = migrationFiles.map((p, i) =>
-    `import * as migration${i} from "./${relative(zenithDir, p).replace(/\\/g, "/")}";`
+    `import * as migration${i} from ${JSON.stringify(rel(p))};`
   );
   const migrationList = migrationFiles.map((p, i) =>
     `  { name: ${
@@ -212,9 +219,12 @@ async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
     join(zenithDir, "manifest.ts"),
     `// Generado por zen. No editar.\n${
       [...imports, ...migrationImports].join("\n")
-    }\nexport const linked = ${imports.length};\nexport const migrations = [\n${
-      migrationList.join("\n")
-    }\n];\n`,
+    }\nexport const linked = ${imports.length + linkedPlugins.length};\n` +
+      `// Linked plugins: checked by zen compile, loaded by the engine instead of plugins/ on disk.\n` +
+      `export const plugins = ${
+        staticLink ? `[\n${linkedPlugins.join("\n")}\n]` : "undefined"
+      };\n` +
+      `export const migrations = [\n${migrationList.join("\n")}\n];\n`,
   );
   const entry = join(zenithDir, "entry.ts");
   await Deno.writeTextFile(
@@ -222,9 +232,11 @@ async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
     `// Generado por zen. No editar.
 import { createZenithApp } from "@zuccadev-labs/zenith";
 import config from "../zen.config.ts";
-import { migrations } from "./manifest.ts";
+import { migrations, plugins } from "./manifest.ts";
 
-const { engine, handler } = await createZenithApp(config as any);
+const { engine, handler } = await createZenithApp(
+  (plugins ? { ...config, linkedPlugins: plugins } : config) as any,
+);
 if (!handler) throw new Error("Zenith started without HTTP routes.");
 // migrations/ of the project: zen migrate status|run|rollback works on these.
 for (const m of migrations) (engine as any).migrations?.register(m);
@@ -238,6 +250,39 @@ console.log(\`🌐 Zenith en http://localhost:\${port}\`);
 `,
   );
   return entry;
+}
+
+/**
+ * The plugins `zen compile` links: every `.ts`/`.js` at the top of plugins/, checked as production boots
+ * them (hash in plugins.lock.json, signature when there is a trust store). One that fails stops the build.
+ */
+async function checkLinkedPlugins(
+  dir: string,
+  cwd: string,
+): Promise<{ name: string; path: string; sha256: string }[]> {
+  const { checkPlugins } = await import("@zuccadev-labs/zenith/plugin-signing");
+  const checked = await checkPlugins(dir, {
+    production: true,
+    lockfilePath: join(cwd, "plugins.lock.json"),
+    log: () => {},
+  });
+  if (!checked) return [];
+  const failed = checked.filter((p) => p.error);
+  if (failed.length > 0) {
+    throw new Error(
+      `No se enlaza ningún plugin que no pase las comprobaciones de producción:\n${
+        failed.map((p) => `  - ${p.error!.message}`).join("\n")
+      }`,
+    );
+  }
+  for (const p of checked) {
+    console.log(
+      `  🔌 ${p.name} [SHA-256 ${p.sha256.slice(0, 16)}…]${
+        p.signedBy ? ` firmado por ${p.signedBy.author}` : ""
+      }`,
+    );
+  }
+  return checked;
 }
 
 async function requireProject(cwd: string): Promise<void> {

@@ -33,6 +33,16 @@ export interface ZenithConfig {
   readonly cloudCodePath?: string;
   /** Directory of signed plugins verified and loaded at boot. */
   readonly pluginsPath?: string;
+  /**
+   * Plugins linked into a `zen compile` binary (`.zenith/manifest.ts`). When present they are the only plugins
+   * that run and `pluginsPath` is not read: `zen compile` checked them against `plugins.lock.json` and the
+   * trust store before linking.
+   */
+  readonly linkedPlugins?: readonly {
+    readonly name: string;
+    readonly sha256: string;
+    readonly load: () => Promise<unknown>;
+  }[];
   /** Commands the shell trait may run (default `git`, `vault`, `kubectl`, `lux-db`). */
   readonly allowedShellCommands?: string[];
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */

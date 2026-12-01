@@ -69,6 +69,11 @@ Usan la master key, que solo vale desde localhost.
 - `zen compile` genera `.zenith/entry.ts` y `.zenith/manifest.ts`, enlaza estáticamente `cloud/` y `plugins/` y
   ejecuta `deno compile` con `--mode=production` dentro del binario. El binario no incluye `.env`: `zen.config.ts`
   lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del entorno al arrancar.
+- `zen compile` comprueba los plugins con las reglas de producción antes de enlazarlos: el hash de
+  `plugins.lock.json` y, si hay trust store, la firma. Uno que no pasa detiene la compilación. El binario carga
+  los plugins que lleva dentro, una sola vez, y no lee la carpeta `plugins/` que haya junto a él: cambiar un
+  plugin exige compilar otra vez. Antes los cargaba dos veces, la copia enlazada y la del disco, y la enlazada
+  se ejecutaba antes de comprobar nada.
 - En modo producción, `plugins.lock.json` es obligatorio solo si la carpeta de plugins tiene archivos `.ts` o `.js`,
   y solo se cargan los plugins que figuran en él con su hash. Se genera con `zen plugins-lock`.
 - `zen test` necesita una carpeta `tests/e2e/` en el proyecto; `zen init` no la crea.
@@ -147,8 +152,8 @@ marcha en el mismo proceso responde 409. Las migraciones no se aplican solas al 
 - `zen plugin sign <archivo> --author=<autor>` escribe `<archivo>.manifest.json`. El archivo va primero y las
   opciones solo en la forma `--opción=valor`: `--author` (obligatoria), `--version` (por defecto `0.0.0`),
   `--permissions` (por defecto `data:read`), `--key` y `--contact`. La clave privada sale de `--key`, de
-  `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden; la pública siempre de
-  `~/.zenith/keys/<autor>.pub`.
+  `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden. La pública, que da el `keyId`, se
+  deriva de la privada: no hace falta `~/.zenith/keys/<autor>.pub`.
 
 ### `zen mtls-gen-dev`
 

@@ -180,14 +180,20 @@ Qué cambia en modo producción:
 | Qué | En desarrollo | En producción |
 |---|---|---|
 | Cloud Code | Se importa de `cloudCodePath` al arrancar | No se importa: vale lo que `zen compile` enlazó dentro del binario. Cambiar `cloud/` exige compilar otra vez |
-| `plugins.lock.json` | Opcional; si existe, un hash distinto descarta el plugin | Obligatorio cuando la carpeta de plugins tiene archivos `.ts` o `.js` (`zen plugins-lock`). Un plugin que no está en el lock detiene el arranque |
-| Un plugin que falla al cargar | Se salta con un aviso; `ZENITH_STRICT_PLUGINS=true` detiene el arranque | Detiene el arranque |
+| `plugins.lock.json` | Opcional; si existe, un hash distinto detiene el arranque | Obligatorio cuando la carpeta de plugins tiene archivos `.ts` o `.js` (`zen plugins-lock`). Un plugin que no está en el lock detiene el arranque |
+| Un plugin alterado o que falla al cargar | Detiene el arranque. `ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` lo salta con un aviso en el log | Detiene el arranque; `ZENITH_ALLOW_UNVERIFIED_PLUGINS` no cuenta |
+| Plugins | Se comprueban y se importan de `pluginsPath` | Los del binario de `zen compile`, comprobados al compilar; la carpeta junto al binario no se lee |
 | Key de arranque | Se crea una `sk_live` de 24 h si la app no tiene keys ([Acceso y API keys](./04-acceso-y-api-keys.md#la-key-de-arranque)) | No se crea |
 | Credenciales de RustFS | `admin`/`admin` si faltan `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` | Ninguna fija: el almacenamiento de objetos falla al usarse |
 
 Si hay un trust store de autores (`zen plugin`), cada plugin necesita su `<archivo>.manifest.json` firmado
-(`zen plugin sign <archivo> --author=<id>`). Un plugin sin manifiesto o con una firma que no cuadra se salta en
-desarrollo y detiene el arranque en producción, como cualquier otro fallo de carga.
+(`zen plugin sign <archivo> --author=<id>`). Un plugin sin manifiesto o con una firma que no cuadra detiene el
+arranque, como cualquier otro fallo de carga.
+
+Antes, en desarrollo, un plugin alterado solo se saltaba con un aviso y hacía falta `ZENITH_STRICT_PLUGINS=true`
+para detener el arranque. Lo cambié porque un hash que no cuadra es justo lo que el lock tiene que parar, también
+en la máquina de quien desarrolla. `ZENITH_STRICT_PLUGINS` ya no hace nada y avisa de que está obsoleta;
+`ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` es la salida explícita para desarrollo, y en producción se ignora.
 
 El modo producción es `--mode=production`, que el binario de `zen compile` ya lleva, o `ZENITH_MODE=production`
 en el entorno: cualquiera de los dos activa toda la columna.
