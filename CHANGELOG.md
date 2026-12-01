@@ -31,13 +31,19 @@
 - `GET /zen/migrations/status`, `POST /zen/migrations/run` and `POST /zen/migrations/rollback`; `zen dev` and
   `zen compile` register `migrations/*.ts`, and `zen migrate rollback --steps N`.
 - `engine.mintInternalToken()` and `signInternalToken()` to sign a `Zen-Internal-Token`.
+- LiveQuery across replicas: `liveQuery.fanout` (`local` | `mongo`, or `ZENITH_LIVEQUERY_FANOUT`) carries each write
+  to the other replicas through `_LiveQueryEvent`, a capped collection of the app's database tailed by every replica.
+  `mongo` is the default in production mode. Each replica filters remote events by its subscribers' CLP and ACL.
+- `Zen.DB` writes from Cloud Code publish LiveQuery events, with the object before the write for updates.
+- `PUT /zen/files/:filename/acl`: whoever the file's ACL lets write (the uploader) shares it; the users it lets read
+  renew their own signed URL with `GET /zen/files/:filename/url`.
 
 ### Changed
 
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
   each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
-- API reference regenerated: 248 routes with the default pieces, 291 with every piece (it listed 234 and missed
+- API reference regenerated: 249 routes with the default pieces, 292 with every piece (it listed 234 and missed
   `/sessions/me`, `/zen/cells` and the agent session messages).
 - `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
   piece, error code, package version or link outside `docs/` does not match the code.
@@ -77,6 +83,12 @@
 - A failed migration no longer counts as applied, and the monorepo boot runs the initial schema migration (it
   called a `runPendingMigrations` that no trait provides).
 - The client SDK no longer sends twice a LiveQuery subscription made while connecting.
+- `Zen.DB` threw "not initialized" on every call: nothing filled `ZenAppRegistry`. `createZenithApp` now registers
+  each app's adapter and LiveQuery server.
+- The realtime trait's channel subscriptions removed nothing from the event bus: each one left a listener behind
+  after its socket closed. They are released on `unsubscribe` and on close, and empty channels are dropped.
+- Compiled binaries (`*.exe`, `zenith-backend/bin/`) and the cells provider's local state (`.zenith/cells/`) are
+  ignored by git; integration tests keep cells in a temporary directory.
 
 ### Security
 
@@ -89,6 +101,8 @@
   `/classes`); the Mongo adapter no longer runs unchecked subqueries.
 - Accepting a workspace invitation joins the session's user; only the master key may name another member.
 - Example app: `jayson` 5 through `overrides`, which drops `stream-json` 1.9.1 (three Dependabot alerts).
+- `Zen.DB` checks the object ACL as `/classes` does (`ACL` with the user's roles and groups). It read `_rperm` and
+  `_wperm`, which Zenith never stores, and a query without `where` skipped the read filter.
 
 - A valid API key over its per-minute quota gets 429 (code 155); before, the request went on as anonymous.
 - Client IP behind trusted proxies: `X-Forwarded-For` is read from the right, skipping `trustedProxies`, and a

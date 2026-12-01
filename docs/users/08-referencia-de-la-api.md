@@ -7,7 +7,7 @@ tipo: referencia
 
 Cada servidor sirve su propia especificación en `/openapi.json` y la muestra en `/swagger`. Documenta exactamente
 las rutas que ha montado su router, con las piezas que tenga encendidas. La de este sitio es la de un proyecto con
-las piezas por defecto: 248 rutas.
+las piezas por defecto: 249 rutas.
 
 ## Resumen
 
@@ -64,7 +64,7 @@ La `security` de cada operación dice quién puede llamarla ([Acceso y API keys]
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
 | vacía | `public`: el router no pide credenciales |
 
-Con las piezas por defecto, de las 248 rutas, 222 son `master`, 8 son `user` y 18 son públicas. Que haya tan pocas
+Con las piezas por defecto, de las 249 rutas, 222 son `master`, 9 son `user` y 18 son públicas. Que haya tan pocas
 `user` es deliberado: denegar por defecto y abrir ruta por ruta
 ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 
@@ -79,6 +79,7 @@ socket, y piden la sesión dentro del protocolo ([LiveQuery](./13-livequery.md),
 | `POST /logout`, `GET /users/me`, `GET /sessions/me` | Quien envía una sesión |
 | `GET /files/:objectId/:filename` | Quien tiene una URL firmada válida (`expires` y `sig`) |
 | `POST /files/:filename` | Un usuario con sesión, una API key con `files:write` o la master key; sin credenciales, solo con `files.allowAnonymous` ([Archivos](./03-archivos.md)) |
+| `GET /zen/files/:filename/url`, `PUT /zen/files/:filename/acl` | Un usuario o una API key con `files:read` / `files:write`, sobre los archivos que su ACL le deja leer o cambiar ([Archivos](./03-archivos.md)) |
 
 ## Ver también
 

@@ -7,26 +7,12 @@ tipo: referencia
 
 Lo de arriba es lo que más me importa arreglar: fallos de seguridad y cosas que se anuncian y no funcionan. Debajo
 va lo pendiente por área y, al final, el archivo de lo resuelto, con su fecha. La última revisión completa la hice
-el 2026-11-30.
+el 2026-12-01.
 
 ## Prioridad alta
 
-### LiveQuery solo ve lo que pasa en su réplica
-
-Los eventos se publican en memoria del proceso: con varias réplicas, un suscriptor solo se entera de las escrituras
-que atendió su réplica. Para producción con más de una réplica hace falta un bus compartido (el trait de eventos
-sobre Redis o NATS) o fijar las conexiones a una réplica. Además, las escrituras por `Zen.DB` desde Cloud Code no
-generan eventos: solo `/classes` y `/batch`.
-
-### `RealtimeTrait.subscribe` deja un oyente por socket
-
-Cada llamada registra un oyente en el bus de eventos y nunca lo quita al cerrarse el socket. Lo usa la mensajería
-por canales, no LiveQuery, pero con conexiones que van y vienen la memoria crece.
-
-### Descargar archivos ajenos con permiso
-
-Quien sube un archivo lo puede descargar con su URL firmada, y la renueva con `GET /zen/files/:filename/url`.
-Compartirlo con otro usuario necesita cambiar el ACL de su `_File`, y eso hoy solo lo hace la master key.
+Nada abierto. Lo último que hubo aquí (LiveQuery entre réplicas y desde `Zen.DB`, los oyentes de los canales y
+compartir archivos) está en el archivo, con fecha 2026-12-01.
 
 ## Acceso de usuarios
 
@@ -307,6 +293,28 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### LiveQuery entre réplicas, `Zen.DB`, canales y archivos compartidos (2026-12-01)
+
+- **LiveQuery entre réplicas.** Los eventos viajan por `_LiveQueryEvent`, una colección *capped* de la base de la
+  app que cada réplica lee con un cursor *tailable* (`traits/realtime/fanout.ts`). Se elige con
+  `liveQuery.fanout` (`local` o `mongo`; `mongo` por defecto en producción) o `ZENITH_LIVEQUERY_FANOUT`. No hace falta
+  Redis ni NATS. Lo prueban dos réplicas de la misma app contra MongoDB 9 en `realtime-e2e.test.ts`
+  ([LiveQuery](../users/13-livequery.md)).
+- **`Zen.DB` no funcionaba.** `ZenAppRegistry` no se llenaba en ningún sitio, así que toda llamada lanzaba «not
+  initialized». Ahora `createZenithApp` registra el adaptador y LiveQuery de cada app, y las escrituras de `Zen.DB`
+  generan eventos con el objeto de antes.
+- **El ACL de `Zen.DB` miraba `_rperm`/`_wperm`,** campos que Zenith no guarda: con el registro arreglado, Cloud
+  Code habría leído y escrito saltándose el ACL. Ahora usa la misma regla que `/classes` (`withReadAcl` y
+  `aclAllows`, con los roles del usuario), y una consulta sin `where` ya no se salta el filtro.
+- **Oyentes de los canales.** `RealtimeTrait.subscribe` quita su oyente del bus al darse de baja o al cerrarse el
+  socket, no duplica una suscripción repetida y borra los canales vacíos.
+- **Compartir archivos.** `PUT /zen/files/:filename/acl`: quien puede escribir el ACL de un `_File` (quien lo subió)
+  lo sustituye, y los usuarios a los que da lectura piden su propia URL firmada
+  ([Archivos](../users/03-archivos.md)).
+- **Lo que el árbol no debe llevar.** `.gitignore` deja fuera los binarios de `zen compile` (`*.exe`,
+  `zenith-backend/bin/`) y el estado local de las celdas (`.zenith/cells/`); las pruebas de integración guardan las
+  celdas en un directorio temporal.
 
 ### LiveQuery, sala de medios, `Zen-Internal-Token`, archivos de usuarios y lo demás de prioridad alta (2026-11-30)
 

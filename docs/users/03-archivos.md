@@ -1,5 +1,5 @@
 ---
-description: "Subir archivos desde una app o con la master key, con límites de tamaño y tipo, y compartirlos con URLs firmadas que caducan."
+description: "Subir archivos desde una app o con la master key, con límites de tamaño y tipo, compartirlos con otros usuarios por su ACL y servirlos con URLs firmadas que caducan."
 tipo: guia
 ---
 
@@ -7,8 +7,8 @@ tipo: guia
 
 Con `/files/:filename`, la ruta de Parse Server. Subir lo puede un usuario con sesión, desde el SDK de cliente, con
 los límites de tamaño y tipo que fija la app, y la respuesta trae una URL firmada que vale una hora y se abre sin
-cabeceras. Quien subió el archivo pide otra cuando caduca. Descargar por nombre y borrar siguen siendo solo para la
-master key.
+cabeceras. Quien subió el archivo pide otra cuando caduca, y lo comparte con otros usuarios cambiando su ACL.
+Descargar por nombre y borrar siguen siendo solo para la master key.
 
 ## Quién puede hacer qué
 
@@ -17,6 +17,7 @@ master key.
 | `POST /files/:filename` | Un usuario con sesión, una API key con el scope `files:write` o la master key. Sin credenciales, solo si la app pone `files.allowAnonymous: true` |
 | `GET /files/:filename` | La master key |
 | `GET /zen/files/:filename/url` (URL firmada) | La master key, para cualquier archivo; un usuario o una API key con `files:read`, para los archivos que su ACL le deja leer (los que subió). Un archivo que no puede leer responde 404, como uno que no existe |
+| `PUT /zen/files/:filename/acl` (compartir) | La master key; un usuario o una API key con `files:write`, si el ACL actual le deja escribir (quien lo subió). Si no puede ni leerlo, 404 |
 | `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida |
 | `DELETE /files/:filename` | La master key, como en Parse Server |
 
@@ -94,7 +95,22 @@ files: {
    (el servidor multi-app monta las apps bajo `/parse`), la ruta empieza por ese prefijo. El tope de 7 días es el
    mismo que el de las URLs prefirmadas de S3 (SigV4).
 
-4. **Borrar:** `DELETE /files/<nombre guardado>`, con la master key.
+4. **Compartir con otros usuarios:** quien puede escribir el ACL del archivo lo sustituye. El ACL va en la forma de
+   Parse (`read`/`write`), y las entradas válidas son `*`, un `objectId` de usuario o `role:Nombre`.
+
+   ```bash
+   curl -X PUT "http://localhost:1337/zen/files/<nombre guardado>/acl" \
+     -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESION" \
+     -H "Content-Type: application/json" \
+     -d '{"ACL": {"<mi id>": {"read": true, "write": true}, "<id de Bob>": {"read": true}}}'
+   ```
+
+   Responde `{"name": "…", "ACL": {…}}` con el ACL guardado. Desde ahí Bob pide su propia URL firmada con
+   `GET /zen/files/<nombre guardado>/url`, y un usuario que no está en el ACL sigue recibiendo 404. Quien solo puede
+   leer no lo vuelve a compartir: 403 con código 119. Un ACL mal formado responde 400 con código 123. El ACL nuevo
+   sustituye al anterior entero: si quitas tu propio `write`, solo la master key lo puede volver a cambiar.
+
+5. **Borrar:** `DELETE /files/<nombre guardado>`, con la master key.
 
 ## Dónde se guardan
 
@@ -122,8 +138,8 @@ subida y el borrado, como en Parse Server. Corren después de las comprobaciones
 
 ## Lo que falta
 
-- Que un usuario descargue o borre sus propios archivos sin la master key: hoy lo hace un backend de confianza, o
-  una función de Cloud Code que compruebe `metadata.owner` y devuelva una URL firmada.
+- Que un usuario borre sus propios archivos sin la master key: hoy lo hace un backend de confianza, o una función
+  de Cloud Code con `useMasterKey` que compruebe el ACL antes.
 - Cuotas por usuario: el límite es por archivo, y el de peticiones por IP es el global del servidor.
 
 ## Relacionado

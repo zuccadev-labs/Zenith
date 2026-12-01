@@ -54,14 +54,40 @@ suscripción o cambiar `request.query`, y `afterLiveQueryEvent` corre antes de m
 `request.sendEvent = false` no se manda, y puede cambiar `request.object`. Lo que devuelve `beforeSubscribe` vuelve a
 pasar por las comprobaciones de `where`.
 
-**De dónde salen los eventos.** De las escrituras de `/classes` y `/batch` en este proceso: el CRUD avisa a LiveQuery
-después de guardar.
+**De dónde salen los eventos.** De las escrituras de `/classes`, `/batch` y `Zen.DB` (Cloud Code): las tres avisan a
+LiveQuery después de guardar. Un trait que escribe directamente en la base no genera eventos.
+
+## Varias réplicas
+
+Cada réplica manda sus propias escrituras a sus sockets al momento, y el *fan-out* las lleva a las demás:
+
+| `liveQuery.fanout` | Qué hace | Cuándo |
+|---|---|---|
+| `local` | Nada sale del proceso | Una réplica, o desarrollo. Por defecto fuera de producción |
+| `mongo` | Cada escritura se apunta en `_LiveQueryEvent`, una colección *capped* de la base de la app, y cada réplica la lee con un cursor *tailable* | Varias réplicas. Por defecto en producción (`--mode=production` o `ZENITH_MODE=production`) |
+
+```ts
+// zen.config.ts
+liveQuery: { fanout: "mongo" },
+```
+
+`ZENITH_LIVEQUERY_FANOUT=local|mongo` manda sobre la configuración. No hace falta Redis ni NATS: el bus es la base
+que las réplicas ya comparten. La colección ocupa 64 MiB como máximo y MongoDB borra sola las entradas más viejas.
+Cada réplica vuelve a filtrar los eventos que le llegan con el CLP y el ACL de sus suscriptores, igual que los
+suyos.
+
+- **Entrega como mucho una vez**, como Parse Server sobre Redis: si el cursor de una réplica se cae y la colección
+  da la vuelta antes de que vuelva, esos eventos no llegan. Al reconectar, el cursor relee los últimos 5 segundos y
+  descarta los que ya trató, así que los relojes de las réplicas tienen que coincidir dentro de ese margen (NTP).
+- **Una colección `_LiveQueryEvent` que ya existe y no es *capped*** para el arranque: se borra o se convierte
+  (`convertToCapped`).
+- Cuesta una inserción por escritura en las clases que se escriben, haya o no suscriptores.
 
 ## Límites
 
-- **Una réplica.** Los eventos no viajan entre procesos: con varias réplicas, un cliente solo se entera de lo que se
-  escribe en la réplica a la que está conectado.
-- **Solo escrituras del CRUD.** Lo que escribe Cloud Code con `Zen.DB` o un trait directamente en la base no genera
+- **Varias réplicas, solo con `fanout: "mongo"`.** Con `local`, un cliente solo se entera de lo que se escribe en
+  la réplica a la que está conectado.
+- **Escrituras directas en la base.** Lo que un trait escribe sin pasar por el CRUD ni por `Zen.DB` no genera
   eventos.
 - **Topes por conexión:** 100 suscripciones, mensajes de hasta 64 KiB y 200 mensajes cada 10 s; un socket que no
   manda `connect` en 10 s se cierra. El servidor hace ping solo y cierra el socket que no contesta en 60 s, y vuelve a
@@ -73,6 +99,8 @@ después de guardar.
 
 - Los SDK de Parse para Android e iOS contra este servidor; sí el de cliente de Zenith.
 - LiveQuery con muchas conexiones a la vez: los topes de arriba están pensados, no medidos.
+- El fan-out de MongoDB con mucho tráfico de escritura; sí con dos réplicas de la misma app contra MongoDB 9
+  (`tests/integration/realtime-e2e.test.ts`).
 
 ## Para seguir
 
