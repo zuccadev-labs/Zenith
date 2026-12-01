@@ -12,13 +12,45 @@ cada servidor lo documenta en la `security` de cada operación.
 
 | Acceso | Quién entra | Ejemplos |
 |---|---|---|
-| `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files`, `POST /billing/webhook` (lo autentica la firma de Stripe) |
-| `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser`, subir a `/files` |
-| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, `/zen/*`, los módulos de negocio |
+| `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files`, registrar la instalación del dispositivo, `POST /billing/webhook` (lo autentica la firma de Stripe), `/iot/mqtt/*` (lo autentica el secreto compartido con EMQX) |
+| `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser`, subir a `/files`, notificaciones, favoritos, workspace |
+| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, los módulos de negocio sin dueño por objeto |
 
 Lo decidí así en [ADR-013](../investigations/adr/13-composition-and-access.md): denegar por defecto y abrir ruta por
-ruta. Hoy están abiertas a usuarios `/classes` y `/batch` ([ADR-014](../investigations/adr/14-classes-for-users.md));
-el resto se abre trait por trait ([Lo que falta](../development/10-lo-que-falta.md)).
+ruta. Qué está abierto hoy, y por qué lo demás sigue cerrado, está [abajo](#qué-rutas-están-abiertas-a-usuarios).
+
+## Qué rutas están abiertas a usuarios
+
+Revisé las rutas `master` del motor compuesto con todas las piezas, trait por trait. Abrí las que guardan datos con
+dueño y cuyo handler puede comprobarlo; lo de otro usuario responde 404, no 403, para no confirmar que existe. Las
+rutas `user` de esta tabla no aceptan API keys sin sesión (no declaran scope): una key es un servicio, no el
+usuario dueño de los datos.
+
+| Pieza | Abierto | Regla |
+|---|---|---|
+| `rest` | `/classes`, `/batch` | ACL y CLP de cada objeto ([ADR-014](../investigations/adr/14-classes-for-users.md)) |
+| `rest` | `POST /installations`, `GET` y `PUT /installations/:id` (`public`) | Cada dispositivo la suya ([Migrar desde Parse Server](./10-migrar-desde-parse-server.md#instalaciones-desde-el-dispositivo)) |
+| `storage` | Subir a `/files`, `/zen/files/:filename/url` y `/acl` | ACL del archivo ([Archivos](./03-archivos.md)) |
+| `cloudCode` | `/functions/:name` | Lo que declara cada función (`requireUser`, roles, `public`) |
+| `realtime` | `/livequery` | Sesión para suscribirse; cada evento se filtra por ACL ([LiveQuery](./13-livequery.md)) |
+| `notifications` | Listar, marcar leídas, borrar y el stream SSE | Las del propio usuario. `?userId=` en el stream solo lo acepta la master key |
+| `favtags` | `/zen/favorites`, `toggle` y `reorder` | Los del propio usuario; `reorder` ignora los ids ajenos |
+| `workspace` | Las seis rutas | Leer: miembro activo del workspace. Cambiar a otros e invitar: `admin`. Salir: cualquiera. Aceptar una invitación: el usuario de la sesión, para sí mismo |
+| `agents` | Las sesiones de `/zen/agents/:agentId/sessions` | Solo agentes con `userAccess: true` y solo sesiones propias ([Celdas](./07-celdas.md#sesiones-de-usuarios)) |
+
+Siguen siendo `master`, y por qué:
+
+| Pieza | Por qué |
+|---|---|
+| `shell`, `runner`, `secrets`, `edge` (`/edge/deploy`), `ratelimit`, `schema`, `migration` | Administración e infraestructura. No se abren nunca |
+| `observability` (`/metrics`, `/zen/logs`), `features`, `cells`, `hooks`, `marketplace`, `cache`, `queue`, `federation`, `tenant`, `webhooks`, `compliance`, `segmentation` y GDPR | Lo mismo: operan el servidor o leen datos de todos |
+| `notifications` (`POST /zen/notifications`) | Un usuario podría mandar a cualquiera un aviso que parece del sistema |
+| `favtags` (tags) | Las etiquetas son de todos (o de un workspace), sin dueño ni ACL, y sus asignaciones nombran registros que quien pregunta puede no poder leer |
+| `agents` (`/run`, `GET /zen/agents`), `agentOrchestrator`, `ai` | Las herramientas de los agentes leen con el acceso del servidor, y cada llamada al modelo cuesta; no hay cuota por usuario |
+| `crm`, `erp`, `collaboration`, `timeline`, `blogforum`, `views`, `calendar`, `email`, `automation` | Sus datos no tienen ACL por objeto, y las escrituras guardan el cuerpo casi tal cual (`views` acepta `owner` del cliente). Abrirlos pide antes un modelo de permisos por objeto y una lista de campos; `timeline` agrega notas y comentarios de `collaboration`, así que va detrás |
+| `search`, `csv`, `graphql` | Leen o escriben clases enteras sin pasar por el ACL del CRUD |
+| `e2ee-keys` | `POST /e2ee/keys` genera el par en el servidor y tira la clave privada: hay que rediseñarlo (que el cliente suba su clave pública) antes de abrirlo |
+| `push` (`/push`), `billing`, `events`, `crypto`, `vectordb`, `timeseries`, `iot`, `web3`, `sframe`, `mediastream` (salvo `/media/:roomId`) | Mandan, cobran o firman en nombre del servidor, o no tienen un dueño por dato. No los he revisado uno a uno más allá de eso |
 
 ## Credenciales
 
