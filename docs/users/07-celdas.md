@@ -135,10 +135,12 @@ export default {
 | `celld.token` | | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código |
 | `celld.experimental` | | Tiene que ser `true` |
 
-Los consumidores de cola se registran con `consume("EMAILS", async (batch, env) => { … })` de la capacidad `cells`,
-la que reciben los traits y el `engine` que devuelve `createZenithApp`. `Zen.Cells` no lo expone, así que desde
-Cloud Code no se registra un consumidor. Los mensajes sin `ack` (porque el consumidor lanza o llama a `retry()`)
-vuelven a la cola de trabajos con su espera.
+Los consumidores de cola se registran desde Cloud Code con `Zen.Cells.consume("EMAILS", async (batch, env) => { … })`.
+Como `Zen.Cells.define`, vale para todas las apps del servidor, también las que arrancan después, y uno posterior
+para la misma cola sustituye al anterior. Corre sobre la cola de trabajos de cada app: una app sin la pieza `queue`
+avisa en el log y deja los mensajes en la cola. Los traits y el `engine` que devuelve `createZenithApp` tienen
+además `consume()` en la capacidad `cells`, solo para esa app. Los mensajes sin `ack` (porque el consumidor lanza o
+llama a `retry()`) vuelven a la cola de trabajos con su espera.
 
 ## Administración (solo master key)
 

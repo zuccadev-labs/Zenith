@@ -20,6 +20,8 @@ import {
   cellDefinitions,
   type CellsHandle,
   onCellDefinition,
+  onQueueConsumer,
+  queueConsumers,
   registerCellsApp,
   unregisterCellsApp,
 } from "./registry.ts";
@@ -174,6 +176,7 @@ export function createCellsApi(
       config = c;
       if (c.appId) appId = c.appId;
       registerCellsApp(appId, api);
+      wireDeclaredConsumers(true);
       if (kind() === "celld") celld(); // fail at boot, not at the first call
     },
     get provider() {
@@ -240,6 +243,7 @@ export function createCellsApi(
     local: () => (kind() === "local" ? localProvider() : null),
     async close() {
       off();
+      offConsumers();
       unregisterCellsApp(appId, api);
       const p = local;
       local = null;
@@ -253,6 +257,30 @@ export function createCellsApi(
     defs.set(d.className, { cls: d.cls, options: d.options });
     if (local) local.define(d.className, d.cls, d.options);
   });
+  // Cloud Code queue consumers (Zen.Cells.consume): on this app's job queue, once it exists. The queue capability
+  // may be composed after this one, so the ones declared before are wired again at configure().
+  const wiredConsumers = new Map<string, QueueConsumer>();
+  let warnedNoQueue = false;
+  const wireConsumer = (queue: string, consumer: QueueConsumer, warn: boolean) => {
+    if (wiredConsumers.get(queue) === consumer) return;
+    const j = deps.jobs?.();
+    if (!j) {
+      if (warn && !warnedNoQueue) {
+        warnedNoQueue = true;
+        console.warn(
+          `[cells] ${appId}: Zen.Cells.consume("${queue}") needs the queue feature; its messages stay queued.`,
+        );
+      }
+      return;
+    }
+    registerQueueConsumer(j, queue, consumer, () => api.env());
+    wiredConsumers.set(queue, consumer);
+  };
+  function wireDeclaredConsumers(warn: boolean) {
+    for (const [queue, consumer] of queueConsumers()) wireConsumer(queue, consumer, warn);
+  }
+  wireDeclaredConsumers(false);
+  const offConsumers = onQueueConsumer((queue, consumer) => wireConsumer(queue, consumer, true));
   registerCellsApp(appId, api);
   return api;
 }

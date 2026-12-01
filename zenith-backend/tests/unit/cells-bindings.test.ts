@@ -130,6 +130,29 @@ class Greeter {
   }
 }
 
+Deno.test("Zen.Cells.consume: declared from Cloud Code, before or after the app boots", async () => {
+  const got: string[] = [];
+  const Cells = createZenCells(() => "zen-consume-app");
+  // Before the app exists: kept and wired when its cells come up.
+  Cells.consume("EARLY", (batch: any) => {
+    for (const m of batch.messages) got.push(`early:${m.body.n}`);
+  });
+  const z = await boot({ queues: ["EARLY", "LATE"] }, "zen-consume-app");
+  try {
+    // After: wired at once.
+    Cells.consume("LATE", (batch: any, env: any) => {
+      assert(env.LATE);
+      for (const m of batch.messages) got.push(`late:${m.body.n}`);
+    });
+    await z.engine.cells.queue("EARLY").send({ n: 1 });
+    await z.engine.cells.queue("LATE").send({ n: 2 });
+    await z.engine.queue.processDue();
+    assertEquals(got.sort(), ["early:1", "late:2"]);
+  } finally {
+    await z.close();
+  }
+});
+
 Deno.test("Zen.Cells: classes declared from Cloud Code reach the app's cells", async () => {
   defineCellClass("ZenTestGreeter", Greeter, { binding: "GREETER" });
   const z = await boot({}, "zen-cells-app");

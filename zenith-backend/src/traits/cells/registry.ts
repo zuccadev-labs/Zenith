@@ -3,10 +3,12 @@
  *
  * The bridge between Cloud Code and the `cells` capability. Cloud Code (`cloud/main.ts`) declares its
  * cell classes with `Zen.Cells.define()` before or after the engine boots; every app's `cells`
- * capability picks them up. `Zen.Cells.namespace()` resolves the app of the current request.
+ * capability picks them up. Queue consumers (`Zen.Cells.consume()`) work the same way. `Zen.Cells.namespace()`
+ * resolves the app of the current request.
  */
 import type { CellClass, CellEnv, DurableObjectNamespace, DurableObjectStub } from "./types.ts";
 import type { CellClassOptions } from "./local.ts";
+import type { QueueConsumer } from "./queue.ts";
 
 /** A cell class declared from Cloud Code. */
 export interface CellDefinition {
@@ -54,6 +56,34 @@ export function onCellDefinition(fn: (d: CellDefinition) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+const consumers = new Map<string, QueueConsumer>();
+const consumerListeners = new Set<(queue: string, consumer: QueueConsumer) => void>();
+
+/** Declares the consumer of a queue for every app (and the ones that boot later); a later one replaces it. */
+export function declareQueueConsumer<Body = unknown>(
+  queue: string,
+  consumer: QueueConsumer<Body>,
+): void {
+  if (typeof queue !== "string" || !queue || typeof consumer !== "function") {
+    throw new TypeError("Zen.Cells.consume(queue, consumer)");
+  }
+  consumers.set(queue, consumer as QueueConsumer);
+  for (const l of consumerListeners) l(queue, consumer as QueueConsumer);
+}
+
+/** The queue consumers declared so far. */
+export function queueConsumers(): Array<[string, QueueConsumer]> {
+  return [...consumers.entries()];
+}
+
+/** Calls `fn` for each queue consumer declared from now on; returns the unsubscribe function. */
+export function onQueueConsumer(
+  fn: (queue: string, consumer: QueueConsumer) => void,
+): () => void {
+  consumerListeners.add(fn);
+  return () => consumerListeners.delete(fn);
+}
+
 /** Makes `handle` the cells of `appId` (the trait does it when configured). */
 export function registerCellsApp(appId: string, handle: CellsHandle): void {
   apps.set(appId, handle);
@@ -85,6 +115,11 @@ export interface ZenCellsAPI {
   get<T = unknown>(binding: string, name: string, appId?: string): DurableObjectStub<T>;
   /** The env (bindings and variables) of the current app's cells. */
   env(appId?: string): CellEnv;
+  /**
+   * Declares the consumer of a queue, like `define`: for every app, also the ones that boot later. It runs on each
+   * app's job queue (the `queue` capability); an app without it logs a warning and leaves the messages queued.
+   */
+  consume<Body = unknown>(queue: string, consumer: QueueConsumer<Body>): void;
 }
 
 /** Builds `Zen.Cells`; `currentAppId` tells the app of the running request. */
@@ -96,5 +131,6 @@ export function createZenCells(currentAppId: () => string | undefined): ZenCells
     get: <T = unknown>(binding: string, name: string, appId?: string) =>
       cellsOf(appId ?? currentAppId()).namespace(binding).getByName(name) as DurableObjectStub<T>,
     env: (appId) => cellsOf(appId ?? currentAppId()).env(),
+    consume: (queue, consumer) => declareQueueConsumer(queue, consumer),
   };
 }
