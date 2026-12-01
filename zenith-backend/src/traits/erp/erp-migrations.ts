@@ -1,5 +1,7 @@
 /**
- * Data migration of the ERP: its orders move from `Order` to `ErpOrder` (ERP_ORDER_CLASS).
+ * Data migrations of the ERP. The first one (`erp_001_order_class`): its orders move from `Order` to `ErpOrder`
+ * (ERP_ORDER_CLASS).
+ * The second one (`erp_002_customer_acl`, at the end) gives old orders and invoices the ACL of their customer.
  *
  * `Order` was defined twice with incompatible models: the ERP's (`type: purchase | sale`, `items`) and the
  * e-commerce plugin's (required `paymentMethod` and `shippingAddress`). The ERP moved to its own class because
@@ -15,6 +17,7 @@
  *   previous version of the engine sees all its orders), with the same checks.
  */
 import type { ZenithMigration } from "../migration/migration.trait.ts";
+import { aclBackfillMigration, aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 /**
  * The class of ERP purchase and sale orders. It was `Order`, which the e-commerce plugin also defines with
@@ -120,3 +123,20 @@ export const erpOrderClassMigration: ZenithMigration = {
     }
   },
 };
+
+/**
+ * Orders and invoices written before their customers could read them (`GET /zen/erp/orders` and
+ * `/zen/erp/invoices` open to users) get an ACL that lets their customer (and the supplier of an order) read them.
+ * One without a customer or supplier stays the master key's. Idempotent and reversible (`owned-records-migration`).
+ */
+export const erpCustomerAclMigration: ZenithMigration = aclBackfillMigration(
+  "erp_002_customer_acl",
+  "ERP",
+  () => [
+    {
+      className: ERP_ORDER_CLASS,
+      aclOf: (doc) => aclFor([], [userIdOf(doc, "customer"), userIdOf(doc, "supplier")]),
+    },
+    { className: "Invoice", aclOf: (doc) => aclFor([], [userIdOf(doc, "customer")]) },
+  ],
+);

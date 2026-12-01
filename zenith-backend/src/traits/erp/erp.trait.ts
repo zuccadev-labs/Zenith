@@ -12,7 +12,14 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
-import { ERP_ORDER_CLASS, erpOrderClassMigration } from "./erp-migrations.ts";
+import {
+  ERP_ORDER_CLASS,
+  erpCustomerAclMigration,
+  erpOrderClassMigration,
+} from "./erp-migrations.ts";
+import { normalizeAcl } from "../rest/crud.guard.ts";
+import { accessOf, listQuery, readQuery, recordFor } from "../rest/owned-records.ts";
+import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
 import { defineTraitClasses } from "../../core/trait-utils.ts";
@@ -189,6 +196,19 @@ function auditLog(
   }).catch((e: Error) => obs?.warn?.(`[ERPTrait] Audit log failed: ${e.message}`));
 }
 
+/**
+ * The ACL of an order or invoice: the customer (and the supplier of an order) read it; nobody else but the master
+ * key. Without a customer or supplier it is the master key's only (an empty ACL).
+ */
+function partyAcl(doc: Record<string, any>) {
+  return aclFor([], [userIdOf(doc, "customer"), userIdOf(doc, "supplier")]) ?? {};
+}
+
+/** The ACL of a write: the master key's own (normalised), else the one of its parties. */
+function aclOfWrite(data: Record<string, any>, merged: Record<string, any>) {
+  return data.ACL !== undefined && data.ACL !== null ? normalizeAcl(data.ACL) : partyAcl(merged);
+}
+
 /** Recalcula totales de un Order o Invoice a partir de sus líneas */
 function recalculateTotals(
   lines: Array<{ price: number; qty: number; tax?: number }>,
@@ -243,6 +263,13 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS);
     // Orders used to live in `Order`, shared with the e-commerce plugin: the migration moves them to ErpOrder.
     deps.traits["migrations"]?.register?.(erpOrderClassMigration);
+    // Orders and invoices written before customers could read them get an ACL from their customer.
+    deps.traits["migrations"]?.register?.(erpCustomerAclMigration);
+
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // Every write stays with the master key: catalog, stock, fulfilment, invoicing and payroll act with the
+    // company's authority. The customer of an order or invoice (and the supplier of an order) reads it: the
+    // server writes their ACL from those pointers. A user reads nothing else; another's order is a 404.
 
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
@@ -460,25 +487,15 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Order ─────────────────────────────────────────────────────────────────
 
       listOrders: async (query: Record<string, any>, ctx: any) => {
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        const results = await db.find(ERP_ORDER_CLASS, where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        return { results: results.slice(skip, skip + limit) };
+        const a = await accessOf(db, ctx);
+        const { where, order, limit, skip } = listQuery(query);
+        return {
+          results: await db.find(ERP_ORDER_CLASS, readQuery(where, a), { limit, skip, order }),
+        };
       },
 
-      getOrder: async (objectId: string, ctx: any) => {
-        const obj = await db.read(ERP_ORDER_CLASS, objectId);
-        if (!obj) throw ZenithErrors.notFound(ERP_ORDER_CLASS, objectId);
-        return obj;
-      },
+      getOrder: async (objectId: string, ctx: any) =>
+        recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
 
       createOrder: async (data: Record<string, any>, ctx: any) => {
         if (!data.type || !data.items?.length) {
@@ -494,6 +511,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
         const created = await createWith(db, ERP_ORDER_CLASS, {
           ...data,
+          ACL: aclOfWrite(data, data),
           ...totals,
           status: "draft",
           createdAt: new Date().toISOString(),
@@ -525,6 +543,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.items) {
           Object.assign(patch, recalculateTotals(data.items));
         }
+        if (data.ACL !== undefined || data.customer !== undefined || data.supplier !== undefined) {
+          patch.ACL = aclOfWrite(data, { ...existing, ...data });
+        }
         const updated = await db.update(ERP_ORDER_CLASS, { objectId }, {
           ...patch,
           updatedAt: new Date().toISOString(),
@@ -535,19 +556,14 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       // ── Invoice ───────────────────────────────────────────────────────────────
 
-      listInvoices: async (query: Record<string, any>, _ctx: any) => {
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        const results = (await db.find("Invoice", where)).slice(skip, skip + limit);
-        return { results };
+      listInvoices: async (query: Record<string, any>, ctx: any) => {
+        const a = await accessOf(db, ctx);
+        const { where, order, limit, skip } = listQuery(query);
+        return { results: await db.find("Invoice", readQuery(where, a), { limit, skip, order }) };
       },
 
-      getInvoice: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Invoice", objectId);
-        if (!obj) throw ZenithErrors.notFound("Invoice", objectId);
-        return obj;
-      },
+      getInvoice: async (objectId: string, ctx: any) =>
+        recordFor(db, "Invoice", objectId, await accessOf(db, ctx)),
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
         if (!data.customer || !data.lines?.length) {
@@ -561,6 +577,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
         const created = await createWith(db, "Invoice", {
           ...data,
+          ACL: aclOfWrite(data, data),
           status: "draft",
           createdAt: new Date().toISOString(),
         });
@@ -582,6 +599,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
         const patch = { ...data };
         if (data.lines) Object.assign(patch, recalculateTotals(data.lines));
+        if (data.ACL !== undefined || data.customer !== undefined) {
+          patch.ACL = aclOfWrite(data, { ...existing, ...data });
+        }
         const updated = await db.update("Invoice", { objectId }, {
           ...patch,
           updatedAt: new Date().toISOString(),
@@ -756,6 +776,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Orders ────────────────────────────────────────────────────────────────
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders",
         _openapi: { summary: "Listar Órdenes ERP", tags: ["ERP"] },
@@ -769,6 +790,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders/:objectId",
         _openapi: { summary: "Obtener Orden por ID", tags: ["ERP"] },
@@ -853,6 +875,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Invoices ──────────────────────────────────────────────────────────────
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices",
         _openapi: { summary: "Listar Facturas ERP", tags: ["ERP"] },
@@ -868,6 +891,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices/:objectId",
         _openapi: { summary: "Obtener Factura por ID", tags: ["ERP"] },

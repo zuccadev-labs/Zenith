@@ -115,9 +115,12 @@ Deno.test("the ERP trait registers the migration: run, status and rollback throu
   try {
     await migrations.migrate();
     assertEquals(db.rows[ERP_ORDER_CLASS].map((o) => o.objectId), ["o1"]);
-    assertEquals(db.rows._Migration.map((m) => m.name), ["erp_001_order_class"]);
+    assertEquals(db.rows._Migration.map((m) => m.name), [
+      "erp_001_order_class",
+      "erp_002_customer_acl",
+    ]);
     await migrations.migrate(); // applied: not run again
-    await migrations.rollback(1);
+    await migrations.rollback(2);
     assertEquals(db.rows.Order.map((o) => o.objectId).sort(), ["o1", "s1"]);
   } finally {
     console.log = log;
