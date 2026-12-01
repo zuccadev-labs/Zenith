@@ -537,6 +537,21 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
       },
 
+      /** Moderation: renames, reorders, makes private or public, or moves a category to a workspace. */
+      async updateCategory(objectId: string, data: Record<string, any>) {
+        const fields = pickFields(data, CATEGORY_FIELDS);
+        if (
+          fields.workspaceId !== undefined && fields.workspaceId !== null &&
+          !USER_ID.test(fields.workspaceId)
+        ) {
+          throw ZenithErrors.validationFailed("workspaceId must be an id.");
+        }
+        if (fields.slug !== undefined) checkLinks({ slug: fields.slug });
+        const current = await db.read("ForumCategory", objectId);
+        if (!current) throw ZenithErrors.notFound("ForumCategory", objectId);
+        return db.update("ForumCategory", { objectId }, { ...fields, updatedAt: now() });
+      },
+
       async listThreads(q: Record<string, any>, ctx: any = { master: true }) {
         requireCaller(ctx);
         const where: Record<string, any> = {};
@@ -948,6 +963,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         "Crear Categoría",
         FORUM,
         async (req) => jsonRes(await forum.createCategory(await req.json()), 201),
+        "master",
+      ),
+      route(
+        "PUT",
+        "/zen/forum/categories/:objectId",
+        "Editar Categoría (moderación)",
+        FORUM,
+        async (req, _ctx, p) => jsonRes(await forum.updateCategory(p.objectId, await req.json())),
         "master",
       ),
       // Members of a private category: the master key or an admin of the category's workspace.

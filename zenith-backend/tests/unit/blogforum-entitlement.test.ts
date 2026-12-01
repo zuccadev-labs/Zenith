@@ -269,3 +269,30 @@ Deno.test("premium: a premium forum thread is locked (no body, no replies, no re
   const full = await open("u2");
   assertEquals([full.locked, full.bodyText, full.replies.length], [undefined, "the secret", 1]);
 });
+
+Deno.test("forum: the master key edits a category (moderation); users cannot", async () => {
+  const { call } = setup();
+  const cat = (await call(master, "POST", "/zen/forum/categories", { name: "General" })).body;
+  assertEquals(
+    (await call(user("u1"), "PUT", `/zen/forum/categories/${cat.objectId}`, { name: "X" })).status,
+    403,
+  );
+  const upd = await call(master, "PUT", `/zen/forum/categories/${cat.objectId}`, {
+    name: "Ayuda",
+    isPrivate: true,
+  });
+  assertEquals(upd.status, 200);
+  assertEquals(
+    (await call(user("u1"), "GET", "/zen/forum/categories")).body.results,
+    [],
+    "now private",
+  );
+  assertEquals(
+    (await call(master, "PUT", `/zen/forum/categories/${cat.objectId}`, { postCount: 9 })).status,
+    400,
+  );
+  assertEquals(
+    (await call(master, "PUT", "/zen/forum/categories/nope", { name: "Y" })).status,
+    404,
+  );
+});
