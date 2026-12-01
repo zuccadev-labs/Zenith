@@ -256,13 +256,56 @@ Zen.Cloud.defineSchema("Ticket", {
 - **El CRUD (`/classes`, `/batch`) y LiveQuery** conocen la clase. Sin `clp`, cada operación queda cerrada a los
   usuarios, igual que antes, cuando la clase no existía para ellos. Con la master key, al crear se aplican los
   valores por defecto y se exigen los requeridos, como en cualquier clase de `/schemas`.
-- **Si se define dos veces con campos distintos**, avisa en el log y gana la última. El ERP y el e-commerce
-  declaran los dos una clase `Order` con campos distintos; el ERP la usa con su propia definición, sin pasar por
-  este registro, así que no chocan aquí, pero comparten la colección.
+- **Si se define dos veces con campos distintos**, avisa en el log y gana la última.
+- **Si la clase es de una pieza del motor**, el arranque falla con un `SchemaConflictError` que dice de qué pieza
+  es: renombra tu clase o apaga esa pieza en `features`. Ver la sección siguiente.
 
-Los traits de CRM y ERP aplican sus propias definiciones al crear (contactos, leads, tratos, productos, órdenes,
-facturas, empleados, auditoría): los valores por defecto se rellenan y un requerido que falta es un 142. Al
+## Clases de las piezas del motor
+
+Las piezas que guardan datos propios (CRM, ERP, colaboración, espacio de trabajo, vistas, favoritos y etiquetas,
+notificaciones, blog y foro, webhooks, correo y calendario) registran sus clases en el esquema al arrancar, con
+`defineTraitSchema` de la capacidad `schema`:
+
+- **`/schemas`** las lista con `definedBy: "trait:<pieza>"` (por ejemplo `trait:ZenithCRMTrait` para `Contact`).
+- **Por `/classes`, `/batch` y LiveQuery** están cerradas a todo el que no traiga la master key. Sus datos se leen y
+  se escriben por las rutas de cada pieza (`/zen/crm/*`, `/zen/erp/*`…), que no cambian. Una pieza puede abrir una
+  clase con su propia CLP; hoy ninguna lo hace. Una CLP guardada con `POST` o `PUT /schemas/:className` manda sobre la
+  de la pieza, como con cualquier clase de código.
+- **Una clase, un dueño.** Si dos piezas, o una pieza y `Zen.Cloud.defineSchema` (tu Cloud Code o un plugin), definen
+  la misma clase, el arranque falla y el mensaje nombra a los dos. Antes compartían la colección sin avisar.
+- **`/zen/metadata`** no deja crear un objeto personalizado con el nombre de una clase de una pieza.
+
+Antes de este cambio las piezas llamaban a un `cloud.defineSchema` que no existe, así que sus clases no estaban en
+`/schemas`. Para un cliente sin master key apenas cambia nada: `/classes` ya rechazaba una clase sin definir. Lo
+que se cierra es el caso de `allowClientClassCreation: true` con la colección aún vacía, en el que el primer cliente
+que escribía en, por ejemplo, `Note` creaba la clase abierta a todos sobre los datos de una pieza.
+
+Los traits de CRM y ERP aplican además sus propias definiciones al crear (contactos, leads, tratos, productos,
+órdenes, facturas, empleados, auditoría): los valores por defecto se rellenan y un requerido que falta es un 142. Al
 actualizar no se validan.
+
+### Las órdenes del ERP están en `ErpOrder`
+
+El ERP y el plugin de e-commerce usaban los dos la clase `Order`, con modelos que no encajan (el ERP exige `type` e
+`items`; la tienda, `paymentMethod` y `shippingAddress`), y el `afterSave("Order")` de la tienda corría sobre las
+órdenes del ERP. Decidí mover el ERP a su propia clase, `ErpOrder`, y no la tienda, porque las órdenes del ERP solo
+se alcanzan por `/zen/erp/orders`, donde el nombre de la clase no se ve, mientras que `Order` es el nombre que usan
+los clientes de la tienda, sus triggers y su migración de `ownerId`.
+
+La migración `erp_001_order_class` mueve las órdenes del ERP que ya estén en `Order`:
+
+- **Cuáles:** las de `type` `purchase` o `sale` sin `paymentMethod` ni `shippingAddress`. Una orden de la tienda no
+  se toca.
+- **Con el mismo `objectId`**, así que las entradas de `ERP_Audit` y los eventos siguen apuntando a la orden.
+- **Se puede repetir:** copia cada orden solo si `ErpOrder` no la tiene y después la borra de `Order`; una ejecución
+  cortada a medias termina en la siguiente.
+- **Se puede revertir:** `zen migrate rollback` devuelve a `Order` todas las de `ErpOrder`, también las creadas
+  después, para que la versión anterior del motor las vea.
+
+La pieza ERP la registra sola cuando las migraciones están compuestas: el servidor la aplica al arrancar, y en un
+proyecto aparece en `zen migrate status` y se aplica con `zen migrate run`. También se exporta como
+`erpOrderClassMigration`. Un trigger de tu Cloud Code sobre las órdenes del ERP tiene que usar ahora
+`beforeSave("ErpOrder")` o `afterSave("ErpOrder")`.
 
 `Zen.API.defineRoute` sirve una ruta HTTP de la app con las mismas reglas que las del motor
 ([Acceso y API keys](./04-acceso-y-api-keys.md)):

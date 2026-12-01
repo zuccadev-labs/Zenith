@@ -6,12 +6,15 @@
  * que encapsula toda la lógica transaccional, y las rutas HTTP son thin wrappers.
  *
  * Smart DB Routing:
- *   - Product, Warehouse, Inventory, Order, Invoice, Payment, Employee → MongoDB
+ *   - Product, Warehouse, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
+import { ERP_ORDER_CLASS, erpOrderClassMigration } from "./erp-migrations.ts";
+
+export { ERP_ORDER_CLASS };
 import { defineTraitClasses } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
@@ -52,7 +55,7 @@ const ERP_SCHEMAS = {
     options: {},
   },
   // ── Compras y Ventas (MongoDB) ─────────────────────────────────────────────
-  Order: {
+  ErpOrder: {
     fields: {
       type: { type: "String", required: true }, // purchase | sale
       status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilled|cancelled
@@ -214,7 +217,7 @@ function recalculateTotals(
  * @barrits-summary ZenithERPTrait
  * @barrits-provides erp_routes, erp
  * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events, uses:schema
+ * @barrits-tags uses:events, uses:schema, uses:migrations
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -222,12 +225,12 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithERPTrait",
   provides: ["erp_routes", "erp"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events", "uses:schema"],
+  tags: ["uses:events", "uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
 
   summary:
-    "Enterprise ERP: CRUD completo (Product, Order, Invoice, Payment, Employee, Warehouse, Inventory), auditorías inmutables en ScyllaDB, lógica transaccional de inventario.",
+    "Enterprise ERP: CRUD completo (Product, ErpOrder, Invoice, Payment, Employee, Warehouse, Inventory), auditorías inmutables en ScyllaDB, lógica transaccional de inventario.",
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
@@ -238,6 +241,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS);
+    // Orders used to live in `Order`, shared with the e-commerce plugin: the migration moves them to ErpOrder.
+    deps.traits["migrations"]?.register?.(erpOrderClassMigration);
 
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
@@ -299,8 +304,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
        */
       cloud.define("erp_fulfillOrder", async (request: any) => {
         const { orderId } = request.params;
-        const order = await db.read("Order", orderId);
-        if (!order) throw ZenithErrors.notFound("Order", orderId);
+        const order = await db.read(ERP_ORDER_CLASS, orderId);
+        if (!order) throw ZenithErrors.notFound(ERP_ORDER_CLASS, orderId);
         if (order.status !== "approved") {
           throw ZenithErrors.invalidRequest(
             `La orden ${orderId} no está en estado 'approved'. Estado actual: '${order.status}'.`,
@@ -349,11 +354,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
         // ── Fase 3: Actualizar estado y auditar ───────────────────────────────
         const prev = { status: order.status };
-        await db.update("Order", { objectId: orderId }, {
+        await db.update(ERP_ORDER_CLASS, { objectId: orderId }, {
           status: "fulfilled",
           updatedAt: new Date().toISOString(),
         });
-        auditLog(db, obs, "ORDER_FULFILLED", orderId, "Order", request.user, prev, {
+        auditLog(db, obs, "ORDER_FULFILLED", orderId, ERP_ORDER_CLASS, request.user, prev, {
           status: "fulfilled",
         });
         if (events) events.emit("ERP.orderFulfilled", { orderId });
@@ -458,7 +463,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const where = query.where ?? {};
         const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
         const skip = parseInt(query.skip ?? "0", 10);
-        const results = await db.find("Order", where);
+        const results = await db.find(ERP_ORDER_CLASS, where);
         if (query.order) {
           const key = query.order.replace(/^-/, "");
           const desc = query.order.startsWith("-");
@@ -470,8 +475,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       getOrder: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Order", objectId);
-        if (!obj) throw ZenithErrors.notFound("Order", objectId);
+        const obj = await db.read(ERP_ORDER_CLASS, objectId);
+        if (!obj) throw ZenithErrors.notFound(ERP_ORDER_CLASS, objectId);
         return obj;
       },
 
@@ -482,24 +487,24 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           );
         }
         const totals = recalculateTotals(data.items);
-        await cloud?.runBeforeSave?.("Order", {
+        await cloud?.runBeforeSave?.(ERP_ORDER_CLASS, {
           object: data,
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await createWith(db, "Order", {
+        const created = await createWith(db, ERP_ORDER_CLASS, {
           ...data,
           ...totals,
           status: "draft",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         });
-        await cloud?.runAfterSave?.("Order", {
+        await cloud?.runAfterSave?.(ERP_ORDER_CLASS, {
           object: created,
           user: ctx.user,
           master: ctx.master,
         });
-        auditLog(db, obs, "ORDER_CREATED", created.objectId, "Order", ctx.user, null, {
+        auditLog(db, obs, "ORDER_CREATED", created.objectId, ERP_ORDER_CLASS, ctx.user, null, {
           status: "draft",
         });
         if (events) events.emit("ERP.orderCreated", created);
@@ -507,8 +512,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       updateOrder: async (objectId: string, data: Record<string, any>, ctx: any) => {
-        const existing = await db.read("Order", objectId);
-        if (!existing) throw ZenithErrors.notFound("Order", objectId);
+        const existing = await db.read(ERP_ORDER_CLASS, objectId);
+        if (!existing) throw ZenithErrors.notFound(ERP_ORDER_CLASS, objectId);
         if (existing.status === "fulfilled" || existing.status === "cancelled") {
           throw ZenithErrors.invalidRequest(
             `No se puede modificar una orden en estado '${existing.status}'.`,
@@ -520,11 +525,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.items) {
           Object.assign(patch, recalculateTotals(data.items));
         }
-        const updated = await db.update("Order", { objectId }, {
+        const updated = await db.update(ERP_ORDER_CLASS, { objectId }, {
           ...patch,
           updatedAt: new Date().toISOString(),
         });
-        auditLog(db, obs, "ORDER_UPDATED", objectId, "Order", ctx.user, existing, patch);
+        auditLog(db, obs, "ORDER_UPDATED", objectId, ERP_ORDER_CLASS, ctx.user, existing, patch);
         return updated;
       },
 

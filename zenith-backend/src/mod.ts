@@ -112,6 +112,7 @@ export { installERPPlugin } from "./plugins/erp.plugin.ts";
 export { installCRMPlugin } from "./plugins/crm.plugin.ts";
 export { installEcommercePlugin } from "./plugins/ecommerce.plugin.ts";
 export { ecommerceOwnerIdMigration } from "./plugins/ecommerce-migrations.ts";
+export { erpOrderClassMigration } from "./traits/erp/erp-migrations.ts";
 export { CRMTrait } from "./traits/crm/crm.trait.ts";
 export { ERPTrait } from "./traits/erp/erp.trait.ts";
 export { CollaborationTrait } from "./traits/collaboration/collaboration.trait.ts";

@@ -127,6 +127,7 @@ const SYSTEM_CLASSES = new Set([
   "CRM_Insight",
   "Product",
   "Order",
+  "ErpOrder",
   "Invoice",
   "Employee",
   "Warehouse",

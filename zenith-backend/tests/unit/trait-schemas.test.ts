@@ -121,7 +121,7 @@ Deno.test("a stored definition (POST /schemas) still takes precedence over the t
   assertEquals((await schema.resolve("TstStored")).clp.find, { "*": true });
 });
 
-Deno.test("the default composition registers every trait class once, once", () => {
+Deno.test("the default composition registers every trait class once, with no clash with the store plugin", () => {
   const log = console.log;
   console.log = () => {};
   let engine: Record<string, any>;
@@ -137,6 +137,7 @@ Deno.test("the default composition registers every trait class once, once", () =
   );
   for (
     const [cls, trait] of [
+      ["ErpOrder", "ZenithERPTrait"],
       ["Product", "ZenithERPTrait"],
       ["Contact", "ZenithCRMTrait"],
       ["Note", "ZenithCollaboration"],
@@ -150,4 +151,6 @@ Deno.test("the default composition registers every trait class once, once", () =
       ["EmailMessage", "ZenithEmailSync"],
     ]
   ) assertEquals(byClass.get(cls), `trait:${trait}`, cls);
+  // `Order` is the store's (Zen.Cloud.defineSchema in the e-commerce plugin), no longer the ERP's.
+  assertEquals(traitClassOwner("Order"), undefined);
 });
