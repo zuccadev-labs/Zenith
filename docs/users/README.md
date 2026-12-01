@@ -42,6 +42,7 @@ carpetas de Android, Apple, Dart, Flutter, .NET, PHP y Swift están vacías.
 | [El comando zen](./12-cli-zen.md) | ¿Qué hace cada comando de `zen`? |
 | [LiveQuery](./13-livequery.md) | ¿Cómo recibo en la app los cambios de una clase en tiempo real? |
 | [Facturación con Stripe](./14-facturacion.md) | ¿Cómo cobro con Stripe desde Zenith? |
+| [Tienda](./15-tienda.md) | ¿Cómo monto una tienda con el plugin de e-commerce? |
 
 Lo que falta o falla, con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos
 que describían un servicio alojado que no existe están en [el archivo](./archivo/README.md).

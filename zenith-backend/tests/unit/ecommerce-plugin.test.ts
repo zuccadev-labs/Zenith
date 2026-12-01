@@ -10,7 +10,7 @@
 
 import { assertEquals, assertRejects } from "@std/assert";
 import { ZenithError } from "../../src/core/errors.ts";
-import { computeTotals } from "../../src/plugins/ecommerce-country.ts";
+import { computeTotals, convertCart, roundHalfUp } from "../../src/plugins/ecommerce-country.ts";
 import { installEcommercePlugin } from "../../src/plugins/ecommerce.plugin.ts";
 
 const GUEST = "guest-session-0123456789";
@@ -359,16 +359,75 @@ Deno.test("checkout - sin regla para el destino no vende ni toca el stock", asyn
   const t = setup();
   const { cartId } = await t.call("store_addToCart", { productId: "p1" }, { user: "u1" });
   const params = { cartId, ...CHECKOUT, shippingAddress: { country: "ZZ" } };
-  await assertStatus(t.call("store_checkout", params, { user: "u1" }), 400);
+  const err = await assertRejects(
+    () => t.call("store_checkout", params, { user: "u1" }),
+    ZenithError,
+  );
+  assertEquals(err.httpStatus, 400);
+  assertEquals(
+    err.message,
+    "Store does not sell to 'ZZ': no active country rule (the operator loads one with store_setCountryRule).",
+  );
   assertEquals(t.stock(), 5);
   assertEquals(t.cart(cartId).status, "active");
 });
 
-Deno.test("checkout - rechaza una moneda distinta a la del carrito", async () => {
+Deno.test("checkout - otra moneda sin tipo de cambio se rechaza y lo dice", async () => {
   const t = setup();
   t.tables.StoreCountryRule[0].currency = "EUR";
   const { cartId } = await t.call("store_addToCart", { productId: "p1" }, { user: "u1" });
-  await assertStatus(t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" }), 400);
+  const err = await assertRejects(
+    () => t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" }),
+    ZenithError,
+  );
+  assertEquals(err.httpStatus, 400);
+  assertEquals(err.message.includes("no active USD→EUR exchange rate"), true);
+  assertEquals(t.stock(), 5);
+});
+
+Deno.test("checkout - convierte con el tipo de cambio del operador", async () => {
+  const t = setup();
+  Object.assign(t.tables.StoreCountryRule[0], { currency: "EUR", freeShippingFrom: undefined });
+  await t.call("store_setExchangeRate", { from: "usd", to: "eur", rate: 0.9235 }, {
+    master: true,
+  });
+  const { cartId } = await t.call("store_addToCart", { productId: "p1", qty: 3 }, { user: "u1" });
+  const quote = await t.call("store_quote", { cartId, shippingAddress: CHECKOUT.shippingAddress }, {
+    user: "u1",
+  });
+  // 10 USD × 0.9235 = 9.235 → 9.24 EUR por unidad (mitad hacia arriba); 3 × 9.24 = 27.72
+  assertEquals([quote.currency, quote.subtotal, quote.tax, quote.total], [
+    "EUR",
+    27.72,
+    2.77,
+    35.49,
+  ]);
+  assertEquals(quote.exchange.rate, 0.9235);
+
+  const { order } = await t.call("store_checkout", { cartId, ...CHECKOUT }, { user: "u1" });
+  assertEquals([order.currency, order.subtotal, order.total], ["EUR", 27.72, 35.49]);
+  assertEquals([order.items[0].unitPrice, order.items[0].subtotal], [9.24, 27.72]);
+  assertEquals([order.exchange.from, order.exchange.to], ["USD", "EUR"]);
+  // El carrito no se toca: sigue en su moneda
+  assertEquals(t.cart(cartId).items[0].unitPrice, 10);
+});
+
+Deno.test("store_setExchangeRate - solo master, datos válidos, actualiza el par", async () => {
+  const t = setup();
+  const rate = { from: "USD", to: "EUR", rate: 0.9 };
+  await assertStatus(t.call("store_setExchangeRate", rate, { user: "u1" }), 403);
+  for (
+    const bad of [{ ...rate, rate: 0 }, { ...rate, rate: -1 }, { ...rate, to: "USD" }, {
+      ...rate,
+      from: "dollar",
+    }]
+  ) {
+    await assertStatus(t.call("store_setExchangeRate", bad, { master: true }), 400);
+  }
+  await t.call("store_setExchangeRate", rate, { master: true });
+  await t.call("store_setExchangeRate", { ...rate, rate: 0.95 }, { master: true });
+  assertEquals(t.tables.StoreExchangeRate.length, 1);
+  assertEquals(t.tables.StoreExchangeRate[0].rate, 0.95);
 });
 
 Deno.test("store_quote - la subdivisión tiene prioridad y exige ser dueño", async () => {
@@ -451,6 +510,23 @@ Deno.test("computeTotals - precio con impuesto incluido lo desglosa sin sumarlo"
     rule: { code: "XX", currency: "USD", taxRate: 10, taxIncluded: true, shippingFlat: 0 },
   });
   assertEquals([totals.tax, totals.total], [10, 110]);
+});
+
+Deno.test("roundHalfUp y convertCart - la regla de redondeo es explícita", () => {
+  // 1.005 es 1.00499999… en coma flotante; toFixed(2) daría 1.00
+  assertEquals(roundHalfUp(1.005, 2), 1.01);
+  assertEquals(roundHalfUp(2.5, 0), 3);
+  assertEquals(roundHalfUp(9.2349, 2), 9.23);
+  const cart = convertCart(
+    [{ productId: "a", qty: 3, unitPrice: 1.335, subtotal: 4.01 }],
+    1,
+    1,
+    2,
+  );
+  // Por línea: precio unitario convertido y redondeado, después × cantidad
+  assertEquals([cart.items[0].unitPrice, cart.subtotal, cart.discount], [1.34, 4.02, 1]);
+  const clp = convertCart([{ qty: 1, unitPrice: 19.99, subtotal: 19.99 }], 0, 950.5, 0);
+  assertEquals(clp.subtotal, 19000);
 });
 
 Deno.test("computeTotals - respeta envío gravado, envío gratis y decimales", () => {

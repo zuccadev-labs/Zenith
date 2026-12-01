@@ -12,9 +12,14 @@
 import { ZenithErrors } from "../core/errors.ts";
 import {
   computeTotals,
+  convertCart,
   COUNTRY_RULE_SCHEMA,
+  type CountryRule,
+  EXCHANGE_RATE_SCHEMA,
   findCountryRule,
+  findExchangeRate,
   validateCountryRule,
+  validateExchangeRate,
 } from "./ecommerce-country.ts";
 
 /** Largo mínimo del sessionId de invitado: funciona como secreto del carrito. */
@@ -49,6 +54,35 @@ function assertCartAccess(
 
 function cartSubtotal(items: any[]): number {
   return parseFloat(items.reduce((s: number, i: any) => s + i.subtotal, 0).toFixed(2));
+}
+
+/**
+ * The cart's lines, subtotal and discount in the destination's currency. Same currency: as they
+ * are. Otherwise converted with the operator's exchange rate (`convertCart` has the rounding rule);
+ * without an active rate the sale is refused.
+ */
+async function priceForDestination(Zen: any, cart: any, rule: CountryRule) {
+  const currency = cart.currency ?? "USD";
+  const items: any[] = cart.items ?? [];
+  const rate = await findExchangeRate(Zen, currency, rule.currency, rule.code);
+  if (!rate) {
+    return {
+      items,
+      subtotal: cartSubtotal(items),
+      discount: cart.discount ?? 0,
+      exchange: undefined,
+    };
+  }
+  const converted = convertCart(items, cart.discount ?? 0, rate.rate, rule.decimals ?? 2);
+  return {
+    ...converted,
+    exchange: {
+      from: currency,
+      to: rule.currency,
+      rate: rate.rate,
+      ...(rate.updatedAt ? { rateUpdatedAt: rate.updatedAt } : {}),
+    },
+  };
 }
 
 async function releaseStock(Zen: any, items: any[]): Promise<void> {
@@ -88,8 +122,8 @@ async function reserveStock(Zen: any, items: any[]): Promise<void> {
 
 /**
  * Installs the e-commerce plugin on `Zen`: the Catalog, ProductListing, Cart, Order, Discount,
- * Review and StoreCountryRule schemas, their triggers, and the `store_*` cloud functions (cart,
- * discounts, quote, checkout, orders, search, ratings, country rules).
+ * Review, StoreCountryRule and StoreExchangeRate schemas, their triggers, and the `store_*` cloud
+ * functions (cart, discounts, quote, checkout, orders, search, ratings, country rules, exchange rates).
  *
  * @param Zen The `Zen` namespace of the running engine.
  */
@@ -173,6 +207,7 @@ export function installEcommercePlugin(Zen: any) {
   });
 
   Zen.Cloud.defineSchema?.("StoreCountryRule", COUNTRY_RULE_SCHEMA);
+  Zen.Cloud.defineSchema?.("StoreExchangeRate", EXCHANGE_RATE_SCHEMA);
 
   // ─── 2. Cloud Functions ────────────────────────────────────────────────
 
@@ -317,15 +352,10 @@ export function installEcommercePlugin(Zen: any) {
     }
 
     const rule = await findCountryRule(Zen, shippingAddress);
-    const currency = cart.currency ?? "USD";
-    if (rule.currency !== currency) {
-      throw ZenithErrors.invalidRequest(
-        `Cart is in ${currency}, but '${rule.code}' sells in ${rule.currency}.`,
-      );
-    }
+    const priced = await priceForDestination(Zen, cart, rule);
     const { subtotal, tax, shipping, discount, total } = computeTotals({
-      subtotal: cartSubtotal(cart.items),
-      discount: cart.discount ?? 0,
+      subtotal: priced.subtotal,
+      discount: priced.discount,
       freeShipping: !!cart.freeShipping,
       rule,
     });
@@ -359,8 +389,10 @@ export function installEcommercePlugin(Zen: any) {
         taxName: rule.taxName,
         taxRate: rule.taxRate,
         taxIncluded: !!rule.taxIncluded,
-        currency,
-        items: cart.items, // Snapshot
+        currency: rule.currency,
+        // With a conversion: the rate used, and the lines already in the order's currency
+        ...(priced.exchange ? { exchange: priced.exchange } : {}),
+        items: priced.items, // Snapshot
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
@@ -453,6 +485,21 @@ export function installEcommercePlugin(Zen: any) {
   });
 
   /**
+   * Crea o actualiza un tipo de cambio (1 `from` = `rate` `to`). Solo con Master Key. Lo usan el
+   * checkout y la cotización cuando la moneda del carrito no es la del destino.
+   */
+  Zen.Cloud.define("store_setExchangeRate", async (request: any) => {
+    if (!request.master) throw ZenithErrors.forbidden("Master key is required.");
+    const rate = { ...validateExchangeRate(request.params), updatedAt: new Date().toISOString() };
+
+    const existing = await Zen.DB.findOne("StoreExchangeRate", {
+      where: { from: rate.from, to: rate.to },
+    });
+    if (existing) return await Zen.DB.update("StoreExchangeRate", existing.objectId, rate);
+    return await Zen.DB.insert("StoreExchangeRate", rate);
+  });
+
+  /**
    * Calcula impuestos, envío y total de un carrito para un destino, sin crear la orden.
    */
   Zen.Cloud.define("store_quote", async (request: any) => {
@@ -466,16 +513,18 @@ export function installEcommercePlugin(Zen: any) {
     assertCartAccess(cart, resolveActor(request));
 
     const rule = await findCountryRule(Zen, shippingAddress);
+    const priced = await priceForDestination(Zen, cart, rule);
     return {
       ...computeTotals({
-        subtotal: cartSubtotal(cart.items ?? []),
-        discount: cart.discount ?? 0,
+        subtotal: priced.subtotal,
+        discount: priced.discount,
         freeShipping: !!cart.freeShipping,
         rule,
       }),
       currency: rule.currency,
       countryCode: rule.code,
       taxName: rule.taxName,
+      ...(priced.exchange ? { exchange: priced.exchange } : {}),
     };
   });
 
@@ -625,6 +674,6 @@ export function installEcommercePlugin(Zen: any) {
   });
 
   console.log(
-    "[Ecommerce Plugin] ✅ E-Commerce Core installed: 7 schemas, 9 functions, 2 triggers.",
+    "[Ecommerce Plugin] ✅ E-Commerce Core installed: 8 schemas, 10 functions, 2 triggers.",
   );
 }
