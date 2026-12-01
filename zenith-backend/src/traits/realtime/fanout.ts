@@ -1,0 +1,191 @@
+/**
+ * @module @zenith/traits/realtime/fanout
+ *
+ * LiveQuery across replicas. Each replica delivers its own writes to its own sockets at once
+ * ({@link LiveQueryServer.publish}); the fan-out carries them to the other replicas, which deliver them to theirs.
+ *
+ * - `local`: nothing leaves the process. One replica, or development.
+ * - `mongo`: every write is appended to a capped collection (`_LiveQueryEvent`) of the app's own database, and each
+ *   replica tails it with a tailable, await-data cursor. No extra infrastructure: the database every replica
+ *   already shares is the bus. A capped collection keeps insertion order and drops the oldest entries itself, so
+ *   it never grows past its size.
+ *
+ * Delivery is at most once per replica: an event a replica misses (the collection wrapped around while its cursor
+ * was down) is not replayed, as with Parse Server over Redis pub/sub. A replica skips the entries it wrote itself.
+ * On a reconnect the cursor resumes a few seconds before the last entry it saw and drops the ones it already
+ * handled, so replica clocks have to agree within that window (NTP).
+ */
+import type { Collection, Db, ObjectId } from "mongodb";
+import type { LiveQueryOp } from "./livequery.ts";
+
+type Doc = Record<string, unknown>;
+
+export interface LiveQueryEvent {
+  op: LiveQueryOp;
+  className: string;
+  object: Doc;
+  original?: Doc;
+}
+
+export interface LiveQueryFanout {
+  readonly kind: "local" | "mongo";
+  /** Hands a write made on this replica to the others. */
+  publish(event: LiveQueryEvent): Promise<void>;
+  /** Starts receiving the writes of the other replicas. */
+  start(onRemote: (event: LiveQueryEvent) => Promise<void> | void): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export const localFanout = (): LiveQueryFanout => ({
+  kind: "local",
+  publish: () => Promise.resolve(),
+  start: () => Promise.resolve(),
+  stop: () => Promise.resolve(),
+});
+
+export interface MongoFanoutOptions {
+  /** Capped collection that carries the events. */
+  collection?: string;
+  /** Its size in bytes; MongoDB drops the oldest entries past it. */
+  sizeBytes?: number;
+  /** How far back a reconnecting cursor looks, to absorb clock skew between replicas. */
+  resumeWindowMs?: number;
+  /** Wait between reconnect attempts after the cursor dies. */
+  retryMs?: number;
+  /** This replica's id; random by default. */
+  replicaId?: string;
+  log?: (message: string, error?: unknown) => void;
+}
+
+const OPS = new Set<LiveQueryOp>(["create", "update", "delete"]);
+const SEEN_MAX = 2048;
+
+interface Entry {
+  _id?: ObjectId;
+  /** replica */
+  r: string;
+  op: LiveQueryOp | "init";
+  c?: string;
+  o?: Doc;
+  p?: Doc;
+  t: Date;
+}
+
+/** The fan-out over a capped collection of `db`. */
+export function mongoFanout(db: Db, opts: MongoFanoutOptions = {}): LiveQueryFanout {
+  const name = opts.collection ?? "_LiveQueryEvent";
+  const sizeBytes = opts.sizeBytes ?? 64 * 1024 * 1024;
+  const resumeWindowMs = opts.resumeWindowMs ?? 5_000;
+  const retryMs = opts.retryMs ?? 500;
+  const replicaId = opts.replicaId ?? crypto.randomUUID();
+  const log = opts.log ??
+    ((m: string, e?: unknown) => console.error(`[LiveQuery fan-out] ${m}`, e ?? ""));
+
+  let col: Collection<Entry> | undefined;
+  let running = false;
+  let loop: Promise<void> | undefined;
+  let closeCursor: (() => Promise<void>) | undefined;
+  let wake: (() => void) | undefined;
+
+  // Entries already handled, by id: a resumed cursor reads part of the window again.
+  const seen = new Set<string>();
+  const markSeen = (id: unknown) => {
+    seen.add(String(id));
+    if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!);
+  };
+
+  const ensure = async (): Promise<Collection<Entry>> => {
+    if (col) return col;
+    const existing = await db.listCollections({ name }, { nameOnly: false }).toArray();
+    if (existing.length === 0) {
+      try {
+        await db.createCollection(name, { capped: true, size: sizeBytes });
+      } catch (e) {
+        // Another replica created it first.
+        if ((e as { code?: number }).code !== 48) throw e;
+      }
+    } else if (!(existing[0] as { options?: { capped?: boolean } }).options?.capped) {
+      throw new Error(`${name} exists and is not a capped collection; LiveQuery cannot tail it.`);
+    }
+    col = db.collection<Entry>(name);
+    // A tailable cursor over an empty result dies at once: keep at least one entry.
+    if (!(await col.findOne({}))) await col.insertOne({ r: replicaId, op: "init", t: new Date() });
+    return col;
+  };
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const id = setTimeout(resolve, ms);
+      wake = () => {
+        clearTimeout(id);
+        resolve();
+      };
+    });
+
+  const tail = async (onRemote: (event: LiveQueryEvent) => Promise<void> | void) => {
+    let since: Date | undefined;
+    while (running) {
+      try {
+        const c = await ensure();
+        if (!since) {
+          // First open: from the newest entry on, which is marked handled.
+          const [last] = await c.find({}, { sort: { $natural: -1 }, limit: 1 }).toArray();
+          if (last) markSeen(last._id);
+          since = last?.t ?? new Date();
+        }
+        const cursor = c.find(
+          { t: { $gte: new Date(since.getTime() - (seen.size ? resumeWindowMs : 0)) } },
+          { tailable: true, awaitData: true, maxAwaitTimeMS: 1_000, batchSize: 100 },
+        );
+        closeCursor = () => cursor.close();
+        for await (const e of cursor) {
+          if (!running) break;
+          const id = String(e._id);
+          if (seen.has(id)) continue;
+          markSeen(id);
+          if (e.t > since) since = e.t;
+          if (e.r === replicaId || !OPS.has(e.op as LiveQueryOp) || !e.c || !e.o) continue;
+          try {
+            await onRemote({ op: e.op as LiveQueryOp, className: e.c, object: e.o, original: e.p });
+          } catch (err) {
+            log("delivering a remote event failed", err);
+          }
+        }
+      } catch (err) {
+        if (running) log("cursor lost; reconnecting", err);
+      } finally {
+        closeCursor = undefined;
+      }
+      if (running) await sleep(retryMs);
+    }
+  };
+
+  return {
+    kind: "mongo",
+    async publish(event) {
+      const c = await ensure();
+      const entry: Entry = {
+        r: replicaId,
+        op: event.op,
+        c: event.className,
+        o: event.object,
+        t: new Date(),
+      };
+      if (event.original) entry.p = event.original;
+      await c.insertOne(entry);
+    },
+    async start(onRemote) {
+      if (running) return;
+      await ensure();
+      running = true;
+      loop = tail(onRemote);
+    },
+    async stop() {
+      running = false;
+      wake?.();
+      await closeCursor?.().catch(() => {});
+      await loop;
+      loop = undefined;
+    },
+  };
+}

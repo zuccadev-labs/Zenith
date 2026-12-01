@@ -2,6 +2,9 @@
  * Realtime/WebSocket layer: the LiveQuery server (`GET /livequery`, Parse LiveQuery protocol, see livequery.ts),
  * plus in-process channel pub/sub and presence for other traits.
  *
+ * `liveQuery.publish` delivers a write to this replica's sockets and hands it to the fan-out (fanout.ts), which
+ * carries it to the other replicas; `liveQuery.useFanout` installs one (the boot does, from `liveQuery.fanout`).
+ *
  * @barrits-trait
  * @barrits-summary ZenithRealtime
  * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
@@ -13,7 +16,8 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
-import { createLiveQueryServer } from "./livequery.ts";
+import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
+import { type LiveQueryFanout, localFanout } from "./fanout.ts";
 
 export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
@@ -27,33 +31,78 @@ export const RealtimeTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const events = deps.traits["events"];
     // Read at call time: barrits fills `traits` as the composition goes on.
-    const liveQuery = createLiveQueryServer({
+    const server = createLiveQueryServer({
       schema: { resolve: (c: string) => deps.traits["schema"].resolve(c) },
       authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
     });
+
+    let fanout: LiveQueryFanout = localFanout();
+    const liveQuery = {
+      ...server,
+      /** This replica's sockets at once; the other replicas through the fan-out. A fan-out failure is logged. */
+      publish: async (op: LiveQueryOp, className: string, object: any, original?: any) => {
+        const remote = fanout.publish({ op, className, object, original }).catch((e: unknown) =>
+          console.error("[ZenithRealtime] LiveQuery fan-out publish failed:", e)
+        );
+        await server.publish(op, className, object, original);
+        await remote;
+      },
+      /** Replaces the fan-out (stopping the previous one) and starts receiving the other replicas' writes. */
+      useFanout: async (next: LiveQueryFanout) => {
+        await fanout.stop();
+        fanout = next;
+        await fanout.start((e) => server.publish(e.op, e.className, e.object, e.original));
+      },
+      fanoutKind: () => fanout.kind,
+      /** Closes the sockets and stops the fan-out (shutdown). */
+      close: async () => {
+        server.closeAll();
+        await fanout.stop();
+      },
+    };
+
+    // socket → channel → removes that channel's bus listener and close handler.
+    const listeners = new Map<WebSocket, Map<string, () => void>>();
 
     const traitApi: any = {
       channels: new Map<string, Set<WebSocket>>(),
       subscribers: new Map<string, Set<{ socket: WebSocket; query: any }>>(),
 
+      /**
+       * Adds `socket` to `channel` and forwards the bus event `<channel>.changed` to it. Subscribing twice is a
+       * no-op; the bus listener goes away with `unsubscribe` or when the socket closes, and so does an empty channel.
+       */
       subscribe: (channel: string, socket: WebSocket) => {
+        let subs = listeners.get(socket);
+        if (subs?.has(channel)) return;
+        if (!subs) listeners.set(socket, subs = new Map());
         if (!traitApi.channels.has(channel)) traitApi.channels.set(channel, new Set());
         traitApi.channels.get(channel)!.add(socket);
-        socket.addEventListener("close", () => {
-          traitApi.channels.get(channel)?.delete(socket);
+        const off = events?.on(`${channel}.changed`, (payload: any) => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ channel, payload }));
+          }
         });
-        if (events) {
-          events.on(`${channel}.changed`, (payload: any) => {
-            if (socket.readyState === WebSocket.OPEN) {
-              socket.send(JSON.stringify({ channel, payload }));
-            }
-          });
-        }
+        const onClose = () => traitApi.unsubscribe(channel, socket);
+        socket.addEventListener("close", onClose);
+        subs.set(channel, () => {
+          if (typeof off === "function") off();
+          socket.removeEventListener("close", onClose);
+        });
       },
 
       unsubscribe: (channel: string, socket: WebSocket) => {
-        traitApi.channels.get(channel)?.delete(socket);
+        const set = traitApi.channels.get(channel);
+        set?.delete(socket);
+        if (set && set.size === 0) traitApi.channels.delete(channel);
+        const subs = listeners.get(socket);
+        subs?.get(channel)?.();
+        subs?.delete(channel);
+        if (subs && subs.size === 0) listeners.delete(socket);
       },
+
+      /** Bus listeners held for channel sockets, for tests and metrics. */
+      listenerCount: () => [...listeners.values()].reduce((n, m) => n + m.size, 0),
 
       broadcast: (channel: string, payload: any) => {
         const subs = traitApi.channels.get(channel);
@@ -91,7 +140,7 @@ export const RealtimeTrait = createTraitDescriptor({
             "426": { description: "Not a WebSocket upgrade" },
           },
         },
-        handler: (req: Request, ctx: any) => Promise.resolve(liveQuery.handleUpgrade(req, ctx)),
+        handler: (req: Request, ctx: any) => Promise.resolve(server.handleUpgrade(req, ctx)),
       },
     ];
 

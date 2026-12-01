@@ -20,6 +20,7 @@ import type { ZenithAuthContext, ZenithObject, ZenithPluginsRegistry } from "./t
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, defineSchema, getSchema } from "./cloud-schema.ts";
+import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
@@ -676,7 +677,7 @@ export interface ZenDBAPI {
   _enforceAclWrite(
     className: string,
     id: string,
-    options?: { useMasterKey?: boolean },
+    options?: { useMasterKey?: boolean; targetAppId?: string },
   ): Promise<void>;
   // deno-lint-ignore no-explicit-any
   find(
@@ -716,6 +717,70 @@ export interface ZenDBAPI {
     id: string,
     options?: { targetAppId?: string; useMasterKey?: boolean },
   ): Promise<void>;
+}
+
+/**
+ * The Zen.DB caller in CRUD terms (rest/crud.guard.ts): the session user of the request Cloud Code runs in, with the
+ * roles and directory groups of its context plus `roles` (`role:Name` or `Name`).
+ */
+function zenCaller(roles: string[] = []): Caller {
+  const auth = zenithContext.getStore()?.auth as
+    | { userId?: string; roles?: string[]; groups?: string[] }
+    | undefined;
+  if (!auth?.userId) return { master: false, user: null };
+  const names = [...(auth.roles ?? []), ...(auth.groups ?? []), ...roles]
+    .map((r) => String(r).replace(/^role:/, ""));
+  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] } };
+}
+
+/** The read options with the user's `_Role` roles resolved, unless the master key bypasses the ACL. */
+async function readOptions(
+  options?: { useMasterKey?: boolean; userRoles?: string[] },
+): Promise<{ useMasterKey?: boolean; userRoles?: string[] }> {
+  const ctx = zenithContext.getStore();
+  if (options?.useMasterKey || ctx?.masterKey || options?.userRoles || !ctx?.auth?.userId) {
+    return options ?? {};
+  }
+  return { ...options, userRoles: await ZenDB._getUserRoles(ctx.auth.userId) };
+}
+
+/** The LiveQuery server of the app a Zen.DB call writes to, when the realtime piece is composed. */
+function liveQueryOf(
+  options?: { targetAppId?: string },
+): { publish?: (op: string, cls: string, obj: unknown, orig?: unknown) => Promise<void> } | null {
+  const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  return typeof app?.liveQuery?.publish === "function" ? app.liveQuery : null;
+}
+
+/** Tells LiveQuery about a Zen.DB write, as the CRUD does; a failure never fails the write. */
+function publishLiveQuery(
+  options: { targetAppId?: string } | undefined,
+  op: "create" | "update" | "delete",
+  className: string,
+  // deno-lint-ignore no-explicit-any
+  object: any,
+  // deno-lint-ignore no-explicit-any
+  original?: any,
+): void {
+  const lq = liveQueryOf(options);
+  if (!lq || !object) return;
+  void lq.publish!(op, className, object, original).catch((e: unknown) =>
+    console.error("[Zen.DB] LiveQuery publish failed:", e)
+  );
+}
+
+/** The object before a write, only when LiveQuery needs it for enter/leave/delete events. */
+// deno-lint-ignore no-explicit-any
+async function beforeWrite(
+  adapter: any,
+  className: string,
+  id: string,
+  options?: { targetAppId?: string },
+) {
+  if (!liveQueryOf(options)) return undefined;
+  return (await adapter.findOne(className, { where: { objectId: id } }).catch(() => null)) ??
+    undefined;
 }
 
 export const ZenDB: ZenDBAPI = {
@@ -779,22 +844,8 @@ export const ZenDB: ZenDBAPI = {
     const ctx = zenithContext.getStore();
     const isMaster = options?.useMasterKey || ctx?.masterKey;
     if (isMaster) return query; // Bypass ACL con MasterKey
-
-    const userId = ctx?.auth?.userId;
-    const userRoles = options?.userRoles || []; // Roles ya resueltos
-
-    // Construir la lista de identidades permitidas: *, userId, y todos sus roles
-    const allowedIdentities = ["*", ...(userId ? [userId] : []), ...userRoles];
-
-    const readQuery = {
-      $or: [
-        { _rperm: { $exists: false } },
-        { _rperm: { $size: 0 } },
-        { _rperm: { $in: allowedIdentities } },
-      ],
-    };
-
-    return { $and: [query, readQuery] };
+    // The same rule as /classes: objects without an ACL, or whose ACL lets `*`, the user or one of their roles read.
+    return withReadAcl(query, zenCaller(options?.userRoles));
   },
 
   /**
@@ -811,21 +862,20 @@ export const ZenDB: ZenDBAPI = {
   async _enforceAclWrite(
     className: string,
     id: string,
-    options?: { useMasterKey?: boolean },
+    options?: { useMasterKey?: boolean; targetAppId?: string },
   ): Promise<void> {
     const ctx = zenithContext.getStore();
     const isMaster = options?.useMasterKey || ctx?.masterKey;
     if (isMaster) return;
 
-    const adapter = ZenDB.getAdapter();
-    const existing = await adapter.findOne(className, { where: { _id: id } });
+    const adapter = options?.targetAppId
+      ? ZenAppRegistry.get(options.targetAppId)?.db
+      : ZenDB.getAdapter();
+    const existing = await adapter.findOne(className, { where: { objectId: id } });
     if (!existing) return;
 
-    const wperms = existing._wperm || [];
-    if (wperms.length === 0 || wperms.includes("*")) return;
-
-    const userId = ctx?.auth?.userId;
-    if (!userId || !wperms.includes(userId)) {
+    const roles = ctx?.auth?.userId ? await ZenDB._getUserRoles(ctx.auth.userId) : [];
+    if (!aclAllows(existing.ACL, "w", zenCaller(roles))) {
       throw new Error(
         `Zen.DB Error: Access denied. You don't have write permissions for this object.`,
       );
@@ -854,10 +904,11 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
-    // Inject ACL
-    if (query.where) {
-      query.where = ZenDB._enforceAclQuery(query.where, options);
-    }
+    // ACL: always, also without a `where` (before, a query without one skipped the filter).
+    query = {
+      ...query,
+      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+    };
 
     return adapter.find(className, query);
   },
@@ -883,10 +934,11 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
-    // Inject ACL
-    if (query.where) {
-      query.where = ZenDB._enforceAclQuery(query.where, options);
-    }
+    // ACL: always, also without a `where` (before, a query without one skipped the filter).
+    query = {
+      ...query,
+      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+    };
 
     return adapter.findOne(className, query);
   },
@@ -911,7 +963,9 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    return adapter.insert(className, applySchema(className, document));
+    const created = await adapter.insert(className, applySchema(className, document));
+    publishLiveQuery(options, "create", className, created);
+    return created;
   },
 
   /**
@@ -938,7 +992,10 @@ export const ZenDB: ZenDBAPI = {
     }
 
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.update(className, id, document);
+    const original = await beforeWrite(adapter, className, id, options);
+    const updated = await adapter.update(className, id, document);
+    publishLiveQuery(options, "update", className, updated, original);
+    return updated;
   },
 
   /**
@@ -968,7 +1025,10 @@ export const ZenDB: ZenDBAPI = {
     }
 
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.updateIf(className, id, conditions, document);
+    const original = await beforeWrite(adapter, className, id, options);
+    const updated = await adapter.updateIf(className, id, conditions, document);
+    if (updated) publishLiveQuery(options, "update", className, updated, original);
+    return updated;
   },
 
   /**
@@ -992,7 +1052,9 @@ export const ZenDB: ZenDBAPI = {
     }
 
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.delete(className, id);
+    const original = await beforeWrite(adapter, className, id, options);
+    await adapter.delete(className, id);
+    if (original) publishLiveQuery(options, "delete", className, original);
   },
 };
 

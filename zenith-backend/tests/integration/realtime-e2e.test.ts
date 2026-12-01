@@ -158,3 +158,96 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "realtime e2e: two replicas of one app, LiveQuery through the MongoDB fan-out",
+  ignore: !MONGO || !BIN || !LIB_DIR,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start();
+    const appId = `rep${Date.now()}`;
+    const master = crypto.randomUUID() + crypto.randomUUID();
+    const sessionKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const boot = () =>
+      createZenithApp({
+        appId,
+        masterKey: master,
+        serverURL: "http://localhost:1/parse",
+        port: 1,
+        databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        features: {},
+        liveQuery: { fanout: "mongo" },
+        engineAuth: {
+          issuer: ea.url,
+          clientId: "zenith",
+          audience: AUD,
+          libDir: LIB_DIR,
+          sessionKey,
+        },
+      } as any);
+    const a = await boot(), b = await boot();
+    const srvB = serve((req, info) => {
+      (req as any).__socketAddr = info.remoteAddr;
+      return b.handler!(req);
+    });
+    const callA = async (
+      method: string,
+      path: string,
+      o: { body?: unknown; token?: string; master?: boolean },
+    ) => {
+      const headers: Record<string, string> = {
+        "X-Parse-Application-Id": appId,
+        "content-type": "application/json",
+      };
+      if (o.token) headers["X-Parse-Session-Token"] = o.token;
+      if (o.master) headers["X-Parse-Master-Key"] = master;
+      const req = new Request(`http://zenith.test${path}`, {
+        method,
+        headers,
+        body: o.body === undefined ? undefined : JSON.stringify(o.body),
+      });
+      (req as any).__socketAddr = { hostname: o.master ? "127.0.0.1" : "198.51.100.41" };
+      const r = await a.handler!(req);
+      return { status: r.status, body: await r.json().catch(() => null) };
+    };
+    try {
+      assertEquals((a.engine as any).liveQuery.fanoutKind(), "mongo");
+      const signup = await callA("POST", "/users", {
+        body: { username: "eva", email: "eva@example.test", password: PASSWORD },
+      });
+      assertEquals(signup.status, 201, JSON.stringify(signup.body));
+      const token = signup.body.sessionToken as string;
+      assertEquals(
+        (await callA("POST", "/schemas/Note", { master: true, body: { fields: {} } })).status,
+        200,
+      );
+
+      // Subscribed on replica B; the write lands on replica A.
+      const ws = await wsClient(srvB.url(`/livequery?appId=${appId}`));
+      ws.send({ op: "connect", applicationId: appId, sessionToken: token });
+      await ws.nextOf("connected");
+      ws.send({ op: "subscribe", requestId: 1, query: { className: "Note", where: {} } });
+      await ws.nextOf("subscribed");
+
+      const created = await callA("POST", "/classes/Note", { token, body: { t: "desde A" } });
+      assertEquals(created.status, 201, JSON.stringify(created.body));
+      const ev = await ws.nextOf("create", 5000);
+      assertEquals(ev.object.objectId, created.body.objectId);
+      assertEquals(ev.object.t, "desde A");
+      // Still filtered on B by the ACL: a note readable only by another user does not arrive.
+      const hidden = await callA("POST", "/classes/Note", {
+        master: true,
+        body: { t: "privada", ACL: { someoneElse: { read: true } } },
+      });
+      assertEquals(hidden.status, 201, JSON.stringify(hidden.body));
+      assert(await ws.silent(1000), "the ACL is checked on the receiving replica");
+      await ws.close();
+    } finally {
+      await (a.engine as any).liveQuery.close();
+      await (b.engine as any).liveQuery.close();
+      await srvB.server.shutdown();
+      await ea.stop();
+    }
+  },
+});

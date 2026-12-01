@@ -93,7 +93,13 @@ export interface ZenithConfig {
 
   /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   readonly liveQuery?: {
-    readonly classNames: string[];
+    readonly classNames?: string[];
+    /**
+     * How writes reach the sockets of the other replicas (traits/realtime/fanout.ts): `local` keeps them in the
+     * process; `mongo` carries them through a capped collection of the app's database. By default `mongo` in
+     * production mode (`--mode=production` or `ZENITH_MODE=production`) and `local` otherwise; `ZENITH_LIVEQUERY_FANOUT` overrides both.
+     */
+    readonly fanout?: "local" | "mongo";
   };
 
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */

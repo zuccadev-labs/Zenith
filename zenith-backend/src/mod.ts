@@ -66,7 +66,8 @@ import "./adapters/vault.adapter.ts";
 import "./adapters/lux-cache.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
 import type { BillingMeteringService, CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
-import { _cloudCodeRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
+import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
+import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
 
 export { createSurrealAdapter, SurrealClient } from "./adapters/database/surreal.adapter.ts";
 export type { SurrealConfig } from "./adapters/database/surreal.adapter.ts";
@@ -271,6 +272,16 @@ function isProductionMode(): boolean {
   return Deno.args.includes("--mode=production") || Deno.env.get("ZENITH_MODE") === "production";
 }
 
+/** `ZENITH_LIVEQUERY_FANOUT`, else `liveQuery.fanout`, else `mongo` in production mode and `local` otherwise. */
+function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
+  const fromEnv = Deno.env.get("ZENITH_LIVEQUERY_FANOUT");
+  const kind = fromEnv ?? config.liveQuery?.fanout ?? (isProductionMode() ? "mongo" : "local");
+  if (kind !== "local" && kind !== "mongo") {
+    throw new Error(`LiveQuery fan-out must be "local" or "mongo", not "${kind}".`);
+  }
+  return kind;
+}
+
 /**
  * Composes and bootstraps a complete Zenith Engine instance for the given application configuration.
  *
@@ -398,6 +409,25 @@ export async function createZenithApp(
     }
 
     optionalCall(engine, "injectMongoPlugin", mongoPlugin);
+
+    // Zen.DB (Cloud Code) resolves this app's adapter and LiveQuery here.
+    const engineCaps = engine as unknown as Record<string, unknown>;
+    ZenAppRegistry.set(config.appId, {
+      db: engineCaps["database-crud"],
+      liveQuery: engineCaps["liveQuery"],
+    });
+
+    // LiveQuery across replicas: through a capped collection of this app's database, or only in this process.
+    const liveQueryServer = engineCaps["liveQuery"] as
+      | { useFanout?: (f: LiveQueryFanout) => Promise<void> }
+      | undefined;
+    if (liveQueryServer?.useFanout) {
+      const fanoutKind = liveQueryFanoutKind(config);
+      await liveQueryServer.useFanout(
+        fanoutKind === "mongo" ? mongoFanout(mongoClient.db(config.appId)) : localFanout(),
+      );
+      console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
 
     // engine-auth: users, sessions and token verification. A bad configuration stops the boot
     // (fail closed); without one the user routes answer 503 and every request is anonymous.
