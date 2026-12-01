@@ -268,7 +268,9 @@ notificaciones, blog y foro, webhooks, correo y calendario) registran sus clases
 
 - **`/schemas`** las lista con `definedBy: "trait:<pieza>"` (por ejemplo `trait:ZenithCRMTrait` para `Contact`).
 - **Por `/classes`, `/batch` y LiveQuery** están cerradas a todo el que no traiga la master key. Sus datos se leen y
-  se escriben por las rutas de cada pieza (`/zen/crm/*`, `/zen/erp/*`…), que no cambian. Una pieza puede abrir una
+  se escriben por las rutas de cada pieza (`/zen/crm/*`, `/zen/erp/*`…), que no cambian; las del CRM, el ERP, el
+  calendario y el correo comprueban un ACL por registro
+  ([Registros de negocio con ACL](./04-acceso-y-api-keys.md#registros-de-negocio-con-acl)). Una pieza puede abrir una
   clase con su propia CLP; hoy ninguna lo hace. Una CLP guardada con `POST` o `PUT /schemas/:className` manda sobre la
   de la pieza, como con cualquier clase de código.
 - **Una clase, un dueño.** Si dos piezas, o una pieza y `Zen.Cloud.defineSchema` (tu Cloud Code o un plugin), definen

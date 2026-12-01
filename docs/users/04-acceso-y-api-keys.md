@@ -14,7 +14,7 @@ cada servidor lo documenta en la `security` de cada operación.
 |---|---|---|
 | `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files`, registrar la instalación del dispositivo, `POST /billing/webhook` (lo autentica la firma de Stripe), `/iot/mqtt/*` (lo autentica el secreto compartido con EMQX) |
 | `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser`, subir a `/files`, notificaciones, favoritos, workspace |
-| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, los módulos de negocio sin dueño por objeto |
+| `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, la automatización, el catálogo y la contabilidad del ERP |
 
 Lo decidí así en [ADR-013](../investigations/adr/13-composition-and-access.md): denegar por defecto y abrir ruta por
 ruta. Qué está abierto hoy, y por qué lo demás sigue cerrado, está [abajo](#qué-rutas-están-abiertas-a-usuarios).
@@ -47,11 +47,16 @@ través del CRUD, así que una API key entra con los mismos scopes por clase que
 | `collaboration` | Notas, tareas, comentarios y adjuntos | Lo que cuelga de un registro se ve como el registro (abajo). El autor lo pone el servidor; cambia y borra solo el autor. Quien tiene asignada una tarea la mueve (`status`, `position`). Una tarea sin registro es de su autor y de quien la tiene asignada; un usuario se asigna tareas solo a sí mismo. Los adjuntos pasan los límites de `POST /files`, el archivo queda legible solo por quien lo subió y la lista da a los demás lectores una URL firmada de una hora |
 | `timeline` | `/zen/timeline/:className/:objectId` | La misma regla que `collaboration`. Una `Activity` se ve solo si lleva un ACL que deja leerla a ese usuario; sin ACL es de la master key |
 | `blogForum` | Posts, hilos, respuestas, aceptar una respuesta, votar y los miembros de una categoría | Un post publicado lo lee cualquier usuario; un borrador o un archivado, solo su autor. Un post premium sale sin el cuerpo (`locked: true`) salvo para su autor y para quien tiene derecho: una suscripción activa en `billing` ([Facturación](./14-facturacion.md#tiene-este-usuario-una-suscripción-activa)) o un permiso que da el operador. Un hilo premium del foro igual: sin cuerpo ni respuestas, y sin poder responder (403), para quien no tiene derecho. Cada autor edita y borra lo suyo; el autor de un hilo acepta una respuesta. Una categoría privada la leen y escriben sus miembros (su lista, y los miembros activos de su workspace si tiene `workspaceId`); los demás reciben 404. La lista la llevan la master key y los `admin` de ese workspace. Votar: solo a posts, hilos y respuestas que se pueden leer, uno por usuario |
+| `crm` | Las cinco rutas de contactos, de leads y de deals, `qualify`, `convert` y `/zen/crm/pipeline/summary` | Cada registro lleva un ACL que escribe el servidor ([abajo](#registros-de-negocio-con-acl)). El dueño es el usuario de la sesión. Leer: quien tiene `r` en el ACL y los miembros activos del workspace al que está compartido. Cambiar y borrar: quien tiene `w` y los `admin` y `member` de ese workspace. Un lead apunta solo a un contacto que el usuario puede leer. `qualify` y `convert` piden poder cambiar el lead; el deal convertido hereda su dueño, ACL y workspace. El resumen del pipeline suma solo los deals legibles |
+| `erp` | `GET /zen/erp/orders`, `/orders/:objectId`, `/invoices` y `/invoices/:objectId` | El cliente lee sus órdenes y facturas, y el proveedor sus órdenes de compra: el servidor escribe el ACL desde `customer` y `supplier`, y lo rehace si la master key los cambia. Nada más del ERP |
+| `calendarSync` | Canales (listar, crear, borrar, sincronizar), eventos, `conflicts`, crear y listar slots y los dos feeds iCal | Cada usuario conecta su calendario: el canal es suyo (`createdBy`) y puede compartirlo como un registro del CRM. Eventos y slots heredan el ACL y el workspace del canal, también los que escribe una sincronización, que enlaza un evento solo con contactos y leads que el dueño del canal puede leer. `credentials` (los tokens del proveedor) se escriben y no se devuelven nunca, ni a la master key. Solo el dueño borra un canal. Un evento se enlaza solo a un `Contact`, `Lead`, `Deal` o `Account` legible. El feed de un registro trae solo los eventos legibles |
+| `emailSync` | Canales (las cinco rutas, con `sync`), hilos (listar, ver, cerrar, asignar), mensajes de un hilo y `/zen/email/send` | Lo mismo que `calendarSync`: cada usuario conecta su buzón, los hilos y mensajes heredan el ACL y el workspace del canal, y `credentials` no sale nunca. `imapHost` y `smtpHost` tienen que resolver a direcciones públicas. Solo el dueño cambia o borra un canal. Enviar pide poder cambiar el canal (y el hilo, si se da). Un hilo se asigna al propio usuario o a alguien que ya puede leerlo |
 | `e2ee-keys` | `/e2ee/keys` | Cada usuario publica y revoca sus claves públicas, una activa por dispositivo; cualquiera con sesión lee las activas de otro. El servidor no genera ni guarda claves privadas ([Medios](./11-medios-en-tiempo-real.md#claves-públicas-e2ee)) |
 
-En `views`, `collaboration`, `timeline` y `blogForum` cada escritura tiene su lista de campos: un campo que no está
-en ella es un error 142, no se guarda en silencio. Así un cliente no fija el autor, el dueño ni los contadores
-mandándolos en el cuerpo.
+En `views`, `collaboration`, `timeline`, `blogForum`, `crm`, `calendarSync` y `emailSync` cada escritura tiene su
+lista de campos: un campo que no está en ella es un error 142, no se guarda en silencio. Así un cliente no fija el
+autor, el dueño ni los contadores mandándolos en el cuerpo. En el CRM eso incluye `score` (lo calcula `qualify`),
+`wonAt` y `lostAt`; en el calendario, `externalId` y `conflicts`; en los canales, `status`, `lastSyncAt` y `errorMsg`.
 
 **Search, csv y graphql pasan por el CRUD.** Antes leían colecciones enteras con el acceso del servidor. Ahora cada
 lectura y escritura es una llamada a la API del CRUD (`listClass`, `getObject`, `createObject`…) con el contexto
@@ -82,10 +87,51 @@ Siguen siendo `master`, y por qué:
 | `observability` (`/metrics`, `/zen/logs`), `features`, `cells`, `hooks`, `marketplace`, `cache`, `queue`, `federation`, `tenant`, `webhooks`, `compliance`, `segmentation` y GDPR | Lo mismo: operan el servidor o leen datos de todos |
 | `notifications` (`POST /zen/notifications`) | Un usuario podría mandar a cualquiera un aviso que parece del sistema |
 | `agents` (`/run`, `GET /zen/agents`), `agentOrchestrator`, `ai` | Las herramientas de los agentes leen con el acceso del servidor, y cada llamada al modelo cuesta; no hay cuota por usuario |
-| `crm`, `erp`, `calendar`, `email`, `automation` | Sus datos no tienen ACL por objeto, y las escrituras guardan el cuerpo casi tal cual. Abrirlos pide antes un modelo de permisos por objeto y una lista de campos, como los de `collaboration` |
+| `erp` (todo salvo leer órdenes y facturas) | Productos, inventario, crear y cambiar órdenes y facturas, cumplir una orden (descuenta stock) y empleados (salarios) actúan con la autoridad de la empresa, no de un usuario. El catálogo lleva el precio de coste; el público es el de la tienda ([Tienda](./15-tienda.md)) |
+| `crm` (las funciones `crm_qualifyLead`, `crm_convertLeadToDeal` y `crm_pipelineSummary` por `/functions`) | No declaran validador, así que son de la master key; para un usuario están las rutas de `/zen/crm` |
+| `calendarSync` (`POST /zen/calendar/slots/:objectId/book`) | Reservar crea un evento en el calendario de otro con un email que nadie verifica. Una reserva pública pide antes límites y verificación |
+| `automation` | Una regla ejecuta acciones con el acceso del servidor: cambia registros de cualquier clase, avisa a cualquier usuario, llama a webhooks y lanza agentes. Abrirla a usuarios exigiría ejecutar cada acción con los permisos de quien escribió la regla |
 | `blogForum` (`POST` y `PUT /zen/forum/categories`, `/zen/blog/premium/grants`) y la moderación | Crear y editar categorías, marcar un post como premium, dar o quitar el acceso premium, fijar o cerrar un hilo y tocar lo de otros es moderación |
 | `csv` (`POST /zen/csv/import/:className`) | Escribe filas en bloque con `db.create`, sin los controles por objeto del CRUD (CLP `create`, ACL por defecto, validación de tipos, `beforeSave`). Decidí no abrirla fila a fila por el CRUD: un CSV trae texto sin tipos que habría que convertir por campo del esquema, y no dice el ACL de cada fila. Quien necesite cargar registros como usuario tiene `/batch`, que pasa por el CRUD |
 | `push` (`/push`), `billing`, `events`, `crypto`, `vectordb`, `timeseries`, `iot`, `web3`, `sframe` (salas SFrame), `mediastream` (salvo `/media/:roomId`) | Mandan, cobran o firman en nombre del servidor, o no tienen un dueño por dato. No los he revisado uno a uno más allá de eso |
+
+### Registros de negocio con ACL
+
+Los registros del CRM, del ERP, del calendario y del correo no pasan por `/classes`, pero usan el mismo ACL de Parse.
+Lo escribe el servidor al crear; el código común está en `zenith-backend/src/traits/rest/owned-records.ts`.
+
+- **Por defecto, solo el dueño.** Un usuario crea con `{ "<su id>": { "read": true, "write": true } }`. Puede mandar
+  un `ACL` con más usuarios y roles (`role:ventas`); el servidor le añade siempre su propia entrada. `*` es un error
+  123: un registro de negocio no se publica para todos.
+- **Compartido con un workspace** (`workspaceId`): lo leen sus miembros activos y lo cambian los `admin` y `member`;
+  un `guest` solo lee. Un usuario comparte solo con un workspace donde es `admin` o `member`; otro es un 404.
+- **Solo el dueño** cambia el `ACL`, el `workspaceId` y el dueño. Los demás que pueden escribir cambian el resto.
+- **Sin ACL, solo la master key.** En `/classes` un objeto sin ACL es público, como en Parse. Aquí no, porque estas
+  piezas guardaban sus registros sin ACL antes de abrirse y ninguno debe quedar a la vista de todos.
+- **Las listas filtran en la consulta**, así que `limit`, `skip` y `count` cuentan solo lo legible. `where` y `order`
+  siguen las reglas de `/classes`; `$inQuery` y `$notInQuery` no se aceptan.
+- **La master key** fija el dueño con `ownerId` (en vez de un puntero `owner`) y un lead con `contactId` (en vez de
+  un puntero `contact`); sin `ACL`, el registro es de ese dueño. Sus escrituras también pasan la lista de campos.
+
+Para que los registros de antes no desaparezcan para sus dueños, cada pieza registra una migración que les da el ACL
+de su dueño. Solo toca registros sin `ACL`, con una escritura condicional, así que se puede repetir; lo que escribe
+lleva `_aclMigrated: true` y `zen migrate rollback` quita solo eso. Un registro sin dueño reconocible se queda como
+estaba, solo para la master key.
+
+| Migración | Clases | Dueño |
+|---|---|---|
+| `crm_001_owner_acl` | `Contact`, `Lead`, `Deal`, `Account`, `Activity` | `owner` (lectura y escritura) |
+| `erp_002_customer_acl` | `ErpOrder`, `Invoice` | `customer` y, en órdenes, `supplier` (solo lectura) |
+| `calendar_001_owner_acl` | `CalendarChannel`; `CalendarEvent` y `CalendarSlot` desde su canal | `createdBy` del canal |
+| `email_001_owner_acl` | `EmailChannel`; `MessageThread` y `EmailMessage` desde su canal | `createdBy` del canal |
+
+El dueño se lee de un puntero, de un id o del `_p_<campo>: "_User$<id>"` de Parse Server. Las migraciones están
+probadas en memoria (`tests/unit/owned-records-migration.test.ts`) y la del CRM contra MongoDB
+(`tests/integration/business-owned-records.test.ts`).
+
+Lo que no comprobé: los adaptadores de calendario y correo son de terceros y se conectan con lo que hay en el canal.
+Compruebo al escribir que `imapHost` y `smtpHost` resuelven a direcciones públicas, pero el DNS puede cambiar antes
+de que el adaptador conecte; un adaptador que lee una URL del canal (un feed iCal) tiene que usar `safeFetch`.
 
 ## Credenciales
 
