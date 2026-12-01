@@ -1,7 +1,7 @@
 /**
  * Routes of a trait through the real router (declared access and scope included), on an in-memory db with
- * equality filters on dotted paths (`user.objectId`), as MongoDB. Shared by the access tests of the business
- * routes opened to users.
+ * equality filters on dotted paths (`user.objectId`), `$or`/`$and` and comparison operators, as MongoDB.
+ * Shared by the access tests of the business routes opened to users.
  */
 import { ZenithRouter } from "../../src/core/router.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
@@ -14,17 +14,66 @@ export function memDb() {
   const t = (c: string) => (rows[c] ??= []);
   const get = (o: Doc, path: string) =>
     path.split(".").reduce<any>((x, k) => (x == null ? undefined : x[k]), o);
-  const match = (r: Doc, where: Doc) =>
-    Object.entries(where).every(([k, v]) => {
-      const x = get(r, k);
-      return Array.isArray(x) && !Array.isArray(v) ? x.includes(v) : (x ?? null) === (v ?? null);
+  const isOps = (v: unknown) =>
+    !!v && typeof v === "object" && !Array.isArray(v) &&
+    Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
+  const eq = (x: unknown, v: unknown) =>
+    Array.isArray(x) && !Array.isArray(v) ? x.includes(v) : (x ?? null) === (v ?? null);
+  const ops = (x: any, o: Doc) =>
+    Object.entries(o).every(([op, v]) => {
+      switch (op) {
+        case "$in":
+          return (v as unknown[]).some((y) => eq(x, y));
+        case "$nin":
+          return !(v as unknown[]).some((y) => eq(x, y));
+        case "$ne":
+          return !eq(x, v);
+        case "$exists":
+          return (x !== undefined) === v;
+        case "$gt":
+          return x > (v as any);
+        case "$gte":
+          return x >= (v as any);
+        case "$lt":
+          return x < (v as any);
+        case "$lte":
+          return x <= (v as any);
+        default:
+          throw new Error(`memDb: unsupported operator ${op}`);
+      }
     });
+  // Equality on dotted paths, plus $or/$and and the comparison operators the business routes send.
+  const match = (r: Doc, where: Doc): boolean =>
+    Object.entries(where).every(([k, v]) => {
+      if (k === "$or") return (v as Doc[]).some((w) => match(r, w));
+      if (k === "$and") return (v as Doc[]).every((w) => match(r, w));
+      const x = get(r, k);
+      return isOps(v) ? ops(x, v as Doc) : eq(x, v);
+    });
+  const sorted = (list: Doc[], order?: string) => {
+    if (!order) return list;
+    const keys = order.split(",").map((f) => [f.replace(/^-/, ""), f.startsWith("-") ? -1 : 1]);
+    return [...list].sort((a, b) => {
+      for (const [k, d] of keys as [string, number][]) {
+        const x = get(a, k), y = get(b, k);
+        if (x !== y) return (x < y ? -1 : 1) * d;
+      }
+      return 0;
+    });
+  };
   const ids = (c: string, f: Doc | string) =>
     typeof f === "string" ? [f] : t(c).filter((r) => match(r, f)).map((r) => r.objectId);
   return {
     rows,
-    find: async (c: string, where: Doc = {}) =>
-      structuredClone(t(c).filter((r) => match(r, where))),
+    find: async (
+      c: string,
+      where: Doc = {},
+      opts: { limit?: number; skip?: number; order?: string } = {},
+    ) => {
+      const all = sorted(t(c).filter((r) => match(r, where)), opts.order);
+      const skip = opts.skip ?? 0;
+      return structuredClone(all.slice(skip, opts.limit ? skip + opts.limit : undefined));
+    },
     findOne: async (c: string, where: Doc = {}) =>
       structuredClone(t(c).find((r) => match(r, where)) ?? null),
     read: async (c: string, id: string) =>
@@ -41,8 +90,19 @@ export function memDb() {
     update: async (c: string, f: Doc | string, data: Doc) => {
       const [id] = ids(c, f);
       const r = t(c).find((x) => x.objectId === id);
-      if (r) Object.assign(r, structuredClone(data));
+      if (r) {
+        for (const [k, v] of Object.entries(structuredClone(data))) {
+          if (v && typeof v === "object" && (v as Doc).__op === "Delete") delete r[k];
+          else r[k] = v;
+        }
+      }
       return structuredClone(r ?? null);
+    },
+    updateIf: async (c: string, id: string, cond: Doc, data: Doc) => {
+      const r = t(c).find((x) => x.objectId === id);
+      if (!r || !match(r, cond)) return null;
+      Object.assign(r, structuredClone(data));
+      return structuredClone(r);
     },
     delete: async (c: string, f: Doc | string) => {
       const gone = new Set(ids(c, f));
