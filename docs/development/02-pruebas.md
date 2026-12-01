@@ -96,8 +96,9 @@ vacía.
 ## El laboratorio completo, en local
 
 `tests/integration/engine.test.ts` arranca Zenith con todos los servicios del laboratorio, con las mismas imágenes
-que `lab-infra/docker/docker-compose.yml`. Necesita `ZENITH_MASTER_KEY`, `MONGO_URI`, el binario y la biblioteca de
-engine-auth; sin ellos sus 20 pruebas se omiten.
+que `lab-infra/docker/docker-compose.yml`. Todo sale del entorno, sin direcciones por defecto: `ZENITH_MASTER_KEY`,
+`MONGO_URI`, `SCYLLA_URI`, `RUSTFS_URI`, `REDIS_URI`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`, y el binario y la
+biblioteca de engine-auth; si falta cualquiera, sus 20 pruebas se omiten.
 
 ```bash
 docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.3.6 \
