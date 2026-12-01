@@ -1,0 +1,46 @@
+# CodeQL: semantic analysis of the TypeScript of the monorepo (engine, CLI, SDK, create-zenith). Free on public
+# repositories. Deno code is plain TypeScript, so the javascript-typescript extractor reads it without a build
+# (build-mode none). The results go to the repository's code scanning alerts.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1" # weekly, Monday: new queries find old code too
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: CodeQL (javascript-typescript)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+          # Generated or third-party output: the API reference site and the bundled docs assets.
+          config: |
+            paths-ignore:
+              - site/static/reference
+              - "**/node_modules"
+              - "**/dist"
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:javascript-typescript
