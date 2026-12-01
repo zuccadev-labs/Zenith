@@ -304,7 +304,8 @@ La migración `erp_001_order_class` mueve las órdenes del ERP que ya estén en 
 
 La pieza ERP la registra sola cuando las migraciones están compuestas: el servidor la aplica al arrancar, y en un
 proyecto aparece en `zen migrate status` y se aplica con `zen migrate run`. También se exporta como
-`erpOrderClassMigration`. Un trigger de tu Cloud Code sobre las órdenes del ERP tiene que usar ahora
+`erpOrderClassMigration`. Está probada con una base en memoria (`tests/unit/erp-migrations.test.ts`) y contra
+MongoDB (`tests/integration/billing-metering-mongo.test.ts`). Un trigger de tu Cloud Code sobre las órdenes del ERP tiene que usar ahora
 `beforeSave("ErpOrder")` o `afterSave("ErpOrder")`.
 
 `Zen.API.defineRoute` sirve una ruta HTTP de la app con las mismas reglas que las del motor

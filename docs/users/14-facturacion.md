@@ -20,6 +20,7 @@ export default { appId: "crm", features: { saas: true } };
 |---|---|
 | `STRIPE_API_KEY` | La clave secreta (`sk_live_…`, `sk_test_…` o una restringida `rk_…`) |
 | `STRIPE_WEBHOOK_SECRET` | El secreto del endpoint del webhook (`whsec_…`). Durante una rotación, varios separados por comas |
+| `STRIPE_METER_EVENTS` | Opcional. Qué métricas de uso se envían a Stripe y con qué medidor: `api_requests=api_calls,bandwidth_bytes=bandwidth` |
 
 - **En producción** (`ZENITH_MODE=production` o `--mode=production`) el servidor no arranca si falta cualquiera
   de las dos. Antes caía en una clave inventada y en una verificación de firma que aceptaba cualquier cosa.
@@ -61,6 +62,55 @@ estado HTTP depende de quién tiene la culpa:
 - **Cobro único:** `charge` confirma un PaymentIntent fuera de sesión con el método de pago por defecto del cliente
   (`invoice_settings.default_payment_method`). Si no tiene, falla con `no_default_payment_method`.
 
+## El uso de cada petición
+
+Con `features.saas`, la pieza `billing` aporta la capacidad `billing-metering` y el servidor cuenta cada petición de
+un usuario con sesión, por app y por usuario: una `api_requests` y el tamaño de la respuesta en `bandwidth_bytes`
+(su `Content-Length`, o 1 KB para un 200 sin él). Las peticiones sin usuario (anónimas, solo con master key o con
+una API key sin usuario) no se cuentan. Hasta ahora el servidor llamaba a `consumeQuota`, pero ninguna pieza daba esa
+capacidad, así que no se contaba nada.
+
+1. **Durante la petición** solo se suma en memoria; la petición no espera a la base.
+2. **Cada 10 s** lo acumulado se escribe en `_UsageWindow`: un documento por app, usuario, métrica y ventana fija de
+   una hora, con un incremento atómico. Su id sale de esos cuatro valores, así que todas las réplicas suman en el
+   mismo documento. Si la escritura falla, lo acumulado vuelve a la memoria y se escribe en la siguiente.
+3. **Cada minuto**, las ventanas ya cerradas con uso sin enviar van a Stripe, en lotes de 100, como un evento de
+   medidor con la diferencia desde el último envío. El `identifier` del evento (y su `Idempotency-Key`) es el id de
+   la ventana más el total al que la lleva: un reintento tras una caída, o dos réplicas enviando la misma ventana,
+   mandan el mismo evento y Stripe se queda con uno.
+
+| Caso | Qué pasa |
+|---|---|
+| La métrica no está en `STRIPE_METER_EVENTS` | Se cuenta y no se envía (`skipped: "no_meter"`) |
+| El usuario no tiene `_BillingCustomer` | Se cuenta y no se envía (`skipped: "no_customer"`) |
+| Stripe rechaza el evento (un 4xx que no es 409 ni 429) | Se reintenta en los ciclos siguientes; a los 5 rechazos se abandona (`skipped: "rejected"`, con `lastError`) |
+| Error de red o 5xx de Stripe | La ventana queda pendiente y va en el siguiente ciclo, con el mismo `identifier` |
+| La ventana tiene más de 35 días | No se envía: Stripe no acepta eventos tan viejos (`skipped: "too_old"`) |
+| Sin `STRIPE_API_KEY` (desarrollo) | Se cuenta en `_UsageWindow` y no se envía nada |
+
+`_UsageWindow` empieza por `_`: por `/classes` solo la lee la master key.
+
+### Cuotas
+
+El motor no sabe qué plan tiene cada usuario (los límites de `featureflags` son por plan, y nada asigna un plan a un
+usuario), así que por defecto no limita nada. Lo dejé como un gancho: `setQuotaPolicy` recibe una función que
+devuelve el límite de una métrica por ventana para un usuario, o nada si no tiene límite. Con ella instalada, un
+usuario que llegó al límite de `api_requests` de su ventana recibe 429 con el código 155 antes de que corra la ruta.
+
+```ts
+const billing = engine.billing;
+billing.setQuotaPolicy(({ appId, userId, metric }) => {
+  if (metric !== "api_requests") return undefined;
+  return planOf(appId, userId) === "free" ? 1_000 : undefined; // por hora
+});
+```
+
+El uso que se compara es el que MongoDB tenía en la última escritura de esta réplica más lo que aún no ha escrito:
+entre réplicas, el límite puede pasarse por lo que cada una cuente en un intervalo de escritura. Si la comprobación
+falla (la base no responde), la petición sigue: una caída de la medición no tira la API. El tamaño de la ventana, los
+intervalos y los medidores se cambian con `billing.configureMetering({ windowMs, flushIntervalMs, reportIntervalMs,
+meterEvents })`.
+
 ## El webhook
 
 En el panel de Stripe, el endpoint es `https://<tu-servidor>/<montaje>/billing/webhook`. Por cada entrega:
@@ -84,6 +134,9 @@ billing.onEvent("invoice.paid", async (event) => {
 
 ## Cómo está probado
 
-`tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
+`tests/unit/billing-metering.test.ts` prueba la medición (ventanas, réplicas, fallos de escritura, envío a Stripe
+con un `fetch` simulado, rechazos, cuotas y el 429 del servidor) con una base en memoria, y
+`tests/integration/billing-metering-mongo.test.ts` lo repite contra MongoDB real, con cuatro réplicas sumando en la
+misma ventana. No lo he probado contra Stripe real. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
 reintentos con la misma clave, timeout, errores) y las firmas se calculan en la prueba con WebCrypto, aparte del
 código que verifican. No lo he probado contra la API real de Stripe.

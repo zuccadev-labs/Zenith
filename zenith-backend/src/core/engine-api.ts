@@ -61,10 +61,19 @@ export interface TriggerService {
  * Exposed by BillingTrait under the `"billing-metering"` key.
  */
 export interface BillingMeteringService {
-  /** Injects the payments adapter (Stripe, etc.). */
-  injectAdapter: (adapter: unknown) => void;
-  /** Consumes `amount` units of a user's quota for the given metric. */
-  consumeQuota: (userId: string, metric: string, amount: number) => Promise<void>;
+  /** Counts `amount` units of `metric` for a user of the app `context.appId` (traits/billing/metering.ts). */
+  consumeQuota: (
+    userId: string,
+    metric: string,
+    amount: number,
+    context?: { appId?: string },
+  ) => Promise<void>;
+  /** Whether the user may use more of `metric` in the current window, by the installed quota policy. */
+  checkQuota?: (
+    appId: string,
+    userId: string,
+    metric: string,
+  ) => Promise<{ allowed: boolean; used: number; limit?: number }>;
 }
 
 /**

@@ -57,6 +57,7 @@ import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createNeo4jAdapter } from "./adapters/database/neo4j.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
+import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
@@ -572,12 +573,21 @@ export async function createZenithApp(
         apiKey: Deno.env.get("STRIPE_API_KEY"),
         webhookSecret: Deno.env.get("STRIPE_WEBHOOK_SECRET"),
       }, productionMode);
-      const billing = engine["billing"] as { useAdapter?: (a: unknown) => void } | undefined;
+      const billing = engine["billing"] as
+        | {
+          useAdapter?: (a: unknown) => void;
+          configureMetering?: (o: { meterEvents: Record<string, string> }) => void;
+        }
+        | undefined;
       if (stripe && billing?.useAdapter) {
         billing.useAdapter(
           createStripeAdapter(stripe.apiKey, { webhookSecrets: stripe.webhookSecrets }),
         );
       }
+      // Usage metrics with a Stripe meter (traits/billing/metering.ts): "api_requests=<event>,…".
+      billing?.configureMetering?.({
+        meterEvents: parseMeterEvents(Deno.env.get("STRIPE_METER_EVENTS")),
+      });
     }
 
     if (config.features?.e2ee_media) {

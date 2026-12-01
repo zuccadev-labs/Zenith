@@ -19,6 +19,49 @@ import type { RateLimitStore } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { signInternalToken } from "../security/internal-token.ts";
 
+type Dispatch = (req: Request, ctx: any) => Promise<Response>;
+
+/**
+ * Usage metering around the router's dispatch (`billing-metering`, traits/billing/metering.ts, composed with
+ * `features.saas`): each request of a signed-in user counts one `api_requests` and its response size in
+ * `bandwidth_bytes` (the Content-Length, or 1 KB for a 200 without one), per app and user. With a quota policy
+ * installed, a user whose window has reached its `api_requests` limit gets 429 (code 155) before the route runs.
+ * Metering never fails a request: if the check itself fails, the request goes on.
+ */
+export function withUsageMetering(
+  dispatch: Dispatch,
+  billing: () => any,
+  appId: string,
+): Dispatch {
+  return async (req, ctx) => {
+    const meter = billing();
+    const userId: string | undefined = ctx?.auth?.userId;
+    if (!meter || !userId) return await dispatch(req, ctx);
+    const usage = { appId };
+    if (typeof meter.checkQuota === "function") {
+      const quota = await Promise.resolve(meter.checkQuota(appId, userId, "api_requests"))
+        .catch(() => null);
+      if (quota && quota.allowed === false) {
+        return new Response(
+          JSON.stringify({ code: 155, error: "Usage quota exceeded for api_requests." }),
+          { status: 429, headers: { "content-type": "application/json" } },
+        );
+      }
+    }
+    const response = await dispatch(req, ctx);
+    try {
+      meter.consumeQuota(userId, "api_requests", 1, usage).catch(() => {});
+      const bytes = parseInt(response.headers.get("Content-Length") ?? "", 10);
+      if (!isNaN(bytes)) {
+        meter.consumeQuota(userId, "bandwidth_bytes", bytes, usage).catch(() => {});
+      } else if (response.status === 200) {
+        meter.consumeQuota(userId, "bandwidth_bytes", 1024, usage).catch(() => {});
+      }
+    } catch (_e) { /* noop: metering never blocks the response */ }
+    return response;
+  };
+}
+
 /**
  * @barrits-trait ZenithCoreServer
  * @barrits-summary ZenithCoreServer
@@ -118,6 +161,14 @@ export const ServerTrait = createTraitDescriptor({
 
         // 3. Crear el Request Handler con Telemetría Global
         const rawDispatch = router.dispatch();
+
+        const metered = withUsageMetering(
+          rawDispatch,
+          () => caps["billing-metering"],
+          config.appId,
+        );
+
+        // Before, metering ran only inside the tracing span, so without a `withSpan` nothing was counted.
         const tracedDispatch = async (req: Request, ctx: any) => {
           const url = new URL(req.url);
           const currentObs = caps["telemetry"];
@@ -125,37 +176,9 @@ export const ServerTrait = createTraitDescriptor({
             return await currentObs.withSpan(`HTTP ${req.method} ${url.pathname}`, {
               "http.method": req.method,
               "http.url": url.pathname,
-            }, async () => {
-              const response = await rawDispatch(req, ctx);
-
-              // Lógica de Negocio Corporativa: Metering (Consumo de API y Ancho de Banda)
-              const billing = caps["billing-metering"];
-              if (billing && ctx.auth?.userId) {
-                try {
-                  // Contamos 1 petición
-                  billing.consumeQuota(ctx.auth.userId, "api_requests", 1).catch(() => {});
-
-                  // Estimamos ancho de banda basado en Content-Length si existe, sino usamos una aproximación
-                  const cl = response.headers.get("Content-Length");
-                  if (cl) {
-                    const bytes = parseInt(cl, 10);
-                    if (!isNaN(bytes)) {
-                      billing.consumeQuota(ctx.auth.userId, "bandwidth_bytes", bytes).catch(
-                        () => {},
-                      );
-                    }
-                  } else if (response.status === 200) {
-                    // Si no hay Content-Length, hacemos una estimación mínima asumiendo JSON
-                    billing.consumeQuota(ctx.auth.userId, "bandwidth_bytes", 1024).catch(() => {}); // 1KB proxy
-                  }
-                } catch (_e) { /* noop: no bloquear el flujo de respuesta */ }
-              }
-
-              return response;
-            });
-          } else {
-            return await rawDispatch(req, ctx);
+            }, () => metered(req, ctx));
           }
+          return await metered(req, ctx);
         };
 
         const handler = createRequestHandler(pipeline, tracedDispatch);

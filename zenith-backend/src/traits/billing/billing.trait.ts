@@ -4,6 +4,7 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { BillingAdapter } from "../../adapters/billing/types.ts";
 import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
+import { createMeter } from "./metering.ts";
 
 /** A verified provider event, as Stripe sends it. */
 export interface BillingEvent {
@@ -40,7 +41,7 @@ function providerError(e: unknown): Response {
 /**
  * @barrits-trait ZenithBilling
  * @barrits-summary ZenithBilling
- * @barrits-provides billing-routes, billing, billingManager
+ * @barrits-provides billing-routes, billing, billingManager, billing-metering
  * @barrits-consumes db
  * @barrits-state billingAdapter
  * @barrits-stability experimental
@@ -48,7 +49,7 @@ function providerError(e: unknown): Response {
  */
 export const BillingTrait = createTraitDescriptor({
   name: "ZenithBilling",
-  provides: ["billing-routes", "billing", "billingManager"],
+  provides: ["billing-routes", "billing", "billingManager", "billing-metering"],
   consumes: ["db"],
   state: ["billingAdapter"],
   runtimes: ["deno"],
@@ -58,6 +59,10 @@ export const BillingTrait = createTraitDescriptor({
     const db = deps.traits["db"];
     let adapter: BillingAdapter | null = null;
     const handlers = new Map<string, BillingEventHandler[]>();
+
+    // Usage of every signed-in request (core/server.trait.ts), counted in MongoDB and reported to Stripe
+    // (metering.ts). The piece is only composed with `features.saas`, so neither runs without it.
+    const meter = createMeter(db, () => adapter);
 
     const need = (): BillingAdapter => {
       if (!adapter) throw new Error("billing not initialized");
@@ -80,6 +85,13 @@ export const BillingTrait = createTraitDescriptor({
         adapter = createStripeAdapter(config.stripeSecretKey, { webhookSecrets: secrets });
         return { initialized: true };
       },
+      /** Window length, intervals and Stripe meters of the usage metering (metering.ts). */
+      configureMetering: meter.configure,
+      /** Installs the usage quota policy (metering.ts, QuotaPolicy); `null` removes it. */
+      setQuotaPolicy: meter.setQuotaPolicy,
+      /** Usage metering: counting, aggregation in MongoDB and reporting to Stripe. */
+      meter,
+
       /** Runs `handler` for every verified webhook event of `type` (`"*"` for all). */
       onEvent: (type: string, handler: BillingEventHandler) => {
         handlers.set(type, [...(handlers.get(type) ?? []), handler]);
@@ -201,6 +213,7 @@ export const BillingTrait = createTraitDescriptor({
       "billing-routes": billing_routes,
       "billing": traitApi,
       "billingManager": traitApi,
+      "billing-metering": meter,
     };
   },
 });
