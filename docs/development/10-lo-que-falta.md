@@ -145,6 +145,15 @@ iniciales corregidas o descartadas con su razón), imagen del motor en GHCR al e
 aplicable con `fmt` y `validate` en el CI, autenticación MQTT de EMQX contra Zenith, recursos de la VM del
 laboratorio y `apps.config.ts` sin las IP del laboratorio.
 
+**Lo que una revisión de la documentación contra el código encontró sin conectar.** gRPC no podía arrancar en
+producción porque nadie daba `mtls`: ahora lo da la pieza `ZenithMTls` y el arranque se para con una configuración
+rota. `REDIS_URI` no hacía nada: la caché usa Redis o LuxDB cuando lo tiene (cliente RESP propio, claves bajo
+`zenith:<appId>:`). `features.graph` conectaba a un Neo4j simulado con una contraseña por defecto: fuera. El
+remote_write de Prometheus y el envío a Loki (ADR-006) estaban escritos y sin usar: se activan con
+`PROMETHEUS_REMOTE_WRITE_URL` y `LOKI_URL`, y el remote_write manda protobuf con snappy, probado contra Prometheus.
+`zen logs --tail` acepta lo mismo que el servidor (1–1000), las rutas `/media/*` que no existían ya no salen en la
+OpenAPI y los códigos de error que nadie usaba se usan o se quitaron.
+
 **Ruta local en el historial:** pasa a riesgo aceptado (arriba).
 
 ### LiveQuery entre réplicas, `Zen.DB`, canales y archivos compartidos (2026-12-01)

@@ -5363,74 +5363,10 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
+            "description": "HLS manifest"
           },
           "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
+            "description": "No active stream on this channel (code 350)"
           }
         },
         "security": [
@@ -5554,75 +5490,11 @@
           }
         ],
         "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
+          "200": {
+            "description": "Stream stopped"
           },
           "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
+            "description": "No active stream on this channel (code 350)"
           }
         },
         "security": [

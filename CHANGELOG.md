@@ -63,6 +63,11 @@
 - SDK: `ZenithE2EE` (key pairs with non-extractable private keys, upload, rotation, shared keys), CRM input types.
 - CI: CodeQL, image digests checked by `tools/supply-chain/image-pins.sh`, Terraform fmt/validate; the release
   pushes the engine image to GHCR, signed, on `zenith-v*` tags.
+- `ZenithMTls` provides the gRPC piece's `mtls` (client certificates, SPKI pins on both sides); gRPC starts in
+  production with it and refuses a broken configuration.
+- The cache uses Redis or LuxDB at `REDIS_URI` (`cacheURI`), with its own RESP client (`rediss://`, AUTH, SELECT).
+- Prometheus remote_write (protobuf + snappy) and Loki shipping, from `PROMETHEUS_REMOTE_WRITE_URL` and
+  `LOKI_URL`; the multi-app server stops its background work and flushes on `SIGTERM`/`SIGINT`.
 
 ### Changed
 
@@ -95,6 +100,8 @@
   charging).
 - The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of
   `/classes/_Installation`.
+- `features.graph` and the mocked Neo4j adapter (it connected with a default password); the unused
+  `lux.adapter.ts`; OpenAPI entries for `/media/*` routes that never existed.
 - The `/roles` routes of the acl trait (unreachable behind the Parse alias), `zenith-backend/scripts/zen.ts`,
   `swagger.json` and its script, the legacy `src/modules/{crm,erp}` and the unused AI sandbox worker.
 
