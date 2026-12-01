@@ -5,7 +5,7 @@
  * @barrits-summary ZenithBilling
  * @barrits-provides billing-routes, billing, billingManager
  * @barrits-consumes db
- * @barrits-state adapter
+ * @barrits-state billingAdapter
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -49,7 +49,7 @@ export const BillingTrait = createTraitDescriptor({
   name: "ZenithBilling",
   provides: ["billing-routes", "billing", "billingManager"],
   consumes: ["db"],
-  state: ["adapter"],
+  state: ["billingAdapter"],
   runtimes: ["deno"],
   summary:
     "SaaS billing over a payments adapter (Stripe): customers, subscriptions, metered usage, invoices and the provider's webhook.",
