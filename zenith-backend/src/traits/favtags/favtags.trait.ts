@@ -2,11 +2,24 @@
  * Favorites & Tags Trait — Favoritos + Etiquetas transversales.
  *
  * Favorites: cualquier usuario puede marcar cualquier record como favorito.
- * Tags: etiquetas globales de colores, aplicables a cualquier record vía
- *       TagAssignment (mismo patrón Target polimórfico que Collaboration).
+ * Tags: etiquetas de colores, aplicables a cualquier record vía TagAssignment (mismo patrón Target polimórfico
+ *       que Collaboration).
+ *
+ * Who may do what with tags (routes open to signed-in users, `access: "user"`; API keys are not accepted):
+ * - A tag has a `scope`. `personal`: its `owner` (the session user that created it) reads, manages and assigns it.
+ *   `workspace`: the active members of its `workspaceId` read and assign it, and its admins create, edit and delete
+ *   it. `global` (and any tag without `scope`, from before): the master key's only.
+ * - A tag the caller cannot read is a 404, as is a record it cannot read through `/classes` (canReadRecord):
+ *   assigning, unassigning and listing tags only touch records the caller can read, and the records of a tag are
+ *   filtered the same way.
+ * - Writes are allowlisted (pickFields): the server sets `scope`, `owner` and `createdBy`.
+ * - The master key does everything; without `workspaceId` it creates `global` tags.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { canReadRecord, recordRef } from "../rest/record-access.ts";
+import { tagScopeMigration } from "./favtags-migrations.ts";
 import {
   defineTraitClasses,
   errRes,
@@ -32,8 +45,11 @@ const FAVTAGS_SCHEMAS = {
     color: { type: "String", defaultValue: "#6366f1" }, // Hex color
     icon: { type: "String" },
     description: { type: "String" },
-    workspaceId: { type: "String" },
+    scope: { type: "String" }, // personal|workspace|global (none: global, from before the migration)
+    owner: { type: "Pointer", targetClass: "_User" }, // personal tags
+    workspaceId: { type: "String" }, // workspace tags
     createdBy: { type: "Pointer", targetClass: "_User" },
+    legacyScope: { type: "Boolean" }, // set by favtags_001_tag_scope
   },
   TagAssignment: {
     tag: { type: "Pointer", targetClass: "Tag", required: true },
@@ -43,15 +59,31 @@ const FAVTAGS_SCHEMAS = {
   },
 } as const;
 
+const TAG_FIELDS: FieldRules = {
+  name: { type: "string", max: 64 },
+  color: { type: "string", max: 32 },
+  icon: { type: "string", max: 64 },
+  description: { type: "string", max: 500 },
+};
+const NEW_TAG_FIELDS: FieldRules = { ...TAG_FIELDS, workspaceId: { type: "string", max: 64 } };
+const COLOR = /^#[0-9A-Fa-f]{3,8}$/;
+/** Assignments of one tag checked per request (each one reads its record). */
+export const MAX_TAG_RECORDS = 1000;
+
+export type TagScope = "personal" | "workspace" | "global";
+/** A tag without `scope` predates the model: global, the master key's. */
+export const scopeOf = (tag: any): TagScope =>
+  tag?.scope === "personal" || tag?.scope === "workspace" ? tag.scope : "global";
+
 /**
- * Favorites and tags trait: per-user favorites on any record and global colored tags assignable
- * to any record, under `/zen/favorites` and `/zen/tags`.
+ * Favorites and tags trait: per-user favorites on any record and personal, workspace or global
+ * colored tags assignable to the records the caller can read, under `/zen/favorites` and `/zen/tags`.
  *
  * @barrits-trait ZenithFavoritesTags
  * @barrits-summary ZenithFavoritesTags
  * @barrits-provides favtags_routes, favorites, tags
  * @barrits-consumes db
- * @barrits-tags uses:schema
+ * @barrits-tags uses:schema, uses:migrations
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -59,17 +91,20 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithFavoritesTags",
   provides: ["favtags_routes", "favorites", "tags"],
   consumes: ["db"],
-  tags: ["uses:schema"],
+  tags: ["uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
   summary:
-    "Favorites (any record, per-user, reorderable) and transversal Tags (color-coded, assignable to any record via TagAssignment).",
+    "Favorites (any record, per-user, reorderable) and Tags (personal, workspace or global; assignable via TagAssignment to the records the caller can read).",
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const schema = deps.traits["schema"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithFavoritesTags", FAVTAGS_SCHEMAS);
+    // Tags had no owner: the migration marks the old ones `global` (master key only).
+    deps.traits["migrations"]?.register?.(tagScopeMigration);
 
     // ── Favorites ─────────────────────────────────────────────────────────────
 
@@ -135,33 +170,153 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Tags ──────────────────────────────────────────────────────────────────
 
+    const userIdOf = (ctx: any): string | null =>
+      ctx?.user?.objectId ? String(ctx.user.objectId) : null;
+    const callerOf = (ctx: any) => ({
+      master: ctx?.master === true,
+      user: userIdOf(ctx)
+        ? { objectId: userIdOf(ctx)!, roles: (ctx.user.roles ?? []).map(String) }
+        : null,
+    });
+
+    /** The caller's active membership of `workspaceId`, or null. */
+    const membershipOf = async (workspaceId: unknown, ctx: any) => {
+      const me = userIdOf(ctx);
+      if (!me || typeof workspaceId !== "string" || !workspaceId) return null;
+      const [m] = await db.find("WorkspaceMember", {
+        workspaceId,
+        "user.objectId": me,
+        status: "active",
+      });
+      return m ?? null;
+    };
+
+    /** What the caller may do with `tag`: read (and assign), manage (edit, delete). */
+    const tagRights = async (tag: any, ctx: any) => {
+      if (ctx?.master) return { read: true, manage: true };
+      const me = userIdOf(ctx);
+      if (!tag || !me) return { read: false, manage: false };
+      switch (scopeOf(tag)) {
+        case "personal": {
+          const own = tag.owner?.objectId === me;
+          return { read: own, manage: own };
+        }
+        case "workspace": {
+          const m = await membershipOf(tag.workspaceId, ctx);
+          return { read: !!m, manage: m?.role === "admin" };
+        }
+        default:
+          return { read: false, manage: false };
+      }
+    };
+
+    /** The tag if the caller may read it (or manage it, with `manage`); otherwise 404 (403 if it reads but not manages). */
+    const tagFor = async (tagId: unknown, ctx: any, manage = false) => {
+      if (typeof tagId !== "string" || !OBJECT_ID.test(tagId)) {
+        throw ZenithErrors.notFound("Tag", String(tagId));
+      }
+      const tag = await db.read("Tag", tagId);
+      const rights = await tagRights(tag, ctx);
+      if (!rights.read) throw ZenithErrors.notFound("Tag", tagId);
+      if (manage && !rights.manage) {
+        throw ZenithErrors.forbidden("Only the tag's owner or a workspace admin may change it.");
+      }
+      return tag;
+    };
+
+    /** The record if the caller can read it through /classes; otherwise 404, whether it exists or not. */
+    const recordFor = async (targetClassName: unknown, targetId: unknown, ctx: any) => {
+      const ref = recordRef(targetClassName, targetId);
+      if (!(await canReadRecord({ db, schema }, ref.className, ref.objectId, callerOf(ctx)))) {
+        throw ZenithErrors.notFound(ref.className, ref.objectId);
+      }
+      return ref;
+    };
+
+    const checkColor = (fields: Record<string, any>) => {
+      if (fields.color !== undefined && !COLOR.test(fields.color)) {
+        throw ZenithErrors.validationFailed("color must be a hex color (#rgb or #rrggbb).");
+      }
+    };
+
     const tagApi = {
-      async list(workspaceId?: string) {
-        const where = workspaceId ? { workspaceId } : {};
-        const results = await db.find("Tag", where);
+      /**
+       * The tags the caller may read. With `workspaceId`: that workspace's (the caller must be an active member,
+       * else 404). Without: the caller's personal tags and those of every workspace it is an active member of.
+       * The master key gets every tag (or a workspace's).
+       */
+      async list(workspaceId?: string, ctx: any = { master: true }) {
+        if (workspaceId !== undefined && (typeof workspaceId !== "string" || !workspaceId)) {
+          throw ZenithErrors.validationFailed("workspaceId must be a string.");
+        }
+        if (ctx?.master) {
+          const results = await db.find("Tag", workspaceId ? { workspaceId } : {});
+          return { results: sortResults(results, "name") };
+        }
+        const me = userIdOf(ctx);
+        if (!me) throw ZenithErrors.unauthorized();
+        let results: any[];
+        if (workspaceId) {
+          if (!(await membershipOf(workspaceId, ctx))) {
+            throw ZenithErrors.notFound("Workspace", workspaceId);
+          }
+          results = await db.find("Tag", { workspaceId, scope: "workspace" });
+        } else {
+          const mine = await db.find("Tag", { "owner.objectId": me, scope: "personal" });
+          const workspaces: string[] = (await db.find("WorkspaceMember", {
+            "user.objectId": me,
+            status: "active",
+          })).map((m: any) => m.workspaceId).filter((w: unknown) => typeof w === "string");
+          const shared = [];
+          for (const w of new Set(workspaces)) {
+            shared.push(...await db.find("Tag", { workspaceId: w, scope: "workspace" }));
+          }
+          results = [...mine, ...shared];
+        }
         return { results: sortResults(results, "name") };
       },
 
+      /** A personal tag (owner: the caller), a workspace tag (`workspaceId`, admins), or a global one (master). */
       async create(data: Record<string, any>, ctx: any) {
-        if (!data.name) throw ZenithErrors.validationFailed("name es obligatorio.");
+        const fields = pickFields(data, NEW_TAG_FIELDS, ["name"]);
+        checkColor(fields);
+        const me = userIdOf(ctx);
+        if (!ctx?.master && !me) throw ZenithErrors.unauthorized();
+        let placement: Record<string, any>;
+        if (fields.workspaceId) {
+          if (!ctx?.master) {
+            const m = await membershipOf(fields.workspaceId, ctx);
+            if (!m) throw ZenithErrors.notFound("Workspace", fields.workspaceId);
+            if (m.role !== "admin") {
+              throw ZenithErrors.forbidden("Only a workspace admin may create its tags.");
+            }
+          }
+          placement = { scope: "workspace", workspaceId: fields.workspaceId };
+        } else if (ctx?.master) {
+          placement = { scope: "global" };
+        } else {
+          placement = { scope: "personal", owner: ptr("_User", me!) };
+        }
         return db.create("Tag", {
-          ...data,
-          createdBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
+          color: "#6366f1",
+          ...fields,
+          ...placement,
+          createdBy: me ? ptr("_User", me) : null,
           createdAt: now(),
           updatedAt: now(),
         });
       },
 
-      async update(objectId: string, data: Record<string, any>) {
-        const existing = await db.read("Tag", objectId);
-        if (!existing) throw ZenithErrors.notFound("Tag", objectId);
-        return db.update("Tag", { objectId }, { ...data, updatedAt: now() });
+      async update(objectId: string, data: Record<string, any>, ctx: any = { master: true }) {
+        const patch = pickFields(data, TAG_FIELDS);
+        checkColor(patch);
+        await tagFor(objectId, ctx, true);
+        return db.update("Tag", { objectId }, { ...patch, updatedAt: now() });
       },
 
-      async delete(objectId: string) {
-        const existing = await db.read("Tag", objectId);
-        if (!existing) throw ZenithErrors.notFound("Tag", objectId);
-        // Cascade: eliminar todas las asignaciones de este tag
+      /** Deletes the tag and its assignments. */
+      async delete(objectId: string, ctx: any = { master: true }) {
+        await tagFor(objectId, ctx, true);
         const assignments = await db.find("TagAssignment", { "tag.objectId": objectId });
         await Promise.all(
           assignments.map((a: any) => db.delete("TagAssignment", { objectId: a.objectId })),
@@ -172,53 +327,96 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       // ── Tag Assignments ────────────────────────────────────────────────────
 
-      async assign(tagId: string, targetClassName: string, targetId: string, ctx: any) {
-        const tag = await db.read("Tag", tagId);
-        if (!tag) throw ZenithErrors.notFound("Tag", tagId);
-        // Idempotente: no duplicar si ya está asignado
+      /** Assigns a tag the caller may read to a record it can read (idempotent). */
+      async assign(tagId: string, targetClassName: unknown, targetId: unknown, ctx: any) {
+        await tagFor(tagId, ctx);
+        const ref = await recordFor(targetClassName, targetId, ctx);
         const existing = await db.find("TagAssignment", {
           "tag.objectId": tagId,
-          targetClassName,
-          targetId,
+          targetClassName: ref.className,
+          targetId: ref.objectId,
         });
         if (existing.length > 0) return existing[0];
         return db.create("TagAssignment", {
           tag: ptr("Tag", tagId),
-          targetClassName,
-          targetId,
-          assignedBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
+          targetClassName: ref.className,
+          targetId: ref.objectId,
+          assignedBy: userIdOf(ctx) ? ptr("_User", userIdOf(ctx)!) : null,
           createdAt: now(),
         });
       },
 
-      async unassign(tagId: string, targetClassName: string, targetId: string) {
+      async unassign(
+        tagId: string,
+        targetClassName: unknown,
+        targetId: unknown,
+        ctx: any = { master: true },
+      ) {
+        await tagFor(tagId, ctx);
+        const ref = await recordFor(targetClassName, targetId, ctx);
         const existing = await db.find("TagAssignment", {
           "tag.objectId": tagId,
-          targetClassName,
-          targetId,
+          targetClassName: ref.className,
+          targetId: ref.objectId,
         });
         if (!existing.length) return { success: true };
         await db.delete("TagAssignment", { objectId: existing[0].objectId });
         return { success: true };
       },
 
-      async getForRecord(targetClassName: string, targetId: string) {
-        const assignments = await db.find("TagAssignment", { targetClassName, targetId });
-        const tags = await Promise.all(
-          assignments.map((a: any) => db.read("Tag", a.tag?.objectId).catch(() => null)),
-        );
-        return { results: tags.filter(Boolean) };
+      /** The tags on a record the caller can read, among those it may read. */
+      async getForRecord(targetClassName: unknown, targetId: unknown, ctx: any = { master: true }) {
+        const ref = await recordFor(targetClassName, targetId, ctx);
+        const assignments = await db.find("TagAssignment", {
+          targetClassName: ref.className,
+          targetId: ref.objectId,
+        });
+        const results = [];
+        for (const a of assignments) {
+          const tag = await db.read("Tag", a.tag?.objectId).catch(() => null);
+          if (tag && (await tagRights(tag, ctx)).read) results.push(tag);
+        }
+        return { results };
       },
 
-      async getByTag(tagId: string) {
-        const assignments = await db.find("TagAssignment", { "tag.objectId": tagId });
-        return { results: assignments };
+      /** The assignments of a tag the caller may read, to records it can read (the first MAX_TAG_RECORDS). */
+      async getByTag(tagId: string, ctx: any = { master: true }) {
+        await tagFor(tagId, ctx);
+        const assignments = (await db.find("TagAssignment", { "tag.objectId": tagId }))
+          .slice(0, MAX_TAG_RECORDS);
+        if (ctx?.master) return { results: assignments };
+        const caller = callerOf(ctx);
+        const results = [];
+        for (const a of assignments) {
+          if (await canReadRecord({ db, schema }, a.targetClassName, a.targetId, caller)) {
+            results.push(a);
+          }
+        }
+        return { results };
       },
     };
 
+    const tagRoute = (
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      path: string,
+      summary: string,
+      run: (req: Request, ctx: any, p: Record<string, string>) => Promise<Response>,
+    ) => ({
+      access: "user" as const,
+      method,
+      path,
+      _openapi: { summary, tags: ["Tags"] },
+      handler: async (req: Request, ctx: any) => {
+        try {
+          return await run(req, ctx, pathParams(path, req.url) ?? {});
+        } catch (e) {
+          return errRes(e);
+        }
+      },
+    });
+
     const favtags_routes = [
-      // Favorites: each user its own (access user). Tags stay master: they are shared by everyone (or a
-      // workspace) and have no owner or ACL, and their assignments name records the caller may not read.
+      // Favorites: each user its own (access user).
       {
         access: "user" as const,
         method: "GET" as const,
@@ -263,113 +461,60 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           }
         },
       },
-      // Tags CRUD
-      {
-        method: "GET" as const,
-        path: "/zen/tags",
-        _openapi: { summary: "Listar Tags del workspace", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const q = new URL(req.url).searchParams;
-            return jsonRes(await tagApi.list(q.get("workspaceId") ?? undefined));
-          } catch (e) {
-            return errRes(e);
-          }
+      // Tags: personal, workspace or global; each handler checks the tag and the record (see the module comment).
+      tagRoute("GET", "/zen/tags", "List the tags the caller may read", async (req, ctx) => {
+        const q = new URL(req.url).searchParams;
+        return jsonRes(await tagApi.list(q.get("workspaceId") ?? undefined, ctx));
+      }),
+      tagRoute(
+        "POST",
+        "/zen/tags",
+        "Create a tag (personal, or a workspace's as its admin)",
+        async (req, ctx) => jsonRes(await tagApi.create(await req.json(), ctx), 201),
+      ),
+      tagRoute(
+        "PUT",
+        "/zen/tags/:objectId",
+        "Update a tag (owner or workspace admin)",
+        async (req, ctx, p) => jsonRes(await tagApi.update(p.objectId, await req.json(), ctx)),
+      ),
+      tagRoute(
+        "DELETE",
+        "/zen/tags/:objectId",
+        "Delete a tag and its assignments (owner or workspace admin)",
+        async (_req, ctx, p) => jsonRes(await tagApi.delete(p.objectId, ctx)),
+      ),
+      tagRoute(
+        "POST",
+        "/zen/tags/:tagId/assign",
+        "Assign a tag to a record the caller can read",
+        async (req, ctx, p) => {
+          const b = await req.json();
+          return jsonRes(await tagApi.assign(p.tagId, b?.targetClassName, b?.targetId, ctx), 201);
         },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/tags",
-        _openapi: { summary: "Crear Tag", tags: ["Tags"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            return jsonRes(await tagApi.create(await req.json(), ctx), 201);
-          } catch (e) {
-            return errRes(e);
-          }
+      ),
+      tagRoute(
+        "POST",
+        "/zen/tags/:tagId/unassign",
+        "Remove a tag from a record the caller can read",
+        async (req, ctx, p) => {
+          const b = await req.json();
+          return jsonRes(await tagApi.unassign(p.tagId, b?.targetClassName, b?.targetId, ctx));
         },
-      },
-      {
-        method: "PUT" as const,
-        path: "/zen/tags/:objectId",
-        _openapi: { summary: "Actualizar Tag", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/:objectId", req.url)!;
-            return jsonRes(await tagApi.update(p.objectId, await req.json()));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "DELETE" as const,
-        path: "/zen/tags/:objectId",
-        _openapi: { summary: "Eliminar Tag (cascade)", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/:objectId", req.url)!;
-            return jsonRes(await tagApi.delete(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      // Tag Assignments
-      {
-        method: "POST" as const,
-        path: "/zen/tags/:tagId/assign",
-        _openapi: { summary: "Asignar Tag a un record", tags: ["Tags"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/:tagId/assign", req.url)!;
-            const b = await req.json();
-            return jsonRes(await tagApi.assign(p.tagId, b.targetClassName, b.targetId, ctx), 201);
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/tags/:tagId/unassign",
-        _openapi: { summary: "Quitar Tag de un record", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/:tagId/unassign", req.url)!;
-            const b = await req.json();
-            return jsonRes(await tagApi.unassign(p.tagId, b.targetClassName, b.targetId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "GET" as const,
-        path: "/zen/tags/record/:targetClassName/:targetId",
-        _openapi: { summary: "Obtener Tags de un record", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/record/:targetClassName/:targetId", req.url)!;
-            return jsonRes(await tagApi.getForRecord(p.targetClassName, p.targetId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "GET" as const,
-        path: "/zen/tags/:tagId/records",
-        _openapi: { summary: "Obtener records con este Tag", tags: ["Tags"] },
-        handler: async (req: Request, _ctx: any) => {
-          try {
-            const p = pathParams("/zen/tags/:tagId/records", req.url)!;
-            return jsonRes(await tagApi.getByTag(p.tagId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      ),
+      tagRoute(
+        "GET",
+        "/zen/tags/record/:targetClassName/:targetId",
+        "The tags the caller may read on a record it can read",
+        async (_req, ctx, p) =>
+          jsonRes(await tagApi.getForRecord(p.targetClassName, p.targetId, ctx)),
+      ),
+      tagRoute(
+        "GET",
+        "/zen/tags/:tagId/records",
+        "The records with this tag that the caller can read",
+        async (_req, ctx, p) => jsonRes(await tagApi.getByTag(p.tagId, ctx)),
+      ),
     ];
 
     return { favtags_routes, favorites: favApi, tags: tagApi };

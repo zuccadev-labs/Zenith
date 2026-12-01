@@ -154,7 +154,7 @@ Deno.test("notifications: a user streams only its own, whatever ?userId= says; a
   await reader.cancel();
 });
 
-Deno.test("favorites: each user its own; reorder only moves the caller's; tags stay master", async () => {
+Deno.test("favorites: each user its own; reorder only moves the caller's; tags refuse API keys", async () => {
   const { call, db } = setup();
   const a = await call(user("u1"), "POST", "/zen/favorites/toggle", {
     targetClassName: "Post",
@@ -183,8 +183,9 @@ Deno.test("favorites: each user its own; reorder only moves the caller's; tags s
   });
   assertEquals(inj.status, 400);
 
-  assertEquals((await call(user("u1"), "GET", "/zen/tags")).status, 403);
-  assertEquals((await call(user("u1"), "POST", "/zen/tags", { name: "x" })).status, 403);
+  // Tags are open to users (tests/unit/favtags-tags.test.ts), but not to API keys without a session.
+  assertEquals((await call(keyOnly, "GET", "/zen/tags")).status, 403);
+  assertEquals((await call(anon, "POST", "/zen/tags", { name: "x" })).status, 401);
 });
 
 Deno.test("workspace: members read their workspace, admins change it, outsiders get a 404", async () => {
