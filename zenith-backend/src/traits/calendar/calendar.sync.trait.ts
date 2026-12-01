@@ -20,6 +20,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
   NO_CONTENT,
@@ -189,16 +190,16 @@ const CALENDAR_SCHEMA = {
  * @barrits-trait ZenithCalendarSync
  * @barrits-summary ZenithCalendarSync
  * @barrits-provides calendar_routes, calendarSync
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCalendarSync",
   provides: ["calendar_routes", "calendarSync"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -208,11 +209,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [n, f] of Object.entries(CALENDAR_SCHEMA)) {
-        deps.traits["cloud"].defineSchema(n, f as any, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA);
 
     // ── Match attendees → CRM records ────────────────────────────────────────
 

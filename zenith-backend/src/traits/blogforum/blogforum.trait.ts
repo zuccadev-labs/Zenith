@@ -19,6 +19,7 @@ import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/b
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
   now,
@@ -170,16 +171,16 @@ function checkLinks(data: Record<string, any>) {
  * @barrits-trait ZenithBlogForum
  * @barrits-summary ZenithBlogForum
  * @barrits-provides blogforum_routes, blog, forum
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithBlogForum",
   provides: ["blogforum_routes", "blog", "forum"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -190,11 +191,8 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [name, fields] of Object.entries(CONTENT_SCHEMAS)) {
-        deps.traits["cloud"].defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithBlogForum", CONTENT_SCHEMAS);
 
     // ─── Who may do what ──────────────────────────────────────────────────────
 

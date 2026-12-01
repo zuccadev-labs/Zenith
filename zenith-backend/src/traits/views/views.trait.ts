@@ -8,7 +8,14 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
-import { errRes, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
+import {
+  defineTraitClasses,
+  errRes,
+  jsonRes,
+  now,
+  pathParams,
+  ptr,
+} from "../../core/trait-utils.ts";
 
 const VIEWS_SCHEMAS = {
   ZenithView: {
@@ -114,14 +121,16 @@ const SUB_COLLECTIONS: [string, string, FieldRules, string[]][] = [
  * @barrits-trait ZenithViews
  * @barrits-summary ZenithViews
  * @barrits-provides views_routes, views
- * @barrits-consumes cloud, db
+ * @barrits-consumes db
+ * @barrits-tags uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithViews",
   provides: ["views_routes", "views"],
-  consumes: ["cloud", "db"],
+  consumes: ["db"],
+  tags: ["uses:schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -131,11 +140,8 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [name, fields] of Object.entries(VIEWS_SCHEMAS)) {
-        deps.traits["cloud"].defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithViews", VIEWS_SCHEMAS);
 
     // Helper: carga una vista con sus filters, sorts y fields en una sola respuesta
     async function hydrateView(view: any) {

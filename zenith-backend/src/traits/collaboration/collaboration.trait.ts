@@ -18,7 +18,15 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
-import { errRes, jsonRes, now, pathParams, ptr, sortResults } from "../../core/trait-utils.ts";
+import {
+  defineTraitClasses,
+  errRes,
+  jsonRes,
+  now,
+  pathParams,
+  ptr,
+  sortResults,
+} from "../../core/trait-utils.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import { canReadRecord, recordRef } from "../rest/record-access.ts";
 import {
@@ -128,7 +136,7 @@ function mentionsOf(v: unknown): Record<string, any>[] {
  * @barrits-trait ZenithCollaboration
  * @barrits-summary ZenithCollaboration
  * @barrits-provides collaboration_routes, collaboration
- * @barrits-consumes cloud, db, fileStore, schema, storage
+ * @barrits-consumes db, fileStore, schema, storage
  * @barrits-tags uses:events
  * @barrits-stability stable
  * @barrits-runtime deno
@@ -136,7 +144,7 @@ function mentionsOf(v: unknown): Record<string, any>[] {
 export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCollaboration",
   provides: ["collaboration_routes", "collaboration"],
-  consumes: ["cloud", "db", "fileStore", "schema", "storage"],
+  consumes: ["db", "fileStore", "schema", "storage"],
   tags: ["uses:events"],
   state: [],
   runtimes: ["deno"],
@@ -146,17 +154,12 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
-    const cloud = deps.traits["cloud"];
     const events = deps.traits["events"];
     const schema = deps.traits["schema"];
     const fileStore = deps.traits["storage"] ?? deps.traits["fileStore"];
 
-    // Registrar schemas
-    if (cloud?.defineSchema) {
-      for (const [name, fields] of Object.entries(COLLAB_SCHEMAS)) {
-        cloud.defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithCollaboration", COLLAB_SCHEMAS);
 
     // ── Who may do what ───────────────────────────────────────────────────────
 

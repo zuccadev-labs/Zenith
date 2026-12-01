@@ -1,5 +1,5 @@
 /**
- * Registro de clases de `Zen.Cloud.defineSchema()`.
+ * Registro de clases de `Zen.Cloud.defineSchema()`, and the owners of the classes engine traits define.
  *
  * `Zen.DB.insert()` applies the defaults and requires the required fields; `Zen.DB.update()` refuses to clear a
  * required field. The schema trait (traits/schema/schema.trait.ts) reads this registry too: the classes appear in
@@ -28,12 +28,64 @@ const schemas = new Map<
   { fields: Record<string, CloudSchemaField>; options: CloudSchemaOptions }
 >();
 
-/** Registers (or replaces) the fields of a class. Redefining it with other fields warns: the last one wins. */
+/**
+ * Classes an engine trait owns (className → trait name), claimed with {@link claimTraitClass} when the schema
+ * capability registers them (`defineTraitSchema`, traits/schema/schema.trait.ts). Process-wide, like the Cloud Code
+ * registry above, so a class cannot be defined both by a trait and by Cloud Code or a plugin, whichever comes first.
+ */
+const traitClasses = new Map<string, string>();
+
+/** Two owners for one class: a boot error, never a silent "last one wins". */
+export class SchemaConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SchemaConflictError";
+  }
+}
+
+/**
+ * Records that `trait` owns `className`. The same trait may claim it again (one composition per app); another
+ * trait, or a class already defined with `Zen.Cloud.defineSchema()`, throws {@link SchemaConflictError}.
+ */
+export function claimTraitClass(trait: string, className: string): void {
+  const owner = traitClasses.get(className);
+  if (owner && owner !== trait) {
+    throw new SchemaConflictError(
+      `Class "${className}" is defined by two traits, "${owner}" and "${trait}": each class has one owner. ` +
+        `Turn off the feature of one of them.`,
+    );
+  }
+  if (schemas.has(className)) {
+    throw new SchemaConflictError(
+      `Class "${className}" is defined with Zen.Cloud.defineSchema() (Cloud Code or a plugin) and by the trait ` +
+        `"${trait}", which keeps its own data there. Rename the Cloud Code class, or turn off the feature that ` +
+        `composes "${trait}".`,
+    );
+  }
+  traitClasses.set(className, trait);
+}
+
+/** The trait that owns `className`, if one does. */
+export function traitClassOwner(className: string): string | undefined {
+  return traitClasses.get(className);
+}
+
+/**
+ * Registers (or replaces) the fields of a class. Redefining it with other fields warns: the last one wins. A class
+ * that an engine trait owns cannot be defined here: it throws {@link SchemaConflictError}.
+ */
 export function defineSchema(
   className: string,
   fields: Record<string, CloudSchemaField>,
   options: CloudSchemaOptions = {},
 ): void {
+  const owner = traitClasses.get(className);
+  if (owner) {
+    throw new SchemaConflictError(
+      `Zen.Cloud.defineSchema("${className}"): the class belongs to the trait "${owner}", which keeps its own ` +
+        `data there. Rename the class, or turn off the feature that composes "${owner}".`,
+    );
+  }
   const previous = schemas.get(className);
   if (previous && JSON.stringify(previous.fields) !== JSON.stringify(fields)) {
     console.warn(

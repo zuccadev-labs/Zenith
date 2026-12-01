@@ -20,6 +20,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
   NO_CONTENT,
@@ -194,16 +195,16 @@ const EMAIL_SCHEMA = {
  * @barrits-trait ZenithEmailSync
  * @barrits-summary ZenithEmailSync
  * @barrits-provides email_routes, emailSync
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithEmailSync",
   provides: ["email_routes", "emailSync"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -213,11 +214,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [n, f] of Object.entries(EMAIL_SCHEMA)) {
-        deps.traits["cloud"].defineSchema(n, f as any, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA);
 
     // ── Match email → CRM record ─────────────────────────────────────────────
 

@@ -13,6 +13,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
   now,
@@ -59,16 +60,16 @@ function pushSSE(userId: string, payload: unknown): void {
  * @barrits-trait ZenithNotifications
  * @barrits-summary ZenithNotifications
  * @barrits-provides notifications_routes, notifications
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events, uses:enginePush
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:enginePush, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithNotifications",
   provides: ["notifications_routes", "notifications"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events", "uses:enginePush"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:enginePush", "uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -78,11 +79,8 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [name, fields] of Object.entries(NOTIFICATION_SCHEMA)) {
-        deps.traits["cloud"].defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithNotifications", NOTIFICATION_SCHEMA);
 
     // Escuchar eventos del sistema y convertirlos en notificaciones
     if (events) {

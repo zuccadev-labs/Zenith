@@ -14,6 +14,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
+import { defineTraitClasses } from "../../core/trait-utils.ts";
 
 // ─── Schemas CRM (fuente de verdad única, registrados al crear el Trait) ───────
 
@@ -172,7 +173,7 @@ function errorResponse(err: any): Response {
  * @barrits-summary ZenithCRMTrait
  * @barrits-provides crm_routes, crm
  * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -180,7 +181,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCRMTrait",
   provides: ["crm_routes", "crm"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -199,15 +200,8 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
-    // 1. Registrar schemas al inicializar el Trait (fuente de verdad única)
-    if (cloud?.defineSchema) {
-      for (const [className, def] of Object.entries(CRM_SCHEMAS)) {
-        cloud.defineSchema(className, (def as any).fields, (def as any).options);
-      }
-      obs?.log?.(
-        "[CRMTrait] ✅ Schemas CRM registrados (Contact, Lead, Deal, Account, Pipeline, Campaign, Activity, CRM_Insight).",
-      );
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithCRMTrait", CRM_SCHEMAS);
 
     // 2. Registrar Cloud Functions de negocio
     if (cloud?.define) {

@@ -7,7 +7,15 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
-import { errRes, jsonRes, now, pathParams, ptr, sortResults } from "../../core/trait-utils.ts";
+import {
+  defineTraitClasses,
+  errRes,
+  jsonRes,
+  now,
+  pathParams,
+  ptr,
+  sortResults,
+} from "../../core/trait-utils.ts";
 
 const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -42,14 +50,16 @@ const FAVTAGS_SCHEMAS = {
  * @barrits-trait ZenithFavoritesTags
  * @barrits-summary ZenithFavoritesTags
  * @barrits-provides favtags_routes, favorites, tags
- * @barrits-consumes cloud, db
+ * @barrits-consumes db
+ * @barrits-tags uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithFavoritesTags",
   provides: ["favtags_routes", "favorites", "tags"],
-  consumes: ["cloud", "db"],
+  consumes: ["db"],
+  tags: ["uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -58,11 +68,8 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [name, fields] of Object.entries(FAVTAGS_SCHEMAS)) {
-        deps.traits["cloud"].defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithFavoritesTags", FAVTAGS_SCHEMAS);
 
     // ── Favorites ─────────────────────────────────────────────────────────────
 

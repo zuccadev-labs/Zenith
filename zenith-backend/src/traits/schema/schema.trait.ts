@@ -3,6 +3,9 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
+  claimTraitClass,
+  type CloudSchemaField,
+  type CloudSchemaOptions,
   definedSchemaNames,
   getSchema as codeSchemaFields,
   getSchemaOptions,
@@ -20,14 +23,21 @@ const CLOSED_CLP = {
   protectedFields: {},
 };
 
-/**
- * A class defined with `Zen.Cloud.defineSchema()` (core/cloud-schema.ts), as a schema record. Cloud Code owns it:
- * it is not stored in _SCHEMA, and a definition stored there (POST /schemas/:className) takes precedence.
- */
-function codeSchema(className: string): any {
-  const fields = codeSchemaFields(className);
-  if (!fields) return undefined;
-  const { clp, indexes } = getSchemaOptions(className) ?? {};
+/** A class an engine trait defines with `defineTraitSchema`: its fields, options and owner. */
+interface TraitClass {
+  trait: string;
+  fields: Record<string, CloudSchemaField>;
+  options: CloudSchemaOptions;
+}
+
+/** A class defined in code, as a schema record: closed to everyone but the master key unless `clp` opens it. */
+function codeRecord(
+  className: string,
+  fields: Record<string, CloudSchemaField>,
+  options: CloudSchemaOptions,
+  definedBy: string,
+): any {
+  const { clp, indexes } = options;
   return {
     className,
     fields: {
@@ -39,7 +49,7 @@ function codeSchema(className: string): any {
     },
     clp: { ...CLOSED_CLP, ...(clp ?? {}) },
     indexes: indexes ?? {},
-    definedBy: "cloud",
+    definedBy,
   };
 }
 
@@ -65,6 +75,23 @@ export const SchemaManagementTrait = createTraitDescriptor({
     // Definitions live in _SCHEMA; every instance re-reads them at most every 30 s.
     const SCHEMA_TTL_MS = 30_000;
     const loaded = new Map<string, { at: number; schema: any }>();
+    // The classes the engine's traits of this composition define (defineTraitSchema).
+    const traitClasses = new Map<string, TraitClass>();
+
+    /**
+     * A class defined in code, as a schema record: with `Zen.Cloud.defineSchema()` (core/cloud-schema.ts,
+     * `definedBy: "cloud"`) or by a trait (`definedBy: "trait:<name>"`). Neither is stored in _SCHEMA, and a
+     * definition stored there (POST /schemas/:className) takes precedence.
+     */
+    const codeSchema = (className: string): any => {
+      const fields = codeSchemaFields(className);
+      if (fields) return codeRecord(className, fields, getSchemaOptions(className) ?? {}, "cloud");
+      const owned = traitClasses.get(className);
+      return owned
+        ? codeRecord(className, owned.fields, owned.options, `trait:${owned.trait}`)
+        : undefined;
+    };
+
     const traitApi: any = {
       schemas: new Map<string, any>(),
       systemClasses: [
@@ -80,6 +107,30 @@ export const SchemaManagementTrait = createTraitDescriptor({
         "_IdempotencyRequest",
         "_JobStatus",
       ],
+
+      /**
+       * Registers a class that the trait `trait` keeps its data in. It appears in `/schemas` with
+       * `definedBy: "trait:<trait>"`, and the CRUD and LiveQuery know it: closed to everyone but the master key
+       * unless `options.clp` opens it (the trait's own routes read and write it with `db`, not through
+       * `/classes`). A class that another trait, Cloud Code or a plugin already defines throws
+       * SchemaConflictError, which stops the boot.
+       */
+      defineTraitSchema: (
+        trait: string,
+        className: string,
+        fields: Record<string, CloudSchemaField>,
+        options: CloudSchemaOptions = {},
+      ) => {
+        if (!trait || typeof trait !== "string") {
+          throw new Error(`defineTraitSchema("${className}"): the trait name is required`);
+        }
+        if (traitApi.systemClasses.includes(className) || className.startsWith("_")) {
+          throw new Error(`defineTraitSchema: ${className} is a system class`);
+        }
+        claimTraitClass(trait, className);
+        traitClasses.set(className, { trait, fields, options: options ?? {} });
+        loaded.delete(className);
+      },
 
       registerSystemClass: (className: string, fields: Record<string, any>) => {
         traitApi.schemas.set(className, {
@@ -202,10 +253,13 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return schema;
       },
 
-      /** This instance's classes, plus the ones Cloud Code defines (Zen.Cloud.defineSchema) and it does not. */
+      /**
+       * This instance's classes, plus the ones Cloud Code (Zen.Cloud.defineSchema) and the traits
+       * (defineTraitSchema) define and it does not.
+       */
       listSchemas: () => [
         ...traitApi.schemas.values(),
-        ...definedSchemaNames()
+        ...[...new Set([...definedSchemaNames(), ...traitClasses.keys()])]
           .filter((c) => !traitApi.schemas.has(c))
           .map((c) => codeSchema(c)),
       ],

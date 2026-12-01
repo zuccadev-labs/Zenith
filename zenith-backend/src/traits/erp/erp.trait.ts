@@ -12,6 +12,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { applyFields } from "../../core/cloud-schema.ts";
+import { defineTraitClasses } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
@@ -213,7 +214,7 @@ function recalculateTotals(
  * @barrits-summary ZenithERPTrait
  * @barrits-provides erp_routes, erp
  * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -221,7 +222,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithERPTrait",
   provides: ["erp_routes", "erp"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -235,13 +236,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
-    // 1. Registrar schemas
-    if (cloud?.defineSchema) {
-      for (const [className, def] of Object.entries(ERP_SCHEMAS)) {
-        cloud.defineSchema(className, (def as any).fields, (def as any).options);
-      }
-      obs?.log?.("[ERPTrait] ✅ Schemas ERP registrados.");
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS);
 
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
@@ -486,7 +482,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           );
         }
         const totals = recalculateTotals(data.items);
-        await cloud?.runBeforeSave?.("Order", { object: data, user: ctx.user, master: ctx.master });
+        await cloud?.runBeforeSave?.("Order", {
+          object: data,
+          user: ctx.user,
+          master: ctx.master,
+        });
         const created = await createWith(db, "Order", {
           ...data,
           ...totals,

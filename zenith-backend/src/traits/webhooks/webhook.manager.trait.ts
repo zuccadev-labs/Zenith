@@ -25,6 +25,7 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
   NO_CONTENT,
@@ -149,7 +150,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
     name: "ZenithWebhookManager",
     provides: ["webhook_mgmt_routes", "webhookManager"],
     consumes: ["db"],
-    tags: ["uses:events", "uses:cloud", "uses:runtime-features", "uses:metric-registry"],
+    tags: ["uses:events", "uses:runtime-features", "uses:metric-registry", "uses:schema"],
     state: [],
     runtimes: ["deno"],
     summary:
@@ -169,11 +170,8 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         envFlag("ZENITH_WEBHOOKS_VERIFY") !== "0";
       let warnedPlain = false;
 
-      if (deps.traits["cloud"]?.defineSchema) {
-        for (const [name, fields] of Object.entries(WEBHOOK_SCHEMA)) {
-          deps.traits["cloud"].defineSchema(name, fields, {});
-        }
-      }
+      // The classes this trait keeps its data in: in /schemas, closed through /classes.
+      defineTraitClasses(deps, "ZenithWebhookManager", WEBHOOK_SCHEMA);
 
       const enabled = () => !features?.isEnabled || features.isEnabled("webhooks");
 
@@ -724,7 +722,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
  * @barrits-summary ZenithWebhookManager
  * @barrits-provides webhook_mgmt_routes, webhookManager
  * @barrits-consumes db
- * @barrits-tags uses:events, uses:cloud, uses:runtime-features, uses:metric-registry
+ * @barrits-tags uses:events, uses:runtime-features, uses:metric-registry, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */

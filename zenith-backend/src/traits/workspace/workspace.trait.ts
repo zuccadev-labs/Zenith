@@ -11,7 +11,14 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
-import { errRes, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
+import {
+  defineTraitClasses,
+  errRes,
+  jsonRes,
+  now,
+  pathParams,
+  ptr,
+} from "../../core/trait-utils.ts";
 import { randomHex, sha256Hex } from "../../core/crypto.ts";
 
 const WORKSPACE_SCHEMAS = {
@@ -67,16 +74,16 @@ export function invitedMember(body: { userId?: unknown }, ctx: any): string {
  * @barrits-trait ZenithWorkspace
  * @barrits-summary ZenithWorkspace
  * @barrits-provides workspace_routes, workspace
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:schema
  * @barrits-stability stable
  * @barrits-runtime deno
  */
 export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithWorkspace",
   provides: ["workspace_routes", "workspace"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:schema"],
   state: [],
   runtimes: ["deno"],
 
@@ -85,14 +92,10 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
-    const cloud = deps.traits["cloud"];
     const events = deps.traits["events"];
 
-    if (cloud?.defineSchema) {
-      for (const [name, fields] of Object.entries(WORKSPACE_SCHEMAS)) {
-        cloud.defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithWorkspace", WORKSPACE_SCHEMAS);
 
     // ── traitApi ──────────────────────────────────────────────────────────────
 
