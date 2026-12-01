@@ -72,15 +72,16 @@ export const ServerTrait = createTraitDescriptor({
         obs?.log?.(`[ZenithServer] Building handler for App ID: ${config.appId}`);
 
         // 1. Construir el Router con dependencias inyectadas (Auto-descubrimiento)
-        const router = buildDynamicRouter(deps);
         if (!apiKeys) {
           const store = apiKeyStoreFor(config as { databaseURI?: string }, (m) => obs?.warn?.(m));
           apiKeys = { store, manager: new ApiKeyManager(store) };
         }
         const apiKeyManager = apiKeys.manager;
-        for (const r of apiKeyRoutes(config.appId, apiKeys.manager, apiKeys.store)) {
-          router.on(r.method, r.path, r.handler, r.access);
-        }
+        // The API key routes go before Cloud Code's own routes (Zen.API.defineRoute), which come last.
+        const router = buildDynamicRouter(
+          deps,
+          apiKeyRoutes(config.appId, apiKeys.manager, apiKeys.store),
+        );
 
         // 2. Bootstrap: si la app no tiene keys, crear una sk_live (solo dev)
         //    Esto se hace sincrónicamente antes de armar el pipeline para que

@@ -22,6 +22,7 @@ import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, defineSchema, getSchema } from "./cloud-schema.ts";
 import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
+import type { RouteAccess, RouteScope } from "./route-collection.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
@@ -1447,22 +1448,116 @@ export class ZenGeoPoint {
 
 // ─── Custom API Builder (Fase 29) ───────────────────────────────────────────────
 
+/**
+ * A route of the app's own, from Cloud Code (`Zen.API.defineRoute`, or `express.get/post/put/delete` of the cloud
+ * trait). The router serves it with the same rules as the engine's routes (core/router.ts): `access` (deny by
+ * default: without it the route is `master`), `scope` for API keys on `user` routes, and then `security`.
+ */
 export interface CustomRouteConfig {
   method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
   path: string; // Ej: "/stripe/webhook"
-  security: {
-    requireApiKey?: string; // Nombre del Header esperado o valor directo
+  /** Who may call it; `master` when absent. */
+  access?: RouteAccess;
+  /** What an API key needs on a `user` route (without it, `user` routes refuse API keys). */
+  scope?: RouteScope;
+  /** Extra checks after `access`; the master key passes them. */
+  security?: {
+    /** The caller has to come with an API key (any value but `false`). */
+    requireApiKey?: boolean | string;
+    /** The user has to have one of these roles (names, with or without `role:`). */
     requireRoles?: string[];
   };
+  // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response> | Response;
+  /** OpenAPI metadata (`summary`, `description`, `tags`…), as trait routes have. */
+  _openapi?: Record<string, unknown>;
 }
 
 const _customRoutes: CustomRouteConfig[] = [];
 
+/**
+ * The routes of `Zen.API.defineRoute` as the router mounts them (capability `custom-routes` of the cloud trait).
+ * One table for the process, like `Zen.Cloud.define`: every app of the server serves them, after the engine's own
+ * routes, so they cannot shadow one. They are read when the handler is built: a route defined later is not served.
+ */
+export const customRouteTable: Array<{
+  method: string;
+  path: string;
+  access: RouteAccess;
+  scope?: RouteScope;
+  // deno-lint-ignore no-explicit-any
+  handler: (req: Request, ctx: any) => Promise<Response>;
+  _openapi: Record<string, unknown>;
+}> = [];
+
+const ROUTE_METHODS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH"]);
+const refused = (status: number, code: number, error: string) =>
+  new Response(JSON.stringify({ code, error }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** The `security` checks of a custom route, after the router applied `access`. */
+function guardCustomRoute(config: CustomRouteConfig) {
+  const roles = (config.security?.requireRoles ?? []).map((r) => String(r).replace(/^role:/, ""));
+  const needsKey = config.security?.requireApiKey !== undefined &&
+    config.security.requireApiKey !== false;
+  // deno-lint-ignore no-explicit-any
+  return async (req: Request, ctx: any): Promise<Response> => {
+    if (ctx?.master !== true) {
+      if (needsKey && !ctx?.apiKey) {
+        return refused(403, ZenithErrorCode.OPERATION_FORBIDDEN, "This route requires an API key.");
+      }
+      const mine: string[] = (ctx?.user?.roles ?? []).map(String);
+      if (roles.length && !roles.some((r) => mine.includes(r))) {
+        return refused(
+          ctx?.user ? 403 : 401,
+          ctx?.user ? ZenithErrorCode.OPERATION_FORBIDDEN : ZenithErrorCode.INVALID_SESSION_TOKEN,
+          ctx?.user ? "This route requires another role." : "Authentication required.",
+        );
+      }
+    }
+    return await config.handler(req, ctx);
+  };
+}
+
 export const ZenAPI = {
+  /**
+   * Serves a route of the app's own. Deny by default: without `access` it is `master`. Defining the same method and
+   * path again replaces it.
+   */
   defineRoute: (config: CustomRouteConfig): void => {
-    _customRoutes.push(config);
-    ZenLogger.info(`[Zen.API] Registered Custom Secure Route: ${config.method} ${config.path}`);
+    const method = String(config?.method ?? "").toUpperCase();
+    if (!ROUTE_METHODS.has(method)) {
+      throw new Error(`Zen.API.defineRoute: unknown method ${JSON.stringify(config?.method)}`);
+    }
+    if (typeof config.path !== "string" || !config.path.startsWith("/")) {
+      throw new Error(`Zen.API.defineRoute: the path must start with "/" (${config.path})`);
+    }
+    if (typeof config.handler !== "function") {
+      throw new Error(`Zen.API.defineRoute(${method} ${config.path}): handler must be a function`);
+    }
+    const access = config.access ?? "master";
+    if (!["public", "user", "master"].includes(access)) {
+      throw new Error(`Zen.API.defineRoute(${method} ${config.path}): unknown access ${access}`);
+    }
+    const route = {
+      method,
+      path: config.path,
+      access,
+      ...(config.scope ? { scope: config.scope } : {}),
+      handler: guardCustomRoute(config),
+      _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
+    };
+    const at = customRouteTable.findIndex((r) => r.method === method && r.path === config.path);
+    if (at >= 0) {
+      customRouteTable[at] = route;
+      _customRoutes[at] = { ...config, method: method as CustomRouteConfig["method"] };
+    } else {
+      customRouteTable.push(route);
+      _customRoutes.push({ ...config, method: method as CustomRouteConfig["method"] });
+    }
+    ZenLogger.info(`[Zen.API] Registered custom route: ${method} ${config.path} (${access})`);
   },
   getRoutes: (): CustomRouteConfig[] => _customRoutes,
 };

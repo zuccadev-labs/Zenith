@@ -42,16 +42,24 @@ function isRoute(r: unknown): r is TraitRoute {
   return typeof o.method === "string" && typeof o.path === "string";
 }
 
-/** Every route the composed traits expose, with the capability it came from. */
+/**
+ * The capability of the routes Cloud Code defines (`Zen.API.defineRoute`, the cloud trait's `express`). They come
+ * last: the router serves the first match, so an app route never shadows one of the engine's.
+ */
+export const CUSTOM_ROUTES_CAPABILITY = "custom-routes";
+
+/** Every route the composed traits expose, with the capability it came from (Cloud Code's last). */
 export function collectTraitRoutes(
   traits: Record<string, unknown>,
 ): Array<{ provider: string; route: TraitRoute }> {
   const out: Array<{ provider: string; route: TraitRoute }> = [];
+  const last: Array<{ provider: string; route: TraitRoute }> = [];
   for (const [key, value] of Object.entries(traits)) {
     if (!isRoutesKey(key) || !Array.isArray(value)) continue;
-    for (const route of value) if (isRoute(route)) out.push({ provider: key, route });
+    const into = key === CUSTOM_ROUTES_CAPABILITY ? last : out;
+    for (const route of value) if (isRoute(route)) into.push({ provider: key, route });
   }
-  return out;
+  return [...out, ...last];
 }
 
 /** `GET /health`, mounted by the router itself. */

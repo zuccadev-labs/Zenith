@@ -232,3 +232,44 @@ engine-auth ofrezca el reseteo, y al registrarlo se avisa en el log. Correrá an
 rechazará, como `beforeLogin`.
 
 Funcionan igual en `zen dev` y en una app compilada, porque se leen del registro global en el momento de ejecutarse.
+
+## Rutas propias desde Cloud Code
+
+`Zen.API.defineRoute` sirve una ruta HTTP de la app con las mismas reglas que las del motor
+([Acceso y API keys](./04-acceso-y-api-keys.md)):
+
+```ts
+Zen.API.defineRoute({
+  method: "POST",
+  path: "/reports/:id/approve",
+  access: "user",                                  // sin `access`, la ruta es solo master
+  scope: "functions:invoke",                       // sin `scope`, una ruta `user` rechaza las API keys
+  security: { requireRoles: ["managers"] },        // además, uno de estos roles (la master key pasa)
+  handler: (req, ctx) => Response.json({ id: ctx.params.id, by: ctx.user.objectId }),
+});
+```
+
+- `access` es `public`, `user` o `master`, y deniega por defecto: sin declararlo, la ruta es `master`.
+- `security.requireRoles` exige uno de esos roles al usuario (401 sin sesión, 403 sin el rol).
+- `security.requireApiKey` exige venir con una API key. Antes se describía como «el nombre de la cabecera o el
+  valor»; ahora cualquier valor que no sea `false` pide una API key de Zenith.
+- El `handler` recibe la `Request` y el contexto del router: `ctx.params` (los de la ruta), `ctx.user` (con
+  `roles`) y `ctx.master`.
+
+`express.get/post/put/delete` de la capacidad `cloud` es un atajo de lo mismo: el tercer argumento lleva `access`,
+`scope`, `requireRoles` y `requireApiKey`, y el manejador recibe `{ params, query, user, master, request }`
+(`params` es el cuerpo JSON en `POST` y `PUT`, más los parámetros de la ruta). Lo que devuelve sale como JSON, o tal
+cual si es una `Response`.
+
+Hasta ahora, ni `defineRoute` ni `express` servían nada: guardaban las rutas en listas que nadie leía. Decidí
+unirlas en lugar de retirar `express`, porque las dos ya prometían lo mismo y basta con que el router las monte con
+sus reglas.
+
+Cómo se sirven:
+
+- Después de todas las rutas del motor, así que una ruta propia nunca tapa una del motor: si coinciden, gana la del
+  motor.
+- Para todas las apps del proceso, como `Zen.Cloud.define`.
+- Se leen al construir el servidor: una ruta definida después del arranque no se sirve hasta reiniciar.
+- Definir otra vez el mismo método y ruta sustituye a la anterior.
+- Aparecen en `/openapi.json` con la etiqueta `Custom`; `_openapi` permite darles `summary` y `description`.

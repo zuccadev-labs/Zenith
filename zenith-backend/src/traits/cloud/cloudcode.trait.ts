@@ -3,7 +3,7 @@
  *
  * @barrits-trait
  * @barrits-summary ZenithCloudCode
- * @barrits-provides cloudcode-routes, cloud, triggers, cloud-functions
+ * @barrits-provides cloudcode-routes, custom-routes, cloud, triggers, cloud-functions
  * @barrits-consumes acl, db, schema
  * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
  * @barrits-stability stable
@@ -19,7 +19,14 @@ import type {
   CloudTriggerRequest,
 } from "../../core/cloud.ts";
 import type { CloudValidator } from "../../core/cloud.ts";
-import { _cloudCodeRegistry, invokeCloudFunction } from "../../core/cloud.ts";
+import {
+  _cloudCodeRegistry,
+  type CustomRouteConfig,
+  customRouteTable,
+  invokeCloudFunction,
+  ZenAPI,
+} from "../../core/cloud.ts";
+import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
 import {
   checkValidator,
@@ -39,6 +46,11 @@ export interface CloudBeforeFindHandler {
   (request: CloudBeforeFindRequest): Promise<void> | void;
 }
 
+/** The third argument of `express.get/post/put/delete`: the access rules of Zen.API.defineRoute. */
+export type ExpressRouteOptions =
+  & Pick<CustomRouteConfig, "access" | "scope" | "_openapi">
+  & NonNullable<CustomRouteConfig["security"]>;
+
 export interface FileTriggerSet {
   beforeWrite?: CloudTriggerHandler;
   afterWrite?: CloudTriggerHandler;
@@ -48,7 +60,7 @@ export interface FileTriggerSet {
 
 export const CloudCodeTrait = createTraitDescriptor({
   name: "ZenithCloudCode",
-  provides: ["cloudcode-routes", "cloud", "triggers", "cloud-functions"],
+  provides: ["cloudcode-routes", "custom-routes", "cloud", "triggers", "cloud-functions"],
   consumes: ["acl", "db", "schema"],
   state: ["registeredFunctions", "beforeFindTriggers", "afterFindTriggers"],
   runtimes: ["deno"],
@@ -111,33 +123,52 @@ export const CloudCodeTrait = createTraitDescriptor({
     const beforeDeleteTriggers = new Map<string, CloudTriggerHandler[]>();
     const afterDeleteTriggers = new Map<string, CloudTriggerHandler[]>();
     const fileTriggers = new Map<string, FileTriggerSet>();
-    const customRoutes = new Map<
-      string,
-      {
-        method: string;
-        path: string;
-        handler: (req: Request, ctx: unknown) => Promise<Response>;
-        security?: unknown;
-      }
-    >();
-
-    type RouteHandler = (req: Request, ctx: unknown) => Promise<Response>;
-    type SimpleHandler = (
-      args: { params: Record<string, unknown>; query: Record<string, string> },
-    ) => unknown;
-    /** A plain handler gets { params, query } (params = JSON body on POST/PUT); its result, awaited, is the JSON reply. */
-    const addRoute = (method: string, path: string, handler: unknown, security?: unknown) => {
+    type SimpleHandler = (args: {
+      params: Record<string, unknown>;
+      query: Record<string, string>;
+      user?: { objectId: string; roles: string[] };
+      master: boolean;
+      request: Request;
+    }) => unknown;
+    /**
+     * `express.get/post/put/delete`: a shorthand of Zen.API.defineRoute, served by the router with its rules. The
+     * handler gets `{ params, query, user, master, request }` (params = JSON body on POST/PUT, plus the path
+     * parameters); a Response it returns goes out as is, anything else as JSON.
+     */
+    const addRoute = (
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      path: string,
+      handler: unknown,
+      security: ExpressRouteOptions = {},
+    ) => {
       if (typeof handler !== "function") {
         throw new Error(`express.${method.toLowerCase()}(${path}): handler must be a function`);
       }
-      const wrapped: RouteHandler = async (req: Request) => {
-        const query = Object.fromEntries(new URL(req.url).searchParams);
-        const params = method === "POST" || method === "PUT"
-          ? await req.json().catch(() => ({}))
-          : {};
-        return Response.json(await (handler as SimpleHandler)({ params, query }));
-      };
-      return customRoutes.set(`${method} ${path}`, { method, path, handler: wrapped, security });
+      const { access, scope, _openapi, ...checks } = security ?? {};
+      ZenAPI.defineRoute({
+        method,
+        path,
+        access,
+        scope,
+        _openapi,
+        security: checks,
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
+          const query = Object.fromEntries(new URL(req.url).searchParams);
+          const body = method === "POST" || method === "PUT"
+            ? await req.json().catch(() => ({}))
+            : {};
+          const params = { ...(body && typeof body === "object" ? body : {}), ...ctx?.params };
+          const out = await (handler as SimpleHandler)({
+            params,
+            query,
+            user: ctx?.user,
+            master: ctx?.master === true,
+            request: req,
+          });
+          return out instanceof Response ? out : Response.json(out ?? null);
+        },
+      });
     };
 
     const traitApi = {
@@ -240,13 +271,13 @@ export const CloudCodeTrait = createTraitDescriptor({
       },
 
       express: {
-        get: (path: string, handler: unknown, security?: unknown) =>
+        get: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("GET", path, handler, security),
-        post: (path: string, handler: unknown, security?: unknown) =>
+        post: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("POST", path, handler, security),
-        put: (path: string, handler: unknown, security?: unknown) =>
+        put: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("PUT", path, handler, security),
-        delete: (path: string, handler: unknown, security?: unknown) =>
+        delete: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("DELETE", path, handler, security),
       },
 
@@ -486,6 +517,8 @@ export const CloudCodeTrait = createTraitDescriptor({
 
     return {
       "cloudcode-routes": cloudcode_routes,
+      // Zen.API.defineRoute and express: one table for the process, mounted after every engine route.
+      [CUSTOM_ROUTES_CAPABILITY]: customRouteTable,
       "cloud": traitApi,
       "triggers": {
         runBeforeSave: traitApi.runBeforeSave,

@@ -23,7 +23,12 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
  */
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
 import { missingKeyScope } from "../security/api-keys/scopes.ts";
-import { collectTraitRoutes, hasTraitHealthRoute, HEALTH_ROUTE } from "./route-collection.ts";
+import {
+  collectTraitRoutes,
+  CUSTOM_ROUTES_CAPABILITY,
+  hasTraitHealthRoute,
+  HEALTH_ROUTE,
+} from "./route-collection.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "./runtime-features.ts";
 export type { RouteAccess, RouteScope };
 
@@ -224,7 +229,12 @@ export const healthHandler: RouteHandler = async (_req, _ctx) => {
  * Construye el Router Dinámicamente basándose en los Traits inyectados.
  * Esto permite compilar microservicios agnósticos (ej. un pod solo para Media).
  */
-export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
+export function buildDynamicRouter(
+  deps: Record<string, any>,
+  engineRoutes: Array<
+    { method: HttpMethod; path: string; handler: RouteHandler; access: RouteAccess }
+  > = [],
+): ZenithRouter {
   const features = (deps.traits || deps)[RUNTIME_FEATURES_CAPABILITY] as
     | RuntimeFeatures
     | undefined;
@@ -239,8 +249,16 @@ export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
     router.on("GET", HEALTH_ROUTE.path, healthHandler, "public");
   }
   const mounted = new Map<string, number>();
+  let extraMounted = false;
+  /** Routes outside traits (/zen/api-keys) go before Cloud Code's, which come last and never shadow the engine. */
+  const mountExtra = () => {
+    if (extraMounted) return;
+    extraMounted = true;
+    for (const r of engineRoutes) router.on(r.method, r.path, r.handler, r.access);
+  };
   for (const { provider, route } of traitRoutes) {
     if (typeof route.handler !== "function") continue;
+    if (provider === CUSTOM_ROUTES_CAPABILITY) mountExtra();
     router.on(
       route.method as HttpMethod | "*",
       route.path,
@@ -251,6 +269,7 @@ export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }
+  mountExtra();
   for (const [provider, n] of mounted) {
     console.log(`[Router] Mounting ${n} routes from capability: ${provider}`);
   }
