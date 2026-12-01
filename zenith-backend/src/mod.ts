@@ -53,6 +53,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
+import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
@@ -486,6 +487,14 @@ export async function createZenithApp(
       console.warn(
         "[ZenithBoot] ⚠️ engineAuth not configured: user routes answer 503, all requests are anonymous.",
       );
+    }
+
+    // mTLS for the gRPC piece (ADR-002): production stops here without valid certificates and pins;
+    // development without any falls back to an insecure gRPC, with a warning.
+    const mtls = engineCaps["mtls"] as MTlsService | undefined;
+    if (mtls) {
+      const secure = await prepareMTls(mtls, { production: isProductionMode() });
+      if (secure) console.log("[ZenithBoot] 🔐 mTLS material loaded for gRPC.");
     }
 
     // engine-push: notices to people by its socket; the owners carry this app's id.

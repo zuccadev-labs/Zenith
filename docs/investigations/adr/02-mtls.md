@@ -10,6 +10,17 @@ estado: aceptada
 > `ZENITH_TLS_*_PATH` y pines SPKI con `ZENITH_PEER_SPKI_PINS`) existe y está probado, y el trait gRPC exige la
 > capacidad `mtls` fuera de desarrollo. Pero ninguna pieza del catálogo la provee, así que en producción el servidor
 > gRPC no arranca, y en desarrollo escucha sin TLS.
+>
+> **Nota del 2026-12-01, más tarde.** Implementada. La pieza `grpc` compone ahora el trait `ZenithMTls`
+> (`src/traits/cluster/mtls.trait.ts`), que provee `mtls`, y `createZenithApp` carga el material al arrancar: en
+> producción, sin certificados válidos o sin `ZENITH_PEER_SPKI_PINS`, el arranque se detiene con un mensaje que dice
+> qué falta; en desarrollo sin nada configurado, gRPC sigue sin TLS con un aviso. Dos cosas cambian respecto a lo
+> escrito abajo. El servidor sí comprueba el pin del cliente: grpc-js ya tiene interceptores de servidor y
+> `getAuthContext()`, así que lo hago antes de que corra el handler (después del handshake, no durante; un cliente
+> sin pin recibe `UNAUTHENTICATED`). Y la versión mínima de TLS se pasa al servidor y al cliente, pero no he
+> comprobado que Deno la aplique. La prueba (`tests/unit/mtls-grpc.test.ts`) levanta un servidor y un cliente
+> grpc-js reales con certificados de una CA hecha con openssl: pasa el par con pines, y se rechazan el cliente sin
+> pin y el servidor sin pin.
 
 **Status:** Accepted (Phase 0.C)
 **Date:** 2026-06-06

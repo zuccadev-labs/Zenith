@@ -58,7 +58,7 @@ que `topology` incluya ese nodo (por defecto: `http`, `runner`, `ai`, `graphql` 
 | `graphql` | transport | sí, nodo `graphql` |  | API GraphQL |
 | `ai` | ai | no, nodo `ai` |  | Capa de IA (LLM y tokens) |
 | `runner` | platform | sí, nodo `runner` |  | Runner y API de shell |
-| `grpc` | transport | sí, nodo `grpc` (no está en la topología por defecto) |  | Transporte gRPC entre nodos |
+| `grpc` | transport | sí, nodo `grpc` (no está en la topología por defecto) |  | Transporte gRPC entre nodos, con mTLS y pines SPKI (ver abajo) |
 | `zeromq` | transport | sí, nodo `zeromq` |  | Transporte ZeroMQ entre nodos |
 | `e2eeMedia` | security | no | `e2ee_media` | Claves E2EE y señalización SFrame |
 | `featureFlags` | platform | núcleo |  | Flags por plan y kill switches |
@@ -199,14 +199,18 @@ imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`�
 | `ZENITH_LOGS_PATH` | Además de la salida estándar, `Zen.Logger` escribe en `<carpeta>/zenith.log` | Solo la salida estándar |
 | `LUX_DB_URL` | Caché de LuxDB por HTTP para `Zen.Config` | Deno KV |
 | `ZENITH_REGION` | Origen de los cambios que replica `federation` | `default` |
+| `ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH` | CA, certificado y clave del nodo para el mTLS de `grpc` ([ADR-002](../investigations/adr/02-mtls.md)). El mismo certificado sirve de servidor y de cliente | `/etc/zenith/tls/ca.pem`, `node.pem` y `node.key`. Si no existen: en producción con `grpc` el arranque se detiene; en desarrollo, gRPC sin TLS con `--mode=development`, con un aviso |
+| `ZENITH_PEER_SPKI_PINS` | Pines SPKI (`sha256-<base64>`, separados por comas) de los nodos de confianza. El cliente comprueba el del servidor en el handshake; el servidor, el del cliente antes de cada llamada | Obligatorio en producción con `grpc`; en desarrollo vale cualquier certificado firmado por la CA, con un aviso |
+| `ZENITH_TLS_REQUIRE_CLIENT`, `ZENITH_TLS_MIN_VERSION` | `false` deja de pedir certificado al cliente (y con ello los pines del servidor); versión mínima `TLSv1.2` o `TLSv1.3` | Certificado de cliente obligatorio; `TLSv1.3` |
 
 Zenith no tiene integración con Neo4j: `features.graph` no es una pieza y el arranque lo avisa como clave desconocida.
 Antes el arranque conectaba con ella un adaptador simulado, con `unsafe_default` como contraseña si faltaba
 `NEO4J_PASSWORD`; lo quité, así que `NEO4J_URI`, `NEO4J_USER` y `NEO4J_PASSWORD` ya no se leen.
 
-`ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH`, `ZENITH_TLS_REQUIRE_CLIENT`,
-`ZENITH_TLS_MIN_VERSION` y `ZENITH_PEER_SPKI_PINS` las lee `traits/cluster/mtls.ts`, que ninguna pieza del catálogo
-carga hoy ([ADR-002](../investigations/adr/02-mtls.md)).
+Las variables de mTLS solo se leen si la topología incluye `grpc`: la pieza compone el trait `ZenithMTls`
+(`traits/cluster/mtls.trait.ts`) con el de gRPC y el arranque carga los ficheros antes de servir. Un certificado
+cuya clave no le corresponde, un pin mal escrito o una versión de TLS que no existe detienen el arranque también en
+desarrollo. `zen mtls-gen-dev` genera una CA y certificados de prueba e imprime el pin.
 
 ## Ver también
 

@@ -21,7 +21,7 @@ estado dice cuánto se sostienen hoy.
 | ADR | Decisión | Estado |
 |---|---|---|
 | [001](./adr/01-folder-unification.md) | Unificar las carpetas duplicadas del monorepo | Aceptada; las rutas que cita ya no son las del repositorio |
-| [002](./adr/02-mtls.md) | mTLS con pinning de SPKI entre nodos | Aceptada a medias: ninguna pieza provee la capacidad `mtls`, así que en producción el gRPC no arranca |
+| [002](./adr/02-mtls.md) | mTLS con pinning de SPKI entre nodos | Aceptada e implementada: la pieza `grpc` compone `mtls` y el arranque exige certificados y pines en producción |
 | [003](./adr/03-api-keys.md) | API keys al estilo de Stripe con Argon2id | Aceptada; ampliada por 015 y 016 |
 | [004](./adr/04-plugin-signing.md) | Firma de manifiestos de plugins con Ed25519 | Aceptada |
 | [005](./adr/05-openapi-ast-generation.md) | OpenAPI 3.1 generada a partir de los traits compuestos | Aceptada |

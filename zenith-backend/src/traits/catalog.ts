@@ -40,6 +40,7 @@ import { AITrait } from "./ai/ai.trait.ts";
 import { RunnerTrait } from "./runner/runner.trait.ts";
 import { ShellApiTrait } from "./runner/shell.trait.ts";
 import { gRPCTrait } from "./cluster/grpc.trait.ts";
+import { MTlsTrait } from "./cluster/mtls.trait.ts";
 import { ZeroMQTrait } from "./cluster/zeromq.trait.ts";
 import { BillingTrait } from "./billing/billing.trait.ts";
 import { SegmentationTrait } from "./users/segmentation.trait.ts";
@@ -304,8 +305,8 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     group: "transport",
     default: true,
     when: on("grpc"),
-    summary: "Transporte gRPC entre nodos",
-    traits: [gRPCTrait],
+    summary: "Transporte gRPC entre nodos, con mTLS y pines SPKI (ADR-002)",
+    traits: [MTlsTrait, gRPCTrait],
   },
   {
     id: "zeromq",
