@@ -123,12 +123,17 @@ En React, `useZenithUser` de `@zuccadev-labs/zenith-client/react`.
 | MFA | No existe | Pendiente en engine-auth |
 
 Preferí que respondan 501 a que funcionen a medias. Dos métodos del SDK de cliente no tienen servidor que los
-atienda:
+atienda, y están marcados como obsoletos:
 
 | Método | Qué pasa |
 |---|---|
-| `ZenithUser.verifyEmail` | Llama a `POST /verifyEmail`, una ruta que el servidor no tiene. Está marcado como obsoleto |
-| `ZenithUser.linkWith` | Manda `authData` a `POST /users` sin contraseña: responde 400, código 201, «A password is required.» |
+| `ZenithUser.verifyEmail` | El servidor no tiene `POST /verifyEmail`: el enlace del correo de verificación es de engine-auth |
+| `ZenithUser.linkWith` | El registro de engine-auth no acepta el `authData` de Parse |
+
+Los dos fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y un mensaje que dice que el
+servidor no los admite, sin mandar ninguna petición. Antes llamaban a la ruta y recibían un 404 o un 400 con el
+código 201 («A password is required.»), que no explicaba nada. Los dejé en el SDK, en lugar de quitarlos, para que
+el código que ya los usa siga compilando.
 
 ## Problemas frecuentes
 

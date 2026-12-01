@@ -37,7 +37,8 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   que la app active `allowClientClassCreation` (ADR-014).
 - **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
   (`engineAuth`); sin él responden 503. El restablecimiento de contraseña y la verificación de correo responden
-  501 por ahora.
+  501 por ahora. `ZenithUser.linkWith` y `ZenithUser.verifyEmail` están obsoletos: el servidor no los admite, así
+  que fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no mandan nada.
 - **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
 - **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
   (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con

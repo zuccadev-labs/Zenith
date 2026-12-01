@@ -227,6 +227,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Typecheck
         run: npx tsc --noEmit -p .
+      - name: Tests (build, then node --test)
+        run: npm test
 
   image:
     name: Docker image and Trivy scan
