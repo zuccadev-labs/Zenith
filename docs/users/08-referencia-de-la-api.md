@@ -16,7 +16,7 @@ las piezas por defecto: 261 rutas.
 | Portal Redoc | [API (Redoc)](pathname:///reference/index.html) |
 | OpenAPI 3.1 | [openapi.json](pathname:///reference/openapi.json) |
 | Colección de Postman | [zenith.postman.json](pathname:///reference/zenith.postman.json) |
-| Markdown por sección | [api/](pathname:///reference/README.md), un archivo por etiqueta (44) |
+| Markdown por sección | [api/](pathname:///reference/README.md), un archivo por etiqueta (45) |
 
 En un servidor en marcha: `http://localhost:1337/openapi.json` y `http://localhost:1337/swagger`. La de un servidor
 en marcha añade además `/functions/<nombre>` y `/jobs/<nombre>` por cada función y job de Cloud Code que tenga

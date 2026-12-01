@@ -177,7 +177,7 @@ deno install -g -A --unstable-kv -n zenith jsr:@zuccadev-labs/zenith-cli
 zen init my-app && cd my-app && zen dev
 zen generate docs --out ./docs
 zen api-keys create --name ci --env test --allowed-ips 203.0.113.10
-zen webhook create --url https://api.example.com/zenith --events "Contact.*,Deal.won" --name crm
+zen webhook create --url https://api.example.com/zenith --events "Todo.*,CRM.dealUpdated" --name crm
 zen plugin keygen acme
 zen plugin sign plugins/my-plugin.ts --author=acme
 zen plugins-lock

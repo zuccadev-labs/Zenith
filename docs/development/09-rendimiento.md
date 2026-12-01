@@ -33,7 +33,7 @@ k6 run -e ZENITH_URL=http://localhost:1337 -e ZENITH_APP_ID=<appId> -e ZENITH_MA
 | `scenarios/crud.js` | Ciclo CRUD completo por usuario virtual sobre `/classes` | Las rutas existen |
 | `scenarios/auth.js` | Registro, `/users/me`, logout y login | Necesita engine-auth |
 | `scenarios/mixed.js` | Mezcla de autenticación y CRUD a ritmo constante | Necesita engine-auth |
-| `scenarios/push.js` | Registro de instalaciones y push a un canal | No funciona: `/installations`, `/push` y `/push_audiences` no existen |
+| `scenarios/push.js` | Registro de instalaciones y push a un canal | No funciona: `/push_audiences` no existe, y `/push` solo con la pieza `push` encendida (apagada por defecto). `/installations` sí (alias de `/classes/_Installation`) |
 
 Los valores por defecto de los scripts (`http://localhost:8080`, `loadtest-master-key`) no son los de un proyecto
 creado con `zen init`; hay que pasarlos siempre.

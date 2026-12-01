@@ -73,12 +73,15 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 
 ## Before using it for real
 
-- The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and almost
-  every route outside `/classes`, `/batch` and the user routes is for it alone ([Acceso y API keys](docs/users/04-acceso-y-api-keys.md)).
+- The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and the
+  routes that run the server (`/schemas`, features, webhooks, automation, the ERP catalog…) are for it alone. With
+  the default features, 113 of the 261 routes are `master`; which ones are open to users, and why, is in
+  [Acceso y API keys](docs/users/04-acceso-y-api-keys.md).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
-- LiveQuery (`/livequery`) and the client SDK's media room (`/media/:roomId`) work over WebSocket within one
-  process: with several replicas, a client only hears about what happens on its own replica
-  ([LiveQuery](docs/users/13-livequery.md)). What is missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) reaches the clients of every replica only with `liveQuery.fanout: "mongo"`, the default
+  in production ([LiveQuery](docs/users/13-livequery.md)). The client SDK's media room (`/media/:roomId`) lives in
+  one process: with several replicas, two participants only meet if they are connected to the same one. What is
+  missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repository
 

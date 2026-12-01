@@ -71,12 +71,15 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
 
 ## Antes de usarlo en serio
 
-- La master key solo vale desde localhost (una dirección reenviada por un proxy nunca cuenta como localhost), y casi
-  todas las rutas fuera de `/classes`, `/batch` y las de usuarios son solo para ella ([Acceso y API keys](docs/users/04-acceso-y-api-keys.md)).
+- La master key solo vale desde localhost (una dirección reenviada por un proxy nunca cuenta como localhost), y las
+  rutas que operan el servidor (`/schemas`, piezas, webhooks, automatización, el catálogo del ERP…) son solo para
+  ella. Con las piezas por defecto, 113 de las 261 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
+  está en [Acceso y API keys](docs/users/04-acceso-y-api-keys.md).
 - Los usuarios viven en engine-auth: sin `engineAuth` configurado, las rutas de usuario responden 503.
-- LiveQuery (`/livequery`) y la sala de medios del SDK de cliente (`/media/:roomId`) funcionan por WebSocket dentro
-  de un proceso: con varias réplicas, un cliente solo se entera de lo que pasa en la suya
-  ([LiveQuery](docs/users/13-livequery.md)). Lo que falta está en [Lo que falta](docs/development/10-lo-que-falta.md).
+- LiveQuery (`/livequery`) llega a los clientes de todas las réplicas solo con `liveQuery.fanout: "mongo"`, lo que
+  vale por defecto en producción ([LiveQuery](docs/users/13-livequery.md)). La sala de medios del SDK de cliente
+  (`/media/:roomId`) vive en un proceso: con varias réplicas, dos participantes solo se encuentran si están
+  conectados a la misma. Lo que falta está en [Lo que falta](docs/development/10-lo-que-falta.md).
 
 ## Repositorio
 

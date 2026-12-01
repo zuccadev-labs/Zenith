@@ -37,7 +37,7 @@ que `topology` incluya ese nodo (por defecto: `http`, `runner`, `ai`, `graphql` 
 | `crypto` | security | núcleo |  | Argon2id, HMAC y AES-GCM |
 | `schema` | core | núcleo |  | Esquemas de clases (`/schemas` de Parse) |
 | `users` | core | núcleo |  | Usuarios y sesiones (`/users` de Parse, engine-auth) |
-| `mediaStream` | platform | sí |  | Streaming de medios (HLS) |
+| `mediaStream` | platform | sí |  | Sala WebRTC (señalización en `/media/:roomId`) y streams HLS: ver [Medios](./11-medios-en-tiempo-real.md) |
 | `acl` | security | núcleo |  | ACL y CLP por objeto y por clase |
 | `rateLimit` | security | núcleo |  | Límite de peticiones |
 | `rest` | core | núcleo |  | CRUD REST de clases (`/classes` y `/batch` de Parse) |

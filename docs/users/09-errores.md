@@ -102,7 +102,7 @@ try {
 |---|---|---|
 | `STREAM_NOT_FOUND` | 350 | El stream no existe |
 | `STREAM_CODEC_UNSUPPORTED` | 351 | Códec no soportado |
-| `STREAM_QUOTA_EXCEEDED` | 352 | Sala llena |
+| `STREAM_QUOTA_EXCEEDED` | 352 | Sala llena, o demasiadas salas en el servidor |
 | `RECORDING_FAILED` | 353 | Falló la grabación |
 | `SFRAME_KEY_NEGOTIATION_FAILED` | 354 | Se rechazó la negociación de claves E2EE |
 | `MEDIA_UNAUTHORIZED` | 355 | Sin permiso para entrar o emitir en la sala |
@@ -162,8 +162,9 @@ Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y t
 - `response.error(código, mensaje)` en Cloud Code responde 400 con ese código.
 - El SDK de cliente no tiene todavía los tres códigos del rango 600 (`SHELL_COMMAND_NOT_ALLOWED`,
   `SHELL_EXECUTION_FAILED` y `PLUGIN_INITIALIZATION_ERROR`).
-- De los rangos propios, el motor solo usa hoy 600 y 601, en `Zen.Shell` (`zenith-backend/src/core/cloud.ts`). Los
-  demás están definidos y nada los emite.
+- De los rangos propios, el motor emite hoy 301 y 303 en LiveQuery (`traits/realtime/livequery.ts`), 352 y 355 en
+  la sala de medios (`traits/media/media-room.ts`) y 600 y 601 en `Zen.Shell` (`core/cloud.ts`), todos bajo
+  `zenith-backend/src/`. Los demás están definidos y nada los emite.
 - engine-auth responde 105 (`INVALID_KEY_NAME`) al registro con un campo que empieza por `_` o contiene `$` o `.`.
 
 ## Ver también

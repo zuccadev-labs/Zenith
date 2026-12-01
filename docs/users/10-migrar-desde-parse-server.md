@@ -82,7 +82,7 @@ Faltan, o no funcionan todavía:
 | Qué | Estado |
 |---|---|
 | Recuperación de contraseña y verificación de email | 501 ([Usuarios y sesiones](./02-usuarios-y-sesiones.md)) |
-| LiveQuery por WebSocket | Funciona en `/livequery`, pero pide sesión para suscribirse, los eventos solo salen de `/classes` y `/batch`, no cruzan réplicas y no admite consultas geográficas ([LiveQuery](./13-livequery.md)) |
+| LiveQuery por WebSocket | Funciona en `/livequery`, pero pide sesión para suscribirse, los eventos solo salen de `/classes`, `/batch` y `Zen.DB`, cruzan réplicas solo con `liveQuery.fanout: "mongo"` (lo que vale por defecto en producción) y no admite consultas geográficas ([LiveQuery](./13-livequery.md)) |
 | `beforePasswordResetRequest` | Se registra y avisa en el log, pero no se ejecuta |
 | `/config`, `/serverInfo`, `/aggregate`, `/purge`, listar `/sessions` | No existen |
 | `POST /push` | Solo con la pieza `push` encendida (apagada por defecto), y solo master. Envía a las filas de `_Installation` que eligen `channels` y `where` |
