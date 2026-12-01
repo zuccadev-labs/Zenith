@@ -170,9 +170,9 @@ export class ZenithLiveQueryClient {
         } else {
           // Global error — notify all
           this._subscriptions.forEach(sub => sub._emitError(code, error));
-          // The server's text goes to the log on one line: no forged entries through line breaks.
-          const oneLine = String(error).replace(/\n|\r/g, " ").replace(/\u2028|\u2029/g, " ");
-          console.error(`[ZenithLiveQuery] Error ${Number(code)}: ${oneLine}`);
+          // Only the code goes to the log: the server's text reaches every subscription through its
+          // `error` event, and never into the console where it could forge entries.
+          console.error(`[ZenithLiveQuery] Error ${Number(code)} (sent to every subscription's error handler)`);
         }
         break;
       }
