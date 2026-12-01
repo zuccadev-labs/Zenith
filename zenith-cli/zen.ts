@@ -68,6 +68,17 @@ export async function engineSource(): Promise<"jsr" | "local"> {
 }
 
 /** deno.json of a new project. From JSR the engine brings its own dependencies; locally, its import map comes along. */
+/**
+ * A string as a JavaScript literal for the generated .zenith/ files. JSON.stringify alone leaves U+2028/U+2029 (line
+ * terminators in older parsers) and `<`/`>` as they are; file paths and plugin names come from the project tree.
+ */
+function codeString(value: string): string {
+  return JSON.stringify(value).replace(
+    /[<>\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 async function projectDenoJson(source: "jsr" | "local"): Promise<string> {
   const base = {
     nodeModulesDir: "auto",
@@ -190,13 +201,13 @@ export async function writeEntry(cwd: string, staticLink: boolean): Promise<stri
   const linkedPlugins: string[] = [];
   if (staticLink) {
     for await (const e of expandGlob(join(cwd, "cloud/**/*.{ts,tsx}"))) {
-      if (e.isFile) imports.push(`import ${JSON.stringify(rel(e.path))};`);
+      if (e.isFile) imports.push(`import ${codeString(rel(e.path))};`);
     }
     for (const p of await checkLinkedPlugins(join(cwd, "plugins"), cwd)) {
       linkedPlugins.push(
-        `  { name: ${JSON.stringify(p.name)}, sha256: ${
-          JSON.stringify(p.sha256)
-        }, load: () => import(${JSON.stringify(rel(p.path))}) },`,
+        `  { name: ${codeString(p.name)}, sha256: ${codeString(p.sha256)}, load: () => import(${
+          codeString(rel(p.path))
+        }) },`,
       );
     }
   }
@@ -208,11 +219,11 @@ export async function writeEntry(cwd: string, staticLink: boolean): Promise<stri
   }
   migrationFiles.sort();
   const migrationImports = migrationFiles.map((p, i) =>
-    `import * as migration${i} from ${JSON.stringify(rel(p))};`
+    `import * as migration${i} from ${codeString(rel(p))};`
   );
   const migrationList = migrationFiles.map((p, i) =>
     `  { name: ${
-      JSON.stringify(basename(p).replace(/\.ts$/, ""))
+      codeString(basename(p).replace(/\.ts$/, ""))
     }, up: migration${i}.up, down: migration${i}.down },`
   );
   await Deno.writeTextFile(

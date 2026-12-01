@@ -170,7 +170,8 @@ export class ZenithLiveQueryClient {
         } else {
           // Global error — notify all
           this._subscriptions.forEach(sub => sub._emitError(code, error));
-          console.error(`[ZenithLiveQuery] Error ${code}: ${error}`);
+          // The server's text goes to the log on one line: no forged entries through line breaks.
+          console.error(`[ZenithLiveQuery] Error ${Number(code)}: ${String(error).replace(/[\r\n\u2028\u2029]+/g, " ")}`);
         }
         break;
       }

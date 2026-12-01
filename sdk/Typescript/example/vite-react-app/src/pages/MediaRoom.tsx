@@ -66,8 +66,8 @@ export default function MediaRoom({ mode }: { mode: 'strict_sframe' | 'hop_by_ho
     let id = params.get('room');
     if (!id) {
       id = mode === 'strict_sframe' 
-        ? `audio-${Math.random().toString(36).substring(2, 10)}` 
-        : `video-${Math.random().toString(36).substring(2, 10)}`;
+        ? `audio-${crypto.randomUUID()}` 
+        : `video-${crypto.randomUUID()}`;
       window.history.replaceState(null, '', `?room=${id}`);
     }
     return id;

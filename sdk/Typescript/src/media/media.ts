@@ -33,9 +33,11 @@ export class ZenithMediaRoom {
 
   public async join() {
     const config = Zenith.getConfig();
-    let wsUrl = config.serverURL.replace(/^http/, "ws") + "/media/" + this.roomId + "?appId=" + config.appId;
+    // Each part is encoded: a room id with "/", "?" or "#" must not reach another path or add parameters.
+    let wsUrl = config.serverURL.replace(/^http/, "ws") + "/media/" + encodeURIComponent(this.roomId) +
+      "?appId=" + encodeURIComponent(config.appId);
     if (Zenith.sessionToken) {
-       wsUrl += "&sessionToken=" + Zenith.sessionToken;
+      wsUrl += "&sessionToken=" + encodeURIComponent(Zenith.sessionToken);
     }
     
     return new Promise<void>((resolve, reject) => {
