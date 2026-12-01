@@ -1,0 +1,196 @@
+/**
+ * Clients register their own `_Installation` (Parse `/installations`), with or without a session: the CRUD routes
+ * through the router (aliases and access included), the field allowlist, and that each installation is only its
+ * device's (X-Parse-Installation-Id) or its user's. Listing, counting and deleting stay master.
+ */
+import { assert, assertEquals } from "@std/assert";
+import { ZenithRouter } from "../../src/core/router.ts";
+import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
+import type { ZenithRequestContext } from "../../src/core/types.ts";
+import { ZenithError } from "../../src/core/errors.ts";
+
+type Doc = Record<string, any>;
+
+/** Equality filters and the Parse operations the CRUD stores (AddUnique, Remove, Increment, Delete). */
+function memDb() {
+  const rows: Record<string, Doc[]> = {};
+  let seq = 0;
+  const t = (c: string) => (rows[c] ??= []);
+  const apply = (r: Doc, data: Doc) => {
+    for (const [k, v] of Object.entries(data)) {
+      if (v && typeof v === "object" && typeof v.__op === "string") {
+        const cur: unknown[] = Array.isArray(r[k]) ? r[k] : [];
+        if (v.__op === "Delete") delete r[k];
+        else if (v.__op === "Increment") r[k] = (r[k] ?? 0) + v.amount;
+        else if (v.__op === "AddUnique") {
+          r[k] = [...cur, ...v.objects.filter((o: unknown) => !cur.includes(o))];
+        } else if (v.__op === "Remove") r[k] = cur.filter((o) => !v.objects.includes(o));
+      } else r[k] = v;
+    }
+  };
+  return {
+    rows,
+    find: async (c: string, where: Doc = {}, opts: { limit?: number } = {}) =>
+      structuredClone(
+        t(c).filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)).slice(
+          0,
+          opts.limit ?? Infinity,
+        ),
+      ),
+    read: async (c: string, id: string) =>
+      structuredClone(t(c).find((r) => r.objectId === id) ?? null),
+    create: async (c: string, data: Doc) => {
+      const row = { ...structuredClone(data), objectId: `i${++seq}` };
+      t(c).push(row);
+      return structuredClone(row);
+    },
+    update: async (c: string, id: string, data: Doc) => {
+      const r = t(c).find((x) => x.objectId === id)!;
+      apply(r, data);
+      return structuredClone(r);
+    },
+    delete: async (c: string, id: string) => {
+      rows[c] = t(c).filter((r) => r.objectId !== id);
+    },
+  };
+}
+
+function setup() {
+  const db = memDb();
+  const noop = async () => {};
+  const cloud = {
+    runBeforeFind: noop,
+    runAfterFind: noop,
+    runBeforeSave: noop,
+    runAfterSave: noop,
+    runBeforeDelete: noop,
+    runAfterDelete: noop,
+  };
+  const schema = { resolve: async () => null, validate: () => ({ valid: true, errors: [] }) };
+  const caps = (RestCrudTrait as any).create({ traits: { db, schema, cloud } });
+  const router = new ZenithRouter();
+  for (const r of caps["crud-routes"]) router.on(r.method, r.path, r.handler, r.access, r.scope);
+  const dispatch = router.dispatch();
+  const call = async (ctx: ZenithRequestContext, method: string, path: string, body?: unknown) => {
+    // createRequestHandler turns a thrown ZenithError into its response; the router alone does not.
+    const res = await dispatch(
+      new Request(`http://x${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) }),
+      ctx,
+    ).catch((e) => {
+      if (!(e instanceof ZenithError)) throw e;
+      return Response.json(e.toJSON(), { status: e.httpStatus });
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  return { db, call };
+}
+
+const device = (id: string): ZenithRequestContext => ({ appId: "a", installationId: id });
+const user = (uid: string, installationId?: string): ZenithRequestContext => ({
+  appId: "a",
+  auth: { userId: uid, roles: [] },
+  ...(installationId ? { installationId } : {}),
+});
+const master: ZenithRequestContext = { appId: "a", masterKey: true };
+const reg = (extra: Doc = {}) => ({
+  deviceType: "android",
+  deviceToken: "tok-1",
+  pushType: "fcm",
+  channels: ["news"],
+  appVersion: "1.0",
+  ...extra,
+});
+
+Deno.test("installations: an anonymous device registers itself by its header, reads and updates only its own", async () => {
+  const { db, call } = setup();
+  const created = await call(device("dev-a"), "POST", "/installations", reg());
+  assertEquals(created.status, 201);
+  const id = created.body.objectId;
+  const row = db.rows._Installation[0];
+  assertEquals([row.installationId, row.deviceToken, row.channels], ["dev-a", "tok-1", ["news"]]);
+  assertEquals(row.ACL, {}, "no user: only its device (and the master) reach it");
+
+  assertEquals((await call(device("dev-a"), "GET", `/installations/${id}`)).status, 200);
+  const upd = await call(device("dev-a"), "PUT", `/installations/${id}`, {
+    channels: { __op: "AddUnique", objects: ["sports"] },
+    badge: 3,
+  });
+  assertEquals(upd.status, 200);
+  assertEquals(db.rows._Installation[0].channels, ["news", "sports"]);
+
+  // Another device, an anonymous caller without the header, a signed-in stranger: it does not exist for them.
+  for (const ctx of [device("dev-b"), { appId: "a" }, user("u9")]) {
+    assertEquals((await call(ctx, "GET", `/installations/${id}`)).status, 404);
+    assertEquals((await call(ctx, "PUT", `/installations/${id}`, { badge: 0 })).status, 404);
+  }
+});
+
+Deno.test("installations: with a session it belongs to the user too; POST with its id again updates it", async () => {
+  const { db, call } = setup();
+  const created = await call(
+    user("u1", "dev-a"),
+    "POST",
+    "/classes/_Installation",
+    reg({
+      user: { __type: "Pointer", className: "_User", objectId: "u1" },
+    }),
+  );
+  assertEquals(created.status, 201);
+  const id = created.body.objectId;
+  assertEquals(db.rows._Installation[0].ACL, { u1: { r: true, w: true } });
+  // The user from another device (another header) still reaches it.
+  assertEquals((await call(user("u1", "dev-other"), "GET", `/installations/${id}`)).status, 200);
+
+  // Parse SDKs POST again on each launch: the same installationId updates, 200.
+  const again = await call(device("dev-a"), "POST", "/installations", { deviceToken: "tok-2" });
+  assertEquals([again.status, again.body.objectId], [200, id]);
+  assertEquals(db.rows._Installation.length, 1);
+  assertEquals(db.rows._Installation[0].deviceToken, "tok-2");
+
+  // Someone else's installationId (in the body, without that header) is refused, and nothing changes.
+  const steal = await call(user("u2"), "POST", "/installations", reg({ installationId: "dev-a" }));
+  assertEquals(steal.status, 409);
+  assertEquals(db.rows._Installation[0].deviceToken, "tok-2");
+});
+
+Deno.test("installations: only allowlisted fields, no ACL, user only the caller, ids immutable", async () => {
+  const { call } = setup();
+  const bad: Array<[ZenithRequestContext, Doc, number]> = [
+    [device("d"), reg({ ACL: { "*": { read: true } } }), 403],
+    [device("d"), reg({ isAdmin: true }), 400],
+    [device("d"), reg({ channels: ["bad channel!"] }), 400],
+    [device("d"), reg({ badge: -1 }), 400],
+    [device("d"), reg({ deviceType: undefined }), 400],
+    [device("d"), reg({ user: { __type: "Pointer", className: "_User", objectId: "u1" } }), 403],
+    [
+      user("u1", "d"),
+      reg({ user: { __type: "Pointer", className: "_User", objectId: "u2" } }),
+      403,
+    ],
+    [device("d"), reg({ installationId: "other" }), 400],
+    [{ appId: "a" }, reg({ installationId: "d" }), 401],
+  ];
+  for (const [ctx, body, status] of bad) {
+    const r = await call(ctx, "POST", "/installations", body);
+    assertEquals(r.status, status, JSON.stringify(body));
+  }
+  const { body } = await call(device("d"), "POST", "/installations", reg());
+  for (const change of [{ installationId: "x" }, { deviceType: "ios" }, { ACL: {} }]) {
+    const r = await call(device("d"), "PUT", `/installations/${body.objectId}`, change);
+    assert(r.status >= 400, JSON.stringify(change));
+  }
+});
+
+Deno.test("installations: listing, counting and deleting stay master; the master sees everything", async () => {
+  const { db, call } = setup();
+  const { body } = await call(device("d"), "POST", "/installations", reg());
+  assertEquals((await call(device("d"), "GET", "/installations")).status, 401);
+  assertEquals((await call(user("u1", "d"), "GET", "/installations")).status, 403);
+  assertEquals(
+    (await call(user("u1", "d"), "DELETE", `/installations/${body.objectId}`)).status,
+    403,
+  );
+  assertEquals((await call(master, "GET", "/installations")).body.results.length, 1);
+  assertEquals((await call(master, "DELETE", `/installations/${body.objectId}`)).status, 200);
+  assertEquals(db.rows._Installation.length, 0);
+});

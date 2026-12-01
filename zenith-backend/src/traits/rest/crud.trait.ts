@@ -14,6 +14,9 @@
  *
  * Without an ACL, a new object belongs to its creator only (Parse would make it public).
  *
+ * One server class is open to clients: `_Installation` (Parse `/installations`), so a device registers itself
+ * with or without a session; create, get and update only, its own installation only (installations.ts).
+ *
  * @barrits-trait
  * @barrits-summary ZenithRestCrud
  * @barrits-provides crud-routes, crud
@@ -46,6 +49,12 @@ import {
   triggerChanges,
   withReadAcl,
 } from "./crud.guard.ts";
+import {
+  INSTALLATION,
+  installationAcl,
+  installationAllows,
+  installationWrite,
+} from "./installations.ts";
 
 /** The caller of a CRUD operation. Internal callers pass `{ master: true }`. */
 export function callerOf(ctx: any): Caller {
@@ -104,6 +113,10 @@ export const RestCrudTrait = createTraitDescriptor({
     const classFor = async (className: string, op: ClpOp, caller: Caller, creating = false) => {
       clientClassName(className);
       if (caller.master) return null;
+      // A device registers, reads and updates its own installation (installations.ts); the rest is master.
+      if (className === INSTALLATION && (op === "create" || op === "get" || op === "update")) {
+        return null;
+      }
       if (isServerClass(className)) {
         throw forbidden(`Class ${className} is reserved for the master key.`);
       }
@@ -161,11 +174,16 @@ export const RestCrudTrait = createTraitDescriptor({
       objectId: string,
       perm: "r" | "w",
       caller: Caller,
+      ctx?: any,
     ) => {
       const obj = typeof objectId === "string" && objectId
         ? await db.read(className, objectId)
         : null;
-      if (!obj || !aclAllows(obj.ACL, perm, caller)) {
+      const allowed = obj &&
+        (className === INSTALLATION
+          ? installationAllows(obj, perm, caller, ctx?.installationId)
+          : aclAllows(obj.ACL, perm, caller));
+      if (!allowed) {
         throw ZenithErrors.notFound(className, objectId);
       }
       return obj;
@@ -238,6 +256,21 @@ export const RestCrudTrait = createTraitDescriptor({
       if (why) throw new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, why, 403);
     };
 
+    /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery, federation. */
+    const insert = async (className: string, data: Doc, caller: Caller) => {
+      validate(className, data);
+      await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
+      // A beforeSave trigger may change the object (Parse Server); the result is validated again.
+      for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
+      validate(className, data);
+      const created = await db.create(className, data);
+      await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
+      deps.traits["events"]?.emit?.(`${className}.created`, created);
+      liveQuery("create", className, created);
+      deps.traits["federation"]?.replicate?.(className, "create", created);
+      return created;
+    };
+
     const traitApi: any = {
       /** `allowClientClassCreation` (default false): users may create classes that do not exist yet. */
       configure: (cfg: { allowClientClassCreation?: boolean } = {}) => {
@@ -288,29 +321,79 @@ export const RestCrudTrait = createTraitDescriptor({
         const caller = callerOf(ctx);
         await classFor(className, "get", caller);
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
-        const obj = await readFor(className, objectId, "r", caller);
+        const obj = await readFor(className, objectId, "r", caller, ctx);
         await expand(obj, fieldList(query.include), caller);
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
         return project(obj, fieldList(query.keys ?? query.fields));
       },
 
+      /**
+       * A device registers its installation (Parse `POST /installations`), with or without a session: creates its
+       * `_Installation`, or updates the one with the same `installationId` if the caller owns it. `created` tells
+       * 201 from 200. Rules in installations.ts.
+       */
+      saveInstallation: async (
+        body: Record<string, any>,
+        ctx: any,
+      ): Promise<{ object: Doc; created: boolean }> => {
+        const caller = callerOf(ctx);
+        if (caller.master) {
+          return { object: await traitApi.createObject(INSTALLATION, body, ctx), created: true };
+        }
+        keyMayDo(ctx, "create", INSTALLATION);
+        const header: string | undefined = ctx?.installationId || undefined;
+        if (!caller.user && !header) {
+          throw ZenithErrors.unauthorized(
+            "Registering an installation without a user session needs the X-Parse-Installation-Id header.",
+          );
+        }
+        const raw = clientFields(body);
+        if (header && raw.installationId !== undefined && raw.installationId !== header) {
+          throw ZenithErrors.validationFailed(
+            "installationId does not match the X-Parse-Installation-Id header.",
+          );
+        }
+        raw.installationId ??= header;
+        const data = installationWrite(raw, caller, true);
+        if (!data.installationId) {
+          throw ZenithErrors.validationFailed("installationId is required.");
+        }
+
+        const [existing] = await db.find(INSTALLATION, { installationId: data.installationId }, {
+          limit: 1,
+        });
+        if (existing) {
+          // Someone else's device id: refused without touching it.
+          if (!installationAllows(existing, "w", caller, header)) {
+            throw ZenithErrors.duplicate("installationId");
+          }
+          const { installationId: _same, ...changes } = data;
+          return {
+            object: await traitApi.updateObject(INSTALLATION, existing.objectId, changes, ctx),
+            created: false,
+          };
+        }
+        if (!data.deviceType) throw ZenithErrors.validationFailed("deviceType is required.");
+        return {
+          object: await insert(
+            INSTALLATION,
+            opsOnCreate({ ...data, ACL: installationAcl(caller) }),
+            caller,
+          ),
+          created: true,
+        };
+      },
+
       createObject: async (className: string, body: Record<string, any>, ctx: any) => {
         keyMayDo(ctx, "create", className);
         const caller = callerOf(ctx);
+        if (className === INSTALLATION && !caller.master) {
+          return (await traitApi.saveInstallation(body, ctx)).object;
+        }
         await classFor(className, "create", caller, true);
         const data = opsOnCreate(clientFields(body));
         if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
-        validate(className, data);
-        await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
-        // A beforeSave trigger may change the object (Parse Server); the result is validated again.
-        for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
-        validate(className, data);
-        const created = await db.create(className, data);
-        await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
-        deps.traits["events"]?.emit?.(`${className}.created`, created);
-        liveQuery("create", className, created);
-        deps.traits["federation"]?.replicate?.(className, "create", created);
-        return created;
+        return await insert(className, data, caller);
       },
 
       updateObject: async (
@@ -322,8 +405,17 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "write", className);
         const caller = callerOf(ctx);
         await classFor(className, "update", caller);
-        const existing = await readFor(className, objectId, "w", caller);
-        const { store, result } = applyOps(existing, clientFields(body));
+        const existing = await readFor(className, objectId, "w", caller, ctx);
+        let fields = clientFields(body);
+        if (className === INSTALLATION && !caller.master) {
+          fields = installationWrite(fields, caller, false);
+          for (const k of ["installationId", "deviceType"]) {
+            if (fields[k] !== undefined && fields[k] !== existing[k]) {
+              throw ZenithErrors.validationFailed(`${k} cannot be changed.`);
+            }
+          }
+        }
+        const { store, result } = applyOps(existing, fields);
         const merged = { ...existing, ...result };
         validate(className, merged);
         const given = structuredClone(merged);
@@ -457,6 +549,47 @@ export const RestCrudTrait = createTraitDescriptor({
     };
 
     const crud_routes = [
+      // A device's own installation (Parse `/installations`, which the router rewrites to these paths): public,
+      // because a Parse SDK registers the device before anyone signs in. Ownership is checked per object
+      // (installations.ts): the device by its X-Parse-Installation-Id, or the user who created it. These come
+      // before the generic routes, which match the same paths. Listing and deleting fall through to them: master.
+      {
+        method: "POST" as const,
+        path: `/classes/${INSTALLATION}`,
+        access: "public",
+        _openapi: {
+          summary: "Register this device's installation (or update it, if it already exists)",
+          requestBody: objectBody,
+        },
+        handler: async (req: Request, ctx: any) => {
+          const { object, created } = await traitApi.saveInstallation(await bodyOf(req), ctx);
+          return created
+            ? json(object, 201, { location: `/classes/${INSTALLATION}/${object.objectId}` })
+            : json(object);
+        },
+      },
+      {
+        method: "GET" as const,
+        path: `/classes/${INSTALLATION}/:objectId`,
+        access: "public",
+        _openapi: { summary: "Get this device's installation", parameters: [idParam] },
+        handler: async (req: Request, ctx: any) =>
+          json(await traitApi.getObject(INSTALLATION, p(ctx).objectId, queryOf(req), ctx)),
+      },
+      {
+        method: "PUT" as const,
+        path: `/classes/${INSTALLATION}/:objectId`,
+        access: "public",
+        _openapi: {
+          summary: "Update this device's installation",
+          parameters: [idParam],
+          requestBody: objectBody,
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(
+            await traitApi.updateObject(INSTALLATION, p(ctx).objectId, await bodyOf(req), ctx),
+          ),
+      },
       {
         method: "GET" as const,
         path: "/classes/:className",
