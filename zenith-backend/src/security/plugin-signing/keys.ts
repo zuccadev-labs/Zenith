@@ -71,6 +71,24 @@ export async function importPrivateRaw(b64: string): Promise<CryptoKey> {
   );
 }
 
+/**
+ * Derives the public key (SPKI DER, base64) from an Ed25519 private key (PKCS8 DER, base64): signing needs
+ * only the private key, whatever the source (`--key`, `ZENITH_PLUGIN_KEY` or a `.priv` file).
+ */
+export async function publicKeyFromPrivate(privateKeyB64: string): Promise<string> {
+  const priv = await importPrivateRaw(privateKeyB64);
+  const jwk = await crypto.subtle.exportKey("jwk", priv);
+  if (!jwk.x) throw new Error("The private key does not carry its Ed25519 public part.");
+  const pub = await crypto.subtle.importKey(
+    "jwk",
+    { kty: "OKP", crv: "Ed25519", x: jwk.x },
+    { name: "Ed25519" },
+    true,
+    ["verify"],
+  );
+  return await exportPublicRaw(pub);
+}
+
 /** Firma data con la clave privada. Devuelve firma raw 64 bytes en base64. */
 export async function sign(
   privateKey: CryptoKey,

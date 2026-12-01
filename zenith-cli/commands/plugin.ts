@@ -31,6 +31,7 @@ import {
   parseManifest,
   type PluginPermission,
   projectTrustPath,
+  publicKeyFromPrivate,
   revokeKey,
   saveTrustStore,
   sha256OfFile,
@@ -160,17 +161,13 @@ async function cmdSign(args: string[]): Promise<void> {
   const permissions = permissionsStr.split(",").map((p) => p.trim()) as PluginPermission[];
 
   const privB64 = await readPrivateKey(authorId, flags);
-  const { buildKeyId: _b, importPublicRaw: _i, ...rest } = await import(
-    "@zuccadev-labs/zenith/plugin-signing"
-  );
-  // Necesitamos la pub key para construir el keyId. Asumimos que la p\u00fablica est\u00e1 al lado.
-  const pubPath = `${KEYS_DIR}/${authorId}.pub`;
+  // The keyId comes from the public key, derived from the private one: --key and ZENITH_PLUGIN_KEY need
+  // no .pub file (before, sign always read ~/.zenith/keys/<author>.pub and failed without it).
   let pubB64: string;
   try {
-    const content = await Deno.readTextFile(pubPath);
-    pubB64 = content.split("\n").filter((l) => l && !l.startsWith("#")).join("").trim();
-  } catch {
-    die(`No se encontr\u00f3 la clave p\u00fablica en ${pubPath}`);
+    pubB64 = await publicKeyFromPrivate(privB64);
+  } catch (e) {
+    die(`La clave privada no es una clave Ed25519 PKCS8 en base64: ${(e as Error).message}`);
   }
   const keyId = buildKeyId(authorId, pubB64);
 

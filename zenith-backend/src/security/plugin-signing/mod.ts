@@ -75,6 +75,7 @@ export {
   importPublicRaw,
   isValidKeyId,
   type KeyPairRaw,
+  publicKeyFromPrivate,
   sign,
   verify,
 } from "./keys.ts";
