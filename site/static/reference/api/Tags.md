@@ -3,7 +3,7 @@
 > Etiquetas polimórficas asignables a cualquier record del sistema. Cascade delete.
 
 ## `GET /zen/tags`
-**Listar Tags del workspace**
+**List the tags the caller may read**
 
 ### Respuestas
 - **200**: OK
@@ -17,7 +17,7 @@
 ---
 
 ## `POST /zen/tags`
-**Crear Tag**
+**Create a tag (personal, or a workspace's as its admin)**
 
 ### Respuestas
 - **201**: Created
@@ -31,7 +31,7 @@
 ---
 
 ## `PUT /zen/tags/{objectId}`
-**Actualizar Tag**
+**Update a tag (owner or workspace admin)**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -50,7 +50,7 @@
 ---
 
 ## `DELETE /zen/tags/{objectId}`
-**Eliminar Tag (cascade)**
+**Delete a tag and its assignments (owner or workspace admin)**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -69,7 +69,7 @@
 ---
 
 ## `POST /zen/tags/{tagId}/assign`
-**Asignar Tag a un record**
+**Assign a tag to a record the caller can read**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -88,7 +88,7 @@
 ---
 
 ## `GET /zen/tags/{tagId}/records`
-**Obtener records con este Tag**
+**The records with this tag that the caller can read**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -107,7 +107,7 @@
 ---
 
 ## `POST /zen/tags/{tagId}/unassign`
-**Quitar Tag de un record**
+**Remove a tag from a record the caller can read**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -126,7 +126,7 @@
 ---
 
 ## `GET /zen/tags/record/{targetClassName}/{targetId}`
-**Obtener Tags de un record**
+**The tags the caller may read on a record it can read**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |

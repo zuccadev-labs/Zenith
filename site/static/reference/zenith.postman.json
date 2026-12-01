@@ -813,7 +813,7 @@
       "name": "GRAPHQL",
       "item": [
         {
-          "name": "GraphQL endpoint",
+          "name": "GraphQL endpoint over the CRUD (as the caller)",
           "request": {
             "method": "POST",
             "header": [
@@ -3941,6 +3941,116 @@
           "response": []
         },
         {
+          "name": "List premium access grants",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/blog/premium/grants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "blog",
+                "premium",
+                "grants"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Grant premium access to a user (optional expiresAt, note)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/blog/premium/grants/{userId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "blog",
+                "premium",
+                "grants",
+                "{userId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke a user's premium access grant",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/blog/premium/grants/{userId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "blog",
+                "premium",
+                "grants",
+                "{userId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Votar (Blog Post / Forum Thread / Reply)",
           "request": {
             "method": "POST",
@@ -4707,7 +4817,7 @@
       "name": "CRM",
       "item": [
         {
-          "name": "Listar Contactos CRM",
+          "name": "Listar Contacto CRM",
           "request": {
             "method": "GET",
             "header": [
@@ -4780,7 +4890,7 @@
           "response": []
         },
         {
-          "name": "Obtener Contacto por ID",
+          "name": "Obtener Contacto CRM por ID",
           "request": {
             "method": "GET",
             "header": [
@@ -4888,7 +4998,7 @@
           "response": []
         },
         {
-          "name": "Listar Deals CRM",
+          "name": "Listar Deal CRM",
           "request": {
             "method": "GET",
             "header": [
@@ -4961,7 +5071,7 @@
           "response": []
         },
         {
-          "name": "Obtener Deal por ID",
+          "name": "Obtener Deal CRM por ID",
           "request": {
             "method": "GET",
             "header": [
@@ -5069,7 +5179,7 @@
           "response": []
         },
         {
-          "name": "Listar Leads CRM",
+          "name": "Listar Lead CRM",
           "request": {
             "method": "GET",
             "header": [
@@ -5228,7 +5338,7 @@
           "response": []
         },
         {
-          "name": "Obtener Lead por ID",
+          "name": "Obtener Lead CRM por ID",
           "request": {
             "method": "GET",
             "header": [
@@ -5374,7 +5484,7 @@
       "name": "CSV",
       "item": [
         {
-          "name": "Exportar registros como CSV (download)",
+          "name": "Export the records the caller can read as CSV (download)",
           "request": {
             "method": "GET",
             "header": [
@@ -6888,6 +6998,160 @@
           "response": []
         },
         {
+          "name": "Editar Categoría (moderación)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/categories/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "categories",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List the members of a category (moderators)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/categories/{objectId}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "categories",
+                "{objectId}",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add a member to a category (moderators)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/categories/{objectId}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "categories",
+                "{objectId}",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a member from a category (moderators)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/categories/{objectId}/members/{userId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "categories",
+                "{objectId}",
+                "members",
+                "{userId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Editar Respuesta",
           "request": {
             "method": "PUT",
@@ -8103,7 +8367,7 @@
       "name": "Search",
       "item": [
         {
-          "name": "Full-text search global (CRM/ERP/Notes/Tasks)",
+          "name": "Full-text search across classes, as the caller reads them through /classes",
           "request": {
             "method": "GET",
             "header": [
@@ -8134,7 +8398,7 @@
           "response": []
         },
         {
-          "name": "Sugerencias de búsqueda (searchbox autocomplete)",
+          "name": "Search suggestions (searchbox autocomplete), as the caller reads them",
           "request": {
             "method": "GET",
             "header": [
@@ -8171,7 +8435,7 @@
       "name": "Tags",
       "item": [
         {
-          "name": "Listar Tags del workspace",
+          "name": "List the tags the caller may read",
           "request": {
             "method": "GET",
             "header": [
@@ -8202,7 +8466,7 @@
           "response": []
         },
         {
-          "name": "Crear Tag",
+          "name": "Create a tag (personal, or a workspace's as its admin)",
           "request": {
             "method": "POST",
             "header": [
@@ -8242,7 +8506,7 @@
           "response": []
         },
         {
-          "name": "Obtener Tags de un record",
+          "name": "The tags the caller may read on a record it can read",
           "request": {
             "method": "GET",
             "header": [
@@ -8276,7 +8540,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Tag",
+          "name": "Update a tag (owner or workspace admin)",
           "request": {
             "method": "PUT",
             "header": [
@@ -8317,7 +8581,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Tag (cascade)",
+          "name": "Delete a tag and its assignments (owner or workspace admin)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8349,7 +8613,7 @@
           "response": []
         },
         {
-          "name": "Asignar Tag a un record",
+          "name": "Assign a tag to a record the caller can read",
           "request": {
             "method": "POST",
             "header": [
@@ -8391,7 +8655,7 @@
           "response": []
         },
         {
-          "name": "Obtener records con este Tag",
+          "name": "The records with this tag that the caller can read",
           "request": {
             "method": "GET",
             "header": [
@@ -8424,7 +8688,7 @@
           "response": []
         },
         {
-          "name": "Quitar Tag de un record",
+          "name": "Remove a tag from a record the caller can read",
           "request": {
             "method": "POST",
             "header": [

@@ -3,7 +3,7 @@
 
 
 ## `POST /graphql`
-**GraphQL endpoint**
+**GraphQL endpoint over the CRUD (as the caller)**
 
 ### Respuestas
 - **201**: Created

@@ -2294,7 +2294,7 @@
     "/graphql": {
       "post": {
         "operationId": "post_graphql",
-        "summary": "GraphQL endpoint",
+        "summary": "GraphQL endpoint over the CRUD (as the caller)",
         "tags": [
           "GRAPHQL"
         ],
@@ -2372,9 +2372,19 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
-        ]
+        ],
+        "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       },
       "get": {
         "operationId": "get_graphql",
@@ -2456,9 +2466,19 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
-        ]
+        ],
+        "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
     "/health": {
@@ -8485,6 +8505,277 @@
         ]
       }
     },
+    "/zen/blog/premium/grants": {
+      "get": {
+        "operationId": "get_zen_blog_premium_grants",
+        "summary": "List premium access grants",
+        "tags": [
+          "Blog"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/blog/premium/grants/{userId}": {
+      "put": {
+        "operationId": "put_zen_blog_premium_grants_By_userId",
+        "summary": "Grant premium access to a user (optional expiresAt, note)",
+        "tags": [
+          "Blog"
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "uWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_zen_blog_premium_grants_By_userId",
+        "summary": "Revoke a user's premium access grant",
+        "tags": [
+          "Blog"
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "uWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
     "/zen/calendar/channels": {
       "get": {
         "operationId": "get_zen_calendar_channels",
@@ -8566,7 +8857,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -8650,7 +8944,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -8747,7 +9044,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -8842,7 +9142,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -8932,7 +9235,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9029,7 +9335,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9115,7 +9424,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9201,7 +9513,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -9285,7 +9600,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9382,7 +9700,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -9477,7 +9798,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -9565,7 +9889,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9662,7 +9989,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -9768,7 +10098,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -10770,8 +11103,8 @@
     "/zen/crm/contacts": {
       "get": {
         "operationId": "get_zen_crm_contacts",
-        "summary": "Listar Contactos CRM",
-        "description": "Retorna todos los contactos. Soporta: limit, skip, order, where (JSON), count=1.",
+        "summary": "Listar Contacto CRM",
+        "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
         ],
@@ -10892,14 +11225,16 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
       "post": {
         "operationId": "post_zen_crm_contacts",
         "summary": "Crear Contacto CRM",
-        "description": "Crea un contacto. Requiere: name, email.",
         "tags": [
           "CRM"
         ],
@@ -10913,6 +11248,7 @@
                   "name",
                   "email"
                 ],
+                "additionalProperties": false,
                 "properties": {
                   "name": {
                     "type": "string"
@@ -10925,6 +11261,29 @@
                   },
                   "company": {
                     "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
                   }
                 }
               }
@@ -11005,7 +11364,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -11013,7 +11375,7 @@
     "/zen/crm/contacts/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_contacts_By_objectId",
-        "summary": "Obtener Contacto por ID",
+        "summary": "Obtener Contacto CRM por ID",
         "tags": [
           "CRM"
         ],
@@ -11101,7 +11463,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -11126,7 +11491,48 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "name",
+                  "email"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "company": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
               }
             }
           }
@@ -11205,7 +11611,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -11292,7 +11701,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -11300,9 +11712,53 @@
     "/zen/crm/deals": {
       "get": {
         "operationId": "get_zen_crm_deals",
-        "summary": "Listar Deals CRM",
+        "summary": "Listar Deal CRM",
+        "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "JSON de filtros"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -11378,7 +11834,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -11389,6 +11848,7 @@
           "CRM"
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -11397,6 +11857,7 @@
                   "title",
                   "stage"
                 ],
+                "additionalProperties": false,
                 "properties": {
                   "title": {
                     "type": "string"
@@ -11404,8 +11865,26 @@
                   "stage": {
                     "type": "string"
                   },
+                  "pipeline": {
+                    "type": "string"
+                  },
                   "amount": {
                     "type": "number"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "closeDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
                   }
                 }
               }
@@ -11486,7 +11965,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -11494,7 +11976,7 @@
     "/zen/crm/deals/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_deals_By_objectId",
-        "summary": "Obtener Deal por ID",
+        "summary": "Obtener Deal CRM por ID",
         "tags": [
           "CRM"
         ],
@@ -11505,8 +11987,7 @@
             "required": true,
             "schema": {
               "type": "string"
-            },
-            "example": "xWMyZ4YYGX"
+            }
           }
         ],
         "responses": {
@@ -11583,7 +12064,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -11600,10 +12084,52 @@
             "required": true,
             "schema": {
               "type": "string"
-            },
-            "example": "xWMyZ4YYGX"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "stage"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "pipeline": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "number"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "closeDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated",
@@ -11678,7 +12204,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -11695,8 +12224,7 @@
             "required": true,
             "schema": {
               "type": "string"
-            },
-            "example": "xWMyZ4YYGX"
+            }
           }
         ],
         "responses": {
@@ -11766,7 +12294,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -11774,9 +12305,53 @@
     "/zen/crm/leads": {
       "get": {
         "operationId": "get_zen_crm_leads",
-        "summary": "Listar Leads CRM",
+        "summary": "Listar Lead CRM",
+        "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "JSON de filtros"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -11852,14 +12427,16 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
       "post": {
         "operationId": "post_zen_crm_leads",
         "summary": "Crear Lead CRM",
-        "description": "Requiere: contactId, owner (o sesión activa).",
         "tags": [
           "CRM"
         ],
@@ -11872,15 +12449,37 @@
                 "required": [
                   "contactId"
                 ],
+                "additionalProperties": false,
                 "properties": {
                   "contactId": {
+                    "type": "string"
+                  },
+                  "stage": {
                     "type": "string"
                   },
                   "value": {
                     "type": "number"
                   },
-                  "stage": {
+                  "currency": {
                     "type": "string"
+                  },
+                  "probability": {
+                    "type": "number"
+                  },
+                  "closeDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "lostReason": {
+                    "type": "string"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
                   }
                 }
               }
@@ -11961,7 +12560,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -11970,7 +12572,7 @@
       "post": {
         "operationId": "post_zen_crm_leads_By_leadId_convert",
         "summary": "Convertir Lead a Deal",
-        "description": "Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.",
+        "description": "Convierte un Lead en un Deal con el mismo dueño, ACL y workspace. El Lead pasa a stage 'won'.",
         "tags": [
           "CRM"
         ],
@@ -11989,6 +12591,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "dealTitle": {
                     "type": "string"
@@ -11998,6 +12601,13 @@
                   },
                   "pipeline": {
                     "type": "string"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "closeDate": {
+                    "type": "string",
+                    "format": "date-time"
                   }
                 }
               }
@@ -12078,7 +12688,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -12087,6 +12700,7 @@
       "post": {
         "operationId": "post_zen_crm_leads_By_leadId_qualify",
         "summary": "Calificar Lead (Lead Scoring)",
+        "description": "Recalcula la puntuación; pide poder cambiar el lead.",
         "tags": [
           "CRM"
         ],
@@ -12174,7 +12788,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -12182,7 +12799,7 @@
     "/zen/crm/leads/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_leads_By_objectId",
-        "summary": "Obtener Lead por ID",
+        "summary": "Obtener Lead CRM por ID",
         "tags": [
           "CRM"
         ],
@@ -12270,7 +12887,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -12290,6 +12910,51 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "contactId"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "contactId": {
+                    "type": "string"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "probability": {
+                    "type": "number"
+                  },
+                  "closeDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "lostReason": {
+                    "type": "string"
+                  },
+                  "workspaceId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ACL": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated",
@@ -12364,7 +13029,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -12451,7 +13119,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -12460,9 +13131,18 @@
       "get": {
         "operationId": "get_zen_crm_pipeline_summary",
         "summary": "Resumen del Pipeline (Kanban)",
-        "description": "Retorna deals agrupados por stage con totales financieros.",
+        "description": "Deals que el usuario puede leer, agrupados por stage con totales.",
         "tags": [
           "CRM"
+        ],
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -12538,7 +13218,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -12546,7 +13229,7 @@
     "/zen/csv/export/{className}": {
       "get": {
         "operationId": "get_zen_csv_export_By_className",
-        "summary": "Exportar registros como CSV (download)",
+        "summary": "Export the records the caller can read as CSV (download)",
         "tags": [
           "CSV"
         ],
@@ -12556,17 +13239,16 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "Contact",
-                "Lead",
-                "Deal",
-                "Account",
-                "Product",
-                "Employee",
-                "Invoice"
-              ]
+              "type": "string"
             }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Parse query (JSON), checked like /classes"
           },
           {
             "name": "filter",
@@ -12659,9 +13341,19 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
-        ]
+        ],
+        "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
     "/zen/csv/import/{className}": {
@@ -12866,7 +13558,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -12952,7 +13647,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -13036,7 +13734,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13133,7 +13834,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -13221,7 +13925,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13318,7 +14025,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13404,7 +14114,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13490,7 +14203,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13587,7 +14303,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13684,7 +14403,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13781,7 +14503,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -13878,7 +14603,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -14251,7 +14979,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -14446,7 +15177,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -14627,7 +15361,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -14833,7 +15570,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -16385,6 +17125,403 @@
         "security": [
           {
             "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/forum/categories/{objectId}": {
+      "put": {
+        "operationId": "put_zen_forum_categories_By_objectId",
+        "summary": "Editar Categoría (moderación)",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/forum/categories/{objectId}/members": {
+      "get": {
+        "operationId": "get_zen_forum_categories_By_objectId_members",
+        "summary": "List the members of a category (moderators)",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_zen_forum_categories_By_objectId_members",
+        "summary": "Add a member to a category (moderators)",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      }
+    },
+    "/zen/forum/categories/{objectId}/members/{userId}": {
+      "delete": {
+        "operationId": "delete_zen_forum_categories_By_objectId_members_By_userId",
+        "summary": "Remove a member from a category (moderators)",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "uWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20251,7 +21388,7 @@
     "/zen/search": {
       "get": {
         "operationId": "get_zen_search",
-        "summary": "Full-text search global (CRM/ERP/Notes/Tasks)",
+        "summary": "Full-text search across classes, as the caller reads them through /classes",
         "tags": [
           "Search"
         ],
@@ -20259,7 +21396,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Término de búsqueda",
+            "description": "Search term",
             "schema": {
               "type": "string"
             }
@@ -20267,7 +21404,7 @@
           {
             "name": "types",
             "in": "query",
-            "description": "Tipos a buscar ej: Contact,Deal,Note",
+            "description": "Classes to search, e.g. Contact,Deal,Note",
             "schema": {
               "type": "string"
             }
@@ -20275,7 +21412,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Máximo de resultados (default 20)",
+            "description": "Maximum results (default 20, at most 100)",
             "schema": {
               "type": "integer"
             }
@@ -20283,7 +21420,7 @@
           {
             "name": "filter",
             "in": "query",
-            "description": "FilterGroup JSON para filtros avanzados",
+            "description": "FilterGroup JSON for advanced filters",
             "schema": {
               "type": "string"
             }
@@ -20291,7 +21428,7 @@
           {
             "name": "mode",
             "in": "query",
-            "description": "text|semantic (default: text)",
+            "description": "text|semantic (default: text; semantic is the master key's)",
             "schema": {
               "type": "string"
             }
@@ -20371,15 +21508,25 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
-        ]
+        ],
+        "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
     "/zen/search/suggest": {
       "get": {
         "operationId": "get_zen_search_suggest",
-        "summary": "Sugerencias de búsqueda (searchbox autocomplete)",
+        "summary": "Search suggestions (searchbox autocomplete), as the caller reads them",
         "tags": [
           "Search"
         ],
@@ -20457,15 +21604,25 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": []
+          },
+          {
+            "apiKeyHeader": []
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
-        ]
+        ],
+        "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
     "/zen/tags": {
       "get": {
         "operationId": "get_zen_tags",
-        "summary": "Listar Tags del workspace",
+        "summary": "List the tags the caller may read",
         "tags": [
           "Tags"
         ],
@@ -20543,13 +21700,16 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
       "post": {
         "operationId": "post_zen_tags",
-        "summary": "Crear Tag",
+        "summary": "Create a tag (personal, or a workspace's as its admin)",
         "tags": [
           "Tags"
         ],
@@ -20627,7 +21787,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20635,7 +21798,7 @@
     "/zen/tags/record/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_tags_record_By_targetClassName_By_targetId",
-        "summary": "Obtener Tags de un record",
+        "summary": "The tags the caller may read on a record it can read",
         "tags": [
           "Tags"
         ],
@@ -20733,7 +21896,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20741,7 +21907,7 @@
     "/zen/tags/{objectId}": {
       "put": {
         "operationId": "put_zen_tags_By_objectId",
-        "summary": "Actualizar Tag",
+        "summary": "Update a tag (owner or workspace admin)",
         "tags": [
           "Tags"
         ],
@@ -20830,13 +21996,16 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
       "delete": {
         "operationId": "delete_zen_tags_By_objectId",
-        "summary": "Eliminar Tag (cascade)",
+        "summary": "Delete a tag and its assignments (owner or workspace admin)",
         "tags": [
           "Tags"
         ],
@@ -20918,7 +22087,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20926,7 +22098,7 @@
     "/zen/tags/{tagId}/assign": {
       "post": {
         "operationId": "post_zen_tags_By_tagId_assign",
-        "summary": "Asignar Tag a un record",
+        "summary": "Assign a tag to a record the caller can read",
         "tags": [
           "Tags"
         ],
@@ -21015,7 +22187,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -21023,7 +22198,7 @@
     "/zen/tags/{tagId}/records": {
       "get": {
         "operationId": "get_zen_tags_By_tagId_records",
-        "summary": "Obtener records con este Tag",
+        "summary": "The records with this tag that the caller can read",
         "tags": [
           "Tags"
         ],
@@ -21112,7 +22287,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -21120,7 +22298,7 @@
     "/zen/tags/{tagId}/unassign": {
       "post": {
         "operationId": "post_zen_tags_By_tagId_unassign",
-        "summary": "Quitar Tag de un record",
+        "summary": "Remove a tag from a record the caller can read",
         "tags": [
           "Tags"
         ],
@@ -21209,7 +22387,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }

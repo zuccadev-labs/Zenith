@@ -3,16 +3,16 @@
 > Motor de búsqueda full-text con scoring de relevancia y filtros avanzados.
 
 ## `GET /zen/search`
-**Full-text search global (CRM/ERP/Notes/Tasks)**
+**Full-text search across classes, as the caller reads them through /classes**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
 |--------|----|------|-----------|-------------|
-| `q` | query | string | — | Término de búsqueda |
-| `types` | query | string | — | Tipos a buscar ej: Contact,Deal,Note |
-| `limit` | query | integer | — | Máximo de resultados (default 20) |
-| `filter` | query | string | — | FilterGroup JSON para filtros avanzados |
-| `mode` | query | string | — | text|semantic (default: text) |
+| `q` | query | string | — | Search term |
+| `types` | query | string | — | Classes to search, e.g. Contact,Deal,Note |
+| `limit` | query | integer | — | Maximum results (default 20, at most 100) |
+| `filter` | query | string | — | FilterGroup JSON for advanced filters |
+| `mode` | query | string | — | text|semantic (default: text; semantic is the master key's) |
 
 ### Respuestas
 - **200**: OK
@@ -26,7 +26,7 @@
 ---
 
 ## `GET /zen/search/suggest`
-**Sugerencias de búsqueda (searchbox autocomplete)**
+**Search suggestions (searchbox autocomplete), as the caller reads them**
 
 ### Respuestas
 - **200**: OK

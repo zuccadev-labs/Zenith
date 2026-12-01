@@ -7,7 +7,7 @@ tipo: referencia
 
 Cada servidor sirve su propia especificación en `/openapi.json` y la muestra en `/swagger`. Documenta exactamente
 las rutas que ha montado su router, con las piezas que tenga encendidas. La de este sitio es la de un proyecto con
-las piezas por defecto: 254 rutas.
+las piezas por defecto: 261 rutas.
 
 ## Resumen
 
@@ -64,8 +64,8 @@ La `security` de cada operación dice quién puede llamarla ([Acceso y API keys]
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
 | vacía | `public`: el router no pide credenciales |
 
-Con las piezas por defecto, de las 254 rutas, 170 son `master`, 63 son `user` y 21 son públicas. La mayoría sigue
-siendo `master` a propósito: denegar por defecto y abrir ruta por ruta, cuando el handler comprueba de quién es cada
+Con las piezas por defecto, de las 261 rutas, 113 son `master`, 127 son `user` y 21 son públicas. Las `master`
+lo son a propósito: denegar por defecto y abrir ruta por ruta, cuando el handler comprueba de quién es cada
 dato ([ADR-013](../investigations/adr/13-composition-and-access.md)). Qué está abierto y por qué lo demás no, pieza
 por pieza, está en [Acceso y API keys](./04-acceso-y-api-keys.md#qué-rutas-están-abiertas-a-usuarios).
 

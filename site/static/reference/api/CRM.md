@@ -3,9 +3,9 @@
 > Gestión de relaciones con clientes: Contacts, Leads, Deals, Accounts, Campaigns, Tickets. Lead scoring con IA.
 
 ## `GET /zen/crm/contacts`
-**Listar Contactos CRM**
+**Listar Contacto CRM**
 
-Retorna todos los contactos. Soporta: limit, skip, order, where (JSON), count=1.
+Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -30,8 +30,6 @@ Retorna todos los contactos. Soporta: limit, skip, order, where (JSON), count=1.
 ## `POST /zen/crm/contacts`
 **Crear Contacto CRM**
 
-Crea un contacto. Requiere: name, email.
-
 ### Body
 ```json
 {
@@ -40,6 +38,7 @@ Crea un contacto. Requiere: name, email.
     "name",
     "email"
   ],
+  "additionalProperties": false,
   "properties": {
     "name": {
       "type": "string"
@@ -52,6 +51,29 @@ Crea un contacto. Requiere: name, email.
     },
     "company": {
       "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
     }
   }
 }
@@ -69,7 +91,7 @@ Crea un contacto. Requiere: name, email.
 ---
 
 ## `GET /zen/crm/contacts/{objectId}`
-**Obtener Contacto por ID**
+**Obtener Contacto CRM por ID**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -99,7 +121,48 @@ Crea un contacto. Requiere: name, email.
 ```json
 {
   "type": "object",
-  "additionalProperties": true
+  "required": [
+    "name",
+    "email"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "company": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
 }
 ```
 
@@ -134,7 +197,18 @@ Crea un contacto. Requiere: name, email.
 ---
 
 ## `GET /zen/crm/deals`
-**Listar Deals CRM**
+**Listar Deal CRM**
+
+Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.
+
+### Parámetros
+| Nombre | In | Tipo | Requerido | Descripción |
+|--------|----|------|-----------|-------------|
+| `limit` | query | integer | — |  |
+| `skip` | query | integer | — |  |
+| `order` | query | string | — |  |
+| `where` | query | string | — |  |
+| `count` | query | string | — |  |
 
 ### Respuestas
 - **200**: OK
@@ -158,6 +232,7 @@ Crea un contacto. Requiere: name, email.
     "title",
     "stage"
   ],
+  "additionalProperties": false,
   "properties": {
     "title": {
       "type": "string"
@@ -165,8 +240,26 @@ Crea un contacto. Requiere: name, email.
     "stage": {
       "type": "string"
     },
+    "pipeline": {
+      "type": "string"
+    },
     "amount": {
       "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "closeDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
     }
   }
 }
@@ -184,7 +277,7 @@ Crea un contacto. Requiere: name, email.
 ---
 
 ## `GET /zen/crm/deals/{objectId}`
-**Obtener Deal por ID**
+**Obtener Deal CRM por ID**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -209,6 +302,47 @@ Crea un contacto. Requiere: name, email.
 | Nombre | In | Tipo | Requerido | Descripción |
 |--------|----|------|-----------|-------------|
 | `objectId` | path | string | ✅ |  |
+
+### Body
+```json
+{
+  "type": "object",
+  "required": [
+    "title",
+    "stage"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "pipeline": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "closeDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
+```
 
 ### Respuestas
 - **200**: Updated
@@ -241,7 +375,18 @@ Crea un contacto. Requiere: name, email.
 ---
 
 ## `GET /zen/crm/leads`
-**Listar Leads CRM**
+**Listar Lead CRM**
+
+Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.
+
+### Parámetros
+| Nombre | In | Tipo | Requerido | Descripción |
+|--------|----|------|-----------|-------------|
+| `limit` | query | integer | — |  |
+| `skip` | query | integer | — |  |
+| `order` | query | string | — |  |
+| `where` | query | string | — |  |
+| `count` | query | string | — |  |
 
 ### Respuestas
 - **200**: OK
@@ -257,8 +402,6 @@ Crea un contacto. Requiere: name, email.
 ## `POST /zen/crm/leads`
 **Crear Lead CRM**
 
-Requiere: contactId, owner (o sesión activa).
-
 ### Body
 ```json
 {
@@ -266,15 +409,37 @@ Requiere: contactId, owner (o sesión activa).
   "required": [
     "contactId"
   ],
+  "additionalProperties": false,
   "properties": {
     "contactId": {
+      "type": "string"
+    },
+    "stage": {
       "type": "string"
     },
     "value": {
       "type": "number"
     },
-    "stage": {
+    "currency": {
       "type": "string"
+    },
+    "probability": {
+      "type": "number"
+    },
+    "closeDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lostReason": {
+      "type": "string"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
     }
   }
 }
@@ -294,7 +459,7 @@ Requiere: contactId, owner (o sesión activa).
 ## `POST /zen/crm/leads/{leadId}/convert`
 **Convertir Lead a Deal**
 
-Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
+Convierte un Lead en un Deal con el mismo dueño, ACL y workspace. El Lead pasa a stage 'won'.
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -305,6 +470,7 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
 ```json
 {
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "dealTitle": {
       "type": "string"
@@ -314,6 +480,13 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
     },
     "pipeline": {
       "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "closeDate": {
+      "type": "string",
+      "format": "date-time"
     }
   }
 }
@@ -333,6 +506,8 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
 ## `POST /zen/crm/leads/{leadId}/qualify`
 **Calificar Lead (Lead Scoring)**
 
+Recalcula la puntuación; pide poder cambiar el lead.
+
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
 |--------|----|------|-----------|-------------|
@@ -350,7 +525,7 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
 ---
 
 ## `GET /zen/crm/leads/{objectId}`
-**Obtener Lead por ID**
+**Obtener Lead CRM por ID**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -375,6 +550,49 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
 | Nombre | In | Tipo | Requerido | Descripción |
 |--------|----|------|-----------|-------------|
 | `objectId` | path | string | ✅ |  |
+
+### Body
+```json
+{
+  "type": "object",
+  "required": [
+    "contactId"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contactId": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "value": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "probability": {
+      "type": "number"
+    },
+    "closeDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lostReason": {
+      "type": "string"
+    },
+    "workspaceId": {
+      "type": "string",
+      "nullable": true
+    },
+    "ACL": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
+```
 
 ### Respuestas
 - **200**: Updated
@@ -409,7 +627,12 @@ Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.
 ## `GET /zen/crm/pipeline/summary`
 **Resumen del Pipeline (Kanban)**
 
-Retorna deals agrupados por stage con totales financieros.
+Deals que el usuario puede leer, agrupados por stage con totales.
+
+### Parámetros
+| Nombre | In | Tipo | Requerido | Descripción |
+|--------|----|------|-----------|-------------|
+| `pipelineId` | query | string | — |  |
 
 ### Respuestas
 - **200**: OK

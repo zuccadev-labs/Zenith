@@ -3,12 +3,13 @@
 > Import/Export masivo de datos: batch insert, dry-run, validación de campos, descarga automática.
 
 ## `GET /zen/csv/export/{className}`
-**Exportar registros como CSV (download)**
+**Export the records the caller can read as CSV (download)**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
 |--------|----|------|-----------|-------------|
 | `className` | path | string | ✅ |  |
+| `where` | query | string | — | Parse query (JSON), checked like /classes |
 | `filter` | query | string | — | FilterGroup JSON |
 | `fields` | query | string | — | Columnas a incluir (comma-separated) |
 
