@@ -172,6 +172,20 @@ Deno.test("feature catalog: the core cannot be disabled; unknown keys are report
   assert(warnings[0].includes("webhoks"));
 });
 
+Deno.test("feature catalog: graph is not a feature, and the boot no longer connects to Neo4j for it", async () => {
+  const warnings: string[] = [];
+  selectFeatures(
+    FEATURE_CATALOG,
+    { appId: "a", features: { graph: true } } as never,
+    (m) => warnings.push(m),
+  );
+  assertEquals(warnings.length, 1);
+  assert(warnings[0].includes('"graph" is not a Zenith feature'));
+  // Before, createZenithApp connected a mock Neo4j adapter with "unsafe_default" as the password.
+  const boot = await Deno.readTextFile(new URL("../../src/mod.ts", import.meta.url));
+  assert(!/neo4j|unsafe_default/i.test(boot));
+});
+
 Deno.test("feature catalog: an active feature whose dependency is disabled fails at boot, not at request time", () => {
   const cat: FeatureEntry[] = [
     { id: "base", group: "core", default: true, summary: "", traits: [] },

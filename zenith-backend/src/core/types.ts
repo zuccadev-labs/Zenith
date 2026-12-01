@@ -181,7 +181,6 @@ export interface ZenithConfig {
     readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
     readonly web3?: boolean; // Activa Web3Trait (Logins Crypto e IPFS)
     readonly federation?: boolean; // Activa FederationTrait (Replicación Activo-Activo CRDT)
-    readonly graph?: boolean; // Activa GraphAdapter (Neo4j para relaciones complejas)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
@@ -433,12 +432,6 @@ export interface EventBusAdapter {
   connect(brokers: string[]): Promise<void>;
   publish(topic: string, event: { type: string; payload: any; timestamp: Date }): Promise<void>;
   subscribe(topic: string, handler: (event: any) => Promise<void>): Promise<void>;
-  disconnect(): Promise<void>;
-}
-
-export interface GraphAdapter {
-  connect(uri: string, user: string, pass: string): Promise<void>;
-  runCypher(query: string, params?: Record<string, any>): Promise<any[]>;
   disconnect(): Promise<void>;
 }
 

@@ -55,7 +55,6 @@ import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
-import { createNeo4jAdapter } from "./adapters/database/neo4j.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
@@ -308,7 +307,7 @@ function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
  *   2. Composes traits with `composeZenith` (barrits, ordered by consumed capabilities)
  *   3. Generates OpenAPI v3.1 spec with live cloud code function discovery
  *   4. Initializes database adapters (MongoDB, ScyllaDB) and storage (RustFS/S3)
- *   5. Conditionally connects optional adapters (Kafka, IPFS, Neo4j, Stripe)
+ *   5. Conditionally connects optional adapters (Kafka, IPFS, Stripe)
  *   6. Loads JWT signing keys from Vault or MongoDB (with auto-generation)
  *   7. Verifies and loads plugins from the plugins directory with integrity checking
  *   8. Loads cloud code from the cloudCodePath
@@ -552,19 +551,6 @@ export async function createZenithApp(
     if (config.features?.web3) {
       const ipfsPlugin = createIPFSAdapter("https://ipfs.io");
       optionalCall(engine, "injectIPFSPlugin", ipfsPlugin);
-    }
-
-    if (config.features?.graph) {
-      const neo4jPlugin = createNeo4jAdapter();
-      const neo4jUri = Deno.env.get("NEO4J_URI") || "bolt://localhost:7687";
-      const neo4jUser = Deno.env.get("NEO4J_USER") || "neo4j";
-      const neo4jPassword = Deno.env.get("NEO4J_PASSWORD");
-      if (!neo4jPassword) {
-        console.warn(
-          "[ZenithBoot] Warning: NEO4J_PASSWORD is not set. Neo4j graph capabilities might fail to authenticate.",
-        );
-      }
-      await neo4jPlugin.connect(neo4jUri, neo4jUser, neo4jPassword || "unsafe_default");
     }
 
     if (config.features?.saas) {
