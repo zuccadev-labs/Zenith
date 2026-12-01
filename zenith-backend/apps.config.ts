@@ -19,7 +19,9 @@ function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
   if (!issuer) return undefined;
   const required = (name: string): string => {
     const value = envFor(app, name);
-    if (!value) throw new Error(`[Zenith] ${app}: ENGINE_AUTH_ISSUER is set but ${name} is missing.`);
+    if (!value) {
+      throw new Error(`[Zenith] ${app}: ENGINE_AUTH_ISSUER is set but ${name} is missing.`);
+    }
     return value;
   };
   return {
@@ -33,7 +35,9 @@ function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
 }
 
 /** Reverse proxies whose X-Forwarded-For is trusted (ZENITH_TRUSTED_PROXIES, comma-separated IPs). */
-const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) => s.trim())
+const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) =>
+  s.trim()
+)
   .filter(Boolean);
 
 /**
@@ -75,7 +79,7 @@ export const apps: ZenithAppDefinition[] = [
       cloudCodePath: "./cloud/main.ts",
       engineAuth: engineAuthFromEnv("APP1"),
       trustedProxies: TRUSTED_PROXIES,
-      
+
       // One database per app: APP1_MONGO_URI, or the shared MONGO_URI with the appId as database.
       databaseURI: mongoUriFor("APP1"),
       ...SERVICE_URIS,
@@ -87,9 +91,9 @@ export const apps: ZenithAppDefinition[] = [
         ai: true,
         gdpr: true,
         e2ee_media: true,
-        e2ee_mode: "strict_sframe"
-      }
-    } as any
+        e2ee_mode: "strict_sframe",
+      },
+    } as any,
   },
   {
     mountPath: "/parse",
@@ -102,7 +106,7 @@ export const apps: ZenithAppDefinition[] = [
       enableAnonymousUsers: false,
       engineAuth: engineAuthFromEnv("APP2"),
       trustedProxies: TRUSTED_PROXIES,
-      
+
       // One database per app: APP2_MONGO_URI, or the shared MONGO_URI with the appId as database.
       databaseURI: mongoUriFor("APP2"),
       ...SERVICE_URIS,
@@ -112,8 +116,8 @@ export const apps: ZenithAppDefinition[] = [
         saas: false,
         ecommerce: false,
         ai: false,
-        gdpr: false
-      }
-    } as any
-  }
+        gdpr: false,
+      },
+    } as any,
+  },
 ];
