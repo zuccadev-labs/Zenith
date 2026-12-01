@@ -14,3 +14,6 @@ f4ce0c498cd7a6152ed998bdecec4f65c36c2132:tools/dr-drill/run-dr-drill.sh:curl-aut
 15757530c14a6d06f48e064947ed6ca712e10b62:zenith-backend/tests/integration/pipeline-auth.test.ts:generic-api-key:168
 # literal test strings, not keys
 15757530c14a6d06f48e064947ed6ca712e10b62:zenith-backend/tests/integration/pipeline-auth.test.ts:generic-api-key:194
+# STRIPE_METER_EVENTS example: metric=meter names (api_requests=api_calls), not a credential (2026-12-01)
+9fb0a9517b70eb0b82c87c49ecb4752334710a1b:docs/users/14-facturacion.md:generic-api-key:23
+9fb0a9517b70eb0b82c87c49ecb4752334710a1b:zenith-backend/src/traits/billing/metering.ts:generic-api-key:83
