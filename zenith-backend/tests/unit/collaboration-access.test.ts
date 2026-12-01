@@ -9,10 +9,10 @@ import { TimelineTrait } from "../../src/traits/timeline/timeline.trait.ts";
 import { canReadRecord } from "../../src/traits/rest/record-access.ts";
 import { anon, keyOnly, master, memDb, routerFor, user } from "./_route_harness.ts";
 
-/** Deal: open CLP; Secret: closed CLP (master only), like a trait's own collection; Ghost: not in the schema. */
+/** Project: open CLP; Secret: closed CLP (master only), like a trait's own collection; Ghost: not in the schema. */
 const schema = {
   resolve: async (c: string) =>
-    c === "Deal"
+    c === "Project"
       ? { className: c, clp: {} }
       : c === "Secret"
       ? { className: c, clp: { get: {}, find: {} } }
@@ -43,26 +43,26 @@ async function setup() {
   const t = (TimelineTrait as any).create({ traits });
   const call = routerFor([...c.collaboration_routes, ...t.timeline_routes]);
   // d1: everyone reads it (no ACL); d2: only u1; s1: closed class.
-  const d1 = await db.create("Deal", { name: "public deal" });
-  const d2 = await db.create("Deal", { name: "u1 deal", ACL: { u1: { r: true, w: true } } });
+  const d1 = await db.create("Project", { name: "public project" });
+  const d2 = await db.create("Project", { name: "u1 project", ACL: { u1: { r: true, w: true } } });
   const s1 = await db.create("Secret", { name: "secret" });
   return { db, call, d1, d2, s1, stored };
 }
 
 Deno.test("record access: CLP get, read ACL, server classes and unknown classes", async () => {
   const db = memDb();
-  const d = await db.create("Deal", { ACL: { u1: { r: true } } });
-  const pub = await db.create("Deal", {});
+  const d = await db.create("Project", { ACL: { u1: { r: true } } });
+  const pub = await db.create("Project", {});
   const s = await db.create("Secret", {});
   const u = (id: string) => ({ master: false, user: { objectId: id, roles: [] } });
-  assert(await canReadRecord({ db, schema }, "Deal", d.objectId, u("u1")));
-  assert(!(await canReadRecord({ db, schema }, "Deal", d.objectId, u("u2"))));
-  assert(await canReadRecord({ db, schema }, "Deal", pub.objectId, u("u2")));
+  assert(await canReadRecord({ db, schema }, "Project", d.objectId, u("u1")));
+  assert(!(await canReadRecord({ db, schema }, "Project", d.objectId, u("u2"))));
+  assert(await canReadRecord({ db, schema }, "Project", pub.objectId, u("u2")));
   assert(!(await canReadRecord({ db, schema }, "Secret", s.objectId, u("u1"))));
   assert(!(await canReadRecord({ db, schema }, "Ghost", "x", u("u1"))));
   assert(!(await canReadRecord({ db, schema }, "_User", "u1", u("u1"))));
-  assert(!(await canReadRecord({ db, schema }, "Deal", "missing", u("u1"))));
-  assert(!(await canReadRecord({ db, schema: null }, "Deal", pub.objectId, u("u1"))));
+  assert(!(await canReadRecord({ db, schema }, "Project", "missing", u("u1"))));
+  assert(!(await canReadRecord({ db, schema: null }, "Project", pub.objectId, u("u1"))));
   assert(await canReadRecord({ db, schema }, "Secret", s.objectId, { master: true, user: null }));
 });
 
@@ -71,7 +71,7 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
   const note = await call(user("u1"), "POST", "/zen/notes", {
     title: "n",
     body: { blocks: [] },
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d2.objectId,
   });
   assertEquals(note.status, 201);
@@ -79,12 +79,15 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
 
   // u2 cannot read d2: its notes, comments and attachments are a 404, and so is adding one.
   for (const kind of ["notes", "comments", "attachments"]) {
-    assertEquals((await call(user("u2"), "GET", `/zen/${kind}/Deal/${d2.objectId}`)).status, 404);
+    assertEquals(
+      (await call(user("u2"), "GET", `/zen/${kind}/Project/${d2.objectId}`)).status,
+      404,
+    );
   }
   assertEquals(
     (await call(user("u2"), "POST", "/zen/notes", {
       title: "x",
-      targetClassName: "Deal",
+      targetClassName: "Project",
       targetId: d2.objectId,
     })).status,
     404,
@@ -94,7 +97,7 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
     404,
   );
   // Closed classes, server classes and records that do not exist look the same.
-  for (const [cls, id] of [["Secret", s1.objectId], ["_User", "u1"], ["Deal", "nope"]]) {
+  for (const [cls, id] of [["Secret", s1.objectId], ["_User", "u1"], ["Project", "nope"]]) {
     assertEquals(
       (await call(user("u1"), "POST", "/zen/comments", {
         body: "hi",
@@ -116,7 +119,7 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
     assertEquals(
       (await call(user("u1"), "POST", "/zen/notes", {
         title: "x",
-        targetClassName: "Deal",
+        targetClassName: "Project",
         targetId: d1.objectId,
         ...extra,
       })).status,
@@ -127,13 +130,13 @@ Deno.test("collaboration: notes and comments follow the record; the server sets 
   // On a record both read, u2 comments; only the author edits or deletes.
   const comment = await call(user("u2"), "POST", "/zen/comments", {
     body: "hola",
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d1.objectId,
     mentions: [{ objectId: "u1", username: "ana" }],
   });
   assertEquals(comment.status, 201);
   assertEquals(comment.body.author.objectId, "u2");
-  const list = await call(user("u1"), "GET", `/zen/comments/Deal/${d1.objectId}`);
+  const list = await call(user("u1"), "GET", `/zen/comments/Project/${d1.objectId}`);
   assertEquals(list.body.results.length, 1);
   assertEquals(
     (await call(user("u1"), "PUT", `/zen/comments/${comment.body.objectId}`, { body: "x" })).status,
@@ -169,12 +172,12 @@ Deno.test("collaboration: tasks — records, own tasks without one, assignees mo
   assertEquals(own.body.assignee.objectId, "u1");
   const onD2 = await call(user("u1"), "POST", "/zen/tasks", {
     title: "on d2",
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d2.objectId,
   });
   const byMaster = await call(master, "POST", "/zen/tasks", {
     title: "for u2",
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d1.objectId,
     assigneeId: "u2",
   });
@@ -186,7 +189,7 @@ Deno.test("collaboration: tasks — records, own tasks without one, assignees mo
   assertEquals(u2.body.results.map((x: any) => x.title), ["for u2"]);
   // A record u2 cannot read.
   assertEquals(
-    (await call(user("u2"), "GET", `/zen/tasks?targetClassName=Deal&targetId=${d2.objectId}`))
+    (await call(user("u2"), "GET", `/zen/tasks?targetClassName=Project&targetId=${d2.objectId}`))
       .status,
     404,
   );
@@ -233,7 +236,7 @@ Deno.test("collaboration: attachments pass the upload limits, are stored for the
   );
   const send = (uid: string, targetId: string, f: FormData) =>
     upload.handler(
-      new Request(`http://x/zen/attachments?targetClassName=Deal&targetId=${targetId}`, {
+      new Request(`http://x/zen/attachments?targetClassName=Project&targetId=${targetId}`, {
         method: "POST",
         body: f,
       }),
@@ -252,7 +255,7 @@ Deno.test("collaboration: attachments pass the upload limits, are stored for the
   const file = db.rows._File.find((x: any) => x.name === att.fileName);
   assertEquals(file?.ACL, { u1: { r: true, w: true } });
 
-  const list = await call(user("u2"), "GET", `/zen/attachments/Deal/${d1.objectId}`);
+  const list = await call(user("u2"), "GET", `/zen/attachments/Project/${d1.objectId}`);
   assertEquals(list.body.results.length, 1);
   assert(list.body.results[0].downloadUrl.startsWith("/files/signed/"));
   assertEquals(
@@ -265,51 +268,93 @@ Deno.test("timeline: 404 unless the record is readable; activities need an ACL t
   const { call, db, d1, d2 } = await setup();
   await call(user("u1"), "POST", "/zen/notes", {
     title: "n",
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d2.objectId,
   });
-  await db.create("Activity", { recordClassName: "Deal", recordId: d1.objectId, subject: "all" });
   await db.create("Activity", {
-    recordClassName: "Deal",
+    recordClassName: "Project",
+    recordId: d1.objectId,
+    subject: "all",
+  });
+  await db.create("Activity", {
+    recordClassName: "Project",
     recordId: d1.objectId,
     subject: "u2 only",
     ACL: { u2: { r: true } },
   });
   await call(user("u1"), "POST", "/zen/comments", {
     body: "c",
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: d1.objectId,
   });
 
-  assertEquals((await call(user("u2"), "GET", `/zen/timeline/Deal/${d2.objectId}`)).status, 404);
+  assertEquals((await call(user("u2"), "GET", `/zen/timeline/Project/${d2.objectId}`)).status, 404);
   assertEquals(
-    (await call(user("u1"), "GET", `/zen/timeline/Deal/${d2.objectId}`)).body.results.length,
+    (await call(user("u1"), "GET", `/zen/timeline/Project/${d2.objectId}`)).body.results.length,
     1,
   );
-  const u2 = await call(user("u2"), "GET", `/zen/timeline/Deal/${d1.objectId}`);
+  const u2 = await call(user("u2"), "GET", `/zen/timeline/Project/${d1.objectId}`);
   assertEquals(u2.body.results.map((x: any) => x._timelineType).sort(), ["Activity", "Comment"]);
   assertEquals(
     u2.body.results.find((x: any) => x._timelineType === "Activity").subject,
     "u2 only",
   );
-  const u1 = await call(user("u1"), "GET", `/zen/timeline/Deal/${d1.objectId}`);
+  const u1 = await call(user("u1"), "GET", `/zen/timeline/Project/${d1.objectId}`);
   assertEquals(u1.body.results.map((x: any) => x._timelineType), ["Comment"]);
   assertEquals(
-    (await call(master, "GET", `/zen/timeline/Deal/${d1.objectId}`)).body.results.length,
+    (await call(master, "GET", `/zen/timeline/Project/${d1.objectId}`)).body.results.length,
     3,
   );
 });
 
 Deno.test("collaboration and timeline: anonymous callers and API keys without a session are refused", async () => {
   const { call, d1 } = await setup();
-  assertEquals((await call(anon, "GET", `/zen/notes/Deal/${d1.objectId}`)).status, 401);
-  assertEquals((await call(keyOnly, "GET", `/zen/timeline/Deal/${d1.objectId}`)).status, 403);
+  assertEquals((await call(anon, "GET", `/zen/notes/Project/${d1.objectId}`)).status, 401);
+  assertEquals((await call(keyOnly, "GET", `/zen/timeline/Project/${d1.objectId}`)).status, 403);
   assertEquals(
     (await call(keyOnly, "POST", "/zen/comments", {
       body: "x",
-      targetClassName: "Deal",
+      targetClassName: "Project",
       targetId: d1.objectId,
     })).status,
     403,
+  );
+});
+
+Deno.test("record access: CRM records (closed to /classes) follow their own ACL and workspace", async () => {
+  const db = memDb();
+  const u = (id: string) => ({ master: false, user: { objectId: id, roles: [] } });
+  const mine = await db.create("Contact", { name: "c", ACL: { u1: { r: true, w: true } } });
+  const shared = await db.create("Contact", {
+    name: "s",
+    ACL: { u1: { r: true, w: true } },
+    workspaceId: "ws1",
+  });
+  const legacy = await db.create("Contact", { name: "no ACL" });
+  await db.create("WorkspaceMember", {
+    workspaceId: "ws1",
+    user: { __type: "Pointer", className: "_User", objectId: "u2" },
+    role: "guest",
+    status: "active",
+  });
+  // The schema would refuse a closed class; the CRM's rule decides instead.
+  const closed = { resolve: async () => ({ clp: { get: {}, find: {} } }) };
+  const can = (id: string, user: string) =>
+    canReadRecord({ db, schema: closed }, "Contact", id, u(user));
+  assertEquals(await can(mine.objectId, "u1"), true);
+  assertEquals(await can(mine.objectId, "u2"), false);
+  assertEquals(
+    await can(shared.objectId, "u2"),
+    true,
+    "a workspace member reads what is shared to it",
+  );
+  assertEquals(await can(shared.objectId, "u3"), false);
+  assertEquals(await can(legacy.objectId, "u1"), false, "no ACL: master only, as in the CRM");
+  assertEquals(
+    await canReadRecord({ db, schema: closed }, "Contact", legacy.objectId, {
+      master: true,
+      user: null,
+    }),
+    true,
   );
 });

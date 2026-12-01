@@ -76,7 +76,10 @@ clase (`targetClassName` y `targetId`). Decidí que se vean exactamente como el 
 añade solo si puede leer ese registro por `/classes`, con las mismas reglas que `GET /classes/:className/:objectId`
 (clase definida en el esquema, CLP `get` y ACL de lectura del objeto). Un registro que no puede leer, exista o no,
 es un 404, y también lo son sus notas. Las clases que empiezan por `_` y las colecciones internas de las piezas (su
-CLP solo deja a la master key) no sirven de destino. La comprobación no ejecuta los triggers `beforeFind` y
+CLP solo deja a la master key) no sirven de destino, salvo los registros de negocio de `crm`, `erp`, `calendarSync`
+y `emailSync` (`Contact`, `Deal`, `Invoice`, `CalendarEvent`, `MessageThread`…): esos siguen su propia regla, el ACL
+del registro o su workspace ([abajo](#registros-de-negocio-con-acl)), así que una nota en un contacto la ve quien ve el
+contacto. La comprobación no ejecuta los triggers `beforeFind` y
 `afterFind`: es un permiso, no una lectura. El código está en `zenith-backend/src/traits/rest/record-access.ts`.
 
 Siguen siendo `master`, y por qué:

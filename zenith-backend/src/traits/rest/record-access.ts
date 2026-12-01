@@ -10,10 +10,14 @@
  * 3. the CLP `get` of that class;
  * 4. the read ACL of the object.
  *
+ * The business records of crm, erp, calendarSync and emailSync are closed to `/classes` and have their own rule
+ * (rest/owned-records.ts: the record's ACL or its workspace); for those classes that rule decides.
+ *
  * Cloud Code `beforeFind`/`afterFind` triggers do not run: this is a permission check, not a read.
  */
 import { ZenithErrors } from "../../core/errors.ts";
 import { aclAllows, type Caller, clpAllows, isServerClass } from "./crud.guard.ts";
+import { canRead, OWNED_RECORD_CLASSES, workspacesOf } from "./owned-records.ts";
 
 const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -34,7 +38,10 @@ export function recordRef(
 
 /** What the check needs: the db layer and the schema trait (`resolve`). */
 export interface RecordAccessDeps {
-  db: { read: (className: string, objectId: string) => Promise<any> };
+  db: {
+    read: (className: string, objectId: string) => Promise<any>;
+    find?: (className: string, where: Record<string, unknown>) => Promise<any[]>;
+  };
   schema?: { resolve?: (className: string) => Promise<any> } | null;
 }
 
@@ -52,6 +59,15 @@ export async function canReadRecord(
   if (typeof className !== "string" || !CLASS_NAME.test(className)) return false;
   if (typeof objectId !== "string" || !OBJECT_ID.test(objectId)) return false;
   if (isServerClass(className)) return false;
+  if (OWNED_RECORD_CLASSES.has(className)) {
+    if (!caller.user) return false;
+    const doc = await deps.db.read(className, objectId);
+    if (!doc) return false;
+    const workspaces = typeof doc.workspaceId === "string"
+      ? await workspacesOf(deps.db, caller.user.objectId)
+      : new Map<string, string>();
+    return canRead(doc, { caller, workspaces });
+  }
   if (typeof deps.schema?.resolve !== "function") return false;
   const def = await deps.schema.resolve(className);
   if (!def || !clpAllows(def.clp, "get", caller)) return false;

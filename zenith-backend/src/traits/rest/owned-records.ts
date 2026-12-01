@@ -29,6 +29,26 @@ import {
 } from "./crud.guard.ts";
 import { callerOf } from "./crud.trait.ts";
 
+/**
+ * The classes kept with this model (crm, erp, calendarSync, emailSync). They are closed to `/classes`, so what hangs
+ * off them (notes, comments, tags, the timeline: rest/record-access.ts) is checked with {@link canRead} instead.
+ */
+export const OWNED_RECORD_CLASSES: ReadonlySet<string> = new Set([
+  "Contact",
+  "Lead",
+  "Deal",
+  "Account",
+  "Activity",
+  "ErpOrder",
+  "Invoice",
+  "CalendarChannel",
+  "CalendarEvent",
+  "CalendarSlot",
+  "EmailChannel",
+  "MessageThread",
+  "EmailMessage",
+]);
+
 /** Workspace roles that may change the records shared to their workspace. `guest` reads only. */
 export const WORKSPACE_WRITER_ROLES: readonly string[] = ["admin", "member"];
 

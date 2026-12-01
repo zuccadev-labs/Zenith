@@ -69,8 +69,8 @@ Deno.test({
       };
       const ana = await signup("ana"), bob = await signup("bob");
 
-      // Records: a Deal only ana reads, a public Deal, and a class whose CLP closes `get`.
-      for (const [cls, clp] of [["Deal", {}], ["Vault", { get: {}, find: {} }]] as const) {
+      // Records: a Project only ana reads, a public Project, and a class whose CLP closes `get`.
+      for (const [cls, clp] of [["Project", {}], ["Vault", { get: {}, find: {} }]] as const) {
         assertEquals(
           (await call("POST", `/schemas/${cls}`, {
             master: true,
@@ -79,9 +79,10 @@ Deno.test({
           200,
         );
       }
-      const mine = (await call("POST", "/classes/Deal", { token: ana.token, body: { name: "a" } }))
-        .body.objectId;
-      const open = (await call("POST", "/classes/Deal", {
+      const mine =
+        (await call("POST", "/classes/Project", { token: ana.token, body: { name: "a" } }))
+          .body.objectId;
+      const open = (await call("POST", "/classes/Project", {
         token: ana.token,
         body: { name: "b", ACL: { "*": { read: true } } },
       })).body.objectId;
@@ -91,16 +92,16 @@ Deno.test({
       // ── collaboration and timeline ────────────────────────────────────────────
       const note = await call("POST", "/zen/notes", {
         token: ana.token,
-        body: { title: "n", targetClassName: "Deal", targetId: mine },
+        body: { title: "n", targetClassName: "Project", targetId: mine },
       });
       assertEquals(note.status, 201, JSON.stringify(note.body));
       assertEquals(note.body.author.objectId, ana.id);
       assertEquals(
-        (await call("GET", `/zen/notes/Deal/${mine}`, { token: bob.token })).status,
+        (await call("GET", `/zen/notes/Project/${mine}`, { token: bob.token })).status,
         404,
       );
       assertEquals(
-        (await call("GET", `/zen/timeline/Deal/${mine}`, { token: bob.token })).status,
+        (await call("GET", `/zen/timeline/Project/${mine}`, { token: bob.token })).status,
         404,
       );
       assertEquals(
@@ -119,7 +120,7 @@ Deno.test({
       );
       const c = await call("POST", "/zen/comments", {
         token: bob.token,
-        body: { body: "hola", targetClassName: "Deal", targetId: open },
+        body: { body: "hola", targetClassName: "Project", targetId: open },
       });
       assertEquals(c.status, 201);
       assertEquals(
@@ -129,13 +130,13 @@ Deno.test({
         })).status,
         403,
       );
-      const tl = await call("GET", `/zen/timeline/Deal/${open}`, { token: ana.token });
+      const tl = await call("GET", `/zen/timeline/Project/${open}`, { token: ana.token });
       assertEquals(tl.body.results.map((x: any) => x._timelineType), ["Comment"]);
 
       // ── views ─────────────────────────────────────────────────────────────────
       const view = await call("POST", "/zen/views", {
         token: ana.token,
-        body: { name: "v", objectType: "Deal", sorts: [{ fieldName: "name" }] },
+        body: { name: "v", objectType: "Project", sorts: [{ fieldName: "name" }] },
       });
       assertEquals(view.status, 201);
       assertEquals(view.body.owner.objectId, ana.id);
@@ -172,14 +173,14 @@ Deno.test({
 
       // ── search, csv export and graphql: through the CRUD, as /classes ─────────
       const searched = async (token: string, q: string) =>
-        (await call("GET", `/zen/search?types=Deal,Vault&q=${q}`, { token })).body.results
+        (await call("GET", `/zen/search?types=Project,Vault&q=${q}`, { token })).body.results
           .map((r: any) => r.objectId).sort();
-      assertEquals(await searched(bob.token, ""), [open], "bob reads only the public deal");
+      assertEquals(await searched(bob.token, ""), [open], "bob reads only the public project");
       assertEquals(await searched(ana.token, ""), [mine, open].sort());
       assertEquals(await searched(ana.token, "B"), [open], "case-insensitive $regex in MongoDB");
       const csv = await handler!(
         Object.assign(
-          new Request(`http://zenith.test/zen/csv/export/Deal?fields=name`, {
+          new Request(`http://zenith.test/zen/csv/export/Project?fields=name`, {
             headers: { "X-Parse-Application-Id": appId, "X-Parse-Session-Token": bob.token },
           }),
           { __socketAddr: { hostname: "198.51.100.41" } },
@@ -188,7 +189,7 @@ Deno.test({
       assertEquals((await csv.text()).trim().split("\n"), ["name", "b"]);
       const gql = await call("POST", "/graphql", {
         token: bob.token,
-        body: { query: `{ find(className: "Deal") { results } }` },
+        body: { query: `{ find(className: "Project") { results } }` },
       });
       assertEquals(gql.body.data.find.results.map((r: any) => r.objectId), [open]);
       const gqlVault = await call("POST", "/graphql", {
@@ -203,12 +204,12 @@ Deno.test({
       assertEquals(
         (await call("POST", `/zen/tags/${tag.body.objectId}/assign`, {
           token: ana.token,
-          body: { targetClassName: "Deal", targetId: mine },
+          body: { targetClassName: "Project", targetId: mine },
         })).status,
         201,
       );
       assertEquals(
-        (await call("GET", `/zen/tags/record/Deal/${mine}`, { token: bob.token })).status,
+        (await call("GET", `/zen/tags/record/Project/${mine}`, { token: bob.token })).status,
         404,
       );
       assertEquals((await call("GET", "/zen/tags", { token: bob.token })).body.results, []);

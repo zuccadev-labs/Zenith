@@ -19,7 +19,7 @@ function setup() {
   const registered: any[] = [];
   const schema = {
     resolve: async (c: string) =>
-      c === "Deal"
+      c === "Project"
         ? { className: c, clp: {} }
         : c === "Vault"
         ? { className: c, clp: { get: {} } }
@@ -48,8 +48,8 @@ async function seed(db: ReturnType<typeof memDb>) {
       status,
     });
   }
-  const pub = await db.create("Deal", { name: "public deal" });
-  const priv = await db.create("Deal", { name: "u1 only", ACL: { u1: { r: true, w: true } } });
+  const pub = await db.create("Project", { name: "public project" });
+  const priv = await db.create("Project", { name: "u1 only", ACL: { u1: { r: true, w: true } } });
   const vault = await db.create("Vault", { name: "closed by CLP" });
   return { pub: pub.objectId, priv: priv.objectId, vault: vault.objectId };
 }
@@ -131,19 +131,19 @@ Deno.test("tags: assignments only touch records the caller can read", async () =
   const assign = (u: string, targetClassName: string, targetId: unknown) =>
     call(user(u), "POST", `/zen/tags/${t.objectId}/assign`, { targetClassName, targetId });
 
-  assertEquals((await assign("u2", "Deal", r.pub)).status, 201);
-  assertEquals((await assign("u2", "Deal", r.priv)).status, 404, "u2 cannot read it");
-  assertEquals((await assign("u1", "Deal", r.priv)).status, 201);
+  assertEquals((await assign("u2", "Project", r.pub)).status, 201);
+  assertEquals((await assign("u2", "Project", r.priv)).status, 404, "u2 cannot read it");
+  assertEquals((await assign("u1", "Project", r.priv)).status, 201);
   assertEquals((await assign("u1", "Vault", r.vault)).status, 404, "CLP get closed");
   assertEquals((await assign("u1", "_User", "u1")).status, 404, "server class");
-  assertEquals((await assign("u1", "Deal", { $ne: null })).status, 400);
-  assertEquals((await assign("u3", "Deal", r.pub)).status, 404, "u3 cannot read the tag");
+  assertEquals((await assign("u1", "Project", { $ne: null })).status, 400);
+  assertEquals((await assign("u3", "Project", r.pub)).status, 404, "u3 cannot read the tag");
 
   const records = async (u: string) =>
     (await call(user(u), "GET", `/zen/tags/${t.objectId}/records`)).body.results
       .map((a: Doc) => a.targetId).sort();
   assertEquals(await records("u1"), [r.pub, r.priv].sort());
-  assertEquals(await records("u2"), [r.pub], "the private deal is filtered out");
+  assertEquals(await records("u2"), [r.pub], "the private project is filtered out");
   assertEquals(
     (await call(master, "GET", `/zen/tags/${t.objectId}/records`)).body.results.length,
     2,
@@ -152,13 +152,13 @@ Deno.test("tags: assignments only touch records the caller can read", async () =
   // Tags of a record: only if the record is readable, and only the tags the caller may read.
   const personal = (await call(user("u2"), "POST", "/zen/tags", { name: "u2 private" })).body;
   await call(user("u2"), "POST", `/zen/tags/${personal.objectId}/assign`, {
-    targetClassName: "Deal",
+    targetClassName: "Project",
     targetId: r.pub,
   });
   const on = async (
     u: string,
     id: string,
-  ) => (await call(user(u), "GET", `/zen/tags/record/Deal/${id}`));
+  ) => (await call(user(u), "GET", `/zen/tags/record/Project/${id}`));
   assertEquals((await on("u1", r.pub)).body.results.map((x: Doc) => x.name), ["team"]);
   assertEquals(
     (await on("u2", r.pub)).body.results.map((x: Doc) => x.name).sort(),
@@ -168,7 +168,7 @@ Deno.test("tags: assignments only touch records the caller can read", async () =
 
   assertEquals(
     (await call(user("u2"), "POST", `/zen/tags/${t.objectId}/unassign`, {
-      targetClassName: "Deal",
+      targetClassName: "Project",
       targetId: r.priv,
     })).status,
     404,

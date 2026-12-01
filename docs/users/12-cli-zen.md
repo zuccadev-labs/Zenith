@@ -127,8 +127,10 @@ reiniciar `zen dev`. Después:
 
 Lo aplicado queda en la clase `_Migration`. Un intento fallido también deja su registro, con `status: "failed"`,
 pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. Un `run` o un `rollback` mientras otro está en
-marcha en el mismo proceso responde 409. Las migraciones no se aplican solas al arrancar: lo decides tú con
-`zen migrate run`.
+marcha en el mismo proceso responde 409. En un proyecto `zen` las migraciones no se aplican solas al arrancar: lo
+decides tú con `zen migrate run`. La imagen del servidor multi-app (`zenith-backend/src/mod.ts` con
+`apps.config.ts`) sí aplica al arrancar las que tiene registradas: la del esquema inicial y las de las piezas
+(`crm_001_owner_acl`, `erp_001_order_class`…).
 
 ### `zen api-keys`
 
