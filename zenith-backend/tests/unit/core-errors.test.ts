@@ -110,15 +110,6 @@ Deno.test("ZenithErrors.rateLimited - 429 status", () => {
   assertEquals(err.httpStatus, 429);
 });
 
-// ─── ZenithErrors factory: traitContractViolation ───────────────────────────
-
-Deno.test("ZenithErrors.traitContractViolation - mentions provider and consumer", () => {
-  const err = ZenithErrors.traitContractViolation("mongo", "auth");
-  assertEquals(err.httpStatus, 500);
-  assertStringIncludes(err.message, "mongo");
-  assertStringIncludes(err.message, "auth");
-});
-
 // ─── ZenithErrors factory: domain-specific ───────────────────────────────────
 
 Deno.test("ZenithErrors.streamNotFound - 404", () => {
@@ -133,12 +124,6 @@ Deno.test("ZenithErrors.ldapConnectionFailed - 503", () => {
   assertEquals(err.code, ZenithErrorCode.LDAP_CONNECTION_FAILED);
   assertEquals(err.httpStatus, 503);
   assertStringIncludes(err.message, "ldap.corp.local");
-});
-
-Deno.test("ZenithErrors.liveQueryUnauthorized - 403", () => {
-  const err = ZenithErrors.liveQueryUnauthorized("no subscription");
-  assertEquals(err.code, ZenithErrorCode.LIVEQUERY_UNAUTHORIZED);
-  assertEquals(err.httpStatus, 403);
 });
 
 // ─── ZenithErrors factory: validation ────────────────────────────────────────

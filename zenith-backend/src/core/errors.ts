@@ -178,13 +178,6 @@ export const ZenithErrors = {
       429,
     ),
 
-  traitContractViolation: (provider: string, consumer: string) =>
-    new ZenithError(
-      ZenithErrorCode.MISSING_PROVIDER,
-      `Trait contract violation: '${consumer}' requires '${provider}' but no trait provides it.`,
-      500,
-    ),
-
   streamNotFound: (streamId: string) =>
     new ZenithError(
       ZenithErrorCode.STREAM_NOT_FOUND,
@@ -198,9 +191,6 @@ export const ZenithErrors = {
       `Failed to connect to LDAP server at '${host}'.`,
       503,
     ),
-
-  liveQueryUnauthorized: (reason = "LiveQuery Subscription Unauthorized") =>
-    new ZenithError(ZenithErrorCode.LIVEQUERY_UNAUTHORIZED, reason, 403),
 
   /** 400 — Generic invalid input or missing required field */
   invalidRequest: (detail: string) => new ZenithError(ZenithErrorCode.INVALID_QUERY, detail, 400),

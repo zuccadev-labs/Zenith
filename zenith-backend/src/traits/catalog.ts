@@ -141,7 +141,8 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "mediaStream",
     group: "platform",
     default: true,
-    summary: "Streaming de medios WebRTC (WHIP/WHEP)",
+    summary:
+      "Salas de medios (señalización WebRTC por WebSocket en /media/:roomId) y streams HLS (/streams/*)",
     traits: [MediaStreamTrait],
   },
   {

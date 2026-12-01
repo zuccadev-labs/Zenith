@@ -93,14 +93,14 @@ try {
 |---|---|---|
 | `LIVEQUERY_SOCKET_CLOSED` | 300 | Se cerró el WebSocket de LiveQuery |
 | `LIVEQUERY_SUBSCRIPTION_ERROR` | 301 | No se pudo suscribir a la consulta |
-| `LIVEQUERY_UNAUTHORIZED` | 302 | Sin permiso para suscribirse a esa consulta |
+| `LIVEQUERY_UNAUTHORIZED` | 302 | Reservado. Una suscripción sin permiso responde 119 (`OPERATION_FORBIDDEN`), como `/classes` |
 | `LIVEQUERY_QUOTA_EXCEEDED` | 303 | Demasiadas suscripciones en la conexión |
 
 ## Zenith: medios (350 a 399)
 
 | Nombre | Código | Significado |
 |---|---|---|
-| `STREAM_NOT_FOUND` | 350 | El stream no existe |
+| `STREAM_NOT_FOUND` | 350 | El canal no tiene un stream activo (`/streams/:channelId/stop` y `manifest.m3u8`, con 404) |
 | `STREAM_CODEC_UNSUPPORTED` | 351 | Códec no soportado |
 | `STREAM_QUOTA_EXCEEDED` | 352 | Sala llena, o demasiadas salas en el servidor |
 | `RECORDING_FAILED` | 353 | Falló la grabación |
@@ -120,7 +120,7 @@ try {
 
 | Nombre | Código | Significado |
 |---|---|---|
-| `TRAIT_CONTRACT_VIOLATION` | 500 | Falta una capacidad obligatoria al componer |
+| `TRAIT_CONTRACT_VIOLATION` | 500 | Reservado. Una capacidad obligatoria que falta al componer detiene el arranque; no llega a una respuesta |
 | `TRAIT_CONFLICT` | 501 | Dos traits proveen la misma capacidad |
 | `MISSING_PROVIDER` | 502 | Ningún trait provee una capacidad que se pidió |
 
