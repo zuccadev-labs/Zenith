@@ -1,5 +1,11 @@
 /**
  * SaaS billing over a payments adapter (Stripe): customers, subscriptions, metered usage, invoices and the provider's webhook.
+ *
+ * Subscriptions are mirrored in `_BillingSubscription` (one document per provider subscription: `userId`,
+ * `customerId`, `status`, `priceIds`, `currentPeriodEnd`), written when `createSubscription` succeeds and on every
+ * verified `customer.subscription.*` webhook event, so other pieces ask `hasActiveSubscription(userId)` without
+ * calling the provider. The user comes from `_BillingCustomer` (the customer created by `createCustomer`) or from
+ * the subscription's `metadata.userId`.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { BillingAdapter } from "../../adapters/billing/types.ts";
@@ -19,6 +25,35 @@ export interface BillingEvent {
 export type BillingEventHandler = (event: BillingEvent) => void | Promise<void>;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+const SUBSCRIPTIONS = "_BillingSubscription";
+/** Provider statuses that entitle the user (Stripe: `active` and `trialing`). */
+export const ENTITLING_STATUSES = ["active", "trialing"];
+
+/** A provider subscription object (Stripe's shape), reduced to what `_BillingSubscription` keeps. */
+export function subscriptionRecord(sub: Record<string, any>): {
+  subscriptionId: string;
+  customerId: string;
+  status: string;
+  priceIds: string[];
+  currentPeriodEnd: string | null;
+  metadataUserId: string | null;
+} | null {
+  if (typeof sub?.id !== "string") return null;
+  const customer = typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
+  if (typeof customer !== "string") return null;
+  const items: any[] = Array.isArray(sub.items?.data) ? sub.items.data : [];
+  // Since 2025-03-31 the billing period lives on each item, not on the subscription.
+  const end = items[0]?.current_period_end ?? sub.current_period_end;
+  return {
+    subscriptionId: sub.id,
+    customerId: customer,
+    status: String(sub.status ?? "unknown"),
+    priceIds: items.map((i) => i?.price?.id).filter((x) => typeof x === "string"),
+    currentPeriodEnd: typeof end === "number" ? new Date(end * 1000).toISOString() : null,
+    metadataUserId: typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null,
+  };
+}
 
 const notConfigured = () =>
   json({
@@ -69,6 +104,18 @@ export const BillingTrait = createTraitDescriptor({
       return adapter;
     };
 
+    /** Stores (or updates) the mirror of one provider subscription. */
+    const saveSubscription = async (rec: NonNullable<ReturnType<typeof subscriptionRecord>>) => {
+      const customer = await db.findOne("_BillingCustomer", { stripeCustomerId: rec.customerId });
+      const userId = customer?.userId ?? rec.metadataUserId;
+      const { metadataUserId: _m, ...fields } = rec;
+      await db.upsert(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId }, {
+        ...fields,
+        ...(userId ? { userId: String(userId) } : {}),
+        syncedAt: new Date().toISOString(),
+      });
+    };
+
     const traitApi = {
       get adapter() {
         return adapter;
@@ -103,11 +150,43 @@ export const BillingTrait = createTraitDescriptor({
         return { customerId, userId };
       },
 
-      createSubscription: (
+      /** Subscribes at the provider and mirrors the subscription in `_BillingSubscription`. */
+      createSubscription: async (
         customerId: string,
         priceId: string,
         options: { trialDays?: number } = {},
-      ) => need().createSubscription(customerId, priceId, options),
+      ) => {
+        const sub = await need().createSubscription(customerId, priceId, options);
+        await saveSubscription({
+          subscriptionId: sub.subscriptionId,
+          customerId,
+          status: sub.status,
+          priceIds: [priceId],
+          currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
+          metadataUserId: null,
+        });
+        return sub;
+      },
+
+      /**
+       * Whether `userId` has a subscription in an entitling status (`active`, `trialing`) whose period has not
+       * ended, by the mirror in `_BillingSubscription`. `priceIds` narrows it to subscriptions to those prices.
+       */
+      hasActiveSubscription: async (
+        userId: string,
+        opts: { priceIds?: string[]; now?: Date } = {},
+      ): Promise<boolean> => {
+        if (typeof userId !== "string" || !userId) return false;
+        const at = (opts.now ?? new Date()).getTime();
+        const subs: any[] = await db.find(SUBSCRIPTIONS, { userId });
+        return subs.some((s) =>
+          ENTITLING_STATUSES.includes(s.status) &&
+          (!s.currentPeriodEnd || Date.parse(s.currentPeriodEnd) > at) &&
+          (!opts.priceIds?.length ||
+            (Array.isArray(s.priceIds) &&
+              s.priceIds.some((p: string) => opts.priceIds!.includes(p))))
+        );
+      },
 
       /** Usage of a metered price: one Stripe billing meter event (`eventName` is the meter's). */
       recordUsage: (
@@ -140,6 +219,11 @@ export const BillingTrait = createTraitDescriptor({
         }
         if (await db.findOne("_BillingEvent", { eventId: event.id })) {
           return json({ received: true, duplicate: true });
+        }
+        // The subscription mirror first, so the handlers already see the new status.
+        if (event.type.startsWith("customer.subscription.")) {
+          const rec = subscriptionRecord(event.data?.object ?? {});
+          if (rec) await saveSubscription(rec);
         }
         for (const h of [...(handlers.get(event.type) ?? []), ...(handlers.get("*") ?? [])]) {
           await h(event);
