@@ -12,6 +12,51 @@ import { RESTController } from "../rest/RESTController.js";
 
 export type CRMPointer = { __type: "Pointer"; className: string; objectId: string };
 
+/** A Parse ACL: user ids or `role:Name` → read/write. `*` is refused by the server for CRM records. */
+export type CRMAcl = Record<string, { read?: boolean; write?: boolean }>;
+
+/**
+ * What a user may send for a contact, as the server's allowlist reads it (any other field is a 142). The server
+ * sets `owner` (the session user), `score` and the timestamps; `workspaceId` shares the record with that workspace.
+ */
+export interface CRMContactInput {
+  name: string;
+  email: string;
+  phone?: string | null;
+  company?: string | null;
+  title?: string | null;
+  tags?: string[];
+  source?: "manual" | "web" | "import" | "referral" | "campaign";
+  notes?: string | null;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
+}
+
+/** What a user may send for a lead. `contactId` must be a contact the user can read. */
+export interface CRMLeadInput {
+  contactId: string;
+  stage?: "new" | "contacted" | "qualified" | "proposal" | "negotiation" | "won" | "lost";
+  value?: number;
+  currency?: string;
+  probability?: number;
+  closeDate?: string | null;
+  lostReason?: string | null;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
+}
+
+/** What a user may send for a deal. The server sets `owner`, `wonAt` and `lostAt`. */
+export interface CRMDealInput {
+  title: string;
+  stage: string;
+  pipeline?: string;
+  amount?: number;
+  currency?: string;
+  closeDate?: string | null;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
+}
+
 export interface CRMContact {
   objectId?: string;
   name: string;
@@ -21,9 +66,11 @@ export interface CRMContact {
   title?: string;
   tags?: string[];
   source?: "manual" | "web" | "import" | "referral" | "campaign";
-  score?: number;
+  readonly score?: number;
   notes?: string;
-  owner?: CRMPointer;
+  readonly owner?: CRMPointer;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -31,14 +78,16 @@ export interface CRMContact {
 export interface CRMLead {
   objectId?: string;
   contact: CRMPointer;
-  owner: CRMPointer;
+  readonly owner: CRMPointer;
   stage?: "new" | "contacted" | "qualified" | "proposal" | "negotiation" | "won" | "lost";
   value?: number;
   currency?: string;
   probability?: number;
   closeDate?: string;
   lostReason?: string;
-  score?: number;
+  readonly score?: number;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -50,10 +99,12 @@ export interface CRMDeal {
   pipeline?: string;
   amount?: number;
   currency?: string;
-  owner?: CRMPointer;
+  readonly owner?: CRMPointer;
   closeDate?: string;
-  wonAt?: string;
-  lostAt?: string;
+  readonly wonAt?: string;
+  readonly lostAt?: string;
+  workspaceId?: string | null;
+  ACL?: CRMAcl;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -127,12 +178,12 @@ export class ZenithCRM {
     },
 
     /** Crea un nuevo contacto CRM. Requiere: name, email. */
-    async create(data: Omit<CRMContact, "objectId" | "createdAt" | "updatedAt">): Promise<CRMContact> {
+    async create(data: CRMContactInput): Promise<CRMContact> {
       return RESTController.request("POST", "/zen/crm/contacts", data);
     },
 
     /** Actualiza un contacto existente de forma parcial (PATCH semantics vía PUT). */
-    async update(objectId: string, data: Partial<CRMContact>): Promise<CRMContact> {
+    async update(objectId: string, data: Partial<CRMContactInput>): Promise<CRMContact> {
       return RESTController.request("PUT", `/zen/crm/contacts/${objectId}`, data);
     },
 
@@ -165,12 +216,12 @@ export class ZenithCRM {
      * Crea un nuevo lead. Requiere `contactId` (objectId del contacto).
      * El `owner` se asigna automáticamente desde la sesión si no se provee.
      */
-    async create(data: { contactId: string; value?: number; stage?: CRMLead["stage"]; currency?: string; probability?: number; closeDate?: string }): Promise<CRMLead> {
+    async create(data: CRMLeadInput): Promise<CRMLead> {
       return RESTController.request("POST", "/zen/crm/leads", data);
     },
 
     /** Actualiza un lead. */
-    async update(objectId: string, data: Partial<CRMLead>): Promise<CRMLead> {
+    async update(objectId: string, data: Partial<CRMLeadInput>): Promise<CRMLead> {
       return RESTController.request("PUT", `/zen/crm/leads/${objectId}`, data);
     },
 
@@ -219,12 +270,12 @@ export class ZenithCRM {
      * Crea un deal. Requiere: title, stage.
      * El owner se asigna desde la sesión activa.
      */
-    async create(data: Omit<CRMDeal, "objectId" | "createdAt" | "updatedAt">): Promise<CRMDeal> {
+    async create(data: CRMDealInput): Promise<CRMDeal> {
       return RESTController.request("POST", "/zen/crm/deals", data);
     },
 
     /** Actualiza un deal. */
-    async update(objectId: string, data: Partial<CRMDeal>): Promise<CRMDeal> {
+    async update(objectId: string, data: Partial<CRMDealInput>): Promise<CRMDeal> {
       return RESTController.request("PUT", `/zen/crm/deals/${objectId}`, data);
     },
 

@@ -44,14 +44,20 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   (ADR-013). `{ requireUser: true }` opens it to signed-in users and to API keys with
   `functions:invoke`; a role requirement (`requireAnyUserRoles`, `requireAllUserRoles`) opens it to
   users with those roles, never to an API key alone; `{ public: true }` opens it to anyone.
-- **Files:** uploading (`ZenithFile.save()`) is master-only, so from a browser it fails. To hand a
-  file to a client, a trusted backend asks for a signed URL (`GET /zen/files/:filename/url`, master
-  key); that URL opens with no headers until it expires.
+- **Files:** a signed-in user uploads with `ZenithFile.save()`, within the app's size and type limits;
+  the answer carries a signed URL that opens with no headers for an hour. The uploader renews it
+  (`GET /zen/files/:filename/url`) and shares the file by changing its ACL
+  (`PUT /zen/files/:filename/acl`); the users it lets read renew their own URL.
 - **LiveQuery and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
   events of a query filtered by the class CLP and each object's ACL; `ZenithMediaRoom` needs a session
   to join a room.
-- **Server-only routes:** the business modules (CRM, ERP, notifications…) are master-only today
-  (ADR-013), so from a browser they fail.
+- **Business modules:** open to signed-in users where the server can tell whose data it is: CRM
+  (`ZenithCRM`: contacts, leads and deals you own or that are shared with your workspace), ERP for
+  reading your own orders and invoices, notifications, favorites, tags, workspace, views, notes and
+  comments, the blog and forum, calendar and email sync, search, CSV export and GraphQL (through the
+  same ACL and CLP as `/classes`). The rest (ERP writes, automation, infrastructure) stays master-only,
+  so from a browser it fails. The server's table, piece by piece, is in the access docs
+  (`docs/users/04-acceso-y-api-keys.md`).
 - **API keys** (`restApiKey`): an `sk_` key belongs in trusted backends, never in a browser. A key
   only does what its scopes allow. Created without `--scopes`, it gets its type's defaults: a `pk_`
   key then reads and its writes answer 403; with explicit scopes it does what they say.

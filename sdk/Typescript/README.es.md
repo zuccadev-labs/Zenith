@@ -44,14 +44,19 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con
   `functions:invoke`; un requisito de roles (`requireAnyUserRoles`, `requireAllUserRoles`) la abre a los usuarios
   con esos roles, nunca a una API key sola; `{ public: true }` la abre a cualquiera.
-- **Archivos:** subir (`ZenithFile.save()`) es solo de master, así que desde un navegador falla. Para darle un
-  archivo a un cliente, un backend de confianza pide una URL firmada (`GET /zen/files/:filename/url`, master
-  key); esa URL se abre sin cabeceras hasta que caduca.
+- **Archivos:** un usuario con sesión sube con `ZenithFile.save()`, dentro de los límites de tamaño y tipo de la
+  app; la respuesta trae una URL firmada que se abre sin cabeceras durante una hora. Quien lo subió la renueva
+  (`GET /zen/files/:filename/url`) y lo comparte cambiando su ACL (`PUT /zen/files/:filename/acl`); los usuarios a
+  los que da lectura renuevan su propia URL.
 - **LiveQuery y la sala de medios:** abiertas a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
   eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `ZenithMediaRoom` pide sesión
   para entrar en una sala.
-- **Rutas solo de servidor:** los módulos de negocio (CRM, ERP, notificaciones…) son solo de master hoy (ADR-013),
-  así que desde un navegador fallan.
+- **Módulos de negocio:** abiertos a usuarios con sesión donde el servidor sabe de quién es cada dato: el CRM
+  (`ZenithCRM`: contactos, leads y deals tuyos o compartidos con tu workspace), el ERP para leer tus órdenes y
+  facturas, notificaciones, favoritos, etiquetas, workspace, vistas, notas y comentarios, blog y foro, la
+  sincronización de calendario y correo, la búsqueda, la exportación CSV y GraphQL (con el mismo ACL y CLP que
+  `/classes`). Lo demás (escribir en el ERP, automatizaciones, infraestructura) sigue siendo de master, así que
+  desde un navegador falla. La tabla del servidor, pieza por pieza, está en `docs/users/04-acceso-y-api-keys.md`.
 - **API keys** (`restApiKey`): una key `sk_` va en backends de confianza, nunca en un navegador. Una key solo
   hace lo que permiten sus scopes. Creada sin `--scopes`, recibe los de su tipo por defecto: una key `pk_`
   entonces lee y sus escrituras responden 403; con scopes explícitos hace lo que estos dicen.
