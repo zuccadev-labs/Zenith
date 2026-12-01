@@ -9,6 +9,7 @@
 
 import type { ZenithRequestContext } from "./types.ts";
 import type { RouteHandler } from "./pipeline.ts";
+import { zenithContext } from "./context.ts";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -204,7 +205,12 @@ export class ZenithRouter {
         if (refusal) return refusal;
         const params = (match.pathname.groups ?? {}) as Record<string, string>;
         const enrichedCtx = { ...ctx, params, ...callerFields(ctx) };
-        return await route.handler(req, enrichedCtx);
+        // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
+        // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
+        return await zenithContext.run(
+          { appId: ctx.appId, auth: ctx.auth },
+          () => route.handler(req, enrichedCtx),
+        );
       }
       // 404 si no hay match
       return new Response(

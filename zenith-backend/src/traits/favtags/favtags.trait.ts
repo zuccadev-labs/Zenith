@@ -1,4 +1,3 @@
-// deno-lint-ignore-file no-unused-vars
 /**
  * Favorites & Tags Trait — Favoritos + Etiquetas transversales.
  *

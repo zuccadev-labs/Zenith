@@ -17,7 +17,6 @@
  */
 
 import type { ZenithAuthContext, ZenithObject, ZenithPluginsRegistry } from "./types.ts";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
 import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
@@ -26,19 +25,9 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
-/**
- * AsyncLocalStorage multi-tenant para el contexto de la request actual.
- * Se usa internamente para resolver el appId activo, la auth y el flag de master key.
- * Los desarrolladores NO deberían acceder a esto directamente; usan `Zen.DB`,
- * `Zen.Cloud`, etc. que lo resuelven automáticamente.
- *
- * @example
- * const ctx = zenithContext.getStore();
- * if (ctx) console.log(ctx.appId, ctx.auth?.userId);
- */
-export const zenithContext = new AsyncLocalStorage<
-  { appId: string; auth?: ZenithAuthContext; masterKey?: boolean }
->();
+/** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
+export { zenithContext } from "./context.ts";
+import { zenithContext } from "./context.ts";
 
 /**
  * Registro de Apps para Cross-Tenant Queries en la misma RAM.

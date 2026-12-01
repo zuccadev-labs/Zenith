@@ -1,0 +1,21 @@
+/**
+ * @module @zenith/core/context
+ *
+ * The request Cloud Code runs in: the app, the caller's auth and whether it holds the master key. The router opens it
+ * for every request it dispatches (core/router.ts), so `Zen.DB`, triggers and functions see the app and the user of
+ * the request that reached them, across every `await`.
+ *
+ * The router never sets `masterKey`: as in Parse Server, a Cloud Code query does not inherit the caller's master key;
+ * it asks for it with `useMasterKey`. Code outside a request (jobs, timers, boot) has no context and `Zen.DB` falls
+ * back to the first registered app, anonymous.
+ */
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ZenithAuthContext } from "./types.ts";
+
+export interface ZenithContext {
+  appId: string;
+  auth?: ZenithAuthContext;
+  masterKey?: boolean;
+}
+
+export const zenithContext = new AsyncLocalStorage<ZenithContext>();
