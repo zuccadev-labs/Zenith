@@ -12,7 +12,7 @@ cada servidor lo documenta en la `security` de cada operación.
 
 | Acceso | Quién entra | Ejemplos |
 |---|---|---|
-| `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files` |
+| `public` | Cualquiera, sin credenciales | `/health`, `/openapi.json`, `/login`, `POST /users`, una URL firmada de `/files`, `POST /billing/webhook` (lo autentica la firma de Stripe) |
 | `user` | Una sesión de usuario, o una API key cuyos scopes cubran el de la ruta | `/classes`, `/batch`, funciones con `requireUser`, subir a `/files` |
 | `master` | La master key desde localhost, o un `Zen-Internal-Token` desde cualquier sitio | `/schemas`, descargar y borrar en `/files`, `/zen/*`, los módulos de negocio |
 

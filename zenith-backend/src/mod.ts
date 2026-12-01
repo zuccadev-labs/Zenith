@@ -59,13 +59,13 @@ import { internalTokenPolicy } from "./security/internal-token.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createNeo4jAdapter } from "./adapters/database/neo4j.adapter.ts";
-import { createStripeAdapter } from "./adapters/billing/stripe.adapter.ts";
+import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import "./adapters/lux-cache.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
-import type { BillingMeteringService, CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
+import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
 import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
 
@@ -523,9 +523,17 @@ export async function createZenithApp(
     }
 
     if (config.features?.saas) {
-      const stripePlugin = createStripeAdapter(Deno.env.get("STRIPE_API_KEY") || "sk_test_mock");
-      const billing = engine["billing-metering"] as BillingMeteringService | undefined;
-      if (billing?.injectAdapter) billing.injectAdapter(stripePlugin);
+      // Production refuses to boot without the key and the webhook secret; development leaves billing off.
+      const stripe = resolveStripeConfig({
+        apiKey: Deno.env.get("STRIPE_API_KEY"),
+        webhookSecret: Deno.env.get("STRIPE_WEBHOOK_SECRET"),
+      }, productionMode);
+      const billing = engine["billing"] as { useAdapter?: (a: unknown) => void } | undefined;
+      if (stripe && billing?.useAdapter) {
+        billing.useAdapter(
+          createStripeAdapter(stripe.apiKey, { webhookSecrets: stripe.webhookSecrets }),
+        );
+      }
     }
 
     if (config.features?.e2ee_media) {

@@ -1,6 +1,6 @@
 /**
  * In-memory db with the calls of the common `db` layer that the outbox, the queue, webhooks and hooks
- * use: find/read/create/update/updateIf/upsert/delete, with top-level equality filters (a missing field
+ * use: find/findOne/read/create/update/updateIf/upsert/delete, with top-level equality filters (a missing field
  * equals null, as in MongoDB). Shared by the unit tests.
  */
 export function fakeDb() {
@@ -17,6 +17,8 @@ export function fakeDb() {
     rows,
     find: async (c: string, where: Record<string, unknown> = {}) =>
       table(c).filter((r) => match(r, where)).map((r) => structuredClone(r)),
+    findOne: async (c: string, where: Record<string, unknown> = {}) =>
+      structuredClone(table(c).find((r) => match(r, where)) ?? null),
     read: async (c: string, id: string) =>
       structuredClone(table(c).find((r) => r.objectId === id) ?? null),
     create: async (c: string, data: Record<string, any>) => {
