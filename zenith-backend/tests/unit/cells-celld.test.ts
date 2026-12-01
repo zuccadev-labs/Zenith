@@ -73,7 +73,7 @@ async function inProcess(token: string | null = "s3cret") {
     provider,
     worker,
     client: (t = token ?? "x") =>
-      new CelldCellsClient({ url: "http://celld.test/", token: t, fetch: worker as typeof fetch }),
+      new CelldCellsClient({ url: "https://celld.test/", token: t, fetch: worker as typeof fetch }),
     async close() {
       await provider.close();
       await Deno.remove(dir, { recursive: true });
@@ -144,7 +144,7 @@ Deno.test("celld provider: off unless marked experimental, and needs a token", a
     );
     api.configure({
       provider: "celld",
-      celld: { url: "http://x", token: "t", experimental: true },
+      celld: { url: "https://x", token: "t", experimental: true },
     });
     assertEquals(api.provider, "celld");
     assertEquals(api.local(), null);
@@ -152,6 +152,78 @@ Deno.test("celld provider: off unless marked experimental, and needs a token", a
   } finally {
     await api.close();
   }
+});
+
+Deno.test("celld client: the token never travels over plain http except to loopback", async () => {
+  const mk = (url: string) => new CelldCellsClient({ url, token: "t", fetch: (() => {}) as any });
+  for (const url of ["http://celld.example.com", "http://10.0.0.5:8787", "http://[fd00::1]:80"]) {
+    assertThrows(() => mk(url), CellError, "must use https");
+  }
+  assertThrows(() => mk("ftp://celld.example.com"), CellError, "must be https");
+  assertThrows(() => mk("not a url"), CellError, "not a URL");
+  for (
+    const url of [
+      "https://celld.example.com/",
+      "http://localhost:8787",
+      "http://celld.localhost",
+      "http://127.0.0.1:8787",
+      "http://127.1.2.3",
+      "http://[::1]:8787",
+    ]
+  ) mk(url);
+  // The provider checks it when configured, so a bad URL stops the boot.
+  const api = createCellsApi({ appId: "celld-url-test" });
+  try {
+    assertThrows(
+      () =>
+        api.configure({
+          provider: "celld",
+          celld: { url: "http://celld.internal:8787", token: "t", experimental: true },
+        }),
+      CellError,
+      "must use https",
+    );
+  } finally {
+    await api.close();
+  }
+});
+
+Deno.test("celld client: unreachable is 502 remote, slow is 504 timeout, a rejected token is 502", async () => {
+  const call = async (fetchImpl: typeof fetch, timeoutMs?: number) => {
+    const ns = new CelldCellsClient({
+      url: "https://celld.test",
+      token: "t",
+      fetch: fetchImpl,
+      timeoutMs,
+    }).namespace<any>("COUNTER");
+    return await assertRejects(() => ns.getByName("a").value(), CellError);
+  };
+  const unreachable = await call(() =>
+    Promise.reject(new TypeError("error sending request: connection refused"))
+  );
+  assertEquals(unreachable.code, "remote");
+  assert(unreachable.message.includes("unreachable"));
+  const slow = await call(
+    (_u, init) =>
+      new Promise((_r, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      }),
+    50,
+  );
+  assertEquals([slow.code, slow.message], ["timeout", "celld did not answer within 50 ms"]);
+  const rejected = await call(() =>
+    Promise.resolve(Response.json({ error: "unauthorized" }, { status: 401 }))
+  );
+  assertEquals(rejected.code, "remote");
+  const missing = await call(() =>
+    Promise.resolve(Response.json({ error: "no binding" }, { status: 404 }))
+  );
+  assertEquals(missing.code, "not_found");
+  assertThrows(
+    () => new CelldCellsClient({ url: "https://celld.test", token: "t", timeoutMs: 0 }),
+    CellError,
+    "timeoutMs",
+  );
 });
 
 // ── Real celld ──────────────────────────────────────────────────────────────────

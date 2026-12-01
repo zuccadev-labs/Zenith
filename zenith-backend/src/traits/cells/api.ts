@@ -53,12 +53,14 @@ export interface CellsConfig {
   readonly queues?: readonly string[];
   /** The celld deployment (provider `celld`). */
   readonly celld?: {
-    /** Worker listener (or ingress) URL of the fleet. */
+    /** Worker listener (or ingress) URL of the fleet: `https`, or plain `http` only to localhost/loopback. */
     readonly url: string;
     /** Bearer token (prefer `tokenEnv`). */
     readonly token?: string;
     /** Environment variable that holds the token (default `ZENITH_CELLS_TOKEN`). */
     readonly tokenEnv?: string;
+    /** Upper bound of one call to celld in ms (default 30 000); past it the route answers 504. */
+    readonly timeoutMs?: number;
     /** Must be `true`: the celld provider is experimental (ADR-019). */
     readonly experimental: boolean;
   };
@@ -161,7 +163,7 @@ export function createCellsApi(
     }
     const token = c.token ?? Deno.env.get(c.tokenEnv ?? "ZENITH_CELLS_TOKEN");
     if (!token) throw new CellError("bad_request", "cells.celld needs a token (tokenEnv)");
-    remote = new CelldCellsClient({ url: c.url, token });
+    remote = new CelldCellsClient({ url: c.url, token, timeoutMs: c.timeoutMs });
     return remote;
   };
 

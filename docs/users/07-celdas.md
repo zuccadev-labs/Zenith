@@ -130,7 +130,8 @@ export default {
 | `vars` | | Variables que recibe cada celda en `env` |
 | `kv` | | Espacios `KVNamespace` (`local`), cada uno sobre una celda |
 | `queues` | | Productores `Queue` (`local`), sobre la cola de trabajos |
-| `celld.url` | | URL del listener de Workers (o del ingress) de la flota |
+| `celld.url` | | URL del listener de Workers (o del ingress) de la flota. Tiene que ser `https`: con `http` solo se aceptan `localhost` y las direcciones de loopback, porque cada llamada lleva el token. Otra URL detiene el arranque |
+| `celld.timeoutMs` | 30 000 | Tope de cada llamada a celld. Si lo pasa, la ruta responde 504 `timeout` |
 | `celld.tokenEnv` | `ZENITH_CELLS_TOKEN` | Variable de entorno con el token |
 | `celld.token` | | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código |
 | `celld.experimental` | | Tiene que ser `true` |
@@ -265,6 +266,7 @@ Para desarrollo, `startCelldDev({ projectDir, port, token })` arranca `celld dev
 - `newUniqueId()` es `newUniqueIdAsync()`.
 - El id hexadecimal de un nombre lo calcula celld (`resolveId`).
 - KV y Queue no están cableados.
+- Si celld no responde, la ruta contesta 502 `remote`; si tarda más que `celld.timeoutMs`, 504 `timeout`. Un token que celld rechaza también es 502: es un fallo de la configuración del servidor, no de quien llama. Antes estos casos salían como 400 `bad_request`.
 
 ## Pruebas
 
