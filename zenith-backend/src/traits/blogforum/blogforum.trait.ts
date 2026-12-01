@@ -4,11 +4,17 @@
  * Blog: posts con rich-text, tags, SEO, draft/published, author, monetización (paywall).
  * Forum: categorías, hilos, respuestas, votos, resolución de respuesta.
  *
- * Who may do what (the routes are open to signed-in users, `access: "user"`, except creating categories):
+ * Who may do what (the routes are open to signed-in users, `access: "user"`, except creating categories and
+ * granting premium access):
  * - A published post is read by every user; a draft or an archived post only by its author. A premium post is
- *   listed without its body for anyone but its author: there is no subscription check yet.
- * - Forum categories, threads and replies are read by every user, except those of a private category, which
- *   are the master key's (there is no membership model for them yet).
+ *   listed without its body (`locked: true`) for anyone who is not its author nor entitled. A user is entitled
+ *   when the billing piece says it has an active subscription (`hasActiveSubscription`, optionally to the prices
+ *   set with `configurePremium`) or when an operator granted it access (`PremiumGrant`, master-only routes under
+ *   `/zen/blog/premium/grants`). Without billing composed, only grants count.
+ * - Forum categories, threads and replies are read by every user, except those of a private category: they are
+ *   read (and posted to) by its members only, and anyone else gets a 404. Members are the users in the category's
+ *   member list (`ForumCategoryMember`) and, if the category is tied to a workspace (`workspaceId`), the active
+ *   members of that workspace. The list is managed by the master key and by the admins of that workspace.
  * - The server sets the author (the session user). Writes are allowlisted. Authors edit and delete their own
  *   posts, threads and replies; the author of a thread accepts a reply.
  * - Moderation is the master key's: categories, premium posts, pinning, closing threads, anyone's content.
@@ -59,6 +65,18 @@ const CONTENT_SCHEMAS = {
     position: { type: "Number", defaultValue: 0 },
     postCount: { type: "Number", defaultValue: 0 },
     isPrivate: { type: "Boolean", defaultValue: false },
+    workspaceId: { type: "String" }, // its active members are members of a private category
+  },
+  ForumCategoryMember: {
+    category: { type: "Pointer", targetClass: "ForumCategory", required: true },
+    user: { type: "Pointer", targetClass: "_User", required: true },
+    addedBy: { type: "Pointer", targetClass: "_User" },
+  },
+  PremiumGrant: {
+    user: { type: "Pointer", targetClass: "_User", required: true },
+    grantedBy: { type: "Pointer", targetClass: "_User" },
+    note: { type: "String" },
+    expiresAt: { type: "Date" },
   },
   ForumThread: {
     title: { type: "String", required: true },
@@ -150,7 +168,13 @@ const CATEGORY_FIELDS: FieldRules = {
   icon: { type: "string", max: 64 },
   position: { type: "number" },
   isPrivate: { type: "boolean" },
+  workspaceId: { type: "string", max: 64 },
 };
+const GRANT_FIELDS: FieldRules = {
+  expiresAt: { type: "date", nullable: true },
+  note: { type: "string", max: 500 },
+};
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const VOTE_TARGETS = ["BlogPost", "ForumThread", "ForumReply"];
 
 function checkLinks(data: Record<string, any>) {
@@ -172,7 +196,7 @@ function checkLinks(data: Record<string, any>) {
  * @barrits-summary ZenithBlogForum
  * @barrits-provides blogforum_routes, blog, forum
  * @barrits-consumes db
- * @barrits-tags uses:events, uses:schema
+ * @barrits-tags uses:events, uses:schema, uses:billing
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -180,7 +204,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithBlogForum",
   provides: ["blogforum_routes", "blog", "forum"],
   consumes: ["db"],
-  tags: ["uses:events", "uses:schema"],
+  tags: ["uses:events", "uses:schema", "uses:billing"],
   state: [],
   runtimes: ["deno"],
 
@@ -207,17 +231,82 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const postVisible = (post: any, ctx: any) =>
       !!post && (ctx?.master || isAuthor(post, ctx) || post.status === "published");
-    /** A premium post without its body, for anyone but its author and the master key. */
-    const postView = (post: any, ctx: any) => {
-      if (!post?.isPremium || ctx?.master || isAuthor(post, ctx)) return post;
+
+    // ── Premium entitlement ──────────────────────────────────────────────────
+    let premiumPriceIds: string[] = [];
+
+    /** The user's grant if it is in force (not expired), else null. */
+    const activeGrant = async (userId: string) => {
+      const [g] = await db.find("PremiumGrant", { "user.objectId": userId });
+      if (!g) return null;
+      return !g.expiresAt || Date.parse(g.expiresAt) > Date.now() ? g : null;
+    };
+    /** Whether the user reads premium bodies: a grant in force, or an active subscription (billing). */
+    const entitled = async (ctx: any): Promise<boolean> => {
+      if (ctx?.master) return true;
+      const me = userIdOf(ctx);
+      if (!me) return false;
+      if (await activeGrant(me)) return true;
+      const billing = deps.traits["billing"];
+      if (typeof billing?.hasActiveSubscription !== "function") return false;
+      return await billing.hasActiveSubscription(me, { priceIds: premiumPriceIds });
+    };
+    /** Entitlement asked at most once per request, and only when a premium post shows up. */
+    const entitlementOf = (ctx: any) => {
+      let memo: Promise<boolean> | null = null;
+      return () => (memo ??= entitled(ctx));
+    };
+    /** A premium post without its body, for anyone but its author, the master key and entitled users. */
+    const postView = async (post: any, ctx: any, isEntitled: () => Promise<boolean>) => {
+      if (!post?.isPremium || ctx?.master || isAuthor(post, ctx) || (await isEntitled())) {
+        return post;
+      }
       const { body: _b, bodyText: _t, ...rest } = post;
       return { ...rest, locked: true };
     };
-    const categoryVisible = (cat: any, ctx: any) => ctx?.master || (!!cat && !cat.isPrivate);
-    const threadVisible = async (thread: any, ctx: any) =>
+
+    // ── Private categories ───────────────────────────────────────────────────
+
+    /**
+     * What one caller may see in the forum. Its category memberships and workspace memberships are read once,
+     * and only when a private category shows up.
+     */
+    const viewerOf = (ctx: any) => {
+      let memo: Promise<{ cats: Set<string>; ws: Map<string, string> }> | null = null;
+      const load = () =>
+        memo ??= (async () => {
+          const me = userIdOf(ctx);
+          if (!me) return { cats: new Set<string>(), ws: new Map<string, string>() };
+          const cats = new Set<string>(
+            (await db.find("ForumCategoryMember", { "user.objectId": me }))
+              .map((m: any) => m.category?.objectId).filter(Boolean),
+          );
+          const ws = new Map<string, string>(
+            (await db.find("WorkspaceMember", { "user.objectId": me, status: "active" }))
+              .map((m: any) => [String(m.workspaceId), String(m.role ?? "member")]),
+          );
+          return { cats, ws };
+        })();
+      return {
+        /** Public categories for everyone; a private one for its members. */
+        visible: async (cat: any) => {
+          if (!cat) return false;
+          if (ctx?.master || !cat.isPrivate) return true;
+          const { cats, ws } = await load();
+          return cats.has(cat.objectId) || (!!cat.workspaceId && ws.has(cat.workspaceId));
+        },
+        /** Manages the member list: the master key, or an admin of the category's workspace. */
+        moderates: async (cat: any) => {
+          if (ctx?.master) return true;
+          if (!cat?.workspaceId) return false;
+          return (await load()).ws.get(cat.workspaceId) === "admin";
+        },
+      };
+    };
+    const threadVisible = async (thread: any, ctx: any, viewer = viewerOf(ctx)) =>
       !!thread &&
       (ctx?.master ||
-        categoryVisible(await db.read("ForumCategory", thread.category?.objectId), ctx));
+        (await viewer.visible(await db.read("ForumCategory", thread.category?.objectId))));
 
     /** The document if the caller may see it (else 404); with `write`, only its author or the master key (else 403). */
     const guard = (
@@ -281,7 +370,12 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (q.tag) {
           results = results.filter((p: any) => Array.isArray(p.tags) && p.tags.includes(q.tag));
         }
-        results = results.filter((p: any) => postVisible(p, ctx)).map((p: any) => postView(p, ctx));
+        const isEntitled = entitlementOf(ctx);
+        results = await Promise.all(
+          results.filter((p: any) => postVisible(p, ctx)).map((p: any) =>
+            postView(p, ctx, isEntitled)
+          ),
+        );
         const safeOrder = typeof order === "string" && /^-?[A-Za-z]{1,64}$/.test(order)
           ? order
           : "-publishedAt";
@@ -298,7 +392,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         await db.update("BlogPost", { objectId: post.objectId }, {
           viewCount: (post.viewCount ?? 0) + 1,
         }).catch(() => {});
-        return postView(post, ctx);
+        return await postView(post, ctx, entitlementOf(ctx));
       },
 
       async create(data: Record<string, any>, ctx: any) {
@@ -354,22 +448,72 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         await db.delete("BlogPost", { objectId });
         return { success: true };
       },
+
+      /** Which subscriptions entitle to premium posts: those to `priceIds` (default: any active subscription). */
+      configurePremium(cfg: { priceIds?: string[] } = {}) {
+        premiumPriceIds = Array.isArray(cfg.priceIds)
+          ? cfg.priceIds.filter((x) => typeof x === "string")
+          : [];
+      },
+
+      /** Whether the caller reads premium bodies (master, a grant in force, or an active subscription). */
+      isEntitled: (ctx: any) => entitled(ctx),
+
+      /** Grants premium access to `userId` (master key; one grant per user, replaced on each call). */
+      async grantPremium(
+        userId: string,
+        data: Record<string, any> = {},
+        ctx: any = { master: true },
+      ) {
+        if (typeof userId !== "string" || !USER_ID.test(userId)) {
+          throw ZenithErrors.validationFailed("userId must be a user objectId.");
+        }
+        const fields = pickFields(data ?? {}, GRANT_FIELDS);
+        const [existing] = await db.find("PremiumGrant", { "user.objectId": userId });
+        const doc = {
+          note: fields.note ?? null,
+          expiresAt: fields.expiresAt ?? null,
+          grantedBy: authorPtr(ctx),
+          updatedAt: now(),
+        };
+        if (existing) return db.update("PremiumGrant", { objectId: existing.objectId }, doc);
+        return db.create("PremiumGrant", { ...doc, user: ptr("_User", userId), createdAt: now() });
+      },
+
+      /** Revokes `userId`'s grant (an active subscription still entitles it). */
+      async revokePremium(userId: string) {
+        if (typeof userId !== "string" || !USER_ID.test(userId)) {
+          throw ZenithErrors.validationFailed("userId must be a user objectId.");
+        }
+        const grants = await db.find("PremiumGrant", { "user.objectId": userId });
+        for (const g of grants) await db.delete("PremiumGrant", { objectId: g.objectId });
+        return { success: true, revoked: grants.length };
+      },
+
+      async listGrants() {
+        return { results: sortResults(await db.find("PremiumGrant", {}), "-updatedAt") };
+      },
     };
 
     // ─── Forum API ─────────────────────────────────────────────────────────────
 
-    const forum = {
+    const forum: Record<string, any> = {
       async listCategories(ctx: any = { master: true }) {
         requireCaller(ctx);
-        const results = await db.find("ForumCategory", {});
-        return {
-          results: sortResults(results.filter((c: any) => categoryVisible(c, ctx)), "position"),
-        };
+        const viewer = viewerOf(ctx);
+        const results = [];
+        for (const c of await db.find("ForumCategory", {})) {
+          if (await viewer.visible(c)) results.push(c);
+        }
+        return { results: sortResults(results, "position") };
       },
 
       /** Master key only (the route is `master`). */
       async createCategory(data: Record<string, any>) {
         const fields = pickFields(data, CATEGORY_FIELDS, ["name"]);
+        if (fields.workspaceId !== undefined && !USER_ID.test(fields.workspaceId)) {
+          throw ZenithErrors.validationFailed("workspaceId must be an id.");
+        }
         const slug = fields.slug ?? slugify(fields.name);
         checkLinks({ slug });
         return db.create("ForumCategory", {
@@ -403,11 +547,11 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { limit, skip, order } = parsePage(q);
         let all = await db.find("ForumThread", where);
         if (!ctx?.master) {
-          const open = new Set(
-            (await db.find("ForumCategory", {}))
-              .filter((c: any) => categoryVisible(c, ctx))
-              .map((c: any) => c.objectId),
-          );
+          const viewer = viewerOf(ctx);
+          const open = new Set<string>();
+          for (const c of await db.find("ForumCategory", {})) {
+            if (await viewer.visible(c)) open.add(c.objectId);
+          }
           all = all.filter((t: any) => open.has(t.category?.objectId));
         }
         const safeOrder = typeof order === "string" && /^-?[A-Za-z]{1,64}$/.test(order)
@@ -437,7 +581,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw ZenithErrors.validationFailed("categoryId is required.");
         }
         const cat = await db.read("ForumCategory", categoryId);
-        if (!cat || !categoryVisible(cat, ctx)) {
+        if (!cat || !(await viewerOf(ctx).visible(cat))) {
           throw ZenithErrors.notFound("ForumCategory", categoryId);
         }
         const thread = await db.create("ForumThread", {
@@ -571,6 +715,63 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { success: true };
       },
 
+      /**
+       * The category if the caller moderates its member list (master key, or an admin of its workspace). A
+       * category the caller cannot see is a 404; one it sees but does not moderate, a 403.
+       */
+      async moderatedCategory(categoryId: unknown, ctx: any) {
+        requireCaller(ctx);
+        const cat = typeof categoryId === "string" && categoryId
+          ? await db.read("ForumCategory", categoryId)
+          : null;
+        const viewer = viewerOf(ctx);
+        if (!cat || !(await viewer.visible(cat))) {
+          throw ZenithErrors.notFound("ForumCategory", String(categoryId));
+        }
+        if (!(await viewer.moderates(cat))) {
+          throw ZenithErrors.forbidden("Only a moderator manages the members of this category.");
+        }
+        return cat;
+      },
+
+      async listCategoryMembers(categoryId: string, ctx: any = { master: true }) {
+        await forum.moderatedCategory(categoryId, ctx);
+        return {
+          results: await db.find("ForumCategoryMember", { "category.objectId": categoryId }),
+        };
+      },
+
+      /** Adds `userId` to the category's member list (idempotent). */
+      async addCategoryMember(categoryId: string, userId: unknown, ctx: any = { master: true }) {
+        await forum.moderatedCategory(categoryId, ctx);
+        if (typeof userId !== "string" || !USER_ID.test(userId)) {
+          throw ZenithErrors.validationFailed("userId must be a user objectId.");
+        }
+        const [existing] = await db.find("ForumCategoryMember", {
+          "category.objectId": categoryId,
+          "user.objectId": userId,
+        });
+        if (existing) return existing;
+        return db.create("ForumCategoryMember", {
+          category: ptr("ForumCategory", categoryId),
+          user: ptr("_User", userId),
+          addedBy: authorPtr(ctx),
+          createdAt: now(),
+        });
+      },
+
+      async removeCategoryMember(categoryId: string, userId: string, ctx: any = { master: true }) {
+        await forum.moderatedCategory(categoryId, ctx);
+        if (typeof userId !== "string" || !USER_ID.test(userId)) {
+          throw ZenithErrors.validationFailed("userId must be a user objectId.");
+        }
+        await db.delete("ForumCategoryMember", {
+          "category.objectId": categoryId,
+          "user.objectId": userId,
+        });
+        return { success: true };
+      },
+
       /** One vote per user and target (a post, thread or reply the caller can read); `value` is 1 or -1. */
       async vote(targetClassName: unknown, targetId: unknown, value: unknown, ctx: any) {
         if (!userIdOf(ctx)) throw ZenithErrors.unauthorized();
@@ -683,6 +884,40 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
           return gone();
         },
       ),
+      // Premium access granted by an operator (an active subscription entitles without a grant).
+      route(
+        "GET",
+        "/zen/blog/premium/grants",
+        "List premium access grants",
+        BLOG,
+        async () => jsonRes(await blog.listGrants()),
+        "master",
+      ),
+      route(
+        "PUT",
+        "/zen/blog/premium/grants/:userId",
+        "Grant premium access to a user (optional expiresAt, note)",
+        BLOG,
+        async (req, ctx, p) => {
+          const text = await req.text();
+          let body: unknown = {};
+          try {
+            if (text) body = JSON.parse(text);
+          } catch (_e) {
+            throw ZenithErrors.validationFailed("The body must be JSON.");
+          }
+          return jsonRes(await blog.grantPremium(p.userId, body as Record<string, any>, ctx));
+        },
+        "master",
+      ),
+      route(
+        "DELETE",
+        "/zen/blog/premium/grants/:userId",
+        "Revoke a user's premium access grant",
+        BLOG,
+        async (_r, _ctx, p) => jsonRes(await blog.revokePremium(p.userId)),
+        "master",
+      ),
       // Forum
       route(
         "GET",
@@ -698,6 +933,31 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         FORUM,
         async (req) => jsonRes(await forum.createCategory(await req.json()), 201),
         "master",
+      ),
+      // Members of a private category: the master key or an admin of the category's workspace.
+      route(
+        "GET",
+        "/zen/forum/categories/:objectId/members",
+        "List the members of a category (moderators)",
+        FORUM,
+        async (_r, ctx, p) => jsonRes(await forum.listCategoryMembers(p.objectId, ctx)),
+      ),
+      route(
+        "POST",
+        "/zen/forum/categories/:objectId/members",
+        "Add a member to a category (moderators)",
+        FORUM,
+        async (req, ctx, p) => {
+          const b = await req.json();
+          return jsonRes(await forum.addCategoryMember(p.objectId, b?.userId, ctx), 201);
+        },
+      ),
+      route(
+        "DELETE",
+        "/zen/forum/categories/:objectId/members/:userId",
+        "Remove a member from a category (moderators)",
+        FORUM,
+        async (_r, ctx, p) => jsonRes(await forum.removeCategoryMember(p.objectId, p.userId, ctx)),
       ),
       route(
         "GET",
