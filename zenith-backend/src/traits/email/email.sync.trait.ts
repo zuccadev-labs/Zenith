@@ -19,11 +19,29 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
+import { checkOutboundUrl, OutboundBlockedError } from "../../security/outbound-http.ts";
+import {
+  type Access,
+  accessOf,
+  accessOfUser,
+  canRead,
+  checkWorkspace,
+  isOwner,
+  readQuery,
+  recordAcl,
+  recordFor,
+} from "../rest/owned-records.ts";
+import {
+  aclBackfillMigration,
+  aclFor,
+  userIdOf,
+  viaChannel,
+} from "../rest/owned-records-migration.ts";
 import {
   defineTraitClasses,
   errRes,
   jsonRes,
-  NO_CONTENT,
   now,
   parsePage,
   pathParams,
@@ -185,6 +203,77 @@ const EMAIL_SCHEMA = {
   },
 };
 
+const OPT_TEXT = (max: number) => ({ type: "string", max, nullable: true }) as const;
+const PORT = { type: "number", min: 1, max: 65_535, integer: true } as const;
+
+/**
+ * What a user may write on a channel. `createdBy`, `status`, `lastSyncAt`, `errorMsg` and the ACL the owner keeps
+ * are the server's.
+ */
+export const CHANNEL_RULES: FieldRules = {
+  name: { type: "string", max: 200 },
+  email: { type: "string", max: 320 },
+  provider: {
+    type: "enum",
+    values: ["imap", "gmail", "outlook", "sendgrid", "ses", "mailgun", "custom"],
+  },
+  imapHost: OPT_TEXT(253),
+  imapPort: PORT,
+  smtpHost: OPT_TEXT(253),
+  smtpPort: PORT,
+  syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
+  /** The mailbox's credentials or OAuth tokens, for the adapter. Written, never returned. */
+  credentials: { type: "json", maxBytes: 16 * 1024 },
+  workspaceId: OPT_TEXT(64),
+  ACL: { type: "json", maxBytes: 16 * 1024 },
+};
+const MASTER_CHANNEL_RULES: FieldRules = { ...CHANNEL_RULES, ownerId: OPT_TEXT(64) };
+
+const SEND_RULES: FieldRules = {
+  channelId: { type: "string", max: 64 },
+  to: { type: "strings", max: 50, maxLength: 320 },
+  subject: { type: "string", max: 998 },
+  body: { type: "string", max: 1_000_000 },
+  html: OPT_TEXT(2_000_000),
+  threadId: OPT_TEXT(64),
+};
+
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+$/;
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+
+/**
+ * A user's IMAP or SMTP host must resolve to public addresses only: the adapter connects to it from the server.
+ * It is checked when written; the adapter is still the one that connects (DNS may change in between).
+ */
+async function checkPublicHost(field: string, host: string): Promise<void> {
+  if (!HOST.test(host)) throw ZenithErrors.validationFailed(`${field} must be a host name.`);
+  try {
+    await checkOutboundUrl(`https://${host}`);
+  } catch (e) {
+    if (e instanceof OutboundBlockedError) {
+      throw ZenithErrors.validationFailed(`${field}: ${e.message}`);
+    }
+    throw e;
+  }
+}
+
+/**
+ * Old channels get an ACL from their `createdBy`; their threads and messages, the one of their channel. A channel
+ * without a creator (and what hangs off it) stays the master key's.
+ */
+export const emailOwnerAclMigration = aclBackfillMigration(
+  "email_001_owner_acl",
+  "Email",
+  () => {
+    const fromChannel = viaChannel("EmailChannel");
+    return [
+      { className: "EmailChannel", aclOf: (doc) => aclFor([userIdOf(doc, "createdBy")]) },
+      { className: "MessageThread", aclOf: fromChannel },
+      { className: "EmailMessage", aclOf: fromChannel },
+    ];
+  },
+);
+
 /**
  * Email sync trait: connects mailboxes ({@linkcode EmailChannel}), fetches new mail through the
  * registered {@linkcode EmailAdapterDef}, matches senders to CRM records and files messages into
@@ -196,7 +285,7 @@ const EMAIL_SCHEMA = {
  * @barrits-summary ZenithEmailSync
  * @barrits-provides email_routes, emailSync
  * @barrits-consumes db
- * @barrits-tags uses:events, uses:schema
+ * @barrits-tags uses:events, uses:schema, uses:migrations
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -204,7 +293,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithEmailSync",
   provides: ["email_routes", "emailSync"],
   consumes: ["db"],
-  tags: ["uses:events", "uses:schema"],
+  tags: ["uses:events", "uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -216,19 +305,51 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA);
+    // Channels, threads and messages written before the routes were open to users get the ACL of their owner.
+    deps.traits["migrations"]?.register?.(emailOwnerAclMigration);
+
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // Routes are open to signed-in users (access user, no scope: an API key is a service, not an owner). A user
+    // connects its own mailbox: the channel's `createdBy` is the session user and its ACL lets that user read and
+    // write it; the owner may share it with users, roles or a workspace where it may write (`owned-records.ts`).
+    // Threads and messages carry the ACL and workspace of their channel, also when a sync writes them.
+    // `credentials` are written by the client and never returned. Only the owner changes or deletes a channel.
+
+    /** A channel as the routes return it: never its credentials. */
+    const publicChannel = (c: any) => {
+      if (!c || typeof c !== "object") return c;
+      const { credentials: _hidden, ...rest } = c;
+      return rest;
+    };
+
+    /** What a channel's records inherit: its ACL and workspace. */
+    const inherited = (channel: any) => ({
+      ...(channel?.ACL ? { ACL: channel.ACL } : {}),
+      ...(channel?.workspaceId ? { workspaceId: channel.workspaceId } : {}),
+    });
+
+    /** The access of a channel's owner, for work the server does on its behalf (a sync, a send). */
+    const ownerAccess = (channel: any) => {
+      const ownerId = userIdOf(channel ?? {}, "createdBy");
+      return ownerId ? accessOfUser(db, ownerId) : Promise.resolve(null);
+    };
 
     // ── Match email → CRM record ─────────────────────────────────────────────
 
+    // With `owner` (the channel's creator), only records that user may read: a sync must not reveal another
+    // user's contacts through the links it writes.
     async function matchToCRM(
       email: string,
+      owner: Access | null,
     ): Promise<{ className: string; objectId: string } | null> {
-      const contacts = await db.find("Contact", { email }).catch(() => []);
+      const scope = (where: Record<string, any>) => owner ? readQuery(where, owner) : where;
+      const contacts = await db.find("Contact", scope({ email })).catch(() => []);
       if (contacts[0]) return { className: "Contact", objectId: contacts[0].objectId };
-      const leads = await db.find("Lead", {}).then((r: any[]) =>
+      const leads = await db.find("Lead", scope({})).then((r: any[]) =>
         r.filter((l) => l.contact?.email === email || l.email === email)
       ).catch(() => []);
       if (leads[0]) return { className: "Lead", objectId: leads[0].objectId };
-      const accounts = await db.find("Account", { email }).catch(() => []);
+      const accounts = await db.find("Account", scope({ email })).catch(() => []);
       if (accounts[0]) return { className: "Account", objectId: accounts[0].objectId };
       return null;
     }
@@ -236,11 +357,12 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     // ── Obtener o crear hilo ──────────────────────────────────────────────────
 
     async function getOrCreateThread(
-      channelId: string,
+      channel: any,
       subject: string,
       participants: string[],
       target: { className: string; objectId: string } | null,
     ): Promise<MessageThread> {
+      const channelId = channel.objectId;
       const baseSubject = subject.replace(/^(re:|fwd?:)\s*/i, "").trim();
       const existing = await db.find("MessageThread", { channelId, subject: baseSubject });
       if (existing[0]) return existing[0];
@@ -254,6 +376,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         status: "open",
         isRead: false,
         lastMessageAt: now(),
+        ...inherited(channel),
         createdAt: now(),
         updatedAt: now(),
       });
@@ -288,11 +411,12 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         return [];
       });
 
+      const owner = await ownerAccess(channel);
       let synced = 0, newThreads = 0;
       for (const msg of messages) {
         if (!msg.from || !msg.subject) continue;
-        const crmRecord = await matchToCRM(msg.from!);
-        const thread = await getOrCreateThread(channelId, msg.subject, [
+        const crmRecord = await matchToCRM(msg.from!, owner);
+        const thread = await getOrCreateThread(channel, msg.subject, [
           msg.from!,
           ...(msg.to ?? []),
         ], crmRecord);
@@ -312,6 +436,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           sentAt: msg.sentAt ?? now(),
           isRead: false,
           attachments: msg.attachments ?? [],
+          ...inherited(channel),
           createdAt: now(),
         });
 
@@ -351,6 +476,74 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       return { synced, threads: newThreads };
     }
 
+    /** Sends through `channel` and files the message in a thread of that channel (with its ACL). */
+    async function sendThrough(
+      channel: any,
+      to: string[],
+      subject: string,
+      body: string,
+      html?: string,
+      threadId?: string,
+    ) {
+      const channelId = channel.objectId;
+      let messageId = `zenith_${Date.now()}`;
+      const adapter = EMAIL_ADAPTERS.get(channel.provider);
+      if (adapter) {
+        const res = await adapter.sendMessage(channel, to, subject, body, html);
+        messageId = res.messageId;
+      }
+
+      let resolvedThreadId = threadId;
+      if (!resolvedThreadId) {
+        const crmRecord = await matchToCRM(to[0], await ownerAccess(channel));
+        const thread = await getOrCreateThread(channel, subject, [channel.email, ...to], crmRecord);
+        resolvedThreadId = thread.objectId;
+        await db.update("MessageThread", { objectId: resolvedThreadId }, {
+          messageCount: thread.messageCount + 1,
+          lastMessageAt: now(),
+          updatedAt: now(),
+        });
+      }
+
+      const message = await db.create("EmailMessage", {
+        threadId: resolvedThreadId,
+        channelId,
+        from: channel.email,
+        to,
+        cc: [],
+        subject,
+        bodyText: body,
+        bodyHtml: html,
+        messageId,
+        direction: "outbound",
+        sentAt: now(),
+        isRead: true,
+        attachments: [],
+        ...inherited(channel),
+        createdAt: now(),
+      });
+
+      if (events) {
+        events.emit("Email.sent", { channelId, threadId: resolvedThreadId, to, subject });
+      }
+      return message;
+    }
+
+    /** The client fields of a channel write; a user's hosts must be public addresses. */
+    const channelFields = async (body: unknown, a: Access, creating: boolean) => {
+      const data = pickFields(
+        body,
+        a.caller.master ? MASTER_CHANNEL_RULES : CHANNEL_RULES,
+        creating ? ["email", "provider"] : [],
+      );
+      if (!a.caller.master) {
+        for (const k of ["imapHost", "smtpHost"]) {
+          if (data[k]) await checkPublicHost(k, data[k]);
+        }
+      }
+      return data;
+    };
+
     const api = {
       // Adaptadores
       registerAdapter: (def: EmailAdapterDef) => {
@@ -359,67 +552,105 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       // Channels
-      async listChannels() {
-        return { results: await db.find("EmailChannel", {}) };
+      async listChannels(ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        return { results: await db.find("EmailChannel", readQuery({}, a)) };
       },
-      async createChannel(data: Record<string, any>, ctx: any) {
-        if (!data.email || !data.provider) {
-          throw ZenithErrors.validationFailed("email y provider son obligatorios.");
-        }
+      async createChannel(body: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const data = await channelFields(body, a, true);
+        const { ACL: requested, workspaceId, ownerId, ...rest } = data;
+        const owner = a.caller.master
+          ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
+          : a.caller.user!.objectId;
+        checkWorkspace(a, workspaceId);
         return db.create("EmailChannel", {
-          ...data,
+          ...rest,
           status: "active",
           messageCount: 0,
-          syncInterval: data.syncInterval ?? 300,
-          createdBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
+          syncInterval: rest.syncInterval ?? 300,
+          createdBy: owner ? ptr("_User", owner) : null,
+          ACL: recordAcl(a, owner, requested),
+          ...(workspaceId ? { workspaceId } : {}),
           createdAt: now(),
           updatedAt: now(),
         });
       },
-      async updateChannel(objectId: string, data: Record<string, any>) {
-        if (!await db.read("EmailChannel", objectId)) {
-          throw ZenithErrors.notFound("EmailChannel", objectId);
+      async updateChannel(
+        objectId: string,
+        body: Record<string, any>,
+        ctx: any = { master: true },
+      ) {
+        const a = await accessOf(db, ctx);
+        const channel = await recordFor(db, "EmailChannel", objectId, a, "w");
+        if (!isOwner(channel, a, "createdBy")) {
+          throw ZenithErrors.forbidden("Only the owner of a channel may change it.");
         }
-        return db.update("EmailChannel", { objectId }, { ...data, updatedAt: now() });
+        const { ACL: requested, workspaceId, ownerId, ...rest } = await channelFields(
+          body,
+          a,
+          false,
+        );
+        const patch: Record<string, any> = { ...rest };
+        const owner = ownerId !== undefined ? ownerId : (userIdOf(channel, "createdBy") ?? null);
+        if (ownerId !== undefined) patch.createdBy = ownerId ? ptr("_User", ownerId) : null;
+        if (requested !== undefined) patch.ACL = recordAcl(a, owner, requested);
+        if (workspaceId !== undefined) {
+          checkWorkspace(a, workspaceId);
+          patch.workspaceId = workspaceId;
+        }
+        return db.update("EmailChannel", { objectId }, { ...patch, updatedAt: now() });
       },
-      async deleteChannel(objectId: string) {
-        if (!await db.read("EmailChannel", objectId)) {
-          throw ZenithErrors.notFound("EmailChannel", objectId);
+      async deleteChannel(objectId: string, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const channel = await recordFor(db, "EmailChannel", objectId, a, "w");
+        if (!isOwner(channel, a, "createdBy")) {
+          throw ZenithErrors.forbidden("Only the owner of a channel may delete it.");
         }
         await db.delete("EmailChannel", { objectId });
         return { success: true };
       },
       syncChannel,
+      async syncChannelFor(objectId: string, ctx: any) {
+        await recordFor(db, "EmailChannel", objectId, await accessOf(db, ctx), "w");
+        return syncChannel(objectId);
+      },
 
       // Threads
-      async listThreads(q: Record<string, any>) {
+      async listThreads(q: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
         const where: Record<string, any> = {};
-        if (q.channelId) where.channelId = q.channelId;
-        if (q.targetClassName) where.targetClassName = q.targetClassName;
-        if (q.targetId) where.targetId = q.targetId;
-        if (q.status) where.status = q.status;
+        for (const k of ["channelId", "targetClassName", "targetId", "status"]) {
+          if (typeof q[k] === "string" && q[k]) where[k] = q[k];
+        }
         if (q.isRead) where.isRead = q.isRead === "true";
         const { limit, skip } = parsePage(q);
-        const all = await db.find("MessageThread", where);
+        const all = await db.find("MessageThread", readQuery(where, a));
         return {
           results: sortResults(all, "-lastMessageAt").slice(skip, skip + limit),
           total: all.length,
         };
       },
-      async getThread(objectId: string) {
-        const t = await db.read("MessageThread", objectId);
-        if (!t) throw ZenithErrors.notFound("MessageThread", objectId);
-        return t;
+      async getThread(objectId: string, ctx: any = { master: true }) {
+        return recordFor(db, "MessageThread", objectId, await accessOf(db, ctx));
       },
-      async closeThread(objectId: string) {
-        if (!await db.read("MessageThread", objectId)) {
-          throw ZenithErrors.notFound("MessageThread", objectId);
-        }
+      async closeThread(objectId: string, ctx: any = { master: true }) {
+        await recordFor(db, "MessageThread", objectId, await accessOf(db, ctx), "w");
         return db.update("MessageThread", { objectId }, { status: "closed", updatedAt: now() });
       },
-      async assignThread(objectId: string, userId: string) {
-        if (!await db.read("MessageThread", objectId)) {
-          throw ZenithErrors.notFound("MessageThread", objectId);
+      /**
+       * Assigns a thread. A user assigns it to itself or, in a thread shared to a workspace, to an active member of
+       * that workspace: the assignee must be able to read it already.
+       */
+      async assignThread(objectId: string, userId: string, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const thread = await recordFor(db, "MessageThread", objectId, a, "w");
+        if (typeof userId !== "string" || !userId || userId.length > 64) {
+          throw ZenithErrors.validationFailed("userId is required.");
+        }
+        if (!a.caller.master && userId !== a.caller.user!.objectId) {
+          const theirs = await accessOfUser(db, userId);
+          if (!canRead(thread, theirs)) throw ZenithErrors.notFound("_User", userId);
         }
         return db.update("MessageThread", { objectId }, {
           assignedTo: ptr("_User", userId),
@@ -428,13 +659,14 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       // Messages
-      async listMessages(threadId: string, q: Record<string, any>) {
+      async listMessages(threadId: string, q: Record<string, any>, ctx: any = { master: true }) {
+        await recordFor(db, "MessageThread", threadId, await accessOf(db, ctx));
         const { limit, skip } = parsePage(q);
         const all = await db.find("EmailMessage", { threadId });
         return { results: sortResults(all, "sentAt").slice(skip, skip + limit), total: all.length };
       },
 
-      // Enviar email
+      /** Server-side send through any channel (automations, Cloud Code). */
       async sendEmail(
         channelId: string,
         to: string[],
@@ -445,204 +677,118 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       ) {
         const channel = await db.read("EmailChannel", channelId);
         if (!channel) throw ZenithErrors.notFound("EmailChannel", channelId);
+        return sendThrough(channel, to, subject, body, html, threadId);
+      },
 
-        let messageId = `zenith_${Date.now()}`;
-        const adapter = EMAIL_ADAPTERS.get(channel.provider);
-        if (adapter) {
-          const res = await adapter.sendMessage(channel, to, subject, body, html);
-          messageId = res.messageId;
+      /** A send from a client: through a channel it may write, into a thread of that channel. */
+      async send(body: unknown, ctx: any) {
+        const a = await accessOf(db, ctx);
+        const b = pickFields(body, SEND_RULES, ["channelId", "to", "subject", "body"]);
+        if (!b.to.every((x: string) => EMAIL.test(x))) {
+          throw ZenithErrors.validationFailed("to must be a list of email addresses.");
         }
-
-        let resolvedThreadId = threadId;
-        if (!resolvedThreadId) {
-          const crmRecord = await matchToCRM(to[0]);
-          const thread = await getOrCreateThread(
-            channelId,
-            subject,
-            [channel.email, ...to],
-            crmRecord,
-          );
-          resolvedThreadId = thread.objectId;
-          await db.update("MessageThread", { objectId: resolvedThreadId }, {
-            messageCount: thread.messageCount + 1,
-            lastMessageAt: now(),
-            updatedAt: now(),
-          });
+        const channel = await recordFor(db, "EmailChannel", b.channelId, a, "w");
+        if (b.threadId) {
+          const thread = await recordFor(db, "MessageThread", b.threadId, a, "w");
+          if (thread.channelId !== channel.objectId) {
+            throw ZenithErrors.validationFailed("The thread belongs to another channel.");
+          }
         }
-
-        const message = await db.create("EmailMessage", {
-          threadId: resolvedThreadId,
-          channelId,
-          from: channel.email,
-          to,
-          cc: [],
-          subject,
-          bodyText: body,
-          bodyHtml: html,
-          messageId,
-          direction: "outbound",
-          sentAt: now(),
-          isRead: true,
-          attachments: [],
-          createdAt: now(),
-        });
-
-        if (events) {
-          events.emit("Email.sent", { channelId, threadId: resolvedThreadId, to, subject });
-        }
-        return message;
+        return sendThrough(channel, b.to, b.subject, b.body, b.html, b.threadId);
       },
     };
 
+    /** A route open to users: `fn` with the path params, errors as Parse errors. */
+    const route = (
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      path: string,
+      summary: string,
+      fn: (req: Request, ctx: any, p: Record<string, string>) => Promise<Response>,
+    ) => ({
+      access: "user" as const,
+      method,
+      path,
+      _openapi: { summary, tags: ["Email"] },
+      handler: async (req: Request, ctx: any) => {
+        try {
+          return await fn(req, ctx, pathParams(path, req.url) ?? {});
+        } catch (e) {
+          return errRes(e);
+        }
+      },
+    });
+
     const email_routes = [
       // Channels
-      {
-        method: "GET" as const,
-        path: "/zen/email/channels",
-        _openapi: { summary: "Listar canales de email", tags: ["Email"] },
-        handler: async (_r: Request, _c: any) => {
-          try {
-            return jsonRes(await api.listChannels());
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/email/channels",
-        _openapi: { summary: "Crear canal IMAP/SMTP", tags: ["Email"] },
-        handler: async (r: Request, c: any) => {
-          try {
-            return jsonRes(await api.createChannel(await r.json(), c), 201);
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "PUT" as const,
-        path: "/zen/email/channels/:objectId",
-        _openapi: { summary: "Actualizar canal", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/channels/:objectId", r.url)!;
-            return jsonRes(await api.updateChannel(p.objectId, await r.json()));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "DELETE" as const,
-        path: "/zen/email/channels/:objectId",
-        _openapi: { summary: "Eliminar canal", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/channels/:objectId", r.url)!;
-            await api.deleteChannel(p.objectId);
-            return NO_CONTENT;
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/email/channels/:objectId/sync",
-        _openapi: { summary: "Forzar sync de canal", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/channels/:objectId/sync", r.url)!;
-            return jsonRes(await api.syncChannel(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      route("GET", "/zen/email/channels", "Listar canales de email", async (_r, c) => {
+        const { results } = await api.listChannels(c);
+        return jsonRes({ results: results.map(publicChannel) });
+      }),
+      route(
+        "POST",
+        "/zen/email/channels",
+        "Crear canal IMAP/SMTP",
+        async (r, c) => jsonRes(publicChannel(await api.createChannel(await r.json(), c)), 201),
+      ),
+      route(
+        "PUT",
+        "/zen/email/channels/:objectId",
+        "Actualizar canal",
+        async (r, c, p) =>
+          jsonRes(publicChannel(await api.updateChannel(p.objectId, await r.json(), c))),
+      ),
+      route("DELETE", "/zen/email/channels/:objectId", "Eliminar canal", async (_r, c, p) => {
+        await api.deleteChannel(p.objectId, c);
+        return new Response(null, { status: 204 });
+      }),
+      route(
+        "POST",
+        "/zen/email/channels/:objectId/sync",
+        "Forzar sync de canal",
+        async (_r, c, p) => jsonRes(await api.syncChannelFor(p.objectId, c)),
+      ),
       // Threads
-      {
-        method: "GET" as const,
-        path: "/zen/email/threads",
-        _openapi: { summary: "Listar hilos de email", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            return jsonRes(await api.listThreads(queryParams(new URL(r.url))));
-          } catch (e) {
-            return errRes(e);
-          }
+      route(
+        "GET",
+        "/zen/email/threads",
+        "Listar hilos de email",
+        async (r, c) => jsonRes(await api.listThreads(queryParams(new URL(r.url)), c)),
+      ),
+      route(
+        "GET",
+        "/zen/email/threads/:objectId",
+        "Obtener hilo",
+        async (_r, c, p) => jsonRes(await api.getThread(p.objectId, c)),
+      ),
+      route(
+        "POST",
+        "/zen/email/threads/:objectId/close",
+        "Cerrar hilo",
+        async (_r, c, p) => jsonRes(await api.closeThread(p.objectId, c)),
+      ),
+      route(
+        "POST",
+        "/zen/email/threads/:objectId/assign",
+        "Asignar hilo a usuario",
+        async (r, c, p) => {
+          const b = await r.json();
+          return jsonRes(await api.assignThread(p.objectId, b?.userId, c));
         },
-      },
-      {
-        method: "GET" as const,
-        path: "/zen/email/threads/:objectId",
-        _openapi: { summary: "Obtener hilo", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/threads/:objectId", r.url)!;
-            return jsonRes(await api.getThread(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/email/threads/:objectId/close",
-        _openapi: { summary: "Cerrar hilo", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/threads/:objectId/close", r.url)!;
-            return jsonRes(await api.closeThread(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/email/threads/:objectId/assign",
-        _openapi: { summary: "Asignar hilo a usuario", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/threads/:objectId/assign", r.url)!;
-            const b = await r.json();
-            return jsonRes(await api.assignThread(p.objectId, b.userId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      ),
       // Messages
-      {
-        method: "GET" as const,
-        path: "/zen/email/threads/:threadId/messages",
-        _openapi: { summary: "Mensajes de un hilo", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/email/threads/:threadId/messages", r.url)!;
-            return jsonRes(await api.listMessages(p.threadId, queryParams(new URL(r.url))));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/email/send",
-        _openapi: { summary: "Enviar email outbound", tags: ["Email"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const b = await r.json();
-            return jsonRes(
-              await api.sendEmail(b.channelId, b.to, b.subject, b.body, b.html, b.threadId),
-              201,
-            );
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      route(
+        "GET",
+        "/zen/email/threads/:threadId/messages",
+        "Mensajes de un hilo",
+        async (r, c, p) =>
+          jsonRes(await api.listMessages(p.threadId, queryParams(new URL(r.url)), c)),
+      ),
+      route(
+        "POST",
+        "/zen/email/send",
+        "Enviar email outbound",
+        async (r, c) => jsonRes(await api.send(await r.json(), c), 201),
+      ),
     ];
 
     return { email_routes, emailSync: api };
