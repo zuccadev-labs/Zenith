@@ -332,6 +332,8 @@ export interface DatabaseAdapter {
     conditions: Record<string, unknown>,
     data: Partial<ZenithObject>,
   ): Promise<ZenithObject | null>;
+  /** A cheap round trip to the database, for readiness probes. Throws if it does not answer. */
+  ping?(): Promise<void>;
   /** Lists the names of the existing classes (collections), when the engine supports it. */
   listClasses?(): Promise<string[]>;
   /** Deletes the object `objectId` from `collection`. */

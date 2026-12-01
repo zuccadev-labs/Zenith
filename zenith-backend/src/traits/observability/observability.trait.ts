@@ -6,6 +6,7 @@
  * @barrits-summary ZenithObservability
  * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
  * @barrits-consumes
+ * @barrits-tags uses:database-crud, uses:cache
  * @barrits-state tracer, logger, metrics
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -50,6 +51,54 @@ export function routeLabel(pathname: string): string {
   return out.length > 7 ? `${out.slice(0, 6).join("/")}/…` : out.join("/");
 }
 
+/** Time each readiness check may take before it counts as failed. */
+export const READY_CHECK_TIMEOUT_MS = 1500;
+
+export type ReadyCheck = { status: "ok" | "fail"; latencyMs: number; error?: "timeout" | "error" };
+
+/**
+ * Runs readiness checks in parallel, each with its own timeout. The report says which component
+ * failed and whether by timeout or error, never the error text: `/ready` is public. Errors go to `log`.
+ */
+export async function runReadyChecks(
+  checks: Record<string, () => Promise<unknown>>,
+  options: { timeoutMs?: number; log?: (component: string, e: unknown) => void } = {},
+): Promise<{ status: "ready" | "unavailable"; checks: Record<string, ReadyCheck> }> {
+  const timeoutMs = options.timeoutMs ?? READY_CHECK_TIMEOUT_MS;
+  const entries = await Promise.all(
+    Object.entries(checks).map(async ([name, check]): Promise<[string, ReadyCheck]> => {
+      const start = performance.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      });
+      try {
+        const r = await Promise.race([check().then(() => "ok" as const), timeout]);
+        const latencyMs = Math.round(performance.now() - start);
+        if (r === "timeout") {
+          options.log?.(name, new Error(`no answer within ${timeoutMs} ms`));
+          return [name, { status: "fail", latencyMs, error: "timeout" }];
+        }
+        return [name, { status: "ok", latencyMs }];
+      } catch (e) {
+        options.log?.(name, e);
+        return [name, {
+          status: "fail",
+          latencyMs: Math.round(performance.now() - start),
+          error: "error",
+        }];
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+  const report = Object.fromEntries(entries);
+  return {
+    status: entries.every(([, c]) => c.status === "ok") ? "ready" : "unavailable",
+    checks: report,
+  };
+}
+
 export const ObservabilityTrait = createTraitDescriptor({
   name: "ZenithObservability",
   provides: [
@@ -62,6 +111,7 @@ export const ObservabilityTrait = createTraitDescriptor({
     "log-buffer",
   ],
   consumes: [],
+  tags: ["uses:database-crud", "uses:cache"],
   state: ["tracer", "logger", "metrics"],
   runtimes: ["deno"],
   summary:
@@ -371,22 +421,23 @@ export const ObservabilityTrait = createTraitDescriptor({
         };
       },
 
+      // Readiness: a real round trip to each dependency the app was composed with. The in-memory
+      // cache has nothing to reach, so only an external cache adapter (Redis, LuxDB) is checked.
       ready: async () => {
-        const checks: Record<string, string> = {};
-        try {
-          checks.database = "ok";
-        } catch (_e) {
-          checks.database = "fail";
+        const checks: Record<string, () => Promise<unknown>> = {};
+        const crud = deps.traits?.["database-crud"];
+        if (crud) {
+          checks.database = () =>
+            typeof crud.ping === "function"
+              ? crud.ping()
+              : crud.find("_SCHEMA", { where: {}, limit: 1 });
         }
-        try {
-          checks.cache = "ok";
-        } catch (_e) {
-          checks.cache = "fail";
-        }
-        return {
-          status: Object.values(checks).every((v) => v === "ok") ? "ready" : "degraded",
-          checks,
-        };
+        const cache = deps.traits?.["cache"];
+        if (cache?.adapter) checks.cache = () => cache.adapter.get("__zenith_ready__");
+        return await runReadyChecks(checks, {
+          log: (component, e) =>
+            logger.warn(`[ready] ${component} check failed: ${(e as Error)?.message ?? e}`),
+        });
       },
     };
 

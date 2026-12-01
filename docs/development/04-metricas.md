@@ -1,5 +1,5 @@
 ---
-description: "El listener de métricas de Zenith, el catálogo de métricas y etiquetas, las alertas y el dashboard."
+description: "El listener de métricas de Zenith, el catálogo de métricas y etiquetas, las alertas, el dashboard y las sondas de salud y disponibilidad."
 tipo: referencia
 ---
 
@@ -102,6 +102,38 @@ La fila «Background work, resilience and security» agrupa:
 
 La disponibilidad, la tasa de error y el burn rate usan `(… code=~"5.." …) or vector(0)` en el numerador. Sin errores
 muestran 100 % y 0, en lugar de quedarse sin datos.
+
+## Salud y disponibilidad
+
+Son dos preguntas distintas y cada una tiene su ruta pública:
+
+| Ruta | Pregunta | Qué comprueba | Sonda del chart |
+|---|---|---|---|
+| `/health` (y `/healthz`) | ¿El proceso está vivo? | Nada fuera del proceso | `livenessProbe` y `startupProbe` |
+| `/ready` (y `/readyz`) | ¿Puede atender peticiones? | La base de datos de cada app y, si hay, la caché externa | `readinessProbe` |
+
+`/ready` hace un viaje de ida y vuelta real a cada dependencia, en paralelo y con 1,5 s como máximo por cada una:
+
+- **Base de datos:** el `ping` del adaptador (el comando `ping` en MongoDB, `system.local` en ScyllaDB) o, si el
+  adaptador no tiene, una lectura de una fila de `_SCHEMA`.
+- **Caché:** solo si tiene un adaptador externo (Redis, LuxDB). La caché en memoria no tiene nada que consultar.
+
+Si algo falla responde 503 con el estado de cada componente:
+
+```json
+{ "status": "unavailable", "apps": { "crm": { "status": "unavailable", "checks": {
+  "database": { "status": "fail", "latencyMs": 1501, "error": "timeout" } } } } }
+```
+
+`error` solo dice `timeout` o `error`: la ruta es pública y el texto del error (hosts, puertos) se queda en el log
+del servidor. En la raíz del proceso `/ready` junta todas las apps; dentro de un montaje (`/parse/ready`) responde la
+app de ese montaje, con `checks` en la raíz del cuerpo.
+
+Antes, `/ready` ponía `database` y `cache` a `"ok"` sin consultar nada, y el chart usaba `/health` también para la
+readiness. Decidí que la liveness no mire la base: si MongoDB cae, Kubernetes saca los pods del Service, pero no los
+reinicia todos en bucle, que no arreglaría nada. La `readinessProbe` del chart tiene `timeoutSeconds: 3`, por encima
+del límite de cada comprobación. Lo probé con pruebas unitarias (`tests/unit/observability-ready.test.ts`); el chart
+con `/ready` aún no lo he levantado en un Kubernetes real.
 
 ## Cómo se probó
 

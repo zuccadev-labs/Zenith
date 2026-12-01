@@ -240,6 +240,10 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
       return result.matchedCount === 0 ? null : { objectId, ...data } as ZenithObject;
     },
 
+    ping: async (): Promise<void> => {
+      await db.command({ ping: 1 });
+    },
+
     listClasses: async (): Promise<string[]> =>
       (await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name).filter((n) =>
         !n.startsWith("system.")
@@ -290,6 +294,7 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           data: Partial<ZenithObject>,
         ) => adapter!.updateIf!(col, id, conditions, data),
         listClasses: () => adapter!.listClasses!(),
+        ping: () => adapter!.ping!(),
       },
     };
   },

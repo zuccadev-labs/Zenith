@@ -30,6 +30,8 @@ export interface Crud {
   ): Promise<Doc | null>;
   delete(collection: string, objectId: string): Promise<void>;
   listClasses?(): Promise<string[]>;
+  /** A cheap round trip to the database (readiness). */
+  ping?(): Promise<void>;
 }
 
 /** `{objectId}` alone addresses one object; anything else is a filter. */

@@ -829,8 +829,15 @@ if (import.meta.main) {
   >();
 
   const metricsSources: Array<{ labels: Record<string, string>; text: () => string }> = [];
+  const readiness: Array<{ appId: string; ready: () => Promise<{ status?: string }> }> = [];
   for (const appDef of apps) {
     const { engine, handler } = await createZenithApp(appDef.config);
+    const observability = engine["observability"] as
+      | { ready?: () => Promise<{ status?: string }> }
+      | undefined;
+    if (observability?.ready) {
+      readiness.push({ appId: appDef.config.appId, ready: observability.ready });
+    }
     const registry = engine["metric-registry"] as { toPrometheus?: () => string } | undefined;
     if (registry?.toPrometheus) {
       metricsSources.push({
@@ -885,6 +892,18 @@ if (import.meta.main) {
       // and the chart's probes never passed.
       if ((url.pathname === "/health" || url.pathname === "/healthz") && req.method === "GET") {
         return Response.json({ status: "ok", apps: apps.length });
+      }
+      // Readiness for the Kubernetes readinessProbe: every app's database (and external cache)
+      // answers. 503 with each app's checks when one does not, so the pod leaves the Service.
+      if ((url.pathname === "/ready" || url.pathname === "/readyz") && req.method === "GET") {
+        const reports = await Promise.all(
+          readiness.map(async (r) => [r.appId, await r.ready()] as const),
+        );
+        const ready = reports.every(([, rep]) => rep.status === "ready");
+        return Response.json({
+          status: ready ? "ready" : "unavailable",
+          apps: Object.fromEntries(reports),
+        }, { status: ready ? 200 : 503 });
       }
       const appIdHeader = req.headers.get("Zen-Application-Id") ??
         req.headers.get("X-Parse-Application-Id") ?? url.searchParams.get("appId");
