@@ -37,13 +37,39 @@
 - `Zen.DB` writes from Cloud Code publish LiveQuery events, with the object before the write for updates.
 - `PUT /zen/files/:filename/acl`: whoever the file's ACL lets write (the uploader) shares it; the users it lets read
   renew their own signed URL with `GET /zen/files/:filename/url`.
+- User access, piece by piece, with ownership checks, field allowlists (142 for anything else) and 404 for others'
+  data: notifications, favorites, tags (personal and workspace scopes), workspace, agent sessions (agents with
+  `userAccess`), `_Installation` from the device, views, notes, tasks, comments and attachments, the timeline,
+  blog and forum, E2EE public keys, CRM, ERP orders and invoices (read), calendar and email sync, search, CSV
+  export and GraphQL (through the CRUD's CLP and ACL). 261 routes by default: 113 master, 127 user, 21 public.
+- CRM, ERP, calendar and email records carry a server-written ACL (owner, explicit users/roles, workspace
+  sharing); migrations `crm_001_owner_acl`, `erp_002_customer_acl`, `calendar_001_owner_acl` and
+  `email_001_owner_acl` give old records their owner.
+- Real Stripe client over `fetch` (idempotency keys, retries, pinned API version), `Stripe-Signature`
+  verification on a public `POST /billing/webhook`, a subscription mirror (`_BillingSubscription`), usage metering
+  in hourly windows sent to Stripe meter events (`STRIPE_METER_EVENTS`) and a quota hook (`setQuotaPolicy`).
+- Blog premium access (active subscription or an operator grant, `/zen/blog/premium/grants`), premium forum
+  threads, private forum categories with members or a workspace, `PUT /zen/forum/categories/:objectId`.
+- E-commerce: `ownerId` migration, operator exchange rates (`store_setExchangeRate`), validators on every `store_*`
+  function, `store_getCart`.
+- Rate limits counted in MongoDB and shared by every replica (`rateLimit.store`, `ZENITH_RATE_LIMIT_STORE`;
+  `mongo` by default in production).
+- Cloud Code: `onLiveQueryEvent`, `beforePublish`, `onStreamEvent`; Parse's `response` object in functions;
+  `Zen.API.defineRoute` and `express.*` served by the router; `Zen.Cells.consume`; classes from `defineSchema` and
+  from the pieces (`defineTraitSchema`) in `/schemas`.
+- IoT: device tokens and EMQX 5 HTTP authentication and topic ACL (`/iot/mqtt/auth`, `/iot/mqtt/acl`).
+- ScyllaDB `updateIf` (lightweight transactions): engine-auth sessions and the store checkout work on Scylla.
+- `/ready` checks the database and the cache; `zen deploy` probes `/healthz` and `/readyz`.
+- SDK: `ZenithE2EE` (key pairs with non-extractable private keys, upload, rotation, shared keys), CRM input types.
+- CI: CodeQL, image digests checked by `tools/supply-chain/image-pins.sh`, Terraform fmt/validate; the release
+  pushes the engine image to GHCR, signed, on `zenith-v*` tags.
 
 ### Changed
 
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
   each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
-- API reference regenerated: 249 routes with the default pieces, 292 with every piece (it listed 234 and missed
+- API reference regenerated: 261 routes with the default pieces, 308 with every piece (it listed 234 and missed
   `/sessions/me`, `/zen/cells` and the agent session messages).
 - `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
   piece, error code, package version or link outside `docs/` does not match the code.
@@ -54,6 +80,14 @@
 - RustFS: in production, without `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` the S3 client gets no fixed credentials;
   development falls back to `admin`/`admin` with a warning.
 - Helm chart: `preStop` sleeps `preStopSleepSeconds` instead of the whole termination grace period.
+- The ERP's orders live in `ErpOrder` (migration `erp_001_order_class`), no longer in the store's `Order`.
+- The database is the one named in `databaseURI`'s path, falling back to the appId; `APPn_MONGO_URI` per app.
+- A plugin that fails its checks stops the boot in development too (`ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` skips it);
+  `zen compile` checks plugins and the binary loads its linked plugins once. `zen plugin sign` derives the public key.
+- `onLiveQueryEvent` observes the LiveQuery server as in Parse; it is no longer an alias of `afterLiveQueryEvent`.
+- `apps.config.ts` has no lab addresses: production takes every service URI from the environment.
+- The celld client: configurable timeout, `https` only (except loopback), 502/504 for network failures.
+- Images pinned by digest; the chart defaults to the GHCR image; the Terraform module is applicable.
 
 ### Removed
 
@@ -61,6 +95,8 @@
   charging).
 - The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of
   `/classes/_Installation`.
+- The `/roles` routes of the acl trait (unreachable behind the Parse alias), `zenith-backend/scripts/zen.ts`,
+  `swagger.json` and its script, the legacy `src/modules/{crm,erp}` and the unused AI sandbox worker.
 
 ### Fixed
 
@@ -89,6 +125,13 @@
   after its socket closed. They are released on `unsubscribe` and on close, and empty channels are dropped.
 - Compiled binaries (`*.exe`, `zenith-backend/bin/`) and the cells provider's local state (`.zenith/cells/`) are
   ignored by git; integration tests keep cells in a temporary directory.
+- `Zen.DB` inside Cloud Code sees the request's app and user: the router opens `zenithContext` for every request
+  (never with the master key).
+- Notes, comments, tags and the timeline on CRM, ERP, calendar and email records follow those records' ACL.
+- An API key's own limit applies instead of the per-IP one; EMQX with the shared secret is not held to it.
+- `pushType: "gcm"` (Parse's Android SDK) is FCM; one `_Installation` per device id (unique index).
+- A throwing engine-auth verifier is a 503, not a 500.
+- `ZenithUser.linkWith` and `verifyEmail` reject at once (108) instead of calling routes the server does not have.
 
 ### Security
 
@@ -116,6 +159,12 @@
 - `/swagger` loads `swagger-ui-dist` 5.36.0 with SRI hashes and does not persist authorization.
 - Workflow `http` actions only reach public `https` destinations: no private or metadata addresses, no redirects,
   with a timeout.
+- A rejected API key next to a valid session is a 401 and is audited.
+- E2EE: the server no longer generates key pairs (it discarded the private key); clients upload public keys.
+- Votes only reach readable posts, threads and replies (before, any class, `_User` included); favorites reorder
+  only the caller's; the notifications stream takes `?userId=` from the master key only.
+- CodeQL findings fixed: escaped strings in generated code, encoded media room URL, one-line LiveQuery logs, HTML
+  escaped in the example trigger, CSPRNG for load-test credentials.
 
 ## Packages — 2026-11-19
 
