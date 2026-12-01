@@ -471,3 +471,22 @@ Zen.Cloud.beforeSave("Todo", (req: any) => {
     }
   },
 });
+
+Deno.test("logs --tail: bounded by what the server's log buffer serves", async () => {
+  const { MAX_TAIL, parseTail } = await import("../commands/logs.ts");
+  const { LOG_BUFFER_CAPACITY } = await import(
+    "../../zenith-backend/src/traits/observability/log-buffer.ts"
+  );
+  assertEquals(MAX_TAIL, LOG_BUFFER_CAPACITY);
+  assertEquals(parseTail(undefined), 100);
+  assertEquals(parseTail(String(MAX_TAIL)), MAX_TAIL);
+  for (const bad of ["0", String(MAX_TAIL + 1), "10000", "1.5", "x"]) {
+    let threw = false;
+    try {
+      parseTail(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, `--tail ${bad} is refused before reaching the server`);
+  }
+});

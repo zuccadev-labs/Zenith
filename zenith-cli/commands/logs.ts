@@ -32,16 +32,27 @@ function formatLog(entry: any): string {
   return `${color}${ts} ${level.toUpperCase().padEnd(5)} ${service}${msg}${RESET}`;
 }
 
+/** The server keeps (and serves) at most this many entries: `LOG_BUFFER_CAPACITY` in log-buffer.ts. */
+export const MAX_TAIL = 1000;
+
+/**
+ * `--tail N`, checked here because @std/cli has no number options. The bound is the server's: a
+ * larger value used to pass here and come back as a 400 from /zen/logs.
+ */
+export function parseTail(raw: string | undefined): number {
+  const tail = raw === undefined ? 100 : Number(raw);
+  if (!Number.isInteger(tail) || tail < 1 || tail > MAX_TAIL) {
+    throw new Error(`--tail: un entero de 1 a ${MAX_TAIL}.`);
+  }
+  return tail;
+}
+
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
     string: ["level", "service", "tail"],
     boolean: ["follow", "json"],
   });
-  // @std/cli has no number options: --tail is read as text and checked here.
-  const tail = parsed.tail === undefined ? 100 : Number(parsed.tail);
-  if (!Number.isInteger(tail) || tail < 1 || tail > 10_000) {
-    throw new Error("--tail: un entero de 1 a 10000.");
-  }
+  const tail = parseTail(parsed.tail);
 
   const cfg = await loadZenConfig();
   const q = new URLSearchParams();
