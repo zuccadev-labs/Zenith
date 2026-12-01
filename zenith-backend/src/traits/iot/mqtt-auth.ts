@@ -44,23 +44,23 @@ export async function verifyDeviceToken(
   return ok && storedHash !== undefined;
 }
 
-// A topic level: no separators and no wildcards.
-const LEVEL = "[^/+#\\u0000]+";
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A topic level: not empty, no wildcards, no NUL.
+const isLevel = (s: string) =>
+  s.length > 0 && !s.includes("+") && !s.includes("#") && !s.includes("\0");
+const PUBLISH_KINDS = new Set(["telemetry", "status", "alerts"]);
 
 /**
  * Topic authorization of a device: publish to its telemetry, status and alerts topics, subscribe to its
  * commands topic, under any single-level namespace. Anything else, and any wildcard, is denied.
  */
 export function deviceMayAccess(deviceId: string, action: string, topic: string): boolean {
-  if (!deviceId || /[/+#]/.test(deviceId)) return false;
-  const id = escapeRe(deviceId);
-  if (action === "publish") {
-    return new RegExp(`^zenith/(telemetry|status|alerts)/${LEVEL}/${id}$`).test(topic);
-  }
-  if (action === "subscribe") {
-    return new RegExp(`^zenith/commands/${LEVEL}/${id}$`).test(topic);
-  }
+  if (!isLevel(deviceId) || deviceId.includes("/")) return false;
+  const levels = topic.split("/");
+  if (levels.length !== 4 || !levels.every(isLevel)) return false;
+  const [root, kind, , owner] = levels;
+  if (root !== "zenith" || owner !== deviceId) return false;
+  if (action === "publish") return PUBLISH_KINDS.has(kind);
+  if (action === "subscribe") return kind === "commands";
   return false;
 }
 
