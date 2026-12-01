@@ -177,7 +177,11 @@ export const E2EEKeysTrait = createTraitDescriptor({
       getPublicKeys: async (userId: string) => {
         const keys = await db.find(COLLECTION, { userId, status: "active" });
         return keys
-          .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)))
+          // Same millisecond: the later row by objectId (generated in insertion order) wins.
+          .sort((a: any, b: any) =>
+            String(b.createdAt).localeCompare(String(a.createdAt)) ||
+            String(b.objectId).localeCompare(String(a.objectId), undefined, { numeric: true })
+          )
           .map(view);
       },
 

@@ -77,6 +77,7 @@ Deno.test("e2ee: a user publishes its own keys, one active per device, and anyon
     algorithm: "ECDH-P256",
     deviceId: "laptop",
   });
+  await new Promise((r) => setTimeout(r, 2)); // "newest" is by createdAt
   // Rotation: a new key for the phone retires the old one.
   const rotated = await call(user("u1"), "POST", "/e2ee/keys", {
     publicKey: b.spki,
