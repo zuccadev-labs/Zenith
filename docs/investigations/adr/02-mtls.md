@@ -6,6 +6,11 @@ estado: aceptada
 
 # ADR-002: mTLS with SPKI Pinning for Inter-Node Federation
 
+> **Nota del 2026-12-01.** Aplicada a medias. `src/traits/cluster/mtls.ts` (carga de certificados con
+> `ZENITH_TLS_*_PATH` y pines SPKI con `ZENITH_PEER_SPKI_PINS`) existe y está probado, y el trait gRPC exige la
+> capacidad `mtls` fuera de desarrollo. Pero ninguna pieza del catálogo la provee, así que en producción el servidor
+> gRPC no arranca, y en desarrollo escucha sin TLS.
+
 **Status:** Accepted (Phase 0.C)
 **Date:** 2026-06-06
 **Deciders:** Zenith Security Audit Team

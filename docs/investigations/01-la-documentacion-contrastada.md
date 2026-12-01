@@ -5,6 +5,10 @@ tipo: investigacion
 
 # ¿Cuánto se parecía la documentación al código?
 
+> **Nota del 2026-12-01.** Los seis fallos de código de abajo se arreglaron el 2026-11-30 (salvo `/push_audiences`,
+> que sigue sin existir), y el sitio se publica desde entonces con `pages.yml`. Lo que se hizo está en el archivo de
+> [Lo que falta](../development/10-lo-que-falta.md#archivo-lo-resuelto).
+
 Menos de lo que creía. El 2026-11-26 pasé la documentación de MkDocs a zudocs y, de paso, la contrasté documento
 por documento con el código. La auditoría del 2026-11-10 ya había marcado los documentos que no coincidían; esta
 vez fui a las cifras, las rutas y los comandos concretos, y encontré fallos que no eran de documentación.
@@ -36,8 +40,8 @@ Todo lo que se puede comprobar sin un servidor quedó en `tools/docs-coverage.ts
 
 ## Lo que no era de documentación
 
-Al comprobar lo que contaban los documentos de uso aparecieron fallos del código. Están en
-[Lo que falta](../development/10-lo-que-falta.md#prioridad-alta), arriba del todo.
+Al comprobar lo que contaban los documentos de uso aparecieron fallos del código. Estaban en la
+prioridad alta de [Lo que falta](../development/10-lo-que-falta.md); hoy, resueltos, en su archivo.
 
 | Qué | Por qué importa |
 |---|---|

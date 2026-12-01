@@ -6,6 +6,10 @@ estado: aceptada
 
 # ADR-006: Prometheus remote_write + Loki Logs Shipper
 
+> **Nota del 2026-12-01.** No conectada. `src/observability/prometheus-remote-write.ts` y `loki-shipper.ts` existen,
+> pero nada los importa ni los arranca. Lo que funciona hoy es el listener de `/metrics` de `ZENITH_METRICS_PORT`, que
+> Prometheus raspa ([Métricas](../../development/04-metricas.md)), y los logs en la salida del proceso.
+
 **Status**: Accepted
 **Date**: 2026-06-06
 **Authors**: @zuccadev
