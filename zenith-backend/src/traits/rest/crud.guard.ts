@@ -248,7 +248,8 @@ export function defaultAcl(caller: Caller): Acl {
   throw fail(ZenithErrorCode.INVALID_ACL, "An ACL is required when there is no user session.");
 }
 
-const principals = (caller: Caller) =>
+/** Who `caller` is for an ACL: `*`, its objectId and `role:<name>` for each of its roles. */
+export const callerPrincipals = (caller: Caller): string[] =>
   caller.user
     ? [
       "*",
@@ -263,14 +264,14 @@ export function aclAllows(acl: unknown, perm: "r" | "w", caller: Caller): boolea
   if (acl === undefined || acl === null) return true;
   if (typeof acl !== "object") return false;
   const a = acl as Doc;
-  return principals(caller).some((p) => a[p]?.[perm] === true);
+  return callerPrincipals(caller).some((p) => a[p]?.[perm] === true);
 }
 
 /** The read-ACL condition as a query, so the database filters before paging. */
 export function aclReadQuery(caller: Caller): Doc[] {
   return [
     { ACL: { $exists: false } },
-    ...principals(caller).map((p) => ({ [`ACL.${p}.r`]: true })),
+    ...callerPrincipals(caller).map((p) => ({ [`ACL.${p}.r`]: true })),
   ];
 }
 
@@ -295,7 +296,7 @@ export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): bool
   if (rule["*"] === true) return true;
   if (!caller.user) return false;
   if (rule.requiresAuthentication === true) return true;
-  return principals(caller).some((p) => p !== "*" && rule[p] === true);
+  return callerPrincipals(caller).some((p) => p !== "*" && rule[p] === true);
 }
 
 // ─── Writes ──────────────────────────────────────────────────────────────────

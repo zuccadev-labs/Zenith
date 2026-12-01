@@ -400,20 +400,31 @@ export interface MailAdapter {
   }): Promise<void>;
 }
 
+/** Who searches, as the CRUD sees it (crud.guard.ts `Caller`). */
+export interface SearchCaller {
+  master: boolean;
+  user: { objectId: string; roles: string[] } | null;
+}
+
 export interface SearchAdapter {
   connect(uri: string): Promise<void>;
+  /** Indexes a document; an ACL-aware adapter also stores who may read it (from `document.ACL`). */
   indexDocument(index: string, id: string, document: any): Promise<void>;
+  /** With `options.caller` (not the master key), only the documents the caller may read. */
   search(
     index: string,
     query: Record<string, any>,
-    options?: { limit?: number; skip?: number },
+    options?: { limit?: number; skip?: number; caller?: SearchCaller },
   ): Promise<any[]>;
   vectorSearch(
     index: string,
     vectorField: string,
     vector: number[],
     limit?: number,
+    caller?: SearchCaller,
   ): Promise<any[]>;
+  /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
+  ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;
   disconnect(): Promise<void>;
 }
