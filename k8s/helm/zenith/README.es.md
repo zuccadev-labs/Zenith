@@ -90,7 +90,8 @@ secretos, en el Secret `zenith-secrets` (`envFrom`). `values.yaml` las lista com
 | Variable | Dónde | Qué hace |
 | -------- | ----- | -------- |
 | `APP1_MASTER_KEY`, `APP2_MASTER_KEY` | secret | Master key de cada app, de 64 caracteres o más |
-| `MONGO_URI`, `SCYLLA_URI` | secret | URIs de las bases de datos |
+| `MONGO_URI`, `SCYLLA_URI` | secret | URIs de las bases de datos. `MONGO_URI` es el servidor de todas las apps: su ruta se ignora y cada app usa la base con el nombre de su `appId` |
+| `APP1_MONGO_URI`, `APP2_MONGO_URI` | secret | Opcional: la URI de una app, con su base en la ruta, en lugar de `MONGO_URI` |
 | `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`, `WEBHOOK_SECRETS_KEY` | secret | El mismo valor en todas las réplicas; sin las dos primeras cada réplica usa su propia clave aleatoria |
 | `ENGINE_AUTH_ISSUER` | env | Activa engine-auth (usuarios y sesiones). Sin ella las rutas de usuario responden 503 |
 | `ENGINE_AUTH_URL` | env | Dónde alcanza Zenith a engine-auth, si no es la URL del issuer |

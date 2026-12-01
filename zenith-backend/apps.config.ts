@@ -37,6 +37,7 @@ const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(","
   .filter(Boolean);
 
 /**
+/**
  * Optional services, never a fixed address: without SCYLLA_URI no app connects to ScyllaDB; without RUSTFS_URI
  * object storage points at a local RustFS (src/mod.ts).
  */
@@ -45,6 +46,21 @@ const SERVICE_URIS = {
   mediaStorageURI: serviceURI("RUSTFS_URI", undefined, { required: false }),
   cacheURI: serviceURI("REDIS_URI", undefined, { required: false }),
 };
+
+/**
+ * MongoDB URI of one app. `APPn_MONGO_URI` is used as given, database included. The shared `MONGO_URI` is a server
+ * for every app: its database path is dropped so each app keeps its own database, named after its appId. Since the
+ * engine uses the database named in the URI, two apps sharing a URI with a path would otherwise write into the same
+ * database. In production, without either variable the boot stops (serviceURI).
+ */
+function mongoUriFor(app: string): string {
+  const own = Deno.env.get(`${app}_MONGO_URI`);
+  if (own) return own;
+  return serviceURI("MONGO_URI", "mongodb://localhost:27017/").replace(
+    /^(mongodb(?:\+srv)?:\/\/[^/?]*)\/[^?]*/,
+    "$1/",
+  );
+}
 
 export const apps: ZenithAppDefinition[] = [
   {
@@ -60,8 +76,8 @@ export const apps: ZenithAppDefinition[] = [
       engineAuth: engineAuthFromEnv("APP1"),
       trustedProxies: TRUSTED_PROXIES,
       
-      // One database per app. In production a missing MONGO_URI stops the boot (serviceURI).
-      databaseURI: serviceURI("MONGO_URI", "mongodb://localhost:27017/app1_db"),
+      // One database per app: APP1_MONGO_URI, or the shared MONGO_URI with the appId as database.
+      databaseURI: mongoUriFor("APP1"),
       ...SERVICE_URIS,
 
       // App 1: B2C E-Commerce & SaaS
@@ -87,8 +103,8 @@ export const apps: ZenithAppDefinition[] = [
       engineAuth: engineAuthFromEnv("APP2"),
       trustedProxies: TRUSTED_PROXIES,
       
-      // One database per app. In production a missing MONGO_URI stops the boot (serviceURI).
-      databaseURI: serviceURI("MONGO_URI", "mongodb://localhost:27017/app2_db"),
+      // One database per app: APP2_MONGO_URI, or the shared MONGO_URI with the appId as database.
+      databaseURI: mongoUriFor("APP2"),
       ...SERVICE_URIS,
 
       // App 2: Pura Infraestructura (Ataque Surface Reducida)

@@ -89,7 +89,8 @@ The image's configuration (`zenith-backend/apps.config.ts`) reads these. Plain v
 | Variable | Where | What it does |
 | -------- | ----- | ------------ |
 | `APP1_MASTER_KEY`, `APP2_MASTER_KEY` | secret | Master key of each app, 64 characters or more |
-| `MONGO_URI`, `SCYLLA_URI` | secret | Database URIs |
+| `MONGO_URI`, `SCYLLA_URI` | secret | Database URIs. `MONGO_URI` is the server for every app: its path is ignored and each app uses the database named after its `appId` |
+| `APP1_MONGO_URI`, `APP2_MONGO_URI` | secret | Optional: one app's URI, database in the path, instead of `MONGO_URI` |
 | `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`, `WEBHOOK_SECRETS_KEY` | secret | Same value in every replica; without the first two each replica uses its own random key |
 | `ENGINE_AUTH_ISSUER` | env | Turns engine-auth (users and sessions) on. Without it the user routes answer 503 |
 | `ENGINE_AUTH_URL` | env | Where Zenith reaches engine-auth, if not the issuer URL |
