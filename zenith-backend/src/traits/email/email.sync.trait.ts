@@ -683,7 +683,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       /** A send from a client: through a channel it may write, into a thread of that channel. */
       async send(body: unknown, ctx: any) {
         const a = await accessOf(db, ctx);
-        const b = pickFields(body, SEND_RULES, ["channelId", "to", "subject", "body"]);
+        const b = pickFields(body, SEND_RULES, ["channelId", "to", "subject"]);
         if (!b.to.every((x: string) => EMAIL.test(x))) {
           throw ZenithErrors.validationFailed("to must be a list of email addresses.");
         }
@@ -694,7 +694,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
             throw ZenithErrors.validationFailed("The thread belongs to another channel.");
           }
         }
-        return sendThrough(channel, b.to, b.subject, b.body, b.html, b.threadId);
+        return sendThrough(channel, b.to, b.subject, b.body ?? "", b.html, b.threadId);
       },
     };
 
