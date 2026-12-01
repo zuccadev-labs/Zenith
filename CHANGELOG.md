@@ -101,6 +101,8 @@
   `/classes`); the Mongo adapter no longer runs unchecked subqueries.
 - Accepting a workspace invitation joins the session's user; only the master key may name another member.
 - Example app: `jayson` 5 through `overrides`, which drops `stream-json` 1.9.1 (three Dependabot alerts).
+- Example app: `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m, critical, through eslint and react-native's dev tools); its
+  `osv-scanner.toml` is gone, since the three `stream-json` exceptions it held no longer apply.
 - `Zen.DB` checks the object ACL as `/classes` does (`ACL` with the user's roles and groups). It read `_rperm` and
   `_wperm`, which Zenith never stores, and a query without `where` skipped the read filter.
 
