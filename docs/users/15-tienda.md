@@ -8,7 +8,11 @@ tipo: guia
 Instalando `installEcommercePlugin` desde el código cloud y cargando, con la master key, una regla de impuestos y
 envío por cada país donde vendas (y un tipo de cambio si el carrito y el destino usan monedas distintas). El plugin
 define las clases (`Catalog`, `ProductListing`, `Cart`, `Order`, `Discount`, `Review`, `StoreCountryRule` y
-`StoreExchangeRate`) y las funciones `store_*`.
+`StoreExchangeRate`) y las funciones `store_*`, que los clientes llaman directamente por `/functions/:name`.
+
+`Order` es solo de la tienda. Las órdenes de compra y venta del ERP están en su propia clase, `ErpOrder`
+([Clases de las piezas del motor](./06-webhooks-y-hooks.md#clases-de-las-piezas-del-motor)); antes compartían
+`Order`, y el `afterSave` de la tienda corría sobre ellas. Los productos (`Product`) siguen siendo los del ERP.
 
 ```ts
 // cloud/main.ts
@@ -18,22 +22,34 @@ installEcommercePlugin(Zen);
 
 ## Funciones
 
-| Función | Quién | Qué hace |
-|---|---|---|
-| `store_addToCart` | Usuario o invitado | Añade un producto; crea el carrito si no hay uno activo |
-| `store_removeFromCart` | Dueño del carrito | Quita un producto |
-| `store_applyDiscount` | Dueño del carrito | Aplica un código de `Discount` |
-| `store_quote` | Dueño del carrito | Impuesto, envío y total para un destino, sin crear la orden |
-| `store_checkout` | Dueño del carrito | Reserva el stock y crea la `Order` |
-| `store_getOrdersByUser` | Usuario | Sus órdenes |
-| `store_searchProducts`, `store_productRating` | Cualquiera con acceso | Catálogo y valoraciones |
-| `store_setCountryRule` | Master | Crea o cambia la regla de un país |
-| `store_setExchangeRate` | Master | Crea o cambia un tipo de cambio |
+| Función | Acceso por HTTP | Quién pasa dentro | Qué hace |
+|---|---|---|---|
+| `store_addToCart` | `public` | Usuario o invitado con `sessionId` | Añade un producto; crea el carrito si no hay uno activo |
+| `store_getCart` | `public` | Dueño del carrito | El carrito por `cartId`, o el activo de la sesión o del `sessionId` |
+| `store_removeFromCart` | `public` | Dueño del carrito | Quita un producto |
+| `store_applyDiscount` | `public` | Dueño del carrito | Aplica un código de `Discount` |
+| `store_quote` | `public` | Dueño del carrito | Impuesto, envío y total para un destino, sin crear la orden |
+| `store_checkout` | `public` | Dueño del carrito | Reserva el stock y crea la `Order` |
+| `store_getOrdersByUser` | `user` | El usuario de la sesión | Sus órdenes |
+| `store_searchProducts`, `store_productRating` | `public` | Cualquiera | Catálogo y valoraciones |
+| `store_setCountryRule` | `master` | Master | Crea o cambia la regla de un país |
+| `store_setExchangeRate` | `master` | Master | Crea o cambia un tipo de cambio |
 
-«Quién» es lo que comprueba cada función por dentro. Por HTTP, además, `/functions/:name` es solo master para una
-función sin validador ([Webhooks y Cloud Code Hooks](./06-webhooks-y-hooks.md)), y el plugin las define sin
-validador: hoy, para que un cliente las llame, tu código tiene que exponerlas con una función propia que lleve
-`requireUser` o `public: true` y llame a la del plugin.
+«Acceso por HTTP» es lo que deja pasar `/functions/:name` según el validador con que el plugin define cada función
+([Webhooks y Cloud Code Hooks](./06-webhooks-y-hooks.md)). Las del comprador son `public` porque un invitado no
+tiene sesión: la función identifica a quien llama (el usuario de la sesión, nunca un `userId` de los parámetros, o el
+`sessionId` del invitado) y solo le deja tocar su carrito; un carrito con dueño solo lo toca ese dueño, comparando
+`ownerId`. Las del operador llevan `requireMaster`: ni un usuario ni una API key las pasan, tampoco desde Cloud Code
+sin la master key. Una API key sin usuario llega a las funciones `public` como un invitado.
+
+Por dentro, el plugin lee y escribe con la master key: ya comprobó quién llama, y una ACL o una clase cerrada no
+deben dejar una reserva de stock a medias. `store_searchProducts` devuelve a un comprador solo los campos públicos
+del producto (`name`, `sku`, `description`, `salePrice`, `currency`, `category`, `unit`, `stockQty`), nunca el
+precio de coste, y como mucho 100 por página.
+
+Hasta esta versión el plugin definía las funciones sin validador, así que por HTTP solo las llamaba la master key y
+cada proyecto tenía que envolverlas en funciones propias. Esas funciones propias siguen funcionando; ya no hacen
+falta.
 
 ## Invitados: el `sessionId`
 
@@ -46,12 +62,13 @@ El cliente lo genera una vez, al azar, y lo guarda:
 ```ts
 const sessionId = localStorage.getItem("cartSession") ?? crypto.randomUUID();
 localStorage.setItem("cartSession", sessionId);
-await ZenithCloud.run("addToCart", { productId, qty: 1, sessionId }); // tu función, que llama a store_addToCart
+await ZenithCloud.run("store_addToCart", { productId, qty: 1, sessionId });
 ```
 
 `crypto.randomUUID()` da 36 caracteres con 122 bits aleatorios. Nunca un contador, la hora o el id del dispositivo:
 quien adivine el valor entra en el carrito. El SDK de cliente no trae funciones de tienda, así que esto lo hace tu
-app.
+app. Un carrito guardado con un `sessionId` más corto que 16 caracteres (de antes de esta regla) ya no se abre con
+él: solo la master key lo alcanza.
 
 ## Reglas por país
 
