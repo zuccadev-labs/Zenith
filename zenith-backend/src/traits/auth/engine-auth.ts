@@ -600,12 +600,31 @@ export class EngineAuthFacade {
   /** Identity, or the refusal code. */
   #check(token: string): Identity | string {
     if (!this.#jwks) return "no_jwks";
-    const c = this.#ffi.call<Record<string, unknown>>("auth.verify", {
-      token,
-      jwks: this.#jwks,
-      issuer: this.#cfg.issuer,
-      audience: this.#cfg.audience,
-    });
+    let c: Record<string, unknown>;
+    try {
+      c = this.#ffi.call<Record<string, unknown>>("auth.verify", {
+        token,
+        jwks: this.#jwks,
+        issuer: this.#cfg.issuer,
+        audience: this.#cfg.audience,
+      });
+    } catch (e) {
+      // auth.verify answers a bad token with `refused` (malformed, expired, bad signature…). It throws
+      // (ZutoolError) only when the verifier itself cannot run: arguments it rejects (a JWKS it cannot
+      // parse, no issuer) or an internal failure. That is the server's fault, not the caller's: 503,
+      // never an escaped 500.
+      const code = (e as { code?: unknown })?.code;
+      this.#log(
+        `auth.verify failed${typeof code === "string" ? ` (${code})` : ""}: ${
+          (e as Error)?.message ?? e
+        }`,
+      );
+      throw new ParseError(
+        P.CONNECTION_FAILED,
+        "Token verification is unavailable right now.",
+        503,
+      );
+    }
     const refused = c.refused as { code?: string } | undefined;
     if (refused) return refused.code ?? "refused";
     const act = c.act as { sub?: string } | undefined;

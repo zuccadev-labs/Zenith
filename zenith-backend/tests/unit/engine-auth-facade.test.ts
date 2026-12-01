@@ -4,7 +4,13 @@
  * sign-up field names, refresh failures that must not end a session, and the JWKS backoff.
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
-import { type AuthCrud, EngineAuthFacade, ParseError } from "../../src/traits/auth/engine-auth.ts";
+import { ZutoolError } from "@zuccadev-labs/zutool-ffi";
+import {
+  type AuthCrud,
+  EngineAuthFacade,
+  ParseError,
+  userRoutes,
+} from "../../src/traits/auth/engine-auth.ts";
 
 type Row = Record<string, any>;
 
@@ -146,4 +152,22 @@ Deno.test("engine-auth facade: without a JWKS yet, a failed fetch is not retried
   const bearer = jwt({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 900 });
   for (let i = 0; i < 5; i++) await f.verifySession(bearer);
   assertEquals(engine.calls.filter((p) => p === "/.well-known/jwks.json").length, 1);
+});
+
+Deno.test("engine-auth facade: a verifier that throws (ZutoolError) is a 503 on /users/me, never a 500", async () => {
+  const { f, engine } = facade();
+  engine.feature.call = () => {
+    throw new ZutoolError("bad_args", "`jwks`: invalid type", "auth", "auth.verify");
+  };
+  const bearer = jwt({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 900 });
+  const e = await assertRejects(() => f.me(bearer), ParseError);
+  assertEquals([e.status, e.code], [503, 100]);
+
+  const me = userRoutes(() => f).find((r) => r.path === "/users/me")!;
+  const res = await me.handler(
+    new Request("http://x/users/me", { headers: { authorization: `Bearer ${bearer}` } }),
+    { sessionToken: bearer },
+  );
+  assertEquals(res.status, 503);
+  assertEquals((await res.json()).code, 100);
 });
