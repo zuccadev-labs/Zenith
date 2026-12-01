@@ -21,7 +21,7 @@ compartían la fuente; no era cierto, y el generador perdía entre el 26 % y el 
 
 Esa lista la usan tanto el router (`buildDynamicRouter`) como el generador
 (`generateOpenApiFromState`). La prueba `tests/unit/openapi-parity.test.ts` compara lo que monta el
-router con lo que documenta la spec: 249 rutas con las piezas por defecto y 292 rutas con todas las piezas.
+router con lo que documenta la spec: 254 rutas con las piezas por defecto y 301 rutas con todas las piezas.
 Falla si sobra o falta una ruta, o si la seguridad documentada no coincide con la exigida.
 
 ## Seguridad documentada = seguridad aplicada
