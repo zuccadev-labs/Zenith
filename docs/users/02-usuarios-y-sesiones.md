@@ -99,7 +99,9 @@ En React, `useZenithUser` de `@zuccadev-labs/zenith-client/react`.
 - Mientras el token de acceso está vigente (15 minutos por defecto), una petición se resuelve desde `_Session`, con
   una caché de 5 s por instancia, como hace Parse Server. Después, una sola instancia lo renueva bajo un
   arrendamiento (`updateIf`), para que dos peticiones simultáneas no presenten el mismo refresh token: engine-auth lo
-  tomaría como un robo y cerraría la sesión.
+  tomaría como un robo y cerraría la sesión. Funciona sobre MongoDB y sobre ScyllaDB, donde el arrendamiento es una
+  transacción ligera (`IF`); con ScyllaDB solo lo he probado con un cliente simulado
+  ([ScyllaDB como base de datos](./05-piezas-y-motores.md#scylladb-como-base-de-datos)).
 - Una cuenta revocada o desactivada deja de funcionar en la siguiente renovación.
 - Un servicio o agente del ecosistema puede llamar con `Authorization: Bearer <token de acceso>` de engine-auth. Se
   comprueban emisor, audiencia, `typ: at+jwt`, caducidad y algoritmo de la clave.

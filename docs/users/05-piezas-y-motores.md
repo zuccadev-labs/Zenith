@@ -148,6 +148,29 @@ curl -X PUT -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: 
 - **Límite:** en caliente solo se enciende lo que arrancó. Para cargar una pieza que no arrancó hay que poner
   `features.<id>: true` y reiniciar, porque el código no se carga en caliente.
 
+## ScyllaDB como base de datos
+
+Con `databaseURI` `scylla://host:9042` (o `cassandra://`) la pieza `database` usa `ScyllaAdapter`. Lo que hay que
+saber:
+
+- **Tablas:** cada clase es una tabla con clave primaria `id`, que es el `objectId` de Zenith. Los nombres de clase
+  y de campo tienen que ser identificadores CQL simples (letras, números y `_`); otro nombre se rechaza en vez de
+  acabar dentro de la sentencia. Los valores van siempre como parámetros de una sentencia preparada.
+- **Filtros:** igualdad y `$lt`, `$lte`, `$gt`, `$gte` y `$in`. Un filtro por algo que no sea `objectId` lleva
+  `ALLOW FILTERING`: funciona, pero recorre la tabla. Para clases grandes hace falta un índice o una tabla pensada
+  para esa consulta.
+- **`updateIf`** usa transacciones ligeras: `UPDATE … WHERE id = ? IF <condiciones>`, y solo se da por hecho si
+  Scylla responde `[applied] = true`. CQL no sabe sumar a una columna normal, así que un `Increment` lee el valor,
+  añade `IF columna = <lo leído>` y, si solo falló eso porque otra escritura se adelantó, vuelve a leer y lo
+  reintenta (hasta 5 veces). `AddUnique` y `Remove` no están soportados dentro de `updateIf`.
+- **Lo que dependía de `updateIf`** ya no se rechaza sobre Scylla: el arrendamiento de las sesiones de engine-auth
+  (antes, `engineAuth` sobre Scylla hacía fallar el arranque), la reserva de stock y el checkout del
+  [plugin de tienda](./15-tienda.md) y el reparto de trabajo del outbox. Las tablas tienen que existir con columnas
+  del tipo de cada campo: el adaptador no las crea.
+
+Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
+(`tests/unit/scylla-adapter.test.ts`). En la CI no hay ScyllaDB, así que no está probado contra un clúster real.
+
 ## Ver también
 
 - [Cómo se añade una pieza o se acopla un motor](../development/01-piezas-por-dentro.md).
