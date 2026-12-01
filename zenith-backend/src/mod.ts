@@ -41,7 +41,7 @@ import { serveMetrics } from "./observability/metrics-server.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
-import { startBackground } from "./core/lifecycle.ts";
+import { startBackground, stopBackground } from "./core/lifecycle.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
@@ -606,6 +606,19 @@ export async function createZenithApp(
       if (engine.setE2EEMode) engine.setE2EEMode(config.features.e2ee_mode || "strict_sframe");
     }
 
+    // Metrics to remote_write and logs to Loki when the environment names them (ADR-006). A bad URL
+    // stops the boot; they start with the rest of the background work.
+    const observability = engineCaps["observability"] as
+      | { configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]> }
+      | undefined;
+    if (observability?.configureShipping) {
+      const targets = await observability.configureShipping({
+        appId: config.appId,
+        production: productionMode,
+      });
+      if (targets.length) console.log(`[ZenithBoot] Telemetry shipping: ${targets.join(", ")}`);
+    }
+
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);
 
@@ -779,9 +792,11 @@ if (import.meta.main) {
   >();
 
   const metricsSources: Array<{ labels: Record<string, string>; text: () => string }> = [];
+  const engines: EngineAPI[] = [];
   const readiness: Array<{ appId: string; ready: () => Promise<{ status?: string }> }> = [];
   for (const appDef of apps) {
     const { engine, handler } = await createZenithApp(appDef.config);
+    engines.push(engine);
     const observability = engine["observability"] as
       | { ready?: () => Promise<{ status?: string }> }
       | undefined;
@@ -819,6 +834,26 @@ if (import.meta.main) {
     if (migrations) {
       migrations.register(initialSchemaMigration);
       await migrations.migrate();
+    }
+  }
+
+  // SIGTERM/SIGINT: stop every app's background work (queue, webhooks, the last flush to Loki and
+  // remote_write), then exit. Without it the process died mid-delivery.
+  let stopping = false;
+  const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[Zenith] ${signal}: stopping background work…`);
+    await Promise.all(
+      engines.map((e) => stopBackground(e as unknown as Record<string, unknown>)),
+    );
+    Deno.exit(0);
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    try {
+      Deno.addSignalListener(signal, () => void shutdown(signal));
+    } catch {
+      // Not every platform has every signal (Windows has no SIGTERM listener).
     }
   }
 

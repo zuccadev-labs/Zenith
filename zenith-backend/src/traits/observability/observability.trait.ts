@@ -6,6 +6,7 @@ import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { LogBuffer, type LogLevel, logStream, parseLogQuery } from "./log-buffer.ts";
+import { configureShipping, type Shipping } from "../../observability/shipping.ts";
 
 /** Request duration buckets (seconds): Prometheus' defaults. */
 export const HTTP_DURATION_BUCKETS = [
@@ -348,8 +349,21 @@ export const ObservabilityTrait = createTraitDescriptor({
       withSpan: async <T>(_name: string, fn: () => Promise<T>) => await fn(),
     };
 
+    // remote_write and Loki (ADR-006): configured at boot from the environment, started with the
+    // background work, stopped with a last flush.
+    let shipping: Shipping | null = null;
+
     const traitApi: any = {
       otel,
+
+      /** Reads PROMETHEUS_REMOTE_WRITE_URL and LOKI_URL (observability/shipping.ts); throws on a bad value. */
+      configureShipping: async (options: { appId: string; production: boolean }) => {
+        await shipping?.stop();
+        shipping = await configureShipping({ ...options, metrics, logs: logBuffer });
+        return shipping.targets;
+      },
+      startBackground: () => shipping?.start(),
+      stopBackground: async () => await shipping?.stop(),
       logger,
       metrics,
       tracer,

@@ -71,6 +71,10 @@ export interface RemoteWriteConfig {
   userAgent?: string;
   /** Hook para logging (en lugar de console). Útil en tests. */
   logger?: LoggerLike;
+  /** Acepta `http:` (desarrollo y pruebas). Por defecto solo `https:`. */
+  allowHttp?: boolean;
+  /** `fetch` del envío. Por defecto, el global; el motor pasa `safeFetch` (security/outbound-http.ts). */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 export interface LoggerLike {
@@ -91,7 +95,10 @@ export type RemoteWriteState = "running" | "stopped" | "errored";
 export class PrometheusRemoteWriter {
   private readonly config:
     & Required<
-      Omit<RemoteWriteConfig, "bearerToken" | "basicAuth" | "tenantId" | "extraHeaders" | "logger">
+      Omit<
+        RemoteWriteConfig,
+        "bearerToken" | "basicAuth" | "tenantId" | "extraHeaders" | "logger" | "allowHttp" | "fetch"
+      >
     >
     & {
       bearerToken: string | undefined;
@@ -99,6 +106,7 @@ export class PrometheusRemoteWriter {
       tenantId: string | undefined;
       extraHeaders: Record<string, string> | undefined;
       logger: LoggerLike;
+      fetch: (url: string, init: RequestInit) => Promise<Response>;
     };
   private buffer: TimeSeries[] = [];
   private timer: number | null = null;
@@ -107,7 +115,7 @@ export class PrometheusRemoteWriter {
   private readonly inFlight: Set<Promise<void>> = new Set();
 
   constructor(config: RemoteWriteConfig) {
-    validateEndpoint(config.endpoint);
+    validateEndpoint(config.endpoint, config.allowHttp === true);
     if (config.bearerToken && config.basicAuth) {
       throw new Error("remote_write: bearerToken and basicAuth are mutually exclusive");
     }
@@ -125,6 +133,7 @@ export class PrometheusRemoteWriter {
       globalLabels: config.globalLabels ?? [],
       userAgent: config.userAgent ?? "zenith-core/1.0",
       logger: config.logger ?? consoleLogger(),
+      fetch: config.fetch ?? ((url, init) => fetch(url, init)),
     };
   }
 
@@ -256,7 +265,7 @@ export class PrometheusRemoteWriter {
     const timeout = setTimeout(() => controller.abort(), this.config.requestTimeoutMs);
 
     try {
-      const res = await fetch(url, {
+      const res = await this.config.fetch(url, {
         method: "POST",
         headers,
         body,
@@ -341,14 +350,14 @@ export function serializeToJson(
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function validateEndpoint(endpoint: string): void {
+function validateEndpoint(endpoint: string, allowHttp: boolean): void {
   let url: URL;
   try {
     url = new URL(endpoint);
   } catch {
     throw new Error(`remote_write: invalid endpoint URL: ${endpoint}`);
   }
-  if (url.protocol !== "https:") {
+  if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) {
     throw new Error(`remote_write: endpoint must use HTTPS in production. Got: ${url.protocol}`);
   }
 }

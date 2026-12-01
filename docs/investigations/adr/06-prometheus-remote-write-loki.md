@@ -9,6 +9,15 @@ estado: aceptada
 > **Nota del 2026-12-01.** No conectada. `src/observability/prometheus-remote-write.ts` y `loki-shipper.ts` existen,
 > pero nada los importa ni los arranca. Lo que funciona hoy es el listener de `/metrics` de `ZENITH_METRICS_PORT`, que
 > Prometheus raspa ([Métricas](../../development/04-metricas.md)), y los logs en la salida del proceso.
+>
+> **Nota del 2026-12-01, más tarde.** Conectada. La pieza `observability` lee `PROMETHEUS_REMOTE_WRITE_URL` y
+> `LOKI_URL` al arrancar (`src/observability/shipping.ts`), empieza a enviar con el resto del trabajo en segundo plano
+> y, con `SIGTERM` o `SIGINT`, hace un último envío antes de que el proceso salga. No es la API de este ADR
+> (`telemetry.setupRemoteExport`, `withSpan` duplicando contadores): envío lo que ya cuenta la pieza, una instantánea
+> por intervalo con la etiqueta `app`. Las peticiones salen por `safeFetch`, con `https` obligatorio en producción y
+> sin seguir redirecciones. Las variables de autenticación son `*_BEARER_TOKEN`, `*_BASIC_AUTH` y `*_TENANT_ID`;
+> `ZENITH_ENV` no se lee. El formato JSON de remote_write sigue sin probarse contra un receptor real: el de Prometheus
+> espera protobuf con snappy ([Métricas](../../development/04-metricas.md#cómo-se-empujan-remote_write-y-loki)).
 
 **Status**: Accepted
 **Date**: 2026-06-06

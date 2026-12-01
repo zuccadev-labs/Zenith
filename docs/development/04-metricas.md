@@ -37,6 +37,24 @@ En el chart, `service.metricsPort` (9090 por defecto) es el puerto que usan:
 **Antes de este cambio el ServiceMonitor apuntaba a un puerto 9090 que nadie servía**, así que en Kubernetes no se
 raspaba nada.
 
+## Cómo se empujan (remote_write y Loki)
+
+Si no se puede raspar, el proceso empuja ([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)). Con
+`PROMETHEUS_REMOTE_WRITE_URL`, cada app manda una instantánea de sus métricas cada 15 s
+(`PROMETHEUS_PUSH_INTERVAL_MS`), con la etiqueta `app`; con `LOKI_URL`, cada entrada del log estructurado va a Loki
+con las etiquetas `job=zenith`, `app`, `level` y, si la hay, `service`. Autenticación con `*_BEARER_TOKEN` o
+`*_BASIC_AUTH` (`usuario:contraseña`), y `*_TENANT_ID` para `X-Scope-OrgID`. El código está en
+`src/observability/shipping.ts`.
+
+- Se configura al arrancar: una URL que las reglas de salida (`security/outbound-http.ts`) rechazan detiene el
+  arranque. En producción solo `https:`; las direcciones privadas se aceptan, porque estos receptores suelen estar
+  dentro del clúster. Las redirecciones no se siguen.
+- Arranca con el resto del trabajo en segundo plano y se para con `SIGTERM` o `SIGINT`: el proceso empuja una última
+  instantánea y vacía el búfer de logs antes de salir (como mucho 5 s por pieza).
+- El formato de remote_write es el JSON que decidió el ADR, no protobuf con snappy. Lo he probado contra un receptor
+  falso en local (`tests/unit/telemetry-shipping.test.ts`), no contra Mimir, Cortex ni VictoriaMetrics, y el
+  receptor de Prometheus espera protobuf. Loki sí acepta JSON en `/loki/api/v1/push`.
+
 ## Catálogo
 
 | Métrica | Tipo | Etiquetas | Dónde |
