@@ -3,7 +3,7 @@
 
 
 ## `GET /ratelimit/{key}`
-**Check rate-limit bucket state for a key**
+**Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |
@@ -22,7 +22,7 @@
 ---
 
 ## `DELETE /ratelimit/{key}`
-**Reset rate-limit bucket for a key**
+**Reset the count of a key**
 
 ### Parámetros
 | Nombre | In | Tipo | Requerido | Descripción |

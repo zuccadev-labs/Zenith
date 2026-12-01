@@ -20,13 +20,12 @@ X-Parse-Master-Key: <master-key>              # rutas master, desde localhost
 
 ## Secciones
 
-- [ACL](./api/ACL.md) (3 endpoints)
 - [API Keys](./api/API_Keys.md) (4 endpoints)
 - [Agents](./api/Agents.md) (6 endpoints)
 - [Automation](./api/Automation.md) (9 endpoints)
 - [Blog](./api/Blog.md) (6 endpoints)
 - [CRM](./api/CRM.md) (18 endpoints)
-- [CRUD](./api/CRUD.md) (7 endpoints)
+- [CRUD](./api/CRUD.md) (10 endpoints)
 - [CSV](./api/CSV.md) (3 endpoints)
 - [Cache](./api/Cache.md) (2 endpoints)
 - [Calendar](./api/Calendar.md) (15 endpoints)
@@ -39,7 +38,7 @@ X-Parse-Master-Key: <master-key>              # rutas master, desde localhost
 - [Favorites](./api/Favorites.md) (3 endpoints)
 - [Features](./api/Features.md) (2 endpoints)
 - [Files](./api/Files.md) (2 endpoints)
-- [Forum](./api/Forum.md) (7 endpoints)
+- [Forum](./api/Forum.md) (12 endpoints)
 - [GRAPHQL](./api/GRAPHQL.md) (2 endpoints)
 - [HR](./api/HR.md) (2 endpoints)
 - [Hooks](./api/Hooks.md) (8 endpoints)

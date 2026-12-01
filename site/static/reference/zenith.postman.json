@@ -71,6 +71,119 @@
           "response": []
         },
         {
+          "name": "Register this device's installation (or update it, if it already exists)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/classes/_Installation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "classes",
+                "_Installation"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get this device's installation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/classes/_Installation/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "classes",
+                "_Installation",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update this device's installation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/classes/_Installation/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "classes",
+                "_Installation",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "List objects in a class",
           "request": {
             "method": "GET",
@@ -1660,7 +1773,7 @@
       "name": "Ratelimit",
       "item": [
         {
-          "name": "Check rate-limit bucket state for a key",
+          "name": "Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)",
           "request": {
             "method": "GET",
             "header": [
@@ -1691,7 +1804,7 @@
           "response": []
         },
         {
-          "name": "Reset rate-limit bucket for a key",
+          "name": "Reset the count of a key",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1799,122 +1912,6 @@
               ],
               "path": [
                 "verificationEmailRequest"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "ACL",
-      "item": [
-        {
-          "name": "Create a new role",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/roles",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "roles"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "List all roles",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/roles",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "roles"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Add a user to a role",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/roles/{roleName}/users/{userId}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "roles",
-                "{roleName}",
-                "users",
-                "{userId}"
               ]
             }
           },
@@ -6891,6 +6888,81 @@
           "response": []
         },
         {
+          "name": "Editar Respuesta",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/replies/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "replies",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Eliminar Respuesta",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/replies/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "replies",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Aceptar Respuesta (marcar como solución)",
           "request": {
             "method": "POST",
@@ -7001,6 +7073,114 @@
                 "zen",
                 "forum",
                 "threads"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Hilo con sus respuestas",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/threads/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "threads",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Editar Hilo (autor; estado y fijado: master)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/threads/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "threads",
+                "{objectId}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Eliminar Hilo con sus respuestas",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/forum/threads/{objectId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "forum",
+                "threads",
+                "{objectId}"
               ]
             }
           },

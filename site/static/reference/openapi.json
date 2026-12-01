@@ -18,9 +18,6 @@
   ],
   "tags": [
     {
-      "name": "ACL"
-    },
-    {
       "name": "API Keys"
     },
     {
@@ -461,6 +458,290 @@
             "masterKey": []
           }
         ]
+      }
+    },
+    "/classes/_Installation": {
+      "post": {
+        "operationId": "post_classes_Installation",
+        "summary": "Register this device's installation (or update it, if it already exists)",
+        "tags": [
+          "CRUD"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/classes/_Installation/{objectId}": {
+      "get": {
+        "operationId": "get_classes_Installation_By_objectId",
+        "summary": "Get this device's installation",
+        "tags": [
+          "CRUD"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
+      "put": {
+        "operationId": "put_classes_Installation_By_objectId",
+        "summary": "Update this device's installation",
+        "tags": [
+          "CRUD"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/classes/{className}": {
@@ -3779,7 +4060,7 @@
     "/ratelimit/{key}": {
       "get": {
         "operationId": "get_ratelimit_By_key",
-        "summary": "Check rate-limit bucket state for a key",
+        "summary": "Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)",
         "tags": [
           "Ratelimit"
         ],
@@ -3873,7 +4154,7 @@
       },
       "delete": {
         "operationId": "delete_ratelimit_By_key",
-        "summary": "Reset rate-limit bucket for a key",
+        "summary": "Reset the count of a key",
         "tags": [
           "Ratelimit"
         ],
@@ -4121,300 +4402,6 @@
           }
         },
         "security": []
-      }
-    },
-    "/roles": {
-      "post": {
-        "operationId": "post_roles",
-        "summary": "Create a new role",
-        "tags": [
-          "ACL"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "ACL": {
-                    "type": "object"
-                  }
-                },
-                "required": [
-                  "name"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
-      },
-      "get": {
-        "operationId": "get_roles",
-        "summary": "List all roles",
-        "tags": [
-          "ACL"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
-      }
-    },
-    "/roles/{roleName}/users/{userId}": {
-      "post": {
-        "operationId": "post_roles_By_roleName_users_By_userId",
-        "summary": "Add a user to a role",
-        "tags": [
-          "ACL"
-        ],
-        "parameters": [
-          {
-            "name": "roleName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
       }
     },
     "/runner/active": {
@@ -6325,7 +6312,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -6431,7 +6421,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -6535,7 +6528,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -6985,7 +6981,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -7075,7 +7074,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -7181,7 +7183,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -8094,7 +8099,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -8178,7 +8186,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -8275,7 +8286,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -8363,7 +8377,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -8460,7 +8477,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -10349,7 +10369,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -10446,7 +10469,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -10534,7 +10560,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -10640,7 +10669,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -10727,7 +10759,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -15555,7 +15590,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -15641,7 +15679,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -15727,7 +15768,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16253,7 +16297,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -16338,6 +16385,197 @@
         "security": [
           {
             "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/forum/replies/{objectId}": {
+      "put": {
+        "operationId": "put_zen_forum_replies_By_objectId",
+        "summary": "Editar Respuesta",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_zen_forum_replies_By_objectId",
+        "summary": "Eliminar Respuesta",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16434,7 +16672,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16520,7 +16761,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -16604,7 +16848,299 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      }
+    },
+    "/zen/forum/threads/{objectId}": {
+      "get": {
+        "operationId": "get_zen_forum_threads_By_objectId",
+        "summary": "Obtener Hilo con sus respuestas",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_zen_forum_threads_By_objectId",
+        "summary": "Editar Hilo (autor; estado y fijado: master)",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_zen_forum_threads_By_objectId",
+        "summary": "Eliminar Hilo con sus respuestas",
+        "tags": [
+          "Forum"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16701,7 +17237,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18123,7 +18662,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18220,7 +18762,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -18308,7 +18853,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18414,7 +18962,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18500,7 +19051,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -18670,7 +19224,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18756,7 +19313,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18846,7 +19406,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -18943,7 +19506,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20729,7 +21295,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -20813,7 +21382,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -20910,7 +21482,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -20998,7 +21573,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -21120,7 +21698,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -21206,7 +21787,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -21290,7 +21874,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -21387,7 +21974,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -21482,7 +22072,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -21570,7 +22163,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -22997,7 +23593,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -23094,7 +23693,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -23189,7 +23791,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
@@ -23277,7 +23882,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -23374,7 +23982,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -23471,7 +24082,10 @@
         },
         "security": [
           {
-            "masterKey": []
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
