@@ -258,6 +258,8 @@ export const RestCrudTrait = createTraitDescriptor({
 
     /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery, federation. */
     const insert = async (className: string, data: Doc, caller: Caller) => {
+      // The schema's defaultValue fills what the client leaves out (Parse Server), before it is validated.
+      schema?.applyDefaults?.(className, data);
       validate(className, data);
       await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.

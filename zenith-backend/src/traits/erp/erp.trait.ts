@@ -19,6 +19,7 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { applyFields } from "../../core/cloud-schema.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
@@ -159,6 +160,17 @@ function errorResponse(err: any): Response {
   );
 }
 
+/** Creates with the class definition of ERP_SCHEMAS: its defaults, and its required fields (142). */
+function createWith(
+  db: any,
+  className: keyof typeof ERP_SCHEMAS,
+  doc: Record<string, any>,
+): Promise<any> {
+  return Promise.resolve().then(() =>
+    db.create(className, applyFields(className, ERP_SCHEMAS[className].fields as any, doc))
+  );
+}
+
 /** Escribe una entrada de auditoría inmutable en ScyllaDB (fire-and-forget) */
 function auditLog(
   db: any,
@@ -170,7 +182,7 @@ function auditLog(
   prev?: unknown,
   next?: unknown,
 ): void {
-  db.create("ERP_Audit", {
+  createWith(db, "ERP_Audit", {
     action,
     user: user ? { __type: "Pointer", className: "_User", objectId: user.objectId } : null,
     timestamp: new Date().toISOString(),
@@ -392,7 +404,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Product", {
+        const created = await createWith(db, "Product", {
           ...data,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -475,7 +487,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
         const totals = recalculateTotals(data.items);
         await cloud?.runBeforeSave?.("Order", { object: data, user: ctx.user, master: ctx.master });
-        const created = await db.create("Order", {
+        const created = await createWith(db, "Order", {
           ...data,
           ...totals,
           status: "draft",
@@ -542,7 +554,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Invoice", {
+        const created = await createWith(db, "Invoice", {
           ...data,
           status: "draft",
           createdAt: new Date().toISOString(),
@@ -595,7 +607,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Employee", {
+        const created = await createWith(db, "Employee", {
           ...data,
           status: "active",
           createdAt: new Date().toISOString(),

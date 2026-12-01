@@ -36,7 +36,7 @@ decisiones de seguridad que se apartan de Parse están en los ADR 012 a 015; aqu
 | En Parse Server | En Zenith | Por qué |
 |---|---|---|
 | La master key vale desde cualquier sitio | Solo desde localhost | Una master key robada no sirve desde fuera ([ADR-013](../investigations/adr/13-composition-and-access.md)) |
-| Un cliente crea clases al guardar | `/classes` solo acepta clases definidas con `/schemas`, salvo con `allowClientClassCreation: true` | Que un cliente no invente esquemas ([ADR-014](../investigations/adr/14-classes-for-users.md)) |
+| Un cliente crea clases al guardar | `/classes` solo acepta clases definidas con `/schemas` o con `Zen.Cloud.defineSchema`, salvo con `allowClientClassCreation: true` | Que un cliente no invente esquemas ([ADR-014](../investigations/adr/14-classes-for-users.md)) |
 | Las rutas aceptan cualquier sesión | Cada ruta declara `public`, `user` o `master`, y lo que no declara es `master` | Denegar por defecto |
 | Las funciones Cloud las llama cualquiera | Solo master, salvo `requireUser`, roles o `public: true` | Lo mismo |
 | Contraseñas en `_User` | Cuentas en engine-auth; `_User` es el perfil, sin contraseña | Un solo emisor de identidad para el ecosistema ([ADR-012](../investigations/adr/12-engine-auth.md)) |

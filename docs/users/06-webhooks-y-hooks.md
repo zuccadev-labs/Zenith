@@ -233,7 +233,36 @@ rechazará, como `beforeLogin`.
 
 Funcionan igual en `zen dev` y en una app compilada, porque se leen del registro global en el momento de ejecutarse.
 
-## Rutas propias desde Cloud Code
+## Clases definidas desde Cloud Code
+
+`Zen.Cloud.defineSchema` declara los campos de una clase; un plugin (el de e-commerce, por ejemplo) declara así las
+suyas:
+
+```ts
+Zen.Cloud.defineSchema("Ticket", {
+  title: { type: "String", required: true },
+  status: { type: "String", defaultValue: "open" },
+}, {
+  // Opcional: sin `clp`, la clase es solo de la master key.
+  clp: { find: { requiresAuthentication: true }, get: { requiresAuthentication: true }, create: { requiresAuthentication: true } },
+});
+```
+
+- **`Zen.DB.insert`** aplica los valores por defecto y responde 142 si falta un campo requerido.
+- **`Zen.DB.update` y `updateIf`** responden 142 si la escritura vacía un campo requerido (lo pone a `null` o lo
+  borra con `{__op: "Delete"}`). Los campos que no toca no se comprueban.
+- **`/schemas`** lista la clase (con `definedBy: "cloud"`) y `GET /schemas/:className` la devuelve. Un campo o una
+  CLP que se añada por `/schemas` se guarda en `_SCHEMA`, y desde entonces manda lo guardado.
+- **El CRUD (`/classes`, `/batch`) y LiveQuery** conocen la clase. Sin `clp`, cada operación queda cerrada a los
+  usuarios, igual que antes, cuando la clase no existía para ellos. Con la master key, al crear se aplican los
+  valores por defecto y se exigen los requeridos, como en cualquier clase de `/schemas`.
+- **Si se define dos veces con campos distintos**, avisa en el log y gana la última. El ERP y el e-commerce
+  declaran los dos una clase `Order` con campos distintos; el ERP la usa con su propia definición, sin pasar por
+  este registro, así que no chocan aquí, pero comparten la colección.
+
+Los traits de CRM y ERP aplican sus propias definiciones al crear (contactos, leads, tratos, productos, órdenes,
+facturas, empleados, auditoría): los valores por defecto se rellenan y un requerido que falta es un 142. Al
+actualizar no se validan.
 
 `Zen.API.defineRoute` sirve una ruta HTTP de la app con las mismas reglas que las del motor
 ([Acceso y API keys](./04-acceso-y-api-keys.md)):

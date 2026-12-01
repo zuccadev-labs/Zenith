@@ -19,7 +19,7 @@
 import type { ZenithAuthContext, ZenithObject, ZenithPluginsRegistry } from "./types.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
-import { applySchema, defineSchema, getSchema } from "./cloud-schema.ts";
+import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
 import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
@@ -481,8 +481,9 @@ export const ZenCloud: ZenCloudAPI = {
   },
 
   /**
-   * Registra los campos de una clase. `Zen.DB.insert()` aplica sus valores por defecto
-   * y exige los campos requeridos.
+   * Registra los campos de una clase (y, en `options`, su CLP). `Zen.DB.insert()` aplica sus valores por defecto
+   * y exige los campos requeridos; `Zen.DB.update()` no deja vaciar uno requerido. La clase aparece en `/schemas` y
+   * el CRUD la conoce, solo para la master key salvo que `options.clp` la abra.
    */
   defineSchema,
 
@@ -1131,6 +1132,7 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    checkSchemaUpdate(className, document);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
     const updated = await adapter.update(className, id, document);
@@ -1164,6 +1166,7 @@ export const ZenDB: ZenDBAPI = {
       );
     }
 
+    checkSchemaUpdate(className, document);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
     const updated = await adapter.updateIf(className, id, conditions, document);

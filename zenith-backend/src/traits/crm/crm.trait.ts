@@ -21,6 +21,7 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { applyFields } from "../../core/cloud-schema.ts";
 
 // ─── Schemas CRM (fuente de verdad única, registrados al crear el Trait) ───────
 
@@ -112,6 +113,7 @@ const CRM_SCHEMAS = {
       lead: { type: "Pointer", targetClass: "Lead" },
       deal: { type: "Pointer", targetClass: "Deal" },
       owner: { type: "Pointer", targetClass: "_User" },
+      date: { type: "Date" }, // when it happened (the system activities set it)
       dueAt: { type: "Date" },
       completedAt: { type: "Date" },
       notes: { type: "String", defaultValue: "" },
@@ -187,6 +189,11 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    /** Creates with the class definition of CRM_SCHEMAS: its defaults, and its required fields (142). */
+    const createDoc = (className: keyof typeof CRM_SCHEMAS, doc: Record<string, any>) =>
+      Promise.resolve().then(() =>
+        db.create(className, applyFields(className, CRM_SCHEMAS[className].fields as any, doc))
+      );
     const acl = deps.traits["acl"];
     const cloud = deps.traits["cloud"];
     const events = deps.traits["events"];
@@ -250,7 +257,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw ZenithErrors.invalidRequest(`Lead ${leadId} ya está en estado '${lead.stage}'.`);
         }
 
-        const deal = await db.create("Deal", {
+        const deal = await createDoc("Deal", {
           title: dealTitle ?? `Deal de Lead ${leadId}`,
           owner: lead.owner,
           pipeline: pipeline ?? "default",
@@ -334,7 +341,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
             }`;
             const vector = cloud.getEmbeddings ? await cloud.getEmbeddings(text) : [0.1, 0.2, -0.1]; // mock dev fallback
 
-            await db.create("CRM_Insight", {
+            await createDoc("CRM_Insight", {
               entityId: lead.objectId,
               entityType: "Lead",
               vector_data: vector,
@@ -403,13 +410,13 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Contact", {
+        const created = await createDoc("Contact", {
           ...data,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         });
         // Registrar activity en ScyllaDB (fire-and-forget)
-        db.create("Activity", {
+        createDoc("Activity", {
           type: "system",
           subject: `Contacto creado: ${created.name}`,
           contact: { __type: "Pointer", className: "Contact", objectId: created.objectId },
@@ -514,7 +521,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Lead", {
+        const created = await createDoc("Lead", {
           ...data,
           contact,
           owner,
@@ -612,7 +619,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Deal", {
+        const created = await createDoc("Deal", {
           ...data,
           owner,
           createdAt: new Date().toISOString(),

@@ -10,6 +10,46 @@
  * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import {
+  definedSchemaNames,
+  getSchema as codeSchemaFields,
+  getSchemaOptions,
+} from "../../core/cloud-schema.ts";
+
+/** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
+const CLOSED_CLP = {
+  find: {},
+  count: {},
+  get: {},
+  create: {},
+  update: {},
+  delete: {},
+  addField: {},
+  protectedFields: {},
+};
+
+/**
+ * A class defined with `Zen.Cloud.defineSchema()` (core/cloud-schema.ts), as a schema record. Cloud Code owns it:
+ * it is not stored in _SCHEMA, and a definition stored there (POST /schemas/:className) takes precedence.
+ */
+function codeSchema(className: string): any {
+  const fields = codeSchemaFields(className);
+  if (!fields) return undefined;
+  const { clp, indexes } = getSchemaOptions(className) ?? {};
+  return {
+    className,
+    fields: {
+      objectId: { type: "String" },
+      createdAt: { type: "Date" },
+      updatedAt: { type: "Date" },
+      ACL: { type: "ACL" },
+      ...structuredClone(fields),
+    },
+    clp: { ...CLOSED_CLP, ...(clp ?? {}) },
+    indexes: indexes ?? {},
+    definedBy: "cloud",
+  };
+}
 
 export const SchemaManagementTrait = createTraitDescriptor({
   name: "ZenithSchemaManagement",
@@ -95,7 +135,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         fieldType: string,
         options: { defaultValue?: any; required?: boolean } = {},
       ) => {
-        const schema = traitApi.schemas.get(className);
+        const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         schema.fields[fieldName] = { type: fieldType, ...options };
         schema.updatedAt = new Date().toISOString();
@@ -105,7 +145,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
 
       deleteColumn: async (className: string, fieldName: string) => {
-        const schema = traitApi.schemas.get(className);
+        const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         delete schema.fields[fieldName];
         schema.updatedAt = new Date().toISOString();
@@ -115,7 +155,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
 
       setCLP: async (className: string, clp: any) => {
-        const schema = traitApi.schemas.get(className);
+        const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
         schema.clp = { ...schema.clp, ...clp };
         schema.updatedAt = new Date().toISOString();
@@ -125,7 +165,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
 
       validate: (className: string, data: Record<string, any>) => {
-        const schema = traitApi.schemas.get(className);
+        const schema = traitApi.getSchema(className);
         if (!schema) return { valid: true, errors: [] };
         const errors: string[] = [];
         for (const [fieldName, fieldDef] of Object.entries<any>(schema.fields)) {
@@ -148,20 +188,49 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return { valid: errors.length === 0, errors };
       },
 
-      getSchema: (className: string) => traitApi.schemas.get(className),
+      getSchema: (className: string) => traitApi.schemas.get(className) ?? codeSchema(className),
 
       /** The definition of `className` (this instance's, else the one in _SCHEMA), or `null`. */
       resolve: async (className: string) => {
         const hit = loaded.get(className);
         if (hit && Date.now() - hit.at < SCHEMA_TTL_MS) return hit.schema;
         const stored = await db.findOne("_SCHEMA", { className });
-        const schema = stored ?? traitApi.schemas.get(className) ?? null;
+        const schema = stored ?? traitApi.schemas.get(className) ?? codeSchema(className) ?? null;
         if (stored) traitApi.schemas.set(className, stored);
         loaded.set(className, { at: Date.now(), schema });
         return schema;
       },
 
-      listSchemas: () => Array.from(traitApi.schemas.values()),
+      /** This instance's classes, plus the ones Cloud Code defines (Zen.Cloud.defineSchema) and it does not. */
+      listSchemas: () => [
+        ...traitApi.schemas.values(),
+        ...definedSchemaNames()
+          .filter((c) => !traitApi.schemas.has(c))
+          .map((c) => codeSchema(c)),
+      ],
+
+      /**
+       * The class as this instance may change it: a class only Cloud Code defines is copied here first (a column
+       * or CLP added through /schemas is then stored in _SCHEMA, which takes precedence from then on).
+       */
+      own: (className: string) => {
+        if (!traitApi.schemas.has(className)) {
+          const code = codeSchema(className);
+          if (code) traitApi.schemas.set(className, code);
+        }
+        return traitApi.schemas.get(className);
+      },
+
+      /** Fills the fields with a `defaultValue` that `data` does not set (Parse Server, on create). */
+      applyDefaults: (className: string, data: Record<string, any>) => {
+        const schema = traitApi.getSchema(className);
+        for (const [name, def] of Object.entries<any>(schema?.fields ?? {})) {
+          if (data[name] === undefined && def?.defaultValue !== undefined) {
+            data[name] = structuredClone(def.defaultValue);
+          }
+        }
+        return data;
+      },
 
       /** Parse CLP check. `roles`: the caller's role names (without the `role:` prefix). */
       checkCLP: (
@@ -172,7 +241,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         roles: string[] = [],
       ) => {
         if (master) return true;
-        const schema = traitApi.schemas.get(className);
+        const schema = traitApi.getSchema(className);
         if (!schema) return true;
         const clpForOp = schema.clp?.[operation];
         if (!clpForOp) return true;
