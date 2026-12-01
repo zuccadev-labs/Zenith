@@ -165,6 +165,33 @@ curl $Z/zen/agents/crm_assistant/sessions/$SID/messages …                     
 - **Agente:** la sesión queda ligada a su agente.
 - **Compatibilidad:** `POST /zen/agents/:agentId/run` con `sessionId` toma el mismo camino.
 
+### Sesiones de usuarios
+
+Las tres rutas de sesiones son `user`: un usuario con sesión puede crear las suyas y hablar en ellas, pero solo con
+un agente registrado con `userAccess: true`, y solo en las sesiones que creó él (`ADKSession.userId`). La sesión de
+otro, o la de otro agente, responde 404, así que no se sabe si existe. La master key llega a todas.
+
+```ts
+adkAgents.registerAgent({
+  id: "notes_helper",
+  name: "Notes helper",
+  description: "Answers about the caller's own notes",
+  systemPrompt: "…",
+  tools: [],
+  model: "gemini-2.0-flash",
+  provider: "gemini",
+  isBuiltin: false,
+  userAccess: true,
+});
+```
+
+`userAccess` está apagado por defecto, y los agentes que trae Zenith (`crm_assistant` y los demás) no lo llevan: sus
+herramientas leen el CRM entero con el acceso del servidor, y abrirlos dejaría a cualquier usuario leer los
+contactos y los deals de todos a través del modelo. Un agente para usuarios necesita herramientas que miren
+`ctx.user` y filtren por él. `POST /zen/agents/:agentId/run`, `GET /zen/agents` y `GET /zen/agents/:agentId` siguen
+siendo solo master. Las API keys no entran en estas rutas: una key representa un servicio, no al usuario dueño de
+la sesión.
+
 ## Proveedor celld (experimental)
 
 1. **Instalar celld** fuera del sistema y verificar su procedencia:

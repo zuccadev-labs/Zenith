@@ -63,6 +63,12 @@ export interface ADKAgentDef {
   maxTokens?: number;
   /** True for the agents shipped with Zenith (CRM assistant, lead scorer, etc.). */
   isBuiltin: boolean;
+  /**
+   * Signed-in users may hold their own sessions with this agent (`/zen/agents/:agentId/sessions…`). Only for
+   * agents whose tools check `ctx.user` themselves: a tool runs with the server's access to the database. The
+   * built-in agents read the whole CRM, so they stay master-only. Off by default.
+   */
+  userAccess?: boolean;
 }
 
 /** A tool an agent can invoke; registered globally with `adkAgents.registerTool()`. */
@@ -414,6 +420,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       if (!ai) {
         return {
           agentId,
+          sessionId,
           finalAnswer: `[AI no configurado] Input recibido: ${input}`,
           iterations: [],
           durationMs: 0,
@@ -441,6 +448,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
 
       if (events) events.emit("ADK.agentCompleted", result);
       return result;
+    }
+
+    /** The caller's user id, if `agentId` is open to users; otherwise the refusal. */
+    function userOpen(agentId: string, ctx: any): string {
+      const userId = ctx?.user?.objectId;
+      if (!userId) throw ZenithErrors.unauthorized("Agent sessions need a signed-in user.");
+      const agent = AGENT_REGISTRY.get(agentId);
+      if (!agent) throw ZenithErrors.notFound("ADKAgent", agentId);
+      if (agent.userAccess !== true) {
+        throw ZenithErrors.forbidden("This agent is not open to users (userAccess).");
+      }
+      return userId;
     }
 
     const api = {
@@ -479,7 +498,22 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         return { sessionId, agentId, history: row?.messages ?? [] };
       },
 
+      /**
+       * Whether `ctx` may use session `sessionId` of `agentId`: the master always; a user only on an agent with
+       * `userAccess` and only on a session it created (`ADKSession.userId`). Someone else's session, or one of
+       * another agent, is a 404, so its existence does not leak.
+       */
+      async authorizeSession(agentId: string, sessionId: string, ctx: any) {
+        if (ctx?.master) return;
+        const userId = userOpen(agentId, ctx);
+        const row = await db.read?.("ADKSession", sessionId).catch(() => null);
+        if (!row || row.agentId !== agentId || row.userId?.objectId !== userId) {
+          throw ZenithErrors.notFound("ADKSession", sessionId);
+        }
+      },
+
       async createSession(agentId: string, ctx: any) {
+        if (!AGENT_REGISTRY.has(agentId)) throw ZenithErrors.notFound("ADKAgent", agentId);
         return db.create("ADKSession", {
           agentId,
           messages: [],
@@ -524,13 +558,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
           }
         },
       },
+      // Sessions: open to signed-in users on agents with `userAccess`, each user only on its own sessions
+      // (ADKSession.userId); the master on every agent and session. No API key scope: a key is a service,
+      // not the user who owns a session.
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions",
         _openapi: { summary: "Crear sesión de conversación con Agente", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions", req.url)!;
+            if (!ctx?.master) userOpen(p.agentId, ctx);
             return jsonRes(await api.createSession(p.agentId, ctx), 201);
           } catch (e) {
             return errRes(e);
@@ -538,12 +577,14 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         },
       },
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
         _openapi: { summary: "Historial de una sesión de conversación", tags: ["Agents"] },
-        handler: async (req: Request, _ctx: any) => {
+        handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions/:sessionId/messages", req.url)!;
+            await api.authorizeSession(p.agentId, p.sessionId, ctx);
             return jsonRes(await api.history(p.agentId, p.sessionId));
           } catch (e) {
             return errRes(e);
@@ -551,6 +592,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
         _openapi: {
@@ -560,6 +602,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions/:sessionId/messages", req.url)!;
+            await api.authorizeSession(p.agentId, p.sessionId, ctx);
             const b = await req.json();
             return jsonRes(await api.run(p.agentId, b.input, ctx, p.sessionId));
           } catch (e) {
