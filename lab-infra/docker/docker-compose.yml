@@ -120,8 +120,26 @@ services:
       EMQX_DASHBOARD__DEFAULT_USERNAME: admin
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASS:-zenithemqx}
       # EMQX 5+ lets anyone in when no authenticator is set (EMQX_ALLOW_ANONYMOUS was EMQX 4 and did
-      # nothing). Users and passwords in EMQX's own database until Zenith answers HTTP auth for devices.
-      EMQX_AUTHENTICATION: '[{mechanism = password_based, backend = built_in_database, user_id_type = username, password_hash_algorithm = {name = sha256, salt_position = suffix}}]'
+      # nothing). Devices authenticate against Zenith over HTTP (username = deviceId, password = device token);
+      # Zenith answers "ignore" for a username that is not a device, and EMQX then tries its own database
+      # (service accounts). $${…} reaches EMQX as its ${…} placeholders.
+      EMQX_AUTHENTICATION: >-
+        [{mechanism = password_based, backend = http, method = post,
+          url = "${ZENITH_IOT_MQTT_URL}/iot/mqtt/auth",
+          headers = {"content-type" = "application/json", "X-Parse-Application-Id" = "${ZENITH_APP_ID}", "Zen-MQTT-Secret" = "${ZENITH_IOT_MQTT_SECRET}"},
+          body = {username = "$${username}", password = "$${password}", clientid = "$${clientid}"}},
+         {mechanism = password_based, backend = built_in_database, user_id_type = username,
+          password_hash_algorithm = {name = sha256, salt_position = suffix}}]
+      # Topics: a device only publishes to zenith/{telemetry,status,alerts}/{ns}/{deviceId} and subscribes to
+      # zenith/commands/{ns}/{deviceId} (Zenith decides). Anything without a rule is denied; service accounts
+      # need rules in EMQX's database or is_superuser.
+      EMQX_AUTHORIZATION__NO_MATCH: deny
+      EMQX_AUTHORIZATION__SOURCES: >-
+        [{type = http, method = post,
+          url = "${ZENITH_IOT_MQTT_URL}/iot/mqtt/acl",
+          headers = {"content-type" = "application/json", "X-Parse-Application-Id" = "${ZENITH_APP_ID}", "Zen-MQTT-Secret" = "${ZENITH_IOT_MQTT_SECRET}"},
+          body = {username = "$${username}", topic = "$${topic}", action = "$${action}", clientid = "$${clientid}"}},
+         {type = built_in_database}]
     ports:
       - "51883:1883"   # MQTT TCP (devices)
       - "58083:8083"   # MQTT over WebSocket (browsers)

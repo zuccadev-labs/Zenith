@@ -71,9 +71,42 @@ Todos los servicios se levantaron en local, con volúmenes vacíos y las version
 Después de esa prueba, Dependabot (grupo `lab-images`) subió en el compose MariaDB a 13.0.2, Postal a 3.4.0 y Novu
 a 3.20.0.
 
+## Credenciales MQTT de los dispositivos
+
+EMQX no acepta conexiones anónimas. Un dispositivo se conecta con su `deviceId` como usuario y su token de
+dispositivo como contraseña, y EMQX se lo pregunta a Zenith por HTTP:
+
+| Qué | Ruta de Zenith | Respuesta |
+|---|---|---|
+| Autenticación (`EMQX_AUTHENTICATION`, primer autenticador) | `POST <ZENITH_IOT_MQTT_URL>/iot/mqtt/auth` con `{username, password, clientid}` | `{"result": "allow"}` si el token es el del dispositivo, `deny` si no, `ignore` si el usuario no es un dispositivo |
+| Autorización de temas (`EMQX_AUTHORIZATION__SOURCES`) | `POST <ZENITH_IOT_MQTT_URL>/iot/mqtt/acl` con `{username, topic, action}` | `allow` solo para los temas del propio dispositivo, `deny` para el resto, `ignore` si no es un dispositivo |
+
+- **El token.** `POST /iot/devices` lo devuelve una sola vez, en `deviceToken` (256 bits aleatorios); Zenith guarda
+  solo su SHA-256 en `deviceTokenHash` y lo compara en tiempo constante. `POST /iot/devices/:deviceId/token` emite
+  uno nuevo y deja sin valor el anterior. Las dos rutas son `master`.
+- **Los temas.** Los de `sdk/arduino`: el dispositivo publica en `zenith/{telemetry,status,alerts}/{ns}/{deviceId}`
+  y se suscribe a `zenith/commands/{ns}/{deviceId}`. Nada más, y ningún comodín. Lo que no tiene regla se deniega
+  (`EMQX_AUTHORIZATION__NO_MATCH=deny`).
+- **El secreto compartido.** Las dos rutas son `public` para el router (EMQX no tiene sesión ni master key), pero
+  exigen la cabecera `Zen-MQTT-Secret` con el valor de `ZENITH_IOT_MQTT_SECRET`, el mismo en el `.env` del
+  laboratorio y en el entorno de Zenith. En producción, sin esa variable, responden 503; en desarrollo funcionan
+  sin ella y lo avisan. EMQX manda también `X-Parse-Application-Id` con `ZENITH_APP_ID`.
+- **Límites.** Tras 10 fallos de un mismo dispositivo en un minuto, Zenith lo deniega sin mirar el token durante el
+  resto de la ventana (en memoria, por réplica). Además, las peticiones de EMQX pasan por el límite general por IP
+  del servidor (100 por minuto): todas llegan desde la IP del broker, así que una flota grande que se reconecta a
+  la vez puede recibir 429 y reintentar. Para muchas conexiones simultáneas habría que eximir esa IP; no está hecho.
+- **Cuentas de servicio.** Un usuario que no es un dispositivo recibe `ignore` y EMQX prueba su base de datos
+  propia (el segundo autenticador). Esas cuentas necesitan reglas en la autorización de EMQX o `is_superuser`.
+
+Lo probé el 2026-12-01 con EMQX 6.3.3 y la configuración del compose, contra las rutas del trait: el dispositivo
+con su token conecta y publica en su tema de telemetría, recibe `not authorized` al publicar en el de otro
+dispositivo, y un token erróneo, un usuario desconocido o una conexión anónima no conectan. No lo he probado en la
+VM del laboratorio con un ESP32.
+
 ## Procedimiento
 
-1. **Comprobar `lab-infra/.env`.** Debe tener todas las variables de `.env.example`, incluida `LUX_PASSWORD`.
+1. **Comprobar `lab-infra/.env`.** Debe tener todas las variables de `.env.example`, incluidas `LUX_PASSWORD`,
+   `ZENITH_IOT_MQTT_URL` y `ZENITH_IOT_MQTT_SECRET` (este último, también en el entorno de Zenith).
    Comprueba la interpolación sin arrancar nada:
    ```bash
    docker compose --env-file lab-infra/.env -f lab-infra/docker/docker-compose.yml config -q
