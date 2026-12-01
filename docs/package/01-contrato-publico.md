@@ -12,7 +12,7 @@ se pueda importar desde el repositorio.
 
 | Paquete | Entrada | Contenido |
 |---|---|---|
-| `@zuccadev-labs/zenith` | `.` | `Zen` (Cloud, DB, Config, Logger, Shell, App…), `createZenithApp(config)`, `selectTraits`, los traits de negocio y los adaptadores |
+| `@zuccadev-labs/zenith` | `.` | `Zen` (Cloud, DB, Config, Logger, Shell, App…), `createZenithApp(config)`, `selectTraits`, `ZenithError` y `ZenithErrorCode`, los tipos de Cloud Code (`CloudFunctionHandler`, `CloudFunctionRequest`, `CloudFunctionResponse`, `CloudValidator`), los traits de negocio y los adaptadores |
 | | `./openapi` | `generateProjectOpenApi(config)`: la especificación de un proyecto sin arrancarlo |
 | | `./plugin-signing` | Firma Ed25519 de plugins y almacén de confianza, el que usa `zen plugin` |
 | `@zuccadev-labs/zenith-cli` | `.` | `main(argv, binary)` y la tabla de comandos, para incrustar el CLI |

@@ -126,8 +126,75 @@ export interface CloudBeforeFindRequest {
   readonly isGet?: boolean;
 }
 
-/** Handler de una Cloud Function */
-export type CloudFunctionHandler = (request: CloudFunctionRequest) => Promise<unknown> | unknown;
+/**
+ * The second argument of a Cloud Function: Parse Server's legacy `response` object, still callable as a function.
+ *
+ * - `response(code, message)`, `response.error(code, message)` and `response.error(message)` throw a
+ *   {@link ZenithError}: the client gets HTTP 400 with that Parse code (141 when only a message is given).
+ * - `response.success(value)` sets the result; it wins over what the handler returns.
+ *
+ * Both only count while the handler runs: the handler has to return (or await) its work. A `success` or `error`
+ * called later, from a callback the handler did not wait for, is logged and ignored.
+ */
+export interface CloudFunctionResponse {
+  (code: number, message: string): never;
+  error(
+    codeOrMessage: number | string | { code?: number; message?: string },
+    message?: string,
+  ): never;
+  success(value?: unknown): void;
+}
+
+/** Handler de una Cloud Function: `(request, response)`; declaring `response` is optional. */
+export type CloudFunctionHandler = (
+  request: CloudFunctionRequest,
+  response: CloudFunctionResponse,
+) => Promise<unknown> | unknown;
+
+/**
+ * Runs a Cloud Function handler with its {@link CloudFunctionResponse}. The result is the value given to
+ * `response.success()`, if it was called, else what the handler returned.
+ */
+export async function invokeCloudFunction(
+  handler: CloudFunctionHandler,
+  request: CloudFunctionRequest,
+  name = "function",
+): Promise<unknown> {
+  let running = true;
+  let succeeded = false;
+  let result: unknown;
+  const raise = (code: number, message: string): never => {
+    if (!running) {
+      console.error(`[Cloud:${name}] response.error() after the function returned:`, message);
+      return undefined as never;
+    }
+    throw new ZenithError(code as ZenithErrorCode, message);
+  };
+  const response =
+    ((code: number, message: string) => raise(code, message)) as CloudFunctionResponse;
+  response.error = (codeOrMessage, message) => {
+    if (typeof codeOrMessage === "number") return raise(codeOrMessage, message ?? "");
+    if (codeOrMessage && typeof codeOrMessage === "object") {
+      const code = Number.isInteger(codeOrMessage.code) ? codeOrMessage.code! : 141;
+      return raise(code, codeOrMessage.message ?? message ?? "Cloud function failed.");
+    }
+    return raise(141, String(codeOrMessage ?? message ?? "Cloud function failed."));
+  };
+  response.success = (value?: unknown) => {
+    if (!running) {
+      console.error(`[Cloud:${name}] response.success() after the function returned: ignored.`);
+      return;
+    }
+    succeeded = true;
+    result = value;
+  };
+  try {
+    const out = await handler(request, response);
+    return succeeded ? result : out;
+  } finally {
+    running = false;
+  }
+}
 
 /** Handler de un Trigger de ciclo de vida */
 export type CloudTriggerHandler = (request: CloudTriggerRequest) => Promise<void> | void;
@@ -389,7 +456,7 @@ export const ZenCloud: ZenCloudAPI = {
 
     // Validation is usually done by CloudCodeTrait on HTTP, but if called programmatically we could do it too,
     // although for simplicity we will bypass it since it's an internal call (often master key).
-    return entry.handler(request);
+    return invokeCloudFunction(entry.handler, request, name);
   },
 
   /**

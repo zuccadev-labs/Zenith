@@ -197,10 +197,17 @@ Una función inexistente responde como una cerrada.
 
 - Un error lanzado en un `before*` o en `afterFind` llega al cliente como 400 / 142 con su mensaje. Un `ZenithError`
   conserva su código.
-- Una función que lanza un error con `code` entero responde 400 con ese código; sin `code`, con 141. En tiempo de
-  ejecución la función recibe también un segundo argumento, una función `(código, mensaje)` que lanza ese error: no
-  es un objeto `response` con `.error`, como en Parse Server. El tipo `CloudFunctionHandler` no lo declara, así que
-  `deno check` rechaza un manejador con dos parámetros; en código con tipos se lanza el error directamente.
+- Una función que lanza un error con `code` entero responde 400 con ese código; sin `code`, con 141. Lo más claro
+  es lanzar un `ZenithError`, que el paquete exporta junto a `ZenithErrorCode`:
+  `throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "…")`.
+- La función recibe un segundo argumento, el `response` de Parse Server 2 (`CloudFunctionResponse`), y
+  `CloudFunctionHandler` lo declara, así que un manejador de dos parámetros pasa `deno check`:
+  - `response.error(código, mensaje)` o `response.error(mensaje)` (código 141) lanzan el error;
+  - `response.success(valor)` fija el resultado, y gana a lo que devuelva la función;
+  - se sigue pudiendo llamar como función, `response(código, mensaje)`, como hasta ahora.
+
+  Solo cuentan mientras la función corre: tiene que devolver o esperar su trabajo. Un `success` o un `error` desde
+  un callback que la función no esperó llega tarde; se registra en el log y se ignora.
 - Un fallo en `afterSave`/`afterDelete` se registra en el log y no se devuelve, porque el objeto ya está guardado.
 
 **Qué triggers corren:**

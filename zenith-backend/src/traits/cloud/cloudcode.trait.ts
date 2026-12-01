@@ -14,11 +14,12 @@ import { fromFileUrl, toFileUrl } from "@std/path";
 import type {
   CloudAfterFindHandler,
   CloudBeforeFindRequest,
+  CloudFunctionHandler,
   CloudFunctionRequest,
   CloudTriggerRequest,
 } from "../../core/cloud.ts";
 import type { CloudValidator } from "../../core/cloud.ts";
-import { _cloudCodeRegistry } from "../../core/cloud.ts";
+import { _cloudCodeRegistry, invokeCloudFunction } from "../../core/cloud.ts";
 import { denied } from "../../core/router.ts";
 import {
   checkValidator,
@@ -28,9 +29,7 @@ import {
 } from "./validator.ts";
 import { runRegistryTrigger, type TriggerRequest, validateTrigger } from "./registry-triggers.ts";
 
-export interface CloudFunctionHandler {
-  (request: CloudFunctionRequest, status?: (code: number, message: string) => never): unknown;
-}
+export type { CloudFunctionHandler, CloudFunctionResponse } from "../../core/cloud.ts";
 
 export interface CloudTriggerHandler {
   (request: CloudTriggerRequest): Promise<void> | void;
@@ -182,10 +181,9 @@ export const CloudCodeTrait = createTraitDescriptor({
             error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...args),
           },
         };
-        // response.error(code, message), Parse style: a Parse error code, not an HTTP status.
-        return await fn(request, (code: number, message: string) => {
-          throw Object.assign(new Error(message), { code });
-        });
+        // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
+        // `.success()`. The code is a Parse error code, not an HTTP status.
+        return await invokeCloudFunction(fn, request, name);
       },
 
       beforeSave: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {

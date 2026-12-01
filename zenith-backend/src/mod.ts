@@ -100,6 +100,14 @@ export {
 export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
+export type {
+  CloudFunctionHandler,
+  CloudFunctionRequest,
+  CloudFunctionResponse,
+  CloudValidator,
+} from "./core/cloud.ts";
+// What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
+export { ZenithError, ZenithErrorCode } from "./core/errors.ts";
 export { installERPPlugin } from "./plugins/erp.plugin.ts";
 export { installCRMPlugin } from "./plugins/crm.plugin.ts";
 export { installEcommercePlugin } from "./plugins/ecommerce.plugin.ts";
