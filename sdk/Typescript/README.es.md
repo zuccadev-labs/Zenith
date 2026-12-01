@@ -61,6 +61,32 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   `pk_` o `rk_`, así que sigue comprobando la key de la otra cabecera, y los scopes de la key limitan lo que el
   usuario con sesión puede hacer en las rutas abiertas a usuarios.
 
+## Claves de cifrado de extremo a extremo
+
+`ZenithE2EE` trabaja con el directorio de claves públicas del servidor (`/e2ee/keys`, la pieza `e2eeMedia`). Cada
+dispositivo genera su par de claves con WebCrypto; la privada no es extraíble y nunca sale del dispositivo, solo se
+sube la pública (SPKI). En un navegador la `CryptoKey` privada se guarda en IndexedDB; en otro entorno queda en
+memoria, o pasa `store: null` y guarda tú la clave que te devuelve (o tu propio `E2EEKeyStore`).
+
+```ts
+import { ZenithE2EE } from "@zuccadev-labs/zenith-client";
+
+const e2ee = new ZenithE2EE();
+const mine = await e2ee.ensureDeviceKey({ deviceId: "laptop" });   // ECDH-P256 por defecto; POST /e2ee/keys
+const [peer] = await e2ee.getPeerKeys(bobId);                       // GET /e2ee/keys/:userId, importadas
+const shared = await ZenithE2EE.deriveSharedKey(mine.privateKey, peer.key, mine.algorithm, { info: roomId });
+// shared: AES-GCM 256 (ECDH/X25519 + HKDF-SHA-256); los dos lados derivan la misma clave.
+
+await e2ee.rotateDeviceKey({ deviceId: "laptop" });                 // una clave nueva jubila la anterior del dispositivo
+await e2ee.revokeKey(lostKeyId);                                     // DELETE /e2ee/keys/:keyId
+```
+
+Algoritmos: `ECDH-P256`, `ECDH-P384`, `X25519` (acuerdo de claves) y `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
+(firmas). `ZenithMediaRoom` todavía no cifra las tramas, así que no usa estas claves: para cifrar los medios,
+deriva una clave por participante (o envuelve una clave de sala con la clave compartida de cada uno) e instálala en
+tu propia transformación SFrame o de Insertable Streams, con `extractable: true` si esa transformación necesita la
+clave en bruto.
+
 ## Licencia
 
 MIT

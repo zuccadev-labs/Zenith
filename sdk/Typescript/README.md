@@ -61,6 +61,31 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   when it starts with `sk_`, `pk_` or `rk_`, so it still checks the key in the other header, and the
   key's scopes limit what the signed-in user can do on routes open to users.
 
+## End-to-end encryption keys
+
+`ZenithE2EE` works with the server's public key directory (`/e2ee/keys`, the `e2eeMedia` piece). Each device
+generates its key pair with WebCrypto; the private key is non-extractable and never leaves the device, only the
+public key (SPKI) is uploaded. In a browser the private `CryptoKey` is kept in IndexedDB; elsewhere it stays in
+memory, or pass `store: null` and keep the returned key yourself (or your own `E2EEKeyStore`).
+
+```ts
+import { ZenithE2EE } from "@zuccadev-labs/zenith-client";
+
+const e2ee = new ZenithE2EE();
+const mine = await e2ee.ensureDeviceKey({ deviceId: "laptop" });   // ECDH-P256 by default; POST /e2ee/keys
+const [peer] = await e2ee.getPeerKeys(bobId);                       // GET /e2ee/keys/:userId, imported
+const shared = await ZenithE2EE.deriveSharedKey(mine.privateKey, peer.key, mine.algorithm, { info: roomId });
+// shared: AES-GCM 256 (ECDH/X25519 + HKDF-SHA-256); both sides derive the same key.
+
+await e2ee.rotateDeviceKey({ deviceId: "laptop" });                 // a new key retires the device's old one
+await e2ee.revokeKey(lostKeyId);                                     // DELETE /e2ee/keys/:keyId
+```
+
+Algorithms: `ECDH-P256`, `ECDH-P384`, `X25519` (key agreement) and `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
+(signatures). `ZenithMediaRoom` does not encrypt frames itself yet, so it does not use these keys: to encrypt
+media, derive a key per peer (or wrap a room key with each peer's shared key) and install it in your own SFrame
+or Insertable Streams transform, passing `extractable: true` if that transform needs the raw key.
+
 ## License
 
 MIT

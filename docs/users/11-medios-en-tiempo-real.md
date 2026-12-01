@@ -112,8 +112,14 @@ await fetch(`${serverURL}/e2ee/keys`, {
 El servidor importa la clave con WebCrypto para comprobar que es una clave pública de ese algoritmo y la guarda en
 SPKI. Rechaza una JWK con miembros privados (`d` y los de RSA), una clave PKCS#8 y cualquier otro campo del cuerpo,
 así que una clave privada no se guarda ni por descuido. Hay un máximo de 20 dispositivos con clave activa por
-usuario. Las claves generadas por el servidor antes de este cambio no se sirven. El SDK de cliente no tiene todavía
-una función para esto: la sala SFrame del SDK no usa estas claves.
+usuario. Las claves generadas por el servidor antes de este cambio no se sirven.
+
+El SDK de cliente lo hace con `ZenithE2EE`: genera el par con la privada no extraíble, sube la pública, guarda la
+`CryptoKey` privada en IndexedDB cuando el navegador lo tiene (en otro entorno, en memoria o donde diga el
+llamador), lee e importa las claves de otro usuario, rota y revoca. `ZenithE2EE.deriveSharedKey` saca una clave
+AES-GCM compartida con ECDH o X25519 y HKDF-SHA-256. No lo conecté a `ZenithMediaRoom` porque la sala todavía no
+cifra tramas: no hay dónde poner la clave sin escribir antes la transformación SFrame del cliente. Cómo usarlo está
+en el README del SDK.
 
 ## Límites
 
