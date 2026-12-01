@@ -142,6 +142,27 @@ El arranque con el sistema de archivos de solo lectura encontró dos fallos que 
 incluía `apps.config.ts` (import dinámico que `deno compile` no sigue) y los archivos se escribían en `/app`, donde
 el usuario `zenith` no puede escribir.
 
+## Las tareas de `zenith-backend/deno.json`
+
+Arrancan el servidor multi-app del monorepo (`src/mod.ts` con `apps.config.ts`), el mismo que la imagen; un
+proyecto propio arranca con `zen dev` y `zen compile`.
+
+| Tarea | Qué hace |
+|---|---|
+| `deno task dev` | `src/mod.ts --mode=development` con `--watch` |
+| `deno task start` | `src/mod.ts --mode=production` |
+| `deno task compile` (alias `build`) | El binario de la imagen, con las mismas opciones que el `Dockerfile`, en `bin/zenith-server` |
+| `deno task lab:up`, `lab:down` | `docker compose` sobre `lab-infra/docker/docker-compose.yml` |
+| `deno task verify` | `deno lint src/`, `deno check` de `src/` y todas las pruebas (las que necesitan servicios se omiten sin ellos) |
+
+`apps.config.ts` necesita `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más), `MONGO_URI` y
+`SCYLLA_URI`. `MONGO_URI` es el servidor de las dos apps: cada una usa la base con el nombre de su `appId`.
+`APP1_MONGO_URI` o `APP2_MONGO_URI` dan a una app su propia URI, con la base en la ruta.
+
+Hasta el 2026-12-01, `dev`, `compile` y `build` pasaban por `scripts/zen.ts`, un `zen` antiguo con otras opciones
+y el puerto 3000; lo quité porque el CLI de verdad es `zenith-cli`. `lab:up` y `lab:down` apuntaban a un
+`docker-compose.yml` que no existe y `verify` llamaba a `coverage:check`, que tampoco.
+
 ## Lockfiles
 
 `deno.lock` (motor y CLI) y `package-lock.json` (SDK) están versionados, y el CI usa `--frozen` / `npm ci`. Si
