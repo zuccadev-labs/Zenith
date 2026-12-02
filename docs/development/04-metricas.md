@@ -37,7 +37,7 @@ En el chart, `service.metricsPort` (9090 por defecto) es el puerto que usan:
 **Antes de este cambio el ServiceMonitor apuntaba a un puerto 9090 que nadie servía**, así que en Kubernetes no se
 raspaba nada.
 
-## Cómo se empujan (remote_write y Loki)
+## Cómo se envían las métricas y los logs
 
 Si no se puede raspar, el proceso empuja ([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)). Con
 `PROMETHEUS_REMOTE_WRITE_URL`, cada app manda una instantánea de sus métricas cada 15 s

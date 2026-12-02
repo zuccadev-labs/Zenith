@@ -46,7 +46,6 @@ Decisiones y pasos del mantenedor, no del código:
   `/plugin-signing`, y el CLI publicado fija el motor `^0.2.0`.
 - **Imagen en GHCR:** el job `ghcr` de `release.yml` la sube con la siguiente etiqueta `zenith-v*`. El paquete se
   crea privado: hay que hacerlo público una vez en los ajustes del paquete.
-- **Sitio:** cambiar `ZUIX_REF` de `pages.yml` al commit de la etiqueta v0.5.0 de zuix cuando se publique.
 
 ## Celdas: hoja de ruta
 
@@ -103,6 +102,14 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### La documentación contra el estándar de zuix (2026-12-02)
+
+`zudocs verify --strict` fallaba con dos anclas rotas: cambié el título de [Métricas](./04-metricas.md) y no los
+enlaces que llevaban a él. Lo que no está probado contra servicios reales (Stripe, ScyllaDB, Terraform, la imagen de
+GHCR) estaba dicho de pasada; ahora tiene su sección «Lo que no he comprobado». La guía de agentes remitía a una
+sección que no existía: ahora enlaza el estándar. `pages.yml` compila con la etiqueta v0.5.0 de zuix (`32274f0`) y no
+con el commit de la rama que la precedió. `verify --strict` y el build dan 0 errores y 0 avisos.
 
 ### Todo lo demás de la lista, por áreas (2026-12-01)
 

@@ -169,7 +169,12 @@ saber:
   del tipo de cada campo: el adaptador no las crea.
 
 Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
-(`tests/unit/scylla-adapter.test.ts`). En la CI no hay ScyllaDB, así que no está probado contra un clúster real.
+(`tests/unit/scylla-adapter.test.ts`).
+
+### Lo que no he comprobado
+
+- El adaptador contra un nodo o un clúster real de ScyllaDB: en la CI no hay ScyllaDB. Tampoco cómo se comportan
+  las transacciones ligeras de `updateIf` con mucha contención entre réplicas.
 
 ## Variables de entorno del motor
 
@@ -193,7 +198,7 @@ imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`�
 | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENTS` | Pieza `billing` ([Facturación](./14-facturacion.md#configuración)) | Facturación apagada en desarrollo; en producción no arranca |
 | `ZENITH_IOT_MQTT_SECRET` | Secreto compartido con EMQX en `/iot/mqtt/*` (cabecera `Zen-MQTT-Secret`) | En producción esas rutas responden 503; en desarrollo funcionan y lo avisan |
 | `ZENITH_METRICS_PORT`, `ZENITH_METRICS_HOST` | Listener aparte de `/metrics` ([Métricas](../development/04-metricas.md#cómo-se-raspa)) | Sin listener |
-| `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_BEARER_TOKEN`, `PROMETHEUS_BASIC_AUTH`, `PROMETHEUS_TENANT_ID`, `PROMETHEUS_PUSH_INTERVAL_MS` | Empuja las métricas de cada app a un receptor de remote_write ([Métricas](../development/04-metricas.md#cómo-se-empujan-remote_write-y-loki)). En producción, solo `https` | No se empujan |
+| `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_BEARER_TOKEN`, `PROMETHEUS_BASIC_AUTH`, `PROMETHEUS_TENANT_ID`, `PROMETHEUS_PUSH_INTERVAL_MS` | Empuja las métricas de cada app a un receptor de remote_write ([Métricas](../development/04-metricas.md#cómo-se-envían-las-métricas-y-los-logs)). En producción, solo `https` | No se empujan |
 | `LOKI_URL`, `LOKI_BEARER_TOKEN`, `LOKI_BASIC_AUTH`, `LOKI_TENANT_ID` | Manda el log estructurado a Loki. En producción, solo `https` | Solo la salida estándar y el búfer de `zen logs` |
 | `ZENITH_CELLS_DIR`, `ZENITH_CELLS_TOKEN` | Carpeta de las celdas locales y token de celld ([Celdas](./07-celdas.md#configuración)) | `.zenith/cells`; sin token |
 | `ENGINE_PUSH_SOCKET` | Socket de engine-push (pieza `enginePush`) | `$XDG_RUNTIME_DIR/zutool/engine-push.sock`, o `<tmp>/zutool-<uid>/engine-push.sock` |

@@ -14,8 +14,8 @@ completa, con reglas, patrones y verificación, está en `docs/agents/README.md`
   producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (`docs/users/04-acceso-y-api-keys.md`).
 - Verificación: la tabla de `docs/agents/README.md`. Un cambio que toca rutas, comandos, piezas o errores pasa
   también `tools/docs-coverage.ts`.
-- Documentación en `docs/`, en español, por áreas (`users`, `agents`, `development`, `investigations`,
-  `package`). El sitio se compila con zudocs (`site/zudocs.config.json`), del repositorio público
+- Documentación en `docs/`, en español, por áreas (`users`, `agents`, `development`, `investigations`, `package`),
+  con el estándar de zuix (su `docs/agents/03-documentacion.md`; `docs/agents/README.md`, regla 8). El sitio se compila con zudocs (`site/zudocs.config.json`), del repositorio público
   [zuix](https://github.com/zuccadev-labs/zuix) en el commit que fija `.github/workflows/pages.yml`, y se publica en
   https://zuccadev-labs.github.io/Zenith/.
 - No se editan a mano: `site/static/reference/` (sale de `zen generate docs`).

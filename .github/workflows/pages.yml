@@ -31,8 +31,8 @@ permissions:
   contents: read
 
 env:
-  # zuix 0.5.0 (zuccadev-labs/zuix#19): la primera versión cuyo build falla si el sitio lleva una ruta local.
-  ZUIX_REF: a14ae13c372f6bd3230f47d63fbe14798571b854
+  # zuix v0.5.0 (etiqueta; zuccadev-labs/zuix#19): la primera versión cuyo build falla si el sitio lleva una ruta local.
+  ZUIX_REF: 32274f0a83183d441af1d02e28523406571ec3ac
 
 jobs:
   build:

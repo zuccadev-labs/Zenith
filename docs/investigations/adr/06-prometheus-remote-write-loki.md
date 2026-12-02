@@ -17,7 +17,7 @@ estado: aceptada
 > por intervalo con la etiqueta `app`. Las peticiones salen por `safeFetch`, con `https` obligatorio en producción y
 > sin seguir redirecciones. Las variables de autenticación son `*_BEARER_TOKEN`, `*_BASIC_AUTH` y `*_TENANT_ID`;
 > `ZENITH_ENV` no se lee. El formato ya no es JSON: ningún receptor lo acepta, y desde el 2026-12-01 se manda
-> protobuf con snappy, probado contra Prometheus ([Métricas](../../development/04-metricas.md#cómo-se-empujan-remote_write-y-loki)).
+> protobuf con snappy, probado contra Prometheus ([Métricas](../../development/04-metricas.md#cómo-se-envían-las-métricas-y-los-logs)).
 > La sección 2 de abajo es la decisión de entonces.
 
 **Status**: Accepted

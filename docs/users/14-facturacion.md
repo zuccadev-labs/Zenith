@@ -156,7 +156,12 @@ cambia una suscripción, y el webhook ya trae cada cambio firmado.
 `tests/unit/billing-metering.test.ts` prueba la medición (ventanas, réplicas, fallos de escritura, envío a Stripe
 con un `fetch` simulado, rechazos, cuotas y el 429 del servidor) con una base en memoria, y
 `tests/integration/billing-metering-mongo.test.ts` lo repite contra MongoDB real, con cuatro réplicas sumando en la
-misma ventana. No lo he probado contra Stripe real. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
+misma ventana. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
 reintentos con la misma clave, timeout, errores) y las firmas se calculan en la prueba con WebCrypto, aparte del
-código que verifican. No lo he probado contra la API real de Stripe. `tests/unit/blogforum-entitlement.test.ts` prueba
+código que verifican. `tests/unit/blogforum-entitlement.test.ts` prueba
 el espejo de suscripciones (al crear, con eventos del webhook, el fin del periodo y el filtro por precios).
+
+## Lo que no he comprobado
+
+- El cliente, la medición y el webhook contra la API real de Stripe, ni siquiera en modo de prueba: todas las
+  pruebas usan un `fetch` simulado.

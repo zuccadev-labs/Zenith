@@ -231,3 +231,13 @@ La primera vez (2026-11-11) destapó fallos que ninguna validación estática ve
   inalcanzable, y no había forma de declarar ScyllaDB o Redis.
 - **`helm test` fallaba siempre:** su pod llevaba las etiquetas selectoras de Zenith, era endpoint del Service y
   quedaba bajo la política de Zenith.
+
+## Lo que no he comprobado
+
+- **Terraform contra AWS:** el CI pasa `fmt` y `validate` sin credenciales; nunca he ejecutado `terraform plan` ni
+  `apply` en una cuenta.
+- **El chart en un clúster gestionado** (EKS u otro) con varias réplicas: lo he desplegado en kind, no en un clúster
+  de producción.
+- **ScyllaDB y Stripe reales:** las pruebas usan un cliente simulado
+  ([Piezas y motores](../users/05-piezas-y-motores.md#scylladb-como-base-de-datos),
+  [Facturación](../users/14-facturacion.md#lo-que-no-he-comprobado)).

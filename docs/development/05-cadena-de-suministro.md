@@ -134,6 +134,11 @@ cosign verify ghcr.io/zuccadev-labs/zenith-backend@sha256:… \
 gh attestation verify oci://ghcr.io/zuccadev-labs/zenith-backend@sha256:… -R zuccadev-labs/Zenith
 ```
 
+### Lo que no he comprobado
+
+- `release.yml` no se ha ejecutado todavía: no hay ninguna etiqueta `zenith-v<versión>`. La subida a GHCR, la firma
+  y la atestación se comprobarán con la primera.
+
 ## La imagen por dentro
 
 - **Base de ejecución:** `debian:13-slim`. distroless no sirve porque `@node-rs/argon2` busca `/usr/bin/ldd` para

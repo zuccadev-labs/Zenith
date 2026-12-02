@@ -16,7 +16,7 @@ abajo. La versión corta está en `AGENTS.md`, en la raíz.
 | Añadir o cambiar una ruta | [Acceso y API keys](../users/04-acceso-y-api-keys.md), [OpenAPI](../development/03-openapi.md) | La OpenAPI generada (`zen generate openapi`) |
 | Añadir un comando de `zen` | [El comando zen](../users/12-cli-zen.md) | `zenith-cli/commands/registry.ts` |
 | Cambiar un código de error | [Errores](../users/09-errores.md) | `zenith-backend/src/core/errors.ts` y `sdk/Typescript/src/core/ZenithError.ts` |
-| Documentar | Este documento y la sección «Documentación» de abajo | `site/zudocs.config.json` |
+| Documentar | El [estándar de documentación de zuix](https://github.com/zuccadev-labs/zuix/blob/main/docs/agents/03-documentacion.md) y la regla 8 | `site/zudocs.config.json` |
 | Publicar | [Publicación](../package/README.md) | `.github/workflows/release.yml` |
 
 ## Reglas
@@ -34,6 +34,10 @@ abajo. La versión corta está en `AGENTS.md`, en la raíz.
    regenera la referencia y actualiza su documento en el mismo commit. Un cambio visible va al `CHANGELOG.md`.
 7. **No publicar.** Un agente no crea etiquetas de publicación ni ejecuta `deno publish` o `npm publish` sin
    `--dry-run`.
+8. **La documentación sigue el [estándar de zuix](https://github.com/zuccadev-labs/zuix/blob/main/docs/agents/03-documentacion.md).** Un documento responde una pregunta, va en su
+   área con nombre `NN-nombre.md`, en la voz de quien mantiene el proyecto, con hechos comprobables y una sección
+   «Lo que no he comprobado» para lo que no lo está. Antes de dar un cambio de `docs/` por terminado pasa
+   `zudocs verify --strict` y, si cambia títulos, el build.
 
 ## Patrones
 
