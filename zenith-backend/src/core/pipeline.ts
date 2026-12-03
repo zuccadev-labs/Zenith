@@ -555,6 +555,67 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
   };
 }
 
+// ─── Security headers ─────────────────────────────────────────────────────────
+
+/**
+ * The policy every API response carries unless the route sets its own: nothing loads, nothing frames it, and a
+ * document opened from it (an HTML or SVG file someone uploaded) runs in a sandbox, without the API's origin.
+ */
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
+
+/** Types a browser shows inline from `GET /files/:filename`; anything else is served as a download. */
+const INLINE_FILE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+]);
+
+export interface SecurityHeaderOpts {
+  /**
+   * `Strict-Transport-Security` on responses to HTTPS requests: on by default (one year, subdomains included);
+   * `false` leaves it to the proxy in front. `ZENITH_HSTS=off` turns it off.
+   */
+  hsts?: boolean;
+}
+
+/** Whether HSTS is on: `ZENITH_HSTS` (`on`/`off`) wins over the setting, which defaults to on. */
+export function hstsEnabled(configured: boolean | undefined, env?: string): boolean {
+  const v = env?.trim().toLowerCase();
+  if (v === "off" || v === "false" || v === "0") return false;
+  if (v === "on" || v === "true" || v === "1") return true;
+  return configured !== false;
+}
+
+/**
+ * Adds the security headers to `headers` (those a route already set are kept): `X-Content-Type-Options: nosniff`,
+ * `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, {@link API_CSP}, HSTS over HTTPS, and
+ * `Content-Disposition: attachment` for a file from `GET /files/:filename` that is not an image.
+ */
+export function applySecurityHeaders(
+  req: Request,
+  headers: Headers,
+  opts: SecurityHeaderOpts = {},
+): void {
+  const setDefault = (k: string, v: string) => {
+    if (!headers.has(k)) headers.set(k, v);
+  };
+  setDefault("X-Content-Type-Options", "nosniff");
+  setDefault("Referrer-Policy", "no-referrer");
+  setDefault("X-Frame-Options", "DENY");
+  setDefault("Content-Security-Policy", API_CSP);
+  if (opts.hsts !== false && new URL(req.url).protocol === "https:") {
+    setDefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  // The master-only download (storage.trait.ts) serves the stored type: a file a browser would render (HTML, SVG,
+  // XML) is a download, never a page of the API's origin.
+  if (req.method === "GET" && /(^|\/)files\/[^/]+$/.test(new URL(req.url).pathname)) {
+    const type = (headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!INLINE_FILE_TYPES.has(type)) setDefault("Content-Disposition", "attachment");
+  }
+}
+
 // ─── Motor del Pipeline ────────────────────────────────────────────────────────
 
 /**
@@ -581,11 +642,26 @@ export function createRequestHandler(
   pipeline: PipelineStep[],
   router: RouteHandler,
   corsOrigin = "*",
+  security: SecurityHeaderOpts = {},
 ): (req: Request) => Promise<Response> {
   const corsHeaders = getCORSHeaders(corsOrigin);
   const emptyCtx: ZenithRequestContext = { appId: "" };
 
   return async (req: Request): Promise<Response> => {
+    const response = await handle(req);
+    if (response.status === 101) return response; // WebSocket: the upgrade response must not be rebuilt
+    try {
+      applySecurityHeaders(req, response.headers, security);
+      return response;
+    } catch {
+      // Immutable headers (a response passed through from fetch): copy them.
+      const headers = new Headers(response.headers);
+      applySecurityHeaders(req, headers, security);
+      return new Response(response.body, { status: response.status, headers });
+    }
+  };
+
+  async function handle(req: Request): Promise<Response> {
     // Preflight CORS
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
@@ -640,5 +716,5 @@ export function createRequestHandler(
         headers: internalHeaders,
       });
     }
-  };
+  }
 }

@@ -11,7 +11,7 @@ import {
   resolveAuthentication,
   validateAppId,
 } from "./mod.ts";
-import { staticMasterKeyEnabled } from "./pipeline.ts";
+import { hstsEnabled, staticMasterKeyEnabled } from "./pipeline.ts";
 import { resolveMaxBodyBytes } from "./body-limit.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
@@ -209,7 +209,9 @@ export const ServerTrait = createTraitDescriptor({
           return await metered(req, ctx);
         };
 
-        const handler = createRequestHandler(pipeline, tracedDispatch);
+        const handler = createRequestHandler(pipeline, tracedDispatch, "*", {
+          hsts: hstsEnabled(config.hsts, Deno.env.get("ZENITH_HSTS")),
+        });
         // HTTP metrics (http_requests_total, http_request_duration_seconds) around everything, so the 401
         // and 429 the pipeline answers count too. Before, the middleware existed but nothing called it: the
         // availability SLO, the latency panels and the error alerts had no data.

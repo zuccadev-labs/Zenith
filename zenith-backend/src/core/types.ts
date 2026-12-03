@@ -95,6 +95,12 @@ export interface ZenithConfig {
   readonly maxBodyBytes?: number;
 
   /**
+   * `Strict-Transport-Security` on responses to HTTPS requests (default `true`: one year, subdomains included).
+   * `false` leaves it to the proxy in front. `ZENITH_HSTS=on|off` overrides it.
+   */
+  readonly hsts?: boolean;
+
+  /**
    * engine-auth: users, sessions and token verification (Parse `/users`, `/login`, `/logout`,
    * `/users/me`, and `Authorization: Bearer` from any service of the ecosystem).
    * Without it the user routes answer 503 and every request is anonymous.
