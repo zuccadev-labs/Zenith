@@ -123,10 +123,30 @@ curl -X PUT http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
 Para sumar a un solo campo también tienes `POST /classes/Todo/<objectId>/Increment` con `{"priority": 1}`, que
 responde `{"priority": <valor nuevo>}`.
 
-:::caution
-`AddRelation` y `RemoveRelation` no existen: responden 400 con el código 107. Para relaciones de muchos a muchos,
-guarda una lista de punteros o una clase intermedia.
-:::
+## Relaciones
+
+Una **relación** une un objeto con muchos otros de una misma clase, como los comentarios que le gustan a alguien.
+Se cambia con `AddRelation` y `RemoveRelation`, con hasta 100 punteros cada vez:
+
+```bash title="curl"
+curl -X PUT http://localhost:1337/classes/Post/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" -d '{"likes": {"__op": "AddRelation", "objects": [
+    {"__type": "Pointer", "className": "Comment", "objectId": "6750c0ffee0000000000c001"}]}}'
+```
+
+El campo vuelve como `{"__type": "Relation", "className": "Comment"}`, y los objetos de la relación se buscan con
+`$relatedTo` ([Consultas](./03-consultas.md#objetos-de-una-relación)). Los SDK de Parse mandan un `Batch` con las dos
+operaciones cuando añades y quitas a la vez; también se acepta. El SDK de Zenith no tiene métodos para relaciones:
+manda el JSON con `set`.
+
+- Todos los objetos de una relación son de la misma clase: la del primero que se añadió, o la `targetClass` del
+  campo en el esquema. Otra clase responde 400 con el código 111.
+- Solo añades objetos que puedes leer. Uno que no puedes leer, o que no existe, responde 404 con el código 101 y
+  no se guarda nada.
+- Añadir dos veces el mismo objeto no lo repite.
+- Funciona con MongoDB. Cada relación se guarda, como en Parse Server, en la colección `_Join:<campo>:<Clase>`, con
+  un documento `{owningId, relatedId}` por miembro.
 
 ## Borrar un objeto
 
@@ -145,15 +165,17 @@ Responde 200 con `{}`. Borrar necesita permiso de escritura, como actualizar.
 
 Un campo puede guardar cualquier valor JSON. El esquema de la clase dice qué tipo espera cada uno:
 
-| Tipo      | Ejemplo                                                        |
-| --------- | -------------------------------------------------------------- |
-| `String`  | `"Comprar leche"`                                              |
-| `Number`  | `2`, `3.5`                                                     |
-| `Boolean` | `true`                                                         |
-| `Array`   | `["casa", "compras"]`                                          |
-| `Object`  | `{"color": "azul"}`                                            |
-| `Pointer` | `{"__type": "Pointer", "className": "_User", "objectId": "…"}` |
-| `Date`    | `"2026-12-03T10:00:00.000Z"` (texto ISO 8601)                  |
+| Tipo       | Ejemplo                                                         |
+| ---------- | --------------------------------------------------------------- |
+| `String`   | `"Comprar leche"`                                               |
+| `Number`   | `2`, `3.5`                                                      |
+| `Boolean`  | `true`                                                          |
+| `Array`    | `["casa", "compras"]`                                           |
+| `Object`   | `{"color": "azul"}`                                             |
+| `Pointer`  | `{"__type": "Pointer", "className": "_User", "objectId": "…"}`  |
+| `Date`     | `{"__type": "Date", "iso": "2026-12-03T10:00:00.000Z"}`         |
+| `GeoPoint` | `{"__type": "GeoPoint", "latitude": 40.41, "longitude": -3.70}` |
+| `Relation` | `{"__type": "Relation", "className": "Comment"}` (solo lectura) |
 
 Al guardar, el servidor comprueba los campos marcados como obligatorios (`required`) y que los `Number` y los
 `Boolean` lleven ese tipo; si no, responde 400 con el código 142. Los demás tipos no se comprueban.
@@ -161,10 +183,18 @@ Al guardar, el servidor comprueba los campos marcados como obligatorios (`requir
 Los nombres de campo empiezan por una letra y llevan letras, números o `_`, hasta 128 caracteres. Dentro de un
 `Object`, una clave no puede empezar por `$` ni llevar un punto (código 121).
 
-:::caution
-Guarda las fechas como texto ISO 8601 si vas a ordenarlas o filtrarlas. El formato de Parse
-`{"__type": "Date", "iso": "…"}` se guarda tal cual, como un objeto, y no se compara como fecha.
-:::
+### Fechas
+
+Una fecha va en el formato de Parse, `{"__type": "Date", "iso": "…"}`, con hora y zona (`Z` o `+01:00`). MongoDB la
+guarda como fecha, así que se ordena y se compara como tal, y vuelve en el mismo formato. Un `iso` que no es una
+fecha responde 400 con el código 111. `createdAt` y `updatedAt` también se guardan como fechas, pero vuelven como
+texto ISO 8601, como en Parse.
+
+Los SDK de Parse mandan así un `Date` de JavaScript. El SDK de Zenith manda un `Date` como texto, que se guarda como
+texto: para tener una fecha, pon el objeto `{__type, iso}`.
+
+Un `GeoPoint` se guarda como punto GeoJSON, el que usan las consultas geográficas
+([Consultas](./03-consultas.md#consultas-geográficas)), y vuelve también como `GeoPoint`.
 
 ## Punteros
 

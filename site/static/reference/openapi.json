@@ -554,6 +554,123 @@
         "x-zenith-feature": "agents"
       }
     },
+    "/aggregate/{className}": {
+      "get": {
+        "operationId": "get_aggregate_By_className",
+        "summary": "Aggregate or list distinct values of a class (master key)",
+        "tags": [
+          "CRUD"
+        ],
+        "parameters": [
+          {
+            "name": "className",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pipeline",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "distinct",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
     "/ai/chat": {
       "post": {
         "operationId": "post_ai_chat",
@@ -5897,7 +6014,7 @@
     "/jobs/{jobName}": {
       "post": {
         "operationId": "post_jobs_By_jobName",
-        "summary": "Enqueue a background job",
+        "summary": "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
         "tags": [
           "Cloudcode"
         ],
@@ -7361,7 +7478,7 @@
     "/schemas/{className}": {
       "post": {
         "operationId": "post_schemas_By_className",
-        "summary": "Create or update a schema for a class",
+        "summary": "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
         "tags": [
           "Schema"
         ],
@@ -7384,7 +7501,13 @@
                   "fields": {
                     "type": "object"
                   },
+                  "classLevelPermissions": {
+                    "type": "object"
+                  },
                   "clp": {
+                    "type": "object"
+                  },
+                  "indexes": {
                     "type": "object"
                   }
                 }
@@ -7566,7 +7689,7 @@
       },
       "put": {
         "operationId": "put_schemas_By_className",
-        "summary": "Update a schema (add fields, modify CLP)",
+        "summary": "Update a schema: add fields (or remove them with {\"__op\": \"Delete\"}), classLevelPermissions, indexes",
         "tags": [
           "Schema"
         ],
@@ -7580,6 +7703,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fields": {
+                    "type": "object"
+                  },
+                  "classLevelPermissions": {
+                    "type": "object"
+                  },
+                  "clp": {
+                    "type": "object"
+                  },
+                  "indexes": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated",
@@ -7660,7 +7806,7 @@
       },
       "delete": {
         "operationId": "delete_schemas_By_className",
-        "summary": "Delete a schema definition (does not delete data)",
+        "summary": "Delete an empty class: its schema and its collection (255 if it has objects)",
         "tags": [
           "Schema"
         ],

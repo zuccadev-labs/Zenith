@@ -1,5 +1,5 @@
 ---
-description: "Buscar objetos con ZenithQuery o GET /classes: restricciones, orden, paginación, campos, conteo, include y subconsultas."
+description: "Buscar objetos con ZenithQuery o GET /classes: restricciones, fechas, consultas geográficas, relaciones, orden, paginación, conteo, include, subconsultas y agregaciones."
 tipo: guia
 ---
 
@@ -79,13 +79,60 @@ new ZenithQuery("Todo").equalTo("owner", ZenithObject.pointer("_User", user.id!)
 - Hasta 6 niveles de anidamiento.
 - No puedes filtrar por `ACL`.
 
-Cualquier otro operador responde 400 con el código 102. No existen `$select`, `$dontSelect`, `$relatedTo`, `$text`
-ni `$where`, y tampoco hay agregaciones (`/aggregate`) ni `distinct`.
+Cualquier otro operador responde 400 con el código 102. No existen `$select`, `$dontSelect`, `$text` ni `$where`.
 
-:::caution
-Las consultas geográficas (`$nearSphere`, `$within`) pasan la validación, pero no funcionan como en Parse: el
-`GeoPoint` se guarda como un objeto normal y Zenith no crea el índice geoespacial que MongoDB necesita.
-:::
+### Fechas
+
+Compara una fecha con otra en el formato de Parse, también `createdAt` y `updatedAt`:
+
+```json title="where"
+{ "due": { "$lt": { "__type": "Date", "iso": "2026-12-31T00:00:00.000Z" } } }
+```
+
+`$lt`, `$lte`, `$gt`, `$gte`, `$ne`, `$in` y `$nin` aceptan fechas. Para `createdAt` y `updatedAt` vale también el
+texto ISO 8601.
+
+### Consultas geográficas
+
+Sobre un campo `GeoPoint`, con MongoDB:
+
+| Operador en `where`                                                   | Encuentra                                          |
+| --------------------------------------------------------------------- | -------------------------------------------------- |
+| `{"$nearSphere": <GeoPoint>}`                                         | Todos, del más cercano al más lejano               |
+| Lo anterior más `$maxDistanceInKilometers`, `…InMiles` o `…InRadians` | Los que están a esa distancia como mucho           |
+| `{"$within": {"$box": [<suroeste>, <noreste>]}}`                      | Los que están dentro del rectángulo                |
+| `{"$geoWithin": {"$polygon": [<GeoPoint>, …]}}`                       | Los que están dentro del polígono (3 puntos o más) |
+| `{"$geoWithin": {"$centerSphere": [<GeoPoint>, <radianes>]}}`         | Los que están dentro del círculo                   |
+
+```json title="where"
+{
+  "location": {
+    "$nearSphere": { "__type": "GeoPoint", "latitude": 40.41, "longitude": -3.70 },
+    "$maxDistanceInKilometers": 10
+  }
+}
+```
+
+Un campo declarado `GeoPoint` en el esquema tiene su índice `2dsphere` desde que se declara; si falta, la primera
+consulta con `$nearSphere` lo crea, como Parse Server. Los lados de `$box` y `$polygon` son arcos sobre la esfera,
+no líneas rectas en el mapa: en distancias grandes, el borde no coincide con el de Parse. Con `count`, `$nearSphere`
+cuenta los objetos dentro de la distancia máxima. LiveQuery no admite estos operadores.
+
+### Objetos de una relación
+
+`$relatedTo` encuentra los objetos de una relación ([Objetos](./02-objetos.md#relaciones)):
+
+```json title="where"
+{
+  "$relatedTo": {
+    "object": { "__type": "Pointer", "className": "Post", "objectId": "6750c0ffee0000000000abcd" },
+    "key": "likes"
+  }
+}
+```
+
+Solo con objetos que puedes leer, dueño incluido: si no puedes leer el `Post`, o no existe, responde 404 con el
+código 101. Cuenta como una de las 5 subconsultas, y una relación de más de 10 000 objetos responde 400.
 
 ## Orden
 
@@ -140,7 +187,11 @@ curl -G http://localhost:1337/classes/Todo \
 ```
 
 Responde `{"results": [], "count": 7}`. El conteo solo incluye los objetos que puedes leer, y necesita que el
-permiso de clase `count` te deje ([Seguridad](./05-seguridad.md#permisos-de-clase-clp)).
+permiso de clase `count` te deje ([Seguridad](./05-seguridad.md#permisos-de-clase-clp)). Con MongoDB lo cuenta la
+base de datos, sin traer los objetos.
+
+Toda lectura en MongoDB tiene un tiempo máximo en el servidor, 15 segundos por defecto
+(`ZENITH_MONGO_MAX_TIME_MS`). Una consulta que lo pasa responde 504 con el código 124: estréchala o añade un índice.
 
 ## Incluir objetos relacionados
 
@@ -158,10 +209,25 @@ todos[0].get("owner").username;
 Varios campos van separados por comas (`include=owner,project`). Si no puedes leer el objeto apuntado, el campo
 se queda como puntero. `GET /classes/Todo/<objectId>?include=owner` también lo acepta.
 
-:::note[Diferente de Parse]
-`include` llega a un solo nivel: `owner` funciona, `owner.team` no (responde 400 con el código 105). Para el
-segundo nivel, haz otra consulta.
-:::
+- Un punto baja un nivel: `include=project.owner` trae el proyecto y, dentro, su dueño. Incluye también `project`,
+  como en Parse.
+- Un campo con una lista de punteros se incluye entero: cada puntero que puedes leer se cambia por su objeto.
+- Cada objeto incluido pasa por el permiso de clase `get` y por su ACL, igual que si lo leyeras solo.
+- Hasta 20 rutas por consulta y 2000 objetos incluidos por respuesta; más responde 400 con el código 102.
+
+## Agregar y valores distintos
+
+Con la master key, `GET /aggregate/<Clase>` agrega con MongoDB:
+
+```bash title="curl"
+curl -G http://localhost:1337/aggregate/Score -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER" \
+  --data-urlencode 'pipeline=[{"match": {"points": {"$gt": 1}}}, {"group": {"objectId": "$player", "total": {"$sum": "$points"}}}]'
+```
+
+Responde `{"results": [{"objectId": "a", "total": 2}, …]}`. Como en Parse, las etapas pueden ir sin `$`, `match`
+toma un `where` de Parse y la clave de `group` se llama `objectId`. Hasta 20 etapas; `$out` y `$merge` responden
+400, porque agregar solo lee. `distinct=<campo>` (con `where` opcional) devuelve los valores distintos de un campo.
+Sin la master key, la ruta responde 403: una agregación no pasa por las ACL.
 
 ## Subconsultas
 

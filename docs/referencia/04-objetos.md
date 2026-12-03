@@ -13,6 +13,7 @@ Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote
 
 | Operación                                                                         | Ruta                                             | Acceso  |
 | --------------------------------------------------------------------------------- | ------------------------------------------------ | ------- |
+| [Aggregate or list distinct values of a class](#get-aggregate-classname)          | `GET /aggregate/{className}`                     | Master  |
 | [Run up to 50 operations in one request](#post-batch)                             | `POST /batch`                                    | Usuario |
 | [Register this device's installation](#post-classes-installation)                 | `POST /classes/_Installation`                    | Pública |
 | [Get this device's installation](#get-classes-installation-objectid)              | `GET /classes/_Installation/{objectId}`          | Pública |
@@ -23,6 +24,38 @@ Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote
 | [Update an object](#put-classes-classname-objectid)                               | `PUT /classes/{className}/{objectId}`            | Usuario |
 | [Delete an object](#delete-classes-classname-objectid)                            | `DELETE /classes/{className}/{objectId}`         | Usuario |
 | [Atomic increment on a numeric field](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Usuario |
+
+## Aggregate or list distinct values of a class {#get-aggregate-classname}
+
+`GET /aggregate/{className}`
+
+**Acceso:** master key.
+
+Aggregate or list distinct values of a class (master key)
+
+**Parámetros**
+
+| Nombre      | En       | Tipo     | Requerido |
+| ----------- | -------- | -------- | --------- |
+| `className` | ruta     | `string` | Sí        |
+| `pipeline`  | consulta | `string` | No        |
+| `distinct`  | consulta | `string` | No        |
+| `where`     | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/aggregate/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Run up to 50 operations in one request {#post-batch}
 

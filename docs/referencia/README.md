@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 308 rutas con todas las piezas: 261 se montan con las piezas por defecto y 47 son de piezas opcionales, marcadas en su página.
+Documenta 309 rutas con todas las piezas: 262 se montan con las piezas por defecto y 47 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 154 son master, 130 son de usuario y 24 son públicas.
+De ellas, 155 son master, 130 son de usuario y 24 son públicas.
 
 ## Errores
 
@@ -45,7 +45,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Usuarios y sesiones](./01-usuarios-y-sesiones.md)       | 6     | Registro, inicio y cierre de sesión, la sesión y el usuario actuales.                                             |
 | [Recuperación de cuenta](./02-recuperacion-de-cuenta.md) | 2     | Restablecer la contraseña y verificar el email. Todavía responden 501.                                            |
 | [API keys](./03-api-keys.md)                             | 4     | Crear, listar, revocar y rotar las API keys de la app.                                                            |
-| [Objetos](./04-objetos.md)                               | 10    | Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos. |
+| [Objetos](./04-objetos.md)                               | 11    | Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos. |
 | [Esquemas y migraciones](./05-esquemas-y-migraciones.md) | 8     | Clases, campos y CLP de cada clase; aplicar y revertir migraciones.                                               |
 | [Archivos](./06-archivos.md)                             | 4     | Subir, descargar y borrar archivos, y descargarlos con una URL firmada.                                           |
 | [Permisos de archivos](./07-permisos-de-archivos.md)     | 2     | Cambiar la ACL de un archivo y crear una URL de descarga firmada.                                                 |

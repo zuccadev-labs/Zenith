@@ -123,12 +123,25 @@ Zen.Cloud.define("reserve", async () => {
 
 ### Jobs
 
-Un job es una función larga que lanzas tú, no la app: `Zen.Cloud.job("cleanup", async (req) => { … })`.
+Un job es una función larga que lanzas tú, no la app:
 
-:::caution
-`POST /jobs/:jobName` (master key) no lanza hoy los jobs de `Zen.Cloud.job`: busca y ejecuta una función de
-`Zen.Cloud.define` con ese nombre, y responde 404 si no la hay.
-:::
+```ts title="cloud/main.ts"
+Zen.Cloud.job("cleanup", async (req) => {
+  req.message(`limpiando desde ${req.params.since}`);
+  // …
+});
+```
+
+```bash title="curl"
+curl -X POST http://localhost:1337/jobs/cleanup -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $MASTER" -H "Content-Type: application/json" -d '{"since": "2026-01-01"}'
+```
+
+Solo con la master key, como en Parse. Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
+id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
+pasa de `running` a `succeeded` o `failed`, `message` guarda el último `req.message()` (o el error) y `finishedAt`,
+cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job (tampoco una
+función de `Zen.Cloud.define`) responde 400 con el código 141.
 
 ## Triggers
 

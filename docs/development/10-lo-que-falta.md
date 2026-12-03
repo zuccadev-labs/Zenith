@@ -74,22 +74,14 @@ con lo que hay detrás en el código:
   `_Role.users` al leer (`_getUserRoles` en `core/cloud.ts`), así que Cloud Code y HTTP no ven los mismos roles.
 - **Un usuario no cambia su propio `_User`.** El router reescribe `PUT /users/:id` a `/classes/_User/:id`, y las
   clases con `_` son solo de la master key.
-- **Fechas.** `{"__type": "Date", "iso": …}` no se decodifica en `/classes`: se guarda y se compara como objeto. El
-  `db` guarda `createdAt` y `updatedAt` como texto ISO al crear, pero el adaptador de MongoDB pone un `Date` en
-  `updatedAt` al actualizar, así que filtrar por `updatedAt` con texto deja de encontrar los objetos actualizados.
-- **Relaciones.** `AddRelation` y `RemoveRelation` responden 107 (`applyOps`); `$relatedTo` lo rechaza
-  `clientWhere`.
-- **`include`** acepta solo nombres de campo de un nivel (`fieldList`).
-- **Geo.** `$nearSphere` y `$within` pasan `crud.guard.ts`, pero el `GeoPoint` se guarda como objeto y nada crea un
-  índice `2dsphere`.
-- **Sin `/aggregate`, `distinct`, `/config`, `/serverInfo`, `/purge` ni listar `/sessions`.**
+- **Fechas, GeoPoints y relaciones en ScyllaDB.** La conversión a fechas BSON y a GeoJSON vive en el adaptador de
+  MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
+  consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
+- **Sin `/config`, `/serverInfo`, `/purge` ni listar `/sessions`.** Tampoco `/batch` con rutas de `/users` o
+  `/roles`: solo `/classes`.
 - **Registro.** El email es obligatorio; `authData`, usuarios anónimos y OAuth no existen.
-- **`/schemas`** lee `clp`, no `classLevelPermissions`, y solo valida `required` y los tipos `Number` y `Boolean`.
-  `DELETE /schemas/:className` quita la clase del mapa en memoria de la instancia, pero no de `_SCHEMA`: la
-  siguiente lectura la vuelve a cargar.
+- **`/schemas`** solo valida `required` y los tipos `Number` y `Boolean`.
 - **El ACL vuelve con `r`/`w`** (`normalizeAcl`), no con `read`/`write` como en Parse.
-- **`POST /jobs/:jobName`** comprueba `listFunctions()` y ejecuta una función con ese nombre, no un job registrado
-  con `Zen.Cloud.job`. No lo documento en la guía hasta arreglarlo.
 - **`Zen.DB.insert`** escribe directamente en el adaptador: sin ACL por defecto, sin CLP, sin triggers y sin
   normalizar el ACL. La guía lo avisa en [Cloud Code](../users/07-cloud-code.md).
 

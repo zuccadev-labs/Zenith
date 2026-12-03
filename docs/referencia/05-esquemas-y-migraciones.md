@@ -15,9 +15,9 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 | ----------------------------------------------------------------------------------- | ------------------------------- | ------ |
 | [List all registered schemas](#get-schemas)                                         | `GET /schemas`                  | Master |
 | [Get the schema for a class](#get-schemas-classname)                                | `GET /schemas/{className}`      | Master |
-| [Create or update a schema for a class](#post-schemas-classname)                    | `POST /schemas/{className}`     | Master |
+| [Create or replace the schema of a class](#post-schemas-classname)                  | `POST /schemas/{className}`     | Master |
 | [Update a schema](#put-schemas-classname)                                           | `PUT /schemas/{className}`      | Master |
-| [Delete a schema definition](#delete-schemas-classname)                             | `DELETE /schemas/{className}`   | Master |
+| [Delete an empty class](#delete-schemas-classname)                                  | `DELETE /schemas/{className}`   | Master |
 | [Revert the last applied migrations](#post-zen-migrations-rollback)                 | `POST /zen/migrations/rollback` | Master |
 | [Apply the pending migrations, in name order](#post-zen-migrations-run)             | `POST /zen/migrations/run`      | Master |
 | [Registered migrations and whether each one is applied](#get-zen-migrations-status) | `GET /zen/migrations/status`    | Master |
@@ -70,11 +70,13 @@ curl "http://localhost:1337/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create or update a schema for a class {#post-schemas-classname}
+## Create or replace the schema of a class {#post-schemas-classname}
 
 `POST /schemas/{className}`
 
 **Acceso:** master key.
+
+Create or replace the schema of a class (fields, classLevelPermissions, indexes)
 
 **Parámetros**
 
@@ -84,10 +86,12 @@ La master key solo se acepta desde localhost.
 
 **Cuerpo** (`application/json`)
 
-| Nombre   | Tipo     | Requerido |
-| -------- | -------- | --------- |
-| `fields` | `object` | No        |
-| `clp`    | `object` | No        |
+| Nombre                  | Tipo     | Requerido |
+| ----------------------- | -------- | --------- |
+| `fields`                | `object` | No        |
+| `classLevelPermissions` | `object` | No        |
+| `clp`                   | `object` | No        |
+| `indexes`               | `object` | No        |
 
 **Respuestas**
 
@@ -112,7 +116,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-Update a schema (add fields, modify CLP)
+Update a schema: add fields (or remove them with `{"__op": "Delete"}`), classLevelPermissions, indexes
 
 **Parámetros**
 
@@ -120,7 +124,14 @@ Update a schema (add fields, modify CLP)
 | ----------- | ---- | -------- | --------- |
 | `className` | ruta | `string` | Sí        |
 
-La especificación no describe el cuerpo.
+**Cuerpo** (`application/json`)
+
+| Nombre                  | Tipo     | Requerido |
+| ----------------------- | -------- | --------- |
+| `fields`                | `object` | No        |
+| `classLevelPermissions` | `object` | No        |
+| `clp`                   | `object` | No        |
+| `indexes`               | `object` | No        |
 
 **Respuestas**
 
@@ -130,20 +141,22 @@ La especificación no describe el cuerpo.
 ```bash
 curl -X PUT "http://localhost:1337/schemas/<className>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 :::info
 La master key solo se acepta desde localhost.
 :::
 
-## Delete a schema definition {#delete-schemas-classname}
+## Delete an empty class {#delete-schemas-classname}
 
 `DELETE /schemas/{className}`
 
 **Acceso:** master key.
 
-Delete a schema definition (does not delete data)
+Delete an empty class: its schema and its collection (255 if it has objects)
 
 **Parámetros**
 

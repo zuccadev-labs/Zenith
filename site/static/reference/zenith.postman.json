@@ -127,12 +127,12 @@
       ]
     },
     {
-      "name": "Ai",
+      "name": "CRUD",
       "item": [
         {
-          "name": "Send a chat completion request",
+          "name": "Aggregate or list distinct values of a class (master key)",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "X-Parse-Application-Id",
@@ -144,50 +144,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/ai/chat",
+              "raw": "{{baseUrl}}/aggregate/:className",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "ai",
-                "chat"
+                "aggregate",
+                ":className"
               ]
             }
           },
           "response": []
         },
-        {
-          "name": "Retrieval-Augmented Generation",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/ai/rag",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "ai",
-                "rag"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "CRUD",
-      "item": [
         {
           "name": "Run up to 50 operations in one request (not a transaction)",
           "request": {
@@ -512,6 +480,65 @@
                 ":className",
                 ":objectId",
                 "Increment"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Ai",
+      "item": [
+        {
+          "name": "Send a chat completion request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "chat"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retrieval-Augmented Generation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/rag",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "rag"
               ]
             }
           },
@@ -1269,7 +1296,7 @@
           "response": []
         },
         {
-          "name": "Enqueue a background job",
+          "name": "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
           "request": {
             "method": "POST",
             "header": [
@@ -2587,7 +2614,7 @@
           "response": []
         },
         {
-          "name": "Create or update a schema for a class",
+          "name": "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
           "request": {
             "method": "POST",
             "header": [
@@ -2654,7 +2681,7 @@
           "response": []
         },
         {
-          "name": "Update a schema (add fields, modify CLP)",
+          "name": "Update a schema: add fields (or remove them with {\"__op\": \"Delete\"}), classLevelPermissions, indexes",
           "request": {
             "method": "PUT",
             "header": [
@@ -2665,8 +2692,21 @@
               {
                 "key": "X-Parse-Master-Key",
                 "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/schemas/:className",
               "host": [
@@ -2681,7 +2721,7 @@
           "response": []
         },
         {
-          "name": "Delete a schema definition (does not delete data)",
+          "name": "Delete an empty class: its schema and its collection (255 if it has objects)",
           "request": {
             "method": "DELETE",
             "header": [

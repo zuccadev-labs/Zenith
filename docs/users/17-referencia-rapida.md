@@ -21,6 +21,7 @@ descripción completa de cada ruta, con parámetros, respuestas y ejemplos, est�
 | `GET /classes/<Clase>`                       | user   | Consulta objetos                     |
 | `POST /classes/<Clase>/<objectId>/Increment` | user   | Suma a un campo numérico             |
 | `POST /batch`                                | user   | Hasta 50 operaciones en una petición |
+| `GET /aggregate/<Clase>`                     | master | Agrega o lista valores distintos     |
 
 Guía: [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md).
 
@@ -41,12 +42,15 @@ Guía: [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md).
 
 ## Esquemas
 
-| Método y ruta           | Acceso | Qué hace                                    |
-| ----------------------- | ------ | ------------------------------------------- |
-| `GET /schemas`          | master | Lista las clases                            |
-| `POST /schemas/<Clase>` | master | Define una clase, con sus campos y su `clp` |
-| `GET /schemas/<Clase>`  | master | Lee una clase                               |
-| `PUT /schemas/<Clase>`  | master | Añade campos o cambia el `clp`              |
+| Método y ruta             | Acceso | Qué hace                                                      |
+| ------------------------- | ------ | ------------------------------------------------------------- |
+| `GET /schemas`            | master | Lista las clases                                              |
+| `POST /schemas/<Clase>`   | master | Define una clase: campos, `classLevelPermissions` e `indexes` |
+| `GET /schemas/<Clase>`    | master | Lee una clase                                                 |
+| `PUT /schemas/<Clase>`    | master | Añade o quita campos, cambia los permisos o los índices       |
+| `DELETE /schemas/<Clase>` | master | Borra una clase vacía y su colección; con objetos, código 255 |
+
+`clp` sigue valiendo como nombre de `classLevelPermissions`, y las respuestas traen los dos.
 
 ## Cloud Code
 
@@ -113,9 +117,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 261 rutas.
-De ellas, 113 son `master`, 127 son `user` y 21 son públicas.
-La especificación de este sitio describe 308 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 262 rutas.
+De ellas, 114 son `master`, 127 son `user` y 21 son públicas.
+La especificación de este sitio describe 309 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

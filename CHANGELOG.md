@@ -14,6 +14,22 @@
 
 ### Added
 
+- Parse data parity (MongoDB): `{__type: "Date"}` values are stored as BSON dates and work in query constraints;
+  `createdAt`/`updatedAt` are stored as dates and answered as ISO strings. GeoPoints are stored as GeoJSON with a
+  `2dsphere` index (created when a GeoPoint field is declared, or by the first `$nearSphere`), so `$nearSphere`
+  (with `$maxDistance*`), `$within.$box` and `$geoWithin` (`$polygon`, `$centerSphere`) return the right objects.
+  Migration `002_parse_values_as_bson` converts data written before; reads accept both forms.
+- Relations: `AddRelation`, `RemoveRelation` (and their `Batch`) in `/classes`, stored as Parse Server does in
+  `_Join:<field>:<Class>`; `$relatedTo` in `where`. Only objects the caller may read can be added (101 otherwise),
+  and `$relatedTo` needs read access to the owner.
+- `include` with dotted paths (`post.author`) and arrays of pointers, each included object behind its CLP and ACL,
+  up to 20 paths and 2000 objects per answer.
+- `GET /aggregate/:className` (master key): `pipeline` (Parse stage names, `$match` with a Parse where, `$out` and
+  `$merge` refused) and `distinct`.
+- `/schemas` accepts and answers `classLevelPermissions` (`clp` still works), creates the declared `indexes`, and
+  `PUT` removes fields with `{"__op": "Delete"}`.
+- Every MongoDB read has a server-side time limit (`ZENITH_MONGO_MAX_TIME_MS`, default 15 s); past it, 504 with
+  code 124.
 - Server image (`zenith-backend/apps.config.ts`): engine-auth from the environment (`ENGINE_AUTH_ISSUER`,
   `ENGINE_AUTH_URL`, `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE`, `ENGINE_AUTH_SESSION_KEY`,
   `ENGINE_AUTH_PROVIDER`, optionally per app with the `APP1_`/`APP2_` prefix). Without `ENGINE_AUTH_ISSUER` it stays
@@ -81,6 +97,8 @@
 
 - Site landing in the style of parseplatform.org on zudocs' configurable home (zuix PR #24): subtitle, actions,
   install command, stats, features, a get-started section with code, package links and footer columns.
+- `POST /jobs/:jobName` answers 200 `{jobStatusId}` (was 202 `{jobId, status}`); `DELETE /schemas/:className`
+  answers 200 `{}` (was 204); `GET /schemas/:className` for an unknown class answers code 103.
 - `zen generate docs` writes the API reference as a zudocs area (`--md-out`, default `./docs/referencia`): a README
   and one page per tag with front matter, each operation with its access, parameters and body fields as tables,
   responses, a curl example and a localhost note on master routes; stable anchors from method and path. With
@@ -133,6 +151,15 @@
 
 ### Fixed
 
+- `POST /jobs/:jobName` runs the job defined with `Zen.Cloud.job` (before, a cloud function of that name), records
+  a `_JobStatus` (`running`, `succeeded`/`failed`, `message`) and answers 200 with `X-Parse-Job-Status-Id`; an
+  unknown job answers 400 with code 141.
+- `DELETE /schemas/:className` refuses a class with objects (255, as Parse) and removes the class from `_SCHEMA` and
+  drops its collection; before, it only left the instance's in-memory map, and the next read loaded it back.
+- `count=1` is counted by MongoDB (`countDocuments`) instead of reading every matching object.
+- A `where` on `objectId` with an operator (`$in`, `$ne`…) or inside `$or`/`$and` now matches in MongoDB.
+- An `AddRelation` that a trait sends through `db` (the CRM's `Deal.contacts`) was stored as the operation itself; it
+  now goes to the join collection, and migration 002 moves the ones already stored.
 - `zen generate --help` listed `openapi | docs | postman`; the subcommands are `docs | openapi | schema | sdk`.
 - `zen generate --help` gave `localhost:3000` as the default URL; it is `localhost:1337`.
 - `zen deploy --target k8s`: the manifest used port 3000 and a `/healthz` probe that does not exist and passed no

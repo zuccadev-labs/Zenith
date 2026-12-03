@@ -13,7 +13,7 @@ página reúne las diferencias para que sepas qué revisar antes de cambiar de s
 
 | Qué              | Rutas                                                                          |
 | ---------------- | ------------------------------------------------------------------------------ |
-| Objetos          | `/classes/<Clase>`, `/classes/<Clase>/<objectId>`, `/batch`                    |
+| Objetos          | `/classes/<Clase>`, `/classes/<Clase>/<objectId>`, `/batch`, `/aggregate`      |
 | Usuarios         | `POST /users`, `POST /login`, `POST /logout`, `/users/me`, `/sessions/me`      |
 | Esquemas         | `/schemas`, `/schemas/<Clase>`                                                 |
 | Cloud Code       | `/functions/<nombre>`, `/jobs/<nombre>`, triggers de objetos, archivos y login |
@@ -40,7 +40,6 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | Una REST API key única                              | API keys con scopes, lista de IP y rotación            |
 | Crear y actualizar responden con unos pocos campos  | Responden con el objeto entero                         |
 | El ACL vuelve con `read` y `write`                  | Vuelve con `r` y `w`                                   |
-| Los CLP van en `classLevelPermissions`              | Van en `clp`                                           |
 | Un hook `after*` que falla puede romper la petición | Se registra en el log y no deshace nada                |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
@@ -57,23 +56,20 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                                  | Qué pasa hoy                                                            |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Pertenencia a roles en `_Role`                                       | No cuenta en ACL, CLP ni validadores ([Roles](./05-seguridad.md#roles)) |
-| Que un usuario cambie su propio `_User`                              | `PUT /users/<id>` es solo de la master key                              |
-| Recuperar la contraseña y verificar el correo                        | Responden 501                                                           |
-| Registro sin email, usuarios anónimos, `authData` y OAuth            | No existen: el registro pide email                                      |
-| `AddRelation`, `RemoveRelation` y `$relatedTo`                       | No existen                                                              |
-| `include` de más de un nivel (`owner.team`)                          | Responde 400                                                            |
-| Consultas por fechas con `{"__type": "Date"}`                        | No se convierten; guarda fechas como texto ISO                          |
-| Consultas geográficas                                                | No funcionan como en Parse                                              |
-| `$select`, `$dontSelect`, agregaciones y `distinct`                  | No existen                                                              |
-| Lotes de más de 50 operaciones, o fuera de `/classes`                | Responden 400; un lote no es una transacción                            |
-| Leer objetos públicos sin credenciales                               | `/classes` pide una sesión o una API key                                |
-| Descargar un archivo por su nombre                                   | Solo la master key; las apps usan una URL firmada                       |
-| `/config`, `/serverInfo`, `/aggregate`, `/purge`, listar `/sessions` | No existen                                                              |
-| Esquema GraphQL de Parse                                             | `/graphql` existe, con un esquema genérico                              |
-| Copiar los datos de una base de Parse                                | No hay herramienta                                                      |
+| Qué                                                       | Qué pasa hoy                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Pertenencia a roles en `_Role`                            | No cuenta en ACL, CLP ni validadores ([Roles](./05-seguridad.md#roles)) |
+| Que un usuario cambie su propio `_User`                   | `PUT /users/<id>` es solo de la master key                              |
+| Recuperar la contraseña y verificar el correo             | Responden 501                                                           |
+| Registro sin email, usuarios anónimos, `authData` y OAuth | No existen: el registro pide email                                      |
+| `$select` y `$dontSelect`                                 | No existen                                                              |
+| Fechas, GeoPoints y relaciones con ScyllaDB               | Solo con MongoDB                                                        |
+| Lotes de más de 50 operaciones, o fuera de `/classes`     | Responden 400; un lote no es una transacción                            |
+| Leer objetos públicos sin credenciales                    | `/classes` pide una sesión o una API key                                |
+| Descargar un archivo por su nombre                        | Solo la master key; las apps usan una URL firmada                       |
+| `/config`, `/serverInfo`, `/purge`, listar `/sessions`    | No existen                                                              |
+| Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico                              |
+| Copiar los datos de una base de Parse                     | No hay herramienta                                                      |
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las
 instalaciones que eligen `channels` y `where`. LiveQuery pide una sesión para suscribirse y solo ve los cambios que
@@ -105,9 +101,21 @@ En Parse Server, quien conoce el `objectId` de una instalación la lee y la camb
 su usuario: un `objectId` filtrado no sirve para redirigir los push de otro.
 :::
 
+## Cómo se guardan los datos en MongoDB
+
+Como en Parse Server: las fechas (`{"__type": "Date"}`, `createdAt` y `updatedAt`) son fechas BSON, los `GeoPoint`
+son puntos GeoJSON con un índice `2dsphere`, y cada relación vive en su colección `_Join:<campo>:<Clase>`, con
+`owningId` y `relatedId`. Lo que cambia respecto a una base de Parse Server son los nombres: `objectId` es `_id` y
+`createdAt` y `updatedAt` se llaman así, no `_created_at` y `_updated_at`.
+
+Hasta la versión 0.2, Zenith guardaba `createdAt` como texto y las fechas y los `GeoPoint` como el objeto JSON que
+mandaba el cliente. La migración `002_parse_values_as_bson` los convierte al arrancar, una sola vez, y el servidor lee
+los dos formatos, así que responde lo mismo antes y después. Un campo de texto que no es `createdAt` ni `updatedAt`
+sigue siendo texto aunque parezca una fecha.
+
 ## Cómo preparar tu app
 
-1. **Define tus clases** con `/schemas` o con `Zen.Cloud.defineSchema`, con sus CLP en `clp`
+1. **Define tus clases** con `/schemas` o con `Zen.Cloud.defineSchema`, con sus CLP en `classLevelPermissions`
    ([Seguridad](./05-seguridad.md#permisos-de-clase-clp)).
 2. **Revisa los ACL.** Si tu app contaba con que un objeto sin ACL fuera público, manda el ACL explícito
    (`{"*": {"read": true}}`).

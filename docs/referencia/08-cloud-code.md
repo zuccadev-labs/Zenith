@@ -15,7 +15,7 @@ Ejecutar funciones de Cloud Code y encolar jobs.
 | ------------------------------------------------------------------------ | -------------------------------- | ------- |
 | [List all registered Cloud Code functions](#get-functions)               | `GET /functions`                 | Master  |
 | [Execute a registered Cloud Code function](#post-functions-functionname) | `POST /functions/{functionName}` | Pública |
-| [Enqueue a background job](#post-jobs-jobname)                           | `POST /jobs/{jobName}`           | Master  |
+| [Start a Cloud Code job](#post-jobs-jobname)                             | `POST /jobs/{jobName}`           | Master  |
 
 ## List all registered Cloud Code functions {#get-functions}
 
@@ -66,11 +66,13 @@ curl -X POST "http://localhost:1337/functions/<functionName>" \
   -d '{}'
 ```
 
-## Enqueue a background job {#post-jobs-jobname}
+## Start a Cloud Code job {#post-jobs-jobname}
 
 `POST /jobs/{jobName}`
 
 **Acceso:** master key.
+
+Start a Cloud Code job (Zen.Cloud.job); its \_JobStatus id comes in X-Parse-Job-Status-Id
 
 **Parámetros**
 
