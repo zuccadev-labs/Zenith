@@ -211,3 +211,65 @@ Deno.test("calendar: anonymous callers and API keys without a session are refuse
   assertEquals((await call(anon, "GET", "/zen/calendar/events")).status, 401);
   assertEquals((await call(keyOnly, "GET", "/zen/calendar/channels")).status, 403);
 });
+
+Deno.test("calendar: a field with CR/LF cannot inject iCalendar lines; RRULE, URL and emails are checked", async () => {
+  const { call, api } = setup();
+  const ch = await channelOf(call, "u1");
+  const base = { channelId: ch.objectId, title: "t", startAt: future(1), endAt: future(2) };
+  for (
+    const bad of [
+      { recurrence: "FREQ=DAILY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:evil\r\nSUMMARY:INJECTED" },
+      { title: "x\r\nATTENDEE:mailto:evil@example.test" },
+      { location: "a\nb" },
+      { recurrence: "EVERY DAY" },
+      { meetingUrl: "javascript:alert(1)" },
+      { meetingUrl: "https://x.test/\r\nX:1" },
+      { attendees: [{ email: "a@b.test\r\nX:1" }] },
+      { attendees: [{ email: "a@b.test", name: "n\r\nX:1" }] },
+    ]
+  ) {
+    const r = await call(user("u1"), "POST", "/zen/calendar/events", { ...base, ...bad });
+    assertEquals(r.status, 400, JSON.stringify(bad));
+  }
+  const ok = await call(user("u1"), "POST", "/zen/calendar/events", {
+    ...base,
+    title: "Plan; review, \\ done",
+    description: "line 1\nline 2",
+    recurrence: "FREQ=WEEKLY;BYDAY=MO,WE",
+    meetingUrl: "https://meet.example.test/abc",
+    attendees: [{ email: "ana@example.test", name: 'Ana "A" López' }],
+  });
+  assertEquals(ok.status, 201, JSON.stringify(ok.body));
+  const ics = await (await api.icsForChannel(ch.objectId, { user: { objectId: "u1", roles: [] } }))
+    .text();
+  assertEquals(ics.includes("SUMMARY:Plan\\; review\\, \\\\ done"), true, ics);
+  assertEquals(ics.includes("DESCRIPTION:line 1\\nline 2"), true, ics);
+  assertEquals(ics.includes("RRULE:FREQ=WEEKLY;BYDAY=MO,WE"), true, ics);
+  assertEquals(ics.includes('ATTENDEE;CN="Ana A López":mailto:ana@example.test'), true, ics);
+  // Every line ends in CRLF and none is longer than 75 octets.
+  for (const line of ics.split("\r\n")) {
+    assertEquals(new TextEncoder().encode(line).length <= 75, true, line);
+    assertEquals(/[\r\n]/.test(line), false);
+  }
+  assertEquals(ics.split("\r\n").filter((l) => l === "BEGIN:VEVENT").length, 1);
+});
+
+Deno.test("calendar: events a sync wrote with line breaks are escaped on output", async () => {
+  const { call, db, api } = setup();
+  const ch = await channelOf(call, "u1");
+  await db.create("CalendarEvent", {
+    channelId: ch.objectId,
+    title: "x\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:INJECTED",
+    startAt: future(1),
+    endAt: future(2),
+    status: "confirmed",
+    recurrence: "FREQ=DAILY\r\nX-EVIL:1",
+    meetingUrl: "https://x.test/\r\nX-EVIL:2",
+    attendees: [{ email: "e@x.test\r\nX-EVIL:3", name: "n" }],
+    ACL: ch.ACL,
+  });
+  const ics = await (await api.icsForChannel(ch.objectId, { user: { objectId: "u1", roles: [] } }))
+    .text();
+  assertEquals(ics.split("\r\n").filter((l) => l === "BEGIN:VEVENT").length, 1, ics);
+  assertEquals(/\r\n(SUMMARY:INJECTED|X-EVIL)/.test(ics), false, ics);
+});

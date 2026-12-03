@@ -18,6 +18,7 @@
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { checkEventFields, generateICS, validEmail } from "./ics.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
   type Access,
@@ -337,44 +338,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
-    // ── Generador iCal ────────────────────────────────────────────────────────
-
-    function generateICS(eventsArr: CalendarEvent[], calName: string): string {
-      const esc = (s: string) => s.replace(/[,;\\]/g, "\\$&").replace(/\n/g, "\\n");
-      const dt = (iso: string, allDay = false) =>
-        allDay
-          ? iso.slice(0, 10).replace(/-/g, "")
-          : iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "") + (iso.endsWith("Z") ? "" : "Z");
-
-      const vevents = eventsArr.map((ev) =>
-        [
-          "BEGIN:VEVENT",
-          `UID:${ev.externalId || ev.objectId}@zenith`,
-          `DTSTAMP:${dt(now())}`,
-          `DTSTART${ev.isAllDay ? ";VALUE=DATE" : ""}:${dt(ev.startAt, ev.isAllDay)}`,
-          `DTEND${ev.isAllDay ? ";VALUE=DATE" : ""}:${dt(ev.endAt, ev.isAllDay)}`,
-          `SUMMARY:${esc(ev.title)}`,
-          ev.description ? `DESCRIPTION:${esc(ev.description)}` : "",
-          ev.location ? `LOCATION:${esc(ev.location)}` : "",
-          ev.meetingUrl ? `URL:${ev.meetingUrl}` : "",
-          ev.recurrence ? `RRULE:${ev.recurrence}` : "",
-          `STATUS:${ev.status.toUpperCase()}`,
-          ...(ev.attendees ?? []).map((a) => `ATTENDEE;CN=${a.name ?? a.email}:mailto:${a.email}`),
-          "END:VEVENT",
-        ].filter(Boolean).join("\r\n")
-      ).join("\r\n");
-
-      return [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Zenith BaaS//Calendar//EN",
-        `X-WR-CALNAME:${esc(calName)}`,
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-        vevents,
-        "END:VCALENDAR",
-      ].join("\r\n");
-    }
+    // ── Generador iCal: ics.ts (every value escaped for its type, lines folded) ──
 
     // ── Who may do what ───────────────────────────────────────────────────────
     // Routes are open to signed-in users (access user, no scope: an API key is a service, not an owner). A user
@@ -610,6 +574,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           "startAt",
           "endAt",
         ]);
+        checkEventFields(data);
         const channel = await recordFor(db, "CalendarChannel", data.channelId, a, "w");
         await checkTarget(data, a);
         const { channelId: _c, ...fields } = data;
@@ -620,6 +585,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         const a = await accessOf(db, ctx);
         const ev = await recordFor(db, "CalendarEvent", objectId, a, "w");
         const data = pickFields(body, eventRules(a));
+        checkEventFields(data);
         await checkTarget(data, a);
 
         const startAt = data.startAt ?? ev.startAt;
@@ -696,6 +662,12 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       async bookSlot(objectId: string, bookerEmail: string, bookerName?: string) {
+        if (!validEmail(bookerEmail)) {
+          throw ZenithErrors.validationFailed("email must be an email address.");
+        }
+        if (bookerName !== undefined && bookerName !== null) {
+          checkEventFields({ attendees: [{ email: bookerEmail, name: bookerName }] });
+        }
         const slot = await db.read("CalendarSlot", objectId);
         if (!slot) throw ZenithErrors.notFound("CalendarSlot", objectId);
         if (slot.isBooked) throw ZenithErrors.validationFailed("Este slot ya fue reservado.");
