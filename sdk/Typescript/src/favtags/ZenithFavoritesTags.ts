@@ -2,22 +2,23 @@
  * ZenithFavoritesTags — SDK client for /zen/favorites and /zen/tags
  */
 import type { Zenith } from "../core/Zenith.ts";
+import { RESTController } from "../rest/RESTController.js";
 
 export interface ZenithFavorite  { objectId: string; user: any; targetClassName: string; targetId: string; position: number; createdAt: string; }
 export interface ZenithTag       { objectId: string; name: string; color: string; icon?: string; description?: string; workspaceId?: string; createdAt: string; }
 export interface ZenithTagAssign { objectId: string; tag: any; targetClassName: string; targetId: string; assignedBy?: any; createdAt: string; }
 
 export class ZenithFavoritesTags {
-  private readonly base: string;
   private readonly h: () => Record<string, string>;
 
-  constructor(z: typeof Zenith) {
-    this.base = (z as any)._serverURL;
-    this.h    = () => ({
-      "content-type": "application/json",
-      "x-parse-application-id": (z as any)._applicationId,
-      "x-parse-session-token":  (z as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly z: typeof Zenith) {
+    this.h = () => RESTController.headers();
+  }
+
+  private get base(): string {
+    return this.z.getConfig().serverURL;
   }
 
   // ── Favorites ──────────────────────────────────────────────────────────────
