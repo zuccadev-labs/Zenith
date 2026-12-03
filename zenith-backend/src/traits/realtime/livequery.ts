@@ -222,19 +222,33 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     }
   };
 
-  /** A session that ended (log out, revoked) stops receiving events. */
+  /**
+   * A session that ended (log out, revoked) stops receiving events, and a live one gets its user's roles again
+   * (`_Role` membership may have changed since it connected): ACL entries `role:<name>` follow them from here on.
+   */
   const recheckSessions = async () => {
     for (const conn of [...connections]) {
       const tokens = new Set<string>();
       if (conn.sessionToken) tokens.add(conn.sessionToken);
       for (const s of conn.subs.values()) if (s.sessionToken) tokens.add(s.sessionToken);
+      const fresh = new Map<string, SocketCaller>();
+      let ended = false;
       for (const t of tokens) {
         const c = await deps.authenticate(t).catch(() => null);
         if (!c) {
           sendError(conn, ZenithErrorCode.INVALID_SESSION_TOKEN, "Session expired.", true);
           conn.guard.close(4001, "Session expired.");
+          ended = true;
           break;
         }
+        fresh.set(t, conn.headerCaller.master ? { ...c, master: true } : c);
+      }
+      if (ended) continue;
+      if (conn.sessionToken && fresh.has(conn.sessionToken)) {
+        conn.caller = fresh.get(conn.sessionToken)!;
+      }
+      for (const s of conn.subs.values()) {
+        if (s.sessionToken && fresh.has(s.sessionToken)) s.caller = fresh.get(s.sessionToken)!;
       }
     }
   };
@@ -485,7 +499,14 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           const after = sees(sub, object);
           if (before && after) await deliver(conn, sub, "update", object, original);
           else if (after) await deliver(conn, sub, "enter", object, undefined);
-          else if (before) await deliver(conn, sub, "leave", object, original);
+          else if (before) {
+            // Left because it stopped matching: the subscriber still reads it, as in Parse. Left because its ACL no
+            // longer lets the subscriber read it: `leave` names it and nothing more. Before, it carried the object
+            // after the write, so a change that made it private still sent its new fields.
+            const readable = aclAllows(object.ACL, "r", sub.caller);
+            const out = readable ? object : { objectId: object.objectId };
+            await deliver(conn, sub, "leave", out, original);
+          }
         }
       }
     }

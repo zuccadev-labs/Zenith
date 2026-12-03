@@ -362,3 +362,79 @@ Deno.test("livequery: onLiveQueryEvent observes connects, subscriptions and disc
     await r.stop();
   }
 });
+
+Deno.test("livequery: a leave caused by the ACL names the object and sends none of its new fields", async () => {
+  const r = rig();
+  try {
+    const bob = await r.client("t-bob");
+    await bob.nextOf("connected");
+    bob.send({ op: "subscribe", requestId: 3, query: { className: "Note", where: {} } });
+    await bob.nextOf("subscribed");
+    // The owner makes the note private and writes a secret in the same save.
+    await r.lq.publish(
+      "update",
+      "Note",
+      note("p", { secret: "new private text", ACL: { ana: { r: true, w: true } } }),
+      note("p", { title: "public", ACL: { "*": { r: true }, ana: { r: true, w: true } } }),
+    );
+    const ev = await bob.nextOf("leave");
+    assertEquals(ev.object.objectId, "p");
+    assertEquals(ev.object.secret, undefined);
+    assertEquals(ev.object.ACL, undefined);
+    assertEquals(ev.original.title, "public", "the version it could read may still be sent");
+    await bob.close();
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery: a leave because the query stopped matching still carries the readable object", async () => {
+  const r = rig();
+  try {
+    const bob = await r.client("t-bob");
+    await bob.nextOf("connected");
+    bob.send({
+      op: "subscribe",
+      requestId: 4,
+      query: { className: "Note", where: { done: false } },
+    });
+    await bob.nextOf("subscribed");
+    const pub = { "*": { r: true } };
+    await r.lq.publish(
+      "update",
+      "Note",
+      note("q", { done: true, ACL: pub }),
+      note("q", { done: false, ACL: pub }),
+    );
+    assertEquals((await bob.nextOf("leave")).object.done, true);
+    await bob.close();
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery: the session recheck refreshes the subscriber's roles", async () => {
+  const sessions: Record<string, SocketCaller> = {
+    "t-eve": { master: false, user: { objectId: "eve", roles: [] } },
+  };
+  const r = rig({
+    authenticate: async (t) => sessions[t] ?? null,
+    limits: { sessionRecheckMs: 50 },
+  });
+  try {
+    const eve = await r.client("t-eve");
+    await eve.nextOf("connected");
+    eve.send({ op: "subscribe", requestId: 1, query: { className: "Note", where: {} } });
+    await eve.nextOf("subscribed");
+    await r.lq.publish("create", "Note", note("s1", { ACL: { "role:staff": { r: true } } }));
+    assert(await eve.silent(), "not in the role yet");
+    // Added to the role: the next recheck picks it up.
+    sessions["t-eve"] = { master: false, user: { objectId: "eve", roles: ["staff"] } };
+    await new Promise((res) => setTimeout(res, 200));
+    await r.lq.publish("create", "Note", note("s2", { ACL: { "role:staff": { r: true } } }));
+    assertEquals((await eve.nextOf("create")).object.objectId, "s2");
+    await eve.close();
+  } finally {
+    await r.stop();
+  }
+});
