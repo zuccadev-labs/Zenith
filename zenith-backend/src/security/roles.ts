@@ -6,8 +6,9 @@
  * resolves them once per request (`resolveUserRoles`, core/pipeline.ts), so ACL entries `role:<name>`, CLP rules and
  * the Cloud Code validators (`requireAnyUserRoles`, `requireAllUserRoles`) see them; `Zen.DB` reads the same ones.
  *
- * Storage: `users` and `roles` are arrays of pointers (`{__type: "Pointer", className, objectId}`), which is what
- * `PUT /roles/:id` with `{"users": {"__op": "AddUnique", "objects": [pointer]}}` writes.
+ * Storage: both forms count. Parse SDKs write `users` and `roles` as Relations (`AddRelation`), which the CRUD keeps
+ * in `_Join:users:_Role` and `_Join:roles:_Role` (`{owningId, relatedId}`, as Parse Server); `PUT /roles/:id` with
+ * `{"users": {"__op": "AddUnique", "objects": [pointer]}}` writes arrays of pointers in the role itself.
  *
  * Limits, so a hostile or broken role graph cannot make every request expensive:
  * - inheritance is followed {@link MAX_ROLE_DEPTH} levels up; cycles are cut by remembering the roles seen;
@@ -124,11 +125,53 @@ export interface RoleCrud {
 
 const byCrud = new WeakMap<object, RoleResolver>();
 
+/**
+ * A {@link RoleFinder} over a database adapter: the roles that list the ids in their pointer arrays, plus the
+ * roles that hold them through a Relation (`_Join:<field>:_Role`). A store without join collections (ScyllaDB)
+ * contributes only the arrays: fewer roles only ever means fewer permissions.
+ */
+export function roleFinderFor(crud: RoleCrud): RoleFinder {
+  const viaJoin = async (
+    field: "users" | "roles",
+    ids: string[],
+    limit: number,
+  ): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    let rows: Doc[];
+    try {
+      rows = await crud.find(`_Join:${field}:_Role`, {
+        where: { relatedId: ids.length === 1 ? ids[0] : { $in: ids } },
+        limit,
+      });
+    } catch (_e) {
+      return [];
+    }
+    return [
+      ...new Set(rows.map((r) => r.owningId).filter((id): id is string => typeof id === "string")),
+    ];
+  };
+  return async (where, limit) => {
+    const direct = await crud.find("_Role", { where, limit });
+    const user = where["users.objectId"];
+    const parents = (where["roles.objectId"] as { $in?: unknown } | undefined)?.$in;
+    const owners = typeof user === "string"
+      ? await viaJoin("users", [user], limit)
+      : Array.isArray(parents)
+      ? await viaJoin("roles", parents.filter((x): x is string => typeof x === "string"), limit)
+      : [];
+    const known = new Set(direct.map(idOf));
+    const missing = owners.filter((id) => !known.has(id));
+    if (missing.length === 0) return direct;
+    const extra = await crud.find("_Role", { where: { objectId: { $in: missing } }, limit });
+    return [...direct, ...extra];
+  };
+}
+
 /** One resolver per database adapter, shared by the pipeline and `Zen.DB` so both see the same roles. */
 export function roleResolverFor(crud: RoleCrud): RoleResolver {
   let r = byCrud.get(crud);
   if (!r) {
-    r = new RoleResolver((where, limit) => crud.find("_Role", { where, limit }));
+    r = new RoleResolver(roleFinderFor(crud));
     byCrud.set(crud, r);
   }
   return r;

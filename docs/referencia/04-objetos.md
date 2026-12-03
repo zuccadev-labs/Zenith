@@ -14,16 +14,16 @@ Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote
 | Operación                                                                         | Ruta                                             | Acceso  |
 | --------------------------------------------------------------------------------- | ------------------------------------------------ | ------- |
 | [Aggregate or list distinct values of a class](#get-aggregate-classname)          | `GET /aggregate/{className}`                     | Master  |
-| [Run up to 50 operations in one request](#post-batch)                             | `POST /batch`                                    | Usuario |
+| [Run up to 50 operations in one request](#post-batch)                             | `POST /batch`                                    | Pública |
 | [Register this device's installation](#post-classes-installation)                 | `POST /classes/_Installation`                    | Pública |
 | [Get this device's installation](#get-classes-installation-objectid)              | `GET /classes/_Installation/{objectId}`          | Pública |
 | [Update this device's installation](#put-classes-installation-objectid)           | `PUT /classes/_Installation/{objectId}`          | Pública |
-| [List objects in a class](#get-classes-classname)                                 | `GET /classes/{className}`                       | Usuario |
-| [Create a new object](#post-classes-classname)                                    | `POST /classes/{className}`                      | Usuario |
-| [Get a single object](#get-classes-classname-objectid)                            | `GET /classes/{className}/{objectId}`            | Usuario |
-| [Update an object](#put-classes-classname-objectid)                               | `PUT /classes/{className}/{objectId}`            | Usuario |
-| [Delete an object](#delete-classes-classname-objectid)                            | `DELETE /classes/{className}/{objectId}`         | Usuario |
-| [Atomic increment on a numeric field](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Usuario |
+| [List objects in a class](#get-classes-classname)                                 | `GET /classes/{className}`                       | Pública |
+| [Create a new object](#post-classes-classname)                                    | `POST /classes/{className}`                      | Pública |
+| [Get a single object](#get-classes-classname-objectid)                            | `GET /classes/{className}/{objectId}`            | Pública |
+| [Update an object](#put-classes-classname-objectid)                               | `PUT /classes/{className}/{objectId}`            | Pública |
+| [Delete an object](#delete-classes-classname-objectid)                            | `DELETE /classes/{className}/{objectId}`         | Pública |
+| [Atomic increment on a numeric field](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Pública |
 
 ## Aggregate or list distinct values of a class {#get-aggregate-classname}
 
@@ -61,7 +61,7 @@ La master key solo se acepta desde localhost.
 
 `POST /batch`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 Run up to 50 operations in one request (not a transaction)
 
@@ -74,8 +74,7 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1337/batch" \
-  -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Application-Id: miapp"
 ```
 
 ## Register this device's installation {#post-classes-installation}
@@ -156,7 +155,7 @@ curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
 
 `GET /classes/{className}`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -178,15 +177,14 @@ curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
 
 ```bash
 curl "http://localhost:1337/classes/<className>" \
-  -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Application-Id: miapp"
 ```
 
 ## Create a new object {#post-classes-classname}
 
 `POST /classes/{className}`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -206,7 +204,6 @@ Un objeto JSON con los campos que quieras.
 ```bash
 curl -X POST "http://localhost:1337/classes/<className>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
@@ -215,7 +212,7 @@ curl -X POST "http://localhost:1337/classes/<className>" \
 
 `GET /classes/{className}/{objectId}`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -232,15 +229,14 @@ curl -X POST "http://localhost:1337/classes/<className>" \
 
 ```bash
 curl "http://localhost:1337/classes/<className>/<objectId>" \
-  -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Application-Id: miapp"
 ```
 
 ## Update an object {#put-classes-classname-objectid}
 
 `PUT /classes/{className}/{objectId}`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -261,7 +257,6 @@ Un objeto JSON con los campos que quieras.
 ```bash
 curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
@@ -270,7 +265,7 @@ curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
 
 `DELETE /classes/{className}/{objectId}`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -286,15 +281,14 @@ curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
 
 ```bash
 curl -X DELETE "http://localhost:1337/classes/<className>/<objectId>" \
-  -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+  -H "X-Parse-Application-Id: miapp"
 ```
 
 ## Atomic increment on a numeric field {#post-classes-classname-objectid-increment}
 
 `POST /classes/{className}/{objectId}/Increment`
 
-**Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+**Acceso:** pública, sin credenciales.
 
 **Parámetros**
 
@@ -315,7 +309,6 @@ Un objeto JSON con los campos que quieras.
 ```bash
 curl -X POST "http://localhost:1337/classes/<className>/<objectId>/Increment" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```

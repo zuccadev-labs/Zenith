@@ -73,7 +73,13 @@ pieza opcional encendida (la lista `OPTIONAL_FEATURES`), y marca cada ruta que s
 `x-zenith-feature` en la spec y con un aviso en su página. `/healthz` y `/readyz` no son rutas de ninguna app (las
 responde el proceso antes de elegir app, en `zenith-backend/src/mod.ts`), así que no están en la spec.
 
-La del sitio se regenera desde una carpeta sin `zen.config.ts`:
+La del sitio se regenera con el motor y la CLI de este repositorio, sin instalar nada:
+
+```bash
+deno run -A --unstable-kv --config zenith-backend/deno.json tools/docs-coverage.ts --write
+```
+
+Escribe lo mismo que esta orden de `zen`, lanzada desde una carpeta sin `zen.config.ts`:
 
 ```bash
 zen generate docs --out site/static/reference --md-out docs/referencia --app-id miapp --all-features \

@@ -8,6 +8,7 @@ import {
   MAX_ROLE_DEPTH,
   resolveRoleNames,
   type RoleFinder,
+  roleFinderFor,
   RoleResolver,
   roleResolverFor,
 } from "../../src/security/roles.ts";
@@ -159,4 +160,48 @@ Deno.test("roles: the pipeline answers 503 when it cannot read the roles", async
   const req = new Request("http://x/", { headers: { authorization: "Bearer good" } });
   const err = await assertRejects(() => step(req, { appId: "a" }), ZenithError);
   assertEquals(err.httpStatus, 503);
+});
+
+Deno.test("roles: memberships written as Relations (_Join:users:_Role, _Join:roles:_Role) count too", async () => {
+  // What Parse SDKs write: role.getUsers().add(user) and role.getRoles().add(child) are AddRelation operations,
+  // which the CRUD keeps in join collections; "staff" also lists alice in its pointer array.
+  const tables: Record<string, Doc[]> = {
+    "_Role": [
+      { objectId: "r1", name: "editors" },
+      { objectId: "r2", name: "admins" },
+      { objectId: "r3", name: "staff", users: [ptr("_User", "alice")] },
+    ],
+    "_Join:users:_Role": [{ owningId: "r1", relatedId: "alice" }],
+    // "editors" is in the `roles` Relation of "admins", so the members of editors also hold admins (Parse).
+    "_Join:roles:_Role": [{ owningId: "r2", relatedId: "r1" }],
+  };
+  const matches = (row: Doc, where: Doc): boolean =>
+    Object.entries(where).every(([k, v]) => {
+      const cond = v as Doc;
+      if (k === "users.objectId") return (row.users ?? []).some((x: Doc) => x.objectId === v);
+      if (k === "roles.objectId") {
+        return (row.roles ?? []).some((x: Doc) => cond.$in.includes(x.objectId));
+      }
+      if (cond && typeof cond === "object" && Array.isArray(cond.$in)) {
+        return cond.$in.includes(row[k]);
+      }
+      return row[k] === v;
+    });
+  const crud = {
+    find: async (collection: string, q: { where?: Doc; limit?: number }) =>
+      (tables[collection] ?? []).filter((r) => matches(r, q.where ?? {})).slice(0, q.limit ?? 1000),
+  };
+  assertEquals(await resolveRoleNames(roleFinderFor(crud), "alice"), [
+    "admins",
+    "editors",
+    "staff",
+  ]);
+  // A store without join collections: only the arrays count, and nothing is thrown.
+  const noJoins = {
+    find: async (collection: string, q: { where?: Doc; limit?: number }) => {
+      if (collection.startsWith("_Join:")) throw new Error("no such table");
+      return crud.find(collection, q);
+    },
+  };
+  assertEquals(await resolveRoleNames(roleFinderFor(noJoins), "alice"), ["staff"]);
 });

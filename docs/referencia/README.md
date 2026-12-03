@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 155 son master, 130 son de usuario y 24 son públicas.
+De ellas, 155 son master, 123 son de usuario y 31 son públicas.
 
 ## Errores
 

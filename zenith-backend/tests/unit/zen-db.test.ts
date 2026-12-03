@@ -17,7 +17,8 @@ function rig() {
   const published: Array<[string, string, Doc, Doc | undefined]> = [];
   const adapter = {
     find: (c: string, q: Doc) => {
-      if (c !== "_Role") queries.push(q); // _Role: the user's roles, resolved before a read
+      // _Role and its _Join collections: the user's roles, resolved before a read.
+      if (c !== "_Role" && !c.startsWith("_Join:")) queries.push(q);
       return Promise.resolve([]);
     },
     findOne: (_c: string, q: Doc) =>
