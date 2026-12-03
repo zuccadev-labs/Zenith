@@ -184,7 +184,8 @@ Deno.test("installations: only allowlisted fields, no ACL, user only the caller,
 Deno.test("installations: listing, counting and deleting stay master; the master sees everything", async () => {
   const { db, call } = setup();
   const { body } = await call(device("d"), "POST", "/installations", reg());
-  assertEquals((await call(device("d"), "GET", "/installations")).status, 401);
+  // Without a session the generic route answers too (anonymous reads): the class is still master-only.
+  assertEquals((await call(device("d"), "GET", "/installations")).status, 403);
   assertEquals((await call(user("u1", "d"), "GET", "/installations")).status, 403);
   assertEquals(
     (await call(user("u1", "d"), "DELETE", `/installations/${body.objectId}`)).status,

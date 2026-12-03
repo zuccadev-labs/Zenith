@@ -435,9 +435,11 @@ export const SchemaManagementTrait = createTraitDescriptor({
       },
     };
 
+    // The profile holds no password, and a profile first seen through a bearer token has no username yet: both live
+    // in engine-auth (ADR-012). Required here, no profile could ever be saved.
     traitApi.registerSystemClass("_User", {
-      username: { type: "String", required: true },
-      password: { type: "String", required: true },
+      username: { type: "String" },
+      password: { type: "String" },
       email: { type: "String" },
       emailVerified: { type: "Boolean" },
       authData: { type: "Object" },

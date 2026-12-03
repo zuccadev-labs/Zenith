@@ -924,20 +924,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
@@ -1803,20 +1790,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       },
       "post": {
@@ -1917,20 +1891,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
@@ -2038,20 +1999,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       },
       "put": {
@@ -2160,20 +2108,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       },
       "delete": {
@@ -2265,20 +2200,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },
@@ -2389,20 +2311,7 @@
             }
           }
         },
-        "security": [
-          {
-            "apiKeyBearer": []
-          },
-          {
-            "apiKeyHeader": []
-          },
-          {
-            "sessionToken": []
-          },
-          {
-            "jwtRs256": []
-          }
-        ],
+        "security": [],
         "x-api-key-scope": "Per operation: data:read, data:create, data:write or data:delete (users:read / users:write for _User)."
       }
     },

@@ -101,8 +101,6 @@ Deno.test({
         200,
       );
 
-      assertEquals((await call("GET", "/classes/Note")).status, 401, "anonymous");
-
       // Without an ACL a note is its creator's; with ACL "*" it is public.
       const priv = await call("POST", "/classes/Note", {
         token: ana.token,
@@ -131,6 +129,22 @@ Deno.test({
       assertEquals(
         bobList.body.results.map((r: any) => r.title),
         ["pública", "bob 2"],
+      );
+      // Anonymous (only the app id): the objects whose ACL says `*` read, nothing else; no anonymous writes under
+      // the default CLP.
+      const anon = await call("GET", "/classes/Note");
+      assertEquals(anon.status, 200, JSON.stringify(anon.body));
+      assertEquals(anon.body.results.map((r: any) => r.title), ["pública"]);
+      assertEquals(
+        (await call("POST", "/classes/Note", {
+          body: { title: "x", ACL: { "*": { read: true } } },
+        }))
+          .status,
+        403,
+      );
+      assertEquals(
+        (await call("GET", "/classes/Note", { token: "r:" + "0".repeat(64) })).body?.code,
+        209,
       );
       const bobAll = await call("GET", "/classes/Note", { token: bob.token });
       assert(
@@ -172,11 +186,17 @@ Deno.test({
 
       // The server's collections and the traits' internal data.
       for (
-        const path of ["/classes/Secret", "/classes/_Session", "/classes/_User", `/users/${ana.id}`]
+        const path of ["/classes/Secret", "/classes/_Session", "/classes/_User"]
       ) {
         const r = await call("GET", path, { token: bob.token });
         assertEquals([r.status, r.body?.code], [403, 119], path);
       }
+      // Someone else's profile does not exist for bob; his own does.
+      assertEquals((await call("GET", `/users/${ana.id}`, { token: bob.token })).status, 404);
+      assertEquals(
+        (await call("GET", `/users/${bob.id}`, { token: bob.token })).body?.username,
+        "bob",
+      );
       assertEquals(
         (await call("POST", "/classes/Secret", { token: bob.token, body: { apiKeyHash: "x" } }))
           .status,
@@ -277,6 +297,115 @@ Deno.test({
     } finally {
       await client.db(appId).dropDatabase().catch(() => {});
       await client.db(`${appId}b`).dropDatabase().catch(() => {});
+      await client.close();
+      await ea.stop();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "classes: _Role membership (direct and inherited) counts for ACL and CLP; a user saves its own profile",
+  ignore: !MONGO || !BIN || !LIB_DIR,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start();
+    const { MongoClient } = await import("mongodb");
+    const client = await new MongoClient(MONGO!).connect();
+    const appId = `role${Date.now()}`;
+    try {
+      const master = crypto.randomUUID() + crypto.randomUUID();
+      const call = await app(ea, appId, master);
+      const signup = async (name: string) => {
+        const r = await call("POST", "/users", {
+          body: { username: name, email: `${name}@example.test`, password: PASSWORD },
+        });
+        assertEquals(r.status, 201, JSON.stringify(r.body));
+        return { id: r.body.objectId as string, token: r.body.sessionToken as string };
+      };
+      const ana = await signup("ana"), bob = await signup("bob");
+      assertEquals(
+        (await call("POST", "/schemas/Board", {
+          master: true,
+          body: { fields: {}, clp: { find: { "role:staff": true }, get: { "role:staff": true } } },
+        })).status,
+        200,
+      );
+      const post = await call("POST", "/classes/Board", {
+        master: true,
+        body: { title: "for staff", ACL: { "role:staff": { read: true } } },
+      });
+      assertEquals(post.status, 201, JSON.stringify(post.body));
+      assertEquals((await call("GET", "/classes/Board", { token: ana.token })).status, 403);
+
+      // editors ⊂ staff: staff lists editors in its `roles`, so members of editors are staff too.
+      const editors = await call("POST", "/roles", {
+        master: true,
+        body: {
+          name: "editors",
+          ACL: { "*": { read: true } },
+          users: [{ __type: "Pointer", className: "_User", objectId: ana.id }],
+        },
+      });
+      assertEquals(editors.status, 201, JSON.stringify(editors.body));
+      const staff = await call("POST", "/roles", {
+        master: true,
+        body: {
+          name: "staff",
+          ACL: { "*": { read: true } },
+          roles: [{ __type: "Pointer", className: "_Role", objectId: editors.body.objectId }],
+        },
+      });
+      assertEquals(staff.status, 201);
+
+      // The _Role write cleared the cache: ana is staff now, through editors; bob is not.
+      const list = await call("GET", "/classes/Board", { token: ana.token });
+      assertEquals(list.status, 200, JSON.stringify(list.body));
+      assertEquals(list.body.results.map((r: any) => r.title), ["for staff"]);
+      assertEquals((await call("GET", "/classes/Board", { token: bob.token })).status, 403);
+
+      // Removing her from editors takes it away again.
+      await call("PUT", `/roles/${editors.body.objectId}`, {
+        master: true,
+        body: { users: [] },
+      });
+      assertEquals((await call("GET", "/classes/Board", { token: ana.token })).status, 403);
+
+      // Her own profile: readable and writable by her, credentials and server fields refused.
+      const saved = await call("PUT", `/users/${ana.id}`, {
+        token: ana.token,
+        body: { nickname: "Ana", city: "Madrid" },
+      });
+      assertEquals(saved.status, 200, JSON.stringify(saved.body));
+      const me = await call("GET", `/users/${ana.id}`, { token: ana.token });
+      assertEquals([me.body.nickname, me.body.city], ["Ana", "Madrid"]);
+      assertEquals(
+        (await call("PUT", `/users/${ana.id}`, { token: ana.token, body: { password: "x" } }))
+          .status,
+        501,
+      );
+      assertEquals(
+        (await call("PUT", `/users/${ana.id}`, {
+          token: ana.token,
+          body: { emailVerified: true },
+        })).status,
+        403,
+      );
+      assertEquals(
+        (await call("PUT", `/users/${ana.id}`, { token: bob.token, body: { nickname: "x" } }))
+          .status,
+        404,
+      );
+      const stored = await client.db(appId).collection("_User").findOne({ nickname: "Ana" });
+      assertEquals(stored?.emailVerified, false);
+      // The login still works: the profile change did not touch the account.
+      assertEquals(
+        (await call("POST", "/login", { body: { username: "ana", password: PASSWORD } })).status,
+        200,
+      );
+    } finally {
+      await client.db(appId).dropDatabase().catch(() => {});
       await client.close();
       await ea.stop();
     }

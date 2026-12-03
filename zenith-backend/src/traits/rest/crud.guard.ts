@@ -21,10 +21,15 @@ import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 export type Doc = Record<string, any>;
 export type Acl = Record<string, { r?: true; w?: true }>;
 
-/** The caller as the CRUD sees it. `null` user: an API key without a user session. */
+/** The caller as the CRUD sees it. `null` user: an API key without a user session, or nobody. */
 export interface Caller {
   master: boolean;
   user: { objectId: string; roles: string[] } | null;
+  /**
+   * No session, no API key, no master key: a request that only names the app (Parse's public reads). It reads
+   * objects whose ACL grants `*` read, and writes only where the CLP grants `*` on purpose (see clpAllows).
+   */
+  anonymous?: boolean;
 }
 
 const fail = (code: ZenithErrorCode, msg: string, status = 400) =>
@@ -356,10 +361,14 @@ export const callerPrincipals = (caller: Caller): string[] =>
     ]
     : ["*"];
 
-/** Does `caller` hold `perm` on an object with `acl`? No ACL means public, as in Parse. */
+/**
+ * Does `caller` hold `perm` on an object with `acl`? No ACL means public to every signed-in user and API key, as
+ * in Parse, but not to an anonymous caller: it needs the ACL to say `*`. Objects without an ACL come from the
+ * master key or `Zen.DB.insert`, never from a client, and opening them to the whole internet should be a choice.
+ */
 export function aclAllows(acl: unknown, perm: "r" | "w", caller: Caller): boolean {
   if (caller.master) return true;
-  if (acl === undefined || acl === null) return true;
+  if (acl === undefined || acl === null) return caller.anonymous !== true;
   if (typeof acl !== "object") return false;
   const a = acl as Doc;
   return callerPrincipals(caller).some((p) => a[p]?.[perm] === true);
@@ -367,6 +376,7 @@ export function aclAllows(acl: unknown, perm: "r" | "w", caller: Caller): boolea
 
 /** The read-ACL condition as a query, so the database filters before paging. */
 export function aclReadQuery(caller: Caller): Doc[] {
+  if (caller.anonymous) return [{ "ACL.*.r": true }];
   return [
     { ACL: { $exists: false } },
     ...callerPrincipals(caller).map((p) => ({ [`ACL.${p}.r`]: true })),
@@ -386,9 +396,37 @@ export function withReadAcl(where: Doc, caller: Caller): Doc {
 
 export type ClpOp = "find" | "count" | "get" | "create" | "update" | "delete";
 
-/** Parse CLP semantics: a missing operation is public; otherwise `*`, the user, a role, or `requiresAuthentication`. */
+const CLP_WRITES = new Set<ClpOp>(["create", "update", "delete"]);
+const DEFAULT_CLP_OPS = ["find", "count", "get", "create", "update", "delete", "addField"];
+
+/**
+ * The CLP `POST /schemas` stores when it gets none: every operation `{"*": true}`. While `/classes` needed a session
+ * it meant "any signed-in user", so it does not open writes to anonymous callers. A CLP that grants `*` a write and
+ * is anything other than this exact default does.
+ */
+export function isImplicitDefaultClp(clp: Doc | undefined): boolean {
+  if (!clp || typeof clp !== "object") return false;
+  const keys = Object.keys(clp).filter((k) => k !== "protectedFields");
+  if (keys.length !== DEFAULT_CLP_OPS.length || !DEFAULT_CLP_OPS.every((op) => keys.includes(op))) {
+    return false;
+  }
+  if (clp.protectedFields && Object.keys(clp.protectedFields).length) return false;
+  return DEFAULT_CLP_OPS.every((op) => {
+    const r = clp[op];
+    return !!r && typeof r === "object" && Object.keys(r).length === 1 && r["*"] === true;
+  });
+}
+
+/**
+ * Parse CLP semantics: a missing operation is public; otherwise `*`, the user, a role, or `requiresAuthentication`.
+ * An anonymous caller (no session, no API key) writes only where the operation grants `*` explicitly, and never
+ * under the implicit default (isImplicitDefaultClp): for it, a missing rule is a refusal.
+ */
 export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): boolean {
   if (caller.master) return true;
+  if (caller.anonymous && CLP_WRITES.has(op)) {
+    return clp?.[op]?.["*"] === true && !isImplicitDefaultClp(clp);
+  }
   const rule = clp?.[op];
   if (!rule) return true;
   if (rule["*"] === true) return true;

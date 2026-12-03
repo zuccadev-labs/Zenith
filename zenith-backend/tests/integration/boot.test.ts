@@ -149,9 +149,9 @@ Deno.test({
       assertEquals((await call("GET", "/openapi.json")).status, 200);
       for (
         const [m, p] of [["POST", "/shell/exec"], ["POST", "/runner/execute"], [
-          "GET",
-          "/classes/Anything",
-        ], ["DELETE", "/ratelimit/198.51.100.30"]]
+          "DELETE",
+          "/ratelimit/198.51.100.30",
+        ]]
       ) {
         assertEquals(
           (await call(m, p, m === "GET" ? {} : { body: {} })).status,
@@ -159,6 +159,9 @@ Deno.test({
           `${m} ${p} needs authentication`,
         );
       }
+      // /classes reads are Parse's public reads: an anonymous caller reaches the CRUD, which refuses a class the
+      // schema does not define.
+      assertEquals((await call("GET", "/classes/Anything")).status, 403);
 
       // Parse users through engine-auth, inside the real server.
       const su = await call("POST", "/users", {
@@ -180,13 +183,14 @@ Deno.test({
         200,
       );
       assertEquals(
-        (await call("GET", "/classes/Anything", { master: true })).status,
+        (await call("DELETE", "/ratelimit/198.51.100.30", { master: true })).status,
         401,
         "master key from outside is ignored",
       );
       // A request whose client address is unknown is not local (it used to count as 0.0.0.0 = local).
       const blind = await handler!(
-        new Request("http://zenith.test/classes/Anything", {
+        new Request("http://zenith.test/ratelimit/198.51.100.30", {
+          method: "DELETE",
           headers: { "X-Parse-Application-Id": appId, "X-Parse-Master-Key": master },
         }),
       );

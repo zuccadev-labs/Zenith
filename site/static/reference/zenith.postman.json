@@ -164,10 +164,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -287,10 +283,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -314,10 +306,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               },
               {
                 "key": "Content-Type",
@@ -354,10 +342,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -382,10 +366,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               },
               {
                 "key": "Content-Type",
@@ -423,10 +403,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -451,10 +427,6 @@
               {
                 "key": "X-Parse-Application-Id",
                 "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Session-Token",
-                "value": "{{sessionToken}}"
               },
               {
                 "key": "Content-Type",

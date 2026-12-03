@@ -1,0 +1,72 @@
+/**
+ * @module @zenith/traits/rest/users-self
+ *
+ * What a signed-in user may do with its own `_User` profile through `/users/:objectId` (which the router serves as
+ * `/classes/_User/:objectId`), as Parse Server lets a user read and save itself. Pure functions here; crud.trait.ts
+ * applies them. Everything else on `_User` (listing, other users, deleting, creating) stays master: sign-up is
+ * `POST /users` (engine-auth).
+ *
+ * - **Only itself**: the session's user and the profile's `objectId` must be the same, and a profile whose ACL the
+ *   master key set must still let it read or write. To anybody else the profile does not exist (101).
+ * - **Credentials live in engine-auth**, not in `_User` (ADR-012): `password`, `username` and `email` are its login
+ *   data, so changing them here would leave the profile saying one thing and the login another. They are refused
+ *   with 501 until engine-auth offers the change.
+ * - **Server-owned fields** (`emailVerified`, `authData`, `ACL`, roles…) are refused with 403: a user cannot verify
+ *   its own e-mail, link an identity or widen who may read or write its profile.
+ */
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { aclAllows, type Caller, type Doc } from "./crud.guard.ts";
+
+export const USER = "_User";
+
+/** engine-auth's login data: a profile that changed them would no longer match the account. */
+export const ENGINE_AUTH_FIELDS: readonly string[] = ["password", "username", "email"];
+
+/** Fields only the server (engine-auth, Cloud Code, the master key) sets on a profile. */
+export const SERVER_USER_FIELDS: readonly string[] = [
+  "emailVerified",
+  "authData",
+  "authSub",
+  "sessionToken",
+  "passwordHash",
+  "ACL",
+  "roles",
+];
+
+/** Fields never sent back to a client, whoever asks. */
+const HIDDEN = new Set(["password", "passwordHash", "authData", "sessionToken"]);
+
+/** Is `obj` the profile of `caller`, and does its ACL (when the master key set one) allow `perm`? */
+export function isOwnProfile(obj: Doc | null, perm: "r" | "w", caller: Caller): boolean {
+  if (!obj || !caller.user) return false;
+  if (String(obj.objectId) !== caller.user.objectId) return false;
+  return obj.ACL === undefined || obj.ACL === null || aclAllows(obj.ACL, perm, caller);
+}
+
+/** The changes a user may make to its own profile; throws on any field it may not change. */
+export function ownProfileWrite(fields: Doc): Doc {
+  for (const k of Object.keys(fields)) {
+    if (ENGINE_AUTH_FIELDS.includes(k)) {
+      throw new ZenithError(
+        ZenithErrorCode.COMMAND_UNAVAILABLE,
+        `${k} is part of the engine-auth account, not of the _User profile; it cannot be changed through /users yet.`,
+        501,
+      );
+    }
+    if (SERVER_USER_FIELDS.includes(k)) {
+      throw new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        `${k} cannot be changed by the user; only the master key can.`,
+        403,
+      );
+    }
+  }
+  return fields;
+}
+
+/** A profile as a client sees it: no credentials, linked identities or internal (`_`) fields. */
+export function publicProfile(obj: Doc): Doc {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([k]) => !HIDDEN.has(k) && !k.startsWith("_")),
+  );
+}

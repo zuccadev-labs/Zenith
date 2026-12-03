@@ -1,8 +1,9 @@
 /**
  * Parse Server-compatible REST CRUD: /classes/:className, /classes/:className/:objectId and /batch.
  *
- * Open to users (`access: "user"`), with the checks of Parse Server in production
- * (`allowClientClassCreation: false`):
+ * Open to anyone who names the app (`access: "public"`, as Parse), with the checks of Parse Server in production
+ * (`allowClientClassCreation: false`). A request without a session or API key is an anonymous caller: it reads
+ * objects whose ACL grants `*` read and writes only where the CLP grants `*` on purpose (crud.guard.ts):
  * 1. **Class.** Only classes defined in the schema (`POST /schemas/:className` with the master key).
  *    Classes starting with `_` and the traits' internal collections are master key only.
  * 2. **Class-level permissions** (CLP) of that schema, per operation.
@@ -14,8 +15,11 @@
  *
  * Without an ACL, a new object belongs to its creator only (Parse would make it public).
  *
- * One server class is open to clients: `_Installation` (Parse `/installations`), so a device registers itself
- * with or without a session; create, get and update only, its own installation only (installations.ts).
+ * Two server classes are open to clients: `_Installation` (Parse `/installations`), so a device registers itself
+ * with or without a session; create, get and update only, its own installation only (installations.ts). And
+ * `_User`: a signed-in user reads and saves its own profile (users-self.ts).
+ *
+ * Reads return the files they point to with fresh signed URLs (storage.trait.ts, signFileFields).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -52,15 +56,31 @@ import {
   installationAllows,
   installationWrite,
 } from "./installations.ts";
+import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
+import { invalidateRoleCaches } from "../../security/roles.ts";
 
-/** The caller of a CRUD operation. Internal callers pass `{ master: true }`. */
+/**
+ * The caller of a CRUD operation. Internal callers pass `{ master: true }`. A request with no session, no API key
+ * and no master key is `anonymous`: Parse's public reads (crud.guard.ts, aclAllows and clpAllows).
+ */
 export function callerOf(ctx: any): Caller {
   const master = ctx?.master === true || ctx?.masterKey === true;
   const u = ctx?.user;
-  return {
-    master,
-    user: u?.objectId ? { objectId: String(u.objectId), roles: (u.roles ?? []).map(String) } : null,
-  };
+  const user = u?.objectId
+    ? { objectId: String(u.objectId), roles: (u.roles ?? []).map(String) }
+    : null;
+  return { master, user, ...(!master && !user && !ctx?.apiKey ? { anonymous: true } : {}) };
+}
+
+/**
+ * The `/classes` routes are open to requests without credentials (anonymous reads); a request that did send a
+ * session token which did not verify is not anonymous, it is a dead session: 209, as Parse answers, so the SDK
+ * logs out instead of silently seeing public data only.
+ */
+export function refuseDeadSession(req: Request, ctx: any): void {
+  if (ctx?.auth?.userId || ctx?.apiKey || ctx?.masterKey) return;
+  const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (ctx?.sessionToken || bearer) throw ZenithErrors.invalidSession();
 }
 
 /** Subqueries (`$inQuery`/`$notInQuery`) per query, nested ones included. */
@@ -90,7 +110,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
  * @barrits-summary ZenithRestCrud
  * @barrits-provides crud-routes, crud
  * @barrits-consumes cloud, db, schema
- * @barrits-tags uses:events, uses:federation
+ * @barrits-tags uses:events, uses:federation, uses:storage
  * @barrits-state registeredCollections
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -99,7 +119,7 @@ export const RestCrudTrait = createTraitDescriptor({
   name: "ZenithRestCrud",
   provides: ["crud-routes", "crud"],
   consumes: ["cloud", "db", "schema"],
-  tags: ["uses:events", "uses:federation"],
+  tags: ["uses:events", "uses:federation", "uses:storage"],
   state: ["registeredCollections"],
   runtimes: ["deno"],
   summary:
@@ -134,6 +154,8 @@ export const RestCrudTrait = createTraitDescriptor({
       if (className === INSTALLATION && (op === "create" || op === "get" || op === "update")) {
         return null;
       }
+      // A signed-in user reads and saves its own profile (users-self.ts); readFor checks that it is its own.
+      if (className === USER && (op === "get" || op === "update") && caller.user) return null;
       if (isServerClass(className)) {
         throw forbidden(`Class ${className} is reserved for the master key.`);
       }
@@ -195,14 +217,23 @@ export const RestCrudTrait = createTraitDescriptor({
           } catch (_e) {
             continue; // not readable: its pointers stay
           }
+          // A profile through `include`: only the caller's own, as GET /users/:id (users-self.ts).
+          const self = className === USER && !caller.master;
           const rows: Doc[] = await db.find(
             className,
-            withReadAcl({ objectId: { $in: [...ids] } }, caller),
+            self
+              ? { objectId: { $in: [...ids] } }
+              : withReadAcl({ objectId: { $in: [...ids] } }, caller),
             { limit: ids.size },
           );
           for (const r of rows) {
-            if (aclAllows(r.ACL, "r", caller)) {
-              found.set(`${className}$${r.objectId}`, { ...r, __type: "Object", className });
+            const readable = self ? isOwnProfile(r, "r", caller) : aclAllows(r.ACL, "r", caller);
+            if (readable) {
+              found.set(`${className}$${r.objectId}`, {
+                ...(self ? publicProfile(r) : r),
+                __type: "Object",
+                className,
+              });
             }
           }
         }
@@ -319,6 +350,8 @@ export const RestCrudTrait = createTraitDescriptor({
       const allowed = obj &&
         (className === INSTALLATION
           ? installationAllows(obj, perm, caller, ctx?.installationId)
+          : className === USER && !caller.master
+          ? isOwnProfile(obj, perm, caller)
           : aclAllows(obj.ACL, perm, caller));
       if (!allowed) {
         throw ZenithErrors.notFound(className, objectId);
@@ -400,6 +433,21 @@ export const RestCrudTrait = createTraitDescriptor({
       return rows.filter((r) => aclAllows(r.ACL, "r", caller)).map((r) => String(r.objectId));
     };
 
+    /**
+     * Fresh signed URLs for the files in what a read returns (storage.trait.ts, signFileFields): only for files the
+     * caller may read. `ctx.fileUrlBase` is set by the routes from the request; other callers get publicServerURL.
+     */
+    const signFiles = async (objects: Doc[], caller: Caller, ctx: any) => {
+      const storage = deps.traits["storage"];
+      if (typeof storage?.signFileFields !== "function" || objects.length === 0) return;
+      await storage.signFileFields(objects, caller, { base: ctx?.fileUrlBase, appId: ctx?.appId });
+    };
+
+    /** A write to `_Role` changes who holds which role: forget the cached role sets (security/roles.ts). */
+    const rolesChanged = (className: string) => {
+      if (className === "_Role") invalidateRoleCaches();
+    };
+
     /** API keys only do what their scopes cover; batch operations go through here too. */
     const keyMayDo = (ctx: any, op: DataOperation, className: string) => {
       const why = missingKeyScope(ctx ?? {}, dataScope(op, className));
@@ -422,6 +470,7 @@ export const RestCrudTrait = createTraitDescriptor({
       validate(className, data);
       const created = forClient(await db.create(className, data));
       if (relations.length) await applyRelations(className, created.objectId, relations);
+      rolesChanged(className);
       await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
       deps.traits["events"]?.emit?.(`${className}.created`, created);
       liveQuery("create", className, created);
@@ -458,6 +507,7 @@ export const RestCrudTrait = createTraitDescriptor({
         results = results.filter((r) => aclAllows(r.ACL, "r", caller)); // defence in depth
         await expandAll(results, includes, caller);
         results = results.map((r) => forClient(project(r, keys)));
+        await signFiles(results, caller, ctx);
 
         const response: Doc = { results };
         if (wantCount) {
@@ -485,7 +535,10 @@ export const RestCrudTrait = createTraitDescriptor({
         await expandAll([read], includeList(query.include), caller);
         const obj = forClient(read);
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
-        return project(obj, fieldList(query.keys ?? query.fields));
+        const shown = className === USER && !caller.master ? publicProfile(obj) : obj;
+        const out = project(shown, fieldList(query.keys ?? query.fields));
+        await signFiles([out], caller, ctx);
+        return out;
       },
 
       /**
@@ -585,6 +638,8 @@ export const RestCrudTrait = createTraitDescriptor({
         const extracted = relationOps(clientFields(body), (k) => relationClassOf(existing, def, k));
         let fields = extracted.data;
         await checkRelations(extracted.relations, caller);
+        // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).
+        if (className === USER && !caller.master) fields = ownProfileWrite(fields);
         if (className === INSTALLATION && !caller.master) {
           fields = installationWrite(fields, caller, false);
           for (const k of ["installationId", "deviceType"]) {
@@ -609,6 +664,7 @@ export const RestCrudTrait = createTraitDescriptor({
         if (extracted.relations.length) {
           await applyRelations(className, objectId, extracted.relations);
         }
+        rolesChanged(className);
         const original = forClient(existing);
         await cloud.runAfterSave(className, {
           object: updated,
@@ -618,7 +674,7 @@ export const RestCrudTrait = createTraitDescriptor({
         deps.traits["events"]?.emit?.(`${className}.updated`, updated);
         liveQuery("update", className, updated, original);
         deps.traits["federation"]?.replicate?.(className, "update", updated);
-        return updated;
+        return className === USER && !caller.master ? publicProfile(updated) : updated;
       },
 
       deleteObject: async (className: string, objectId: string, ctx: any) => {
@@ -628,6 +684,7 @@ export const RestCrudTrait = createTraitDescriptor({
         const existing = forClient(await readFor(className, objectId, "w", caller));
         await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
         await db.delete(className, objectId);
+        rolesChanged(className);
         await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
         deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
         liveQuery("delete", className, existing);
@@ -823,7 +880,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: {
           summary: "List objects in a class",
@@ -842,7 +899,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/classes/:className/:objectId",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: {
           summary: "Get a single object",
@@ -858,7 +915,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/classes/:className",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: {
           summary: "Create a new object",
@@ -874,7 +931,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/classes/:className/:objectId",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: {
           summary: "Update an object",
@@ -889,7 +946,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/classes/:className/:objectId",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: { summary: "Delete an object", parameters: [classParam, idParam] },
         handler: async (_req: Request, ctx: any) =>
@@ -898,7 +955,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/classes/:className/:objectId/Increment",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: {
           summary: "Atomic increment on a numeric field",
@@ -943,7 +1000,7 @@ export const RestCrudTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/batch",
-        access: "user",
+        access: "public",
         scope: "per-operation" as const,
         _openapi: { summary: "Run up to 50 operations in one request (not a transaction)" },
         handler: async (req: Request, ctx: any) =>
@@ -951,8 +1008,24 @@ export const RestCrudTrait = createTraitDescriptor({
       },
     ];
 
+    // The generic routes (/classes, /batch) are public like Parse's: a request with only the app id reaches the CRUD
+    // as an anonymous caller and the ACL and CLP decide (crud.guard.ts). A dead session token is a 209, not
+    // anonymous. The request's origin travels in ctx so the file URLs of the answer are absolute.
+    const routes = crud_routes.map((r) =>
+      r.path.includes(INSTALLATION) ? r : {
+        ...r,
+        handler: async (req: Request, ctx: any) => {
+          refuseDeadSession(req, ctx);
+          return await r.handler(req, {
+            ...ctx,
+            fileUrlBase: deps.traits["storage"]?.urlBase?.(req),
+          });
+        },
+      }
+    );
+
     return {
-      "crud-routes": crud_routes,
+      "crud-routes": routes,
       "crud": traitApi,
     };
   },
