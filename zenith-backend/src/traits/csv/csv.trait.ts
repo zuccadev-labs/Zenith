@@ -360,6 +360,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/csv/import/:className",
+        // A CSV file is bigger than a JSON request: up to 10 MiB, like a file upload.
+        maxBodyBytes: 10 * 1024 * 1024,
         _openapi: {
           summary: "Importar registros desde CSV (multipart/form-data)",
           tags: ["CSV"],

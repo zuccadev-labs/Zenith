@@ -88,6 +88,13 @@ export interface ZenithConfig {
   readonly masterKeyOverHttp?: boolean;
 
   /**
+   * Largest request body a route reads, in bytes (default 1 MiB, core/body-limit.ts): past it the request is a 413
+   * (code 116) before the handler runs. File uploads keep their own `files.maxBytes`. `ZENITH_MAX_BODY_BYTES`
+   * overrides it.
+   */
+  readonly maxBodyBytes?: number;
+
+  /**
    * engine-auth: users, sessions and token verification (Parse `/users`, `/login`, `/logout`,
    * `/users/me`, and `Authorization: Bearer` from any service of the ecosystem).
    * Without it the user routes answer 503 and every request is anonymous.

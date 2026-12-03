@@ -27,6 +27,8 @@ export interface TraitRoute {
   access?: RouteAccess;
   scope?: RouteScope;
   handler?: unknown;
+  /** Largest body the route reads, if not the server's `maxBodyBytes`; `"own"` when its handler bounds it. */
+  maxBodyBytes?: number | "own";
   _openapi?: Record<string, unknown>;
   [key: string]: unknown;
 }

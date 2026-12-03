@@ -31,6 +31,12 @@ import {
   HEALTH_ROUTE,
 } from "./route-collection.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "./runtime-features.ts";
+import {
+  type BodyLimit,
+  declaredBodyLimit,
+  DEFAULT_MAX_BODY_BYTES,
+  withBodyLimit,
+} from "./body-limit.ts";
 export type { RouteAccess, RouteScope };
 
 export interface RouteDefinition {
@@ -42,6 +48,8 @@ export interface RouteDefinition {
   scope?: RouteScope;
   /** Feature that owns the route (feature-catalog.ts); while it is off the route answers 404. */
   feature?: string;
+  /** Largest body the route reads, if not the router's (body-limit.ts); `"own"` when the handler bounds it. */
+  maxBodyBytes?: BodyLimit;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -102,8 +110,14 @@ export function denied(
 export class ZenithRouter {
   private readonly routes: RouteDefinition[] = [];
 
-  /** @param isEnabled Runtime state of features (runtime-features.ts); without it every route is on. */
-  constructor(private readonly isEnabled: (feature: string) => boolean = () => true) {}
+  /**
+   * @param isEnabled Runtime state of features (runtime-features.ts); without it every route is on.
+   * @param maxBodyBytes Largest request body a route reads unless it declares its own (body-limit.ts).
+   */
+  constructor(
+    private readonly isEnabled: (feature: string) => boolean = () => true,
+    private readonly maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES,
+  ) {}
 
   on(
     method: HttpMethod | "*",
@@ -112,6 +126,7 @@ export class ZenithRouter {
     access: RouteAccess = "master",
     scope?: RouteScope,
     feature?: string,
+    maxBodyBytes?: BodyLimit,
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
@@ -123,6 +138,7 @@ export class ZenithRouter {
       access,
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
+      ...(maxBodyBytes !== undefined ? { maxBodyBytes } : {}),
     });
     return this;
   }
@@ -205,11 +221,13 @@ export class ZenithRouter {
         if (refusal) return refusal;
         const params = (match.pathname.groups ?? {}) as Record<string, string>;
         const enrichedCtx = { ...ctx, params, ...callerFields(ctx) };
+        // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
+        const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
         // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
         // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
         return await zenithContext.run(
           { appId: ctx.appId, auth: ctx.auth },
-          () => route.handler(req, enrichedCtx),
+          () => route.handler(bounded, enrichedCtx),
         );
       }
       // 404 si no hay match
@@ -240,11 +258,15 @@ export function buildDynamicRouter(
   engineRoutes: Array<
     { method: HttpMethod; path: string; handler: RouteHandler; access: RouteAccess }
   > = [],
+  opts: { maxBodyBytes?: number } = {},
 ): ZenithRouter {
   const features = (deps.traits || deps)[RUNTIME_FEATURES_CAPABILITY] as
     | RuntimeFeatures
     | undefined;
-  const router = new ZenithRouter(features ? (id) => features.isEnabled(id) : undefined);
+  const router = new ZenithRouter(
+    features ? (id) => features.isEnabled(id) : undefined,
+    opts.maxBodyBytes,
+  );
   void features?.start();
 
   // Rutas de los traits: la misma lista que documenta OpenAPI (route-collection.ts).
@@ -272,6 +294,7 @@ export function buildDynamicRouter(
       route.access ?? "master",
       route.scope,
       features?.featureOf(provider),
+      declaredBodyLimit(route.method, route.path, route.maxBodyBytes),
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }

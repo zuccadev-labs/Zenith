@@ -612,12 +612,16 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         async (_r, ctx, p) =>
           jsonRes(await api.listAttachments(p.targetClassName, p.targetId, ctx)),
       ),
-      route(
-        "POST",
-        "/zen/attachments",
-        "Subir Adjunto (multipart)",
-        async (req, ctx) => jsonRes(await api.uploadAttachment(req, ctx), 201),
-      ),
+      {
+        ...route(
+          "POST",
+          "/zen/attachments",
+          "Subir Adjunto (multipart)",
+          async (req, ctx) => jsonRes(await api.uploadAttachment(req, ctx), 201),
+        ),
+        // uploadAttachment bounds the body itself (files.maxBytes plus the multipart envelope) while it streams.
+        maxBodyBytes: "own" as const,
+      },
       route("DELETE", "/zen/attachments/:objectId", "Eliminar Adjunto", async (_r, ctx, p) => {
         await api.deleteAttachment(p.objectId, ctx);
         return gone();

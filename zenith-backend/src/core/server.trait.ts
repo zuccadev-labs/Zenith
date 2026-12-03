@@ -12,6 +12,7 @@ import {
   validateAppId,
 } from "./mod.ts";
 import { staticMasterKeyEnabled } from "./pipeline.ts";
+import { resolveMaxBodyBytes } from "./body-limit.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
@@ -126,6 +127,12 @@ export const ServerTrait = createTraitDescriptor({
         const router = buildDynamicRouter(
           deps,
           apiKeyRoutes(config.appId, apiKeys.manager, apiKeys.store),
+          {
+            maxBodyBytes: resolveMaxBodyBytes(
+              config.maxBodyBytes,
+              Deno.env.get("ZENITH_MAX_BODY_BYTES"),
+            ),
+          },
         );
 
         // 2. Bootstrap: si la app no tiene keys, crear una sk_live (solo dev)
