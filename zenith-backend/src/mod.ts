@@ -53,6 +53,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
+import { proxyBootWarnings } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
@@ -475,6 +476,7 @@ export async function createZenithApp(
       );
       console.log(`[ZenithBoot] Rate limit store: ${kind}`);
     }
+    for (const line of proxyBootWarnings(config, isProductionMode())) console.warn(line);
 
     // engine-auth: users, sessions and token verification. A bad configuration stops the boot
     // (fail closed); without one the user routes answer 503 and every request is anonymous.

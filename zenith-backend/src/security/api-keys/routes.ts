@@ -24,7 +24,8 @@ export function lazyStore(store: ApiKeyStore & { init(): Promise<void> }): ApiKe
     ready = null;
     throw e;
   }));
-  const call = <K extends keyof ApiKeyStore>(k: K) => async (...a: Parameters<ApiKeyStore[K]>) => {
+  type Method = Exclude<keyof ApiKeyStore, "upgradeHash">;
+  const call = <K extends Method>(k: K) => async (...a: Parameters<ApiKeyStore[K]>) => {
     await init();
     return await (store[k] as (...x: unknown[]) => unknown)(...a);
   };
@@ -34,6 +35,14 @@ export function lazyStore(store: ApiKeyStore & { init(): Promise<void> }): ApiKe
     put: call("put"),
     update: call("update"),
     delete: call("delete"),
+    ...(store.upgradeHash
+      ? {
+        upgradeHash: async (id: string, from: string, to: string) => {
+          await init();
+          await store.upgradeHash!(id, from, to);
+        },
+      }
+      : {}),
   } as ApiKeyStore;
 }
 

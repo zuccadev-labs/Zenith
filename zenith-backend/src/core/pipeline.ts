@@ -12,7 +12,11 @@
 import type { ZenithRequestContext } from "./types.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import type { ApiKeyManager } from "../security/api-keys/manager.ts";
-import { extractAndVerifyKey, PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
+import {
+  extractAndVerifyKey,
+  PerKeyRateLimiter,
+  presentsApiKey,
+} from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
 import { verifyInternalToken } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
@@ -69,6 +73,72 @@ export interface ExtractContextOpts {
   onApiKey?: (env: string) => void;
   /** Called for each `Zen-Internal-Token` seen (`zenith_internal_token_total{outcome}`). */
   onInternalToken?: (outcome: "accepted" | "rejected") => void;
+  /**
+   * Whether the static master key is accepted at all over HTTP (default `true`, and then only from a loopback
+   * socket without proxy headers). `false` leaves Zen-Internal-Token and API keys as the only master access:
+   * see {@link staticMasterKeyEnabled}.
+   */
+  staticMasterKey?: boolean;
+  /**
+   * Where failed API key attempts count per client address (`keyfail:<ip>`, one-minute window). An address over
+   * {@link MAX_KEY_FAILURES_PER_MINUTE} gets 429 before any key is verified. Without it, failures are not counted.
+   */
+  failureStore?: () => RateLimitStore | undefined;
+}
+
+/**
+ * Headers a reverse proxy adds to say who the client is. A request that carries any of them came through a proxy,
+ * so its socket address is the proxy's, not the client's.
+ */
+export const PROXY_HEADERS = [
+  "x-forwarded-for",
+  "forwarded",
+  "x-real-ip",
+  "cf-connecting-ip",
+  "true-client-ip",
+] as const;
+
+/** Failed API key attempts allowed per client address and minute before keys are no longer verified (429). */
+export const MAX_KEY_FAILURES_PER_MINUTE = 20;
+
+/**
+ * Whether the static master key is accepted over HTTP: `ZENITH_MASTER_KEY_HTTP` (`on`/`off`) wins over the
+ * `masterKeyOverHttp` setting; by default it is on, from the server's own machine only. Off, the master key is
+ * never accepted by the HTTP API and master access is Zen-Internal-Token or an API key with scope `*`.
+ */
+export function staticMasterKeyEnabled(configured: boolean | undefined, env?: string): boolean {
+  const v = env?.trim().toLowerCase();
+  if (v === "off" || v === "false" || v === "0") return false;
+  if (v === "on" || v === "true" || v === "1") return true;
+  return configured !== false;
+}
+
+/**
+ * Boot warnings about how the server reads client addresses. In production with `trustedProxies` empty, a reverse
+ * proxy in front makes every client share the proxy's address: the per-IP limits count them all together and the
+ * API key IP lists see the proxy. The static master key is never at stake (a proxy header is never local).
+ */
+export function proxyBootWarnings(
+  config: { trustedProxies?: string[]; masterKeyOverHttp?: boolean },
+  production: boolean,
+  env: string | undefined = Deno.env.get("ZENITH_MASTER_KEY_HTTP"),
+): string[] {
+  if (!production) return [];
+  const out: string[] = [];
+  if (!config.trustedProxies?.length) {
+    out.push(
+      "[ZenithBoot] trustedProxies is empty: client addresses come from the socket. Behind a reverse proxy, list " +
+        "its address in trustedProxies, or every client shares the proxy's per-IP rate limit and API key IP lists " +
+        "see the proxy.",
+    );
+  }
+  if (staticMasterKeyEnabled(config.masterKeyOverHttp, env)) {
+    out.push(
+      "[ZenithBoot] The static master key is accepted over HTTP from this machine. Once your API keys exist, set " +
+        "ZENITH_MASTER_KEY_HTTP=off (or masterKeyOverHttp: false) and use Zen-Internal-Token or an API key.",
+    );
+  }
+  return out;
 }
 
 /** One ECS line per `Zen-Internal-Token` seen, accepted or not: master access over the network is audited. */
@@ -136,6 +206,8 @@ export function extractContext(
     rateLimiter,
     audit: doAudit = true,
     appId: expectedAppId,
+    staticMasterKey = true,
+    failureStore,
   } = opts;
   const rateLimiterInstance = rateLimiter ?? new PerKeyRateLimiter();
 
@@ -175,9 +247,12 @@ export function extractContext(
       }
     }
 
-    // Local means the socket itself is loopback. A forwarded address never counts as local: a header
-    // cannot grant the static master key.
-    const isLocalhost = !forwardedAddress &&
+    // Local means the socket itself is loopback and nothing says the request was relayed. A forwarded address
+    // never counts as local, and neither does a loopback socket carrying a proxy header: a reverse proxy on the
+    // same host (Nginx, Caddy, a service-mesh sidecar) connects from 127.0.0.1 for every client of the Internet.
+    // Before, with `trustedProxies` empty, such a request counted as local and the master key worked from anywhere.
+    const viaProxy = PROXY_HEADERS.some((h) => headers.has(h));
+    const isLocalhost = !forwardedAddress && !viaProxy &&
       (resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
         resolvedClientIp === "::ffff:127.0.0.1");
 
@@ -211,6 +286,15 @@ export function extractContext(
     // autenticar primero con API key. Si es válida, setea ctx.apiKey y
     // concede acceso. NO se requiere master key.
     if (apiKeyManager) {
+      // Failed key attempts count per address. Over the limit, no key from that address is verified until the
+      // minute ends: a key-shaped value costs a store lookup (and an Argon2id verification for a key issued before
+      // SHA-256), so a flood of guesses must stop before that work. A store that fails never refuses requests.
+      const failures = presentsApiKey(headers) ? failureStore?.() : undefined;
+      const failureKey = `keyfail:${resolvedClientIp}`;
+      if (failures) {
+        const seen = await failures.peek(failureKey, 60_000).catch(() => 0);
+        if (seen >= MAX_KEY_FAILURES_PER_MINUTE) throw ZenithErrors.rateLimited();
+      }
       apiKeyCtx = await extractAndVerifyKey(
         headers,
         apiKeyManager,
@@ -232,7 +316,10 @@ export function extractContext(
       // failed. Before, it was dropped and the request went on as the session's user, or anonymous. The refusal
       // is audited (key.rejected) by extractAndVerifyKey. A value that is not shaped like our keys (the REST API
       // key a Parse SDK sends in X-Parse-REST-API-Key) is not a credential of ours and is ignored.
-      if (apiKeyCtx?.reason && apiKeyCtx.presented) throw ZenithErrors.apiKeyInvalid();
+      if (apiKeyCtx?.reason && apiKeyCtx.presented) {
+        await failures?.hit(failureKey, 60_000).catch(() => 0);
+        throw ZenithErrors.apiKeyInvalid();
+      }
     }
 
     // ── Legacy Static MasterKey (Restringida a red interna / Localhost) ────────
@@ -243,7 +330,11 @@ export function extractContext(
     const authenticatedByApiKey = !!(apiKeyCtx?.record && !apiKeyCtx.reason);
     if (authenticatedByApiKey) opts.onApiKey?.(String(apiKeyCtx!.record!.env ?? "unknown"));
     if (!isMasterKeyValid && !authenticatedByApiKey && providedMasterKey) {
-      if (!isLocalhost) {
+      if (!staticMasterKey) {
+        console.warn(
+          `[SecOps] Static master key refused from ${resolvedClientIp}: it is off over HTTP on this server (ZENITH_MASTER_KEY_HTTP / masterKeyOverHttp). Use Zen-Internal-Token or an API key.`,
+        );
+      } else if (!isLocalhost) {
         console.warn(
           `[SecOps] 🛡️ Bloqueado uso de MasterKey estática desde IP externa: ${resolvedClientIp}. Usa Zen-Internal-Token (JWT RSA) para acceso de red.`,
         );

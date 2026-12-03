@@ -11,6 +11,7 @@ import {
   resolveAuthentication,
   validateAppId,
 } from "./mod.ts";
+import { staticMasterKeyEnabled } from "./pipeline.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
@@ -147,6 +148,15 @@ export const ServerTrait = createTraitDescriptor({
             rateLimiter: perKeyRateLimiter,
             audit: true,
             appId: config.appId,
+            staticMasterKey: staticMasterKeyEnabled(
+              config.masterKeyOverHttp,
+              Deno.env.get("ZENITH_MASTER_KEY_HTTP"),
+            ),
+            // Failed API key attempts count per address in the ratelimit trait's store (`keyfail:<ip>`).
+            failureStore: () =>
+              ((deps as { traits?: Record<string, { store?: RateLimitStore }> }).traits
+                ?.["ratelimit"])
+                ?.store,
             onMasterKey: () => caps["metric-registry"]?.increment("zenith_master_key_usage_total"),
             onApiKey: (env) =>
               caps["metric-registry"]?.increment("zenith_api_key_requests_total", { env }),

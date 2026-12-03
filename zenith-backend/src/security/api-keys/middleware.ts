@@ -6,7 +6,7 @@
  * Estrategia:
  *   1. Lee la key del header `Authorization: Bearer <key>` o
  *      `X-API-Key: <key>` (compat con SDK Parse-Server).
- *   2. Verifica la key contra el store (Argon2id).
+ *   2. Verifica la key contra el store (SHA-256; Argon2id en keys antiguas, manager.ts).
  *   3. Verifica scopes vs la operación solicitada.
  *   4. Emite audit log.
  *   5. Si todo OK, enriquece el contexto con `auth.apiKey`.
@@ -105,6 +105,26 @@ export interface ExtractKeyOpts {
   audit?: boolean;
 }
 
+/** The API key credential a request carries, from the headers below in their order, or null. */
+export function credentialOf(headers: Headers): string | null {
+  const auth = headers.get("authorization");
+  const bearer = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
+  // A Bearer is an API key only when it looks like one (sk_/pk_/rk_). The client SDK sends the session
+  // token as Bearer too (r:… or an engine-auth JWT); before, that hid the API key in the other headers,
+  // and every request of a signed-in user was audited as a rejected key.
+  return (bearer && KEY_SHAPE.test(bearer) ? bearer : null) ??
+    headers.get("x-api-key") ??
+    headers.get("zen-api-key") ??
+    headers.get("x-parse-rest-api-key") ??
+    null;
+}
+
+/** Whether the request presents something shaped like a Zenith API key (`sk_`/`pk_`/`rk_`). */
+export function presentsApiKey(headers: Headers): boolean {
+  const c = credentialOf(headers);
+  return !!c && KEY_SHAPE.test(c);
+}
+
 /**
  * Extrae y verifica una API key de los headers. Retorna el contexto.
  *
@@ -120,16 +140,7 @@ export async function extractAndVerifyKey(
   rateLimiter: PerKeyRateLimiter,
   opts: ExtractKeyOpts = {},
 ): Promise<ApiKeyContext> {
-  const auth = headers.get("authorization");
-  const bearer = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
-  // A Bearer is an API key only when it looks like one (sk_/pk_/rk_). The client SDK sends the session
-  // token as Bearer too (r:… or an engine-auth JWT); before, that hid the API key in the other headers,
-  // and every request of a signed-in user was audited as a rejected key.
-  const plaintext: string | null = (bearer && KEY_SHAPE.test(bearer) ? bearer : null) ??
-    headers.get("x-api-key") ??
-    headers.get("zen-api-key") ??
-    headers.get("x-parse-rest-api-key") ??
-    null;
+  const plaintext = credentialOf(headers);
 
   if (!plaintext) {
     return { reason: "no_key_provided" };

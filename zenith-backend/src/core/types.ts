@@ -75,9 +75,17 @@ export interface ZenithConfig {
    * to find the real client IP when the request comes from one of them; when empty, the TCP socket
    * address is used. The client is the rightmost X-Forwarded-For hop that is not one of these proxies,
    * and a forwarded address never counts as localhost. Prevents bypassing IP restrictions with forged
-   * headers.
+   * headers. Behind a proxy that is not listed, every client shares the proxy's address in the per-IP limits;
+   * production warns at boot when the list is empty.
    */
   readonly trustedProxies?: string[];
+
+  /**
+   * Whether the static master key is accepted by the HTTP API (default `true`, and then only from the server's
+   * own machine, without proxy headers). `false` leaves Zen-Internal-Token and API keys with scope `*` as the only
+   * master access. `ZENITH_MASTER_KEY_HTTP=on|off` overrides it.
+   */
+  readonly masterKeyOverHttp?: boolean;
 
   /**
    * engine-auth: users, sessions and token verification (Parse `/users`, `/login`, `/logout`,
