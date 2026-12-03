@@ -51,6 +51,10 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Format
         run: deno fmt --check src/ tests/
+      # Markdown at the repo root and in docs/: 120 columns, prose wrapping preserved (deno.docs.json).
+      - name: Format (docs)
+        working-directory: .
+        run: deno fmt --check --config deno.docs.json
       - name: Lint
         run: deno lint src/
       - name: Typecheck
@@ -79,8 +83,8 @@ jobs:
       - name: Start MongoDB (standalone and replica set)
         working-directory: .
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f
-          docker run -d --name mongors -p 127.0.0.1:28000:27017 mongo:9.0.8@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f --replSet rs0 --bind_ip_all
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+          docker run -d --name mongors -p 127.0.0.1:28000:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b --replSet rs0 --bind_ip_all
           for c in mongo mongors; do
             until docker exec $c mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
           done
@@ -163,7 +167,7 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Start MongoDB
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
       - name: End-to-end tests
         working-directory: zenith-backend
@@ -197,7 +201,7 @@ jobs:
         run: deno audit --lock=deno.lock
       - name: Start MongoDB (zen init + zen dev end to end)
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
       - name: Tests
         env:
@@ -219,7 +223,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -389,7 +393,7 @@ jobs:
       - name: Kubernetes policies (Checkov on the rendered manifests; reviewed skips in .checkov.yaml)
         run: |
           cp .checkov.yaml "$RUNNER_TEMP/chart/"
-          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.11@sha256:68da9ede242807850ab346b533dc1e4d2b00e15a9e6b4b595654d39c7f2e2566 \
+          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 \
             --config-file /m/.checkov.yaml -d /m --framework kubernetes --quiet --compact
       - name: Alert rules (promtool)
         run: |
@@ -409,7 +413,7 @@ jobs:
       - name: fmt and validate
         run: |
           tf() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/infra/terraform:/w" -w "/w/$1" \
-            hashicorp/terraform:1.17.2@sha256:6e9c1e647c31a960dc9b59e13272f9111d90010c10b717f77ffb324767660475 "${@:2}"; }
+            hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f "${@:2}"; }
           tf . fmt -check -recursive -diff
           tf envs/prod init -backend=false -input=false -lockfile=readonly
           tf envs/prod validate
@@ -428,7 +432,7 @@ jobs:
             --no-banner --redact --gitleaks-ignore-path /repo/.gitleaksignore
       - name: Static analysis (Semgrep OSS, p/default; WARNING and above fail)
         run: |
-          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 semgrep scan --config p/default \
+          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8 semgrep scan --config p/default \
             --metrics=off --severity WARNING --severity ERROR --error \
             /src/zenith-backend/src /src/zenith-cli /src/sdk/Typescript/src
       # Free and open source, in place of what GitHub sells for private repositories (docs/development/05-cadena-de-suministro.md).
@@ -443,11 +447,11 @@ jobs:
         run: docker run --rm -i hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d < zenith-backend/Dockerfile
       - name: Infrastructure as code (Trivy config; reviewed exceptions in .trivyignore.yaml)
         run: |
-          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb config --quiet --severity HIGH,CRITICAL \
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 config --quiet --severity HIGH,CRITICAL \
             --ignorefile /src/.trivyignore.yaml --exit-code 1 /src
       - name: Dockerfile and workflows (Checkov)
         run: |
-          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.11@sha256:68da9ede242807850ab346b533dc1e4d2b00e15a9e6b4b595654d39c7f2e2566 --config-file /src/.checkov.yaml \
+          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 --config-file /src/.checkov.yaml \
             -d /src --framework dockerfile github_actions --quiet --compact
       - name: npm dependencies (OSV-Scanner; per-directory osv-scanner.toml for reviewed exceptions)
         run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde scan source -r /src
