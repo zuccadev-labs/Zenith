@@ -230,3 +230,66 @@ Deno.test("email: a thread's messages are filtered by each message's own ACL", a
   const theirs = await call(user("u2"), "GET", `/zen/email/threads/${sent.body.threadId}/messages`);
   assertEquals(theirs.body.results.map((m: any) => m.bodyText), ["visible"]);
 });
+
+Deno.test("email: a user's hosts are resolved again at each connection (DNS rebinding); the master key's are trusted", async () => {
+  const db = memDb();
+  let answer = ["93.184.216.34"];
+  const t = (EmailSyncTrait as any).create({
+    traits: { db },
+    resolveHost: async () => answer,
+  });
+  const call = routerFor(t.email_routes);
+  const seen: any[] = [];
+  t.emailSync.registerAdapter({
+    provider: "ses",
+    fetchMessages: async (channel: any) => {
+      seen.push(channel.resolvedHosts);
+      return [];
+    },
+    sendMessage: async (channel: any) => {
+      seen.push(channel.resolvedHosts);
+      return { messageId: "m1" };
+    },
+  });
+  // A channel whose host answered a public address when it was saved.
+  const ch = await db.create("EmailChannel", {
+    email: "u1@example.test",
+    provider: "ses",
+    imapHost: "mail.example.test",
+    smtpHost: "mail.example.test",
+    status: "active",
+    createdBy: { __type: "Pointer", className: "_User", objectId: "u1" },
+    ACL: { u1: { r: true, w: true } },
+  });
+  assertEquals(
+    (await call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`)).status,
+    200,
+  );
+  assertEquals(seen.pop(), { imap: ["93.184.216.34"] }, "the adapter gets the checked addresses");
+
+  answer = ["127.0.0.1"];
+  await call(user("u1"), "POST", `/zen/email/channels/${ch.objectId}/sync`);
+  assertEquals(seen.length, 0, "the adapter is never called");
+  assertEquals(db.rows.EmailChannel[0].status, "error");
+  const send = await call(user("u1"), "POST", "/zen/email/send", {
+    channelId: ch.objectId,
+    to: ["c@example.test"],
+    subject: "Hi",
+  });
+  assertEquals(send.status, 400);
+  assertEquals(seen.length, 0);
+
+  // The master key writing the hosts trusts them (an internal mail server).
+  const up = await call(master, "PUT", `/zen/email/channels/${ch.objectId}`, {
+    imapHost: "mail.internal",
+    smtpHost: "mail.internal",
+  });
+  assertEquals(up.status, 200);
+  const sent = await call(user("u1"), "POST", "/zen/email/send", {
+    channelId: ch.objectId,
+    to: ["c@example.test"],
+    subject: "Hi",
+  });
+  assertEquals(sent.status, 201);
+  assertEquals(seen.pop(), undefined, "trusted hosts are not resolved by Zenith");
+});

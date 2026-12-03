@@ -20,7 +20,11 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
-import { checkOutboundUrl, OutboundBlockedError } from "../../security/outbound-http.ts";
+import {
+  checkOutboundUrl,
+  OutboundBlockedError,
+  resolvePublicAddresses,
+} from "../../security/outbound-http.ts";
 import {
   type Access,
   accessOf,
@@ -84,6 +88,18 @@ export interface EmailChannel {
   errorMsg?: string;
   /** Seconds between syncs of this channel (300 by default). */
   syncInterval: number;
+  /**
+   * Set by the server when the master key wrote the hosts last: they may be private (an internal mail server).
+   * Otherwise the hosts must be public, and are resolved and checked again each time the server connects (sync,
+   * send), not only when written.
+   */
+  hostsTrusted?: boolean;
+  /**
+   * Set by the server just before it calls the adapter, for a channel whose hosts are not trusted: the addresses
+   * `imapHost` and `smtpHost` resolved to, all public. An adapter should connect to one of these (with the host
+   * name for TLS) instead of resolving the name again, which could now answer a private address (DNS rebinding).
+   */
+  resolvedHosts?: { imap?: string[]; smtp?: string[] };
 }
 
 /**
@@ -243,7 +259,8 @@ const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 
 /**
  * A user's IMAP or SMTP host must resolve to public addresses only: the adapter connects to it from the server.
- * It is checked when written; the adapter is still the one that connects (DNS may change in between).
+ * It is checked when written, and again before each connection ({@link connectableChannel}): a name that resolved
+ * to a public address when it was saved can later answer 127.0.0.1 or an internal one.
  */
 async function checkPublicHost(field: string, host: string): Promise<void> {
   if (!HOST.test(host)) throw ZenithErrors.validationFailed(`${field} must be a host name.`);
@@ -255,6 +272,33 @@ async function checkPublicHost(field: string, host: string): Promise<void> {
     }
     throw e;
   }
+}
+
+/**
+ * `channel` as the adapter gets it. Unless the master key wrote its hosts, each one used here is resolved again and
+ * must be public; the addresses go to the adapter in `resolvedHosts`. A host that now resolves to a private address
+ * is a 400 (and, for a sync, the channel's error).
+ */
+export async function connectableChannel(
+  channel: EmailChannel,
+  use: Array<"imap" | "smtp">,
+  resolve?: (host: string) => Promise<string[]>,
+): Promise<EmailChannel> {
+  if (channel.hostsTrusted === true) return channel;
+  const resolvedHosts: { imap?: string[]; smtp?: string[] } = {};
+  for (const kind of use) {
+    const host = kind === "imap" ? channel.imapHost : channel.smtpHost;
+    if (!host) continue;
+    try {
+      resolvedHosts[kind] = await resolvePublicAddresses(host, resolve ? { resolve } : {});
+    } catch (e) {
+      if (e instanceof OutboundBlockedError) {
+        throw ZenithErrors.validationFailed(`${kind}Host: ${e.message}`);
+      }
+      throw e;
+    }
+  }
+  return { ...channel, resolvedHosts };
 }
 
 /**
@@ -302,6 +346,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
     const events = deps.traits["events"];
+    /** DNS for the connect-time host check; tests pass their own. */
+    const hostResolver: ((host: string) => Promise<string[]>) | undefined = deps.resolveHost;
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA);
@@ -432,14 +478,21 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       const since = channel.lastSyncAt
         ? new Date(channel.lastSyncAt)
         : new Date(Date.now() - 7 * 86400000);
-      const messages = await adapter.fetchMessages(channel, since).catch((e: Error) => {
-        db.update("EmailChannel", { objectId: channelId }, {
+      let messages: Partial<EmailMessage>[];
+      try {
+        messages = await adapter.fetchMessages(
+          await connectableChannel(channel, ["imap"], hostResolver),
+          since,
+        );
+      } catch (e) {
+        // The failure stays as the channel's state: before, the end of the sync set it back to active.
+        await db.update("EmailChannel", { objectId: channelId }, {
           status: "error",
-          errorMsg: e.message,
+          errorMsg: (e as Error)?.message ?? String(e),
           updatedAt: now(),
         });
-        return [];
-      });
+        return { synced: 0, threads: 0 };
+      }
 
       const owner = await ownerAccess(channel);
       let synced = 0, newThreads = 0;
@@ -519,7 +572,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       let messageId = `zenith_${Date.now()}`;
       const adapter = EMAIL_ADAPTERS.get(channel.provider);
       if (adapter) {
-        const res = await adapter.sendMessage(channel, to, subject, body, html);
+        const ready = await connectableChannel(channel, ["smtp"], hostResolver);
+        const res = await adapter.sendMessage(ready, to, subject, body, html);
         messageId = res.messageId;
       }
 
@@ -596,6 +650,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         checkWorkspace(a, workspaceId);
         return db.create("EmailChannel", {
           ...rest,
+          // Hosts the master key wrote may be private; a user's are checked again at each connection.
+          ...(a.caller.master && (rest.imapHost || rest.smtpHost) ? { hostsTrusted: true } : {}),
           status: "active",
           messageCount: 0,
           syncInterval: rest.syncInterval ?? 300,
@@ -622,6 +678,13 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           false,
         );
         const patch: Record<string, any> = { ...rest };
+        // Hosts are trusted (may be private) only while every host was last written by the master key.
+        if (rest.imapHost !== undefined || rest.smtpHost !== undefined) {
+          const untouchedUserHost = channel.hostsTrusted !== true &&
+            ((channel.imapHost && rest.imapHost === undefined) ||
+              (channel.smtpHost && rest.smtpHost === undefined));
+          patch.hostsTrusted = a.caller.master && !untouchedUserHost;
+        }
         const owner = ownerId !== undefined ? ownerId : (userIdOf(channel, "createdBy") ?? null);
         if (ownerId !== undefined) patch.createdBy = ownerId ? ptr("_User", ownerId) : null;
         if (requested !== undefined) patch.ACL = recordAcl(a, owner, requested);
