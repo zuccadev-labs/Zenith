@@ -6,7 +6,7 @@
  *
  * It understands what `clientWhere` (rest/crud.guard.ts) lets a client send, except the geo operators, which
  * {@link liveQueryWhere} refuses: equality (a scalar also matches an array that contains it, a Pointer matches by
- * class and id, a Date by instant), `$eq $ne $lt $lte $gt $gte $in $nin $all $exists $regex $options`, dotted paths
+ * class and id, a Date by instant), `$eq $ne $lt $lte $gt $gte $in $nin $all $exists`, `$regex` as literal text (with `$options: "i"`), dotted paths
  * and `$or $and $nor`.
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -24,53 +24,92 @@ const GEO = new Set([
 /** Longest `$regex` a subscription may carry. */
 const MAX_REGEX_SOURCE = 256;
 
-/**
- * Whether a client `$regex` is safe to run in the server process. V8's engine backtracks, so a pattern with a
- * quantified group that itself holds a quantifier (`(a+)+`, `(a|aa)*`) or a backreference can take exponential
- * time on a short string. Those are refused at subscribe time, together with anything longer than
- * {@link MAX_REGEX_SOURCE}; what remains runs in linear or low polynomial time on inputs of at most
- * {@link MAX_REGEX_INPUT} characters.
- */
-export function safeRegexSource(src: string): boolean {
-  if (src.length > MAX_REGEX_SOURCE) return false;
-  if (/\\[1-9]|\\k</.test(src)) return false;
-  // A group closed by ")" and followed by a quantifier, whose body holds a quantifier or an alternation.
-  const stack: { quantified: boolean; alternation: boolean }[] = [];
-  let quantifiedInside = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (c === "\\") {
-      i++;
-      continue;
-    }
-    if (c === "[") {
-      const end = src.indexOf("]", i + 1);
-      if (end < 0) return false;
-      i = end;
-      continue;
-    }
-    if (c === "(") {
-      stack.push({ quantified: quantifiedInside, alternation: false });
-      quantifiedInside = false;
-      continue;
-    }
-    if (c === "|" && stack.length > 0) stack[stack.length - 1].alternation = true;
-    if (c === ")") {
-      const group = stack.pop();
-      if (!group) return false;
-      const next = src[i + 1];
-      const groupQuantified = next === "*" || next === "+" || next === "?" || next === "{";
-      if (groupQuantified && (quantifiedInside || group.alternation)) return false;
-      quantifiedInside = group.quantified || quantifiedInside || groupQuantified;
-      continue;
-    }
-    if (c === "*" || c === "+" || c === "{") quantifiedInside = true;
-  }
-  return stack.length === 0;
+/** Longest string a `$regex` is matched against: it runs in the server process, once per event and subscriber. */
+const MAX_REGEX_INPUT = 1_000;
+
+/** A `$regex` LiveQuery accepts: literal text, optionally anchored at the start and at the end. */
+export interface LiteralPattern {
+  readonly text: string;
+  readonly start: boolean;
+  readonly end: boolean;
 }
 
-/** Longest string a `$regex` is run against: the expression runs in the server process, once per event. */
-const MAX_REGEX_INPUT = 10_000;
+const META = new Set([..."\\^$.|?*+()[]{}"]);
+
+/**
+ * The literal text of a client `$regex`, or null if it is anything else. LiveQuery evaluates `$regex` in the server
+ * process for every write, and V8's engine backtracks: a source that looks harmless can still take exponential or
+ * high polynomial time (`a*a*a*a*b` against a run of `a`). Rather than guess which patterns are safe, only the ones
+ * the Parse SDKs build for `startsWith`, `endsWith` and `contains` are accepted, and they are matched without a
+ * regular expression engine, in linear time:
+ *
+ * - an optional `^` at the start and `$` at the end;
+ * - in between, characters that are not metacharacters, metacharacters escaped with a backslash, and `\Q…\E`
+ *   blocks (how the SDKs quote text, with `\E` itself written as `\E\\E\Q`).
+ *
+ * Anything else (character classes, quantifiers, alternation, groups, `\d` and other escapes of letters) is null.
+ */
+export function literalRegex(src: string): LiteralPattern | null {
+  if (src.length > MAX_REGEX_SOURCE) return null;
+  let i = 0;
+  let endAt = src.length;
+  const start = src.startsWith("^");
+  if (start) i = 1;
+  let text = "";
+  let end = false;
+  while (i < endAt) {
+    const c = src[i];
+    if (c === "\\") {
+      const n = src[i + 1];
+      if (n === undefined) return null;
+      if (n === "Q") {
+        const close = src.indexOf("\\E", i + 2);
+        const stop = close < 0 ? src.length : close;
+        text += src.slice(i + 2, stop);
+        i = close < 0 ? src.length : close + 2;
+        continue;
+      }
+      if (n === "E") {
+        i += 2; // a \E with no \Q open closes nothing (the SDKs write \E\\E\Q for a literal \E)
+        continue;
+      }
+      if (/[A-Za-z0-9]/.test(n)) return null; // \d, \w, \b, \1…: classes, anchors and backreferences
+      text += n;
+      i += 2;
+      continue;
+    }
+    if (c === "$" && i === endAt - 1) {
+      end = true;
+      endAt = i;
+      break;
+    }
+    if (META.has(c)) return null;
+    text += c;
+    i++;
+  }
+  return { text, start, end };
+}
+
+/**
+ * Whether a client `$regex` is accepted by LiveQuery: see {@link literalRegex}. Kept for callers of the old name.
+ */
+export function safeRegexSource(src: string): boolean {
+  return literalRegex(src) !== null;
+}
+
+/** `$options` LiveQuery accepts with a `$regex`: none, or `i`. */
+const safeOptions = (o: unknown): boolean =>
+  o === undefined || o === "" || (typeof o === "string" && /^i?$/.test(o));
+
+/** Whether `value` matches a literal pattern, in linear time. */
+function matchesLiteral(value: string, p: LiteralPattern, insensitive: boolean): boolean {
+  const v = insensitive ? value.toLowerCase() : value;
+  const t = insensitive ? p.text.toLowerCase() : p.text;
+  if (p.start && p.end) return v === t;
+  if (p.start) return v.startsWith(t);
+  if (p.end) return v.endsWith(t);
+  return v.includes(t);
+}
 
 /** Throws 102 if `where` uses an operator LiveQuery cannot evaluate in memory (the geo ones). */
 export function liveQueryWhere(where: Doc): Doc {
@@ -86,8 +125,11 @@ export function liveQueryWhere(where: Doc): Doc {
       if (k === "$regex" && (typeof x !== "string" || !safeRegexSource(x))) {
         throw new ZenithError(
           ZenithErrorCode.INVALID_QUERY,
-          `LiveQuery $regex must be at most ${MAX_REGEX_SOURCE} characters, without backreferences or nested quantifiers.`,
+          `LiveQuery $regex must be literal text of at most ${MAX_REGEX_SOURCE} characters, optionally anchored with ^ and $ (startsWith, endsWith, contains).`,
         );
+      }
+      if (k === "$options" && !safeOptions(x)) {
+        throw new ZenithError(ZenithErrorCode.INVALID_QUERY, `LiveQuery $options may only be "i".`);
       }
       walk(x, depth + 1);
     }
@@ -156,23 +198,6 @@ function compare(a: unknown, b: unknown): number | null {
   return null;
 }
 
-function regexOf(pattern: string, options: unknown): RegExp | null {
-  let flags = "";
-  let src = pattern;
-  for (const f of typeof options === "string" ? options : "") {
-    if (f === "i" || f === "m" || f === "s") flags += f;
-    if (f === "x") src = src.replace(/\\\s|\s+/g, (m) => (m.startsWith("\\") ? m : ""));
-  }
-  if (!safeRegexSource(src)) return null;
-  try {
-    // The source passed safeRegexSource: no backreferences, no nested quantifiers, at most 256 characters.
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    return new RegExp(src, flags);
-  } catch {
-    return null;
-  }
-}
-
 function condition(field: unknown, cond: unknown): boolean {
   const isOps = cond && typeof cond === "object" && !Array.isArray(cond) &&
     Object.keys(cond as Doc).some((k) => k.startsWith("$"));
@@ -213,12 +238,16 @@ function condition(field: unknown, cond: unknown): boolean {
         if ((field !== undefined) !== (v === true)) return false;
         break;
       case "$regex": {
-        if (typeof v !== "string") return false;
-        const re = regexOf(v, c.$options);
-        if (!re) return false;
+        if (typeof v !== "string" || !safeOptions(c.$options)) return false;
+        const pattern = literalRegex(v);
+        if (!pattern) return false;
+        const insensitive = c.$options === "i";
         const values = Array.isArray(field) ? field : [field];
         if (
-          !values.some((e) => typeof e === "string" && e.length <= MAX_REGEX_INPUT && re.test(e))
+          !values.some((e) =>
+            typeof e === "string" && e.length <= MAX_REGEX_INPUT &&
+            matchesLiteral(e, pattern, insensitive)
+          )
         ) return false;
         break;
       }

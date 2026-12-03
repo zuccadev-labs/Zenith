@@ -56,9 +56,17 @@ Deno.test("livequery match: geo operators are refused at subscribe time", () => 
   assertEquals(liveQueryWhere({ n: 1 }), { n: 1 });
 });
 
-Deno.test("livequery match - $regex: catastrophic patterns are refused at subscribe time and never run", () => {
+Deno.test("livequery match - $regex: only literal text, optionally anchored, is accepted", () => {
   for (
-    const ok of ["^ab", "foo.*bar", "[a-z]+@x\\.com", "(ab)+", "(?:x|y)", "a{2,5}", "\\(a+\\)+"]
+    const ok of [
+      "^ab",
+      "ab$",
+      "^ab$",
+      "a\\.b",
+      "\\Qa.b*c\\E",
+      "^\\Qx\\E\\\\E\\Qy\\E$",
+      "hello world",
+    ]
   ) {
     assert(safeRegexSource(ok), ok);
     liveQueryWhere({ f: { $regex: ok } });
@@ -67,19 +75,45 @@ Deno.test("livequery match - $regex: catastrophic patterns are refused at subscr
     const bad of [
       "(a+)+$",
       "(a|aa)*",
-      "((ab)*)+",
-      "(\\w+\\s?)*$",
+      "a*a*a*a*a*b",
+      "foo.*bar",
+      "[a-z]+@x\\.com",
+      "(ab)+",
+      "a{2,5}",
+      "\\d+",
       "(a)\\1",
-      "(?<x>a)\\k<x>",
       "x".repeat(257),
-      "(a",
+      "a$b",
     ]
   ) {
     assert(!safeRegexSource(bad), bad);
     assertThrows(() => liveQueryWhere({ f: { $regex: bad } }));
   }
-  // Even if one reached the matcher, it is not compiled.
+  assertThrows(() => liveQueryWhere({ f: { $regex: "a", $options: "x" } }));
+  liveQueryWhere({ f: { $regex: "a", $options: "i" } });
+});
+
+Deno.test("livequery match - $regex: startsWith, endsWith and contains as the Parse SDKs send them", () => {
+  const m = (f: string, where: Record<string, unknown>) => matchesWhere({ f }, { f: where });
+  assertEquals(m("Hello world", { $regex: "^\\QHello\\E" }), true);
+  assertEquals(m("Hello world", { $regex: "\\Qworld\\E$" }), true);
+  assertEquals(m("Hello world", { $regex: "\\Qo w\\E" }), true);
+  assertEquals(m("Hello world", { $regex: "^\\Qworld\\E" }), false);
+  assertEquals(m("Hello world", { $regex: "^hello", $options: "i" }), true);
+  assertEquals(m("Hello world", { $regex: "^hello" }), false);
+  assertEquals(m("a.b", { $regex: "a\\.b" }), true);
+  assertEquals(m("axb", { $regex: "a\\.b" }), false);
+  assertEquals(m("x\\Ey", { $regex: "^\\Qx\\E\\\\E\\Qy\\E$" }), true);
+  // Longer than the input cap: never matches.
+  assertEquals(m("a".repeat(1_001), { $regex: "a" }), false);
+});
+
+Deno.test("livequery match - $regex: a backtracking pattern never runs, however the input is shaped", () => {
+  const t0 = performance.now();
+  // Before, `a*a*a*a*a*b` passed the old check and took seconds on a run of `a`.
+  assertEquals(matchesWhere({ f: "a".repeat(1_000) }, { f: { $regex: "a*a*a*a*a*b" } }), false);
   assertEquals(matchesWhere({ f: "a".repeat(40) + "!" }, { f: { $regex: "(a+)+$" } }), false);
+  assert(performance.now() - t0 < 200);
 });
 
 Deno.test("livequery match - a dotted path never walks into the prototype", () => {
