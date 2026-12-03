@@ -1,0 +1,196 @@
+---
+description: "Llevar un proyecto de zen a producción: el binario, el modo producción, los plugins, la base de datos, varias réplicas y las variables de entorno del motor."
+tipo: guia
+---
+
+# Producción
+
+Para producción compilas el proyecto en un binario con `zen compile`, que arranca ya en modo producción. Este modo
+endurece el arranque: Cloud Code y plugins quedan fijados dentro del binario y nada inseguro tiene un valor por
+defecto.
+
+## Compilar el binario
+
+```bash
+zen compile --output miapp-server
+```
+
+Genera un único binario con `zen.config.ts`, `cloud/` y `plugins/` dentro. El binario no lleva el `.env`: al
+arrancar lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del entorno.
+
+`zen deploy` compila el mismo binario y, según el destino, hace algo más:
+
+```bash
+zen deploy                  # solo el binario, en ./zenith-server
+zen deploy --target docker  # además, docker build con tu ./Dockerfile
+zen deploy --target k8s     # además, escribe k8s/zenith-deploy.yaml, sin aplicarlo
+```
+
+Las opciones de cada destino están en [El comando zen](./19-cli-zen.md#zen-deploy).
+
+## Qué cambia en modo producción
+
+El binario de `zen compile` arranca en modo producción. Fuera de él, lo activas con `--mode=production` o con
+`ZENITH_MODE=production`.
+
+| Qué                          | En desarrollo                             | En producción                                       |
+| ---------------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Cloud Code                   | Se importa de `cloud/` al arrancar        | El que `zen compile` enlazó en el binario           |
+| Plugins                      | Se comprueban y se importan de `plugins/` | Los del binario, comprobados al compilar            |
+| `plugins.lock.json`          | Opcional; si existe, se respeta           | Obligatorio si hay plugins `.ts` o `.js`            |
+| Un plugin alterado o roto    | Detiene el arranque                       | Detiene el arranque                                 |
+| Key de arranque (`sk_live_`) | Se crea si la app no tiene keys           | No se crea                                          |
+| RustFS sin credenciales      | Usa `admin`/`admin`, con un aviso         | Sin credenciales: el almacenamiento falla al usarse |
+| Límites de peticiones        | En memoria (`rateLimit.store: "memory"`)  | En MongoDB (`"mongo"`)                              |
+| Fan-out de LiveQuery         | Local (`liveQuery.fanout: "local"`)       | MongoDB (`"mongo"`)                                 |
+
+Cambiar `cloud/` o un plugin exige compilar otra vez: el binario no lee la carpeta `plugins/` que tenga al lado.
+
+## Plugins: lock y firmas
+
+`zen plugins-lock` escribe `plugins.lock.json` con el SHA-256 de cada plugin. En producción solo se cargan los
+plugins que figuran en él con ese hash.
+
+```bash
+zen plugins-lock
+```
+
+Si usas un trust store de autores (`zen plugin`), cada plugin necesita además su `<archivo>.manifest.json`
+firmado:
+
+```bash
+zen plugin sign plugins/my-plugin.ts --author=acme
+```
+
+Un plugin sin manifiesto, con una firma que no cuadra o con un hash distinto detiene el arranque.
+
+:::tip
+
+En desarrollo, `ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` salta un plugin que no pasa sus comprobaciones, con un aviso
+en el log. En producción esa variable no cuenta.
+
+:::
+
+## La base de datos
+
+La base de MongoDB de la app es la que nombra la ruta de `databaseURI`: `shop` en
+`mongodb://db:27017/shop?replicaSet=rs0`. Si la URI no nombra ninguna, se usa el `appId`. Con el `.env` de
+`zen init` las dos coinciden.
+
+En esa base van tus clases, la colección `_GlobalConfig` con las claves de firma y la del fan-out de LiveQuery. Un
+nombre que MongoDB no acepta (con `.`, `/`, `$` o espacios) detiene el arranque. Sin `databaseURI`, el motor se
+conecta a `mongodb://localhost:27614`.
+
+:::caution
+
+ScyllaDB (`scylla://` o `cassandra://`) también funciona como base de datos, pero solo está probado con un cliente
+simulado. Los detalles están en
+[ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos).
+
+:::
+
+## Varias réplicas
+
+Para correr varias copias del servidor detrás de un balanceador, revisa esta lista:
+
+- **Límites de peticiones** en MongoDB: `rateLimit: { store: "mongo" }` (por defecto en producción), para que
+  todas las réplicas compartan la cuenta ([Seguridad](./05-seguridad.md#límites-de-peticiones)).
+- **LiveQuery** con `liveQuery: { fanout: "mongo" }` (por defecto en producción), para que un cambio llegue a los
+  clientes de todas las réplicas ([LiveQuery](./08-livequery.md)).
+- **`FILE_SIGNING_KEY` y `AUDIT_SIGNING_KEY`**, iguales en todas: si no, una URL firmada por una réplica no vale en
+  otra.
+- **`ZENITH_FILES_DIR`** en una carpeta compartida por todas las réplicas ([Archivos](./06-archivos.md)).
+- **`WEBHOOK_SECRETS_KEY`**, igual en todas, para que cada réplica lea los secretos de los webhooks.
+- **`engineAuth.sessionKey`**, igual en todas, para que cualquier réplica abra las sesiones
+  ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
+- **`Zen-Internal-Token`**: en producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`
+  ([Seguridad](./05-seguridad.md#acceso-master-por-red)).
+
+## Variables de entorno
+
+Las que lee el motor en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,
+`ZENITH_DATABASE_URI`, `ZENITH_PORT`) las lee su `zen.config.ts` ([El comando zen](./19-cli-zen.md)). Las de la
+imagen del servidor multi-app (`APP1_MASTER_KEY`, `MONGO_URI`, `ENGINE_AUTH_*`…) las lee `apps.config.ts`; están en
+el README del chart de Helm (`k8s/helm/zenith/README.md`).
+
+### Modo, archivos y firmas
+
+| Variable                                 | Para qué                                                   | Sin ella                                          |
+| ---------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- |
+| `ZENITH_MODE`                            | `production` activa el modo producción                     | Desarrollo                                        |
+| `ZENITH_FILES_DIR`                       | Carpeta del contenido de `/files`                          | `./.zenith-storage`                               |
+| `FILE_SIGNING_KEY`, `AUDIT_SIGNING_KEY`  | Firman las URLs de archivos y la auditoría de `compliance` | Una clave aleatoria por proceso, con aviso        |
+| `ZENITH_ALLOW_UNVERIFIED_PLUGINS`        | `true` salta un plugin que no pasa sus comprobaciones      | El arranque se detiene                            |
+| `ZENITH_LOGS_PATH`                       | `Zen.Logger` escribe también en `<carpeta>/zenith.log`     | Solo la salida estándar                           |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | Credenciales del almacenamiento de objetos                 | `admin`/`admin` en desarrollo; nada en producción |
+
+### Seguridad y secretos
+
+| Variable                                       | Para qué                                                      | Sin ella                        |
+| ---------------------------------------------- | ------------------------------------------------------------- | ------------------------------- |
+| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`             | `rateLimit.store`               |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault | Apagado en producción sin Vault |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`    | Sin Vault                       |
+
+### Integraciones
+
+| Variable                                                                   | Para qué                                                                  | Sin ella                                             |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `WEBHOOK_SECRETS_KEY`                                                      | Cifra los secretos de los webhooks ([Webhooks](./09-webhooks-y-hooks.md)) | Secretos en claro, con aviso                         |
+| `ZENITH_WEBHOOKS_ALLOW_PRIVATE`, `ZENITH_WEBHOOKS_VERIFY`                  | Destinos privados y verificación de endpoints, para desarrollo            | Solo `https` público; verificación obligatoria       |
+| `ZENITH_WEBHOOK_KEY` (o `PARSE_SERVER_WEBHOOK_KEY`), `ZENITH_HOOKS_SECRET` | Cabecera y firma de los Cloud Code Hooks                                  | Sin cabecera ni firma                                |
+| `ZENITH_LIVEQUERY_FANOUT`                                                  | `local` o `mongo`; manda sobre `liveQuery.fanout`                         | `liveQuery.fanout`                                   |
+| `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENTS`           | Pieza `billing` ([Facturación](./14-facturacion.md))                      | Apagada en desarrollo; en producción no arranca      |
+| `ZENITH_IOT_MQTT_SECRET`                                                   | Secreto compartido con EMQX en `/iot/mqtt/*`                              | 503 en producción; en desarrollo funciona, con aviso |
+| `ZENITH_CELLS_DIR`, `ZENITH_CELLS_TOKEN`                                   | Carpeta de las celdas y token de celld ([Celdas](./11-celdas.md))         | `.zenith/cells`; sin token                           |
+| `ENGINE_PUSH_SOCKET`                                                       | Socket de engine-push (pieza `enginePush`)                                | `$XDG_RUNTIME_DIR/zutool/engine-push.sock`           |
+| `ZENITH_REGION`                                                            | Origen de los cambios que replica `federation`                            | `default`                                            |
+
+Sin `XDG_RUNTIME_DIR`, el socket de engine-push es `<tmp>/zutool-<uid>/engine-push.sock`.
+
+### Caché
+
+| Variable                                          | Para qué                                      | Sin ella                      |
+| ------------------------------------------------- | --------------------------------------------- | ----------------------------- |
+| `cacheURI` (`REDIS_URI` en el servidor multi-app) | Redis o LuxDB para la pieza `cache`, por RESP | Caché en memoria, por proceso |
+| `LUX_DB_URL`                                      | Caché de LuxDB por HTTP para `Zen.Config`     | Deno KV                       |
+
+`cacheURI` tiene la forma `redis://[usuario:contraseña@]host:puerto[/db]`, o `rediss://` con TLS (con una CA
+privada, pásala con `DENO_CERT`). Las claves van bajo `zenith:<appId>:`, así que varias apps comparten servidor y
+`clear()` solo borra las suyas.
+
+Si el servidor de caché no responde al arrancar, en producción el arranque se detiene; en desarrollo se avisa y la
+caché se queda en memoria. Ya arrancado, un fallo de lectura cuenta como fallo de caché y uno de escritura se salta,
+con un aviso. `/ready` lo comprueba.
+
+### Métricas y logs
+
+| Variable                                                                                                                                 | Para qué                                                      | Sin ella                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------ |
+| `ZENITH_METRICS_PORT`, `ZENITH_METRICS_HOST`                                                                                             | Un listener aparte para `/metrics`                            | Sin listener                         |
+| `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_BEARER_TOKEN`, `PROMETHEUS_BASIC_AUTH`, `PROMETHEUS_TENANT_ID`, `PROMETHEUS_PUSH_INTERVAL_MS` | Empuja las métricas de cada app a un receptor de remote_write | No se empujan                        |
+| `LOKI_URL`, `LOKI_BEARER_TOKEN`, `LOKI_BASIC_AUTH`, `LOKI_TENANT_ID`                                                                     | Manda el log estructurado a Loki                              | Solo la salida estándar y `zen logs` |
+
+En producción, Prometheus y Loki solo aceptan URLs `https`. Más detalle en
+[Métricas](../development/04-metricas.md).
+
+### mTLS entre nodos (`grpc`)
+
+Solo se leen si la topología incluye `grpc` ([Piezas](./10-piezas.md#grpc-entre-nodos)).
+
+| Variable                                                            | Para qué                                                                      | Sin ella                                          |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- |
+| `ZENITH_TLS_CA_PATH`, `ZENITH_TLS_CERT_PATH`, `ZENITH_TLS_KEY_PATH` | CA, certificado y clave del nodo; el mismo vale de servidor y de cliente      | `/etc/zenith/tls/ca.pem`, `node.pem` y `node.key` |
+| `ZENITH_PEER_SPKI_PINS`                                             | Pines SPKI (`sha256-<base64>`, separados por comas) de los nodos de confianza | Obligatorio en producción                         |
+| `ZENITH_TLS_REQUIRE_CLIENT`                                         | `false` deja de pedir certificado al cliente                                  | Certificado de cliente obligatorio                |
+| `ZENITH_TLS_MIN_VERSION`                                            | `TLSv1.2` o `TLSv1.3`                                                         | `TLSv1.3`                                         |
+
+Si faltan los certificados, en producción el arranque se detiene; en desarrollo, gRPC funciona sin TLS, con un
+aviso. Sin pines, en desarrollo vale cualquier certificado firmado por la CA, también con un aviso. El cliente
+comprueba el pin del servidor en el handshake, y el servidor el del cliente antes de cada llamada.
+
+## Relacionado
+
+- [El comando zen](./19-cli-zen.md): `zen compile`, `zen deploy` y `zen plugins-lock`.
+- [Seguridad](./05-seguridad.md): master key, API keys y `Zen-Internal-Token`.
+- [ADR-007](../investigations/adr/07-production-readiness.md) y [ADR-002](../investigations/adr/02-mtls.md).

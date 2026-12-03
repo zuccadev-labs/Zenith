@@ -2,14 +2,15 @@
  * Compares what Zenith has with what its documentation says.
  *
  * Fails (exit code 1) when:
- *   - the API reference in site/static/reference is not the one the engine would generate today
- *     (routes added or removed without running `zen generate docs`);
- *   - an engine error code is not in docs/users/09-errores.md, or the access breakdown of
- *     docs/users/08-referencia-de-la-api.md is not the real one;
+ *   - the API reference (docs/referencia/, site/static/reference/openapi.json and zenith.postman.json) is
+ *     not byte for byte the one `zen generate docs` would write today, or OPTIONAL_FEATURES of the CLI is
+ *     not the list of pieces that are off by default;
+ *   - an engine error code is not in docs/users/18-errores.md, or the access breakdown of
+ *     docs/users/17-referencia-rapida.md is not the real one;
  *   - a current document gives a route count ("241 rutas") that is not the real one;
- *   - a `zen` command is not in the CLI reference (docs/users/12-cli-zen.md), or the reference lists one that
+ *   - a `zen` command is not in the CLI reference (docs/users/19-cli-zen.md), or the reference lists one that
  *     does not exist;
- *   - a feature of the catalog (`src/traits/catalog.ts`) is not in docs/users/05-piezas-y-motores.md, or that
+ *   - a feature of the catalog (`src/traits/catalog.ts`) is not in docs/users/10-piezas.md, or that
  *     document gives a feature id that does not exist;
  *   - an export of a published package is not named in its README or in the user docs;
  *   - the version of a published package is not the one docs/package/README.md gives;
@@ -22,6 +23,11 @@
 import { generateProjectOpenApi } from "../zenith-backend/src/openapi.ts";
 import { FEATURE_CATALOG } from "../zenith-backend/src/traits/catalog.ts";
 import { commandTable } from "../zenith-cli/commands/registry.ts";
+import {
+  buildApiReference,
+  OPTIONAL_FEATURES,
+  type SpecGenerator,
+} from "../zenith-cli/commands/_api-reference.ts";
 
 const root = new URL("..", import.meta.url);
 const path = (p: string) => new URL(p, root);
@@ -61,7 +67,7 @@ const current = [
 ].filter((f) => exists(path(f)));
 const text: Record<string, string> = Object.fromEntries(current.map((f) => [f, read(f)]));
 
-// 1. The API reference is the one the engine generates.
+// 1. The API reference is the one `zen generate docs` writes, with the same code and options.
 const routesOf = (spec: Record<string, unknown>) =>
   new Set(
     Object.entries(spec.paths as Record<string, Record<string, unknown>>).flatMap(([p, ops]) =>
@@ -69,40 +75,59 @@ const routesOf = (spec: Record<string, unknown>) =>
     ),
   );
 const live = routesOf(generateProjectOpenApi({ appId: "miapp" }));
-const committed = routesOf(JSON.parse(read("site/static/reference/openapi.json")));
-const added = [...live].filter((r) => !committed.has(r));
-const removed = [...committed].filter((r) => !live.has(r));
-if (added.length || removed.length) {
-  fail(
-    `site/static/reference/openapi.json está desfasada (${added.length} rutas nuevas, ${removed.length} retiradas: ` +
-      `${[...added, ...removed].slice(0, 6).join(", ")}…). Regenérala: ` +
-      "zen generate docs --out site/static/reference --app-id miapp, desde una carpeta sin zen.config.ts",
-  );
+const regenerate =
+  "zen generate docs --out site/static/reference --md-out docs/referencia --app-id miapp --all-features " +
+  "--assets-url pathname:///reference --errors-url ../users/18-errores.md, desde una carpeta sin zen.config.ts";
+{
+  const optionalInCatalog = [
+    ...new Set(
+      FEATURE_CATALOG.filter((e) => !e.required && e.default === false).map((e) =>
+        e.feature ?? e.id
+      ),
+    ),
+  ];
+  const missing = optionalInCatalog.filter((k) => !OPTIONAL_FEATURES.includes(k));
+  const extra = OPTIONAL_FEATURES.filter((k) => !optionalInCatalog.includes(k));
+  if (missing.length || extra.length) {
+    fail(
+      `zenith-cli/commands/_api-reference.ts: OPTIONAL_FEATURES no es la lista de piezas apagadas por defecto ` +
+        `(faltan: ${missing.join(", ") || "—"}; sobran: ${extra.join(", ") || "—"})`,
+    );
+  }
+  const ref = buildApiReference(generateProjectOpenApi as unknown as SpecGenerator, {
+    appId: "miapp",
+    serverURL: "http://localhost:1337",
+    title: "Zenith API",
+    version: "1.0.0",
+    allFeatures: true,
+    assetsUrl: "pathname:///reference",
+    errorsUrl: "../users/18-errores.md",
+  });
+  const expected = new Map<string, string>([
+    ["site/static/reference/openapi.json", JSON.stringify(ref.spec, null, 2) + "\n"],
+    ["site/static/reference/zenith.postman.json", JSON.stringify(ref.postman, null, 2) + "\n"],
+    ...[...ref.pages].map(([name, content]) =>
+      [`docs/referencia/${name}`, content] as [string, string]
+    ),
+  ]);
+  const stale = [...expected].filter(([f, content]) => !exists(path(f)) || read(f) !== content)
+    .map(([f]) => f);
+  const leftover = exists(path("docs/referencia"))
+    ? [...Deno.readDirSync(path("docs/referencia"))].map((e) => `docs/referencia/${e.name}`)
+      .filter((f) => !expected.has(f))
+    : [];
+  if (stale.length || leftover.length) {
+    fail(
+      `la referencia de la API está desfasada (${[...stale, ...leftover].slice(0, 6).join(", ")}` +
+        `${stale.length + leftover.length > 6 ? "…" : ""}). Regenérala: ${regenerate}`,
+    );
+  }
 }
 
 // 2. Route counts in current documents: "N rutas" is the default features; "N rutas con todas las piezas", every
-// feature of ALL_FEATURES on. A count inside a dated note ("el 2026-11-10…") tells the past and is written as
-// "N rutas de entonces", which is not checked. ALL_FEATURES lived in zenith-backend/scripts/generate-openapi.ts,
-// removed with the stale swagger.json it wrote (site/static/reference/openapi.json is the published spec).
-const allFeatures = {
-  saas: true,
-  ai: true,
-  ecommerce: true,
-  gdpr: true,
-  edge: true,
-  events: true,
-  web3: true,
-  federation: true,
-  e2ee_media: true,
-  vectordb: true,
-  iot: true,
-  agents: true,
-  timeseries: true,
-  workflow: true,
-  multiTenant: true,
-  compliance: true,
-  push: true,
-};
+// optional feature on (OPTIONAL_FEATURES, the same list `zen generate docs --all-features` uses). A count inside a
+// dated note ("el 2026-11-10…") tells the past and is written as "N rutas de entonces", which is not checked.
+const allFeatures = Object.fromEntries(OPTIONAL_FEATURES.map((k) => [k, true]));
 const liveAll = routesOf(generateProjectOpenApi({ appId: "miapp", features: allFeatures }));
 for (const [f, t] of Object.entries(text)) {
   for (const m of t.matchAll(/(\d{3}) rutas( con todas las piezas| de entonces)?/g)) {
@@ -132,7 +157,7 @@ for (const [f, t] of Object.entries(text)) {
       else count.public++;
     }
   }
-  const doc = "docs/users/08-referencia-de-la-api.md";
+  const doc = "docs/users/17-referencia-rapida.md";
   const m = text[doc]?.match(/(\d+) son `master`, (\d+) son `user` y (\d+) son públicas/);
   if (!m) fail(`${doc}: falta la frase "N son \`master\`, N son \`user\` y N son públicas"`);
   else if (+m[1] !== count.master || +m[2] !== count.user || +m[3] !== count.public) {
@@ -145,7 +170,7 @@ for (const [f, t] of Object.entries(text)) {
 }
 
 // 3. zen commands in the CLI reference.
-const cliDoc = "docs/users/12-cli-zen.md";
+const cliDoc = "docs/users/19-cli-zen.md";
 const commands = [...new Set([...commandTable().values()].map((c) => c.name))];
 if (!text[cliDoc]) fail(`${cliDoc} no existe`);
 else {
@@ -161,7 +186,7 @@ else {
 }
 
 // 4. Catalog features in the features guide.
-const featuresDoc = "docs/users/05-piezas-y-motores.md";
+const featuresDoc = "docs/users/10-piezas.md";
 const ids = FEATURE_CATALOG.map((e) => e.id);
 const keys = new Set([
   ...ids,
@@ -189,7 +214,7 @@ else {
 
 // 4b. Error codes in the error reference.
 {
-  const errorsDoc = "docs/users/09-errores.md";
+  const errorsDoc = "docs/users/18-errores.md";
   const enumSrc = read("zenith-backend/src/core/errors.ts");
   const body = enumSrc.slice(enumSrc.indexOf("export enum ZenithErrorCode"));
   const codes = [...body.slice(0, body.indexOf("}")).matchAll(/^\s+([A-Z_]+)\s*=\s*(\d+)/gm)];

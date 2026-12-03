@@ -13,7 +13,8 @@
   "docs": {
     "path": "../docs",
     "areas": [
-      { "id": "users", "label": "Uso", "icon": "book", "description": "Crear un backend con zen, usarlo desde una app y la referencia de la API." },
+      { "id": "users", "label": "Uso", "icon": "book", "description": "Crear un backend con zen y usarlo desde una app." },
+      { "id": "referencia", "label": "Referencia de la API", "icon": "code-bracket", "description": "Cada ruta de la API: acceso, parámetros, cuerpo, respuestas y un ejemplo con curl. Generada con zen generate docs." },
       { "id": "agents", "label": "Agentes", "icon": "sparkles", "description": "Reglas, patrones y verificación para agentes de IA que trabajan en Zenith." },
       { "id": "development", "label": "Desarrollo", "icon": "wrench-screwdriver", "description": "Pruebas, CI, OpenAPI, métricas, cadena de suministro y laboratorio." },
       { "id": "investigations", "label": "Investigación", "icon": "beaker", "description": "Decisiones de arquitectura (ADR) y notas de investigación." },
@@ -23,7 +24,7 @@
   "home": { "eyebrow": "Backend como servicio para Deno", "title": "Zenith.", "emphasis": "Un backend que se compone." },
   "markdown": { "mermaid": true },
   "search": { "enabled": true, "languages": ["es", "en"] },
-  "navbar": [{ "label": "API (Redoc)", "href": "pathname:///reference/index.html" }],
+  "navbar": [{ "label": "API", "to": "/docs/referencia" }],
   "repository": "https://github.com/zuccadev-labs/Zenith",
   "cta": { "label": "Empezar", "to": "/docs/users" },
   "footer": "Zenith · licencia MIT"

@@ -229,6 +229,39 @@ Deno.test("generate openapi: the routes the router mounts, never an empty spec",
   ) assert(spec.paths[p], p);
 });
 
+Deno.test("generate docs: a zudocs area per tag, optional pieces marked, same bytes twice", async () => {
+  const dir = await tmp();
+  const args = ["generate", "docs", "--out", "static", "--md-out", "ref", "--all-features"];
+  await inDir(dir, async () => assertEquals(await main(args), 0));
+  const spec = JSON.parse(await Deno.readTextFile(join(dir, "static", "openapi.json")));
+  assertEquals(spec.info.title, "Zenith API");
+  assertEquals(spec.paths["/push"].post["x-zenith-feature"], "push");
+  assertEquals(spec.paths["/login"].post["x-zenith-feature"], undefined);
+  await Deno.stat(join(dir, "static", "zenith.postman.json"));
+  const readme = await Deno.readTextFile(join(dir, "ref", "README.md"));
+  assertMatch(readme, /\(\.\.\/static\/openapi\.json\)/);
+  const pages = [...Deno.readDirSync(join(dir, "ref"))].map((e) => e.name).sort();
+  const before = new Map(
+    pages.map((p) => [p, Deno.readTextFileSync(join(dir, "ref", p))] as const),
+  );
+  const push = pages.find((p) => p.endsWith("-push.md"))!;
+  assertMatch(before.get(push)!, /^---\ntitle: "Push \(API\)"\n[\s\S]*tipo: referencia\n/);
+  assertMatch(before.get(push)!, /## Send a push notification \{#post-push\}/);
+  assertMatch(before.get(push)!, /features\.push: true/);
+  // A stale page of an earlier run goes; a hand-written file stays.
+  await Deno.writeTextFile(
+    join(dir, "ref", "99-old.md"),
+    "---\ngenerado: zen generate docs\n---\n",
+  );
+  await Deno.writeTextFile(join(dir, "ref", "notes.md"), "# Mine\n");
+  await inDir(dir, async () => assertEquals(await main(args), 0));
+  for (const [p, content] of before) {
+    assertEquals(await Deno.readTextFile(join(dir, "ref", p)), content, p);
+  }
+  await assertRejects(() => Deno.stat(join(dir, "ref", "99-old.md")), Deno.errors.NotFound);
+  await Deno.stat(join(dir, "ref", "notes.md"));
+});
+
 /** A fake Zenith server that records what the CLI sends. */
 async function withFakeServer(
   reply: (req: Request) => unknown,

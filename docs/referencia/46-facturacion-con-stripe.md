@@ -1,0 +1,88 @@
+---
+title: "Facturación con Stripe (API)"
+sidebar_label: "Facturación con Stripe"
+description: "Clientes, suscripciones y el webhook de Stripe."
+tipo: referencia
+sidebar_position: 46
+generado: zen generate docs
+---
+
+# Facturación con Stripe
+
+Clientes, suscripciones y el webhook de Stripe.
+
+:::note
+Pieza opcional: estas rutas se montan con `features.saas: true` en `zen.config.ts`.
+:::
+
+| Operación                                                             | Ruta                          | Acceso  |
+| --------------------------------------------------------------------- | ----------------------------- | ------- |
+| [Create a Stripe customer for a user](#post-billing-customers)        | `POST /billing/customers`     | Master  |
+| [Subscribe a Stripe customer to a price](#post-billing-subscriptions) | `POST /billing/subscriptions` | Master  |
+| [Receive Stripe webhook events](#post-billing-webhook)                | `POST /billing/webhook`       | Pública |
+
+## Create a Stripe customer for a user {#post-billing-customers}
+
+`POST /billing/customers`
+
+**Acceso:** master key.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/billing/customers" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Subscribe a Stripe customer to a price {#post-billing-subscriptions}
+
+`POST /billing/subscriptions`
+
+**Acceso:** master key.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/billing/subscriptions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Receive Stripe webhook events {#post-billing-webhook}
+
+`POST /billing/webhook`
+
+**Acceso:** pública, sin credenciales.
+
+Receive Stripe webhook events (Stripe-Signature verified)
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/billing/webhook" \
+  -H "X-Parse-Application-Id: miapp"
+```

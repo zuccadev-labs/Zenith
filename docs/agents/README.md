@@ -13,9 +13,9 @@ abajo. La versión corta está en `AGENTS.md`, en la raíz.
 | Tarea                                | Lee                                                                                                                                  | Contrato legible por máquina                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | Añadir o cambiar una pieza del motor | [Piezas por dentro](../development/01-piezas-por-dentro.md)                                                                          | `zenith-backend/src/traits/catalog.ts`                                         |
-| Añadir o cambiar una ruta            | [Acceso y API keys](../users/04-acceso-y-api-keys.md), [OpenAPI](../development/03-openapi.md)                                       | La OpenAPI generada (`zen generate openapi`)                                   |
-| Añadir un comando de `zen`           | [El comando zen](../users/12-cli-zen.md)                                                                                             | `zenith-cli/commands/registry.ts`                                              |
-| Cambiar un código de error           | [Errores](../users/09-errores.md)                                                                                                    | `zenith-backend/src/core/errors.ts` y `sdk/Typescript/src/core/ZenithError.ts` |
+| Añadir o cambiar una ruta            | [Acceso y API keys](../users/05-seguridad.md), [OpenAPI](../development/03-openapi.md)                                               | La OpenAPI generada (`zen generate openapi`)                                   |
+| Añadir un comando de `zen`           | [El comando zen](../users/19-cli-zen.md)                                                                                             | `zenith-cli/commands/registry.ts`                                              |
+| Cambiar un código de error           | [Errores](../users/18-errores.md)                                                                                                    | `zenith-backend/src/core/errors.ts` y `sdk/Typescript/src/core/ZenithError.ts` |
 | Documentar                           | El [estándar de documentación de zuix](https://github.com/zuccadev-labs/zuix/blob/main/docs/agents/03-documentacion.md) y la regla 8 | `site/zudocs.config.json`                                                      |
 | Publicar                             | [Publicación](../package/README.md)                                                                                                  | `.github/workflows/release.yml`                                                |
 
@@ -56,12 +56,14 @@ abajo. La versión corta está en `AGENTS.md`, en la raíz.
 }
 ```
 
-El router la monta, la OpenAPI la documenta y la prueba de paridad comprueba que coinciden. Después:
-`zen generate docs --out site/static/reference --app-id miapp`, desde una carpeta sin `zen.config.ts`.
+El router la monta, la OpenAPI la documenta y la prueba de paridad comprueba que coinciden. Después se regenera la
+referencia (`docs/referencia/` y `site/static/reference/`) con el comando de
+[La referencia del sitio](../development/03-openapi.md#la-referencia-del-sitio), desde una carpeta sin `zen.config.ts`.
 
 ### Documentación
 
-- En español, en `docs/`, por áreas: `users`, `agents`, `development`, `investigations` y `package`.
+- En español, en `docs/`, por áreas: `users`, `agents`, `development`, `investigations` y `package`. `referencia`
+  sale entera de `zen generate docs` y no se edita a mano.
 - Un documento responde una pregunta, que es su título `#`, seguido de un párrafo que la contesta.
 - Nombre `NN-nombre.md`; `README.md` es la portada del área y lista sus documentos.
 - Primera persona del mantenedor para decisiones («decidí», «lo dejé para después porque…»); impersonal directa
@@ -72,28 +74,28 @@ El router la monta, la OpenAPI la documenta y la prueba de paridad comprueba que
 
 ## No hacer
 
-| En lugar de                                      | Usa                                                            |
-| ------------------------------------------------ | -------------------------------------------------------------- |
-| Registrar un trait fuera de `catalog.ts`         | Su entrada en `zenith-backend/src/traits/catalog.ts`           |
-| `consumes` para una dependencia opcional         | `uses:<capacidad>`                                             |
-| `fetch` directo hacia una URL que viene de fuera | `safeFetch` de `security/outbound-http.ts`                     |
-| Aleatorios, hashes o HMAC propios                | `core/crypto.ts`                                               |
-| Editar `site/static/reference/` a mano           | `zen generate docs --out site/static/reference --app-id miapp` |
-| `deno publish` o `npm publish`                   | Lo mismo con `--dry-run`                                       |
+| En lugar de                                                 | Usa                                                                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Registrar un trait fuera de `catalog.ts`                    | Su entrada en `zenith-backend/src/traits/catalog.ts`                                                  |
+| `consumes` para una dependencia opcional                    | `uses:<capacidad>`                                                                                    |
+| `fetch` directo hacia una URL que viene de fuera            | `safeFetch` de `security/outbound-http.ts`                                                            |
+| Aleatorios, hashes o HMAC propios                           | `core/crypto.ts`                                                                                      |
+| Editar `docs/referencia/` o `site/static/reference/` a mano | `zen generate docs` ([La referencia del sitio](../development/03-openapi.md#la-referencia-del-sitio)) |
+| `deno publish` o `npm publish`                              | Lo mismo con `--dry-run`                                                                              |
 
 ## Verificación
 
-| Comando                                                                                                   | Comprueba                                                                        |
-| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `deno fmt --check src/ tests/`, `deno lint src/`, `deno check --frozen src/mod.ts` (en `zenith-backend/`) | Formato, lint y tipos del motor                                                  |
-| `deno test --allow-all --no-check --unstable-kv --frozen tests/unit/` (en `zenith-backend/`)              | Pruebas unitarias                                                                |
-| `deno task test:integration` (en `zenith-backend/`)                                                       | Integración; necesita MongoDB ([Pruebas](../development/02-pruebas.md))          |
-| `deno test --allow-all --no-check --unstable-kv --frozen` (en `zenith-cli/`)                              | El CLI, con `zen init` y `zen dev` de punta a punta                              |
-| `npx tsc --noEmit -p .` y `npm test` (en `sdk/Typescript/`)                                               | Tipos del SDK de cliente y sus pruebas, sobre la compilación                     |
-| `deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts`             | Que la documentación cubre rutas, comandos, piezas, errores y versiones          |
-| `node <zuix>/zudocs/bin/zudocs.mjs verify --strict --config site/zudocs.config.json`                      | Estructura, enlaces y anclas de `docs/`                                          |
-| `deno fmt --check --config deno.docs.json` (en la raíz)                                                   | Formato del Markdown de `docs/` y la raíz (120 columnas, sin reajustar la prosa) |
-| `deno publish --dry-run --allow-dirty` (en `zenith-backend/` y `zenith-cli/`)                             | Que los paquetes de JSR se pueden publicar                                       |
+| Comando                                                                                                   | Comprueba                                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deno fmt --check src/ tests/`, `deno lint src/`, `deno check --frozen src/mod.ts` (en `zenith-backend/`) | Formato, lint y tipos del motor                                                                                                              |
+| `deno test --allow-all --no-check --unstable-kv --frozen tests/unit/` (en `zenith-backend/`)              | Pruebas unitarias                                                                                                                            |
+| `deno task test:integration` (en `zenith-backend/`)                                                       | Integración; necesita MongoDB ([Pruebas](../development/02-pruebas.md))                                                                      |
+| `deno test --allow-all --no-check --unstable-kv --frozen` (en `zenith-cli/`)                              | El CLI, con `zen init` y `zen dev` de punta a punta                                                                                          |
+| `npx tsc --noEmit -p .` y `npm test` (en `sdk/Typescript/`)                                               | Tipos del SDK de cliente y sus pruebas, sobre la compilación                                                                                 |
+| `deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts`             | Que la documentación cubre rutas, comandos, piezas, errores y versiones, y que la referencia de la API es la que escribe `zen generate docs` |
+| `node <zuix>/zudocs/bin/zudocs.mjs verify --strict --config site/zudocs.config.json`                      | Estructura, enlaces y anclas de `docs/`                                                                                                      |
+| `deno fmt --check --config deno.docs.json` (en la raíz)                                                   | Formato del Markdown de `docs/` y la raíz (120 columnas, sin reajustar la prosa)                                                             |
+| `deno publish --dry-run --allow-dirty` (en `zenith-backend/` y `zenith-cli/`)                             | Que los paquetes de JSR se pueden publicar                                                                                                   |
 
 ## Cuando falta algo
 

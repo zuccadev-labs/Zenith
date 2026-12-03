@@ -89,7 +89,7 @@ momento.
 | Standard Webhooks (la elegida)                           | Especificación neutral, firma el id del mensaje, bibliotecas oficiales en nueve lenguajes; la adoptan los proveedores nuevos | Cambio incompatible con el formato de ADR-016                                                                                                                     |
 | Mantener la firma de Stripe (ADR-016)                    | Es más conocida                                                                                                              | Es de un proveedor: no firma el id del mensaje, usa hex y no tiene bibliotecas neutrales                                                                          |
 | Reutilizar la cola de trabajos (`queue`) tal como estaba | Ya existía                                                                                                                   | Guardaba los trabajos en memoria y no los recargaba al reiniciar. Extraje el mecanismo de reclamo a `core/outbox.ts`, y ahora la cola y los webhooks lo comparten |
-| Un proxy de salida (smokescreen)                         | Es la protección SSRF completa: elimina la carrera entre la resolución y la conexión (DNS rebinding)                         | Es infraestructura, no código de Zenith; queda recomendado en [Webhooks y hooks](../../users/06-webhooks-y-hooks.md)                                              |
+| Un proxy de salida (smokescreen)                         | Es la protección SSRF completa: elimina la carrera entre la resolución y la conexión (DNS rebinding)                         | Es infraestructura, no código de Zenith; queda recomendado en [Webhooks y hooks](../../users/09-webhooks-y-hooks.md)                                              |
 
 ## Consecuencias
 
@@ -120,6 +120,6 @@ momento.
 - `zenith-backend/src/traits/webhooks/`, `src/traits/cloud/hooks.trait.ts`, `src/traits/events/event-bus.trait.ts`
 - `zenith-backend/src/security/outbound-http.ts`, `src/security/webhook-signature.ts`, `src/security/sanitize.ts`
 - `zenith-backend/src/core/net.ts`, `src/core/lifecycle.ts`, `src/core/outbox.ts`
-- Guía de uso: [Webhooks y hooks](../../users/06-webhooks-y-hooks.md)
+- Guía de uso: [Webhooks y hooks](../../users/09-webhooks-y-hooks.md)
 - [ADR-016](./16-shared-crypto-and-single-api-keys.md)
 - Standard Webhooks 1.0: https://www.standardwebhooks.com/

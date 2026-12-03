@@ -1,0 +1,159 @@
+---
+title: "Workspaces (API)"
+sidebar_label: "Workspaces"
+description: "Miembros e invitaciones de un workspace."
+tipo: referencia
+sidebar_position: 30
+generado: zen generate docs
+---
+
+# Workspaces
+
+Miembros e invitaciones de un workspace.
+
+| Operación                                                                   | Ruta                                            | Acceso  |
+| --------------------------------------------------------------------------- | ----------------------------------------------- | ------- |
+| [Invitar Miembro al Workspace](#post-zen-workspace-workspaceid-invitations) | `POST /zen/workspace/{workspaceId}/invitations` | Usuario |
+| [Listar Miembros del Workspace](#get-zen-workspace-workspaceid-members)     | `GET /zen/workspace/{workspaceId}/members`      | Usuario |
+| [Aceptar Invitación](#post-zen-workspace-invitations-accept)                | `POST /zen/workspace/invitations/accept`        | Usuario |
+| [Obtener Miembro por ID](#get-zen-workspace-members-objectid)               | `GET /zen/workspace/members/{objectId}`         | Usuario |
+| [Actualizar rol/estado del Miembro](#put-zen-workspace-members-objectid)    | `PUT /zen/workspace/members/{objectId}`         | Usuario |
+| [Eliminar Miembro del Workspace](#delete-zen-workspace-members-objectid)    | `DELETE /zen/workspace/members/{objectId}`      | Usuario |
+
+## Invitar Miembro al Workspace {#post-zen-workspace-workspaceid-invitations}
+
+`POST /zen/workspace/{workspaceId}/invitations`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre        | En   | Tipo     | Requerido |
+| ------------- | ---- | -------- | --------- |
+| `workspaceId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/workspace/<workspaceId>/invitations" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Listar Miembros del Workspace {#get-zen-workspace-workspaceid-members}
+
+`GET /zen/workspace/{workspaceId}/members`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre        | En   | Tipo     | Requerido |
+| ------------- | ---- | -------- | --------- |
+| `workspaceId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/workspace/<workspaceId>/members" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Aceptar Invitación {#post-zen-workspace-invitations-accept}
+
+`POST /zen/workspace/invitations/accept`
+
+**Acceso:** usuario con sesión.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/workspace/invitations/accept" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Obtener Miembro por ID {#get-zen-workspace-members-objectid}
+
+`GET /zen/workspace/members/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Actualizar rol/estado del Miembro {#put-zen-workspace-members-objectid}
+
+`PUT /zen/workspace/members/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Eliminar Miembro del Workspace {#delete-zen-workspace-members-objectid}
+
+`DELETE /zen/workspace/members/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```

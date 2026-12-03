@@ -57,7 +57,7 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   comments, the blog and forum, calendar and email sync, search, CSV export and GraphQL (through the
   same ACL and CLP as `/classes`). The rest (ERP writes, automation, infrastructure) stays master-only,
   so from a browser it fails. The server's table, piece by piece, is in the access docs
-  (`docs/users/04-acceso-y-api-keys.md`).
+  (`docs/users/05-seguridad.md`).
 - **API keys** (`restApiKey`): an `sk_` key belongs in trusted backends, never in a browser. A key
   only does what its scopes allow. Created without `--scopes`, it gets its type's defaults: a `pk_`
   key then reads and its writes answer 403; with explicit scopes it does what they say.

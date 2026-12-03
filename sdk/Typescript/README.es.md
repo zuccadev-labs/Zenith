@@ -56,7 +56,7 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   facturas, notificaciones, favoritos, etiquetas, workspace, vistas, notas y comentarios, blog y foro, la
   sincronización de calendario y correo, la búsqueda, la exportación CSV y GraphQL (con el mismo ACL y CLP que
   `/classes`). Lo demás (escribir en el ERP, automatizaciones, infraestructura) sigue siendo de master, así que
-  desde un navegador falla. La tabla del servidor, pieza por pieza, está en `docs/users/04-acceso-y-api-keys.md`.
+  desde un navegador falla. La tabla del servidor, pieza por pieza, está en `docs/users/05-seguridad.md`.
 - **API keys** (`restApiKey`): una key `sk_` va en backends de confianza, nunca en un navegador. Una key solo
   hace lo que permiten sus scopes. Creada sin `--scopes`, recibe los de su tipo por defecto: una key `pk_`
   entonces lee y sus escrituras responden 403; con scopes explícitos hace lo que estos dicen.

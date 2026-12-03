@@ -1,0 +1,216 @@
+---
+description: "Crear, leer, actualizar y borrar objetos con /classes o ZenithObject; operaciones sobre campos, tipos de datos, punteros y lotes."
+tipo: guia
+---
+
+# Objetos
+
+Un objeto es un registro de una clase: un conjunto de campos con nombre, como `{ "title": "Comprar leche", "done":
+false }`. Lo creas, lo lees, lo cambias y lo borras con `ZenithObject` del SDK de cliente o con la ruta
+`/classes/<Clase>`, igual que en Parse Server.
+
+Los ejemplos usan la clase `Todo` de [Primeros pasos](./01-primeros-pasos.mdx), con la sesión de un usuario ya
+iniciada. Por curl, `$SESSION` es su token de sesión.
+
+## Crear un objeto
+
+```ts title="SDK"
+import { ZenithObject } from "@zuccadev-labs/zenith-client";
+
+const todo = new ZenithObject("Todo");
+todo.set({ title: "Comprar leche", done: false, priority: 2 });
+await todo.save();
+console.log(todo.id, todo.createdAt);
+```
+
+```bash title="curl"
+curl -X POST http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Comprar leche", "done": false, "priority": 2}'
+```
+
+Responde 201 con el objeto guardado y su dirección en la cabecera `Location`:
+
+```json
+{
+  "title": "Comprar leche",
+  "done": false,
+  "priority": 2,
+  "ACL": { "<id de alice>": { "r": true, "w": true } },
+  "createdAt": "2026-12-03T10:00:00.000Z",
+  "updatedAt": "2026-12-03T10:00:00.000Z",
+  "objectId": "6750c0ffee0000000000abcd"
+}
+```
+
+El servidor pone `objectId`, `createdAt` y `updatedAt`; si los mandas, los ignora. Sin `ACL`, el objeto es solo de
+quien lo crea ([Seguridad](./05-seguridad.md#acl)).
+
+:::note[Diferente de Parse]
+Parse Server responde solo con `objectId` y `createdAt`; Zenith devuelve el objeto entero. Y un objeto sin ACL no
+es público: es de su creador.
+:::
+
+## Leer un objeto
+
+```ts title="SDK"
+const todo = await new ZenithQuery("Todo").get("6750c0ffee0000000000abcd");
+todo.get("title"); // "Comprar leche"
+```
+
+```bash title="curl"
+curl http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION"
+```
+
+Si el objeto no existe, o existe pero no puedes leerlo, responde 404 con el código 101. Las dos respuestas son
+iguales a propósito: así nadie averigua qué objetos existen.
+
+Si ya tienes el objeto en memoria, `todo.fetch()` lo vuelve a leer del servidor.
+
+## Actualizar un objeto
+
+Cambia los campos que quieras y guarda. Solo viajan los campos que has tocado; los demás se quedan como estaban.
+
+```ts title="SDK"
+todo.set("done", true);
+await todo.save();
+```
+
+```bash title="curl"
+curl -X PUT http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" -d '{"done": true}'
+```
+
+Responde 200 con el objeto entero, ya actualizado. Para cambiarlo necesitas permiso de escritura en su ACL; sin él,
+la respuesta es el mismo 404 de antes.
+
+## Operaciones sobre campos
+
+Una operación cambia un campo en el servidor sin que tengas que leerlo antes. Sirve para contadores y listas que
+varios clientes tocan a la vez.
+
+| Operación   | SDK                             | JSON                                      |
+| ----------- | ------------------------------- | ----------------------------------------- |
+| `Increment` | `todo.increment("priority", 1)` | `{"__op": "Increment", "amount": 1}`      |
+| Restar      | `todo.decrement("priority")`    | `{"__op": "Increment", "amount": -1}`     |
+| `AddUnique` | `todo.addUnique("tags", ["a"])` | `{"__op": "AddUnique", "objects": ["a"]}` |
+| `Remove`    | `todo.remove("tags", ["a"])`    | `{"__op": "Remove", "objects": ["a"]}`    |
+| `Add`       | No tiene método                 | `{"__op": "Add", "objects": ["a"]}`       |
+| `Delete`    | `todo.unset("tags")`            | `{"__op": "Delete"}`                      |
+
+```ts title="SDK"
+todo.increment("priority");
+todo.addUnique("tags", ["casa", "compras"]);
+await todo.save();
+```
+
+```bash title="curl"
+curl -X PUT http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" \
+  -d '{"priority": {"__op": "Increment", "amount": 1}, "tags": {"__op": "AddUnique", "objects": ["casa"]}}'
+```
+
+- `Increment`, `AddUnique`, `Remove` y `Delete` se aplican de forma atómica en la base de datos.
+- `Add` calcula la lista nueva y la guarda entera: dos `Add` simultáneos pueden perder uno. Si los elementos no se
+  repiten, usa `AddUnique`.
+- Cada operación sobre una lista admite hasta 1000 elementos.
+- Al crear un objeto, una operación se convierte en su valor: `Increment` de 1 guarda `1`.
+
+Para sumar a un solo campo también tienes `POST /classes/Todo/<objectId>/Increment` con `{"priority": 1}`, que
+responde `{"priority": <valor nuevo>}`.
+
+:::caution
+`AddRelation` y `RemoveRelation` no existen: responden 400 con el código 107. Para relaciones de muchos a muchos,
+guarda una lista de punteros o una clase intermedia.
+:::
+
+## Borrar un objeto
+
+```ts title="SDK"
+await todo.destroy();
+```
+
+```bash title="curl"
+curl -X DELETE http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION"
+```
+
+Responde 200 con `{}`. Borrar necesita permiso de escritura, como actualizar.
+
+## Tipos de datos
+
+Un campo puede guardar cualquier valor JSON. El esquema de la clase dice qué tipo espera cada uno:
+
+| Tipo      | Ejemplo                                                        |
+| --------- | -------------------------------------------------------------- |
+| `String`  | `"Comprar leche"`                                              |
+| `Number`  | `2`, `3.5`                                                     |
+| `Boolean` | `true`                                                         |
+| `Array`   | `["casa", "compras"]`                                          |
+| `Object`  | `{"color": "azul"}`                                            |
+| `Pointer` | `{"__type": "Pointer", "className": "_User", "objectId": "…"}` |
+| `Date`    | `"2026-12-03T10:00:00.000Z"` (texto ISO 8601)                  |
+
+Al guardar, el servidor comprueba los campos marcados como obligatorios (`required`) y que los `Number` y los
+`Boolean` lleven ese tipo; si no, responde 400 con el código 142. Los demás tipos no se comprueban.
+
+Los nombres de campo empiezan por una letra y llevan letras, números o `_`, hasta 128 caracteres. Dentro de un
+`Object`, una clave no puede empezar por `$` ni llevar un punto (código 121).
+
+:::caution
+Guarda las fechas como texto ISO 8601 si vas a ordenarlas o filtrarlas. El formato de Parse
+`{"__type": "Date", "iso": "…"}` se guarda tal cual, como un objeto, y no se compara como fecha.
+:::
+
+## Punteros
+
+Un **puntero** enlaza un objeto con otro. Por ejemplo, el dueño de una tarea:
+
+```ts title="SDK"
+todo.set("owner", ZenithObject.pointer("_User", user.id!));
+await todo.save();
+```
+
+```json title="JSON"
+{ "owner": { "__type": "Pointer", "className": "_User", "objectId": "k8Jd2…" } }
+```
+
+Al consultar, `include` cambia el puntero por el objeto al que apunta, si puedes leerlo
+([Consultas](./03-consultas.md#incluir-objetos-relacionados)). Un objeto que ya tienes en memoria da su puntero con
+`todo.toPointer()`.
+
+## Lotes
+
+`POST /batch` manda varias operaciones en una sola petición:
+
+```bash title="curl"
+curl -X POST http://localhost:1337/batch \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" -d '{
+    "requests": [
+      {"method": "POST", "path": "/classes/Todo", "body": {"title": "Pan", "done": false}},
+      {"method": "PUT", "path": "/classes/Todo/6750c0ffee0000000000abcd", "body": {"done": true}}
+    ]
+  }'
+```
+
+Responde una lista con un resultado por operación, en el mismo orden: `{"success": …}` o
+`{"error": {"code": …, "error": "…"}}`.
+
+- De 1 a 50 operaciones por lote.
+- Solo rutas de `/classes`, con `POST`, `GET`, `PUT` o `DELETE`. La ruta puede llevar el prefijo de montaje
+  (`/parse/classes/…`), como la mandan los SDK de Parse.
+- Las operaciones se ejecutan una a una, sin transacción: si una falla, las anteriores ya están hechas y las
+  siguientes se intentan igual.
+- Cada operación pasa por los mismos permisos que si llegara sola.
+
+## Relacionado
+
+- [Consultas](./03-consultas.md): buscar objetos.
+- [Seguridad](./05-seguridad.md): quién puede leer y cambiar cada objeto.
+- [Cloud Code](./07-cloud-code.md): validar o cambiar un objeto antes de guardarlo.
+- [Errores](./18-errores.md).

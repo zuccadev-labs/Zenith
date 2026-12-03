@@ -79,6 +79,16 @@
 
 ### Changed
 
+- `zen generate docs` writes the API reference as a zudocs area (`--md-out`, default `./docs/referencia`): a README
+  and one page per tag with front matter, each operation with its access, parameters and body fields as tables,
+  responses, a curl example and a localhost note on master routes; stable anchors from method and path. With
+  `--all-features` every optional piece is documented and its routes carry `x-zenith-feature`. `--assets-url` and
+  `--errors-url` set the links to the downloads and the error codes. The site publishes it as "Referencia de la API"
+  (308 routes, including `/push`, `/e2ee/keys` and the other optional pieces) instead of the Redoc portal.
+- The generated spec is titled "Zenith API" (it said "Zenith Universal Business API"), its contact URL is
+  `https://github.com/zuccadev-labs/Zenith`, and tags carry Spanish descriptions of what they really serve.
+- `tools/docs-coverage.ts` rebuilds the reference with the CLI's own code and fails when `docs/referencia/`,
+  `openapi.json` or `zenith.postman.json` differ byte for byte from what is committed.
 - Terraform (`infra/terraform`): AWS provider 6.74, modules `eks` 21, `vpc` 6, `alb` 10, `s3-bucket` 5, `acm` 6 and
   `iam` 6, Kubernetes 1.37. With `eks` 21 the nodes allow one IMDS hop, so the AWS Load Balancer Controller needs
   `vpcId` and `region`. The VPC CNI IRSA role now trusts `kube-system:aws-node`.
@@ -108,6 +118,8 @@
 
 ### Removed
 
+- `zen generate docs` no longer writes the Redoc portal (`index.html`, loaded from a CDN) or the raw `api/*.md` pages,
+  and the invented tag descriptions (Web3, gRPC, ZeroMQ, Edge, Federation, Event Streaming…) are gone.
 - `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated (`process_payment` answered without
   charging).
 - The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of

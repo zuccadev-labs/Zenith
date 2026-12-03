@@ -8,7 +8,7 @@ estado: histórica
 
 > **Archivado el 2026-11-26.** Describe una migración a un servicio alojado, con una herramienta
 > (`zenith-cli migrate parse-server`) que no existe. Lo vigente:
-> [Migrar desde Parse Server](../10-migrar-desde-parse-server.md).
+> [Migrar desde Parse Server](../16-migrar-desde-parse-server.md).
 
 La escribí para equipos que tuvieran Parse Server en producción. Calculaba de 2 a 4 semanas para una app típica,
 con 1 a 3 personas, y contaba con una herramienta, `zenith-cli migrate parse-server`, prevista para la fase 4.0. La

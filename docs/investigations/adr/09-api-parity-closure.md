@@ -8,7 +8,7 @@ fecha: 2026-06-06
 # ADR-009 — Cerrar la paridad con la API REST de Parse Server
 
 > **Nota del 2026-11-26.** Superada: `/batch` y `/jobs`, que aquí figuran como pendientes, ya existen, y varias rutas
-> que da por hechas (`/config`, `/serverInfo`) no. Lo vigente: [Migrar desde Parse Server](../../users/10-migrar-desde-parse-server.md).
+> que da por hechas (`/config`, `/serverInfo`) no. Lo vigente: [Migrar desde Parse Server](../../users/16-migrar-desde-parse-server.md).
 
 Me comprometí a cerrar en la fase 4.0 los tres huecos que quedaban para igualar la API REST de Parse Server:
 `/batch`, `/jobs` y `/cloud_code/jobs`.
@@ -65,5 +65,5 @@ en `traits/cloud/cloudcode.trait.ts`, no en los traits nuevos que preveía esta 
 
 ## Referencias
 
-- [Migrar desde Parse Server](../../users/10-migrar-desde-parse-server.md): lo vigente.
+- [Migrar desde Parse Server](../../users/16-migrar-desde-parse-server.md): lo vigente.
 - `docs/development/03_api_parity_audit.md`: la auditoría de paridad; ya no existe.

@@ -63,9 +63,54 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
 - **Cuotas y métricas por celda:** CPU y peticiones por celda, y contadores en `observability`.
 
+## Huecos de compatibilidad con Parse
+
+Lo que la guía de uso dice al lector como límite ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#lo-que-falta)),
+con lo que hay detrás en el código:
+
+- **Roles de `_Role`.** `engine-auth.ts` devuelve `roles: []` en las dos identidades (sesión y token de acceso) y
+  nadie implementa `resolveUserRoles`, el gancho que `pipeline.ts` llamaría. Las entradas `role:<nombre>` solo se
+  cumplen con los grupos de engine-auth (`callerFields` en `router.ts` une roles y grupos). `Zen.DB` sí consulta
+  `_Role.users` al leer (`_getUserRoles` en `core/cloud.ts`), así que Cloud Code y HTTP no ven los mismos roles.
+- **Un usuario no cambia su propio `_User`.** El router reescribe `PUT /users/:id` a `/classes/_User/:id`, y las
+  clases con `_` son solo de la master key.
+- **Fechas.** `{"__type": "Date", "iso": …}` no se decodifica en `/classes`: se guarda y se compara como objeto. El
+  `db` guarda `createdAt` y `updatedAt` como texto ISO al crear, pero el adaptador de MongoDB pone un `Date` en
+  `updatedAt` al actualizar, así que filtrar por `updatedAt` con texto deja de encontrar los objetos actualizados.
+- **Relaciones.** `AddRelation` y `RemoveRelation` responden 107 (`applyOps`); `$relatedTo` lo rechaza
+  `clientWhere`.
+- **`include`** acepta solo nombres de campo de un nivel (`fieldList`).
+- **Geo.** `$nearSphere` y `$within` pasan `crud.guard.ts`, pero el `GeoPoint` se guarda como objeto y nada crea un
+  índice `2dsphere`.
+- **Sin `/aggregate`, `distinct`, `/config`, `/serverInfo`, `/purge` ni listar `/sessions`.**
+- **Registro.** El email es obligatorio; `authData`, usuarios anónimos y OAuth no existen.
+- **`/schemas`** lee `clp`, no `classLevelPermissions`, y solo valida `required` y los tipos `Number` y `Boolean`.
+  `DELETE /schemas/:className` quita la clase del mapa en memoria de la instancia, pero no de `_SCHEMA`: la
+  siguiente lectura la vuelve a cargar.
+- **El ACL vuelve con `r`/`w`** (`normalizeAcl`), no con `read`/`write` como en Parse.
+- **`POST /jobs/:jobName`** comprueba `listFunctions()` y ejecuta una función con ese nombre, no un job registrado
+  con `Zen.Cloud.job`. No lo documento en la guía hasta arreglarlo.
+- **`Zen.DB.insert`** escribe directamente en el adaptador: sin ACL por defecto, sin CLP, sin triggers y sin
+  normalizar el ACL. La guía lo avisa en [Cloud Code](../users/07-cloud-code.md).
+
+## Lo que la guía de uso no ha comprobado
+
+Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
+
+- **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
+- **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
+  conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
+  (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
+- **Medios:** una llamada real entre navegadores (las pruebas comprueban la señalización con WebSockets reales, no
+  WebRTC) y las salas SFrame con la pieza encendida.
+- **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
+  el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
+- **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).
+- **Calendario y correo:** ver [Acceso por pieza](./11-acceso-por-pieza.md#lo-que-no-he-comprobado).
+
 ## Lo que sigue siendo de la master key, a propósito
 
-Está en [Acceso y API keys](../users/04-acceso-y-api-keys.md#qué-rutas-están-abiertas-a-usuarios), pieza por pieza
+Está en [Acceso por pieza](./11-acceso-por-pieza.md), pieza por pieza
 y con su razón. Los dos casos que se podrían abrir más adelante con trabajo previo:
 
 - **Reservar un slot de calendario** (`POST /zen/calendar/slots/:objectId/book`): crea un evento en el calendario de
@@ -107,6 +152,51 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### La guía de uso, al estilo de la documentación de Parse (2026-12-03)
+
+Reescribí `docs/users/` para quien usa Zenith: segunda persona, un ejemplo (`Todo`) en todas las páginas, el SDK y
+curl uno junto al otro y las diferencias con Parse en una nota por tema. Páginas nuevas: Objetos, Consultas, Cloud
+Code y Producción; Acceso y API keys pasó a Seguridad, con ACL, CLP y roles. La revisión pieza por pieza del acceso
+y las clases de las piezas pasaron a [Acceso por pieza](./11-acceso-por-pieza.md), los detalles de ScyllaDB a
+[Piezas por dentro](./01-piezas-por-dentro.md#scylladb-como-base-de-datos) y lo que el código no hace a
+[Huecos de compatibilidad con Parse](#huecos-de-compatibilidad-con-parse). Corregí contra el código que `/forum`
+edita categorías en `PUT /zen/forum/categories/:objectId`, no en `PUT /zen/forum/categories`.
+
+Las notas de historia que la guía contaba y ya no cuenta:
+
+- **Plugins en desarrollo.** Antes, en desarrollo, un plugin alterado solo se saltaba con un aviso y hacía falta
+  `ZENITH_STRICT_PLUGINS=true` para detener el arranque. Lo cambié porque un hash que no cuadra es justo lo que el
+  lock tiene que parar, también en la máquina de quien desarrolla. `ZENITH_STRICT_PLUGINS` ya no hace nada y avisa
+  de que está obsoleta; `ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` es la salida explícita para desarrollo, y en
+  producción se ignora.
+- **`zen compile`.** Antes el binario cargaba los plugins dos veces, la copia enlazada y la del disco, y la enlazada
+  se ejecutaba antes de comprobar nada.
+- **API key rechazada.** Antes una API key que no valía se descartaba en silencio y la petición seguía como el
+  usuario de la sesión.
+- **`verifyEmail` y `linkWith` del SDK.** Antes llamaban a la ruta y recibían un 404 o un 400 con el código 201
+  («A password is required.»), que no explicaba nada. Los dejé en el SDK, en lugar de quitarlos, para que el código
+  que ya los usa siga compilando. Preferí que la recuperación de contraseña y la verificación respondan 501 a que
+  funcionen a medias.
+- **`Zen.API.defineRoute` y `express`.** Hasta entonces ni una ni otra servían nada: guardaban las rutas en listas
+  que nadie leía. Decidí unirlas en lugar de retirar `express`, porque las dos ya prometían lo mismo. `requireApiKey`
+  se describía como «el nombre de la cabecera o el valor»; ahora cualquier valor que no sea `false` pide una API key.
+- **`onLiveQueryEvent`** era un alias de `afterLiveQueryEvent`; quien lo usaba para filtrar eventos de objetos tiene
+  que pasar a `afterLiveQueryEvent`.
+- **Clases de las piezas.** Antes las piezas llamaban a un `cloud.defineSchema` que no existe (el detalle está en
+  [Acceso por pieza](./11-acceso-por-pieza.md#clases-de-las-piezas-del-motor)).
+- **Neo4j.** Antes el arranque conectaba un adaptador simulado de Neo4j, con `unsafe_default` como contraseña si
+  faltaba `NEO4J_PASSWORD`; lo quité, así que `NEO4J_URI`, `NEO4J_USER` y `NEO4J_PASSWORD` ya no se leen.
+- **celld.** Un celld que no responde, que tarda o que rechaza el token salía como 400 `bad_request`; ahora es 502
+  `remote` o 504 `timeout`.
+- **Claves E2EE.** Antes `POST /e2ee/keys` generaba el par en el servidor y tiraba la privada, así que la clave no
+  servía para nada; lo rediseñé para que la genere el cliente. Las claves generadas por el servidor antes de ese
+  cambio no se sirven.
+- **Facturación.** Sin `STRIPE_API_KEY` o `STRIPE_WEBHOOK_SECRET`, el servidor caía en una clave inventada y en una
+  verificación de firma que aceptaba cualquier cosa. El servidor llamaba a `consumeQuota`, pero ninguna pieza daba
+  esa capacidad, así que no se contaba nada.
+- **Tienda.** Hasta la versión de las funciones `store_*` con validador, el plugin las definía sin él, así que por
+  HTTP solo las llamaba la master key y cada proyecto las envolvía en funciones propias; esas siguen funcionando.
+
 ### Tono de la documentación y versiones al día (2026-12-03)
 
 **Documentación.** Revisé las 117 páginas contra el estándar de zuix. Las investigaciones previas, los ADR y el
@@ -142,7 +232,7 @@ con el commit de la rama que la precedió. `verify --strict` y el build dan 0 er
 
 **Acceso de usuarios.** Revisé las rutas `master` pieza por pieza y abrí las que guardan datos con dueño, con su
 comprobación en el handler, listas de campos que rechazan lo demás (142) y 404 para lo ajeno
-([Acceso y API keys](../users/04-acceso-y-api-keys.md#qué-rutas-están-abiertas-a-usuarios)): notificaciones,
+([Acceso por pieza](./11-acceso-por-pieza.md)): notificaciones,
 favoritos y etiquetas, workspace, sesiones de agentes (`userAccess`), instalaciones desde el dispositivo, vistas,
 notas, tareas, comentarios y adjuntos, timeline, blog y foro (con acceso premium y categorías privadas), claves
 públicas E2EE (el servidor ya no genera ni tira claves privadas), CRM, lectura de órdenes y facturas del ERP,
@@ -196,7 +286,7 @@ OpenAPI y los códigos de error que nadie usaba se usan o se quitaron.
   app que cada réplica lee con un cursor _tailable_ (`traits/realtime/fanout.ts`). Se elige con
   `liveQuery.fanout` (`local` o `mongo`; `mongo` por defecto en producción) o `ZENITH_LIVEQUERY_FANOUT`. No hace falta
   Redis ni NATS. Lo prueban dos réplicas de la misma app contra MongoDB 9 en `realtime-e2e.test.ts`
-  ([LiveQuery](../users/13-livequery.md)).
+  ([LiveQuery](../users/08-livequery.md)).
 - **`Zen.DB` no funcionaba.** `ZenAppRegistry` no se llenaba en ningún sitio, así que toda llamada lanzaba «not
   initialized». Ahora `createZenithApp` registra el adaptador y LiveQuery de cada app, y las escrituras de `Zen.DB`
   generan eventos con el objeto de antes.
@@ -207,7 +297,7 @@ OpenAPI y los códigos de error que nadie usaba se usan o se quitaron.
   socket, no duplica una suscripción repetida y borra los canales vacíos.
 - **Compartir archivos.** `PUT /zen/files/:filename/acl`: quien puede escribir el ACL de un `_File` (quien lo subió)
   lo sustituye, y los usuarios a los que da lectura piden su propia URL firmada
-  ([Archivos](../users/03-archivos.md)).
+  ([Archivos](../users/06-archivos.md)).
 - **Lo que el árbol no debe llevar.** `.gitignore` deja fuera los binarios de `zen compile` (`*.exe`,
   `zenith-backend/bin/`) y el estado local de las celdas (`.zenith/cells/`); las pruebas de integración guardan las
   celdas en un directorio temporal.
@@ -523,7 +613,7 @@ ScyllaDB, RustFS, LuxDB y engine-auth locales (receta en [Pruebas](./02-pruebas.
   en una URL acaban en logs de proxies y servidores; solo `POST /login`.
 - **`/functions/:name` se abre por función (hecho el 2026-11-11).** Con el validador de Parse (`requireUser`, roles,
   `fields`) o `public: true`; sin validador sigue siendo solo master ([ADR-013](../investigations/adr/13-composition-and-access.md)). Ver
-  [Webhooks y Cloud Code Hooks](../users/06-webhooks-y-hooks.md).
+  [Webhooks y Cloud Code Hooks](../users/09-webhooks-y-hooks.md).
 
 ### Validadores y triggers de `Zen.Cloud` (2026-11-11)
 

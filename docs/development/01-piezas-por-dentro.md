@@ -7,7 +7,7 @@ tipo: guia
 
 Una pieza es un trait de barrits con su entrada en el catálogo; un motor externo se acopla con un trait adaptador
 que publica una capacidad. Qué piezas hay y cómo se encienden está en
-[Piezas y motores](../users/05-piezas-y-motores.md).
+[Piezas y motores](../users/10-piezas.md).
 
 ## Añadir una pieza
 
@@ -73,3 +73,45 @@ Reglas:
   un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.1`, `@zuccadev-labs/zutool-ffi@^0.1.0`); la
   versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
   entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.
+
+## Sesiones de engine-auth
+
+Cómo guarda Zenith una sesión de Parse respaldada por engine-auth (la guía de uso está en
+[Usuarios y sesiones](../users/04-usuarios-y-sesiones.md); el código, en `zenith-backend/src/traits/auth/engine-auth.ts`):
+
+- El `sessionToken` (`r:` y 64 caracteres hexadecimales) es un identificador opaco. `_Session` solo guarda su
+  SHA-256, el refresh token de engine-auth sellado con AES-256-GCM (`sessionKey`) y la identidad del último token
+  de acceso verificado. Un cliente de Parse nunca ve un token de engine-auth.
+- Mientras el token de acceso está vigente, una petición se resuelve desde `_Session`, con una caché de 5 s por
+  instancia. Después, una sola instancia lo renueva bajo un arrendamiento (`updateIf`), para que dos peticiones
+  simultáneas no presenten el mismo refresh token: engine-auth lo tomaría como un robo y cerraría la sesión.
+- Funciona sobre MongoDB y sobre ScyllaDB, donde el arrendamiento es una transacción ligera (`IF`); con ScyllaDB solo
+  lo he probado con un cliente simulado ([abajo](#scylladb-como-base-de-datos)).
+
+## ScyllaDB como base de datos
+
+Con `databaseURI` `scylla://host:9042` (o `cassandra://`) la pieza `database` usa `ScyllaAdapter`. Lo que hay que
+saber:
+
+- **Tablas:** cada clase es una tabla con clave primaria `id`, que es el `objectId` de Zenith. Los nombres de clase
+  y de campo tienen que ser identificadores CQL simples (letras, números y `_`); otro nombre se rechaza en vez de
+  acabar dentro de la sentencia. Los valores van siempre como parámetros de una sentencia preparada.
+- **Filtros:** igualdad y `$lt`, `$lte`, `$gt`, `$gte` y `$in`. Un filtro por algo que no sea `objectId` lleva
+  `ALLOW FILTERING`: funciona, pero recorre la tabla. Para clases grandes hace falta un índice o una tabla pensada
+  para esa consulta.
+- **`updateIf`** usa transacciones ligeras: `UPDATE … WHERE id = ? IF <condiciones>`, y solo se da por hecho si
+  Scylla responde `[applied] = true`. CQL no sabe sumar a una columna normal, así que un `Increment` lee el valor,
+  añade `IF columna = <lo leído>` y, si solo falló eso porque otra escritura se adelantó, vuelve a leer y lo
+  reintenta (hasta 5 veces). `AddUnique` y `Remove` no están soportados dentro de `updateIf`.
+- **Lo que dependía de `updateIf`** ya no se rechaza sobre Scylla: el arrendamiento de las sesiones de engine-auth
+  (antes, `engineAuth` sobre Scylla hacía fallar el arranque), la reserva de stock y el checkout del
+  [plugin de tienda](../users/15-tienda.md) y el reparto de trabajo del outbox. Las tablas tienen que existir con
+  columnas del tipo de cada campo: el adaptador no las crea.
+
+Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
+(`tests/unit/scylla-adapter.test.ts`).
+
+### Lo que no he comprobado
+
+- El adaptador contra un nodo o un clúster real de ScyllaDB: en la CI no hay ScyllaDB. Tampoco cómo se comportan
+  las transacciones ligeras de `updateIf` con mucha contención entre réplicas.

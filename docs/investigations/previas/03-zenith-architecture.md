@@ -136,7 +136,7 @@ Para integrarse con Datadog, Elasticsearch y Grafana:
 ## Lo que no he comprobado
 
 - Hoy el `Zen-Internal-Token` es un JWT RS256 de cinco minutos como máximo, y en producción sin Vault está apagado
-  salvo con `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (ver [acceso y API keys](../../users/04-acceso-y-api-keys.md)).
+  salvo con `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (ver [acceso y API keys](../../users/05-seguridad.md)).
   La generación de claves en `_GlobalConfig` que cuento arriba es la de entonces.
 - La cabecera `Zen-Signature` de los webhooks: el núcleo pasó después a Standard Webhooks
   ([ADR 017](../adr/17-webhooks-hooks-event-bus.md)). No he revisado qué queda de la ruta `/webhooks/:hookName`.

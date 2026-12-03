@@ -38,12 +38,12 @@ Una ruta puede sobrescribirla con `_openapi.security`.
 
 ## Dónde se genera
 
-| Qué                         | Cómo                                                                                                  | Contenido                                                                                                                                               |
-| --------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Servidor en marcha          | `GET /openapi.json` y `GET /swagger` (públicas)                                                       | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/`                                      |
-| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`)                                                                     | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía                    |
-| Desde código                | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi`                                   | Lo mismo que `zen generate openapi`                                                                                                                     |
-| La referencia publicada     | `zen generate docs --out site/static/reference --app-id miapp`, desde una carpeta sin `zen.config.ts` | `site/static/reference/openapi.json`, la spec con las piezas por defecto que publica el sitio; `tools/docs-coverage.ts` comprueba que no esté desfasada |
+| Qué                         | Cómo                                                                | Contenido                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Servidor en marcha          | `GET /openapi.json` y `GET /swagger` (públicas)                     | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/`                   |
+| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`)                                   | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía |
+| Desde código                | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi` | Lo mismo que `zen generate openapi`                                                                                                  |
+| La referencia publicada     | `zen generate docs` con las opciones de la sección siguiente        | La [referencia de la API](../referencia/README.md), `site/static/reference/openapi.json` y la colección de Postman                   |
 
 `zenith-backend/swagger.json` y el script que lo escribía (`scripts/generate-openapi.ts`) ya no existen: lo
 regeneraba alguien a mano, nada lo leía (ni el Dockerfile, ni la CI, ni la documentación) y se había quedado
@@ -54,6 +54,36 @@ sirven para que una se quede vieja.
 Con `zen dev` las rutas cuelgan de la raíz (`/swagger`). En el arranque multi-app de
 `apps.config.ts` cuelgan del `mountPath` de cada app (por ejemplo `/parse/swagger`). Un binario hecho
 con `zen compile` sirve la misma spec, porque se genera en memoria a partir del código enlazado.
+
+## La referencia del sitio
+
+`zen generate docs` escribe la spec y la colección de Postman en `--out`, y la referencia en Markdown en
+`--md-out`: un `README.md` y una página por etiqueta, con front matter de zudocs (`tipo: referencia`,
+`sidebar_position`) y la marca `generado: zen generate docs`. La salida no lleva fechas: las mismas rutas dan los
+mismos bytes, y el Markdown sale ya con el formato de `deno fmt --config deno.docs.json`. El código está en
+`zenith-cli/commands/_api-reference.ts`.
+
+Por cada operación, la página da su título (el `summary` hasta la primera frase), el método y la ruta, el acceso
+según su `security`, los parámetros, los campos del cuerpo en una tabla, las respuestas y un ejemplo con curl. Las
+rutas master llevan el aviso de que la master key solo vale desde localhost. Cada operación tiene un ancla fija que
+sale del método y la ruta (`#post-zen-crm-contacts`), así que no cambia si cambia el `summary`.
+
+Con `--all-features` documenta todas las piezas: compone el motor con las piezas por defecto, después con cada
+pieza opcional encendida (la lista `OPTIONAL_FEATURES`), y marca cada ruta que solo existe con una de ellas con
+`x-zenith-feature` en la spec y con un aviso en su página. `/healthz` y `/readyz` no son rutas de ninguna app (las
+responde el proceso antes de elegir app, en `zenith-backend/src/mod.ts`), así que no están en la spec.
+
+La del sitio se regenera desde una carpeta sin `zen.config.ts`:
+
+```bash
+zen generate docs --out site/static/reference --md-out docs/referencia --app-id miapp --all-features \
+  --assets-url pathname:///reference --errors-url ../users/18-errores.md
+```
+
+`tools/docs-coverage.ts` reconstruye la referencia con el mismo código (`buildApiReference`) y las mismas opciones, y
+falla si `docs/referencia/`, `openapi.json` o `zenith.postman.json` no coinciden byte a byte con lo versionado, si
+sobra una página o si `OPTIONAL_FEATURES` no es la lista de piezas apagadas por defecto del catálogo. Lo ejecuta la
+CI en el trabajo del CLI.
 
 ## barrits y OpenAPI
 

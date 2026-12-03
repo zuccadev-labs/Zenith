@@ -1,52 +1,80 @@
 ---
-description: "Qué es Zenith, qué paquetes tiene y por dónde empezar a usarlo."
+description: "Qué es Zenith, en qué se parece y en qué se diferencia de Parse Server, y por dónde empezar."
 ---
 
 # Usar Zenith
 
-Zenith es un backend como servicio para Deno, compatible con los SDK de Parse Server. Cada capacidad del motor es
-un trait de [barrits](https://jsr.io/@zuccadev-labs/barrits) que se enciende o se apaga en la configuración del
-proyecto. Aquí está lo necesario para crear un backend con `zen`, hablar con él desde una app y consultar su API.
+Zenith es un backend para tus apps: guarda objetos, gestiona usuarios y archivos, ejecuta tu código de servidor y
+avisa de los cambios en tiempo real. Corre en Deno y habla la API de Parse Server, así que si conoces Parse ya
+sabes usarlo.
+
+## Zenith en cinco minutos
+
+- **Tus datos son objetos** de clases, como en Parse: `Todo`, `Project`, `_User`. Los guardas y los consultas con
+  `/classes` o con el SDK de cliente.
+- **Las clases se definen antes de usarlas.** Un cliente no puede inventarse una clase al guardar.
+- **Todo empieza cerrado.** Un objeto sin ACL es de quien lo crea, una función de Cloud Code solo la llama la
+  master key hasta que la abres, y la master key solo vale desde la máquina del servidor.
+- **Los usuarios viven en engine-auth**, un servidor de identidad aparte. Zenith no guarda contraseñas.
+- **El motor se compone de piezas** que enciendes o apagas: CRM, facturación, celdas, webhooks, LiveQuery…
+- **`zen`** crea el proyecto, lo arranca en desarrollo y lo compila en un solo binario para producción.
+
+Las diferencias con Parse, una por una, están en [Migrar desde Parse Server](./16-migrar-desde-parse-server.md).
+
+## Por dónde empezar
+
+| Si quieres…                                 | Lee                                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Tener un servidor funcionando en 15 minutos | [Primeros pasos](./01-primeros-pasos.mdx)                                           |
+| Guardar y buscar datos desde tu app         | [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md)                         |
+| Registrar usuarios y proteger sus datos     | [Usuarios y sesiones](./04-usuarios-y-sesiones.md) y [Seguridad](./05-seguridad.md) |
+| Ejecutar código en el servidor              | [Cloud Code](./07-cloud-code.md)                                                    |
+| Ver los cambios en tiempo real              | [LiveQuery](./08-livequery.md)                                                      |
+| Llevarlo a producción                       | [Producción](./13-produccion.md)                                                    |
+| Pasar una app de Parse Server a Zenith      | [Migrar desde Parse Server](./16-migrar-desde-parse-server.md)                      |
+| Consultar una ruta o un código de error     | [Referencia rápida](./17-referencia-rapida.md) y [Errores](./18-errores.md)         |
 
 ## Servidor y cliente
 
-Son dos cosas distintas: el SDK de servidor crea y ejecuta el backend; el de cliente solo habla con uno que ya está
-en marcha.
+Son dos paquetes distintos: el de servidor crea y ejecuta tu backend; el de cliente habla con uno que ya está en
+marcha.
 
-|                | SDK de servidor                                                                                                                    | SDK de cliente                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Para qué       | Crear y ejecutar tu backend                                                                                                        | Que una app (web, móvil, IoT) hable con un backend en marcha |
-| Paquetes       | `@zuccadev-labs/zenith` (el motor) y `@zuccadev-labs/zenith-cli` (el comando `zen`), en JSR; `@zuccadev-labs/create-zenith` en npm | `@zuccadev-labs/zenith-client`, en npm                       |
-| Dónde corre    | Deno (la CI prueba 2.9.8; `create-zenith` pide 2.4 o posterior)                                                                    | Navegador, Node, Deno y React                                |
-| Crea proyectos | Sí, con `zen init`                                                                                                                 | No                                                           |
+|             | Servidor                                                    | Cliente                              |
+| ----------- | ----------------------------------------------------------- | ------------------------------------ |
+| Para qué    | Crear y ejecutar tu backend                                 | Que una app hable con tu backend     |
+| Paquetes    | `@zuccadev-labs/zenith` y `@zuccadev-labs/zenith-cli` (JSR) | `@zuccadev-labs/zenith-client` (npm) |
+| Dónde corre | Deno 2.4 o posterior                                        | Navegador, Node, Deno y React        |
 
-En `sdk/` del repositorio, el SDK completo es el de TypeScript. `sdk/arduino` trae una biblioteca MQTT para la
-pieza `iot` (`ZenithIoT.h` y `ZenithIoT.cpp`) y un ejemplo para ESP32 (`examples/esp32_factory_sensor`). Las
-carpetas de Android, Apple, Dart, Flutter, .NET, PHP y Swift están vacías.
+`npm create @zuccadev-labs/zenith` (paquete `@zuccadev-labs/create-zenith`) crea un proyecto desde npm. El único SDK
+de cliente completo es el de TypeScript. Para dispositivos IoT hay una biblioteca MQTT para Arduino y ESP32
+(`sdk/arduino` del repositorio); las carpetas de los demás lenguajes están vacías.
 
 ## Documentos
 
-| Documento                                                      | Pregunta que responde                                                             |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [Primeros pasos](./01-primeros-pasos.md)                       | ¿Cómo levanto un servidor y le hablo desde una app?                               |
-| [Usuarios y sesiones](./02-usuarios-y-sesiones.md)             | ¿Cómo se registran e inician sesión los usuarios?                                 |
-| [Archivos](./03-archivos.md)                                   | ¿Cómo subo, sirvo y comparto archivos?                                            |
-| [Acceso y API keys](./04-acceso-y-api-keys.md)                 | ¿Quién puede llamar a cada ruta y con qué credencial?                             |
-| [Piezas y motores](./05-piezas-y-motores.md)                   | ¿Qué piezas tiene el motor y cómo se encienden?                                   |
-| [Webhooks y Cloud Code Hooks](./06-webhooks-y-hooks.md)        | ¿Cómo aviso a otros sistemas y cómo dejo que una URL externa resuelva Cloud Code? |
-| [Celdas](./07-celdas.md)                                       | ¿Dónde guardo el estado que pertenece a una sola cosa?                            |
-| [Referencia de la API](./08-referencia-de-la-api.md)           | ¿Qué rutas expone un servidor y dónde está su especificación?                     |
-| [Errores](./09-errores.md)                                     | ¿Qué significa cada código de error?                                              |
-| [Migrar desde Parse Server](./10-migrar-desde-parse-server.md) | ¿Qué funciona igual que en Parse Server y qué cambia?                             |
-| [Medios en tiempo real](./11-medios-en-tiempo-real.md)         | ¿Qué hay hoy de vídeo, audio y streaming?                                         |
-| [El comando zen](./12-cli-zen.md)                              | ¿Qué hace cada comando de `zen`?                                                  |
-| [LiveQuery](./13-livequery.md)                                 | ¿Cómo recibo en la app los cambios de una clase en tiempo real?                   |
-| [Facturación con Stripe](./14-facturacion.md)                  | ¿Cómo cobro con Stripe desde Zenith?                                              |
-| [Tienda](./15-tienda.md)                                       | ¿Cómo monto una tienda con el plugin de e-commerce?                               |
+| Documento                                                      | Pregunta que responde                                                |
+| -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [Primeros pasos](./01-primeros-pasos.mdx)                      | ¿Cómo levanto un servidor y guardo mis primeros datos?               |
+| [Objetos](./02-objetos.md)                                     | ¿Cómo creo, leo, cambio y borro objetos?                             |
+| [Consultas](./03-consultas.md)                                 | ¿Cómo busco objetos?                                                 |
+| [Usuarios y sesiones](./04-usuarios-y-sesiones.md)             | ¿Cómo se registran e inician sesión los usuarios?                    |
+| [Seguridad](./05-seguridad.md)                                 | ¿Quién puede leer, cambiar y llamar a qué?                           |
+| [Archivos](./06-archivos.md)                                   | ¿Cómo subo, sirvo y comparto archivos?                               |
+| [Cloud Code](./07-cloud-code.md)                               | ¿Cómo ejecuto mi código en el servidor?                              |
+| [LiveQuery](./08-livequery.md)                                 | ¿Cómo recibo los cambios de una clase en tiempo real?                |
+| [Webhooks y hooks](./09-webhooks-y-hooks.md)                   | ¿Cómo aviso a otros sistemas o dejo que una URL resuelva Cloud Code? |
+| [Piezas](./10-piezas.md)                                       | ¿Qué piezas tiene el motor y cómo se encienden?                      |
+| [Celdas](./11-celdas.md)                                       | ¿Dónde guardo el estado que pertenece a una sola cosa?               |
+| [Medios en tiempo real](./12-medios-en-tiempo-real.md)         | ¿Qué hay de vídeo, audio y streaming?                                |
+| [Producción](./13-produccion.md)                               | ¿Cómo compilo, despliego y configuro un servidor real?               |
+| [Facturación con Stripe](./14-facturacion.md)                  | ¿Cómo cobro con Stripe?                                              |
+| [Tienda](./15-tienda.md)                                       | ¿Cómo monto una tienda con el plugin de e-commerce?                  |
+| [Migrar desde Parse Server](./16-migrar-desde-parse-server.md) | ¿Qué funciona igual que en Parse Server y qué cambia?                |
+| [Referencia rápida](./17-referencia-rapida.md)                 | ¿Qué rutas tiene un servidor y quién puede llamarlas?                |
+| [Errores](./18-errores.md)                                     | ¿Qué significa cada código de error?                                 |
+| [El comando zen](./19-cli-zen.md)                              | ¿Qué hace cada comando de `zen`?                                     |
 
-Lo que falta o falla, con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos
-que describían un servicio alojado que no existe están en [el archivo](./archivo/README.md).
+La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
+con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un
+servicio alojado que no existe están en [el archivo](./archivo/README.md).
 
-## Para agentes
-
-La guía está en [Agentes](../agents/README.md).
+La guía para agentes de IA está en [Agentes](../agents/README.md).

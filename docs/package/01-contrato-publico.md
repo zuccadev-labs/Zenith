@@ -26,7 +26,7 @@ se pueda importar desde el repositorio.
 - Las cuatro versiones están por debajo de 1.0. Según SemVer, una versión menor (`0.2` → `0.3`) puede romper la
   compatibilidad; cuando lo haga, el `CHANGELOG.md` lo dice en «Changed» o «Removed».
 - Además de los `exports`, son contrato la API HTTP que documenta la OpenAPI de cada servidor y los códigos de
-  `ZenithErrorCode` ([Errores](../users/09-errores.md)): un cliente de Parse depende de ellos.
+  `ZenithErrorCode` ([Errores](../users/18-errores.md)): un cliente de Parse depende de ellos.
 - `zen init` escribe `"@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^<ENGINE_VERSION>"`. Subir la versión
   menor del motor sin subir `ENGINE_VERSION` en `zenith-cli/zen.ts` deja los proyectos nuevos en la anterior; un
   test de `zenith-cli/tests/cli.test.ts` falla si `ENGINE_VERSION` no es la de `zenith-backend/deno.json`.

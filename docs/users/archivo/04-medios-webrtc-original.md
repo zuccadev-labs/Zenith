@@ -7,7 +7,7 @@ estado: histórica
 # Integración de medios WebRTC y resiliencia
 
 > **Archivado el 2026-11-26.** Usa paquetes (`@zenith/core`, `@zenith/react-sdk`) y una API de medios que no
-> existen. Lo vigente: [Medios en tiempo real](../11-medios-en-tiempo-real.md).
+> existen. Lo vigente: [Medios en tiempo real](../12-medios-en-tiempo-real.md).
 
 Describía la arquitectura, la integración y las prácticas para comunicación en tiempo real (WebRTC) con las Cloud
 Functions de Zenith y un SDK de React.

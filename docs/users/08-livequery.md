@@ -1,0 +1,153 @@
+---
+description: "LiveQuery en Zenith: suscribirse a una consulta por WebSocket y recibir los cambios, filtrados por ACL y CLP."
+tipo: guia
+---
+
+# LiveQuery
+
+Con LiveQuery tu app se suscribe a una consulta y el servidor le avisa en cuanto un objeto entra, cambia o sale de
+ella, sin preguntar cada pocos segundos. Habla el protocolo de LiveQuery de Parse por un WebSocket en `/livequery`,
+así que sirven el SDK de Zenith y los de Parse.
+
+## Suscribirse
+
+Con la sesión iniciada, el SDK abre el socket y manda la sesión al conectar y en cada suscripción.
+
+```ts title="SDK"
+import { LiveQueryClient, Zenith, ZenithQuery } from "@zuccadev-labs/zenith-client";
+
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+// después de ZenithUser.logIn(…)
+
+const sub = LiveQueryClient.subscribe(new ZenithQuery("Todo").equalTo("done", false));
+sub.on("create", (todo) => console.log("nueva", todo.get("title")));
+sub.on("update", (todo) => console.log("cambió", todo.id));
+sub.on("leave", (todo) => console.log("ya no está pendiente", todo.id));
+sub.on("error", (code, error) => console.error(code, error));
+```
+
+| Evento   | Cuándo                                               |
+| -------- | ---------------------------------------------------- |
+| `create` | Se crea un objeto que cumple la consulta             |
+| `enter`  | Un objeto que no la cumplía pasa a cumplirla         |
+| `update` | Un objeto que la cumple cambia y la sigue cumpliendo |
+| `leave`  | Un objeto que la cumplía deja de cumplirla           |
+| `delete` | Se borra un objeto que la cumplía                    |
+
+En el ejemplo, marcar una tarea como hecha llega como `leave`.
+
+## Quién ve qué
+
+LiveQuery nunca enseña algo que `GET /classes` no enseñaría al mismo usuario. Cada evento se comprueba, para cada
+suscriptor, contra el CLP de la clase y el ACL del objeto.
+
+- Hace falta una sesión de usuario: sin ella, `connect` funciona, pero `subscribe` responde 209.
+- La clase tiene que existir en el esquema y su CLP permitir `find`; si no, 119.
+- Las clases que empiezan por `_` son de la master key, que va en las cabeceras de la petición del WebSocket y solo
+  vale desde localhost.
+- `where` admite los mismos operadores que en [Consultas](./03-consultas.md), menos los geográficos (102).
+- Las API keys no sirven para suscribirse, salvo una con el scope `*`, que cuenta como master.
+
+`original`, el objeto antes del cambio, solo llega si el suscriptor podía leerlo. Con `keys`, el objeto llega solo con
+esos campos, más `objectId`, `createdAt` y `updatedAt`.
+
+## El protocolo
+
+Si no usas el SDK, estos son los mensajes:
+
+| Paso                | El cliente manda                                                               | El servidor responde                                 |
+| ------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Conectar            | `{op: "connect", applicationId, sessionToken}`                                 | `{op: "connected", clientId}`                        |
+| Suscribirse         | `{op: "subscribe", requestId, query: {className, where, keys}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", …}` |
+| Cambiar la consulta | `{op: "update", requestId, query}`                                             | `{op: "subscribed", requestId}`                      |
+| Dejarlo             | `{op: "unsubscribe", requestId}`                                               | `{op: "unsubscribed", requestId}`                    |
+| Eventos             |                                                                                | `{op, clientId, requestId, object, original?}`       |
+
+Un `sessionToken` que no vale al conectar cierra el socket con el error 209.
+
+## Cloud Code en LiveQuery
+
+| Trigger               | Qué puede hacer                                                              |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `beforeConnect`       | Rechazar la conexión                                                         |
+| `beforeSubscribe`     | Rechazar la suscripción o cambiar `request.query` (por clase)                |
+| `afterLiveQueryEvent` | No mandar un evento (`request.sendEvent = false`) o cambiar `request.object` |
+| `onLiveQueryEvent`    | Observar el servidor: conexiones, suscripciones y errores                    |
+
+La consulta que devuelve `beforeSubscribe` pasa otra vez por las comprobaciones de `where`.
+
+```ts
+Zen.Cloud.onLiveQueryEvent(({ event, clients, subscriptions }) => {
+  Zen.Logger.info(`livequery ${event}`, { clients, subscriptions });
+});
+```
+
+`onLiveQueryEvent` recibe `ws_connect`, `ws_disconnect`, `connect`, `subscribe` (también al cambiar una suscripción),
+`unsubscribe`, `connect_error` y `subscribe_error`, con `clients` y `subscriptions` de este proceso, `clientId`,
+`sessionToken`, `useMasterKey`, `installationId`, `user` y, según el evento, `requestId`, `className` o `error`. Solo
+observa: no frena el socket y lo que lanza se registra en el log. Para filtrar eventos de objetos, usa
+`afterLiveQueryEvent`.
+
+## De dónde salen los eventos
+
+De las escrituras por `/classes`, `/batch` y `Zen.DB` en Cloud Code. Lo que una pieza del motor escribe directamente
+en la base no genera eventos.
+
+## Varias réplicas
+
+Cada réplica manda al momento sus propias escrituras a sus sockets. Para que lleguen también a los clientes de las
+demás, usa el reparto (_fan-out_) por MongoDB:
+
+```ts
+// zen.config.ts
+liveQuery: { fanout: "mongo" },
+```
+
+| `liveQuery.fanout` | Qué hace                                                             | Por defecto         |
+| ------------------ | -------------------------------------------------------------------- | ------------------- |
+| `local`            | Nada sale del proceso                                                | Fuera de producción |
+| `mongo`            | Cada escritura se apunta en `_LiveQueryEvent` y las réplicas la leen | En producción       |
+
+`ZENITH_LIVEQUERY_FANOUT=local|mongo` manda sobre la configuración. No necesitas Redis ni NATS: el canal es la base de
+datos que las réplicas ya comparten.
+
+- `_LiveQueryEvent` es una colección _capped_ (de tamaño fijo) de 64 MiB que cada réplica lee con un cursor
+  _tailable_ (que espera documentos nuevos); MongoDB borra sola las entradas más viejas.
+- Cada réplica vuelve a filtrar con el CLP y el ACL de sus suscriptores.
+- Cuesta una inserción por escritura en las clases que se escriben, haya o no suscriptores.
+- Si ya existe una colección `_LiveQueryEvent` que no es _capped_, el arranque se detiene: bórrala o conviértela
+  (`convertToCapped`).
+
+:::note[Diferente de Parse]
+
+Como Parse Server sobre Redis, la entrega es «como mucho una vez»: si el cursor de una réplica se cae y la colección
+da la vuelta antes de que vuelva, esos eventos se pierden. Al reconectar relee los últimos 5 segundos, así que los
+relojes de las réplicas tienen que coincidir dentro de ese margen (NTP).
+
+:::
+
+## Límites
+
+| Qué                            | Límite                                             |
+| ------------------------------ | -------------------------------------------------- |
+| Suscripciones por conexión     | 100                                                |
+| Tamaño de un mensaje           | 64 KiB                                             |
+| Mensajes                       | 200 cada 10 s                                      |
+| Tiempo para mandar `connect`   | 10 s                                               |
+| Socket que no contesta al ping | Se cierra a los 60 s                               |
+| Comprobación de sesiones       | Cada 5 minutos; una sesión cerrada corta su socket |
+| Consultas geográficas          | No (`$nearSphere`, `$within`)                      |
+
+:::caution
+
+Los SDK de Parse para Android e iOS no se han probado contra este servidor, y los topes de arriba están pensados, no
+medidos con muchas conexiones.
+
+:::
+
+## Relacionado
+
+- [Seguridad](./05-seguridad.md): ACL y CLP.
+- [Cloud Code](./07-cloud-code.md): los triggers.
+- [Medios en tiempo real](./12-medios-en-tiempo-real.md): la sala de vídeo, sobre el mismo tipo de socket.
+- Código: `zenith-backend/src/traits/realtime/`.

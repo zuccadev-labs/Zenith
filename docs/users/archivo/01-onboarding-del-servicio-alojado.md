@@ -7,7 +7,7 @@ estado: histórica
 # Alta de clientes en el servicio alojado
 
 > **Archivado el 2026-11-26.** Describe el alta en un servicio alojado (`*.zenith.io`, regiones, planes) que no
-> existe. Lo vigente: [Primeros pasos](../01-primeros-pasos.md).
+> existe. Lo vigente: [Primeros pasos](../01-primeros-pasos.mdx).
 
 Lo escribí para el equipo de atención al cliente y ventas que ese servicio habría tenido, con el objetivo de que un
 cliente hiciera su primera petición en menos de 30 minutos. Ni el CLI `zenith-cli` ni sus comandos existen.

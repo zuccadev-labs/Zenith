@@ -3,22 +3,23 @@ description: "El plugin de e-commerce: carritos de usuarios e invitados, reglas 
 tipo: guia
 ---
 
-# ¿Cómo monto una tienda con el plugin de e-commerce?
+# Tienda
 
-Instalando `installEcommercePlugin` desde el código cloud y cargando, con la master key, una regla de impuestos y
-envío por cada país donde vendas (y un tipo de cambio si el carrito y el destino usan monedas distintas). El plugin
-define las clases (`Catalog`, `ProductListing`, `Cart`, `Order`, `Discount`, `Review`, `StoreCountryRule` y
-`StoreExchangeRate`) y las funciones `store_*`, que los clientes llaman directamente por `/functions/:name`.
+El plugin de e-commerce te da carritos para usuarios e invitados, reglas de impuestos y envío por país, tipos de
+cambio y un checkout que nunca vende dos veces la misma unidad. Lo instalas desde Cloud Code y cargas, con la master
+key, una regla por cada país donde vendes.
 
-`Order` es solo de la tienda. Las órdenes de compra y venta del ERP están en su propia clase, `ErpOrder`
-([Clases de las piezas del motor](./06-webhooks-y-hooks.md#clases-de-las-piezas-del-motor)); antes compartían
-`Order`, y el `afterSave` de la tienda corría sobre ellas. Los productos (`Product`) siguen siendo los del ERP.
+## Instalar el plugin
 
-```ts
-// cloud/main.ts
+```ts title="cloud/main.ts"
 import { installEcommercePlugin } from "@zuccadev-labs/zenith";
 installEcommercePlugin(Zen);
 ```
+
+El plugin define las clases `Catalog`, `ProductListing`, `Cart`, `Order`, `Discount`, `Review`,
+`StoreCountryRule` y `StoreExchangeRate`, y las funciones `store_*`, que tu app llama directamente por
+`/functions/:name`. Los productos (`Product`) son los del ERP. `Order` es solo de la tienda: las órdenes del ERP
+viven en su propia clase, `ErpOrder`.
 
 ## Funciones
 
@@ -35,21 +36,19 @@ installEcommercePlugin(Zen);
 | `store_setCountryRule`                        | `master`        | Master                             | Crea o cambia la regla de un país                                   |
 | `store_setExchangeRate`                       | `master`        | Master                             | Crea o cambia un tipo de cambio                                     |
 
-«Acceso por HTTP» es lo que deja pasar `/functions/:name` según el validador con que el plugin define cada función
-([Webhooks y Cloud Code Hooks](./06-webhooks-y-hooks.md)). Las del comprador son `public` porque un invitado no
-tiene sesión: la función identifica a quien llama (el usuario de la sesión, nunca un `userId` de los parámetros, o
-el `sessionId` del invitado) y solo le deja tocar su carrito; un carrito con dueño solo lo toca ese dueño, comparando
-`ownerId`. Las del operador llevan `requireMaster`: ni un usuario ni una API key las pasan, tampoco desde Cloud Code
-sin la master key. Una API key sin usuario llega a las funciones `public` como un invitado.
+«Acceso por HTTP» es lo que deja pasar `/functions/:name` según el validador de cada función
+([Cloud Code](./07-cloud-code.md)).
 
-Por dentro, el plugin lee y escribe con la master key: ya comprobó quién llama, y una ACL o una clase cerrada no
-deben dejar una reserva de stock a medias. `store_searchProducts` devuelve a un comprador solo los campos públicos
-del producto (`name`, `sku`, `description`, `salePrice`, `currency`, `category`, `unit`, `stockQty`), nunca el
-precio de coste, y como mucho 100 por página.
+Las funciones del comprador son `public` porque un invitado no tiene sesión. Cada una identifica a quien llama (el
+usuario de la sesión, nunca un `userId` de los parámetros, o el `sessionId` del invitado) y solo le deja tocar su
+carrito: un carrito con dueño solo lo toca ese dueño. Una API key sin usuario llega a ellas como un invitado.
 
-Hasta esta versión el plugin definía las funciones sin validador, así que por HTTP solo las llamaba la master key y
-cada proyecto tenía que envolverlas en funciones propias. Esas funciones propias siguen funcionando; ya no hacen
-falta.
+Las del operador llevan `requireMaster`: ni un usuario ni una API key las pasan, tampoco desde Cloud Code sin la
+master key.
+
+`store_searchProducts` devuelve a un comprador solo los campos públicos del producto (`name`, `sku`,
+`description`, `salePrice`, `currency`, `category`, `unit`, `stockQty`), nunca el precio de coste, y como mucho 100
+por página.
 
 ## Invitados: el `sessionId`
 
@@ -67,12 +66,14 @@ await ZenithCloud.run("store_addToCart", { productId, qty: 1, sessionId });
 
 `crypto.randomUUID()` da 36 caracteres con 122 bits aleatorios. Nunca un contador, la hora o el id del dispositivo:
 quien adivine el valor entra en el carrito. El SDK de cliente no trae funciones de tienda, así que esto lo hace tu
-app. Un carrito guardado con un `sessionId` más corto que 16 caracteres (de antes de esta regla) ya no se abre con
-él: solo la master key lo alcanza.
+app.
+
+Un carrito guardado con un `sessionId` de menos de 16 caracteres ya no se abre con él: solo lo alcanza la master
+key.
 
 ## Reglas por país
 
-No hay tasas por defecto: los impuestos cambian por ley y por negocio, y prefiero que el checkout se niegue a que
+No hay tasas por defecto: los impuestos cambian por ley y por negocio, y es mejor que el checkout se niegue a que
 cobre un impuesto supuesto. Sin una regla activa para el destino, `store_checkout` y `store_quote` responden 400:
 
 ```json
@@ -132,7 +133,7 @@ La regla de redondeo:
 La `Order` queda en la moneda del destino, con sus líneas convertidas y, en `exchange`, el par, el tipo y su
 `rateUpdatedAt`. `store_quote` devuelve lo mismo. El carrito no cambia: sigue en su moneda.
 
-Decidí convertir por precio unitario y no el subtotal entero porque así cada línea de la orden cuadra con su precio:
+Se convierte cada precio unitario, y no el subtotal entero, para que cada línea de la orden cuadre con su precio:
 cantidad × precio da el importe de la línea, como en una factura. Mantener los tipos al día (por ejemplo, con un job
 que llame a `store_setExchangeRate`) es cosa del operador.
 
@@ -140,13 +141,19 @@ que llame a `store_setExchangeRate`) es cosa del operador.
 
 El checkout reclama el carrito y reserva el stock con `updateIf` (`stockQty >= qty`): dos compras de la última unidad
 no la venden dos veces, y si algo falla después se devuelve lo reservado y el carrito vuelve a estar activo. Funciona
-sobre MongoDB, SurrealDB y ScyllaDB; con ScyllaDB, `updateIf` es una transacción ligera y solo está probado con un
-cliente simulado ([ScyllaDB como base de datos](./05-piezas-y-motores.md#scylladb-como-base-de-datos)).
+sobre MongoDB, SurrealDB y ScyllaDB.
 
-## Datos anteriores: la migración de `ownerId`
+:::caution
 
-El dueño de un carrito o de una orden se compara por `ownerId`. Los documentos escritos antes de ese cambio solo
-tienen el puntero `user`: hasta migrarlos, solo la master key llega a esos carritos y sus dueños no ven esas
+Con ScyllaDB, la reserva de stock solo está probada con un cliente simulado
+([ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
+
+:::
+
+## Carritos y órdenes sin `ownerId`
+
+El dueño de un carrito o de una orden se compara por `ownerId`. Si tienes carritos u órdenes que solo llevan el
+puntero `user` (por ejemplo, datos de una versión anterior del plugin o de Parse Server), hasta migrarlos, solo la master key llega a esos carritos y sus dueños no ven esas
 órdenes. `ecommerceOwnerIdMigration` copia el id del puntero (o del `_p_user` de Parse Server) a `ownerId` en `Cart`
 y `Order`:
 
@@ -168,8 +175,8 @@ zen migrate rollback   # la revierte
 - Lee cada clase entera, en páginas de 500, antes de escribir. Los carritos de invitado no tienen dueño y se quedan
   como están.
 
-## Cómo está probado
+## Relacionado
 
-`tests/unit/ecommerce-plugin.test.ts` y `tests/unit/ecommerce-migrations.test.ts`, con una base en memoria;
-`tests/integration/ecommerce-adapters.test.ts`, con MongoDB real (concurrencia, migración y checkout con conversión)
-y con SurrealDB si está disponible.
+- [Cloud Code](./07-cloud-code.md): funciones y validadores.
+- [El comando zen](./19-cli-zen.md): `zen migrate`.
+- Código: `zenith-backend/src/plugins/ecommerce.plugin.ts`.

@@ -233,6 +233,21 @@ La primera vez (2026-11-11) destapó fallos que ninguna validación estática ve
 - **`helm test` fallaba siempre:** su pod llevaba las etiquetas selectoras de Zenith, era endpoint del Service y
   quedaba bajo la política de Zenith.
 
+## Pruebas de lo que describe la guía de uso
+
+Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
+
+| Tema                                     | Pruebas                                                                                                                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Facturación: medición y cuotas           | `tests/unit/billing-metering.test.ts` (base en memoria); `tests/integration/billing-metering-mongo.test.ts`, cuatro réplicas contra MongoDB                      |
+| Facturación: cliente y webhook de Stripe | `tests/unit/billing-stripe.test.ts`, con un `fetch` simulado y firmas calculadas con WebCrypto                                                                   |
+| Suscripciones y posts premium            | `tests/unit/blogforum-entitlement.test.ts`                                                                                                                       |
+| Tienda                                   | `tests/unit/ecommerce-plugin.test.ts`, `tests/unit/ecommerce-migrations.test.ts`; `tests/integration/ecommerce-adapters.test.ts` (MongoDB y, si está, SurrealDB) |
+| Órdenes del ERP en `ErpOrder`            | `tests/unit/erp-migrations.test.ts`; `tests/integration/billing-metering-mongo.test.ts`                                                                          |
+| Registros de negocio con ACL             | `tests/unit/owned-records-migration.test.ts`; `tests/integration/business-owned-records.test.ts`                                                                 |
+| LiveQuery entre réplicas                 | `tests/integration/realtime-e2e.test.ts`                                                                                                                         |
+| ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado                                                                                        |
+
 ## Lo que no he comprobado
 
 - **Terraform contra AWS:** el CI pasa `fmt` y `validate` sin credenciales; nunca he ejecutado `terraform plan` ni
@@ -240,5 +255,5 @@ La primera vez (2026-11-11) destapó fallos que ninguna validación estática ve
 - **El chart en un clúster gestionado** (EKS u otro) con varias réplicas: lo he desplegado en kind, no en un clúster
   de producción.
 - **ScyllaDB y Stripe reales:** las pruebas usan un cliente simulado
-  ([Piezas y motores](../users/05-piezas-y-motores.md#scylladb-como-base-de-datos),
-  [Facturación](../users/14-facturacion.md#lo-que-no-he-comprobado)).
+  ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos),
+  [Lo que falta](./10-lo-que-falta.md#probar-contra-servicios-reales)).

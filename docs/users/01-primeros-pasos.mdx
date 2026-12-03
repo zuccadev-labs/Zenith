@@ -1,0 +1,253 @@
+---
+description: "Tutorial: crea un backend con zen, define una clase, guarda y consulta objetos, y añade una regla de Cloud Code."
+tipo: tutorial
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Primeros pasos
+
+En unos quince minutos tienes un servidor Zenith en tu máquina, una clase `Todo` para guardar tareas y un script
+que las guarda y las consulta. Solo necesitas Deno y MongoDB.
+
+## Qué vas a construir
+
+Un backend en `http://localhost:1337` con:
+
+- la clase `Todo`, con un título (`title`) y si está hecha (`done`);
+- una regla de Cloud Code que rechaza una tarea sin título;
+- un script que guarda tareas y lista las pendientes.
+
+Al final, si tienes un servidor de identidad, verás cómo cada usuario guarda sus propias tareas.
+
+## Antes de empezar
+
+- **Deno 2.4 o posterior.** Las pruebas de Zenith corren con Deno 2.9.8.
+- **MongoDB.** Si no tienes uno a mano, arráncalo con Docker:
+
+  ```bash
+  docker run -d --name zenith-mongo -p 127.0.0.1:27017:27017 --memory 1g mongo:9
+  ```
+
+  El puerto queda publicado solo en `127.0.0.1`, así que esta base sin contraseña no se ve desde la red.
+
+## Paso 1: instala `zen`
+
+`zen` es el comando de Zenith: crea proyectos, los arranca y los compila.
+
+```bash
+deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
+```
+
+:::tip
+Si prefieres npm, `npm create @zuccadev-labs/zenith miapp` comprueba que tienes Deno y hace el paso 2 por ti.
+:::
+
+## Paso 2: crea el proyecto y arráncalo
+
+```bash
+zen init miapp
+cd miapp
+zen dev
+```
+
+`zen init` escribe la configuración (`zen.config.ts`), una carpeta `cloud/` para tu código de servidor y un `.env`
+con una master key aleatoria y la dirección de MongoDB. `zen dev` arranca el servidor y lo recarga cuando cambias
+algo.
+
+Comprueba que responde, desde otra terminal:
+
+```bash
+curl -H "X-Parse-Application-Id: miapp" http://localhost:1337/health
+```
+
+Resultado esperado: una respuesta JSON con el estado del servidor. En `http://localhost:1337/swagger` tienes la API
+de tu proyecto, ruta por ruta.
+
+:::note
+Toda petición lleva el **Application ID**, el nombre de tu app (`miapp`), en la cabecera `X-Parse-Application-Id`.
+Sin él, incluso `/health` responde 401. Solo `/openapi.json` y `/swagger` se sirven sin él.
+:::
+
+## Paso 3: define la clase `Todo`
+
+Una **clase** es como una tabla: agrupa objetos del mismo tipo. Zenith solo guarda objetos de clases que has
+definido antes, así que empieza por ahí.
+
+Las clases se definen con la **master key**, la llave de administración que está en tu `.env`. El servidor solo la
+acepta desde tu propia máquina:
+
+```bash
+source .env
+curl -X POST http://localhost:1337/schemas/Todo \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"fields": {"title": {"type": "String"}, "done": {"type": "Boolean"}}}'
+```
+
+Resultado esperado: el esquema de `Todo`, con `title`, `done` y los campos que pone el servidor (`objectId`,
+`createdAt`, `updatedAt` y `ACL`).
+
+:::note[Diferente de Parse]
+Parse Server crea una clase la primera vez que un cliente guarda en ella. Zenith no: así un cliente no puede
+inventarse clases. Si lo necesitas, `allowClientClassCreation: true` en `zen.config.ts` lo vuelve a permitir.
+:::
+
+## Paso 4: guarda y consulta tareas
+
+Crea `scripts/todos.ts`. Es un script que corre en tu máquina, así que puede usar la master key:
+
+<Tabs groupId="lang">
+<TabItem value="sdk" label="SDK" default>
+
+```ts title="scripts/todos.ts"
+import { Zenith, ZenithObject, ZenithQuery } from "npm:@zuccadev-labs/zenith-client";
+
+Zenith.initialize({
+  appId: Deno.env.get("ZENITH_APP_ID")!,
+  serverURL: "http://localhost:1337",
+  masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
+});
+const admin = { useMasterKey: true };
+
+const todo = new ZenithObject("Todo");
+todo.set({ title: "Comprar leche", done: false });
+await todo.save(admin);
+console.log("Guardada:", todo.id);
+
+const pending = await new ZenithQuery("Todo").equalTo("done", false).find(admin);
+console.log(pending.map((t) => t.get("title")));
+```
+
+```bash
+deno run -A --env-file scripts/todos.ts
+```
+
+</TabItem>
+<TabItem value="curl" label="curl">
+
+```bash
+curl -X POST http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Comprar leche", "done": false}'
+
+curl -G http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  --data-urlencode 'where={"done": false}'
+```
+
+</TabItem>
+</Tabs>
+
+Resultado esperado: el `objectId` de la tarea nueva y una lista con `Comprar leche`. Por curl, la consulta responde
+así:
+
+```json
+{
+  "results": [
+    {
+      "objectId": "6750c0ffee0000000000abcd",
+      "title": "Comprar leche",
+      "done": false,
+      "createdAt": "2026-12-03T10:00:00.000Z",
+      "updatedAt": "2026-12-03T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+:::warning
+La master key se salta todos los permisos. Úsala en scripts y tareas de administración en tu máquina, nunca dentro
+de una app. Una app habla con Zenith con la sesión de cada usuario (paso 6) o con una API key.
+:::
+
+## Paso 5: añade una regla con Cloud Code
+
+**Cloud Code** es el código que corre en tu servidor: funciones que la app llama y _triggers_, funciones que se
+ejecutan antes o después de guardar, leer o borrar. Abre `cloud/main.ts` y añade un `beforeSave`:
+
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
+
+Zen.Cloud.define("hello", () => ({ message: "Hola desde Zenith Cloud Code" }));
+
+Zen.Cloud.beforeSave("Todo", (req) => {
+  if (!req.object.title) throw new Error("title is required");
+});
+```
+
+`zen dev` lo recarga solo. Intenta guardar una tarea sin título:
+
+```bash
+curl -X POST http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" -d '{"done": false}'
+```
+
+Resultado esperado: un 400 con `{"code": 142, "error": "title is required"}`. La tarea no se guarda.
+
+La función `hello` ya venía en el proyecto. Como no declara quién puede llamarla, solo la llama la master key:
+
+```bash
+curl -X POST http://localhost:1337/functions/hello \
+  -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+Resultado esperado: `{"result": {"message": "Hola desde Zenith Cloud Code"}}`. Cómo abrir una función a tus
+usuarios está en [Cloud Code](./07-cloud-code.md).
+
+## Paso 6 (opcional): tareas de cada usuario
+
+Este paso necesita **engine-auth**, el servidor de identidad que guarda las cuentas, configurado en `engineAuth` de
+`zen.config.ts` ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)). Sin él, las rutas de usuario responden 503 y
+lo anterior sigue funcionando.
+
+Instala el SDK de cliente en tu app:
+
+```bash
+npm install @zuccadev-labs/zenith-client
+```
+
+```ts title="app.ts"
+import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
+
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+
+const user = new ZenithUser();
+user.username = "alice";
+user.email = "alice@example.com";
+user.password = "a-long-passphrase";
+await user.signUp(); // a partir de aquí, cada petición lleva la sesión de alice
+
+const todo = new ZenithObject("Todo");
+todo.set({ title: "Comprar leche", done: false });
+await todo.save();
+
+const mine = await new ZenithQuery("Todo").equalTo("done", false).find();
+```
+
+Resultado esperado: `mine` trae la tarea de alice. Otro usuario no la ve: la tarea se guarda con un **ACL**, la lista
+de quién puede leerla y cambiarla, que solo nombra a alice.
+
+:::note[Diferente de Parse]
+En Parse Server un objeto que llega sin ACL es público. En Zenith es solo de quien lo crea. Para compartirlo, manda
+tú el ACL ([Seguridad](./05-seguridad.md#acl)).
+:::
+
+Con React tienes `ZenithProvider`, `useZenithQuery` y `useZenithUser` en `@zuccadev-labs/zenith-client/react`. Hay
+un ejemplo completo con Vite en `sdk/Typescript/example/vite-react-app` del repositorio.
+
+## Comprueba el resultado
+
+- `curl -G` sobre `/classes/Todo` con la master key lista tus tareas.
+- Una tarea sin título responde 400 con el código 142.
+- `http://localhost:1337/swagger` muestra `/classes`, `/schemas` y `/functions/hello`.
+
+## Siguientes pasos
+
+- [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md): todo lo que puedes guardar y preguntar.
+- [Seguridad](./05-seguridad.md): ACL, permisos de clase y API keys.
+- [Producción](./13-produccion.md): compilar el servidor en un binario y desplegarlo.

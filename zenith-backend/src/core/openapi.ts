@@ -657,7 +657,7 @@ export function generateOpenApiSchema(
   // 2. Override de info con datos de Zenith (incluye contact)
   (spec.info as Record<string, unknown>).contact = {
     name: "Zenith Platform",
-    url: "https://github.com/zuccadev-labs/zenith",
+    url: "https://github.com/zuccadev-labs/Zenith",
   };
 
   // 3. Agregar las meta routes /openapi.json y /swagger

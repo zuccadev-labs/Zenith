@@ -18,7 +18,7 @@ vez con varias instancias y MongoDB pausado.
 - k6.
 - Un servidor Zenith con MongoDB. Los escenarios usan la master key, que solo vale desde localhost: k6 tiene que
   correr en la misma máquina o en el mismo pod.
-- Para `auth.js`, engine-auth configurado ([Usuarios y sesiones](../users/02-usuarios-y-sesiones.md)).
+- Para `auth.js`, engine-auth configurado ([Usuarios y sesiones](../users/04-usuarios-y-sesiones.md)).
 
 ## Pasos
 

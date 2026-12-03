@@ -263,6 +263,6 @@ MongoDB (credenciales temporales de una hora), una caché distribuida en Redis y
 - El arranque de hoy no es el del ejemplo: el adaptador (`zenith-backend/src/adapters/vault.adapter.ts`) se activa
   con `VAULT_ADDR` y usa `VAULT_TOKEN` y `VAULT_NAMESPACE`, sin AppRole.
 - Producción no exige `VAULT_ADDR`. Sin Vault, el `Zen-Internal-Token` está apagado salvo con
-  `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (ver [acceso y API keys](../../users/04-acceso-y-api-keys.md)).
+  `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (ver [acceso y API keys](../../users/05-seguridad.md)).
 - No he vuelto a contar las pruebas ni a ejecutar las de integración contra un Vault real.
 - Los 5-15 ms por `kvGet` y los 50 ms por lanzar la CLI son estimaciones de entonces.

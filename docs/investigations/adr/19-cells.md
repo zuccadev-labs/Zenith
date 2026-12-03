@@ -157,7 +157,7 @@ Quiero que celld sea el motor de uso y el estándar de todo en Zenith, empezando
 **Negativas:**
 
 - **`local` no es distribuido:** dos procesos no deben compartir `dir`. Para varios nodos hace falta celld.
-- **Semántica más débil que la de celld** (ver [Celdas](../../users/07-celdas.md#diferencias)):
+- **Semántica más débil que la de celld** (ver [Celdas](../../users/11-celdas.md#diferencias)):
   - no hay _output gate_ porque no hace falta: cada escritura ya está en disco al volver;
   - el _input gate_ es por macrotarea;
   - la durabilidad es la del disco local, no la de un bucket.
@@ -201,7 +201,7 @@ nodos. La prueba usa `celld dev`, un nodo con almacén local. Por eso sigue sien
   [limitaciones](https://github.com/denoland/celld/blob/main/docs/limitations.md)
 - Cloudflare: [Durable Objects](https://developers.cloudflare.com/durable-objects/),
   [reglas de Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)
-- Guía de uso: [Celdas](../../users/07-celdas.md)
+- Guía de uso: [Celdas](../../users/11-celdas.md)
 - `zenith-backend/src/traits/cells/*`, `src/traits/agents/adk.agents.trait.ts`, `tests/unit/cells-*.test.ts`
 - [ADR-013](./13-composition-and-access.md), [ADR-017](./17-webhooks-hooks-event-bus.md)
 - celld 0.6.3 (https://celld.dev, https://github.com/denoland/celld, Apache-2.0)
