@@ -68,16 +68,35 @@ Deno.test("master key: off over HTTP, not even localhost gets it", async () => {
   assertEquals(ctx.masterKey, undefined);
 });
 
-Deno.test("master key: ZENITH_MASTER_KEY_HTTP wins over the setting, which defaults to on", () => {
+Deno.test("master key: ZENITH_MASTER_KEY_HTTP wins over the setting; by default on in development, off in production", () => {
   assertEquals(staticMasterKeyEnabled(undefined, undefined), true);
+  assertEquals(staticMasterKeyEnabled(undefined, undefined, false), true);
+  assertEquals(
+    staticMasterKeyEnabled(undefined, undefined, true),
+    false,
+    "production: off unless turned on",
+  );
+  assertEquals(
+    staticMasterKeyEnabled(true, undefined, true),
+    true,
+    "masterKeyOverHttp: true turns it on",
+  );
+  assertEquals(
+    staticMasterKeyEnabled(undefined, "on", true),
+    true,
+    "ZENITH_MASTER_KEY_HTTP=on turns it on",
+  );
   assertEquals(staticMasterKeyEnabled(false, undefined), false);
   assertEquals(staticMasterKeyEnabled(true, "off"), false);
   assertEquals(staticMasterKeyEnabled(false, "on"), true);
   assertEquals(staticMasterKeyEnabled(undefined, "nonsense"), true);
+  assertEquals(staticMasterKeyEnabled(undefined, "nonsense", true), false);
 });
 
 Deno.test("boot: production warns when trustedProxies is empty and when the master key is on over HTTP", () => {
   assertEquals(proxyBootWarnings({}, false, undefined), []);
-  assertEquals(proxyBootWarnings({}, true, undefined).length, 2);
+  // Production: the master key is off by default, so only trustedProxies warns; turned on, it warns too.
+  assertEquals(proxyBootWarnings({}, true, undefined).length, 1);
+  assertEquals(proxyBootWarnings({}, true, "on").length, 2);
   assertEquals(proxyBootWarnings({ trustedProxies: ["10.0.0.2"] }, true, "off"), []);
 });

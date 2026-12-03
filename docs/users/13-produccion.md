@@ -95,8 +95,9 @@ simulado. Los detalles están en
 
 - **El proxy.** Si hay un proxy inverso o un balanceador delante, su dirección va en `trustedProxies`; si no,
   todos los clientes comparten su límite por IP ([Seguridad](./05-seguridad.md#detrás-de-un-proxy)).
-- **La master key.** Cuando ya tengas tus API keys, `ZENITH_MASTER_KEY_HTTP=off` (o `masterKeyOverHttp: false`)
-  hace que la API no la acepte nunca; el acceso master queda en `Zen-Internal-Token` y en las keys con scope `*`.
+- **La master key.** En producción la API no la acepta: el acceso master es `Zen-Internal-Token` o una API key
+  con scope `*`. Para crear la primera key, arranca un momento con `ZENITH_MASTER_KEY_HTTP=on`, ejecuta
+  `zen api-keys create` en la máquina del servidor y vuelve a arrancar sin la variable.
 - **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
 - **HSTS.** El motor lo pone en las peticiones `https:`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
 - **La red.** El chart de Helm trae la `NetworkPolicy` encendida: la API solo recibe del controlador de ingress y
@@ -140,15 +141,15 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 
 ### Seguridad y secretos
 
-| Variable                                       | Para qué                                                      | Sin ella                        |
-| ---------------------------------------------- | ------------------------------------------------------------- | ------------------------------- |
-| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`             | `rateLimit.store`               |
-| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault | Apagado en producción sin Vault |
-| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)    | Vale hasta que caduca           |
-| `ZENITH_MASTER_KEY_HTTP`                       | `off`: la API no acepta la master key; manda sobre la config  | `masterKeyOverHttp`, encendida  |
-| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`          | `maxBodyBytes`, 1 MiB           |
-| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`   | `hsts`, encendido               |
-| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`    | Sin Vault                       |
+| Variable                                       | Para qué                                                            | Sin ella                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                   | `rateLimit.store`                                                           |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault       | Apagado en producción sin Vault                                             |
+| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)          | Vale hasta que caduca                                                       |
+| `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
+| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                | `maxBodyBytes`, 1 MiB                                                       |
+| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`         | `hsts`, encendido                                                           |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`          | Sin Vault                                                                   |
 
 ### Integraciones
 

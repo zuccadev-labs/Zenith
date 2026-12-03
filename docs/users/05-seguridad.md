@@ -200,9 +200,9 @@ La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La
   `CF-Connecting-IP` o `True-Client-IP`, no cuenta como local aunque la conexión venga de `127.0.0.1`: un proxy
   inverso en la misma máquina (Nginx, Caddy, el sidecar de una malla) conecta desde ahí por cualquier cliente de
   Internet.
-- **Se puede apagar del todo.** `masterKeyOverHttp: false` en la configuración, o `ZENITH_MASTER_KEY_HTTP=off`,
-  hace que la API no la acepte nunca, tampoco desde la propia máquina. Queda encendida por defecto porque
-  `zen api-keys` la usa para crear la primera key. En producción el arranque avisa mientras está encendida.
+- **En producción viene apagada.** La API no la acepta, tampoco desde la propia máquina; el acceso master es
+  `Zen-Internal-Token` o una API key con scope `*`. En desarrollo viene encendida. `ZENITH_MASTER_KEY_HTTP=on|off`
+  (o `masterKeyOverHttp`) lo cambia; mientras esté encendida en producción, el arranque lo avisa.
 - **No va nunca en una app.** El SDK de cliente solo la manda si la configuras y pides `useMasterKey: true`.
 
 Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).

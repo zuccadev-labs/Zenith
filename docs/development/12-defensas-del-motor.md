@@ -17,10 +17,13 @@ La master key estática solo vale si el socket es de loopback y la petición no 
 `pipeline.ts`. Antes bastaba el socket, y con `trustedProxies` vacío un Nginx en la misma máquina convertía
 cualquier petición de Internet en local.
 
-`masterKeyOverHttp: false` (o `ZENITH_MASTER_KEY_HTTP=off`) la apaga del todo. Decidí dejarla encendida por defecto:
-`zen api-keys` la usa para crear la primera key, y en producción sin Vault `Zen-Internal-Token` también viene
-apagado, así que apagarla por defecto dejaría un servidor nuevo sin forma de administrarse. En su lugar, el arranque
-en producción avisa mientras está encendida y si `trustedProxies` está vacío (`proxyBootWarnings`).
+En desarrollo viene encendida; en producción, apagada (`staticMasterKeyEnabled` en `pipeline.ts`).
+`ZENITH_MASTER_KEY_HTTP=on|off` manda sobre `masterKeyOverHttp`. Primero la dejé encendida en todos los modos, porque
+`zen api-keys` la usa para crear la primera key y en producción sin Vault `Zen-Internal-Token` también viene apagado.
+Lo cambié: una credencial estática que da acceso total no debe estar abierta por defecto en un servidor de
+producción. La primera key se crea con un interruptor de emergencia explícito: se enciende un momento, se crea la key
+y se apaga. El arranque en producción avisa mientras está encendida y si `trustedProxies` está vacío
+(`proxyBootWarnings`).
 
 ## El coste de una API key
 

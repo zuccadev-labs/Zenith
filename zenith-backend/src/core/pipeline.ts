@@ -104,16 +104,27 @@ export const PROXY_HEADERS = [
 /** Failed API key attempts allowed per client address and minute before keys are no longer verified (429). */
 export const MAX_KEY_FAILURES_PER_MINUTE = 20;
 
+/** Production mode, the boot's rule: `--mode=production` or ZENITH_MODE=production. */
+export function productionMode(): boolean {
+  return Deno.args.includes("--mode=production") || Deno.env.get("ZENITH_MODE") === "production";
+}
+
 /**
- * Whether the static master key is accepted over HTTP: `ZENITH_MASTER_KEY_HTTP` (`on`/`off`) wins over the
- * `masterKeyOverHttp` setting; by default it is on, from the server's own machine only. Off, the master key is
- * never accepted by the HTTP API and master access is Zen-Internal-Token or an API key with scope `*`.
+ * Whether the static master key is accepted over HTTP (always from the server's own machine only):
+ * `ZENITH_MASTER_KEY_HTTP` (`on`/`off`) wins over the `masterKeyOverHttp` setting. Without either, it is on in
+ * development and off in production: a production server answers master access only to Zen-Internal-Token or an
+ * API key with scope `*`, and the static key is a break-glass switch the operator turns on for a moment (the
+ * first API key) and off again. Off, the master key is never accepted by the HTTP API.
  */
-export function staticMasterKeyEnabled(configured: boolean | undefined, env?: string): boolean {
+export function staticMasterKeyEnabled(
+  configured: boolean | undefined,
+  env?: string,
+  production = false,
+): boolean {
   const v = env?.trim().toLowerCase();
   if (v === "off" || v === "false" || v === "0") return false;
   if (v === "on" || v === "true" || v === "1") return true;
-  return configured !== false;
+  return configured ?? !production;
 }
 
 /**
@@ -135,10 +146,10 @@ export function proxyBootWarnings(
         "see the proxy.",
     );
   }
-  if (staticMasterKeyEnabled(config.masterKeyOverHttp, env)) {
+  if (staticMasterKeyEnabled(config.masterKeyOverHttp, env, true)) {
     out.push(
-      "[ZenithBoot] The static master key is accepted over HTTP from this machine. Once your API keys exist, set " +
-        "ZENITH_MASTER_KEY_HTTP=off (or masterKeyOverHttp: false) and use Zen-Internal-Token or an API key.",
+      "[ZenithBoot] The static master key is turned on over HTTP from this machine (ZENITH_MASTER_KEY_HTTP / " +
+        "masterKeyOverHttp). Turn it off again once your API keys exist, and use Zen-Internal-Token or an API key.",
     );
   }
   return out;

@@ -11,7 +11,7 @@ import {
   resolveAuthentication,
   validateAppId,
 } from "./mod.ts";
-import { hstsEnabled, staticMasterKeyEnabled } from "./pipeline.ts";
+import { hstsEnabled, productionMode, staticMasterKeyEnabled } from "./pipeline.ts";
 import { resolveMaxBodyBytes } from "./body-limit.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
@@ -169,6 +169,7 @@ export const ServerTrait = createTraitDescriptor({
             staticMasterKey: staticMasterKeyEnabled(
               config.masterKeyOverHttp,
               Deno.env.get("ZENITH_MASTER_KEY_HTTP"),
+              productionMode(),
             ),
             // Failed API key attempts count per address in the ratelimit trait's store (`keyfail:<ip>`).
             failureStore: () =>

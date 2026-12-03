@@ -65,7 +65,7 @@ componen. La identidad (contraseñas, OAuth, MFA) vive en engine-auth, un motor 
    el resto) y responde 404 a lo ajeno. `/classes` y `/batch` son `public` porque el CRUD aplica CLP y ACL al
    anónimo; no copies eso en una ruta que no pasa por el CRUD.
 3. **No toques la semántica de la master key.** Solo vale desde loopback sin cabeceras de proxy (`PROXY_HEADERS` en
-   `pipeline.ts`) y `masterKeyOverHttp: false` la apaga. `Zen-Internal-Token` es el único acceso master por red. No
+   `pipeline.ts`); en producción viene apagada salvo `ZENITH_MASTER_KEY_HTTP=on` o `masterKeyOverHttp: true`. `Zen-Internal-Token` es el único acceso master por red. No
    añadas otro camino a `ctx.masterKey`, ni la pongas en el SDK, en un ejemplo de cliente o en un log.
 4. **Acota el cuerpo.** El router lee como mucho `maxBodyBytes` (1 MiB por defecto) antes del handler. Una ruta que
    necesita más declara `maxBodyBytes: <bytes>`; una que lee en streaming con su propio límite, `"own"`. No quites

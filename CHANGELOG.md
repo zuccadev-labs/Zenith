@@ -16,9 +16,9 @@
   `POST /schemas` does not.
 - Master key: a request from a loopback socket that carries `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
   `CF-Connecting-IP` or `True-Client-IP` is never local (a reverse proxy on the same host made every client local
-  when `trustedProxies` was empty). `masterKeyOverHttp: false` / `ZENITH_MASTER_KEY_HTTP=off` turns the static master
-  key off over HTTP (default on, so `zen api-keys` keeps working). Production warns at boot while it is on and when
-  `trustedProxies` is empty.
+  when `trustedProxies` was empty). The static master key over HTTP is off by default in production mode and on in
+  development; `masterKeyOverHttp` / `ZENITH_MASTER_KEY_HTTP=on|off` changes it (turn it on briefly to create the
+  first API key). Production warns at boot while it is on and when `trustedProxies` is empty.
 - API keys are stored as SHA-256 of the secret bound to the key id, compared in constant time; Argon2id hashes of
   existing keys still verify (at most two at a time) and are rewritten on their first good use. Failed key attempts
   count per address (`keyfail:<ip>`); past 20 a minute, requests with a key get 429 before any verification.
