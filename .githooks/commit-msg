@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The maintainer is the only author of this repository: drop AI co-author trailers
+# (Claude, Anthropic and the like) that tools may append to a commit message.
+set -euo pipefail
+msg="$1"
+if grep -qiE '^co-authored-by:.*(claude|anthropic)' "$msg"; then
+  grep -viE '^co-authored-by:.*(claude|anthropic)' "$msg" >"$msg.tmp" || true
+  mv "$msg.tmp" "$msg"
+fi
