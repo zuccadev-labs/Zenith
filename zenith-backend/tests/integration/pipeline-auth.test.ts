@@ -647,14 +647,15 @@ async function internalTokenRig() {
 }
 
 Deno.test("integration - Zen-Internal-Token: a valid token is master from a non-local address (options form)", async () => {
-  const { good, as } = await internalTokenRig();
+  const { good, as, raw } = await internalTokenRig();
   const token = signInternalToken(good.priv, { sub: "node-1", appId: "app1", ttlSec: 60 });
   assertEquals(await as(token), { master: true, status: 200 });
-  // Without aud it is accepted too: the key is already one per app.
-  assertEquals(await as(signInternalToken(good.priv, { sub: "node-1" })), {
-    master: true,
-    status: 200,
-  });
+  // Without aud it is refused: aud and iss are required.
+  const t = Math.floor(Date.now() / 1000);
+  assertEquals(
+    (await as(raw({ alg: "RS256" }, { sub: "node-1", iat: t, exp: t + 60 }))).status,
+    401,
+  );
 });
 
 Deno.test("integration - Zen-Internal-Token: every broken token is a 401, never anonymous", async () => {
@@ -697,7 +698,9 @@ Deno.test("integration - Zen-Internal-Token: with the keys off (production witho
   try {
     await step(
       makeRequest({
-        headers: { "zen-internal-token": signInternalToken(good.priv, { sub: "n" }) },
+        headers: {
+          "zen-internal-token": signInternalToken(good.priv, { sub: "n", appId: "app1" }),
+        },
         socketIp: "203.0.113.42",
       }),
       PIPELINE_BASE_CTX,
@@ -724,8 +727,9 @@ Deno.test("Zen-Internal-Token: signInternalToken refuses a lifetime over 5 minut
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
     publicKeyEncoding: { type: "spki", format: "pem" },
   });
-  assertThrows(() => signInternalToken(privateKey, { sub: "n", ttlSec: 301 }));
-  assertThrows(() => signInternalToken(privateKey, { sub: "" }));
+  assertThrows(() => signInternalToken(privateKey, { sub: "n", appId: "app1", ttlSec: 301 }));
+  assertThrows(() => signInternalToken(privateKey, { sub: "", appId: "app1" }));
+  assertThrows(() => signInternalToken(privateKey, { sub: "n", appId: "" }));
 });
 
 Deno.test("integration - a session token as Bearer does not hide the API key in X-API-Key", async () => {

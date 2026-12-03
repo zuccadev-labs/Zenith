@@ -12,13 +12,21 @@
  * - `sub`: who is calling (a node or service name), for the audit;
  * - `iat` and `exp`, both numbers, with `exp - iat` at most {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC}: a leaked
  *   token is useful for minutes, not forever;
- * - `aud`, when present, equal to the app's Application ID.
+ * - `aud` equal to the app's Application ID, and `iss` equal to {@link INTERNAL_TOKEN_ISSUER}: a token minted for
+ *   another app, or another JWT signed with the same key, is not a master token here (before, both were optional);
+ * - `kid`, when present in the header, naming one of the keys the server accepts: the current one or, while a key
+ *   is being rotated, the previous one ({@link internalTokenKeyId});
+ * - with a replay cache ({@link InternalTokenReplayCache}, `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`), a `jti` never
+ *   seen before by this process.
  *
  * {@link signInternalToken} mints one; the engine exposes it bound to the app's key as
  * `engine.mintInternalToken({ sub })`.
  */
-import { createSign, createVerify } from "node:crypto";
+import { createHash, createPublicKey, createSign, createVerify } from "node:crypto";
 import { Buffer } from "node:buffer";
+
+/** The `iss` of every Zen-Internal-Token. */
+export const INTERNAL_TOKEN_ISSUER = "zenith-internal";
 
 /** Longest lifetime (`exp - iat`) a token may declare: 5 minutes. */
 export const INTERNAL_TOKEN_MAX_LIFETIME_SEC = 300;
@@ -30,6 +38,8 @@ export interface InternalTokenClaims {
   iat: number;
   exp: number;
   aud?: string;
+  iss?: string;
+  jti?: string;
   [k: string]: unknown;
 }
 
@@ -43,7 +53,11 @@ export type InternalTokenRejection =
   | "lifetime_too_long"
   | "issued_in_future"
   | "expired"
-  | "wrong_audience";
+  | "wrong_audience"
+  | "wrong_issuer"
+  | "unknown_key"
+  | "missing_jti"
+  | "replayed";
 
 export type InternalTokenResult =
   | { ok: true; claims: InternalTokenClaims }
@@ -70,13 +84,46 @@ function decodeJson(part: string): Record<string, unknown> | null {
 }
 
 /**
- * Checks a `Zen-Internal-Token`. Pure apart from the clock (`now`, in seconds, can be passed for tests).
- * Never throws: a broken token is `{ ok: false, reason }`.
+ * The `kid` of a key: the first 16 characters of the base64url SHA-256 of its public key (SPKI DER). Computed from
+ * either half of the pair.
+ */
+export function internalTokenKeyId(pem: string): string {
+  const der = createPublicKey(pem).export({ type: "spki", format: "der" });
+  return b64urlEncode(createHash("sha256").update(der).digest()).slice(0, 16);
+}
+
+/**
+ * The `jti` of every accepted token until it expires, in this process: with it, a token works once. Bounded: when
+ * it holds {@link InternalTokenReplayCache.max} live tokens, new ones are refused (`replayed`) until some expire,
+ * rather than forgetting one that could then be replayed. With several replicas each keeps its own.
+ */
+export class InternalTokenReplayCache {
+  readonly #seen = new Map<string, number>();
+  constructor(readonly max = 10_000) {}
+
+  /** Records `jti` (valid until `exp`, in seconds); false if it was already there or the cache is full. */
+  use(jti: string, exp: number, now: number): boolean {
+    if (this.#seen.has(jti)) return false;
+    if (this.#seen.size >= this.max) {
+      for (const [k, until] of this.#seen) {
+        if (until + INTERNAL_TOKEN_CLOCK_SKEW_SEC < now) this.#seen.delete(k);
+      }
+      if (this.#seen.size >= this.max) return false;
+    }
+    this.#seen.set(jti, exp);
+    return true;
+  }
+}
+
+/**
+ * Checks a `Zen-Internal-Token` against the app's public key, or keys (the current one first, then any being
+ * rotated out). Pure apart from the clock (`now`, in seconds, can be passed for tests) and the replay cache. Never
+ * throws: a broken token is `{ ok: false, reason }`.
  */
 export function verifyInternalToken(
   token: string,
-  publicKeyPem: string,
-  opts: { appId?: string; now?: number } = {},
+  publicKeys: string | readonly string[],
+  opts: { appId?: string; now?: number; replay?: InternalTokenReplayCache } = {},
 ): InternalTokenResult {
   const parts = token.split(".");
   if (parts.length !== 3 || parts.some((p) => p.length === 0 || !/^[A-Za-z0-9_-]+$/.test(p))) {
@@ -87,10 +134,26 @@ export function verifyInternalToken(
   // Fixed algorithm: the header does not choose how it is checked.
   if (header.alg !== "RS256") return { ok: false, reason: "bad_alg" };
 
+  const keys = (typeof publicKeys === "string" ? [publicKeys] : [...publicKeys]).filter(Boolean);
+  let key: string | undefined;
+  if (header.kid !== undefined) {
+    key = keys.find((k) => {
+      try {
+        return internalTokenKeyId(k) === header.kid;
+      } catch {
+        return false;
+      }
+    });
+    if (!key) return { ok: false, reason: "unknown_key" };
+  } else {
+    key = keys[0]; // without kid, only the current key
+  }
+  if (!key) return { ok: false, reason: "unknown_key" };
+
   let signatureOk = false;
   try {
     signatureOk = createVerify("RSA-SHA256").update(`${parts[0]}.${parts[1]}`).verify(
-      publicKeyPem,
+      key,
       b64urlDecode(parts[2]),
     );
   } catch {
@@ -117,22 +180,32 @@ export function verifyInternalToken(
     return { ok: false, reason: "issued_in_future" };
   }
   if (now > claims.exp + INTERNAL_TOKEN_CLOCK_SKEW_SEC) return { ok: false, reason: "expired" };
-  if (claims.aud !== undefined && (opts.appId === undefined || claims.aud !== opts.appId)) {
+  if (opts.appId === undefined || claims.aud !== opts.appId) {
     return { ok: false, reason: "wrong_audience" };
+  }
+  if (claims.iss !== INTERNAL_TOKEN_ISSUER) return { ok: false, reason: "wrong_issuer" };
+  if (opts.replay) {
+    if (typeof claims.jti !== "string" || !claims.jti || claims.jti.length > 128) {
+      return { ok: false, reason: "missing_jti" };
+    }
+    if (!opts.replay.use(claims.jti, claims.exp, now)) return { ok: false, reason: "replayed" };
   }
   return { ok: true, claims: claims as InternalTokenClaims };
 }
 
 /**
- * Mints a `Zen-Internal-Token` with the app's private key. `ttlSec` defaults to 60 and cannot exceed
- * {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC}.
+ * Mints a `Zen-Internal-Token` with the app's private key, for the app `appId`. `ttlSec` defaults to 60 and cannot
+ * exceed {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC}. It carries `iss`, `aud`, a random `jti` and the key's `kid`.
  */
 export function signInternalToken(
   privateKeyPem: string,
-  opts: { sub: string; appId?: string; ttlSec?: number; now?: number },
+  opts: { sub: string; appId: string; ttlSec?: number; now?: number },
 ): string {
   if (!opts.sub) {
     throw new Error("signInternalToken: `sub` (the calling node or service) is required");
+  }
+  if (!opts.appId) {
+    throw new Error("signInternalToken: `appId` (the audience) is required");
   }
   const ttl = opts.ttlSec ?? 60;
   if (!(ttl > 0) || ttl > INTERNAL_TOKEN_MAX_LIFETIME_SEC) {
@@ -141,9 +214,17 @@ export function signInternalToken(
     );
   }
   const iat = opts.now ?? Math.floor(Date.now() / 1000);
-  const claims: InternalTokenClaims = { sub: opts.sub, iat, exp: iat + ttl };
-  if (opts.appId) claims.aud = opts.appId;
-  const head = b64urlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims: InternalTokenClaims = {
+    iss: INTERNAL_TOKEN_ISSUER,
+    sub: opts.sub,
+    aud: opts.appId,
+    iat,
+    exp: iat + ttl,
+    jti: b64urlEncode(crypto.getRandomValues(new Uint8Array(16))),
+  };
+  const head = b64urlEncode(
+    JSON.stringify({ alg: "RS256", typ: "JWT", kid: internalTokenKeyId(privateKeyPem) }),
+  );
   const body = b64urlEncode(JSON.stringify(claims));
   const sig = createSign("RSA-SHA256").update(`${head}.${body}`).sign(privateKeyPem);
   return `${head}.${body}.${b64urlEncode(sig)}`;

@@ -18,7 +18,7 @@ import {
   presentsApiKey,
 } from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
-import { verifyInternalToken } from "../security/internal-token.ts";
+import { type InternalTokenReplayCache, verifyInternalToken } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
 import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
@@ -51,7 +51,10 @@ export type RouteHandler = (
  */
 export interface ExtractContextOpts {
   configMasterKey: string;
-  publicKeyStr?: string;
+  /** The app's public key for Zen-Internal-Token, or its keys: the current one first, then any being rotated out. */
+  publicKeyStr?: string | readonly string[];
+  /** With it, each Zen-Internal-Token works once (`jti`, security/internal-token.ts). */
+  internalTokenReplay?: InternalTokenReplayCache;
   trustedProxies?: string[];
   /** Manager de API keys. Si no se provee, se cae directamente a master key. */
   apiKeyManager?: ApiKeyManager;
@@ -177,8 +180,9 @@ function auditInternalToken(
  * que es inyectado por el handler de Deno.serve. X-Forwarded-For solo se confía
  * si la petición proviene de una IP en `trustedProxies`.
  *
- * [SecOps H-03] `Zen-Internal-Token`: JWT RS256 con alg fijo, `sub`, `iat` y `exp` obligatorios, vida
- * máxima de 5 minutos y `aud` igual al appId si viene (src/security/internal-token.ts). Uno inválido es 401.
+ * [SecOps H-03] `Zen-Internal-Token`: JWT RS256 con alg fijo, `sub`, `iat`, `exp`, `aud` (el appId) e `iss`
+ * obligatorios, vida máxima de 5 minutos, `kid` entre las claves aceptadas y, opcionalmente, `jti` de un solo uso
+ * (src/security/internal-token.ts). Uno inválido es 401.
  *
  * [SecOps H-2/H-3 mitigado] API keys estilo Stripe son el método de auth
  * preferido. Si se provee `apiKeyManager` y la request trae una key válida,
@@ -266,8 +270,11 @@ export function extractContext(
     // accepted.
     const internalToken = headers.get("Zen-Internal-Token");
     if (internalToken) {
-      const result = publicKeyStr
-        ? verifyInternalToken(internalToken, publicKeyStr, { appId: expectedAppId })
+      const result = publicKeyStr && publicKeyStr.length
+        ? verifyInternalToken(internalToken, publicKeyStr, {
+          appId: expectedAppId,
+          replay: opts.internalTokenReplay,
+        })
         : { ok: false as const, reason: "disabled" as const };
       auditInternalToken(result, resolvedClientIp, doAudit);
       opts.onInternalToken?.(result.ok ? "accepted" : "rejected");

@@ -638,6 +638,9 @@ export async function createZenithApp(
     >("_GlobalConfig");
     let privateKeyStr: string;
     let publicKeyStr: string;
+    // A key pair being rotated: the old public key stays accepted (by its kid) next to the new pair, in the same
+    // secret or document, as `previousPublicKey`, while tokens it signed can still be alive (5 minutes).
+    let previousPublicKey: string | undefined;
 
     const vaultAddr = Deno.env.get("VAULT_ADDR");
     if (vaultAddr) {
@@ -652,7 +655,7 @@ export async function createZenithApp(
       const vaultClient = ZenPlugins.Vault.client() as {
         kvGet: (path: string) => Promise<
           {
-            data?: { privateKey?: string; publicKey?: string };
+            data?: { privateKey?: string; publicKey?: string; previousPublicKey?: string };
             metadata?: { version: number };
           } | null
         >;
@@ -661,6 +664,7 @@ export async function createZenithApp(
       if (secret?.data?.privateKey && secret?.data?.publicKey) {
         privateKeyStr = secret.data.privateKey;
         publicKeyStr = secret.data.publicKey;
+        previousPublicKey = secret.data.previousPublicKey;
         console.log(
           `[ZenithBoot] 🔑 Llaves RSA cargadas desde Vault (v${secret.metadata?.version ?? "?"}).`,
         );
@@ -704,6 +708,9 @@ export async function createZenithApp(
         console.log(`[ZenithBoot] 🔑 Llaves RSA cargadas desde base de datos.`);
         privateKeyStr = jwtKeys.privateKey as string;
         publicKeyStr = jwtKeys.publicKey as string;
+        previousPublicKey = typeof jwtKeys.previousPublicKey === "string"
+          ? jwtKeys.previousPublicKey
+          : undefined;
       }
     }
 
@@ -728,6 +735,7 @@ export async function createZenithApp(
       engine.initKeys(
         internalTokens.enabled ? privateKeyStr : "",
         internalTokens.enabled ? publicKeyStr : "",
+        internalTokens.enabled && previousPublicKey ? [previousPublicKey] : [],
       );
     }
 

@@ -19,7 +19,7 @@ import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
 import { PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import type { RateLimitStore } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
-import { signInternalToken } from "../security/internal-token.ts";
+import { InternalTokenReplayCache, signInternalToken } from "../security/internal-token.ts";
 
 type Dispatch = (req: Request, ctx: any) => Promise<Response>;
 
@@ -84,6 +84,8 @@ export const ServerTrait = createTraitDescriptor({
   create: (deps: Record<string, unknown>) => {
     let _publicKey = "";
     let _privateKey = "";
+    /** Public keys being rotated out: tokens signed with them (by their kid) still verify. */
+    let _previousKeys: string[] = [];
     let _appId: string | undefined;
     // [H-2/H-3 mitigation] API key manager + rate limiter, one per app. The store depends on the
     // app's database (MongoDB when available), so it is built with the first handler.
@@ -97,9 +99,10 @@ export const ServerTrait = createTraitDescriptor({
     return {
       // Empty keys turn Zen-Internal-Token off: the boot passes them empty in production without Vault
       // (internalTokenPolicy in src/security/internal-token.ts).
-      initKeys: (privateKey: string, publicKey: string) => {
+      initKeys: (privateKey: string, publicKey: string, previousPublicKeys: string[] = []) => {
         _privateKey = privateKey;
         _publicKey = publicKey;
+        _previousKeys = publicKey ? previousPublicKeys.filter(Boolean) : [];
       },
       /** A `Zen-Internal-Token` for this app, signed with its key: master access for `sub`, `ttlSec` ≤ 300. */
       mintInternalToken: (opts: { sub: string; ttlSec?: number }) => {
@@ -107,6 +110,9 @@ export const ServerTrait = createTraitDescriptor({
           throw new Error(
             "Zen-Internal-Token is off on this server (production without Vault; see ZENITH_INTERNAL_TOKEN_KEYSTORE).",
           );
+        }
+        if (!_appId) {
+          throw new Error("Zen-Internal-Token: build the handler before minting tokens.");
         }
         return signInternalToken(_privateKey, { ...opts, appId: _appId });
       },
@@ -149,7 +155,12 @@ export const ServerTrait = createTraitDescriptor({
         const pipeline = [
           extractContext({
             configMasterKey: config.masterKey as string,
-            publicKeyStr: _publicKey,
+            publicKeyStr: _publicKey ? [_publicKey, ..._previousKeys] : "",
+            internalTokenReplay: ["on", "true", "1"].includes(
+                (Deno.env.get("ZENITH_INTERNAL_TOKEN_ONE_TIME") ?? "").toLowerCase(),
+              )
+              ? new InternalTokenReplayCache()
+              : undefined,
             trustedProxies: (config as any).trustedProxies ?? [],
             apiKeyManager,
             rateLimiter: perKeyRateLimiter,

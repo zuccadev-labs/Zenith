@@ -158,7 +158,8 @@ export interface AiService {
  */
 export interface CryptoService {
   /** Injects the RSA key pair (PEM) used to sign and verify JWTs. Empty keys turn Zen-Internal-Token off. */
-  initKeys: (privateKey: string, publicKey: string) => void;
+  /** The app's key pair for Zen-Internal-Token, and public keys being rotated out (still accepted by `kid`). */
+  initKeys: (privateKey: string, publicKey: string, previousPublicKeys?: string[]) => void;
   /** Mints a `Zen-Internal-Token` for this app (RS256, `aud` = appId, `ttlSec` ≤ 300, default 60). */
   mintInternalToken: (opts: { sub: string; ttlSec?: number }) => string;
 }
