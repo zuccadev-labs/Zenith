@@ -15,12 +15,12 @@ Desplegar módulos WASM e invocar sus funciones.
 Pieza opcional: estas rutas se montan con `features.edge: true` en `zen.config.ts`.
 :::
 
-| Operación                                                           | Ruta                                            | Acceso |
-| ------------------------------------------------------------------- | ----------------------------------------------- | ------ |
-| [Deploy a WASM module to the edge](#post-edge-deploy)               | `POST /edge/deploy`                             | Master |
-| [Invoke a WASM function](#post-edge-invoke-modulename-functionname) | `POST /edge/invoke/{moduleName}/{functionName}` | Master |
+| Operación                                                            | Ruta                                            | Acceso |
+| -------------------------------------------------------------------- | ----------------------------------------------- | ------ |
+| [Despliega un módulo WASM en el edge](#post-edge-deploy)             | `POST /edge/deploy`                             | Master |
+| [Invoca una función WASM](#post-edge-invoke-modulename-functionname) | `POST /edge/invoke/{moduleName}/{functionName}` | Master |
 
-## Deploy a WASM module to the edge {#post-edge-deploy}
+## Despliega un módulo WASM en el edge {#post-edge-deploy}
 
 `POST /edge/deploy`
 
@@ -43,7 +43,7 @@ curl -X POST "http://localhost:1337/edge/deploy" \
 La master key solo se acepta desde localhost.
 :::
 
-## Invoke a WASM function {#post-edge-invoke-modulename-functionname}
+## Invoca una función WASM {#post-edge-invoke-modulename-functionname}
 
 `POST /edge/invoke/{moduleName}/{functionName}`
 

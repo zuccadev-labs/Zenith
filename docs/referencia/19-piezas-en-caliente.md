@@ -11,12 +11,12 @@ generado: zen generate docs
 
 Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.
 
-| Operación                                                                  | Ruta                     | Acceso |
-| -------------------------------------------------------------------------- | ------------------------ | ------ |
-| [Loaded features and whether each one is on](#get-zen-features)            | `GET /zen/features`      | Master |
-| [Turn a loaded feature on or off without restarting](#put-zen-features-id) | `PUT /zen/features/{id}` | Master |
+| Operación                                                  | Ruta                     | Acceso |
+| ---------------------------------------------------------- | ------------------------ | ------ |
+| [Piezas cargadas y si están encendidas](#get-zen-features) | `GET /zen/features`      | Master |
+| [Enciende o apaga una pieza cargada](#put-zen-features-id) | `PUT /zen/features/{id}` | Master |
 
-## Loaded features and whether each one is on {#get-zen-features}
+## Piezas cargadas y si están encendidas {#get-zen-features}
 
 `GET /zen/features`
 
@@ -37,13 +37,13 @@ curl "http://localhost:1337/zen/features" \
 La master key solo se acepta desde localhost.
 :::
 
-## Turn a loaded feature on or off without restarting {#put-zen-features-id}
+## Enciende o apaga una pieza cargada {#put-zen-features-id}
 
 `PUT /zen/features/{id}`
 
 **Acceso:** master key.
 
-Turn a loaded feature on or off without restarting. Its routes answer 404 while it is off
+Sin reiniciar. Sus rutas responden 404 mientras está apagada.
 
 **Parámetros**
 

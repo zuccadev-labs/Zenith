@@ -763,7 +763,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/calendar/channels",
-        "Listar canales de calendario",
+        "Lista los canales de calendario",
         async (_r, c) => {
           const { results } = await api.listChannels(c);
           return jsonRes({ results: results.map(publicChannel) });
@@ -772,54 +772,59 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "POST",
         "/zen/calendar/channels",
-        "Crear canal de calendario",
+        "Crea un canal de calendario",
         async (r, c) => jsonRes(publicChannel(await api.createChannel(await r.json(), c)), 201),
       ),
-      route("DELETE", "/zen/calendar/channels/:objectId", "Eliminar canal", async (_r, c, p) => {
-        await api.deleteChannel(p.objectId, c);
-        return new Response(null, { status: 204 });
-      }),
+      route(
+        "DELETE",
+        "/zen/calendar/channels/:objectId",
+        "Borra un canal de calendario",
+        async (_r, c, p) => {
+          await api.deleteChannel(p.objectId, c);
+          return new Response(null, { status: 204 });
+        },
+      ),
       route(
         "POST",
         "/zen/calendar/channels/:objectId/sync",
-        "Forzar sync de canal",
+        "Sincroniza ya un canal de calendario",
         async (_r, c, p) => jsonRes(await api.syncChannelFor(p.objectId, c)),
       ),
       // Events
       route(
         "GET",
         "/zen/calendar/events",
-        "Listar eventos (filtros: from, to, targetId, status)",
+        "Lista los eventos (filtros: from, to, targetId, status)",
         async (r, c) => jsonRes(await api.listEvents(queryParams(new URL(r.url)), c)),
       ),
       route(
         "GET",
         "/zen/calendar/events/:objectId",
-        "Obtener evento",
+        "Lee un evento",
         async (_r, c, p) => jsonRes(await api.getEvent(p.objectId, c)),
       ),
       route(
         "POST",
         "/zen/calendar/events",
-        "Crear evento (+ push al proveedor)",
+        "Crea un evento y lo envía al proveedor",
         async (r, c) => jsonRes(await api.createEvent(await r.json(), c), 201),
       ),
       route(
         "PUT",
         "/zen/calendar/events/:objectId",
-        "Actualizar evento",
+        "Actualiza un evento",
         async (r, c, p) => jsonRes(await api.updateEvent(p.objectId, await r.json(), c)),
       ),
       route(
         "DELETE",
         "/zen/calendar/events/:objectId",
-        "Cancelar evento",
+        "Cancela un evento",
         async (_r, c, p) => jsonRes(await api.deleteEvent(p.objectId, c)),
       ),
       route(
         "POST",
         "/zen/calendar/conflicts",
-        "Detectar conflictos de horario",
+        "Detecta conflictos de horario",
         async (r, c) => {
           const b = pickFields(await r.json(), {
             channelId: ID,
@@ -833,19 +838,19 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/calendar/channels/:channelId/slots",
-        "Listar slots disponibles",
+        "Lista los huecos disponibles",
         async (_r, c, p) => jsonRes(await api.listSlots(p.channelId, c)),
       ),
       route(
         "POST",
         "/zen/calendar/channels/:channelId/slots",
-        "Crear slot de disponibilidad",
+        "Crea un hueco de disponibilidad",
         async (r, c, p) => jsonRes(await api.createSlot(p.channelId, await r.json(), c), 201),
       ),
       route(
         "POST",
         "/zen/calendar/slots/:objectId/book",
-        "Reservar slot (appointment booking)",
+        "Reserva un hueco",
         async (r, _c, p) => {
           const b = await r.json();
           return jsonRes(await api.bookSlot(p.objectId, b.email, b.name));
@@ -856,13 +861,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/calendar/ics/record/:targetClassName/:targetId",
-        "Feed iCal por record CRM (.ics)",
+        "Feed iCal de un registro del CRM (.ics)",
         (_r, c, p) => api.icsForRecord(p.targetClassName, p.targetId, c),
       ),
       route(
         "GET",
         "/zen/calendar/ics/channel/:channelId",
-        "Feed iCal completo del canal (.ics)",
+        "Feed iCal de un canal (.ics)",
         (_r, c, p) => api.icsForChannel(p.channelId, c),
       ),
     ];

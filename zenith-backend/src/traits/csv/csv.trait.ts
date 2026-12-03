@@ -363,7 +363,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         // A CSV file is bigger than a JSON request: up to 10 MiB, like a file upload.
         maxBodyBytes: 10 * 1024 * 1024,
         _openapi: {
-          summary: "Importar registros desde CSV (multipart/form-data)",
+          summary: "Importa registros desde un CSV",
+          description: "Por multipart/form-data.",
           tags: ["CSV"],
           parameters: [
             {
@@ -418,7 +419,8 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/csv/export/:className",
         _openapi: {
-          summary: "Export the records the caller can read as CSV (download)",
+          summary: "Exporta a CSV",
+          description: "Descarga los registros que quien llama puede leer.",
           tags: ["CSV"],
           parameters: [
             {
@@ -473,7 +475,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/csv/schema",
-        _openapi: { summary: "Clases y campos disponibles para CSV Import/Export", tags: ["CSV"] },
+        _openapi: { summary: "Clases y campos que admite el CSV", tags: ["CSV"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
       },
     ];

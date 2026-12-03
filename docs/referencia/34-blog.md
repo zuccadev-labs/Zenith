@@ -11,19 +11,19 @@ generado: zen generate docs
 
 Posts, votos y acceso premium.
 
-| Operación                                                                      | Ruta                                       | Acceso  |
-| ------------------------------------------------------------------------------ | ------------------------------------------ | ------- |
-| [Listar Blog Posts](#get-zen-blog-posts)                                       | `GET /zen/blog/posts`                      | Usuario |
-| [Crear Blog Post](#post-zen-blog-posts)                                        | `POST /zen/blog/posts`                     | Usuario |
-| [Actualizar Blog Post](#put-zen-blog-posts-objectid)                           | `PUT /zen/blog/posts/{objectId}`           | Usuario |
-| [Eliminar Blog Post](#delete-zen-blog-posts-objectid)                          | `DELETE /zen/blog/posts/{objectId}`        | Usuario |
-| [Obtener Post por slug](#get-zen-blog-posts-slug)                              | `GET /zen/blog/posts/{slug}`               | Usuario |
-| [List premium access grants](#get-zen-blog-premium-grants)                     | `GET /zen/blog/premium/grants`             | Master  |
-| [Grant premium access to a user](#put-zen-blog-premium-grants-userid)          | `PUT /zen/blog/premium/grants/{userId}`    | Master  |
-| [Revoke a user's premium access grant](#delete-zen-blog-premium-grants-userid) | `DELETE /zen/blog/premium/grants/{userId}` | Master  |
-| [Votar](#post-zen-content-vote)                                                | `POST /zen/content/vote`                   | Usuario |
+| Operación                                                                        | Ruta                                       | Acceso  |
+| -------------------------------------------------------------------------------- | ------------------------------------------ | ------- |
+| [Lista los posts del blog](#get-zen-blog-posts)                                  | `GET /zen/blog/posts`                      | Usuario |
+| [Crea un post del blog](#post-zen-blog-posts)                                    | `POST /zen/blog/posts`                     | Usuario |
+| [Actualiza un post del blog](#put-zen-blog-posts-objectid)                       | `PUT /zen/blog/posts/{objectId}`           | Usuario |
+| [Borra un post del blog](#delete-zen-blog-posts-objectid)                        | `DELETE /zen/blog/posts/{objectId}`        | Usuario |
+| [Lee un post por su slug](#get-zen-blog-posts-slug)                              | `GET /zen/blog/posts/{slug}`               | Usuario |
+| [Lista los accesos premium concedidos](#get-zen-blog-premium-grants)             | `GET /zen/blog/premium/grants`             | Master  |
+| [Concede acceso premium a un usuario](#put-zen-blog-premium-grants-userid)       | `PUT /zen/blog/premium/grants/{userId}`    | Master  |
+| [Revoca el acceso premium de un usuario](#delete-zen-blog-premium-grants-userid) | `DELETE /zen/blog/premium/grants/{userId}` | Master  |
+| [Vota un contenido](#post-zen-content-vote)                                      | `POST /zen/content/vote`                   | Usuario |
 
-## Listar Blog Posts {#get-zen-blog-posts}
+## Lista los posts del blog {#get-zen-blog-posts}
 
 `GET /zen/blog/posts`
 
@@ -40,7 +40,7 @@ curl "http://localhost:1337/zen/blog/posts" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Blog Post {#post-zen-blog-posts}
+## Crea un post del blog {#post-zen-blog-posts}
 
 `POST /zen/blog/posts`
 
@@ -59,7 +59,7 @@ curl -X POST "http://localhost:1337/zen/blog/posts" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Blog Post {#put-zen-blog-posts-objectid}
+## Actualiza un post del blog {#put-zen-blog-posts-objectid}
 
 `PUT /zen/blog/posts/{objectId}`
 
@@ -84,7 +84,7 @@ curl -X PUT "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Blog Post {#delete-zen-blog-posts-objectid}
+## Borra un post del blog {#delete-zen-blog-posts-objectid}
 
 `DELETE /zen/blog/posts/{objectId}`
 
@@ -107,7 +107,7 @@ curl -X DELETE "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener Post por slug {#get-zen-blog-posts-slug}
+## Lee un post por su slug {#get-zen-blog-posts-slug}
 
 `GET /zen/blog/posts/{slug}`
 
@@ -130,7 +130,7 @@ curl "http://localhost:1337/zen/blog/posts/<slug>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## List premium access grants {#get-zen-blog-premium-grants}
+## Lista los accesos premium concedidos {#get-zen-blog-premium-grants}
 
 `GET /zen/blog/premium/grants`
 
@@ -151,13 +151,13 @@ curl "http://localhost:1337/zen/blog/premium/grants" \
 La master key solo se acepta desde localhost.
 :::
 
-## Grant premium access to a user {#put-zen-blog-premium-grants-userid}
+## Concede acceso premium a un usuario {#put-zen-blog-premium-grants-userid}
 
 `PUT /zen/blog/premium/grants/{userId}`
 
 **Acceso:** master key.
 
-Grant premium access to a user (optional expiresAt, note)
+Concede acceso premium a un usuario (expiresAt y note opcionales)
 
 **Parámetros**
 
@@ -182,7 +182,7 @@ curl -X PUT "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Revoke a user's premium access grant {#delete-zen-blog-premium-grants-userid}
+## Revoca el acceso premium de un usuario {#delete-zen-blog-premium-grants-userid}
 
 `DELETE /zen/blog/premium/grants/{userId}`
 
@@ -209,13 +209,13 @@ curl -X DELETE "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Votar {#post-zen-content-vote}
+## Vota un contenido {#post-zen-content-vote}
 
 `POST /zen/content/vote`
 
 **Acceso:** usuario con sesión.
 
-Votar (Blog Post / Forum Thread / Reply)
+Vota un contenido (post del blog, hilo del foro o respuesta)
 
 La especificación no describe el cuerpo.
 

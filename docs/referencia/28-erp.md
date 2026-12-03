@@ -11,27 +11,27 @@ generado: zen generate docs
 
 Productos, stock, pedidos, facturas y empleados.
 
-| Operación                                                    | Ruta                                       | Acceso  |
-| ------------------------------------------------------------ | ------------------------------------------ | ------- |
-| [Listar Empleados ERP](#get-zen-erp-employees)               | `GET /zen/erp/employees`                   | Master  |
-| [Registrar Empleado ERP](#post-zen-erp-employees)            | `POST /zen/erp/employees`                  | Master  |
-| [Stock por Producto](#get-zen-erp-inventory-productid-stock) | `GET /zen/erp/inventory/{productId}/stock` | Master  |
-| [Listar Facturas ERP](#get-zen-erp-invoices)                 | `GET /zen/erp/invoices`                    | Usuario |
-| [Crear Factura ERP](#post-zen-erp-invoices)                  | `POST /zen/erp/invoices`                   | Master  |
-| [Obtener Factura por ID](#get-zen-erp-invoices-objectid)     | `GET /zen/erp/invoices/{objectId}`         | Usuario |
-| [Actualizar Factura ERP](#put-zen-erp-invoices-objectid)     | `PUT /zen/erp/invoices/{objectId}`         | Master  |
-| [Listar Órdenes ERP](#get-zen-erp-orders)                    | `GET /zen/erp/orders`                      | Usuario |
-| [Crear Orden ERP](#post-zen-erp-orders)                      | `POST /zen/erp/orders`                     | Master  |
-| [Obtener Orden por ID](#get-zen-erp-orders-objectid)         | `GET /zen/erp/orders/{objectId}`           | Usuario |
-| [Actualizar Orden ERP](#put-zen-erp-orders-objectid)         | `PUT /zen/erp/orders/{objectId}`           | Master  |
-| [Cumplir Orden ERP](#post-zen-erp-orders-orderid-fulfill)    | `POST /zen/erp/orders/{orderId}/fulfill`   | Master  |
-| [Listar Productos ERP](#get-zen-erp-products)                | `GET /zen/erp/products`                    | Master  |
-| [Crear Producto ERP](#post-zen-erp-products)                 | `POST /zen/erp/products`                   | Master  |
-| [Obtener Producto por ID](#get-zen-erp-products-objectid)    | `GET /zen/erp/products/{objectId}`         | Master  |
-| [Actualizar Producto ERP](#put-zen-erp-products-objectid)    | `PUT /zen/erp/products/{objectId}`         | Master  |
-| [Eliminar Producto ERP](#delete-zen-erp-products-objectid)   | `DELETE /zen/erp/products/{objectId}`      | Master  |
+| Operación                                                      | Ruta                                       | Acceso  |
+| -------------------------------------------------------------- | ------------------------------------------ | ------- |
+| [Lista los empleados](#get-zen-erp-employees)                  | `GET /zen/erp/employees`                   | Master  |
+| [Registra un empleado](#post-zen-erp-employees)                | `POST /zen/erp/employees`                  | Master  |
+| [Stock de un producto](#get-zen-erp-inventory-productid-stock) | `GET /zen/erp/inventory/{productId}/stock` | Master  |
+| [Lista las facturas](#get-zen-erp-invoices)                    | `GET /zen/erp/invoices`                    | Usuario |
+| [Crea una factura](#post-zen-erp-invoices)                     | `POST /zen/erp/invoices`                   | Master  |
+| [Lee una factura](#get-zen-erp-invoices-objectid)              | `GET /zen/erp/invoices/{objectId}`         | Usuario |
+| [Actualiza una factura](#put-zen-erp-invoices-objectid)        | `PUT /zen/erp/invoices/{objectId}`         | Master  |
+| [Lista los pedidos](#get-zen-erp-orders)                       | `GET /zen/erp/orders`                      | Usuario |
+| [Crea un pedido](#post-zen-erp-orders)                         | `POST /zen/erp/orders`                     | Master  |
+| [Lee un pedido](#get-zen-erp-orders-objectid)                  | `GET /zen/erp/orders/{objectId}`           | Usuario |
+| [Actualiza un pedido](#put-zen-erp-orders-objectid)            | `PUT /zen/erp/orders/{objectId}`           | Master  |
+| [Completa un pedido](#post-zen-erp-orders-orderid-fulfill)     | `POST /zen/erp/orders/{orderId}/fulfill`   | Master  |
+| [Lista los productos](#get-zen-erp-products)                   | `GET /zen/erp/products`                    | Master  |
+| [Crea un producto](#post-zen-erp-products)                     | `POST /zen/erp/products`                   | Master  |
+| [Lee un producto](#get-zen-erp-products-objectid)              | `GET /zen/erp/products/{objectId}`         | Master  |
+| [Actualiza un producto](#put-zen-erp-products-objectid)        | `PUT /zen/erp/products/{objectId}`         | Master  |
+| [Borra un producto](#delete-zen-erp-products-objectid)         | `DELETE /zen/erp/products/{objectId}`      | Master  |
 
-## Listar Empleados ERP {#get-zen-erp-employees}
+## Lista los empleados {#get-zen-erp-employees}
 
 `GET /zen/erp/employees`
 
@@ -52,7 +52,7 @@ curl "http://localhost:1337/zen/erp/employees" \
 La master key solo se acepta desde localhost.
 :::
 
-## Registrar Empleado ERP {#post-zen-erp-employees}
+## Registra un empleado {#post-zen-erp-employees}
 
 `POST /zen/erp/employees`
 
@@ -86,7 +86,7 @@ curl -X POST "http://localhost:1337/zen/erp/employees" \
 La master key solo se acepta desde localhost.
 :::
 
-## Stock por Producto {#get-zen-erp-inventory-productid-stock}
+## Stock de un producto {#get-zen-erp-inventory-productid-stock}
 
 `GET /zen/erp/inventory/{productId}/stock`
 
@@ -115,7 +115,7 @@ curl "http://localhost:1337/zen/erp/inventory/<productId>/stock" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar Facturas ERP {#get-zen-erp-invoices}
+## Lista las facturas {#get-zen-erp-invoices}
 
 `GET /zen/erp/invoices`
 
@@ -132,7 +132,7 @@ curl "http://localhost:1337/zen/erp/invoices" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Factura ERP {#post-zen-erp-invoices}
+## Crea una factura {#post-zen-erp-invoices}
 
 `POST /zen/erp/invoices`
 
@@ -164,7 +164,7 @@ curl -X POST "http://localhost:1337/zen/erp/invoices" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener Factura por ID {#get-zen-erp-invoices-objectid}
+## Lee una factura {#get-zen-erp-invoices-objectid}
 
 `GET /zen/erp/invoices/{objectId}`
 
@@ -187,7 +187,7 @@ curl "http://localhost:1337/zen/erp/invoices/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Factura ERP {#put-zen-erp-invoices-objectid}
+## Actualiza una factura {#put-zen-erp-invoices-objectid}
 
 `PUT /zen/erp/invoices/{objectId}`
 
@@ -216,7 +216,7 @@ curl -X PUT "http://localhost:1337/zen/erp/invoices/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar Órdenes ERP {#get-zen-erp-orders}
+## Lista los pedidos {#get-zen-erp-orders}
 
 `GET /zen/erp/orders`
 
@@ -233,7 +233,7 @@ curl "http://localhost:1337/zen/erp/orders" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Orden ERP {#post-zen-erp-orders}
+## Crea un pedido {#post-zen-erp-orders}
 
 `POST /zen/erp/orders`
 
@@ -263,7 +263,7 @@ curl -X POST "http://localhost:1337/zen/erp/orders" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener Orden por ID {#get-zen-erp-orders-objectid}
+## Lee un pedido {#get-zen-erp-orders-objectid}
 
 `GET /zen/erp/orders/{objectId}`
 
@@ -286,7 +286,7 @@ curl "http://localhost:1337/zen/erp/orders/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Orden ERP {#put-zen-erp-orders-objectid}
+## Actualiza un pedido {#put-zen-erp-orders-objectid}
 
 `PUT /zen/erp/orders/{objectId}`
 
@@ -315,7 +315,7 @@ curl -X PUT "http://localhost:1337/zen/erp/orders/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Cumplir Orden ERP {#post-zen-erp-orders-orderid-fulfill}
+## Completa un pedido {#post-zen-erp-orders-orderid-fulfill}
 
 `POST /zen/erp/orders/{orderId}/fulfill`
 
@@ -346,7 +346,7 @@ curl -X POST "http://localhost:1337/zen/erp/orders/<orderId>/fulfill" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar Productos ERP {#get-zen-erp-products}
+## Lista los productos {#get-zen-erp-products}
 
 `GET /zen/erp/products`
 
@@ -367,7 +367,7 @@ curl "http://localhost:1337/zen/erp/products" \
 La master key solo se acepta desde localhost.
 :::
 
-## Crear Producto ERP {#post-zen-erp-products}
+## Crea un producto {#post-zen-erp-products}
 
 `POST /zen/erp/products`
 
@@ -399,7 +399,7 @@ curl -X POST "http://localhost:1337/zen/erp/products" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener Producto por ID {#get-zen-erp-products-objectid}
+## Lee un producto {#get-zen-erp-products-objectid}
 
 `GET /zen/erp/products/{objectId}`
 
@@ -426,7 +426,7 @@ curl "http://localhost:1337/zen/erp/products/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Actualizar Producto ERP {#put-zen-erp-products-objectid}
+## Actualiza un producto {#put-zen-erp-products-objectid}
 
 `PUT /zen/erp/products/{objectId}`
 
@@ -455,7 +455,7 @@ curl -X PUT "http://localhost:1337/zen/erp/products/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Eliminar Producto ERP {#delete-zen-erp-products-objectid}
+## Borra un producto {#delete-zen-erp-products-objectid}
 
 `DELETE /zen/erp/products/{objectId}`
 

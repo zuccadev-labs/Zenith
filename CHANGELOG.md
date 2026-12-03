@@ -113,7 +113,7 @@
   data: notifications, favorites, tags (personal and workspace scopes), workspace, agent sessions (agents with
   `userAccess`), `_Installation` from the device, views, notes, tasks, comments and attachments, the timeline,
   blog and forum, E2EE public keys, CRM, ERP orders and invoices (read), calendar and email sync, search, CSV
-  export and GraphQL (through the CRUD's CLP and ACL). 261 routes by default: 113 master, 127 user, 21 public.
+  export and GraphQL (through the CRUD's CLP and ACL). 262 routes by default: 114 master, 120 user, 28 public.
 - CRM, ERP, calendar and email records carry a server-written ACL (owner, explicit users/roles, workspace
   sharing); migrations `crm_001_owner_acl`, `erp_002_customer_acl`, `calendar_001_owner_acl` and
   `email_001_owner_acl` give old records their owner.
@@ -173,7 +173,7 @@
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
   each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
-- API reference regenerated: 261 routes with the default pieces, 308 with every piece (it listed 234 and missed
+- API reference regenerated: 262 routes with the default pieces, 309 with every piece (it listed 234 and missed
   `/sessions/me`, `/zen/cells` and the agent session messages).
 - `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
   piece, error code, package version or link outside `docs/` does not match the code.

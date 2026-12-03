@@ -539,22 +539,22 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/notes/:targetClassName/:targetId",
-        "Listar Notas de un record",
+        "Lista las notas de un registro",
         async (_r, ctx, p) => jsonRes(await api.listNotes(p.targetClassName, p.targetId, ctx)),
       ),
       route(
         "POST",
         "/zen/notes",
-        "Crear Nota",
+        "Crea una nota",
         async (req, ctx) => jsonRes(await api.createNote(await req.json(), ctx), 201),
       ),
       route(
         "PUT",
         "/zen/notes/:objectId",
-        "Actualizar Nota",
+        "Actualiza una nota",
         async (req, ctx, p) => jsonRes(await api.updateNote(p.objectId, await req.json(), ctx)),
       ),
-      route("DELETE", "/zen/notes/:objectId", "Eliminar Nota", async (_r, ctx, p) => {
+      route("DELETE", "/zen/notes/:objectId", "Borra una nota", async (_r, ctx, p) => {
         await api.deleteNote(p.objectId, ctx);
         return gone();
       }),
@@ -562,22 +562,22 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/tasks",
-        "Listar Tareas",
+        "Lista las tareas",
         async (req, ctx) => jsonRes(await api.listTasks(query(req), ctx)),
       ),
       route(
         "POST",
         "/zen/tasks",
-        "Crear Tarea",
+        "Crea una tarea",
         async (req, ctx) => jsonRes(await api.createTask(await req.json(), ctx), 201),
       ),
       route(
         "PUT",
         "/zen/tasks/:objectId",
-        "Actualizar Tarea",
+        "Actualiza una tarea",
         async (req, ctx, p) => jsonRes(await api.updateTask(p.objectId, await req.json(), ctx)),
       ),
-      route("DELETE", "/zen/tasks/:objectId", "Eliminar Tarea", async (_r, ctx, p) => {
+      route("DELETE", "/zen/tasks/:objectId", "Borra una tarea", async (_r, ctx, p) => {
         await api.deleteTask(p.objectId, ctx);
         return gone();
       }),
@@ -585,22 +585,22 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/comments/:targetClassName/:targetId",
-        "Listar Comentarios",
+        "Lista los comentarios de un registro",
         async (_r, ctx, p) => jsonRes(await api.listComments(p.targetClassName, p.targetId, ctx)),
       ),
       route(
         "POST",
         "/zen/comments",
-        "Crear Comentario",
+        "Crea un comentario",
         async (req, ctx) => jsonRes(await api.createComment(await req.json(), ctx), 201),
       ),
       route(
         "PUT",
         "/zen/comments/:objectId",
-        "Editar Comentario",
+        "Edita un comentario",
         async (req, ctx, p) => jsonRes(await api.updateComment(p.objectId, await req.json(), ctx)),
       ),
-      route("DELETE", "/zen/comments/:objectId", "Eliminar Comentario", async (_r, ctx, p) => {
+      route("DELETE", "/zen/comments/:objectId", "Borra un comentario", async (_r, ctx, p) => {
         await api.deleteComment(p.objectId, ctx);
         return gone();
       }),
@@ -608,7 +608,7 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/attachments/:targetClassName/:targetId",
-        "Listar Adjuntos",
+        "Lista los adjuntos de un registro",
         async (_r, ctx, p) =>
           jsonRes(await api.listAttachments(p.targetClassName, p.targetId, ctx)),
       ),
@@ -616,13 +616,13 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
         ...route(
           "POST",
           "/zen/attachments",
-          "Subir Adjunto (multipart)",
+          "Sube un adjunto (multipart/form-data)",
           async (req, ctx) => jsonRes(await api.uploadAttachment(req, ctx), 201),
         ),
         // uploadAttachment bounds the body itself (files.maxBytes plus the multipart envelope) while it streams.
         maxBodyBytes: "own" as const,
       },
-      route("DELETE", "/zen/attachments/:objectId", "Eliminar Adjunto", async (_r, ctx, p) => {
+      route("DELETE", "/zen/attachments/:objectId", "Borra un adjunto", async (_r, ctx, p) => {
         await api.deleteAttachment(p.objectId, ctx);
         return gone();
       }),

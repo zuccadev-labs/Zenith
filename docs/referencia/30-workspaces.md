@@ -11,16 +11,16 @@ generado: zen generate docs
 
 Miembros e invitaciones de un workspace.
 
-| Operación                                                                   | Ruta                                            | Acceso  |
-| --------------------------------------------------------------------------- | ----------------------------------------------- | ------- |
-| [Invitar Miembro al Workspace](#post-zen-workspace-workspaceid-invitations) | `POST /zen/workspace/{workspaceId}/invitations` | Usuario |
-| [Listar Miembros del Workspace](#get-zen-workspace-workspaceid-members)     | `GET /zen/workspace/{workspaceId}/members`      | Usuario |
-| [Aceptar Invitación](#post-zen-workspace-invitations-accept)                | `POST /zen/workspace/invitations/accept`        | Usuario |
-| [Obtener Miembro por ID](#get-zen-workspace-members-objectid)               | `GET /zen/workspace/members/{objectId}`         | Usuario |
-| [Actualizar rol/estado del Miembro](#put-zen-workspace-members-objectid)    | `PUT /zen/workspace/members/{objectId}`         | Usuario |
-| [Eliminar Miembro del Workspace](#delete-zen-workspace-members-objectid)    | `DELETE /zen/workspace/members/{objectId}`      | Usuario |
+| Operación                                                                         | Ruta                                            | Acceso  |
+| --------------------------------------------------------------------------------- | ----------------------------------------------- | ------- |
+| [Invita a un miembro al workspace](#post-zen-workspace-workspaceid-invitations)   | `POST /zen/workspace/{workspaceId}/invitations` | Usuario |
+| [Lista los miembros del workspace](#get-zen-workspace-workspaceid-members)        | `GET /zen/workspace/{workspaceId}/members`      | Usuario |
+| [Acepta una invitación](#post-zen-workspace-invitations-accept)                   | `POST /zen/workspace/invitations/accept`        | Usuario |
+| [Lee un miembro](#get-zen-workspace-members-objectid)                             | `GET /zen/workspace/members/{objectId}`         | Usuario |
+| [Actualiza el rol o el estado de un miembro](#put-zen-workspace-members-objectid) | `PUT /zen/workspace/members/{objectId}`         | Usuario |
+| [Quita un miembro del workspace](#delete-zen-workspace-members-objectid)          | `DELETE /zen/workspace/members/{objectId}`      | Usuario |
 
-## Invitar Miembro al Workspace {#post-zen-workspace-workspaceid-invitations}
+## Invita a un miembro al workspace {#post-zen-workspace-workspaceid-invitations}
 
 `POST /zen/workspace/{workspaceId}/invitations`
 
@@ -45,7 +45,7 @@ curl -X POST "http://localhost:1337/zen/workspace/<workspaceId>/invitations" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Miembros del Workspace {#get-zen-workspace-workspaceid-members}
+## Lista los miembros del workspace {#get-zen-workspace-workspaceid-members}
 
 `GET /zen/workspace/{workspaceId}/members`
 
@@ -68,7 +68,7 @@ curl "http://localhost:1337/zen/workspace/<workspaceId>/members" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Aceptar Invitación {#post-zen-workspace-invitations-accept}
+## Acepta una invitación {#post-zen-workspace-invitations-accept}
 
 `POST /zen/workspace/invitations/accept`
 
@@ -87,7 +87,7 @@ curl -X POST "http://localhost:1337/zen/workspace/invitations/accept" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener Miembro por ID {#get-zen-workspace-members-objectid}
+## Lee un miembro {#get-zen-workspace-members-objectid}
 
 `GET /zen/workspace/members/{objectId}`
 
@@ -110,7 +110,7 @@ curl "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar rol/estado del Miembro {#put-zen-workspace-members-objectid}
+## Actualiza el rol o el estado de un miembro {#put-zen-workspace-members-objectid}
 
 `PUT /zen/workspace/members/{objectId}`
 
@@ -135,7 +135,7 @@ curl -X PUT "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Miembro del Workspace {#delete-zen-workspace-members-objectid}
+## Quita un miembro del workspace {#delete-zen-workspace-members-objectid}
 
 `DELETE /zen/workspace/members/{objectId}`
 

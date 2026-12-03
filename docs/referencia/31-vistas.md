@@ -11,15 +11,15 @@ generado: zen generate docs
 
 Vistas guardadas con sus filtros, su orden y sus campos.
 
-| Operación                                                         | Ruta                           | Acceso  |
-| ----------------------------------------------------------------- | ------------------------------ | ------- |
-| [Listar Vistas por objectType](#get-zen-views)                    | `GET /zen/views`               | Usuario |
-| [Crear Vista con configuración completa](#post-zen-views)         | `POST /zen/views`              | Usuario |
-| [Obtener Vista con filtros/sorts/fields](#get-zen-views-objectid) | `GET /zen/views/{objectId}`    | Usuario |
-| [Actualizar Vista](#put-zen-views-objectid)                       | `PUT /zen/views/{objectId}`    | Usuario |
-| [Eliminar Vista](#delete-zen-views-objectid)                      | `DELETE /zen/views/{objectId}` | Usuario |
+| Operación                                                                | Ruta                           | Acceso  |
+| ------------------------------------------------------------------------ | ------------------------------ | ------- |
+| [Lista las vistas de un objectType](#get-zen-views)                      | `GET /zen/views`               | Usuario |
+| [Crea una vista con su configuración completa](#post-zen-views)          | `POST /zen/views`              | Usuario |
+| [Lee una vista con sus filtros, orden y campos](#get-zen-views-objectid) | `GET /zen/views/{objectId}`    | Usuario |
+| [Actualiza una vista](#put-zen-views-objectid)                           | `PUT /zen/views/{objectId}`    | Usuario |
+| [Borra una vista](#delete-zen-views-objectid)                            | `DELETE /zen/views/{objectId}` | Usuario |
 
-## Listar Vistas por objectType {#get-zen-views}
+## Lista las vistas de un objectType {#get-zen-views}
 
 `GET /zen/views`
 
@@ -36,7 +36,7 @@ curl "http://localhost:1337/zen/views" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Vista con configuración completa {#post-zen-views}
+## Crea una vista con su configuración completa {#post-zen-views}
 
 `POST /zen/views`
 
@@ -55,7 +55,7 @@ curl -X POST "http://localhost:1337/zen/views" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener Vista con filtros/sorts/fields {#get-zen-views-objectid}
+## Lee una vista con sus filtros, orden y campos {#get-zen-views-objectid}
 
 `GET /zen/views/{objectId}`
 
@@ -78,13 +78,13 @@ curl "http://localhost:1337/zen/views/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Vista {#put-zen-views-objectid}
+## Actualiza una vista {#put-zen-views-objectid}
 
 `PUT /zen/views/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Actualizar Vista (sync filters/sorts)
+Sincroniza sus filtros y su orden.
 
 **Parámetros**
 
@@ -105,13 +105,13 @@ curl -X PUT "http://localhost:1337/zen/views/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Vista {#delete-zen-views-objectid}
+## Borra una vista {#delete-zen-views-objectid}
 
 `DELETE /zen/views/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Eliminar Vista (cascade)
+En cascada.
 
 **Parámetros**
 

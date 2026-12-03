@@ -15,12 +15,12 @@ Registro de auditoría y campos con datos personales.
 Pieza opcional: estas rutas se montan con `features.compliance: true` en `zen.config.ts`.
 :::
 
-| Operación                                    | Ruta                    | Acceso |
-| -------------------------------------------- | ----------------------- | ------ |
-| [Query audit log](#get-compliance-audit)     | `GET /compliance/audit` | Master |
-| [Register a PII field](#post-compliance-pii) | `POST /compliance/pii`  | Master |
+| Operación                                                      | Ruta                    | Acceso |
+| -------------------------------------------------------------- | ----------------------- | ------ |
+| [Consulta el registro de auditoría](#get-compliance-audit)     | `GET /compliance/audit` | Master |
+| [Registra un campo con datos personales](#post-compliance-pii) | `POST /compliance/pii`  | Master |
 
-## Query audit log {#get-compliance-audit}
+## Consulta el registro de auditoría {#get-compliance-audit}
 
 `GET /compliance/audit`
 
@@ -41,11 +41,13 @@ curl "http://localhost:1337/compliance/audit" \
 La master key solo se acepta desde localhost.
 :::
 
-## Register a PII field {#post-compliance-pii}
+## Registra un campo con datos personales {#post-compliance-pii}
 
 `POST /compliance/pii`
 
 **Acceso:** master key.
+
+Registra un campo con datos personales (PII)
 
 La especificación no describe el cuerpo.
 

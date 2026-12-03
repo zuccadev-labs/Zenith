@@ -94,7 +94,7 @@ export const TimeSeriesTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/timeseries/write",
-        _openapi: { summary: "Write a time-series data point" },
+        _openapi: { summary: "Escribe un punto de una serie temporal" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             metric: string;
@@ -115,7 +115,7 @@ export const TimeSeriesTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/timeseries/query",
-        _openapi: { summary: "Query time-series data" },
+        _openapi: { summary: "Consulta series temporales" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             metric: string;
@@ -134,7 +134,7 @@ export const TimeSeriesTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/timeseries/grafana",
-        _openapi: { summary: "Grafana datasource API endpoint" },
+        _openapi: { summary: "Fuente de datos para Grafana" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             targets: Array<{ target: string }>;

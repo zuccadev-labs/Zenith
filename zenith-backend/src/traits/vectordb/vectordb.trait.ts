@@ -184,7 +184,7 @@ export const VectorDBTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/vectordb/collections",
-        _openapi: { summary: "Create a vector collection" },
+        _openapi: { summary: "Crea una colección de vectores" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             name: string;
@@ -204,7 +204,7 @@ export const VectorDBTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/vectordb/collections/:name/upsert",
         _openapi: {
-          summary: "Upsert a vector into a collection",
+          summary: "Inserta o actualiza un vector en una colección",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -236,7 +236,7 @@ export const VectorDBTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/vectordb/collections/:name/search",
         _openapi: {
-          summary: "Search a collection by text or vector",
+          summary: "Busca en una colección por texto o vector",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
           requestBody: searchBody,
         },

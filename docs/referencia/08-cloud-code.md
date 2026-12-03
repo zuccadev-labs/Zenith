@@ -11,13 +11,13 @@ generado: zen generate docs
 
 Ejecutar funciones de Cloud Code y encolar jobs.
 
-| Operación                                                                | Ruta                             | Acceso  |
-| ------------------------------------------------------------------------ | -------------------------------- | ------- |
-| [List all registered Cloud Code functions](#get-functions)               | `GET /functions`                 | Master  |
-| [Execute a registered Cloud Code function](#post-functions-functionname) | `POST /functions/{functionName}` | Pública |
-| [Start a Cloud Code job](#post-jobs-jobname)                             | `POST /jobs/{jobName}`           | Master  |
+| Operación                                                         | Ruta                             | Acceso  |
+| ----------------------------------------------------------------- | -------------------------------- | ------- |
+| [Lista las funciones de Cloud Code registradas](#get-functions)   | `GET /functions`                 | Master  |
+| [Ejecuta una función de Cloud Code](#post-functions-functionname) | `POST /functions/{functionName}` | Pública |
+| [Lanza un job de Cloud Code](#post-jobs-jobname)                  | `POST /jobs/{jobName}`           | Master  |
 
-## List all registered Cloud Code functions {#get-functions}
+## Lista las funciones de Cloud Code registradas {#get-functions}
 
 `GET /functions`
 
@@ -38,7 +38,7 @@ curl "http://localhost:1337/functions" \
 La master key solo se acepta desde localhost.
 :::
 
-## Execute a registered Cloud Code function {#post-functions-functionname}
+## Ejecuta una función de Cloud Code {#post-functions-functionname}
 
 `POST /functions/{functionName}`
 
@@ -66,13 +66,13 @@ curl -X POST "http://localhost:1337/functions/<functionName>" \
   -d '{}'
 ```
 
-## Start a Cloud Code job {#post-jobs-jobname}
+## Lanza un job de Cloud Code {#post-jobs-jobname}
 
 `POST /jobs/{jobName}`
 
 **Acceso:** master key.
 
-Start a Cloud Code job (Zen.Cloud.job); its \_JobStatus id comes in X-Parse-Job-Status-Id
+Un job de Zen.Cloud.job. El id de su \_JobStatus llega en la cabecera X-Parse-Job-Status-Id.
 
 **Parámetros**
 

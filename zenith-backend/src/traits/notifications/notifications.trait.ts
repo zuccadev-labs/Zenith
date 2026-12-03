@@ -281,7 +281,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications",
-        _openapi: { summary: "Listar notificaciones del usuario", tags: ["Notifications"] },
+        _openapi: { summary: "Lista las notificaciones del usuario", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonRes(await api.list(me(ctx), queryParams(new URL(req.url))));
@@ -294,7 +294,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "PUT" as const,
         path: "/zen/notifications/:objectId/read",
-        _openapi: { summary: "Marcar notificación como leída", tags: ["Notifications"] },
+        _openapi: { summary: "Marca una notificación como leída", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId/read", req.url)!;
@@ -310,7 +310,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/notifications/read-all",
         _openapi: {
-          summary: "Marcar todas las notificaciones como leídas",
+          summary: "Marca todas las notificaciones como leídas",
           tags: ["Notifications"],
         },
         handler: async (_req: Request, ctx: any) => {
@@ -325,7 +325,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/notifications/:objectId",
-        _openapi: { summary: "Eliminar notificación", tags: ["Notifications"] },
+        _openapi: { summary: "Borra una notificación", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId", req.url)!;
@@ -340,7 +340,11 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/notifications",
-        _openapi: { summary: "Crear notificación (admin/agent)", tags: ["Notifications"] },
+        _openapi: {
+          summary: "Crea una notificación",
+          description: "Para administradores y agentes.",
+          tags: ["Notifications"],
+        },
         handler: async (req: Request, ctx: any) => {
           try {
             if (!ctx.master && !ctx.user) return errRes(ZenithErrors.unauthorized());
@@ -356,7 +360,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/notifications/stream",
         _openapi: {
-          summary: "SSE stream de notificaciones en tiempo real",
+          summary: "Notificaciones en tiempo real (SSE)",
           tags: ["Notifications"],
         },
         handler: async (req: Request, ctx: any) => {

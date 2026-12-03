@@ -96,7 +96,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/tenants",
-        _openapi: { summary: "Create a new tenant" },
+        _openapi: { summary: "Crea un tenant" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             tenantId: string;
@@ -118,7 +118,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/tenants",
-        _openapi: { summary: "List all tenants" },
+        _openapi: { summary: "Lista los tenants" },
         handler: async () =>
           new Response(JSON.stringify({ tenants: traitApi.listTenants() }), {
             status: 200,
@@ -129,7 +129,7 @@ export const TenantTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/tenants/:tenantId",
         _openapi: {
-          summary: "Get a specific tenant",
+          summary: "Lee un tenant",
           parameters: [{
             name: "tenantId",
             in: "path",

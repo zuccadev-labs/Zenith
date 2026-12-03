@@ -11,20 +11,20 @@ generado: zen generate docs
 
 La especificación OpenAPI del servidor y su vista Swagger.
 
-| Operación                         | Ruta                | Acceso  |
-| --------------------------------- | ------------------- | ------- |
-| [OpenAPI Spec](#get-openapi-json) | `GET /openapi.json` | Pública |
-| [Swagger UI](#get-swagger)        | `GET /swagger`      | Pública |
+| Operación                                   | Ruta                | Acceso  |
+| ------------------------------------------- | ------------------- | ------- |
+| [Especificación OpenAPI](#get-openapi-json) | `GET /openapi.json` | Pública |
+| [Swagger UI](#get-swagger)                  | `GET /swagger`      | Pública |
 
-## OpenAPI Spec {#get-openapi-json}
+## Especificación OpenAPI {#get-openapi-json}
 
 `GET /openapi.json`
 
 **Acceso:** pública, sin credenciales.
 
-OpenAPI Spec (JSON)
+Especificación OpenAPI (JSON)
 
-Returns the full OpenAPI v3.1 spec for this Zenith instance.
+La especificación OpenAPI 3.1 completa de esta instancia de Zenith.
 
 **Respuestas**
 
@@ -41,7 +41,7 @@ curl "http://localhost:1337/openapi.json" \
 
 **Acceso:** pública, sin credenciales.
 
-Interactive Swagger documentation UI.
+Documentación interactiva con Swagger UI.
 
 **Respuestas**
 

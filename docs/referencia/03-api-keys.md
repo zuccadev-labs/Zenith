@@ -11,20 +11,20 @@ generado: zen generate docs
 
 Crear, listar, revocar y rotar las API keys de la app.
 
-| Operación                                                             | Ruta                             | Acceso |
-| --------------------------------------------------------------------- | -------------------------------- | ------ |
-| [List the app's API keys](#get-zen-api-keys)                          | `GET /zen/api-keys`              | Master |
-| [Create an API key](#post-zen-api-keys)                               | `POST /zen/api-keys`             | Master |
-| [Revoke an API key](#post-zen-api-keys-id-revoke)                     | `POST /zen/api-keys/{id}/revoke` | Master |
-| [Rotate an API key with a grace period](#post-zen-api-keys-id-rotate) | `POST /zen/api-keys/{id}/rotate` | Master |
+| Operación                                                                 | Ruta                             | Acceso |
+| ------------------------------------------------------------------------- | -------------------------------- | ------ |
+| [Lista las API keys de la app](#get-zen-api-keys)                         | `GET /zen/api-keys`              | Master |
+| [Crea una API key](#post-zen-api-keys)                                    | `POST /zen/api-keys`             | Master |
+| [Revoca una API key](#post-zen-api-keys-id-revoke)                        | `POST /zen/api-keys/{id}/revoke` | Master |
+| [Rota una API key con un periodo de gracia](#post-zen-api-keys-id-rotate) | `POST /zen/api-keys/{id}/rotate` | Master |
 
-## List the app's API keys {#get-zen-api-keys}
+## Lista las API keys de la app {#get-zen-api-keys}
 
 `GET /zen/api-keys`
 
 **Acceso:** master key.
 
-List the app's API keys (hashes only)
+Solo sus hashes.
 
 **Respuestas**
 
@@ -41,13 +41,13 @@ curl "http://localhost:1337/zen/api-keys" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create an API key {#post-zen-api-keys}
+## Crea una API key {#post-zen-api-keys}
 
 `POST /zen/api-keys`
 
 **Acceso:** master key.
 
-Create an API key; the plaintext is returned once. Scope \* needs allowedIps and expiresIn of at most 90 days (ADR-015)
+La clave en claro se devuelve una sola vez. El scope \* pide allowedIps y un expiresIn de 90 días como máximo (ADR-015).
 
 La especificación no describe el cuerpo.
 
@@ -66,7 +66,7 @@ curl -X POST "http://localhost:1337/zen/api-keys" \
 La master key solo se acepta desde localhost.
 :::
 
-## Revoke an API key {#post-zen-api-keys-id-revoke}
+## Revoca una API key {#post-zen-api-keys-id-revoke}
 
 `POST /zen/api-keys/{id}/revoke`
 
@@ -95,7 +95,7 @@ curl -X POST "http://localhost:1337/zen/api-keys/<id>/revoke" \
 La master key solo se acepta desde localhost.
 :::
 
-## Rotate an API key with a grace period {#post-zen-api-keys-id-rotate}
+## Rota una API key con un periodo de gracia {#post-zen-api-keys-id-rotate}
 
 `POST /zen/api-keys/{id}/rotate`
 

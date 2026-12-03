@@ -466,7 +466,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/health",
-        _openapi: { summary: "Liveness probe" },
+        _openapi: { summary: "Sonda de vida (liveness)" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.health()), {
             status: 200,
@@ -477,7 +477,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/ready",
-        _openapi: { summary: "Readiness probe" },
+        _openapi: { summary: "Sonda de disponibilidad (readiness)" },
         handler: async () => {
           const r = await traitApi.ready();
           return new Response(JSON.stringify(r), {
@@ -489,7 +489,7 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metrics",
-        _openapi: { summary: "Prometheus metrics scrape endpoint" },
+        _openapi: { summary: "Métricas para Prometheus" },
         handler: async () =>
           new Response(metrics.toPrometheus(), {
             status: 200,
@@ -500,7 +500,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/version",
-        _openapi: { summary: "Service version info" },
+        _openapi: { summary: "Versión del servicio" },
         handler: async () =>
           new Response(
             // The published version; the runtime's version is not disclosed. Before: a fixed "1.0.0".
@@ -513,7 +513,8 @@ export const ObservabilityTrait = createTraitDescriptor({
         path: "/zen/logs",
         _openapi: {
           tag: "Observability",
-          summary: "Last entries of the engine's structured log (this process, in memory)",
+          summary: "Últimas entradas del log del motor",
+          description: "El log estructurado de este proceso, en memoria.",
           parameters: [
             {
               name: "level",
@@ -539,7 +540,9 @@ export const ObservabilityTrait = createTraitDescriptor({
         path: "/zen/logs/stream",
         _openapi: {
           tag: "Observability",
-          summary: "Server-sent events: the matching backlog, then every new log entry",
+          summary: "Log del motor en directo (SSE)",
+          description:
+            "Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.",
           parameters: [
             {
               name: "level",

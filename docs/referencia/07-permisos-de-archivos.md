@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Cambiar la ACL de un archivo y crear una URL de descarga firmada.
 
-| Operación                                                   | Ruta                            | Acceso  |
-| ----------------------------------------------------------- | ------------------------------- | ------- |
-| [Replace a file's ACL](#put-zen-files-filename-acl)         | `PUT /zen/files/{filename}/acl` | Usuario |
-| [Create a signed download URL](#get-zen-files-filename-url) | `GET /zen/files/{filename}/url` | Usuario |
+| Operación                                                       | Ruta                            | Acceso  |
+| --------------------------------------------------------------- | ------------------------------- | ------- |
+| [Sustituye la ACL de un archivo](#put-zen-files-filename-acl)   | `PUT /zen/files/{filename}/acl` | Usuario |
+| [Crea una URL de descarga firmada](#get-zen-files-filename-url) | `GET /zen/files/{filename}/url` | Usuario |
 
-## Replace a file's ACL {#put-zen-files-filename-acl}
+## Sustituye la ACL de un archivo {#put-zen-files-filename-acl}
 
 `PUT /zen/files/{filename}/acl`
 
 **Acceso:** usuario con sesión o API key con el scope `files:write`.
 
-Replace a file's ACL (`{"ACL": {...}}`, Parse form): whoever the current ACL lets write (the uploader, by default) shares the file; readers then renew their own signed URL
+Cuerpo `{"ACL": {...}}`, con la forma de Parse. Comparte el archivo quien puede escribirlo según la ACL actual (por defecto, quien lo subió); los lectores renuevan luego su propia URL firmada.
 
 **Parámetros**
 
@@ -49,13 +49,13 @@ curl -X PUT "http://localhost:1337/zen/files/<filename>/acl" \
   -d '{"ACL":{}}'
 ```
 
-## Create a signed download URL {#get-zen-files-filename-url}
+## Crea una URL de descarga firmada {#get-zen-files-filename-url}
 
 `GET /zen/files/{filename}/url`
 
 **Acceso:** usuario con sesión o API key con el scope `files:read`.
 
-Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read
+?expiresIn en segundos: 3600 por defecto, 7 días como máximo. La master key, para cualquier archivo; un usuario, para los que su ACL le deja leer.
 
 **Parámetros**
 

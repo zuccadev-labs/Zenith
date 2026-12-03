@@ -11,25 +11,25 @@ generado: zen generate docs
 
 Categorías, miembros, hilos y respuestas.
 
-| Operación                                                                               | Ruta                                                       | Acceso  |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------- |
-| [Listar Categorías del Foro](#get-zen-forum-categories)                                 | `GET /zen/forum/categories`                                | Usuario |
-| [Crear Categoría](#post-zen-forum-categories)                                           | `POST /zen/forum/categories`                               | Master  |
-| [Editar Categoría](#put-zen-forum-categories-objectid)                                  | `PUT /zen/forum/categories/{objectId}`                     | Master  |
-| [List the members of a category](#get-zen-forum-categories-objectid-members)            | `GET /zen/forum/categories/{objectId}/members`             | Usuario |
-| [Add a member to a category](#post-zen-forum-categories-objectid-members)               | `POST /zen/forum/categories/{objectId}/members`            | Usuario |
-| [Remove a member from a category](#delete-zen-forum-categories-objectid-members-userid) | `DELETE /zen/forum/categories/{objectId}/members/{userId}` | Usuario |
-| [Editar Respuesta](#put-zen-forum-replies-objectid)                                     | `PUT /zen/forum/replies/{objectId}`                        | Usuario |
-| [Eliminar Respuesta](#delete-zen-forum-replies-objectid)                                | `DELETE /zen/forum/replies/{objectId}`                     | Usuario |
-| [Aceptar Respuesta](#post-zen-forum-replies-replyid-accept)                             | `POST /zen/forum/replies/{replyId}/accept`                 | Usuario |
-| [Listar Hilos](#get-zen-forum-threads)                                                  | `GET /zen/forum/threads`                                   | Usuario |
-| [Crear Hilo](#post-zen-forum-threads)                                                   | `POST /zen/forum/threads`                                  | Usuario |
-| [Obtener Hilo con sus respuestas](#get-zen-forum-threads-objectid)                      | `GET /zen/forum/threads/{objectId}`                        | Usuario |
-| [Editar Hilo](#put-zen-forum-threads-objectid)                                          | `PUT /zen/forum/threads/{objectId}`                        | Usuario |
-| [Eliminar Hilo con sus respuestas](#delete-zen-forum-threads-objectid)                  | `DELETE /zen/forum/threads/{objectId}`                     | Usuario |
-| [Responder Hilo](#post-zen-forum-threads-threadid-replies)                              | `POST /zen/forum/threads/{threadId}/replies`               | Usuario |
+| Operación                                                                                 | Ruta                                                       | Acceso  |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------- |
+| [Lista las categorías del foro](#get-zen-forum-categories)                                | `GET /zen/forum/categories`                                | Usuario |
+| [Crea una categoría](#post-zen-forum-categories)                                          | `POST /zen/forum/categories`                               | Master  |
+| [Edita una categoría](#put-zen-forum-categories-objectid)                                 | `PUT /zen/forum/categories/{objectId}`                     | Master  |
+| [Lista los miembros de una categoría](#get-zen-forum-categories-objectid-members)         | `GET /zen/forum/categories/{objectId}/members`             | Usuario |
+| [Añade un miembro a una categoría](#post-zen-forum-categories-objectid-members)           | `POST /zen/forum/categories/{objectId}/members`            | Usuario |
+| [Quita un miembro de una categoría](#delete-zen-forum-categories-objectid-members-userid) | `DELETE /zen/forum/categories/{objectId}/members/{userId}` | Usuario |
+| [Edita una respuesta](#put-zen-forum-replies-objectid)                                    | `PUT /zen/forum/replies/{objectId}`                        | Usuario |
+| [Borra una respuesta](#delete-zen-forum-replies-objectid)                                 | `DELETE /zen/forum/replies/{objectId}`                     | Usuario |
+| [Acepta una respuesta](#post-zen-forum-replies-replyid-accept)                            | `POST /zen/forum/replies/{replyId}/accept`                 | Usuario |
+| [Lista los hilos del foro](#get-zen-forum-threads)                                        | `GET /zen/forum/threads`                                   | Usuario |
+| [Crea un hilo](#post-zen-forum-threads)                                                   | `POST /zen/forum/threads`                                  | Usuario |
+| [Lee un hilo con sus respuestas](#get-zen-forum-threads-objectid)                         | `GET /zen/forum/threads/{objectId}`                        | Usuario |
+| [Edita un hilo](#put-zen-forum-threads-objectid)                                          | `PUT /zen/forum/threads/{objectId}`                        | Usuario |
+| [Borra un hilo con sus respuestas](#delete-zen-forum-threads-objectid)                    | `DELETE /zen/forum/threads/{objectId}`                     | Usuario |
+| [Responde a un hilo](#post-zen-forum-threads-threadid-replies)                            | `POST /zen/forum/threads/{threadId}/replies`               | Usuario |
 
-## Listar Categorías del Foro {#get-zen-forum-categories}
+## Lista las categorías del foro {#get-zen-forum-categories}
 
 `GET /zen/forum/categories`
 
@@ -46,7 +46,7 @@ curl "http://localhost:1337/zen/forum/categories" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Categoría {#post-zen-forum-categories}
+## Crea una categoría {#post-zen-forum-categories}
 
 `POST /zen/forum/categories`
 
@@ -69,13 +69,13 @@ curl -X POST "http://localhost:1337/zen/forum/categories" \
 La master key solo se acepta desde localhost.
 :::
 
-## Editar Categoría {#put-zen-forum-categories-objectid}
+## Edita una categoría {#put-zen-forum-categories-objectid}
 
 `PUT /zen/forum/categories/{objectId}`
 
 **Acceso:** master key.
 
-Editar Categoría (moderación)
+Edita una categoría (moderación)
 
 **Parámetros**
 
@@ -100,13 +100,13 @@ curl -X PUT "http://localhost:1337/zen/forum/categories/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## List the members of a category {#get-zen-forum-categories-objectid-members}
+## Lista los miembros de una categoría {#get-zen-forum-categories-objectid-members}
 
 `GET /zen/forum/categories/{objectId}/members`
 
 **Acceso:** usuario con sesión.
 
-List the members of a category (moderators)
+Lista los miembros de una categoría (moderadores)
 
 **Parámetros**
 
@@ -125,13 +125,13 @@ curl "http://localhost:1337/zen/forum/categories/xWMyZ4YYGX/members" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Add a member to a category {#post-zen-forum-categories-objectid-members}
+## Añade un miembro a una categoría {#post-zen-forum-categories-objectid-members}
 
 `POST /zen/forum/categories/{objectId}/members`
 
 **Acceso:** usuario con sesión.
 
-Add a member to a category (moderators)
+Añade un miembro a una categoría (moderadores)
 
 **Parámetros**
 
@@ -152,13 +152,13 @@ curl -X POST "http://localhost:1337/zen/forum/categories/xWMyZ4YYGX/members" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Remove a member from a category {#delete-zen-forum-categories-objectid-members-userid}
+## Quita un miembro de una categoría {#delete-zen-forum-categories-objectid-members-userid}
 
 `DELETE /zen/forum/categories/{objectId}/members/{userId}`
 
 **Acceso:** usuario con sesión.
 
-Remove a member from a category (moderators)
+Quita un miembro de una categoría (moderadores)
 
 **Parámetros**
 
@@ -178,7 +178,7 @@ curl -X DELETE "http://localhost:1337/zen/forum/categories/xWMyZ4YYGX/members/uW
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Editar Respuesta {#put-zen-forum-replies-objectid}
+## Edita una respuesta {#put-zen-forum-replies-objectid}
 
 `PUT /zen/forum/replies/{objectId}`
 
@@ -203,7 +203,7 @@ curl -X PUT "http://localhost:1337/zen/forum/replies/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Respuesta {#delete-zen-forum-replies-objectid}
+## Borra una respuesta {#delete-zen-forum-replies-objectid}
 
 `DELETE /zen/forum/replies/{objectId}`
 
@@ -226,13 +226,13 @@ curl -X DELETE "http://localhost:1337/zen/forum/replies/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Aceptar Respuesta {#post-zen-forum-replies-replyid-accept}
+## Acepta una respuesta {#post-zen-forum-replies-replyid-accept}
 
 `POST /zen/forum/replies/{replyId}/accept`
 
 **Acceso:** usuario con sesión.
 
-Aceptar Respuesta (marcar como solución)
+Acepta una respuesta (la marca como solución)
 
 **Parámetros**
 
@@ -253,7 +253,7 @@ curl -X POST "http://localhost:1337/zen/forum/replies/<replyId>/accept" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Hilos {#get-zen-forum-threads}
+## Lista los hilos del foro {#get-zen-forum-threads}
 
 `GET /zen/forum/threads`
 
@@ -270,7 +270,7 @@ curl "http://localhost:1337/zen/forum/threads" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Hilo {#post-zen-forum-threads}
+## Crea un hilo {#post-zen-forum-threads}
 
 `POST /zen/forum/threads`
 
@@ -289,7 +289,7 @@ curl -X POST "http://localhost:1337/zen/forum/threads" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener Hilo con sus respuestas {#get-zen-forum-threads-objectid}
+## Lee un hilo con sus respuestas {#get-zen-forum-threads-objectid}
 
 `GET /zen/forum/threads/{objectId}`
 
@@ -312,13 +312,13 @@ curl "http://localhost:1337/zen/forum/threads/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Editar Hilo {#put-zen-forum-threads-objectid}
+## Edita un hilo {#put-zen-forum-threads-objectid}
 
 `PUT /zen/forum/threads/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Editar Hilo (autor; estado y fijado: master)
+Edita un hilo (su autor; el estado y el fijado, la master key)
 
 **Parámetros**
 
@@ -339,7 +339,7 @@ curl -X PUT "http://localhost:1337/zen/forum/threads/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Hilo con sus respuestas {#delete-zen-forum-threads-objectid}
+## Borra un hilo con sus respuestas {#delete-zen-forum-threads-objectid}
 
 `DELETE /zen/forum/threads/{objectId}`
 
@@ -362,7 +362,7 @@ curl -X DELETE "http://localhost:1337/zen/forum/threads/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Responder Hilo {#post-zen-forum-threads-threadid-replies}
+## Responde a un hilo {#post-zen-forum-threads-threadid-replies}
 
 `POST /zen/forum/threads/{threadId}/replies`
 

@@ -421,7 +421,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/favorites",
-        _openapi: { summary: "Listar favoritos del usuario", tags: ["Favorites"] },
+        _openapi: { summary: "Lista los favoritos del usuario", tags: ["Favorites"] },
         handler: async (_req: Request, ctx: any) => {
           try {
             if (!ctx.user) return errRes(ZenithErrors.unauthorized());
@@ -435,7 +435,11 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "POST" as const,
         path: "/zen/favorites/toggle",
-        _openapi: { summary: "Agregar/quitar favorito (toggle idempotente)", tags: ["Favorites"] },
+        _openapi: {
+          summary: "Añade o quita un favorito",
+          description: "Alterna de forma idempotente.",
+          tags: ["Favorites"],
+        },
         handler: async (req: Request, ctx: any) => {
           try {
             if (!ctx.user) return errRes(ZenithErrors.unauthorized());
@@ -450,7 +454,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "PUT" as const,
         path: "/zen/favorites/reorder",
-        _openapi: { summary: "Reordenar favoritos (drag & drop)", tags: ["Favorites"] },
+        _openapi: { summary: "Reordena los favoritos", tags: ["Favorites"] },
         handler: async (req: Request, ctx: any) => {
           try {
             if (!ctx.user) return errRes(ZenithErrors.unauthorized());
@@ -462,32 +466,37 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       // Tags: personal, workspace or global; each handler checks the tag and the record (see the module comment).
-      tagRoute("GET", "/zen/tags", "List the tags the caller may read", async (req, ctx) => {
-        const q = new URL(req.url).searchParams;
-        return jsonRes(await tagApi.list(q.get("workspaceId") ?? undefined, ctx));
-      }),
+      tagRoute(
+        "GET",
+        "/zen/tags",
+        "Lista las etiquetas que quien llama puede leer",
+        async (req, ctx) => {
+          const q = new URL(req.url).searchParams;
+          return jsonRes(await tagApi.list(q.get("workspaceId") ?? undefined, ctx));
+        },
+      ),
       tagRoute(
         "POST",
         "/zen/tags",
-        "Create a tag (personal, or a workspace's as its admin)",
+        "Crea una etiqueta. Personal, o de un workspace si quien la crea es su administrador",
         async (req, ctx) => jsonRes(await tagApi.create(await req.json(), ctx), 201),
       ),
       tagRoute(
         "PUT",
         "/zen/tags/:objectId",
-        "Update a tag (owner or workspace admin)",
+        "Actualiza una etiqueta. Su dueño o el administrador del workspace",
         async (req, ctx, p) => jsonRes(await tagApi.update(p.objectId, await req.json(), ctx)),
       ),
       tagRoute(
         "DELETE",
         "/zen/tags/:objectId",
-        "Delete a tag and its assignments (owner or workspace admin)",
+        "Borra una etiqueta y sus asignaciones. Su dueño o el administrador del workspace",
         async (_req, ctx, p) => jsonRes(await tagApi.delete(p.objectId, ctx)),
       ),
       tagRoute(
         "POST",
         "/zen/tags/:tagId/assign",
-        "Assign a tag to a record the caller can read",
+        "Asigna una etiqueta a un registro. Un registro que quien llama puede leer",
         async (req, ctx, p) => {
           const b = await req.json();
           return jsonRes(await tagApi.assign(p.tagId, b?.targetClassName, b?.targetId, ctx), 201);
@@ -496,7 +505,7 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
       tagRoute(
         "POST",
         "/zen/tags/:tagId/unassign",
-        "Remove a tag from a record the caller can read",
+        "Quita una etiqueta de un registro. Un registro que quien llama puede leer",
         async (req, ctx, p) => {
           const b = await req.json();
           return jsonRes(await tagApi.unassign(p.tagId, b?.targetClassName, b?.targetId, ctx));
@@ -505,14 +514,14 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
       tagRoute(
         "GET",
         "/zen/tags/record/:targetClassName/:targetId",
-        "The tags the caller may read on a record it can read",
+        "Etiquetas de un registro. Las que quien llama puede leer, en un registro que puede leer",
         async (_req, ctx, p) =>
           jsonRes(await tagApi.getForRecord(p.targetClassName, p.targetId, ctx)),
       ),
       tagRoute(
         "GET",
         "/zen/tags/:tagId/records",
-        "The records with this tag that the caller can read",
+        "Registros con una etiqueta. Los que quien llama puede leer",
         async (_req, ctx, p) => jsonRes(await tagApi.getByTag(p.tagId, ctx)),
       ),
     ];

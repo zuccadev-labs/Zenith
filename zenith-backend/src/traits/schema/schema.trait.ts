@@ -516,8 +516,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary:
-            "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
+          summary: "Crea o sustituye el esquema de una clase",
+          description: "Campos, classLevelPermissions e índices.",
           parameters: classParam,
           requestBody: schemaBody,
         },
@@ -534,7 +534,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/schemas/:className",
-        _openapi: { summary: "Get the schema for a class", parameters: classParam },
+        _openapi: { summary: "Lee el esquema de una clase", parameters: classParam },
         handler: async (req: Request, ctx: any) => {
           const className = classOf(req, ctx);
           const schema = await traitApi.resolve(className);
@@ -550,15 +550,16 @@ export const SchemaManagementTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/schemas",
-        _openapi: { summary: "List all registered schemas" },
+        _openapi: { summary: "Lista los esquemas" },
         handler: async () => json({ results: traitApi.listSchemas().map(parseSchema) }),
       },
       {
         method: "PUT" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary:
-            'Update a schema: add fields (or remove them with {"__op": "Delete"}), classLevelPermissions, indexes',
+          summary: "Actualiza un esquema",
+          description:
+            'Añade campos (o los quita con {"__op": "Delete"}), classLevelPermissions e índices.',
           parameters: classParam,
           requestBody: schemaBody,
         },
@@ -599,7 +600,8 @@ export const SchemaManagementTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary: "Delete an empty class: its schema and its collection (255 if it has objects)",
+          summary: "Borra una clase vacía",
+          description: "Borra su esquema y su colección. Responde 255 si tiene objetos.",
           parameters: classParam,
         },
         handler: async (req: Request, ctx: any) =>

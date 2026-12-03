@@ -370,7 +370,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/objects",
-        _openapi: { summary: "Listar todos los Custom Objects", tags: ["Metadata"] },
+        _openapi: { summary: "Lista los Custom Objects", tags: ["Metadata"] },
         handler: async (_req: Request, _ctx: any) => {
           try {
             return jsonRes(await api.listObjects());
@@ -382,7 +382,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/objects/:name",
-        _openapi: { summary: "Obtener Custom Object con sus fields", tags: ["Metadata"] },
+        _openapi: { summary: "Lee un Custom Object con sus campos", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name", req.url)!;
@@ -395,7 +395,11 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/metadata/objects",
-        _openapi: { summary: "Crear Custom Object (genera clase y schema)", tags: ["Metadata"] },
+        _openapi: {
+          summary: "Crea un Custom Object",
+          description: "Genera su clase y su esquema.",
+          tags: ["Metadata"],
+        },
         handler: async (req: Request, _ctx: any) => {
           try {
             return jsonRes(await api.createObject(await req.json()), 201);
@@ -407,7 +411,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/metadata/objects/:name",
-        _openapi: { summary: "Actualizar metadata del Custom Object", tags: ["Metadata"] },
+        _openapi: { summary: "Actualiza los metadatos de un Custom Object", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name", req.url)!;
@@ -420,7 +424,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/zen/metadata/objects/:name",
-        _openapi: { summary: "Eliminar Custom Object", tags: ["Metadata"] },
+        _openapi: { summary: "Borra un Custom Object", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name", req.url)!;
@@ -435,7 +439,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/metadata/objects/:name/fields",
-        _openapi: { summary: "Añadir campo al Custom Object", tags: ["Metadata"] },
+        _openapi: { summary: "Añade un campo a un Custom Object", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name/fields", req.url)!;
@@ -448,7 +452,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/metadata/objects/:name/fields/:fieldName",
-        _openapi: { summary: "Actualizar campo del Custom Object", tags: ["Metadata"] },
+        _openapi: { summary: "Actualiza un campo de un Custom Object", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name/fields/:fieldName", req.url)!;
@@ -461,7 +465,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/zen/metadata/objects/:name/fields/:fieldName",
-        _openapi: { summary: "Eliminar campo del Custom Object", tags: ["Metadata"] },
+        _openapi: { summary: "Borra un campo de un Custom Object", tags: ["Metadata"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/metadata/objects/:name/fields/:fieldName", req.url)!;
@@ -476,7 +480,7 @@ export const MetadataTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/metadata/field-types",
-        _openapi: { summary: "Tipos de campo disponibles con descripción", tags: ["Metadata"] },
+        _openapi: { summary: "Tipos de campo disponibles", tags: ["Metadata"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.getFieldTypes()),
       },
     ];

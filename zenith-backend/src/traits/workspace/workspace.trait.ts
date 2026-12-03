@@ -266,7 +266,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/:workspaceId/members",
-        _openapi: { summary: "Listar Miembros del Workspace", tags: ["Workspace"] },
+        _openapi: { summary: "Lista los miembros del workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/:workspaceId/members", req.url)!;
@@ -281,7 +281,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/workspace/members/:objectId",
-        _openapi: { summary: "Obtener Miembro por ID", tags: ["Workspace"] },
+        _openapi: { summary: "Lee un miembro", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
@@ -295,7 +295,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "PUT" as const,
         path: "/zen/workspace/members/:objectId",
-        _openapi: { summary: "Actualizar rol/estado del Miembro", tags: ["Workspace"] },
+        _openapi: { summary: "Actualiza el rol o el estado de un miembro", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
@@ -331,7 +331,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/workspace/members/:objectId",
-        _openapi: { summary: "Eliminar Miembro del Workspace", tags: ["Workspace"] },
+        _openapi: { summary: "Quita un miembro del workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/members/:objectId", req.url)!;
@@ -352,7 +352,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "POST" as const,
         path: "/zen/workspace/:workspaceId/invitations",
-        _openapi: { summary: "Invitar Miembro al Workspace", tags: ["Workspace"] },
+        _openapi: { summary: "Invita a un miembro al workspace", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/workspace/:workspaceId/invitations", req.url)!;
@@ -374,7 +374,7 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "POST" as const,
         path: "/zen/workspace/invitations/accept",
-        _openapi: { summary: "Aceptar Invitación", tags: ["Workspace"] },
+        _openapi: { summary: "Acepta una invitación", tags: ["Workspace"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const b = await req.json();

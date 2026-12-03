@@ -248,9 +248,9 @@ export const IoTTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/iot/devices",
         _openapi: {
-          summary: "Register a new IoT device",
+          summary: "Registra un dispositivo IoT",
           description:
-            "The response carries `deviceToken`, the device's MQTT password, only this once: Zenith keeps its hash.",
+            "La respuesta trae `deviceToken`, la contraseña MQTT del dispositivo, solo esta vez: Zenith guarda su hash.",
         },
         handler: async (req: Request) => {
           const body = await req.json() as {
@@ -274,7 +274,7 @@ export const IoTTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/iot/devices",
-        _openapi: { summary: "List all registered IoT devices" },
+        _openapi: { summary: "Lista los dispositivos IoT registrados" },
         handler: async () =>
           new Response(JSON.stringify({ devices: traitApi.listDevices() }), {
             status: 200,
@@ -285,8 +285,8 @@ export const IoTTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/iot/devices/:deviceId/token",
         _openapi: {
-          summary: "Issue a new MQTT token for a device",
-          description: "The previous token stops working. The new one is returned only this once.",
+          summary: "Emite un token MQTT nuevo para un dispositivo",
+          description: "El token anterior deja de valer. El nuevo se devuelve solo esta vez.",
           parameters: [{
             name: "deviceId",
             in: "path",
@@ -308,9 +308,9 @@ export const IoTTrait = createTraitDescriptor({
         path: "/iot/mqtt/auth",
         access: "public" as const,
         _openapi: {
-          summary: "MQTT authentication of a device (EMQX HTTP authenticator)",
+          summary: "Autentica un dispositivo MQTT",
           description:
-            `EMQX sends {username, password, clientid}: deviceId and device token. Answers {"result": "allow" | "deny" | "ignore"}; ignore when the username is not a device. Requires the ${MQTT_SECRET_HEADER} header.`,
+            `Autenticador HTTP de EMQX. EMQX envía {username, password, clientid}: el deviceId y el token del dispositivo. Responde {"result": "allow" | "deny" | "ignore"}; ignore cuando el username no es un dispositivo. Pide la cabecera ${MQTT_SECRET_HEADER}.`,
           requestBody: {
             content: {
               "application/json": {
@@ -338,9 +338,9 @@ export const IoTTrait = createTraitDescriptor({
         path: "/iot/mqtt/acl",
         access: "public" as const,
         _openapi: {
-          summary: "MQTT topic authorization of a device (EMQX HTTP authorizer)",
+          summary: "Autoriza los topics MQTT de un dispositivo",
           description:
-            `EMQX sends {username, topic, action}. A device may publish to zenith/{telemetry,status,alerts}/{namespace}/{deviceId} and subscribe to zenith/commands/{namespace}/{deviceId}. Requires the ${MQTT_SECRET_HEADER} header.`,
+            `Autorizador HTTP de EMQX. EMQX envía {username, topic, action}. Un dispositivo puede publicar en zenith/{telemetry,status,alerts}/{namespace}/{deviceId} y suscribirse a zenith/commands/{namespace}/{deviceId}. Pide la cabecera ${MQTT_SECRET_HEADER}.`,
           requestBody: {
             content: {
               "application/json": {
@@ -368,7 +368,7 @@ export const IoTTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/iot/telemetry/:deviceId",
         _openapi: {
-          summary: "Ingest telemetry (SenML or JSON)",
+          summary: "Recibe telemetría (SenML o JSON)",
           parameters: [{
             name: "deviceId",
             in: "path",

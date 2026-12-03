@@ -15,20 +15,20 @@ Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvi
 Pieza opcional: estas rutas se montan con `features.gdpr: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                      | Ruta                            | Acceso |
-| ------------------------------------------------------------------------------ | ------------------------------- | ------ |
-| [Export all user data](#get-gdpr-export-userid)                                | `GET /gdpr/export/{userId}`     | Master |
-| [Delete all user data](#delete-gdpr-user-userid)                               | `DELETE /gdpr/user/{userId}`    | Master |
-| [Define or update a segment](#post-segments)                                   | `POST /segments`                | Master |
-| [Evaluate a segment and return matching user IDs](#get-segments-name-evaluate) | `GET /segments/{name}/evaluate` | Master |
+| Operación                                                        | Ruta                            | Acceso |
+| ---------------------------------------------------------------- | ------------------------------- | ------ |
+| [Exporta todos los datos de un usuario](#get-gdpr-export-userid) | `GET /gdpr/export/{userId}`     | Master |
+| [Borra todos los datos de un usuario](#delete-gdpr-user-userid)  | `DELETE /gdpr/user/{userId}`    | Master |
+| [Define o actualiza un segmento](#post-segments)                 | `POST /segments`                | Master |
+| [Evalúa un segmento](#get-segments-name-evaluate)                | `GET /segments/{name}/evaluate` | Master |
 
-## Export all user data {#get-gdpr-export-userid}
+## Exporta todos los datos de un usuario {#get-gdpr-export-userid}
 
 `GET /gdpr/export/{userId}`
 
 **Acceso:** master key.
 
-Export all user data (DSAR)
+Exporta todos los datos de un usuario (DSAR)
 
 **Parámetros**
 
@@ -51,13 +51,13 @@ curl "http://localhost:1337/gdpr/export/<userId>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Delete all user data {#delete-gdpr-user-userid}
+## Borra todos los datos de un usuario {#delete-gdpr-user-userid}
 
 `DELETE /gdpr/user/{userId}`
 
 **Acceso:** master key.
 
-Delete all user data (right to be forgotten)
+Derecho al olvido.
 
 **Parámetros**
 
@@ -80,7 +80,7 @@ curl -X DELETE "http://localhost:1337/gdpr/user/<userId>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Define or update a segment {#post-segments}
+## Define o actualiza un segmento {#post-segments}
 
 `POST /segments`
 
@@ -111,11 +111,13 @@ curl -X POST "http://localhost:1337/segments" \
 La master key solo se acepta desde localhost.
 :::
 
-## Evaluate a segment and return matching user IDs {#get-segments-name-evaluate}
+## Evalúa un segmento {#get-segments-name-evaluate}
 
 `GET /segments/{name}/evaluate`
 
 **Acceso:** master key.
+
+Devuelve los ids de los usuarios que cumplen.
 
 **Parámetros**
 

@@ -11,24 +11,24 @@ generado: zen generate docs
 
 Hooks de funciones y de triggers que llaman a una URL externa, como en Parse Server.
 
-| Operación                                                                                           | Ruta                                            | Acceso |
-| --------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------ |
-| [List function hooks](#get-hooks-functions)                                                         | `GET /hooks/functions`                          | Master |
-| [Create a function hook](#post-hooks-functions)                                                     | `POST /hooks/functions`                         | Master |
-| [Get a function hook](#get-hooks-functions-functionname)                                            | `GET /hooks/functions/{functionName}`           | Master |
-| [Update its url, or delete it with `{ __op: "Delete" }`](#put-hooks-functions-functionname)         | `PUT /hooks/functions/{functionName}`           | Master |
-| [List trigger hooks](#get-hooks-triggers)                                                           | `GET /hooks/triggers`                           | Master |
-| [Create a trigger hook](#post-hooks-triggers)                                                       | `POST /hooks/triggers`                          | Master |
-| [Get a trigger hook](#get-hooks-triggers-classname-triggername)                                     | `GET /hooks/triggers/{className}/{triggerName}` | Master |
-| [Update its url, or delete it with `{ __op: "Delete" }`](#put-hooks-triggers-classname-triggername) | `PUT /hooks/triggers/{className}/{triggerName}` | Master |
+| Operación                                                                 | Ruta                                            | Acceso |
+| ------------------------------------------------------------------------- | ----------------------------------------------- | ------ |
+| [Lista los hooks de función](#get-hooks-functions)                        | `GET /hooks/functions`                          | Master |
+| [Crea un hook de función](#post-hooks-functions)                          | `POST /hooks/functions`                         | Master |
+| [Lee un hook de función](#get-hooks-functions-functionname)               | `GET /hooks/functions/{functionName}`           | Master |
+| [Actualiza un hook de función](#put-hooks-functions-functionname)         | `PUT /hooks/functions/{functionName}`           | Master |
+| [Lista los hooks de trigger](#get-hooks-triggers)                         | `GET /hooks/triggers`                           | Master |
+| [Crea un hook de trigger](#post-hooks-triggers)                           | `POST /hooks/triggers`                          | Master |
+| [Lee un hook de trigger](#get-hooks-triggers-classname-triggername)       | `GET /hooks/triggers/{className}/{triggerName}` | Master |
+| [Actualiza un hook de trigger](#put-hooks-triggers-classname-triggername) | `PUT /hooks/triggers/{className}/{triggerName}` | Master |
 
-## List function hooks {#get-hooks-functions}
+## Lista los hooks de función {#get-hooks-functions}
 
 `GET /hooks/functions`
 
 **Acceso:** master key.
 
-List function hooks (Parse Server)
+Lista los hooks de función (Parse Server)
 
 **Respuestas**
 
@@ -45,13 +45,13 @@ curl "http://localhost:1337/hooks/functions" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create a function hook {#post-hooks-functions}
+## Crea un hook de función {#post-hooks-functions}
 
 `POST /hooks/functions`
 
 **Acceso:** master key.
 
-Create a function hook: `{ functionName, url }`
+Crea un hook de función: `{ functionName, url }`
 
 La especificación no describe el cuerpo.
 
@@ -70,7 +70,7 @@ curl -X POST "http://localhost:1337/hooks/functions" \
 La master key solo se acepta desde localhost.
 :::
 
-## Get a function hook {#get-hooks-functions-functionname}
+## Lee un hook de función {#get-hooks-functions-functionname}
 
 `GET /hooks/functions/{functionName}`
 
@@ -97,11 +97,13 @@ curl "http://localhost:1337/hooks/functions/helloWorld" \
 La master key solo se acepta desde localhost.
 :::
 
-## Update its url, or delete it with `{ __op: "Delete" }` {#put-hooks-functions-functionname}
+## Actualiza un hook de función {#put-hooks-functions-functionname}
 
 `PUT /hooks/functions/{functionName}`
 
 **Acceso:** master key.
+
+Actualiza un hook de función: cambia su url, o lo borra con `{ __op: "Delete" }`
 
 **Parámetros**
 
@@ -126,13 +128,13 @@ curl -X PUT "http://localhost:1337/hooks/functions/helloWorld" \
 La master key solo se acepta desde localhost.
 :::
 
-## List trigger hooks {#get-hooks-triggers}
+## Lista los hooks de trigger {#get-hooks-triggers}
 
 `GET /hooks/triggers`
 
 **Acceso:** master key.
 
-List trigger hooks (Parse Server)
+Lista los hooks de trigger (Parse Server)
 
 **Respuestas**
 
@@ -149,13 +151,13 @@ curl "http://localhost:1337/hooks/triggers" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create a trigger hook {#post-hooks-triggers}
+## Crea un hook de trigger {#post-hooks-triggers}
 
 `POST /hooks/triggers`
 
 **Acceso:** master key.
 
-Create a trigger hook: `{ className, triggerName, url }`
+Crea un hook de trigger: `{ className, triggerName, url }`
 
 La especificación no describe el cuerpo.
 
@@ -174,7 +176,7 @@ curl -X POST "http://localhost:1337/hooks/triggers" \
 La master key solo se acepta desde localhost.
 :::
 
-## Get a trigger hook {#get-hooks-triggers-classname-triggername}
+## Lee un hook de trigger {#get-hooks-triggers-classname-triggername}
 
 `GET /hooks/triggers/{className}/{triggerName}`
 
@@ -202,11 +204,13 @@ curl "http://localhost:1337/hooks/triggers/GameScore/<triggerName>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Update its url, or delete it with `{ __op: "Delete" }` {#put-hooks-triggers-classname-triggername}
+## Actualiza un hook de trigger {#put-hooks-triggers-classname-triggername}
 
 `PUT /hooks/triggers/{className}/{triggerName}`
 
 **Acceso:** master key.
+
+Actualiza un hook de trigger: cambia su url, o lo borra con `{ __op: "Delete" }`
 
 **Parámetros**
 

@@ -11,20 +11,22 @@ generado: zen generate docs
 
 Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.
 
-| Operación                                                    | Ruta                   | Acceso  |
-| ------------------------------------------------------------ | ---------------------- | ------- |
-| [Liveness probe](#get-health)                                | `GET /health`          | Pública |
-| [Prometheus metrics scrape endpoint](#get-metrics)           | `GET /metrics`         | Master  |
-| [Readiness probe](#get-ready)                                | `GET /ready`           | Pública |
-| [Service version info](#get-version)                         | `GET /version`         | Pública |
-| [Last entries of the engine's structured log](#get-zen-logs) | `GET /zen/logs`        | Master  |
-| [Server-sent events](#get-zen-logs-stream)                   | `GET /zen/logs/stream` | Master  |
+| Operación                                           | Ruta                   | Acceso  |
+| --------------------------------------------------- | ---------------------- | ------- |
+| [Sonda de vida](#get-health)                        | `GET /health`          | Pública |
+| [Métricas para Prometheus](#get-metrics)            | `GET /metrics`         | Master  |
+| [Sonda de disponibilidad](#get-ready)               | `GET /ready`           | Pública |
+| [Versión del servicio](#get-version)                | `GET /version`         | Pública |
+| [Últimas entradas del log del motor](#get-zen-logs) | `GET /zen/logs`        | Master  |
+| [Log del motor en directo](#get-zen-logs-stream)    | `GET /zen/logs/stream` | Master  |
 
-## Liveness probe {#get-health}
+## Sonda de vida {#get-health}
 
 `GET /health`
 
 **Acceso:** pública, sin credenciales.
+
+Sonda de vida (liveness)
 
 **Respuestas**
 
@@ -36,7 +38,7 @@ curl "http://localhost:1337/health" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Prometheus metrics scrape endpoint {#get-metrics}
+## Métricas para Prometheus {#get-metrics}
 
 `GET /metrics`
 
@@ -57,11 +59,13 @@ curl "http://localhost:1337/metrics" \
 La master key solo se acepta desde localhost.
 :::
 
-## Readiness probe {#get-ready}
+## Sonda de disponibilidad {#get-ready}
 
 `GET /ready`
 
 **Acceso:** pública, sin credenciales.
+
+Sonda de disponibilidad (readiness)
 
 **Respuestas**
 
@@ -73,7 +77,7 @@ curl "http://localhost:1337/ready" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Service version info {#get-version}
+## Versión del servicio {#get-version}
 
 `GET /version`
 
@@ -89,13 +93,13 @@ curl "http://localhost:1337/version" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Last entries of the engine's structured log {#get-zen-logs}
+## Últimas entradas del log del motor {#get-zen-logs}
 
 `GET /zen/logs`
 
 **Acceso:** master key.
 
-Last entries of the engine's structured log (this process, in memory)
+El log estructurado de este proceso, en memoria.
 
 **Parámetros**
 
@@ -121,13 +125,15 @@ curl "http://localhost:1337/zen/logs" \
 La master key solo se acepta desde localhost.
 :::
 
-## Server-sent events {#get-zen-logs-stream}
+## Log del motor en directo {#get-zen-logs-stream}
 
 `GET /zen/logs/stream`
 
 **Acceso:** master key.
 
-Server-sent events: the matching backlog, then every new log entry
+Log del motor en directo (SSE)
+
+Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.
 
 **Parámetros**
 

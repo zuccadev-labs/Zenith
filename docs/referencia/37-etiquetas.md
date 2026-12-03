@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Etiquetas personales o de un workspace y su asignación a registros.
 
-| Operación                                                                                             | Ruta                                                | Acceso  |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
-| [List the tags the caller may read](#get-zen-tags)                                                    | `GET /zen/tags`                                     | Usuario |
-| [Create a tag](#post-zen-tags)                                                                        | `POST /zen/tags`                                    | Usuario |
-| [Update a tag](#put-zen-tags-objectid)                                                                | `PUT /zen/tags/{objectId}`                          | Usuario |
-| [Delete a tag and its assignments](#delete-zen-tags-objectid)                                         | `DELETE /zen/tags/{objectId}`                       | Usuario |
-| [Assign a tag to a record the caller can read](#post-zen-tags-tagid-assign)                           | `POST /zen/tags/{tagId}/assign`                     | Usuario |
-| [The records with this tag that the caller can read](#get-zen-tags-tagid-records)                     | `GET /zen/tags/{tagId}/records`                     | Usuario |
-| [Remove a tag from a record the caller can read](#post-zen-tags-tagid-unassign)                       | `POST /zen/tags/{tagId}/unassign`                   | Usuario |
-| [The tags the caller may read on a record it can read](#get-zen-tags-record-targetclassname-targetid) | `GET /zen/tags/record/{targetClassName}/{targetId}` | Usuario |
+| Operación                                                                 | Ruta                                                | Acceso  |
+| ------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
+| [Lista las etiquetas que quien llama puede leer](#get-zen-tags)           | `GET /zen/tags`                                     | Usuario |
+| [Crea una etiqueta](#post-zen-tags)                                       | `POST /zen/tags`                                    | Usuario |
+| [Actualiza una etiqueta](#put-zen-tags-objectid)                          | `PUT /zen/tags/{objectId}`                          | Usuario |
+| [Borra una etiqueta y sus asignaciones](#delete-zen-tags-objectid)        | `DELETE /zen/tags/{objectId}`                       | Usuario |
+| [Asigna una etiqueta a un registro](#post-zen-tags-tagid-assign)          | `POST /zen/tags/{tagId}/assign`                     | Usuario |
+| [Registros con una etiqueta](#get-zen-tags-tagid-records)                 | `GET /zen/tags/{tagId}/records`                     | Usuario |
+| [Quita una etiqueta de un registro](#post-zen-tags-tagid-unassign)        | `POST /zen/tags/{tagId}/unassign`                   | Usuario |
+| [Etiquetas de un registro](#get-zen-tags-record-targetclassname-targetid) | `GET /zen/tags/record/{targetClassName}/{targetId}` | Usuario |
 
-## List the tags the caller may read {#get-zen-tags}
+## Lista las etiquetas que quien llama puede leer {#get-zen-tags}
 
 `GET /zen/tags`
 
@@ -39,13 +39,13 @@ curl "http://localhost:1337/zen/tags" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Create a tag {#post-zen-tags}
+## Crea una etiqueta {#post-zen-tags}
 
 `POST /zen/tags`
 
 **Acceso:** usuario con sesión.
 
-Create a tag (personal, or a workspace's as its admin)
+Crea una etiqueta. Personal, o de un workspace si quien la crea es su administrador
 
 La especificación no describe el cuerpo.
 
@@ -60,13 +60,13 @@ curl -X POST "http://localhost:1337/zen/tags" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Update a tag {#put-zen-tags-objectid}
+## Actualiza una etiqueta {#put-zen-tags-objectid}
 
 `PUT /zen/tags/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Update a tag (owner or workspace admin)
+Actualiza una etiqueta. Su dueño o el administrador del workspace
 
 **Parámetros**
 
@@ -87,13 +87,13 @@ curl -X PUT "http://localhost:1337/zen/tags/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Delete a tag and its assignments {#delete-zen-tags-objectid}
+## Borra una etiqueta y sus asignaciones {#delete-zen-tags-objectid}
 
 `DELETE /zen/tags/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Delete a tag and its assignments (owner or workspace admin)
+Borra una etiqueta y sus asignaciones. Su dueño o el administrador del workspace
 
 **Parámetros**
 
@@ -112,11 +112,13 @@ curl -X DELETE "http://localhost:1337/zen/tags/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Assign a tag to a record the caller can read {#post-zen-tags-tagid-assign}
+## Asigna una etiqueta a un registro {#post-zen-tags-tagid-assign}
 
 `POST /zen/tags/{tagId}/assign`
 
 **Acceso:** usuario con sesión.
+
+Asigna una etiqueta a un registro. Un registro que quien llama puede leer
 
 **Parámetros**
 
@@ -137,11 +139,13 @@ curl -X POST "http://localhost:1337/zen/tags/<tagId>/assign" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## The records with this tag that the caller can read {#get-zen-tags-tagid-records}
+## Registros con una etiqueta {#get-zen-tags-tagid-records}
 
 `GET /zen/tags/{tagId}/records`
 
 **Acceso:** usuario con sesión.
+
+Registros con una etiqueta. Los que quien llama puede leer
 
 **Parámetros**
 
@@ -160,11 +164,13 @@ curl "http://localhost:1337/zen/tags/<tagId>/records" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Remove a tag from a record the caller can read {#post-zen-tags-tagid-unassign}
+## Quita una etiqueta de un registro {#post-zen-tags-tagid-unassign}
 
 `POST /zen/tags/{tagId}/unassign`
 
 **Acceso:** usuario con sesión.
+
+Quita una etiqueta de un registro. Un registro que quien llama puede leer
 
 **Parámetros**
 
@@ -185,11 +191,13 @@ curl -X POST "http://localhost:1337/zen/tags/<tagId>/unassign" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## The tags the caller may read on a record it can read {#get-zen-tags-record-targetclassname-targetid}
+## Etiquetas de un registro {#get-zen-tags-record-targetclassname-targetid}
 
 `GET /zen/tags/record/{targetClassName}/{targetId}`
 
 **Acceso:** usuario con sesión.
+
+Etiquetas de un registro. Las que quien llama puede leer, en un registro que puede leer
 
 **Parámetros**
 

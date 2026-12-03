@@ -11,13 +11,13 @@ generado: zen generate docs
 
 Los favoritos del usuario y su orden.
 
-| Operación                                             | Ruta                         | Acceso  |
-| ----------------------------------------------------- | ---------------------------- | ------- |
-| [Listar favoritos del usuario](#get-zen-favorites)    | `GET /zen/favorites`         | Usuario |
-| [Reordenar favoritos](#put-zen-favorites-reorder)     | `PUT /zen/favorites/reorder` | Usuario |
-| [Agregar/quitar favorito](#post-zen-favorites-toggle) | `POST /zen/favorites/toggle` | Usuario |
+| Operación                                               | Ruta                         | Acceso  |
+| ------------------------------------------------------- | ---------------------------- | ------- |
+| [Lista los favoritos del usuario](#get-zen-favorites)   | `GET /zen/favorites`         | Usuario |
+| [Reordena los favoritos](#put-zen-favorites-reorder)    | `PUT /zen/favorites/reorder` | Usuario |
+| [Añade o quita un favorito](#post-zen-favorites-toggle) | `POST /zen/favorites/toggle` | Usuario |
 
-## Listar favoritos del usuario {#get-zen-favorites}
+## Lista los favoritos del usuario {#get-zen-favorites}
 
 `GET /zen/favorites`
 
@@ -34,13 +34,11 @@ curl "http://localhost:1337/zen/favorites" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Reordenar favoritos {#put-zen-favorites-reorder}
+## Reordena los favoritos {#put-zen-favorites-reorder}
 
 `PUT /zen/favorites/reorder`
 
 **Acceso:** usuario con sesión.
-
-Reordenar favoritos (drag & drop)
 
 La especificación no describe el cuerpo.
 
@@ -55,13 +53,13 @@ curl -X PUT "http://localhost:1337/zen/favorites/reorder" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Agregar/quitar favorito {#post-zen-favorites-toggle}
+## Añade o quita un favorito {#post-zen-favorites-toggle}
 
 `POST /zen/favorites/toggle`
 
 **Acceso:** usuario con sesión.
 
-Agregar/quitar favorito (toggle idempotente)
+Alterna de forma idempotente.
 
 La especificación no describe el cuerpo.
 

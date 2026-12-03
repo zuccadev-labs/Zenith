@@ -246,7 +246,7 @@ Deno.test("generate docs: a zudocs area per tag, optional pieces marked, same by
   );
   const push = pages.find((p) => p.endsWith("-push.md"))!;
   assertMatch(before.get(push)!, /^---\ntitle: "Push \(API\)"\n[\s\S]*tipo: referencia\n/);
-  assertMatch(before.get(push)!, /## Send a push notification \{#post-push\}/);
+  assertMatch(before.get(push)!, /## Envía una notificación push \{#post-push\}/);
   assertMatch(before.get(push)!, /features\.push: true/);
   // A stale page of an earlier run goes; a hand-written file stays.
   await Deno.writeTextFile(

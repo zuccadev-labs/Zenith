@@ -15,13 +15,13 @@ Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.
 Pieza opcional: estas rutas se montan con `features.e2ee_media: true` en `zen.config.ts`.
 :::
 
-| Operación                                                             | Ruta                                 | Acceso |
-| --------------------------------------------------------------------- | ------------------------------------ | ------ |
-| [Create an SFrame room for selective encryption](#post-sframe-rooms)  | `POST /sframe/rooms`                 | Master |
-| [Join an SFrame room](#post-sframe-rooms-roomid-join)                 | `POST /sframe/rooms/{roomId}/join`   | Master |
-| [Rotate all keys in an SFrame room](#post-sframe-rooms-roomid-rotate) | `POST /sframe/rooms/{roomId}/rotate` | Master |
+| Operación                                                                    | Ruta                                 | Acceso |
+| ---------------------------------------------------------------------------- | ------------------------------------ | ------ |
+| [Crea una sala SFrame con cifrado selectivo](#post-sframe-rooms)             | `POST /sframe/rooms`                 | Master |
+| [Entra en una sala SFrame](#post-sframe-rooms-roomid-join)                   | `POST /sframe/rooms/{roomId}/join`   | Master |
+| [Rota todas las claves de una sala SFrame](#post-sframe-rooms-roomid-rotate) | `POST /sframe/rooms/{roomId}/rotate` | Master |
 
-## Create an SFrame room for selective encryption {#post-sframe-rooms}
+## Crea una sala SFrame con cifrado selectivo {#post-sframe-rooms}
 
 `POST /sframe/rooms`
 
@@ -44,7 +44,7 @@ curl -X POST "http://localhost:1337/sframe/rooms" \
 La master key solo se acepta desde localhost.
 :::
 
-## Join an SFrame room {#post-sframe-rooms-roomid-join}
+## Entra en una sala SFrame {#post-sframe-rooms-roomid-join}
 
 `POST /sframe/rooms/{roomId}/join`
 
@@ -73,7 +73,7 @@ curl -X POST "http://localhost:1337/sframe/rooms/<roomId>/join" \
 La master key solo se acepta desde localhost.
 :::
 
-## Rotate all keys in an SFrame room {#post-sframe-rooms-roomid-rotate}
+## Rota todas las claves de una sala SFrame {#post-sframe-rooms-roomid-rotate}
 
 `POST /sframe/rooms/{roomId}/rotate`
 

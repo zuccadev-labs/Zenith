@@ -212,8 +212,9 @@ export const E2EEKeysTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/e2ee/keys",
         _openapi: {
-          summary:
-            "Publish the caller's public key for a device ({ publicKey: SPKI base64 | JWK, algorithm, deviceId? }); rotates that device's previous key",
+          summary: "Publica la clave pública de un dispositivo del usuario",
+          description:
+            "Cuerpo: { publicKey: SPKI base64 | JWK, algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
           tags: ["E2EE"],
         },
         handler: async (req: Request, ctx: any) => {
@@ -245,7 +246,8 @@ export const E2EEKeysTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/e2ee/keys/:userId",
         _openapi: {
-          summary: "Active public keys of a user, one per device (publicKey: the newest)",
+          summary: "Lista las claves públicas activas de un usuario",
+          description: "Una por dispositivo; publicKey es la más reciente.",
           tags: ["E2EE"],
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
@@ -267,7 +269,8 @@ export const E2EEKeysTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/e2ee/keys/:keyId",
         _openapi: {
-          summary: "Revoke one of the caller's keys (a lost device)",
+          summary: "Revoca una clave del usuario",
+          description: "Para un dispositivo perdido.",
           tags: ["E2EE"],
           parameters: [{ name: "keyId", in: "path", required: true, schema: { type: "string" } }],
         },

@@ -613,59 +613,59 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         route(
           "GET",
           "/zen/webhooks",
-          "List webhook endpoints (secrets are never returned)",
+          "Lista los endpoints de webhook. Nunca devuelve los secretos",
           async () => jsonRes(await api.list()),
         ),
         route(
           "POST",
           "/zen/webhooks",
-          "Create an endpoint. The signing secret is returned once",
+          "Crea un endpoint. El secreto de firma se devuelve una sola vez",
           async (req) => jsonRes(await api.create(await body(req)), 201),
         ),
         route(
           "GET",
           "/zen/webhooks/:objectId",
-          "Get an endpoint",
+          "Lee un endpoint",
           async (_r, p) => jsonRes(await api.get(p.objectId)),
         ),
         route(
           "PUT",
           "/zen/webhooks/:objectId",
-          "Update name, url, events, description or headers",
+          "Actualiza un endpoint. Su name, url, events, description o headers",
           async (req, p) => jsonRes(await api.update(p.objectId, await body(req))),
         ),
-        route("DELETE", "/zen/webhooks/:objectId", "Delete an endpoint", async (_r, p) => {
+        route("DELETE", "/zen/webhooks/:objectId", "Borra un endpoint", async (_r, p) => {
           await api.remove(p.objectId);
           return NO_CONTENT;
         }),
         route(
           "POST",
           "/zen/webhooks/:objectId/pause",
-          "Pause deliveries (messages wait until resume)",
+          "Pausa las entregas. Los mensajes esperan hasta que se reanudan",
           async (_r, p) => jsonRes(await api.setStatus(p.objectId, "paused")),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/resume",
-          "Resume, or re-enable a disabled endpoint",
+          "Reanuda un endpoint. O vuelve a activar uno desactivado",
           async (_r, p) => jsonRes(await api.setStatus(p.objectId, "active")),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/test",
-          "Send a webhook.test message",
+          "Envía un mensaje webhook.test",
           async (_r, p) => jsonRes(await api.test(p.objectId), 202),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/verify",
-          "Endpoint verification (Standard Webhooks): send a challenge; a correct answer activates an unverified endpoint",
+          "Verifica un endpoint (Standard Webhooks). Envía un challenge; una respuesta correcta activa un endpoint sin verificar",
           async (_r, p) => jsonRes(await api.verify(p.objectId)),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/rotate-secret",
-          "New secret, returned once. The previous one keeps signing for graceHours (default 24)",
+          "Rota el secreto de un endpoint. El nuevo se devuelve una sola vez. El anterior sigue firmando durante graceHours (24 por defecto)",
           async (req, p) => {
             const b = await body(req);
             return jsonRes(
@@ -679,7 +679,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         route(
           "GET",
           "/zen/webhooks/:objectId/messages",
-          "Latest messages of an endpoint (?status=pending|succeeded|failed)",
+          "Últimos mensajes de un endpoint. Filtro opcional ?status=pending|succeeded|failed",
           async (req, p) =>
             jsonRes(
               await api.messages(
@@ -691,19 +691,19 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         route(
           "GET",
           "/zen/webhooks/:objectId/messages/:messageId/attempts",
-          "Delivery attempts of a message",
+          "Intentos de entrega de un mensaje",
           async (_r, p) => jsonRes(await api.attempts(p.objectId, p.messageId)),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/messages/:messageId/redeliver",
-          "Deliver a message again (same webhook-id)",
+          "Entrega de nuevo un mensaje. Con el mismo webhook-id",
           async (_r, p) => jsonRes(await api.redeliver(p.objectId, p.messageId), 202),
         ),
         route(
           "POST",
           "/zen/webhooks/:objectId/recover",
-          "Requeue the failed messages created since a date ({ since })",
+          "Vuelve a encolar los mensajes fallidos. Los creados desde una fecha: { since }",
           async (req, p) =>
             jsonRes(await api.recover(p.objectId, String((await body(req)).since ?? "")), 202),
         ),

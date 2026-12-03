@@ -632,7 +632,12 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     ];
 
     /** The five CRUD routes of one class under `/zen/crm/<plural>`. */
-    const crud = (cls: CrmClass, plural: string, label: string, requestSchema: any) => {
+    const crud = (
+      cls: CrmClass,
+      plural: string,
+      label: { one: string; all: string },
+      requestSchema: any,
+    ) => {
       const base = `/zen/crm/${plural}`;
       const one = `${base}/:objectId`;
       const id = (req: Request) => pathParams(one, req.url)!.objectId;
@@ -642,7 +647,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           method: "GET" as const,
           path: base,
           _openapi: {
-            summary: `Listar ${label}`,
+            summary: `Lista ${label.all}`,
             description:
               "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
             tags: ["CRM"],
@@ -661,7 +666,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           method: "GET" as const,
           path: one,
           _openapi: {
-            summary: `Obtener ${label} por ID`,
+            summary: `Lee ${label.one}`,
             tags: ["CRM"],
             parameters: idParam("objectId"),
           },
@@ -678,7 +683,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           method: "POST" as const,
           path: base,
           _openapi: {
-            summary: `Crear ${label}`,
+            summary: `Crea ${label.one}`,
             tags: ["CRM"],
             requestBody: {
               required: true,
@@ -702,7 +707,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           method: "PUT" as const,
           path: one,
           _openapi: {
-            summary: `Actualizar ${label}`,
+            summary: `Actualiza ${label.one}`,
             tags: ["CRM"],
             parameters: idParam("objectId"),
             requestBody: { content: { "application/json": { schema: requestSchema } } },
@@ -720,7 +725,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           method: "DELETE" as const,
           path: one,
           _openapi: {
-            summary: `Eliminar ${label}`,
+            summary: `Borra ${label.one}`,
             tags: ["CRM"],
             parameters: idParam("objectId"),
           },
@@ -742,7 +747,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     const crm_routes = [
-      ...crud("Contact", "contacts", "Contacto CRM", {
+      ...crud("Contact", "contacts", { one: "un contacto", all: "los contactos" }, {
         type: "object",
         required: ["name", "email"],
         additionalProperties: false,
@@ -758,7 +763,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...sharing,
         },
       }),
-      ...crud("Lead", "leads", "Lead CRM", {
+      ...crud("Lead", "leads", { one: "un lead", all: "los leads" }, {
         type: "object",
         required: ["contactId"],
         additionalProperties: false,
@@ -778,7 +783,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/crm/leads/:leadId/qualify",
         _openapi: {
-          summary: "Calificar Lead (Lead Scoring)",
+          summary: "Califica un lead",
           description: "Recalcula la puntuación; pide poder cambiar el lead.",
           tags: ["CRM"],
           parameters: idParam("leadId"),
@@ -797,7 +802,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/crm/leads/:leadId/convert",
         _openapi: {
-          summary: "Convertir Lead a Deal",
+          summary: "Convierte un lead en un deal",
           description:
             "Convierte un Lead en un Deal con el mismo dueño, ACL y workspace. El Lead pasa a stage 'won'.",
           tags: ["CRM"],
@@ -830,7 +835,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
           }
         },
       },
-      ...crud("Deal", "deals", "Deal CRM", {
+      ...crud("Deal", "deals", { one: "un deal", all: "los deals" }, {
         type: "object",
         required: ["title", "stage"],
         additionalProperties: false,
@@ -849,7 +854,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/crm/pipeline/summary",
         _openapi: {
-          summary: "Resumen del Pipeline (Kanban)",
+          summary: "Resumen del pipeline (Kanban)",
           description: "Deals que el usuario puede leer, agrupados por stage con totales.",
           tags: ["CRM"],
           parameters: [{ name: "pipelineId", in: "query", schema: { type: "string" } }],

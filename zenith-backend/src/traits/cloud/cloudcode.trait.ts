@@ -463,7 +463,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/functions/:functionName",
         _openapi: {
-          summary: "Execute a registered Cloud Code function",
+          summary: "Ejecuta una función de Cloud Code",
           parameters: [{
             name: "functionName",
             in: "path",
@@ -529,7 +529,7 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/functions",
-        _openapi: { summary: "List all registered Cloud Code functions" },
+        _openapi: { summary: "Lista las funciones de Cloud Code registradas" },
         handler: async () =>
           new Response(JSON.stringify({ functions: traitApi.listFunctions() }), {
             status: 200,
@@ -541,8 +541,9 @@ export const CloudCodeTrait = createTraitDescriptor({
         path: "/jobs/:jobName",
         // Master key only (no `access`), as in Parse Server.
         _openapi: {
-          summary:
-            "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
+          summary: "Lanza un job de Cloud Code",
+          description:
+            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id.",
           parameters: [{ name: "jobName", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {

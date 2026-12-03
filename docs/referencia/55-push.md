@@ -15,11 +15,11 @@ Enviar notificaciones push.
 Pieza opcional: estas rutas se montan con `features.push: true` en `zen.config.ts`.
 :::
 
-| Operación                              | Ruta         | Acceso |
-| -------------------------------------- | ------------ | ------ |
-| [Send a push notification](#post-push) | `POST /push` | Master |
+| Operación                                 | Ruta         | Acceso |
+| ----------------------------------------- | ------------ | ------ |
+| [Envía una notificación push](#post-push) | `POST /push` | Master |
 
-## Send a push notification {#post-push}
+## Envía una notificación push {#post-push}
 
 `POST /push`
 

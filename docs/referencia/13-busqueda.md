@@ -11,16 +11,18 @@ generado: zen generate docs
 
 Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.
 
-| Operación                                                                                     | Ruta                      | Acceso  |
-| --------------------------------------------------------------------------------------------- | ------------------------- | ------- |
-| [Full-text search across classes, as the caller reads them through /classes](#get-zen-search) | `GET /zen/search`         | Usuario |
-| [Search suggestions](#get-zen-search-suggest)                                                 | `GET /zen/search/suggest` | Usuario |
+| Operación                                                      | Ruta                      | Acceso  |
+| -------------------------------------------------------------- | ------------------------- | ------- |
+| [Búsqueda de texto completo en varias clases](#get-zen-search) | `GET /zen/search`         | Usuario |
+| [Sugerencias de búsqueda](#get-zen-search-suggest)             | `GET /zen/search/suggest` | Usuario |
 
-## Full-text search across classes, as the caller reads them through /classes {#get-zen-search}
+## Búsqueda de texto completo en varias clases {#get-zen-search}
 
 `GET /zen/search`
 
 **Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
+
+Con lo que quien llama puede leer por /classes.
 
 **Parámetros**
 
@@ -43,13 +45,13 @@ curl "http://localhost:1337/zen/search" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Search suggestions {#get-zen-search-suggest}
+## Sugerencias de búsqueda {#get-zen-search-suggest}
 
 `GET /zen/search/suggest`
 
 **Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
 
-Search suggestions (searchbox autocomplete), as the caller reads them
+Autocompletado de la caja de búsqueda, con lo que quien llama puede leer.
 
 **Respuestas**
 

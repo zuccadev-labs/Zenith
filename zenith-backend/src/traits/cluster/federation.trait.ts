@@ -91,7 +91,7 @@ export const FederationTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/federation/peers",
-        _openapi: { summary: "List known federation peers" },
+        _openapi: { summary: "Lista los nodos conocidos de la federación" },
         handler: async () =>
           new Response(
             JSON.stringify({
@@ -105,7 +105,7 @@ export const FederationTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/federation/gossip",
-        _openapi: { summary: "Trigger a gossip round" },
+        _openapi: { summary: "Lanza una ronda de gossip" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.gossip()), {
             status: 200,

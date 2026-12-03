@@ -11,12 +11,12 @@ generado: zen generate docs
 
 Hash de contraseñas con Argon2id y firmas HMAC.
 
-| Operación                                              | Ruta                | Acceso |
-| ------------------------------------------------------ | ------------------- | ------ |
-| [Hash password with Argon2id](#post-crypto-hash)       | `POST /crypto/hash` | Master |
-| [Sign message with HMAC-SHA256/512](#post-crypto-hmac) | `POST /crypto/hmac` | Master |
+| Operación                                                           | Ruta                | Acceso |
+| ------------------------------------------------------------------- | ------------------- | ------ |
+| [Calcula el hash de una contraseña con Argon2id](#post-crypto-hash) | `POST /crypto/hash` | Master |
+| [Firma un mensaje con HMAC-SHA256/512](#post-crypto-hmac)           | `POST /crypto/hmac` | Master |
 
-## Hash password with Argon2id {#post-crypto-hash}
+## Calcula el hash de una contraseña con Argon2id {#post-crypto-hash}
 
 `POST /crypto/hash`
 
@@ -45,7 +45,7 @@ curl -X POST "http://localhost:1337/crypto/hash" \
 La master key solo se acepta desde localhost.
 :::
 
-## Sign message with HMAC-SHA256/512 {#post-crypto-hmac}
+## Firma un mensaje con HMAC-SHA256/512 {#post-crypto-hmac}
 
 `POST /crypto/hmac`
 

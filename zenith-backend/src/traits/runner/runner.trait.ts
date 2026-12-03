@@ -90,7 +90,7 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/runner/execute",
-        _openapi: { summary: "Execute a script in a sandbox" },
+        _openapi: { summary: "Ejecuta un script en un sandbox" },
         handler: async (req: Request) => {
           const body = await req.json() as { code: string; timeout?: number };
           const result = await traitApi.runScript(body.code, { timeout: body.timeout });
@@ -103,7 +103,7 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/runner/active",
-        _openapi: { summary: "List active script runs" },
+        _openapi: { summary: "Lista los scripts en ejecución" },
         handler: async () =>
           new Response(JSON.stringify({ activeRuns: traitApi.listActive() }), {
             status: 200,

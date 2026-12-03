@@ -242,7 +242,7 @@ export const BillingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/billing/customers",
-        _openapi: { summary: "Create a Stripe customer for a user" },
+        _openapi: { summary: "Crea un cliente de Stripe para un usuario" },
         handler: async (req: Request) => {
           if (!adapter) return notConfigured();
           const body = await req.json().catch(() => ({})) as {
@@ -261,7 +261,7 @@ export const BillingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/billing/subscriptions",
-        _openapi: { summary: "Subscribe a Stripe customer to a price" },
+        _openapi: { summary: "Suscribe un cliente de Stripe a un precio" },
         handler: async (req: Request) => {
           if (!adapter) return notConfigured();
           const body = await req.json().catch(() => ({})) as {
@@ -287,7 +287,10 @@ export const BillingTrait = createTraitDescriptor({
         path: "/billing/webhook",
         // Stripe calls it without Zenith credentials: the Stripe-Signature header is the authentication.
         access: "public" as const,
-        _openapi: { summary: "Receive Stripe webhook events (Stripe-Signature verified)" },
+        _openapi: {
+          summary: "Recibe los eventos del webhook de Stripe",
+          description: "Comprueba la cabecera Stripe-Signature.",
+        },
         handler: async (req: Request) =>
           await traitApi.handleWebhook(await req.text(), req.headers.get("stripe-signature")),
       },

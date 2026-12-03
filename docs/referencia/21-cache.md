@@ -11,12 +11,12 @@ generado: zen generate docs
 
 Leer e invalidar valores de la caché.
 
-| Operación                                   | Ruta                  | Acceso |
-| ------------------------------------------- | --------------------- | ------ |
-| [Get a cache value](#get-cache-key)         | `GET /cache/{key}`    | Master |
-| [Invalidate a cache key](#delete-cache-key) | `DELETE /cache/{key}` | Master |
+| Operación                                           | Ruta                  | Acceso |
+| --------------------------------------------------- | --------------------- | ------ |
+| [Lee un valor de la caché](#get-cache-key)          | `GET /cache/{key}`    | Master |
+| [Invalida una clave de la caché](#delete-cache-key) | `DELETE /cache/{key}` | Master |
 
-## Get a cache value {#get-cache-key}
+## Lee un valor de la caché {#get-cache-key}
 
 `GET /cache/{key}`
 
@@ -43,7 +43,7 @@ curl "http://localhost:1337/cache/<key>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Invalidate a cache key {#delete-cache-key}
+## Invalida una clave de la caché {#delete-cache-key}
 
 `DELETE /cache/{key}`
 

@@ -360,8 +360,9 @@ export const FileStorageTrait = createTraitDescriptor({
         path: "/files/:filename",
         access: "public" as const,
         _openapi: {
-          summary:
-            "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
+          summary: "Sube un archivo",
+          description:
+            "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
           parameters: [{
             name: "filename",
             in: "path",
@@ -443,7 +444,7 @@ export const FileStorageTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/files/:filename",
         _openapi: {
-          summary: "Download a file by name",
+          summary: "Descarga un archivo por su nombre",
           parameters: [{
             name: "filename",
             in: "path",
@@ -474,8 +475,9 @@ export const FileStorageTrait = createTraitDescriptor({
         path: "/files/:objectId/:filename",
         access: "public" as const,
         _openapi: {
-          summary:
-            "Download a file through a signed URL (expires, sig); 403 if the signature is invalid or expired",
+          summary: "Descarga un archivo con una URL firmada",
+          description:
+            "La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado.",
           parameters: [
             { name: "expires", in: "query", required: true, schema: { type: "string" } },
             { name: "sig", in: "query", required: true, schema: { type: "string" } },
@@ -518,8 +520,9 @@ export const FileStorageTrait = createTraitDescriptor({
         access: "user" as const,
         scope: "files:read" as const,
         _openapi: {
-          summary:
-            "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
+          summary: "Crea una URL de descarga firmada",
+          description:
+            "?expiresIn en segundos: 3600 por defecto, 7 días como máximo. La master key, para cualquier archivo; un usuario, para los que su ACL le deja leer.",
           tags: ["Files"],
         },
         handler: async (req: Request, ctx: any) => {
@@ -574,8 +577,9 @@ export const FileStorageTrait = createTraitDescriptor({
         access: "user" as const,
         scope: "files:write" as const,
         _openapi: {
-          summary:
-            'Replace a file\'s ACL ({"ACL": {...}}, Parse form): whoever the current ACL lets write (the uploader, by default) shares the file; readers then renew their own signed URL',
+          summary: "Sustituye la ACL de un archivo",
+          description:
+            'Cuerpo {"ACL": {...}}, con la forma de Parse. Comparte el archivo quien puede escribirlo según la ACL actual (por defecto, quien lo subió); los lectores renuevan luego su propia URL firmada.',
           tags: ["Files"],
           requestBody: {
             required: true,
@@ -628,7 +632,7 @@ export const FileStorageTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/files/:filename",
         _openapi: {
-          summary: "Delete a file by name",
+          summary: "Borra un archivo por su nombre",
           parameters: [{
             name: "filename",
             in: "path",

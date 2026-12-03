@@ -67,8 +67,8 @@ export const RateLimitTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/ratelimit/:key",
         _openapi: {
-          summary:
-            "Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)",
+          summary: "Peticiones contadas para una clave en el minuto actual",
+          description: "Claves: `api:<ip>`, `auth:<ip>`, `key:<id>`.",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => Response.json(await traitApi.peek(keyOf(req))),
@@ -77,7 +77,7 @@ export const RateLimitTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/ratelimit/:key",
         _openapi: {
-          summary: "Reset the count of a key",
+          summary: "Pone a cero la cuenta de una clave",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

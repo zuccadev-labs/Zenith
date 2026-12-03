@@ -11,16 +11,16 @@ generado: zen generate docs
 
 Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.
 
-| Operación                                                                       | Ruta                                     | Acceso  |
-| ------------------------------------------------------------------------------- | ---------------------------------------- | ------- |
-| [Listar notificaciones del usuario](#get-zen-notifications)                     | `GET /zen/notifications`                 | Usuario |
-| [Crear notificación](#post-zen-notifications)                                   | `POST /zen/notifications`                | Master  |
-| [Eliminar notificación](#delete-zen-notifications-objectid)                     | `DELETE /zen/notifications/{objectId}`   | Usuario |
-| [Marcar notificación como leída](#put-zen-notifications-objectid-read)          | `PUT /zen/notifications/{objectId}/read` | Usuario |
-| [Marcar todas las notificaciones como leídas](#post-zen-notifications-read-all) | `POST /zen/notifications/read-all`       | Usuario |
-| [SSE stream de notificaciones en tiempo real](#get-zen-notifications-stream)    | `GET /zen/notifications/stream`          | Usuario |
+| Operación                                                                      | Ruta                                     | Acceso  |
+| ------------------------------------------------------------------------------ | ---------------------------------------- | ------- |
+| [Lista las notificaciones del usuario](#get-zen-notifications)                 | `GET /zen/notifications`                 | Usuario |
+| [Crea una notificación](#post-zen-notifications)                               | `POST /zen/notifications`                | Master  |
+| [Borra una notificación](#delete-zen-notifications-objectid)                   | `DELETE /zen/notifications/{objectId}`   | Usuario |
+| [Marca una notificación como leída](#put-zen-notifications-objectid-read)      | `PUT /zen/notifications/{objectId}/read` | Usuario |
+| [Marca todas las notificaciones como leídas](#post-zen-notifications-read-all) | `POST /zen/notifications/read-all`       | Usuario |
+| [Notificaciones en tiempo real](#get-zen-notifications-stream)                 | `GET /zen/notifications/stream`          | Usuario |
 
-## Listar notificaciones del usuario {#get-zen-notifications}
+## Lista las notificaciones del usuario {#get-zen-notifications}
 
 `GET /zen/notifications`
 
@@ -37,13 +37,13 @@ curl "http://localhost:1337/zen/notifications" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear notificación {#post-zen-notifications}
+## Crea una notificación {#post-zen-notifications}
 
 `POST /zen/notifications`
 
 **Acceso:** master key.
 
-Crear notificación (admin/agent)
+Para administradores y agentes.
 
 La especificación no describe el cuerpo.
 
@@ -62,7 +62,7 @@ curl -X POST "http://localhost:1337/zen/notifications" \
 La master key solo se acepta desde localhost.
 :::
 
-## Eliminar notificación {#delete-zen-notifications-objectid}
+## Borra una notificación {#delete-zen-notifications-objectid}
 
 `DELETE /zen/notifications/{objectId}`
 
@@ -85,7 +85,7 @@ curl -X DELETE "http://localhost:1337/zen/notifications/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Marcar notificación como leída {#put-zen-notifications-objectid-read}
+## Marca una notificación como leída {#put-zen-notifications-objectid-read}
 
 `PUT /zen/notifications/{objectId}/read`
 
@@ -110,7 +110,7 @@ curl -X PUT "http://localhost:1337/zen/notifications/xWMyZ4YYGX/read" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Marcar todas las notificaciones como leídas {#post-zen-notifications-read-all}
+## Marca todas las notificaciones como leídas {#post-zen-notifications-read-all}
 
 `POST /zen/notifications/read-all`
 
@@ -129,11 +129,13 @@ curl -X POST "http://localhost:1337/zen/notifications/read-all" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## SSE stream de notificaciones en tiempo real {#get-zen-notifications-stream}
+## Notificaciones en tiempo real {#get-zen-notifications-stream}
 
 `GET /zen/notifications/stream`
 
 **Acceso:** usuario con sesión.
+
+Notificaciones en tiempo real (SSE)
 
 **Respuestas**
 

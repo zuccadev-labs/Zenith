@@ -15,16 +15,16 @@ Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetr�
 Pieza opcional: estas rutas se montan con `features.iot: true` en `zen.config.ts`.
 :::
 
-| Operación                                                               | Ruta                                 | Acceso  |
-| ----------------------------------------------------------------------- | ------------------------------------ | ------- |
-| [List all registered IoT devices](#get-iot-devices)                     | `GET /iot/devices`                   | Master  |
-| [Register a new IoT device](#post-iot-devices)                          | `POST /iot/devices`                  | Master  |
-| [Issue a new MQTT token for a device](#post-iot-devices-deviceid-token) | `POST /iot/devices/{deviceId}/token` | Master  |
-| [MQTT topic authorization of a device](#post-iot-mqtt-acl)              | `POST /iot/mqtt/acl`                 | Pública |
-| [MQTT authentication of a device](#post-iot-mqtt-auth)                  | `POST /iot/mqtt/auth`                | Pública |
-| [Ingest telemetry](#post-iot-telemetry-deviceid)                        | `POST /iot/telemetry/{deviceId}`     | Master  |
+| Operación                                                                         | Ruta                                 | Acceso  |
+| --------------------------------------------------------------------------------- | ------------------------------------ | ------- |
+| [Lista los dispositivos IoT registrados](#get-iot-devices)                        | `GET /iot/devices`                   | Master  |
+| [Registra un dispositivo IoT](#post-iot-devices)                                  | `POST /iot/devices`                  | Master  |
+| [Emite un token MQTT nuevo para un dispositivo](#post-iot-devices-deviceid-token) | `POST /iot/devices/{deviceId}/token` | Master  |
+| [Autoriza los topics MQTT de un dispositivo](#post-iot-mqtt-acl)                  | `POST /iot/mqtt/acl`                 | Pública |
+| [Autentica un dispositivo MQTT](#post-iot-mqtt-auth)                              | `POST /iot/mqtt/auth`                | Pública |
+| [Recibe telemetría](#post-iot-telemetry-deviceid)                                 | `POST /iot/telemetry/{deviceId}`     | Master  |
 
-## List all registered IoT devices {#get-iot-devices}
+## Lista los dispositivos IoT registrados {#get-iot-devices}
 
 `GET /iot/devices`
 
@@ -45,13 +45,13 @@ curl "http://localhost:1337/iot/devices" \
 La master key solo se acepta desde localhost.
 :::
 
-## Register a new IoT device {#post-iot-devices}
+## Registra un dispositivo IoT {#post-iot-devices}
 
 `POST /iot/devices`
 
 **Acceso:** master key.
 
-The response carries `deviceToken`, the device's MQTT password, only this once: Zenith keeps its hash.
+La respuesta trae `deviceToken`, la contraseña MQTT del dispositivo, solo esta vez: Zenith guarda su hash.
 
 La especificación no describe el cuerpo.
 
@@ -70,13 +70,13 @@ curl -X POST "http://localhost:1337/iot/devices" \
 La master key solo se acepta desde localhost.
 :::
 
-## Issue a new MQTT token for a device {#post-iot-devices-deviceid-token}
+## Emite un token MQTT nuevo para un dispositivo {#post-iot-devices-deviceid-token}
 
 `POST /iot/devices/{deviceId}/token`
 
 **Acceso:** master key.
 
-The previous token stops working. The new one is returned only this once.
+El token anterior deja de valer. El nuevo se devuelve solo esta vez.
 
 **Parámetros**
 
@@ -101,15 +101,13 @@ curl -X POST "http://localhost:1337/iot/devices/<deviceId>/token" \
 La master key solo se acepta desde localhost.
 :::
 
-## MQTT topic authorization of a device {#post-iot-mqtt-acl}
+## Autoriza los topics MQTT de un dispositivo {#post-iot-mqtt-acl}
 
 `POST /iot/mqtt/acl`
 
 **Acceso:** pública, sin credenciales.
 
-MQTT topic authorization of a device (EMQX HTTP authorizer)
-
-EMQX sends `{username, topic, action}`. A device may publish to zenith/`{telemetry,status,alerts}`/`{namespace}`/`{deviceId}` and subscribe to zenith/commands/`{namespace}`/`{deviceId}`. Requires the Zen-MQTT-Secret header.
+Autorizador HTTP de EMQX. EMQX envía `{username, topic, action}`. Un dispositivo puede publicar en zenith/`{telemetry,status,alerts}`/`{namespace}`/`{deviceId}` y suscribirse a zenith/commands/`{namespace}`/`{deviceId}`. Pide la cabecera Zen-MQTT-Secret.
 
 **Cuerpo** (`application/json`)
 
@@ -132,15 +130,13 @@ curl -X POST "http://localhost:1337/iot/mqtt/acl" \
   -d '{}'
 ```
 
-## MQTT authentication of a device {#post-iot-mqtt-auth}
+## Autentica un dispositivo MQTT {#post-iot-mqtt-auth}
 
 `POST /iot/mqtt/auth`
 
 **Acceso:** pública, sin credenciales.
 
-MQTT authentication of a device (EMQX HTTP authenticator)
-
-EMQX sends `{username, password, clientid}`: deviceId and device token. Answers `{"result": "allow" | "deny" | "ignore"}`; ignore when the username is not a device. Requires the Zen-MQTT-Secret header.
+Autenticador HTTP de EMQX. EMQX envía `{username, password, clientid}`: el deviceId y el token del dispositivo. Responde `{"result": "allow" | "deny" | "ignore"}`; ignore cuando el username no es un dispositivo. Pide la cabecera Zen-MQTT-Secret.
 
 **Cuerpo** (`application/json`)
 
@@ -162,13 +158,13 @@ curl -X POST "http://localhost:1337/iot/mqtt/auth" \
   -d '{}'
 ```
 
-## Ingest telemetry {#post-iot-telemetry-deviceid}
+## Recibe telemetría {#post-iot-telemetry-deviceid}
 
 `POST /iot/telemetry/{deviceId}`
 
 **Acceso:** master key.
 
-Ingest telemetry (SenML or JSON)
+Recibe telemetría (SenML o JSON)
 
 **Parámetros**
 

@@ -222,7 +222,7 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/push",
-        _openapi: { summary: "Send a push notification" },
+        _openapi: { summary: "Envía una notificación push" },
         handler: async (req: Request) => {
           const body = await req.json();
           const result = await traitApi.send(body);

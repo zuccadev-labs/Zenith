@@ -99,7 +99,11 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       method: "GET" as const,
       path: "/zen/api-keys",
       access: "master" as const,
-      _openapi: { tag: "API Keys", summary: "List the app's API keys (hashes only)" },
+      _openapi: {
+        tag: "API Keys",
+        summary: "Lista las API keys de la app",
+        description: "Solo sus hashes.",
+      },
       handler: async () => json({ results: await manager.listByApp(appId) }),
     },
     {
@@ -108,8 +112,9 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       access: "master" as const,
       _openapi: {
         tag: "API Keys",
-        summary:
-          "Create an API key; the plaintext is returned once. Scope * needs allowedIps and expiresIn of at most 90 days (ADR-015)",
+        summary: "Crea una API key",
+        description:
+          "La clave en claro se devuelve una sola vez. El scope * pide allowedIps y un expiresIn de 90 días como máximo (ADR-015).",
       },
       handler: async (req: Request, ctx: any) => {
         const b = await bodyOf(req);
@@ -155,7 +160,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       method: "POST" as const,
       path: "/zen/api-keys/:id/revoke",
       access: "master" as const,
-      _openapi: { tag: "API Keys", summary: "Revoke an API key" },
+      _openapi: { tag: "API Keys", summary: "Revoca una API key" },
       handler: async (req: Request, ctx: any) => {
         const rec = await owned(ctx.params?.id);
         const b = await bodyOf(req);
@@ -171,7 +176,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       method: "POST" as const,
       path: "/zen/api-keys/:id/rotate",
       access: "master" as const,
-      _openapi: { tag: "API Keys", summary: "Rotate an API key with a grace period" },
+      _openapi: { tag: "API Keys", summary: "Rota una API key con un periodo de gracia" },
       handler: async (req: Request, ctx: any) => {
         const rec = await owned(ctx.params?.id);
         const b = await bodyOf(req);

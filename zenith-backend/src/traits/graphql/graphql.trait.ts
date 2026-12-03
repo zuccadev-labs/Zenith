@@ -271,7 +271,10 @@ export const GraphQLTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "POST" as const,
         path: "/graphql",
-        _openapi: { summary: "GraphQL endpoint over the CRUD (as the caller)" },
+        _openapi: {
+          summary: "GraphQL sobre el CRUD",
+          description: "Con los permisos de quien llama.",
+        },
         handler: async (req: Request, ctx: any) => {
           let body: any;
           try {
@@ -295,7 +298,7 @@ export const GraphQLTrait = createTraitDescriptor({
         scope: "per-operation" as const,
         method: "GET" as const,
         path: "/graphql",
-        _openapi: { summary: "GraphQL GET endpoint (queries only)" },
+        _openapi: { summary: "GraphQL por GET", description: "Solo consultas." },
         handler: async (req: Request, ctx: any) => {
           const url = new URL(req.url);
           let variables: Record<string, any> | null;

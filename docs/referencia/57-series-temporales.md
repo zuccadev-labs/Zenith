@@ -15,13 +15,13 @@ Escribir y consultar puntos, y la API de datasource de Grafana.
 Pieza opcional: estas rutas se montan con `features.timeseries: true` en `zen.config.ts`.
 :::
 
-| Operación                                                   | Ruta                       | Acceso |
-| ----------------------------------------------------------- | -------------------------- | ------ |
-| [Grafana datasource API endpoint](#post-timeseries-grafana) | `POST /timeseries/grafana` | Master |
-| [Query time-series data](#post-timeseries-query)            | `POST /timeseries/query`   | Master |
-| [Write a time-series data point](#post-timeseries-write)    | `POST /timeseries/write`   | Master |
+| Operación                                                        | Ruta                       | Acceso |
+| ---------------------------------------------------------------- | -------------------------- | ------ |
+| [Fuente de datos para Grafana](#post-timeseries-grafana)         | `POST /timeseries/grafana` | Master |
+| [Consulta series temporales](#post-timeseries-query)             | `POST /timeseries/query`   | Master |
+| [Escribe un punto de una serie temporal](#post-timeseries-write) | `POST /timeseries/write`   | Master |
 
-## Grafana datasource API endpoint {#post-timeseries-grafana}
+## Fuente de datos para Grafana {#post-timeseries-grafana}
 
 `POST /timeseries/grafana`
 
@@ -44,7 +44,7 @@ curl -X POST "http://localhost:1337/timeseries/grafana" \
 La master key solo se acepta desde localhost.
 :::
 
-## Query time-series data {#post-timeseries-query}
+## Consulta series temporales {#post-timeseries-query}
 
 `POST /timeseries/query`
 
@@ -67,7 +67,7 @@ curl -X POST "http://localhost:1337/timeseries/query" \
 La master key solo se acepta desde localhost.
 :::
 
-## Write a time-series data point {#post-timeseries-write}
+## Escribe un punto de una serie temporal {#post-timeseries-write}
 
 `POST /timeseries/write`
 

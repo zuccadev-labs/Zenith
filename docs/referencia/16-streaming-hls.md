@@ -11,13 +11,13 @@ generado: zen generate docs
 
 Iniciar y detener streams en directo y obtener su manifiesto HLS.
 
-| Operación                                                             | Ruta                                     | Acceso |
-| --------------------------------------------------------------------- | ---------------------------------------- | ------ |
-| [Get HLS manifest for a stream](#get-streams-channelid-manifest-m3u8) | `GET /streams/{channelId}/manifest.m3u8` | Master |
-| [Start a live media stream](#post-streams-channelid-start)            | `POST /streams/{channelId}/start`        | Master |
-| [Stop a live media stream](#post-streams-channelid-stop)              | `POST /streams/{channelId}/stop`         | Master |
+| Operación                                                                  | Ruta                                     | Acceso |
+| -------------------------------------------------------------------------- | ---------------------------------------- | ------ |
+| [Lee el manifiesto HLS de un stream](#get-streams-channelid-manifest-m3u8) | `GET /streams/{channelId}/manifest.m3u8` | Master |
+| [Inicia un stream en directo](#post-streams-channelid-start)               | `POST /streams/{channelId}/start`        | Master |
+| [Detiene un stream en directo](#post-streams-channelid-stop)               | `POST /streams/{channelId}/stop`         | Master |
 
-## Get HLS manifest for a stream {#get-streams-channelid-manifest-m3u8}
+## Lee el manifiesto HLS de un stream {#get-streams-channelid-manifest-m3u8}
 
 `GET /streams/{channelId}/manifest.m3u8`
 
@@ -44,7 +44,7 @@ curl "http://localhost:1337/streams/<channelId>/manifest.m3u8" \
 La master key solo se acepta desde localhost.
 :::
 
-## Start a live media stream {#post-streams-channelid-start}
+## Inicia un stream en directo {#post-streams-channelid-start}
 
 `POST /streams/{channelId}/start`
 
@@ -73,7 +73,7 @@ curl -X POST "http://localhost:1337/streams/<channelId>/start" \
 La master key solo se acepta desde localhost.
 :::
 
-## Stop a live media stream {#post-streams-channelid-stop}
+## Detiene un stream en directo {#post-streams-channelid-stop}
 
 `POST /streams/{channelId}/stop`
 

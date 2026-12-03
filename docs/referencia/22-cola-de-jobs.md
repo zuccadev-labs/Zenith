@@ -11,19 +11,19 @@ generado: zen generate docs
 
 Encolar jobs, listarlos por estado y reintentar los fallidos.
 
-| Operación                                            | Ruta                             | Acceso |
-| ---------------------------------------------------- | -------------------------------- | ------ |
-| [Enqueue a background job](#post-queue-enqueue)      | `POST /queue/enqueue`            | Master |
-| [List jobs](#get-queue-jobs)                         | `GET /queue/jobs`                | Master |
-| [Requeue a failed job](#post-queue-jobs-jobid-retry) | `POST /queue/jobs/{jobId}/retry` | Master |
+| Operación                                                           | Ruta                             | Acceso |
+| ------------------------------------------------------------------- | -------------------------------- | ------ |
+| [Encola un trabajo en segundo plano](#post-queue-enqueue)           | `POST /queue/enqueue`            | Master |
+| [Lista los trabajos de la cola](#get-queue-jobs)                    | `GET /queue/jobs`                | Master |
+| [Vuelve a encolar un trabajo fallido](#post-queue-jobs-jobid-retry) | `POST /queue/jobs/{jobId}/retry` | Master |
 
-## Enqueue a background job {#post-queue-enqueue}
+## Encola un trabajo en segundo plano {#post-queue-enqueue}
 
 `POST /queue/enqueue`
 
 **Acceso:** master key.
 
-Enqueue a background job: `{ type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }`
+Cuerpo: `{ type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }`.
 
 La especificación no describe el cuerpo.
 
@@ -42,13 +42,13 @@ curl -X POST "http://localhost:1337/queue/enqueue" \
 La master key solo se acepta desde localhost.
 :::
 
-## List jobs {#get-queue-jobs}
+## Lista los trabajos de la cola {#get-queue-jobs}
 
 `GET /queue/jobs`
 
 **Acceso:** master key.
 
-List jobs (?status=pending|running|completed|failed)
+Filtro opcional ?status=pending|running|completed|failed.
 
 **Respuestas**
 
@@ -65,13 +65,13 @@ curl "http://localhost:1337/queue/jobs" \
 La master key solo se acepta desde localhost.
 :::
 
-## Requeue a failed job {#post-queue-jobs-jobid-retry}
+## Vuelve a encolar un trabajo fallido {#post-queue-jobs-jobid-retry}
 
 `POST /queue/jobs/{jobId}/retry`
 
 **Acceso:** master key.
 
-Requeue a failed job (dead-letter)
+Lo saca de la cola de fallidos (dead-letter).
 
 **Parámetros**
 

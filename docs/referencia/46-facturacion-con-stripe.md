@@ -15,13 +15,13 @@ Clientes, suscripciones y el webhook de Stripe.
 Pieza opcional: estas rutas se montan con `features.saas: true` en `zen.config.ts`.
 :::
 
-| Operación                                                             | Ruta                          | Acceso  |
-| --------------------------------------------------------------------- | ----------------------------- | ------- |
-| [Create a Stripe customer for a user](#post-billing-customers)        | `POST /billing/customers`     | Master  |
-| [Subscribe a Stripe customer to a price](#post-billing-subscriptions) | `POST /billing/subscriptions` | Master  |
-| [Receive Stripe webhook events](#post-billing-webhook)                | `POST /billing/webhook`       | Pública |
+| Operación                                                                | Ruta                          | Acceso  |
+| ------------------------------------------------------------------------ | ----------------------------- | ------- |
+| [Crea un cliente de Stripe para un usuario](#post-billing-customers)     | `POST /billing/customers`     | Master  |
+| [Suscribe un cliente de Stripe a un precio](#post-billing-subscriptions) | `POST /billing/subscriptions` | Master  |
+| [Recibe los eventos del webhook de Stripe](#post-billing-webhook)        | `POST /billing/webhook`       | Pública |
 
-## Create a Stripe customer for a user {#post-billing-customers}
+## Crea un cliente de Stripe para un usuario {#post-billing-customers}
 
 `POST /billing/customers`
 
@@ -44,7 +44,7 @@ curl -X POST "http://localhost:1337/billing/customers" \
 La master key solo se acepta desde localhost.
 :::
 
-## Subscribe a Stripe customer to a price {#post-billing-subscriptions}
+## Suscribe un cliente de Stripe a un precio {#post-billing-subscriptions}
 
 `POST /billing/subscriptions`
 
@@ -67,13 +67,13 @@ curl -X POST "http://localhost:1337/billing/subscriptions" \
 La master key solo se acepta desde localhost.
 :::
 
-## Receive Stripe webhook events {#post-billing-webhook}
+## Recibe los eventos del webhook de Stripe {#post-billing-webhook}
 
 `POST /billing/webhook`
 
 **Acceso:** pública, sin credenciales.
 
-Receive Stripe webhook events (Stripe-Signature verified)
+Comprueba la cabecera Stripe-Signature.
 
 La especificación no describe el cuerpo.
 

@@ -161,7 +161,7 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/compliance/audit",
-        _openapi: { summary: "Query audit log" },
+        _openapi: { summary: "Consulta el registro de auditoría" },
         handler: async (req: Request) => {
           const url = new URL(req.url);
           const filter: any = {};
@@ -179,7 +179,7 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/compliance/pii",
-        _openapi: { summary: "Register a PII field" },
+        _openapi: { summary: "Registra un campo con datos personales (PII)" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             className: string;

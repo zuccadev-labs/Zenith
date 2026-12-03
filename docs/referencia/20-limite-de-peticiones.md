@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Consultar y reiniciar el contador de peticiones de una clave.
 
-| Operación                                                              | Ruta                      | Acceso |
-| ---------------------------------------------------------------------- | ------------------------- | ------ |
-| [Requests counted for a key in the current minute](#get-ratelimit-key) | `GET /ratelimit/{key}`    | Master |
-| [Reset the count of a key](#delete-ratelimit-key)                      | `DELETE /ratelimit/{key}` | Master |
+| Operación                                                                    | Ruta                      | Acceso |
+| ---------------------------------------------------------------------------- | ------------------------- | ------ |
+| [Peticiones contadas para una clave en el minuto actual](#get-ratelimit-key) | `GET /ratelimit/{key}`    | Master |
+| [Pone a cero la cuenta de una clave](#delete-ratelimit-key)                  | `DELETE /ratelimit/{key}` | Master |
 
-## Requests counted for a key in the current minute {#get-ratelimit-key}
+## Peticiones contadas para una clave en el minuto actual {#get-ratelimit-key}
 
 `GET /ratelimit/{key}`
 
 **Acceso:** master key.
 
-Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)
+Claves: `api:<ip>`, `auth:<ip>`, `key:<id>`.
 
 **Parámetros**
 
@@ -45,7 +45,7 @@ curl "http://localhost:1337/ratelimit/<key>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Reset the count of a key {#delete-ratelimit-key}
+## Pone a cero la cuenta de una clave {#delete-ratelimit-key}
 
 `DELETE /ratelimit/{key}`
 

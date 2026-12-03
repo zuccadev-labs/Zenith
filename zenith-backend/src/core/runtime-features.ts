@@ -195,7 +195,7 @@ export function runtimeFeaturesTrait(
           method: "GET" as const,
           path: "/zen/features",
           access: "master" as const,
-          _openapi: { tag: "Features", summary: "Loaded features and whether each one is on" },
+          _openapi: { tag: "Features", summary: "Piezas cargadas y si están encendidas" },
           handler: async () => json({ results: registry.list() }),
         },
         {
@@ -204,8 +204,8 @@ export function runtimeFeaturesTrait(
           access: "master" as const,
           _openapi: {
             tag: "Features",
-            summary:
-              "Turn a loaded feature on or off without restarting. Its routes answer 404 while it is off",
+            summary: "Enciende o apaga una pieza cargada",
+            description: "Sin reiniciar. Sus rutas responden 404 mientras está apagada.",
             requestBody: {
               required: true,
               content: {

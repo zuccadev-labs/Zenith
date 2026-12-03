@@ -653,7 +653,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products",
-        _openapi: { summary: "Listar Productos ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista los productos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -668,7 +668,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Obtener Producto por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -683,7 +683,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/products",
         _openapi: {
-          summary: "Crear Producto ERP",
+          summary: "Crea un producto",
           tags: ["ERP"],
           requestBody: {
             required: true,
@@ -715,7 +715,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Actualizar Producto ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -729,7 +729,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Eliminar Producto ERP", tags: ["ERP"] },
+        _openapi: { summary: "Borra un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -747,7 +747,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/erp/inventory/:productId/stock",
         _openapi: {
-          summary: "Stock por Producto",
+          summary: "Stock de un producto",
           description:
             "Retorna stock global y desglose por almacén, incluyendo alerta de stock bajo.",
           tags: ["ERP", "Inventory"],
@@ -774,7 +774,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders",
-        _openapi: { summary: "Listar Órdenes ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista los pedidos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(await traitApi.listOrders(parseQueryParams(new URL(req.url)), ctx));
@@ -788,7 +788,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders/:objectId",
-        _openapi: { summary: "Obtener Orden por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee un pedido", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/orders/:objectId", req.url);
@@ -803,7 +803,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/orders",
         _openapi: {
-          summary: "Crear Orden ERP",
+          summary: "Crea un pedido",
           tags: ["ERP"],
           requestBody: {
             content: {
@@ -832,7 +832,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/orders/:objectId",
-        _openapi: { summary: "Actualizar Orden ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza un pedido", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/orders/:objectId", req.url);
@@ -847,7 +847,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/orders/:orderId/fulfill",
         _openapi: {
-          summary: "Cumplir Orden ERP",
+          summary: "Completa un pedido",
           description:
             "Deduce inventario. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
           tags: ["ERP"],
@@ -873,7 +873,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices",
-        _openapi: { summary: "Listar Facturas ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista las facturas", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -889,7 +889,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices/:objectId",
-        _openapi: { summary: "Obtener Factura por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee una factura", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/invoices/:objectId", req.url);
@@ -904,7 +904,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/invoices",
         _openapi: {
-          summary: "Crear Factura ERP",
+          summary: "Crea una factura",
           description:
             "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
           tags: ["ERP"],
@@ -926,7 +926,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/invoices/:objectId",
-        _openapi: { summary: "Actualizar Factura ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza una factura", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/invoices/:objectId", req.url);
@@ -942,7 +942,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/employees",
-        _openapi: { summary: "Listar Empleados ERP", tags: ["ERP", "HR"] },
+        _openapi: { summary: "Lista los empleados", tags: ["ERP", "HR"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -958,7 +958,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/employees",
         _openapi: {
-          summary: "Registrar Empleado ERP",
+          summary: "Registra un empleado",
           tags: ["ERP", "HR"],
           requestBody: {
             content: {

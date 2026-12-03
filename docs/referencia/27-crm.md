@@ -11,28 +11,28 @@ generado: zen generate docs
 
 Contactos, leads, deals y el resumen del pipeline.
 
-| Operación                                                     | Ruta                                   | Acceso  |
-| ------------------------------------------------------------- | -------------------------------------- | ------- |
-| [Listar Contacto CRM](#get-zen-crm-contacts)                  | `GET /zen/crm/contacts`                | Usuario |
-| [Crear Contacto CRM](#post-zen-crm-contacts)                  | `POST /zen/crm/contacts`               | Usuario |
-| [Obtener Contacto CRM por ID](#get-zen-crm-contacts-objectid) | `GET /zen/crm/contacts/{objectId}`     | Usuario |
-| [Actualizar Contacto CRM](#put-zen-crm-contacts-objectid)     | `PUT /zen/crm/contacts/{objectId}`     | Usuario |
-| [Eliminar Contacto CRM](#delete-zen-crm-contacts-objectid)    | `DELETE /zen/crm/contacts/{objectId}`  | Usuario |
-| [Listar Deal CRM](#get-zen-crm-deals)                         | `GET /zen/crm/deals`                   | Usuario |
-| [Crear Deal CRM](#post-zen-crm-deals)                         | `POST /zen/crm/deals`                  | Usuario |
-| [Obtener Deal CRM por ID](#get-zen-crm-deals-objectid)        | `GET /zen/crm/deals/{objectId}`        | Usuario |
-| [Actualizar Deal CRM](#put-zen-crm-deals-objectid)            | `PUT /zen/crm/deals/{objectId}`        | Usuario |
-| [Eliminar Deal CRM](#delete-zen-crm-deals-objectid)           | `DELETE /zen/crm/deals/{objectId}`     | Usuario |
-| [Listar Lead CRM](#get-zen-crm-leads)                         | `GET /zen/crm/leads`                   | Usuario |
-| [Crear Lead CRM](#post-zen-crm-leads)                         | `POST /zen/crm/leads`                  | Usuario |
-| [Convertir Lead a Deal](#post-zen-crm-leads-leadid-convert)   | `POST /zen/crm/leads/{leadId}/convert` | Usuario |
-| [Calificar Lead](#post-zen-crm-leads-leadid-qualify)          | `POST /zen/crm/leads/{leadId}/qualify` | Usuario |
-| [Obtener Lead CRM por ID](#get-zen-crm-leads-objectid)        | `GET /zen/crm/leads/{objectId}`        | Usuario |
-| [Actualizar Lead CRM](#put-zen-crm-leads-objectid)            | `PUT /zen/crm/leads/{objectId}`        | Usuario |
-| [Eliminar Lead CRM](#delete-zen-crm-leads-objectid)           | `DELETE /zen/crm/leads/{objectId}`     | Usuario |
-| [Resumen del Pipeline](#get-zen-crm-pipeline-summary)         | `GET /zen/crm/pipeline/summary`        | Usuario |
+| Operación                                                          | Ruta                                   | Acceso  |
+| ------------------------------------------------------------------ | -------------------------------------- | ------- |
+| [Lista los contactos](#get-zen-crm-contacts)                       | `GET /zen/crm/contacts`                | Usuario |
+| [Crea un contacto](#post-zen-crm-contacts)                         | `POST /zen/crm/contacts`               | Usuario |
+| [Lee un contacto](#get-zen-crm-contacts-objectid)                  | `GET /zen/crm/contacts/{objectId}`     | Usuario |
+| [Actualiza un contacto](#put-zen-crm-contacts-objectid)            | `PUT /zen/crm/contacts/{objectId}`     | Usuario |
+| [Borra un contacto](#delete-zen-crm-contacts-objectid)             | `DELETE /zen/crm/contacts/{objectId}`  | Usuario |
+| [Lista los deals](#get-zen-crm-deals)                              | `GET /zen/crm/deals`                   | Usuario |
+| [Crea un deal](#post-zen-crm-deals)                                | `POST /zen/crm/deals`                  | Usuario |
+| [Lee un deal](#get-zen-crm-deals-objectid)                         | `GET /zen/crm/deals/{objectId}`        | Usuario |
+| [Actualiza un deal](#put-zen-crm-deals-objectid)                   | `PUT /zen/crm/deals/{objectId}`        | Usuario |
+| [Borra un deal](#delete-zen-crm-deals-objectid)                    | `DELETE /zen/crm/deals/{objectId}`     | Usuario |
+| [Lista los leads](#get-zen-crm-leads)                              | `GET /zen/crm/leads`                   | Usuario |
+| [Crea un lead](#post-zen-crm-leads)                                | `POST /zen/crm/leads`                  | Usuario |
+| [Convierte un lead en un deal](#post-zen-crm-leads-leadid-convert) | `POST /zen/crm/leads/{leadId}/convert` | Usuario |
+| [Califica un lead](#post-zen-crm-leads-leadid-qualify)             | `POST /zen/crm/leads/{leadId}/qualify` | Usuario |
+| [Lee un lead](#get-zen-crm-leads-objectid)                         | `GET /zen/crm/leads/{objectId}`        | Usuario |
+| [Actualiza un lead](#put-zen-crm-leads-objectid)                   | `PUT /zen/crm/leads/{objectId}`        | Usuario |
+| [Borra un lead](#delete-zen-crm-leads-objectid)                    | `DELETE /zen/crm/leads/{objectId}`     | Usuario |
+| [Resumen del pipeline](#get-zen-crm-pipeline-summary)              | `GET /zen/crm/pipeline/summary`        | Usuario |
 
-## Listar Contacto CRM {#get-zen-crm-contacts}
+## Lista los contactos {#get-zen-crm-contacts}
 
 `GET /zen/crm/contacts`
 
@@ -61,7 +61,7 @@ curl "http://localhost:1337/zen/crm/contacts" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Contacto CRM {#post-zen-crm-contacts}
+## Crea un contacto {#post-zen-crm-contacts}
 
 `POST /zen/crm/contacts`
 
@@ -97,7 +97,7 @@ curl -X POST "http://localhost:1337/zen/crm/contacts" \
   -d '{"name":"<name>","email":"<email>"}'
 ```
 
-## Obtener Contacto CRM por ID {#get-zen-crm-contacts-objectid}
+## Lee un contacto {#get-zen-crm-contacts-objectid}
 
 `GET /zen/crm/contacts/{objectId}`
 
@@ -120,7 +120,7 @@ curl "http://localhost:1337/zen/crm/contacts/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Contacto CRM {#put-zen-crm-contacts-objectid}
+## Actualiza un contacto {#put-zen-crm-contacts-objectid}
 
 `PUT /zen/crm/contacts/{objectId}`
 
@@ -162,7 +162,7 @@ curl -X PUT "http://localhost:1337/zen/crm/contacts/<objectId>" \
   -d '{"name":"<name>","email":"<email>"}'
 ```
 
-## Eliminar Contacto CRM {#delete-zen-crm-contacts-objectid}
+## Borra un contacto {#delete-zen-crm-contacts-objectid}
 
 `DELETE /zen/crm/contacts/{objectId}`
 
@@ -185,7 +185,7 @@ curl -X DELETE "http://localhost:1337/zen/crm/contacts/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Deal CRM {#get-zen-crm-deals}
+## Lista los deals {#get-zen-crm-deals}
 
 `GET /zen/crm/deals`
 
@@ -214,7 +214,7 @@ curl "http://localhost:1337/zen/crm/deals" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Deal CRM {#post-zen-crm-deals}
+## Crea un deal {#post-zen-crm-deals}
 
 `POST /zen/crm/deals`
 
@@ -248,7 +248,7 @@ curl -X POST "http://localhost:1337/zen/crm/deals" \
   -d '{"title":"<title>","stage":"<stage>"}'
 ```
 
-## Obtener Deal CRM por ID {#get-zen-crm-deals-objectid}
+## Lee un deal {#get-zen-crm-deals-objectid}
 
 `GET /zen/crm/deals/{objectId}`
 
@@ -271,7 +271,7 @@ curl "http://localhost:1337/zen/crm/deals/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Deal CRM {#put-zen-crm-deals-objectid}
+## Actualiza un deal {#put-zen-crm-deals-objectid}
 
 `PUT /zen/crm/deals/{objectId}`
 
@@ -311,7 +311,7 @@ curl -X PUT "http://localhost:1337/zen/crm/deals/<objectId>" \
   -d '{"title":"<title>","stage":"<stage>"}'
 ```
 
-## Eliminar Deal CRM {#delete-zen-crm-deals-objectid}
+## Borra un deal {#delete-zen-crm-deals-objectid}
 
 `DELETE /zen/crm/deals/{objectId}`
 
@@ -334,7 +334,7 @@ curl -X DELETE "http://localhost:1337/zen/crm/deals/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Lead CRM {#get-zen-crm-leads}
+## Lista los leads {#get-zen-crm-leads}
 
 `GET /zen/crm/leads`
 
@@ -363,7 +363,7 @@ curl "http://localhost:1337/zen/crm/leads" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Lead CRM {#post-zen-crm-leads}
+## Crea un lead {#post-zen-crm-leads}
 
 `POST /zen/crm/leads`
 
@@ -398,7 +398,7 @@ curl -X POST "http://localhost:1337/zen/crm/leads" \
   -d '{"contactId":"<contactId>"}'
 ```
 
-## Convertir Lead a Deal {#post-zen-crm-leads-leadid-convert}
+## Convierte un lead en un deal {#post-zen-crm-leads-leadid-convert}
 
 `POST /zen/crm/leads/{leadId}/convert`
 
@@ -437,13 +437,11 @@ curl -X POST "http://localhost:1337/zen/crm/leads/<leadId>/convert" \
   -d '{}'
 ```
 
-## Calificar Lead {#post-zen-crm-leads-leadid-qualify}
+## Califica un lead {#post-zen-crm-leads-leadid-qualify}
 
 `POST /zen/crm/leads/{leadId}/qualify`
 
 **Acceso:** usuario con sesión.
-
-Calificar Lead (Lead Scoring)
 
 Recalcula la puntuación; pide poder cambiar el lead.
 
@@ -466,7 +464,7 @@ curl -X POST "http://localhost:1337/zen/crm/leads/<leadId>/qualify" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener Lead CRM por ID {#get-zen-crm-leads-objectid}
+## Lee un lead {#get-zen-crm-leads-objectid}
 
 `GET /zen/crm/leads/{objectId}`
 
@@ -489,7 +487,7 @@ curl "http://localhost:1337/zen/crm/leads/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Lead CRM {#put-zen-crm-leads-objectid}
+## Actualiza un lead {#put-zen-crm-leads-objectid}
 
 `PUT /zen/crm/leads/{objectId}`
 
@@ -530,7 +528,7 @@ curl -X PUT "http://localhost:1337/zen/crm/leads/<objectId>" \
   -d '{"contactId":"<contactId>"}'
 ```
 
-## Eliminar Lead CRM {#delete-zen-crm-leads-objectid}
+## Borra un lead {#delete-zen-crm-leads-objectid}
 
 `DELETE /zen/crm/leads/{objectId}`
 
@@ -553,13 +551,13 @@ curl -X DELETE "http://localhost:1337/zen/crm/leads/<objectId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Resumen del Pipeline {#get-zen-crm-pipeline-summary}
+## Resumen del pipeline {#get-zen-crm-pipeline-summary}
 
 `GET /zen/crm/pipeline/summary`
 
 **Acceso:** usuario con sesión.
 
-Resumen del Pipeline (Kanban)
+Resumen del pipeline (Kanban)
 
 Deals que el usuario puede leer, agrupados por stage con totales.
 

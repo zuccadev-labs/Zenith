@@ -11,19 +11,19 @@ generado: zen generate docs
 
 Importar y exportar registros en CSV.
 
-| Operación                                                                      | Ruta                               | Acceso  |
-| ------------------------------------------------------------------------------ | ---------------------------------- | ------- |
-| [Export the records the caller can read as CSV](#get-zen-csv-export-classname) | `GET /zen/csv/export/{className}`  | Usuario |
-| [Importar registros desde CSV](#post-zen-csv-import-classname)                 | `POST /zen/csv/import/{className}` | Master  |
-| [Clases y campos disponibles para CSV Import/Export](#get-zen-csv-schema)      | `GET /zen/csv/schema`              | Usuario |
+| Operación                                                        | Ruta                               | Acceso  |
+| ---------------------------------------------------------------- | ---------------------------------- | ------- |
+| [Exporta a CSV](#get-zen-csv-export-classname)                   | `GET /zen/csv/export/{className}`  | Usuario |
+| [Importa registros desde un CSV](#post-zen-csv-import-classname) | `POST /zen/csv/import/{className}` | Master  |
+| [Clases y campos que admite el CSV](#get-zen-csv-schema)         | `GET /zen/csv/schema`              | Usuario |
 
-## Export the records the caller can read as CSV {#get-zen-csv-export-classname}
+## Exporta a CSV {#get-zen-csv-export-classname}
 
 `GET /zen/csv/export/{className}`
 
 **Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
 
-Export the records the caller can read as CSV (download)
+Descarga los registros que quien llama puede leer.
 
 **Parámetros**
 
@@ -45,13 +45,13 @@ curl "http://localhost:1337/zen/csv/export/<className>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Importar registros desde CSV {#post-zen-csv-import-classname}
+## Importa registros desde un CSV {#post-zen-csv-import-classname}
 
 `POST /zen/csv/import/{className}`
 
 **Acceso:** master key.
 
-Importar registros desde CSV (multipart/form-data)
+Por multipart/form-data.
 
 **Parámetros**
 
@@ -78,7 +78,7 @@ curl -X POST "http://localhost:1337/zen/csv/import/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Clases y campos disponibles para CSV Import/Export {#get-zen-csv-schema}
+## Clases y campos que admite el CSV {#get-zen-csv-schema}
 
 `GET /zen/csv/schema`
 

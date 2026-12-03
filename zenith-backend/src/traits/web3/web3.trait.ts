@@ -108,7 +108,7 @@ export const Web3Trait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/web3/siwe",
-        _openapi: { summary: "Sign-In With Ethereum (EIP-4361)" },
+        _openapi: { summary: "Inicia sesión con Ethereum (EIP-4361)" },
         handler: async (req: Request) => {
           const body = await req.json() as { message: string; signature: string; address: string };
           const result = await traitApi.signInWithEthereum(
@@ -125,7 +125,7 @@ export const Web3Trait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/web3/verify",
-        _openapi: { summary: "Verify a signed message" },
+        _openapi: { summary: "Verifica un mensaje firmado" },
         handler: async (req: Request) => {
           const body = await req.json() as { message: string; signature: string; address: string };
           const valid = await traitApi.verifyMessage(body.message, body.signature, body.address);
@@ -139,7 +139,7 @@ export const Web3Trait = createTraitDescriptor({
         method: "GET" as const,
         path: "/web3/balance/:address",
         _openapi: {
-          summary: "Get native token balance",
+          summary: "Lee el saldo del token nativo",
           parameters: [{ name: "address", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

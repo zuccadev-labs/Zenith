@@ -13,7 +13,6 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { buildDynamicRouter, healthHandler, ZenithRouter } from "../../src/core/router.ts";
 import { assertThrows } from "@std/assert";
-import type { RouteHandler } from "../../src/core/pipeline.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
 
 // Routing tests run as the master key; access rules have their own tests at the end.

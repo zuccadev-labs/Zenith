@@ -13,14 +13,14 @@ Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.
 
 | Operación                                                                                      | Ruta                                                       | Acceso  |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------- |
-| [Listar Agentes ADK disponibles](#get-zen-agents)                                              | `GET /zen/agents`                                          | Master  |
-| [Obtener definición de un Agente](#get-zen-agents-agentid)                                     | `GET /zen/agents/{agentId}`                                | Master  |
-| [Ejecutar Agente con un input](#post-zen-agents-agentid-run)                                   | `POST /zen/agents/{agentId}/run`                           | Master  |
-| [Crear sesión de conversación con Agente](#post-zen-agents-agentid-sessions)                   | `POST /zen/agents/{agentId}/sessions`                      | Usuario |
+| [Lista los agentes ADK](#get-zen-agents)                                                       | `GET /zen/agents`                                          | Master  |
+| [Lee la definición de un agente](#get-zen-agents-agentid)                                      | `GET /zen/agents/{agentId}`                                | Master  |
+| [Ejecuta un agente con una entrada](#post-zen-agents-agentid-run)                              | `POST /zen/agents/{agentId}/run`                           | Master  |
+| [Crea una sesión de conversación con un agente](#post-zen-agents-agentid-sessions)             | `POST /zen/agents/{agentId}/sessions`                      | Usuario |
 | [Historial de una sesión de conversación](#get-zen-agents-agentid-sessions-sessionid-messages) | `GET /zen/agents/{agentId}/sessions/{sessionId}/messages`  | Usuario |
 | [Un turno de la sesión](#post-zen-agents-agentid-sessions-sessionid-messages)                  | `POST /zen/agents/{agentId}/sessions/{sessionId}/messages` | Usuario |
 
-## Listar Agentes ADK disponibles {#get-zen-agents}
+## Lista los agentes ADK {#get-zen-agents}
 
 `GET /zen/agents`
 
@@ -41,7 +41,7 @@ curl "http://localhost:1337/zen/agents" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener definición de un Agente {#get-zen-agents-agentid}
+## Lee la definición de un agente {#get-zen-agents-agentid}
 
 `GET /zen/agents/{agentId}`
 
@@ -68,7 +68,7 @@ curl "http://localhost:1337/zen/agents/<agentId>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Ejecutar Agente con un input {#post-zen-agents-agentid-run}
+## Ejecuta un agente con una entrada {#post-zen-agents-agentid-run}
 
 `POST /zen/agents/{agentId}/run`
 
@@ -97,7 +97,7 @@ curl -X POST "http://localhost:1337/zen/agents/<agentId>/run" \
 La master key solo se acepta desde localhost.
 :::
 
-## Crear sesión de conversación con Agente {#post-zen-agents-agentid-sessions}
+## Crea una sesión de conversación con un agente {#post-zen-agents-agentid-sessions}
 
 `POST /zen/agents/{agentId}/sessions`
 
@@ -152,7 +152,7 @@ curl "http://localhost:1337/zen/agents/<agentId>/sessions/<sessionId>/messages" 
 
 **Acceso:** usuario con sesión.
 
-Un turno de la sesión (uno a la vez por sesión, con su historial)
+Uno a la vez por sesión, con su historial.
 
 **Parámetros**
 

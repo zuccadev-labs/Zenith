@@ -11,21 +11,21 @@ generado: zen generate docs
 
 Canales IMAP/SMTP, hilos, mensajes y envío.
 
-| Operación                                                         | Ruta                                         | Acceso  |
-| ----------------------------------------------------------------- | -------------------------------------------- | ------- |
-| [Listar canales de email](#get-zen-email-channels)                | `GET /zen/email/channels`                    | Usuario |
-| [Crear canal IMAP/SMTP](#post-zen-email-channels)                 | `POST /zen/email/channels`                   | Usuario |
-| [Actualizar canal](#put-zen-email-channels-objectid)              | `PUT /zen/email/channels/{objectId}`         | Usuario |
-| [Eliminar canal](#delete-zen-email-channels-objectid)             | `DELETE /zen/email/channels/{objectId}`      | Usuario |
-| [Forzar sync de canal](#post-zen-email-channels-objectid-sync)    | `POST /zen/email/channels/{objectId}/sync`   | Usuario |
-| [Enviar email outbound](#post-zen-email-send)                     | `POST /zen/email/send`                       | Usuario |
-| [Listar hilos de email](#get-zen-email-threads)                   | `GET /zen/email/threads`                     | Usuario |
-| [Obtener hilo](#get-zen-email-threads-objectid)                   | `GET /zen/email/threads/{objectId}`          | Usuario |
-| [Asignar hilo a usuario](#post-zen-email-threads-objectid-assign) | `POST /zen/email/threads/{objectId}/assign`  | Usuario |
-| [Cerrar hilo](#post-zen-email-threads-objectid-close)             | `POST /zen/email/threads/{objectId}/close`   | Usuario |
-| [Mensajes de un hilo](#get-zen-email-threads-threadid-messages)   | `GET /zen/email/threads/{threadId}/messages` | Usuario |
+| Operación                                                                 | Ruta                                         | Acceso  |
+| ------------------------------------------------------------------------- | -------------------------------------------- | ------- |
+| [Lista los canales de email](#get-zen-email-channels)                     | `GET /zen/email/channels`                    | Usuario |
+| [Crea un canal IMAP/SMTP](#post-zen-email-channels)                       | `POST /zen/email/channels`                   | Usuario |
+| [Actualiza un canal de email](#put-zen-email-channels-objectid)           | `PUT /zen/email/channels/{objectId}`         | Usuario |
+| [Borra un canal de email](#delete-zen-email-channels-objectid)            | `DELETE /zen/email/channels/{objectId}`      | Usuario |
+| [Sincroniza ya un canal de email](#post-zen-email-channels-objectid-sync) | `POST /zen/email/channels/{objectId}/sync`   | Usuario |
+| [Envía un email](#post-zen-email-send)                                    | `POST /zen/email/send`                       | Usuario |
+| [Lista los hilos de email](#get-zen-email-threads)                        | `GET /zen/email/threads`                     | Usuario |
+| [Lee un hilo de email](#get-zen-email-threads-objectid)                   | `GET /zen/email/threads/{objectId}`          | Usuario |
+| [Asigna un hilo a un usuario](#post-zen-email-threads-objectid-assign)    | `POST /zen/email/threads/{objectId}/assign`  | Usuario |
+| [Cierra un hilo](#post-zen-email-threads-objectid-close)                  | `POST /zen/email/threads/{objectId}/close`   | Usuario |
+| [Mensajes de un hilo](#get-zen-email-threads-threadid-messages)           | `GET /zen/email/threads/{threadId}/messages` | Usuario |
 
-## Listar canales de email {#get-zen-email-channels}
+## Lista los canales de email {#get-zen-email-channels}
 
 `GET /zen/email/channels`
 
@@ -42,7 +42,7 @@ curl "http://localhost:1337/zen/email/channels" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear canal IMAP/SMTP {#post-zen-email-channels}
+## Crea un canal IMAP/SMTP {#post-zen-email-channels}
 
 `POST /zen/email/channels`
 
@@ -61,7 +61,7 @@ curl -X POST "http://localhost:1337/zen/email/channels" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar canal {#put-zen-email-channels-objectid}
+## Actualiza un canal de email {#put-zen-email-channels-objectid}
 
 `PUT /zen/email/channels/{objectId}`
 
@@ -86,7 +86,7 @@ curl -X PUT "http://localhost:1337/zen/email/channels/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar canal {#delete-zen-email-channels-objectid}
+## Borra un canal de email {#delete-zen-email-channels-objectid}
 
 `DELETE /zen/email/channels/{objectId}`
 
@@ -109,7 +109,7 @@ curl -X DELETE "http://localhost:1337/zen/email/channels/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Forzar sync de canal {#post-zen-email-channels-objectid-sync}
+## Sincroniza ya un canal de email {#post-zen-email-channels-objectid-sync}
 
 `POST /zen/email/channels/{objectId}/sync`
 
@@ -134,7 +134,7 @@ curl -X POST "http://localhost:1337/zen/email/channels/xWMyZ4YYGX/sync" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Enviar email outbound {#post-zen-email-send}
+## Envía un email {#post-zen-email-send}
 
 `POST /zen/email/send`
 
@@ -153,7 +153,7 @@ curl -X POST "http://localhost:1337/zen/email/send" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar hilos de email {#get-zen-email-threads}
+## Lista los hilos de email {#get-zen-email-threads}
 
 `GET /zen/email/threads`
 
@@ -170,7 +170,7 @@ curl "http://localhost:1337/zen/email/threads" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener hilo {#get-zen-email-threads-objectid}
+## Lee un hilo de email {#get-zen-email-threads-objectid}
 
 `GET /zen/email/threads/{objectId}`
 
@@ -193,7 +193,7 @@ curl "http://localhost:1337/zen/email/threads/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Asignar hilo a usuario {#post-zen-email-threads-objectid-assign}
+## Asigna un hilo a un usuario {#post-zen-email-threads-objectid-assign}
 
 `POST /zen/email/threads/{objectId}/assign`
 
@@ -218,7 +218,7 @@ curl -X POST "http://localhost:1337/zen/email/threads/xWMyZ4YYGX/assign" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Cerrar hilo {#post-zen-email-threads-objectid-close}
+## Cierra un hilo {#post-zen-email-threads-objectid-close}
 
 `POST /zen/email/threads/{objectId}/close`
 

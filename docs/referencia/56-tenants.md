@@ -15,13 +15,13 @@ Crear, listar y consultar tenants.
 Pieza opcional: estas rutas se montan con `features.multiTenant: true` en `zen.config.ts`.
 :::
 
-| Operación                                      | Ruta                      | Acceso |
-| ---------------------------------------------- | ------------------------- | ------ |
-| [List all tenants](#get-tenants)               | `GET /tenants`            | Master |
-| [Create a new tenant](#post-tenants)           | `POST /tenants`           | Master |
-| [Get a specific tenant](#get-tenants-tenantid) | `GET /tenants/{tenantId}` | Master |
+| Operación                              | Ruta                      | Acceso |
+| -------------------------------------- | ------------------------- | ------ |
+| [Lista los tenants](#get-tenants)      | `GET /tenants`            | Master |
+| [Crea un tenant](#post-tenants)        | `POST /tenants`           | Master |
+| [Lee un tenant](#get-tenants-tenantid) | `GET /tenants/{tenantId}` | Master |
 
-## List all tenants {#get-tenants}
+## Lista los tenants {#get-tenants}
 
 `GET /tenants`
 
@@ -42,7 +42,7 @@ curl "http://localhost:1337/tenants" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create a new tenant {#post-tenants}
+## Crea un tenant {#post-tenants}
 
 `POST /tenants`
 
@@ -65,7 +65,7 @@ curl -X POST "http://localhost:1337/tenants" \
 La master key solo se acepta desde localhost.
 :::
 
-## Get a specific tenant {#get-tenants-tenantid}
+## Lee un tenant {#get-tenants-tenantid}
 
 `GET /tenants/{tenantId}`
 

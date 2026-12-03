@@ -15,12 +15,12 @@ Definir workflows y lanzarlos a mano.
 Pieza opcional: estas rutas se montan con `features.workflow: true` en `zen.config.ts`.
 :::
 
-| Operación                                                   | Ruta                             | Acceso |
-| ----------------------------------------------------------- | -------------------------------- | ------ |
-| [Define a new workflow](#post-workflows)                    | `POST /workflows`                | Master |
-| [Manually trigger a workflow](#post-workflows-name-execute) | `POST /workflows/{name}/execute` | Master |
+| Operación                                                | Ruta                             | Acceso |
+| -------------------------------------------------------- | -------------------------------- | ------ |
+| [Define un workflow](#post-workflows)                    | `POST /workflows`                | Master |
+| [Lanza un workflow a mano](#post-workflows-name-execute) | `POST /workflows/{name}/execute` | Master |
 
-## Define a new workflow {#post-workflows}
+## Define un workflow {#post-workflows}
 
 `POST /workflows`
 
@@ -43,7 +43,7 @@ curl -X POST "http://localhost:1337/workflows" \
 La master key solo se acepta desde localhost.
 :::
 
-## Manually trigger a workflow {#post-workflows-name-execute}
+## Lanza un workflow a mano {#post-workflows-name-execute}
 
 `POST /workflows/{name}/execute`
 

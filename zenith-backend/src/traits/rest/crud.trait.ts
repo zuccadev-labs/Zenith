@@ -845,7 +845,8 @@ export const RestCrudTrait = createTraitDescriptor({
         path: `/classes/${INSTALLATION}`,
         access: "public",
         _openapi: {
-          summary: "Register this device's installation (or update it, if it already exists)",
+          summary: "Registra la instalación de este dispositivo",
+          description: "Si ya existe, la actualiza.",
           requestBody: objectBody,
         },
         handler: async (req: Request, ctx: any) => {
@@ -859,7 +860,7 @@ export const RestCrudTrait = createTraitDescriptor({
         method: "GET" as const,
         path: `/classes/${INSTALLATION}/:objectId`,
         access: "public",
-        _openapi: { summary: "Get this device's installation", parameters: [idParam] },
+        _openapi: { summary: "Lee la instalación de este dispositivo", parameters: [idParam] },
         handler: async (req: Request, ctx: any) =>
           json(await traitApi.getObject(INSTALLATION, p(ctx).objectId, queryOf(req), ctx)),
       },
@@ -868,7 +869,7 @@ export const RestCrudTrait = createTraitDescriptor({
         path: `/classes/${INSTALLATION}/:objectId`,
         access: "public",
         _openapi: {
-          summary: "Update this device's installation",
+          summary: "Actualiza la instalación de este dispositivo",
           parameters: [idParam],
           requestBody: objectBody,
         },
@@ -883,7 +884,7 @@ export const RestCrudTrait = createTraitDescriptor({
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
-          summary: "List objects in a class",
+          summary: "Lista los objetos de una clase",
           parameters: [
             classParam,
             ...["where", "limit", "skip", "order", "include", "keys", "count"].map((name) => ({
@@ -902,7 +903,7 @@ export const RestCrudTrait = createTraitDescriptor({
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
-          summary: "Get a single object",
+          summary: "Lee un objeto",
           parameters: [classParam, idParam, {
             name: "include",
             in: "query",
@@ -918,7 +919,7 @@ export const RestCrudTrait = createTraitDescriptor({
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
-          summary: "Create a new object",
+          summary: "Crea un objeto",
           parameters: [classParam],
           requestBody: objectBody,
         },
@@ -934,7 +935,7 @@ export const RestCrudTrait = createTraitDescriptor({
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
-          summary: "Update an object",
+          summary: "Actualiza un objeto",
           parameters: [classParam, idParam],
           requestBody: objectBody,
         },
@@ -948,7 +949,7 @@ export const RestCrudTrait = createTraitDescriptor({
         path: "/classes/:className/:objectId",
         access: "public",
         scope: "per-operation" as const,
-        _openapi: { summary: "Delete an object", parameters: [classParam, idParam] },
+        _openapi: { summary: "Borra un objeto", parameters: [classParam, idParam] },
         handler: async (_req: Request, ctx: any) =>
           json(await traitApi.deleteObject(p(ctx).className, p(ctx).objectId, ctx)),
       },
@@ -958,7 +959,7 @@ export const RestCrudTrait = createTraitDescriptor({
         access: "public",
         scope: "per-operation" as const,
         _openapi: {
-          summary: "Atomic increment on a numeric field",
+          summary: "Incrementa un campo numérico de forma atómica",
           parameters: [classParam, idParam],
           requestBody: objectBody,
         },
@@ -984,7 +985,9 @@ export const RestCrudTrait = createTraitDescriptor({
         path: "/aggregate/:className",
         // Master key only, as in Parse Server (no `access`).
         _openapi: {
-          summary: "Aggregate or list distinct values of a class (master key)",
+          summary: "Agrega los objetos de una clase",
+          description:
+            "Pipeline de agregación o valores distintos de un campo. Solo con la master key.",
           parameters: [
             classParam,
             ...["pipeline", "distinct", "where"].map((name) => ({
@@ -1002,7 +1005,10 @@ export const RestCrudTrait = createTraitDescriptor({
         path: "/batch",
         access: "public",
         scope: "per-operation" as const,
-        _openapi: { summary: "Run up to 50 operations in one request (not a transaction)" },
+        _openapi: {
+          summary: "Hasta 50 operaciones en una petición",
+          description: "No es una transacción: cada operación se aplica por su cuenta.",
+        },
         handler: async (req: Request, ctx: any) =>
           json(await traitApi.batch((await bodyOf(req))?.requests, ctx)),
       },

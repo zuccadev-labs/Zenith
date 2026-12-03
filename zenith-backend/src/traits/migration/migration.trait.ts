@@ -192,14 +192,18 @@ export const MigrationTrait = createTraitDescriptor({
         path: "/zen/migrations/status",
         _openapi: {
           tag: "Schema",
-          summary: "Registered migrations and whether each one is applied",
+          summary: "Migraciones registradas y si están aplicadas",
         },
         handler: async () => Response.json(await statusBody()),
       },
       {
         method: "POST" as const,
         path: "/zen/migrations/run",
-        _openapi: { tag: "Schema", summary: "Apply the pending migrations, in name order" },
+        _openapi: {
+          tag: "Schema",
+          summary: "Aplica las migraciones pendientes",
+          description: "Por orden de nombre.",
+        },
         handler: () =>
           exclusive(async () => {
             const r = await traitApi.migrate();
@@ -218,7 +222,8 @@ export const MigrationTrait = createTraitDescriptor({
         path: "/zen/migrations/rollback",
         _openapi: {
           tag: "Schema",
-          summary: "Revert the last applied migrations (body: { steps }, 1 by default)",
+          summary: "Revierte las últimas migraciones aplicadas",
+          description: "Cuerpo: { steps }, 1 por defecto.",
         },
         handler: (req: Request) =>
           exclusive(async () => {

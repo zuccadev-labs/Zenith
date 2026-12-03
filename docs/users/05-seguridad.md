@@ -132,8 +132,8 @@ deja, la respuesta es 403 con el código 119.
 - `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
 
 :::note[Diferente de Parse]
-El campo se llama `clp`. Un esquema que manda `classLevelPermissions`, como hacen las herramientas de Parse, no
-cambia los permisos.
+Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissions`, el nombre de Parse, así que
+las herramientas de Parse cambian los permisos igual.
 :::
 
 ### Lecturas sin sesión
@@ -186,7 +186,8 @@ Con eso, los usuarios de `editors` cumplen también `role:staff`. Para añadir u
 - Si la base de datos no responde al leer los roles, la petición responde 503 en vez de seguir sin ellos.
 
 :::note[Diferente de Parse]
-`users` y `roles` son listas de punteros, no relaciones: `AddRelation` todavía no existe en `/classes`.
+Valen las dos formas de guardar `users` y `roles`: las relaciones que escriben los SDK de Parse
+(`role.getUsers().add(user)`, que envía `AddRelation`) y las listas de punteros (`AddUnique`).
 :::
 
 ## Master key

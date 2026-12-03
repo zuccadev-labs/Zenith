@@ -56,7 +56,7 @@ export const EventStreamingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/events/emit",
-        _openapi: { summary: "Emit a custom domain event" },
+        _openapi: { summary: "Emite un evento de dominio propio" },
         handler: async (req: Request) => {
           const body = await req.json() as { event: string; payload: any };
           await traitApi.emit(body.event, body.payload);
@@ -69,7 +69,7 @@ export const EventStreamingTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/events/replay",
-        _openapi: { summary: "Replay event log" },
+        _openapi: { summary: "Reproduce el registro de eventos" },
         handler: async (req: Request) => {
           const url = new URL(req.url);
           const filter: any = {};

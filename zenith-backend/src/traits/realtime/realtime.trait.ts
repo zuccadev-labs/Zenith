@@ -132,9 +132,9 @@ export const RealtimeTrait = createTraitDescriptor({
         access: "public",
         _openapi: {
           tag: "LiveQuery",
-          summary: "LiveQuery WebSocket (Parse LiveQuery protocol)",
+          summary: "WebSocket de LiveQuery",
           description:
-            "Upgrade to a WebSocket and speak the Parse LiveQuery protocol: connect, subscribe, update, unsubscribe; events create, enter, update, leave, delete. Each event is filtered by the class CLP and the object ACL of the subscriber.",
+            "Pasa a WebSocket y habla el protocolo Parse LiveQuery: connect, subscribe, update, unsubscribe; eventos create, enter, update, leave, delete. Cada evento se filtra por la CLP de la clase y la ACL del objeto para el suscriptor.",
           parameters: [{ name: "appId", in: "query", schema: { type: "string" } }],
           responses: {
             "101": { description: "Switching to WebSocket" },

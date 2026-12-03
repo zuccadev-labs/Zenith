@@ -122,7 +122,8 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/timeline/:className/:objectId",
         _openapi: {
-          summary: "Timeline unificado de un record (Notes/Tasks/Comments/Attachments/Activities)",
+          summary: "Línea de tiempo de un registro",
+          description: "Notas, tareas, comentarios, adjuntos y actividades juntos.",
           tags: ["Timeline"],
           parameters: [
             { name: "limit", in: "query", schema: { type: "integer", default: 20 } },

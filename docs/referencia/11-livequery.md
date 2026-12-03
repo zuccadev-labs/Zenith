@@ -11,19 +11,17 @@ generado: zen generate docs
 
 Suscripciones en tiempo real por WebSocket con el protocolo LiveQuery de Parse.
 
-| Operación                             | Ruta             | Acceso  |
-| ------------------------------------- | ---------------- | ------- |
-| [LiveQuery WebSocket](#get-livequery) | `GET /livequery` | Pública |
+| Operación                                | Ruta             | Acceso  |
+| ---------------------------------------- | ---------------- | ------- |
+| [WebSocket de LiveQuery](#get-livequery) | `GET /livequery` | Pública |
 
-## LiveQuery WebSocket {#get-livequery}
+## WebSocket de LiveQuery {#get-livequery}
 
 `GET /livequery`
 
 **Acceso:** pública, sin credenciales.
 
-LiveQuery WebSocket (Parse LiveQuery protocol)
-
-Upgrade to a WebSocket and speak the Parse LiveQuery protocol: connect, subscribe, update, unsubscribe; events create, enter, update, leave, delete. Each event is filtered by the class CLP and the object ACL of the subscriber.
+Pasa a WebSocket y habla el protocolo Parse LiveQuery: connect, subscribe, update, unsubscribe; eventos create, enter, update, leave, delete. Cada evento se filtra por la CLP de la clase y la ACL del objeto para el suscriptor.
 
 **Parámetros**
 

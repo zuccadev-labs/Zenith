@@ -15,13 +15,13 @@ Registrar agentes y lanzar ejecuciones.
 Pieza opcional: estas rutas se montan con `features.agents: true` en `zen.config.ts`.
 :::
 
-| Operación                                     | Ruta                      | Acceso |
-| --------------------------------------------- | ------------------------- | ------ |
-| [List registered agents](#get-agents)         | `GET /agents`             | Master |
-| [Register a new agent](#post-agents)          | `POST /agents`            | Master |
-| [Execute an agent run](#post-agents-name-run) | `POST /agents/{name}/run` | Master |
+| Operación                                    | Ruta                      | Acceso |
+| -------------------------------------------- | ------------------------- | ------ |
+| [Lista los agentes registrados](#get-agents) | `GET /agents`             | Master |
+| [Registra un agente](#post-agents)           | `POST /agents`            | Master |
+| [Ejecuta un agente](#post-agents-name-run)   | `POST /agents/{name}/run` | Master |
 
-## List registered agents {#get-agents}
+## Lista los agentes registrados {#get-agents}
 
 `GET /agents`
 
@@ -42,7 +42,7 @@ curl "http://localhost:1337/agents" \
 La master key solo se acepta desde localhost.
 :::
 
-## Register a new agent {#post-agents}
+## Registra un agente {#post-agents}
 
 `POST /agents`
 
@@ -65,7 +65,7 @@ curl -X POST "http://localhost:1337/agents" \
 La master key solo se acepta desde localhost.
 :::
 
-## Execute an agent run {#post-agents-name-run}
+## Ejecuta un agente {#post-agents-name-run}
 
 `POST /agents/{name}/run`
 

@@ -268,7 +268,7 @@
     "/agents": {
       "post": {
         "operationId": "post_agents",
-        "summary": "Register a new agent",
+        "summary": "Registra un agente",
         "tags": [
           "Agent Orchestrator"
         ],
@@ -353,7 +353,7 @@
       },
       "get": {
         "operationId": "get_agents",
-        "summary": "List registered agents",
+        "summary": "Lista los agentes registrados",
         "tags": [
           "Agent Orchestrator"
         ],
@@ -440,7 +440,7 @@
     "/agents/{name}/run": {
       "post": {
         "operationId": "post_agents_By_name_run",
-        "summary": "Execute an agent run",
+        "summary": "Ejecuta un agente",
         "tags": [
           "Agent Orchestrator"
         ],
@@ -557,7 +557,8 @@
     "/aggregate/{className}": {
       "get": {
         "operationId": "get_aggregate_By_className",
-        "summary": "Aggregate or list distinct values of a class (master key)",
+        "summary": "Agrega los objetos de una clase",
+        "description": "Pipeline de agregación o valores distintos de un campo. Solo con la master key.",
         "tags": [
           "CRUD"
         ],
@@ -674,7 +675,7 @@
     "/ai/chat": {
       "post": {
         "operationId": "post_ai_chat",
-        "summary": "Send a chat completion request",
+        "summary": "Envía una petición de chat a un modelo",
         "tags": [
           "Ai"
         ],
@@ -761,7 +762,7 @@
     "/ai/rag": {
       "post": {
         "operationId": "post_ai_rag",
-        "summary": "Retrieval-Augmented Generation",
+        "summary": "Responde con generación aumentada por recuperación (RAG)",
         "tags": [
           "Ai"
         ],
@@ -848,7 +849,8 @@
     "/batch": {
       "post": {
         "operationId": "post_batch",
-        "summary": "Run up to 50 operations in one request (not a transaction)",
+        "summary": "Hasta 50 operaciones en una petición",
+        "description": "No es una transacción: cada operación se aplica por su cuenta.",
         "tags": [
           "CRUD"
         ],
@@ -931,7 +933,7 @@
     "/billing/customers": {
       "post": {
         "operationId": "post_billing_customers",
-        "summary": "Create a Stripe customer for a user",
+        "summary": "Crea un cliente de Stripe para un usuario",
         "tags": [
           "Billing"
         ],
@@ -1018,7 +1020,7 @@
     "/billing/subscriptions": {
       "post": {
         "operationId": "post_billing_subscriptions",
-        "summary": "Subscribe a Stripe customer to a price",
+        "summary": "Suscribe un cliente de Stripe a un precio",
         "tags": [
           "Billing"
         ],
@@ -1105,7 +1107,8 @@
     "/billing/webhook": {
       "post": {
         "operationId": "post_billing_webhook",
-        "summary": "Receive Stripe webhook events (Stripe-Signature verified)",
+        "summary": "Recibe los eventos del webhook de Stripe",
+        "description": "Comprueba la cabecera Stripe-Signature.",
         "tags": [
           "Billing"
         ],
@@ -1188,7 +1191,7 @@
     "/cache/{key}": {
       "get": {
         "operationId": "get_cache_By_key",
-        "summary": "Get a cache value",
+        "summary": "Lee un valor de la caché",
         "tags": [
           "Cache"
         ],
@@ -1282,7 +1285,7 @@
       },
       "delete": {
         "operationId": "delete_cache_By_key",
-        "summary": "Invalidate a cache key",
+        "summary": "Invalida una clave de la caché",
         "tags": [
           "Cache"
         ],
@@ -1371,7 +1374,8 @@
     "/classes/_Installation": {
       "post": {
         "operationId": "post_classes_Installation",
-        "summary": "Register this device's installation (or update it, if it already exists)",
+        "summary": "Registra la instalación de este dispositivo",
+        "description": "Si ya existe, la actualiza.",
         "tags": [
           "CRUD"
         ],
@@ -1463,7 +1467,7 @@
     "/classes/_Installation/{objectId}": {
       "get": {
         "operationId": "get_classes_Installation_By_objectId",
-        "summary": "Get this device's installation",
+        "summary": "Lee la instalación de este dispositivo",
         "tags": [
           "CRUD"
         ],
@@ -1553,7 +1557,7 @@
       },
       "put": {
         "operationId": "put_classes_Installation_By_objectId",
-        "summary": "Update this device's installation",
+        "summary": "Actualiza la instalación de este dispositivo",
         "tags": [
           "CRUD"
         ],
@@ -1655,7 +1659,7 @@
     "/classes/{className}": {
       "get": {
         "operationId": "get_classes_By_className",
-        "summary": "List objects in a class",
+        "summary": "Lista los objetos de una clase",
         "tags": [
           "CRUD"
         ],
@@ -1795,7 +1799,7 @@
       },
       "post": {
         "operationId": "post_classes_By_className",
-        "summary": "Create a new object",
+        "summary": "Crea un objeto",
         "tags": [
           "CRUD"
         ],
@@ -1898,7 +1902,7 @@
     "/classes/{className}/{objectId}": {
       "get": {
         "operationId": "get_classes_By_className_By_objectId",
-        "summary": "Get a single object",
+        "summary": "Lee un objeto",
         "tags": [
           "CRUD"
         ],
@@ -2004,7 +2008,7 @@
       },
       "put": {
         "operationId": "put_classes_By_className_By_objectId",
-        "summary": "Update an object",
+        "summary": "Actualiza un objeto",
         "tags": [
           "CRUD"
         ],
@@ -2113,7 +2117,7 @@
       },
       "delete": {
         "operationId": "delete_classes_By_className_By_objectId",
-        "summary": "Delete an object",
+        "summary": "Borra un objeto",
         "tags": [
           "CRUD"
         ],
@@ -2207,7 +2211,7 @@
     "/classes/{className}/{objectId}/Increment": {
       "post": {
         "operationId": "post_classes_By_className_By_objectId_Increment",
-        "summary": "Atomic increment on a numeric field",
+        "summary": "Incrementa un campo numérico de forma atómica",
         "tags": [
           "CRUD"
         ],
@@ -2318,7 +2322,7 @@
     "/compliance/audit": {
       "get": {
         "operationId": "get_compliance_audit",
-        "summary": "Query audit log",
+        "summary": "Consulta el registro de auditoría",
         "tags": [
           "Compliance"
         ],
@@ -2405,7 +2409,7 @@
     "/compliance/pii": {
       "post": {
         "operationId": "post_compliance_pii",
-        "summary": "Register a PII field",
+        "summary": "Registra un campo con datos personales (PII)",
         "tags": [
           "Compliance"
         ],
@@ -2492,7 +2496,7 @@
     "/crypto/hash": {
       "post": {
         "operationId": "post_crypto_hash",
-        "summary": "Hash password with Argon2id",
+        "summary": "Calcula el hash de una contraseña con Argon2id",
         "tags": [
           "Crypto"
         ],
@@ -2595,7 +2599,7 @@
     "/crypto/hmac": {
       "post": {
         "operationId": "post_crypto_hmac",
-        "summary": "Sign message with HMAC-SHA256/512",
+        "summary": "Firma un mensaje con HMAC-SHA256/512",
         "tags": [
           "Crypto"
         ],
@@ -2709,7 +2713,8 @@
     "/e2ee/keys": {
       "post": {
         "operationId": "post_e2ee_keys",
-        "summary": "Publish the caller's public key for a device ({ publicKey: SPKI base64 | JWK, algorithm, deviceId? }); rotates that device's previous key",
+        "summary": "Publica la clave pública de un dispositivo del usuario",
+        "description": "Cuerpo: { publicKey: SPKI base64 | JWK, algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
         "tags": [
           "E2EE"
         ],
@@ -2799,7 +2804,8 @@
     "/e2ee/keys/{keyId}": {
       "delete": {
         "operationId": "delete_e2ee_keys_By_keyId",
-        "summary": "Revoke one of the caller's keys (a lost device)",
+        "summary": "Revoca una clave del usuario",
+        "description": "Para un dispositivo perdido.",
         "tags": [
           "E2EE"
         ],
@@ -2892,7 +2898,8 @@
     "/e2ee/keys/{userId}": {
       "get": {
         "operationId": "get_e2ee_keys_By_userId",
-        "summary": "Active public keys of a user, one per device (publicKey: the newest)",
+        "summary": "Lista las claves públicas activas de un usuario",
+        "description": "Una por dispositivo; publicKey es la más reciente.",
         "tags": [
           "E2EE"
         ],
@@ -2992,7 +2999,7 @@
     "/edge/deploy": {
       "post": {
         "operationId": "post_edge_deploy",
-        "summary": "Deploy a WASM module to the edge",
+        "summary": "Despliega un módulo WASM en el edge",
         "tags": [
           "Edge"
         ],
@@ -3079,7 +3086,7 @@
     "/edge/invoke/{moduleName}/{functionName}": {
       "post": {
         "operationId": "post_edge_invoke_By_moduleName_By_functionName",
-        "summary": "Invoke a WASM function",
+        "summary": "Invoca una función WASM",
         "tags": [
           "Edge"
         ],
@@ -3193,7 +3200,7 @@
     "/events/emit": {
       "post": {
         "operationId": "post_events_emit",
-        "summary": "Emit a custom domain event",
+        "summary": "Emite un evento de dominio propio",
         "tags": [
           "Events"
         ],
@@ -3280,7 +3287,7 @@
     "/events/replay": {
       "get": {
         "operationId": "get_events_replay",
-        "summary": "Replay event log",
+        "summary": "Reproduce el registro de eventos",
         "tags": [
           "Events"
         ],
@@ -3367,7 +3374,7 @@
     "/federation/gossip": {
       "post": {
         "operationId": "post_federation_gossip",
-        "summary": "Trigger a gossip round",
+        "summary": "Lanza una ronda de gossip",
         "tags": [
           "Federation"
         ],
@@ -3454,7 +3461,7 @@
     "/federation/peers": {
       "get": {
         "operationId": "get_federation_peers",
-        "summary": "List known federation peers",
+        "summary": "Lista los nodos conocidos de la federación",
         "tags": [
           "Federation"
         ],
@@ -3541,7 +3548,8 @@
     "/files/{filename}": {
       "post": {
         "operationId": "post_files_By_filename",
-        "summary": "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
+        "summary": "Sube un archivo",
+        "description": "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
         "tags": [
           "Storage"
         ],
@@ -3641,7 +3649,7 @@
       },
       "get": {
         "operationId": "get_files_By_filename",
-        "summary": "Download a file by name",
+        "summary": "Descarga un archivo por su nombre",
         "tags": [
           "Storage"
         ],
@@ -3735,7 +3743,7 @@
       },
       "delete": {
         "operationId": "delete_files_By_filename",
-        "summary": "Delete a file by name",
+        "summary": "Borra un archivo por su nombre",
         "tags": [
           "Storage"
         ],
@@ -3824,7 +3832,8 @@
     "/files/{objectId}/{filename}": {
       "get": {
         "operationId": "get_files_By_objectId_By_filename",
-        "summary": "Download a file through a signed URL (expires, sig); 403 if the signature is invalid or expired",
+        "summary": "Descarga un archivo con una URL firmada",
+        "description": "La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado.",
         "tags": [
           "Storage"
         ],
@@ -3942,7 +3951,7 @@
     "/functions": {
       "get": {
         "operationId": "get_functions",
-        "summary": "List all registered Cloud Code functions",
+        "summary": "Lista las funciones de Cloud Code registradas",
         "tags": [
           "Cloudcode"
         ],
@@ -4028,7 +4037,7 @@
     "/functions/{functionName}": {
       "post": {
         "operationId": "post_functions_By_functionName",
-        "summary": "Execute a registered Cloud Code function",
+        "summary": "Ejecuta una función de Cloud Code",
         "tags": [
           "Cloudcode"
         ],
@@ -4130,7 +4139,7 @@
     "/gdpr/export/{userId}": {
       "get": {
         "operationId": "get_gdpr_export_By_userId",
-        "summary": "Export all user data (DSAR)",
+        "summary": "Exporta todos los datos de un usuario (DSAR)",
         "tags": [
           "Segmentation"
         ],
@@ -4227,7 +4236,8 @@
     "/gdpr/user/{userId}": {
       "delete": {
         "operationId": "delete_gdpr_user_By_userId",
-        "summary": "Delete all user data (right to be forgotten)",
+        "summary": "Borra todos los datos de un usuario",
+        "description": "Derecho al olvido.",
         "tags": [
           "Segmentation"
         ],
@@ -4317,7 +4327,8 @@
     "/graphql": {
       "post": {
         "operationId": "post_graphql",
-        "summary": "GraphQL endpoint over the CRUD (as the caller)",
+        "summary": "GraphQL sobre el CRUD",
+        "description": "Con los permisos de quien llama.",
         "tags": [
           "GRAPHQL"
         ],
@@ -4411,7 +4422,8 @@
       },
       "get": {
         "operationId": "get_graphql",
-        "summary": "GraphQL GET endpoint (queries only)",
+        "summary": "GraphQL por GET",
+        "description": "Solo consultas.",
         "tags": [
           "GRAPHQL"
         ],
@@ -4507,7 +4519,7 @@
     "/health": {
       "get": {
         "operationId": "get_health",
-        "summary": "Liveness probe",
+        "summary": "Sonda de vida (liveness)",
         "tags": [
           "Observability"
         ],
@@ -4589,7 +4601,7 @@
     "/hooks/functions": {
       "get": {
         "operationId": "get_hooks_functions",
-        "summary": "List function hooks (Parse Server)",
+        "summary": "Lista los hooks de función (Parse Server)",
         "tags": [
           "Hooks"
         ],
@@ -4673,7 +4685,7 @@
       },
       "post": {
         "operationId": "post_hooks_functions",
-        "summary": "Create a function hook: { functionName, url }",
+        "summary": "Crea un hook de función: { functionName, url }",
         "tags": [
           "Hooks"
         ],
@@ -4759,7 +4771,7 @@
     "/hooks/functions/{functionName}": {
       "get": {
         "operationId": "get_hooks_functions_By_functionName",
-        "summary": "Get a function hook",
+        "summary": "Lee un hook de función",
         "tags": [
           "Hooks"
         ],
@@ -4854,7 +4866,7 @@
       },
       "put": {
         "operationId": "put_hooks_functions_By_functionName",
-        "summary": "Update its url, or delete it with { __op: \"Delete\" }",
+        "summary": "Actualiza un hook de función: cambia su url, o lo borra con { __op: \"Delete\" }",
         "tags": [
           "Hooks"
         ],
@@ -4951,7 +4963,7 @@
     "/hooks/triggers": {
       "get": {
         "operationId": "get_hooks_triggers",
-        "summary": "List trigger hooks (Parse Server)",
+        "summary": "Lista los hooks de trigger (Parse Server)",
         "tags": [
           "Hooks"
         ],
@@ -5035,7 +5047,7 @@
       },
       "post": {
         "operationId": "post_hooks_triggers",
-        "summary": "Create a trigger hook: { className, triggerName, url }",
+        "summary": "Crea un hook de trigger: { className, triggerName, url }",
         "tags": [
           "Hooks"
         ],
@@ -5121,7 +5133,7 @@
     "/hooks/triggers/{className}/{triggerName}": {
       "get": {
         "operationId": "get_hooks_triggers_By_className_By_triggerName",
-        "summary": "Get a trigger hook",
+        "summary": "Lee un hook de trigger",
         "tags": [
           "Hooks"
         ],
@@ -5225,7 +5237,7 @@
       },
       "put": {
         "operationId": "put_hooks_triggers_By_className_By_triggerName",
-        "summary": "Update its url, or delete it with { __op: \"Delete\" }",
+        "summary": "Actualiza un hook de trigger: cambia su url, o lo borra con { __op: \"Delete\" }",
         "tags": [
           "Hooks"
         ],
@@ -5331,8 +5343,8 @@
     "/iot/devices": {
       "post": {
         "operationId": "post_iot_devices",
-        "summary": "Register a new IoT device",
-        "description": "The response carries `deviceToken`, the device's MQTT password, only this once: Zenith keeps its hash.",
+        "summary": "Registra un dispositivo IoT",
+        "description": "La respuesta trae `deviceToken`, la contraseña MQTT del dispositivo, solo esta vez: Zenith guarda su hash.",
         "tags": [
           "IOT"
         ],
@@ -5417,7 +5429,7 @@
       },
       "get": {
         "operationId": "get_iot_devices",
-        "summary": "List all registered IoT devices",
+        "summary": "Lista los dispositivos IoT registrados",
         "tags": [
           "IOT"
         ],
@@ -5504,8 +5516,8 @@
     "/iot/devices/{deviceId}/token": {
       "post": {
         "operationId": "post_iot_devices_By_deviceId_token",
-        "summary": "Issue a new MQTT token for a device",
-        "description": "The previous token stops working. The new one is returned only this once.",
+        "summary": "Emite un token MQTT nuevo para un dispositivo",
+        "description": "El token anterior deja de valer. El nuevo se devuelve solo esta vez.",
         "tags": [
           "IOT"
         ],
@@ -5602,8 +5614,8 @@
     "/iot/mqtt/acl": {
       "post": {
         "operationId": "post_iot_mqtt_acl",
-        "summary": "MQTT topic authorization of a device (EMQX HTTP authorizer)",
-        "description": "EMQX sends {username, topic, action}. A device may publish to zenith/{telemetry,status,alerts}/{namespace}/{deviceId} and subscribe to zenith/commands/{namespace}/{deviceId}. Requires the Zen-MQTT-Secret header.",
+        "summary": "Autoriza los topics MQTT de un dispositivo",
+        "description": "Autorizador HTTP de EMQX. EMQX envía {username, topic, action}. Un dispositivo puede publicar en zenith/{telemetry,status,alerts}/{namespace}/{deviceId} y suscribirse a zenith/commands/{namespace}/{deviceId}. Pide la cabecera Zen-MQTT-Secret.",
         "tags": [
           "IOT"
         ],
@@ -5713,8 +5725,8 @@
     "/iot/mqtt/auth": {
       "post": {
         "operationId": "post_iot_mqtt_auth",
-        "summary": "MQTT authentication of a device (EMQX HTTP authenticator)",
-        "description": "EMQX sends {username, password, clientid}: deviceId and device token. Answers {\"result\": \"allow\" | \"deny\" | \"ignore\"}; ignore when the username is not a device. Requires the Zen-MQTT-Secret header.",
+        "summary": "Autentica un dispositivo MQTT",
+        "description": "Autenticador HTTP de EMQX. EMQX envía {username, password, clientid}: el deviceId y el token del dispositivo. Responde {\"result\": \"allow\" | \"deny\" | \"ignore\"}; ignore cuando el username no es un dispositivo. Pide la cabecera Zen-MQTT-Secret.",
         "tags": [
           "IOT"
         ],
@@ -5817,7 +5829,7 @@
     "/iot/telemetry/{deviceId}": {
       "post": {
         "operationId": "post_iot_telemetry_By_deviceId",
-        "summary": "Ingest telemetry (SenML or JSON)",
+        "summary": "Recibe telemetría (SenML o JSON)",
         "tags": [
           "IOT"
         ],
@@ -5923,7 +5935,8 @@
     "/jobs/{jobName}": {
       "post": {
         "operationId": "post_jobs_By_jobName",
-        "summary": "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
+        "summary": "Lanza un job de Cloud Code",
+        "description": "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id.",
         "tags": [
           "Cloudcode"
         ],
@@ -6029,8 +6042,8 @@
     "/livequery": {
       "get": {
         "operationId": "get_livequery",
-        "summary": "LiveQuery WebSocket (Parse LiveQuery protocol)",
-        "description": "Upgrade to a WebSocket and speak the Parse LiveQuery protocol: connect, subscribe, update, unsubscribe; events create, enter, update, leave, delete. Each event is filtered by the class CLP and the object ACL of the subscriber.",
+        "summary": "WebSocket de LiveQuery",
+        "description": "Pasa a WebSocket y habla el protocolo Parse LiveQuery: connect, subscribe, update, unsubscribe; eventos create, enter, update, leave, delete. Cada evento se filtra por la CLP de la clase y la ACL del objeto para el suscriptor.",
         "tags": [
           "LiveQuery"
         ],
@@ -6057,7 +6070,8 @@
     "/login": {
       "post": {
         "operationId": "post_login",
-        "summary": "Log in (username or email, password)",
+        "summary": "Inicia sesión",
+        "description": "Con username o email y password.",
         "tags": [
           "User Management"
         ],
@@ -6137,7 +6151,8 @@
       },
       "get": {
         "operationId": "get_login",
-        "summary": "Refused: send the credentials with POST /login",
+        "summary": "Rechazado",
+        "description": "Las credenciales van con POST /login.",
         "tags": [
           "User Management"
         ],
@@ -6219,7 +6234,8 @@
     "/logout": {
       "post": {
         "operationId": "post_logout",
-        "summary": "Log out (ends the engine-auth session too)",
+        "summary": "Cierra la sesión",
+        "description": "Cierra también la sesión de engine-auth.",
         "tags": [
           "User Management"
         ],
@@ -6301,8 +6317,8 @@
     "/media/{roomId}": {
       "get": {
         "operationId": "get_media_By_roomId",
-        "summary": "Media room signaling (WebSocket)",
-        "description": "Upgrade to a WebSocket: join with a user session, then offers, answers and ICE candidates are relayed only to their target in the same room. peer_joined and peer_left announce the members.",
+        "summary": "Señalización de una sala de medios (WebSocket)",
+        "description": "Pasa a WebSocket: se entra con una sesión de usuario y luego las ofertas, respuestas y candidatos ICE se reenvían solo a su destinatario en la misma sala. peer_joined y peer_left anuncian a los miembros.",
         "tags": [
           "Media"
         ],
@@ -6340,7 +6356,7 @@
     "/metrics": {
       "get": {
         "operationId": "get_metrics",
-        "summary": "Prometheus metrics scrape endpoint",
+        "summary": "Métricas para Prometheus",
         "tags": [
           "Observability"
         ],
@@ -6426,7 +6442,7 @@
     "/push": {
       "post": {
         "operationId": "post_push",
-        "summary": "Send a push notification",
+        "summary": "Envía una notificación push",
         "tags": [
           "Push"
         ],
@@ -6513,7 +6529,8 @@
     "/queue/enqueue": {
       "post": {
         "operationId": "post_queue_enqueue",
-        "summary": "Enqueue a background job: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }",
+        "summary": "Encola un trabajo en segundo plano",
+        "description": "Cuerpo: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }.",
         "tags": [
           "Queue"
         ],
@@ -6599,7 +6616,8 @@
     "/queue/jobs": {
       "get": {
         "operationId": "get_queue_jobs",
-        "summary": "List jobs (?status=pending|running|completed|failed)",
+        "summary": "Lista los trabajos de la cola",
+        "description": "Filtro opcional ?status=pending|running|completed|failed.",
         "tags": [
           "Queue"
         ],
@@ -6685,7 +6703,8 @@
     "/queue/jobs/{jobId}/retry": {
       "post": {
         "operationId": "post_queue_jobs_By_jobId_retry",
-        "summary": "Requeue a failed job (dead-letter)",
+        "summary": "Vuelve a encolar un trabajo fallido",
+        "description": "Lo saca de la cola de fallidos (dead-letter).",
         "tags": [
           "Queue"
         ],
@@ -6782,7 +6801,8 @@
     "/ratelimit/{key}": {
       "get": {
         "operationId": "get_ratelimit_By_key",
-        "summary": "Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)",
+        "summary": "Peticiones contadas para una clave en el minuto actual",
+        "description": "Claves: `api:<ip>`, `auth:<ip>`, `key:<id>`.",
         "tags": [
           "Ratelimit"
         ],
@@ -6876,7 +6896,7 @@
       },
       "delete": {
         "operationId": "delete_ratelimit_By_key",
-        "summary": "Reset the count of a key",
+        "summary": "Pone a cero la cuenta de una clave",
         "tags": [
           "Ratelimit"
         ],
@@ -6965,7 +6985,7 @@
     "/ready": {
       "get": {
         "operationId": "get_ready",
-        "summary": "Readiness probe",
+        "summary": "Sonda de disponibilidad (readiness)",
         "tags": [
           "Observability"
         ],
@@ -7047,7 +7067,8 @@
     "/requestPasswordReset": {
       "post": {
         "operationId": "post_requestPasswordReset",
-        "summary": "Not available yet (501)",
+        "summary": "Pide el correo para restablecer la contraseña",
+        "description": "Aún no disponible: responde 501.",
         "tags": [
           "User"
         ],
@@ -7129,7 +7150,7 @@
     "/runner/active": {
       "get": {
         "operationId": "get_runner_active",
-        "summary": "List active script runs",
+        "summary": "Lista los scripts en ejecución",
         "tags": [
           "Runner"
         ],
@@ -7215,7 +7236,7 @@
     "/runner/execute": {
       "post": {
         "operationId": "post_runner_execute",
-        "summary": "Execute a script in a sandbox",
+        "summary": "Ejecuta un script en un sandbox",
         "tags": [
           "Runner"
         ],
@@ -7301,7 +7322,7 @@
     "/schemas": {
       "get": {
         "operationId": "get_schemas",
-        "summary": "List all registered schemas",
+        "summary": "Lista los esquemas",
         "tags": [
           "Schema"
         ],
@@ -7387,7 +7408,8 @@
     "/schemas/{className}": {
       "post": {
         "operationId": "post_schemas_By_className",
-        "summary": "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
+        "summary": "Crea o sustituye el esquema de una clase",
+        "description": "Campos, classLevelPermissions e índices.",
         "tags": [
           "Schema"
         ],
@@ -7504,7 +7526,7 @@
       },
       "get": {
         "operationId": "get_schemas_By_className",
-        "summary": "Get the schema for a class",
+        "summary": "Lee el esquema de una clase",
         "tags": [
           "Schema"
         ],
@@ -7598,7 +7620,8 @@
       },
       "put": {
         "operationId": "put_schemas_By_className",
-        "summary": "Update a schema: add fields (or remove them with {\"__op\": \"Delete\"}), classLevelPermissions, indexes",
+        "summary": "Actualiza un esquema",
+        "description": "Añade campos (o los quita con {\"__op\": \"Delete\"}), classLevelPermissions e índices.",
         "tags": [
           "Schema"
         ],
@@ -7715,7 +7738,8 @@
       },
       "delete": {
         "operationId": "delete_schemas_By_className",
-        "summary": "Delete an empty class: its schema and its collection (255 if it has objects)",
+        "summary": "Borra una clase vacía",
+        "description": "Borra su esquema y su colección. Responde 255 si tiene objetos.",
         "tags": [
           "Schema"
         ],
@@ -7804,7 +7828,7 @@
     "/segments": {
       "post": {
         "operationId": "post_segments",
-        "summary": "Define or update a segment",
+        "summary": "Define o actualiza un segmento",
         "tags": [
           "Segmentation"
         ],
@@ -7915,7 +7939,8 @@
     "/segments/{name}/evaluate": {
       "get": {
         "operationId": "get_segments_By_name_evaluate",
-        "summary": "Evaluate a segment and return matching user IDs",
+        "summary": "Evalúa un segmento",
+        "description": "Devuelve los ids de los usuarios que cumplen.",
         "tags": [
           "Segmentation"
         ],
@@ -8012,7 +8037,7 @@
     "/sessions/me": {
       "get": {
         "operationId": "get_sessions_me",
-        "summary": "Current session (Parse Server)",
+        "summary": "Sesión actual (Parse Server)",
         "tags": [
           "User Management"
         ],
@@ -8094,7 +8119,7 @@
     "/sframe/rooms": {
       "post": {
         "operationId": "post_sframe_rooms",
-        "summary": "Create an SFrame room for selective encryption",
+        "summary": "Crea una sala SFrame con cifrado selectivo",
         "tags": [
           "Sframe Signaling"
         ],
@@ -8181,7 +8206,7 @@
     "/sframe/rooms/{roomId}/join": {
       "post": {
         "operationId": "post_sframe_rooms_By_roomId_join",
-        "summary": "Join an SFrame room",
+        "summary": "Entra en una sala SFrame",
         "tags": [
           "Sframe Signaling"
         ],
@@ -8278,7 +8303,7 @@
     "/sframe/rooms/{roomId}/rotate": {
       "post": {
         "operationId": "post_sframe_rooms_By_roomId_rotate",
-        "summary": "Rotate all keys in an SFrame room",
+        "summary": "Rota todas las claves de una sala SFrame",
         "tags": [
           "Sframe Signaling"
         ],
@@ -8375,7 +8400,7 @@
     "/shell/exec": {
       "post": {
         "operationId": "post_shell_exec",
-        "summary": "Execute a whitelisted shell command",
+        "summary": "Ejecuta un comando de shell permitido",
         "tags": [
           "Shell"
         ],
@@ -8481,7 +8506,7 @@
     "/shell/history": {
       "get": {
         "operationId": "get_shell_history",
-        "summary": "Get shell execution history",
+        "summary": "Lee el historial de comandos de shell",
         "tags": [
           "Shell"
         ],
@@ -8567,7 +8592,7 @@
     "/streams/{channelId}/manifest.m3u8": {
       "get": {
         "operationId": "get_streams_By_channelId_manifest_m3u8",
-        "summary": "Get HLS manifest for a stream",
+        "summary": "Lee el manifiesto HLS de un stream",
         "tags": [
           "Mediastream"
         ],
@@ -8599,7 +8624,7 @@
     "/streams/{channelId}/start": {
       "post": {
         "operationId": "post_streams_By_channelId_start",
-        "summary": "Start a live media stream",
+        "summary": "Inicia un stream en directo",
         "tags": [
           "Mediastream"
         ],
@@ -8695,7 +8720,7 @@
     "/streams/{channelId}/stop": {
       "post": {
         "operationId": "post_streams_By_channelId_stop",
-        "summary": "Stop a live media stream",
+        "summary": "Detiene un stream en directo",
         "tags": [
           "Mediastream"
         ],
@@ -8727,7 +8752,7 @@
     "/tenants": {
       "post": {
         "operationId": "post_tenants",
-        "summary": "Create a new tenant",
+        "summary": "Crea un tenant",
         "tags": [
           "Tenant"
         ],
@@ -8812,7 +8837,7 @@
       },
       "get": {
         "operationId": "get_tenants",
-        "summary": "List all tenants",
+        "summary": "Lista los tenants",
         "tags": [
           "Tenant"
         ],
@@ -8899,7 +8924,7 @@
     "/tenants/{tenantId}": {
       "get": {
         "operationId": "get_tenants_By_tenantId",
-        "summary": "Get a specific tenant",
+        "summary": "Lee un tenant",
         "tags": [
           "Tenant"
         ],
@@ -8996,7 +9021,7 @@
     "/timeseries/grafana": {
       "post": {
         "operationId": "post_timeseries_grafana",
-        "summary": "Grafana datasource API endpoint",
+        "summary": "Fuente de datos para Grafana",
         "tags": [
           "Timeseries"
         ],
@@ -9083,7 +9108,7 @@
     "/timeseries/query": {
       "post": {
         "operationId": "post_timeseries_query",
-        "summary": "Query time-series data",
+        "summary": "Consulta series temporales",
         "tags": [
           "Timeseries"
         ],
@@ -9170,7 +9195,7 @@
     "/timeseries/write": {
       "post": {
         "operationId": "post_timeseries_write",
-        "summary": "Write a time-series data point",
+        "summary": "Escribe un punto de una serie temporal",
         "tags": [
           "Timeseries"
         ],
@@ -9257,7 +9282,8 @@
     "/users": {
       "post": {
         "operationId": "post_users",
-        "summary": "Sign up (engine-auth account + Parse profile)",
+        "summary": "Registra un usuario",
+        "description": "Crea la cuenta de engine-auth y el perfil de Parse.",
         "tags": [
           "User Management"
         ],
@@ -9339,7 +9365,7 @@
     "/users/me": {
       "get": {
         "operationId": "get_users_me",
-        "summary": "Current user",
+        "summary": "Usuario actual",
         "tags": [
           "User Management"
         ],
@@ -9421,7 +9447,7 @@
     "/vectordb/collections": {
       "post": {
         "operationId": "post_vectordb_collections",
-        "summary": "Create a vector collection",
+        "summary": "Crea una colección de vectores",
         "tags": [
           "Vectordb"
         ],
@@ -9508,7 +9534,7 @@
     "/vectordb/collections/{name}/search": {
       "post": {
         "operationId": "post_vectordb_collections_By_name_search",
-        "summary": "Search a collection by text or vector",
+        "summary": "Busca en una colección por texto o vector",
         "tags": [
           "Vectordb"
         ],
@@ -9625,7 +9651,7 @@
     "/vectordb/collections/{name}/upsert": {
       "post": {
         "operationId": "post_vectordb_collections_By_name_upsert",
-        "summary": "Upsert a vector into a collection",
+        "summary": "Inserta o actualiza un vector en una colección",
         "tags": [
           "Vectordb"
         ],
@@ -9746,7 +9772,8 @@
     "/verificationEmailRequest": {
       "post": {
         "operationId": "post_verificationEmailRequest",
-        "summary": "Not available yet (501)",
+        "summary": "Pide de nuevo el correo de verificación",
+        "description": "Aún no disponible: responde 501.",
         "tags": [
           "User"
         ],
@@ -9828,7 +9855,7 @@
     "/version": {
       "get": {
         "operationId": "get_version",
-        "summary": "Service version info",
+        "summary": "Versión del servicio",
         "tags": [
           "Observability"
         ],
@@ -9910,7 +9937,7 @@
     "/web3/balance/{address}": {
       "get": {
         "operationId": "get_web3_balance_By_address",
-        "summary": "Get native token balance",
+        "summary": "Lee el saldo del token nativo",
         "tags": [
           "Web3"
         ],
@@ -10007,7 +10034,7 @@
     "/web3/siwe": {
       "post": {
         "operationId": "post_web3_siwe",
-        "summary": "Sign-In With Ethereum (EIP-4361)",
+        "summary": "Inicia sesión con Ethereum (EIP-4361)",
         "tags": [
           "Web3"
         ],
@@ -10094,7 +10121,7 @@
     "/web3/verify": {
       "post": {
         "operationId": "post_web3_verify",
-        "summary": "Verify a signed message",
+        "summary": "Verifica un mensaje firmado",
         "tags": [
           "Web3"
         ],
@@ -10181,7 +10208,7 @@
     "/workflows": {
       "post": {
         "operationId": "post_workflows",
-        "summary": "Define a new workflow",
+        "summary": "Define un workflow",
         "tags": [
           "Workflow"
         ],
@@ -10268,7 +10295,7 @@
     "/workflows/{name}/execute": {
       "post": {
         "operationId": "post_workflows_By_name_execute",
-        "summary": "Manually trigger a workflow",
+        "summary": "Lanza un workflow a mano",
         "tags": [
           "Workflow"
         ],
@@ -10365,7 +10392,7 @@
     "/zen/agents": {
       "get": {
         "operationId": "get_zen_agents",
-        "summary": "Listar Agentes ADK disponibles",
+        "summary": "Lista los agentes ADK",
         "tags": [
           "Agents"
         ],
@@ -10451,7 +10478,7 @@
     "/zen/agents/{agentId}": {
       "get": {
         "operationId": "get_zen_agents_By_agentId",
-        "summary": "Obtener definición de un Agente",
+        "summary": "Lee la definición de un agente",
         "tags": [
           "Agents"
         ],
@@ -10548,7 +10575,7 @@
     "/zen/agents/{agentId}/run": {
       "post": {
         "operationId": "post_zen_agents_By_agentId_run",
-        "summary": "Ejecutar Agente con un input",
+        "summary": "Ejecuta un agente con una entrada",
         "tags": [
           "Agents"
         ],
@@ -10645,7 +10672,7 @@
     "/zen/agents/{agentId}/sessions": {
       "post": {
         "operationId": "post_zen_agents_By_agentId_sessions",
-        "summary": "Crear sesión de conversación con Agente",
+        "summary": "Crea una sesión de conversación con un agente",
         "tags": [
           "Agents"
         ],
@@ -10852,7 +10879,8 @@
       },
       "post": {
         "operationId": "post_zen_agents_By_agentId_sessions_By_sessionId_messages",
-        "summary": "Un turno de la sesión (uno a la vez por sesión, con su historial)",
+        "summary": "Un turno de la sesión",
+        "description": "Uno a la vez por sesión, con su historial.",
         "tags": [
           "Agents"
         ],
@@ -10961,7 +10989,8 @@
     "/zen/api-keys": {
       "get": {
         "operationId": "get_zen_api_keys",
-        "summary": "List the app's API keys (hashes only)",
+        "summary": "Lista las API keys de la app",
+        "description": "Solo sus hashes.",
         "tags": [
           "API Keys"
         ],
@@ -11045,7 +11074,8 @@
       },
       "post": {
         "operationId": "post_zen_api_keys",
-        "summary": "Create an API key; the plaintext is returned once. Scope * needs allowedIps and expiresIn of at most 90 days (ADR-015)",
+        "summary": "Crea una API key",
+        "description": "La clave en claro se devuelve una sola vez. El scope * pide allowedIps y un expiresIn de 90 días como máximo (ADR-015).",
         "tags": [
           "API Keys"
         ],
@@ -11131,7 +11161,7 @@
     "/zen/api-keys/{id}/revoke": {
       "post": {
         "operationId": "post_zen_api_keys_By_id_revoke",
-        "summary": "Revoke an API key",
+        "summary": "Revoca una API key",
         "tags": [
           "API Keys"
         ],
@@ -11228,7 +11258,7 @@
     "/zen/api-keys/{id}/rotate": {
       "post": {
         "operationId": "post_zen_api_keys_By_id_rotate",
-        "summary": "Rotate an API key with a grace period",
+        "summary": "Rota una API key con un periodo de gracia",
         "tags": [
           "API Keys"
         ],
@@ -11325,7 +11355,7 @@
     "/zen/attachments": {
       "post": {
         "operationId": "post_zen_attachments",
-        "summary": "Subir Adjunto (multipart)",
+        "summary": "Sube un adjunto (multipart/form-data)",
         "tags": [
           "Collaboration"
         ],
@@ -11414,7 +11444,7 @@
     "/zen/attachments/{objectId}": {
       "delete": {
         "operationId": "delete_zen_attachments_By_objectId",
-        "summary": "Eliminar Adjunto",
+        "summary": "Borra un adjunto",
         "tags": [
           "Collaboration"
         ],
@@ -11507,7 +11537,7 @@
     "/zen/attachments/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_attachments_By_targetClassName_By_targetId",
-        "summary": "Listar Adjuntos",
+        "summary": "Lista los adjuntos de un registro",
         "tags": [
           "Collaboration"
         ],
@@ -11616,7 +11646,7 @@
     "/zen/automation/actions": {
       "get": {
         "operationId": "get_zen_automation_actions",
-        "summary": "Listar acciones disponibles",
+        "summary": "Lista las acciones disponibles",
         "tags": [
           "Automation"
         ],
@@ -11702,7 +11732,7 @@
     "/zen/automation/rules": {
       "get": {
         "operationId": "get_zen_automation_rules",
-        "summary": "Listar reglas de automatización",
+        "summary": "Lista las reglas de automatización",
         "tags": [
           "Automation"
         ],
@@ -11786,7 +11816,7 @@
       },
       "post": {
         "operationId": "post_zen_automation_rules",
-        "summary": "Crear regla IF-THEN",
+        "summary": "Crea una regla IF-THEN",
         "tags": [
           "Automation"
         ],
@@ -11872,7 +11902,7 @@
     "/zen/automation/rules/{objectId}": {
       "get": {
         "operationId": "get_zen_automation_rules_By_objectId",
-        "summary": "Obtener regla",
+        "summary": "Lee una regla",
         "tags": [
           "Automation"
         ],
@@ -11967,7 +11997,7 @@
       },
       "put": {
         "operationId": "put_zen_automation_rules_By_objectId",
-        "summary": "Actualizar regla",
+        "summary": "Actualiza una regla",
         "tags": [
           "Automation"
         ],
@@ -12062,7 +12092,7 @@
       },
       "delete": {
         "operationId": "delete_zen_automation_rules_By_objectId",
-        "summary": "Eliminar regla",
+        "summary": "Borra una regla",
         "tags": [
           "Automation"
         ],
@@ -12152,7 +12182,7 @@
     "/zen/automation/rules/{objectId}/logs": {
       "get": {
         "operationId": "get_zen_automation_rules_By_objectId_logs",
-        "summary": "Historial de ejecuciones de la regla",
+        "summary": "Historial de ejecuciones de una regla",
         "tags": [
           "Automation"
         ],
@@ -12249,7 +12279,7 @@
     "/zen/automation/rules/{objectId}/test": {
       "post": {
         "operationId": "post_zen_automation_rules_By_objectId_test",
-        "summary": "Probar regla con datos de muestra",
+        "summary": "Prueba una regla con datos de muestra",
         "tags": [
           "Automation"
         ],
@@ -12346,7 +12376,7 @@
     "/zen/automation/rules/{objectId}/toggle": {
       "post": {
         "operationId": "post_zen_automation_rules_By_objectId_toggle",
-        "summary": "Activar / desactivar regla",
+        "summary": "Activa o desactiva una regla",
         "tags": [
           "Automation"
         ],
@@ -12443,7 +12473,7 @@
     "/zen/blog/posts": {
       "get": {
         "operationId": "get_zen_blog_posts",
-        "summary": "Listar Blog Posts",
+        "summary": "Lista los posts del blog",
         "tags": [
           "Blog"
         ],
@@ -12530,7 +12560,7 @@
       },
       "post": {
         "operationId": "post_zen_blog_posts",
-        "summary": "Crear Blog Post",
+        "summary": "Crea un post del blog",
         "tags": [
           "Blog"
         ],
@@ -12619,7 +12649,7 @@
     "/zen/blog/posts/{objectId}": {
       "put": {
         "operationId": "put_zen_blog_posts_By_objectId",
-        "summary": "Actualizar Blog Post",
+        "summary": "Actualiza un post del blog",
         "tags": [
           "Blog"
         ],
@@ -12717,7 +12747,7 @@
       },
       "delete": {
         "operationId": "delete_zen_blog_posts_By_objectId",
-        "summary": "Eliminar Blog Post",
+        "summary": "Borra un post del blog",
         "tags": [
           "Blog"
         ],
@@ -12810,7 +12840,7 @@
     "/zen/blog/posts/{slug}": {
       "get": {
         "operationId": "get_zen_blog_posts_By_slug",
-        "summary": "Obtener Post por slug",
+        "summary": "Lee un post por su slug",
         "tags": [
           "Blog"
         ],
@@ -12910,7 +12940,7 @@
     "/zen/blog/premium/grants": {
       "get": {
         "operationId": "get_zen_blog_premium_grants",
-        "summary": "List premium access grants",
+        "summary": "Lista los accesos premium concedidos",
         "tags": [
           "Blog"
         ],
@@ -12996,7 +13026,7 @@
     "/zen/blog/premium/grants/{userId}": {
       "put": {
         "operationId": "put_zen_blog_premium_grants_By_userId",
-        "summary": "Grant premium access to a user (optional expiresAt, note)",
+        "summary": "Concede acceso premium a un usuario (expiresAt y note opcionales)",
         "tags": [
           "Blog"
         ],
@@ -13091,7 +13121,7 @@
       },
       "delete": {
         "operationId": "delete_zen_blog_premium_grants_By_userId",
-        "summary": "Revoke a user's premium access grant",
+        "summary": "Revoca el acceso premium de un usuario",
         "tags": [
           "Blog"
         ],
@@ -13181,7 +13211,7 @@
     "/zen/calendar/channels": {
       "get": {
         "operationId": "get_zen_calendar_channels",
-        "summary": "Listar canales de calendario",
+        "summary": "Lista los canales de calendario",
         "tags": [
           "Calendar"
         ],
@@ -13268,7 +13298,7 @@
       },
       "post": {
         "operationId": "post_zen_calendar_channels",
-        "summary": "Crear canal de calendario",
+        "summary": "Crea un canal de calendario",
         "tags": [
           "Calendar"
         ],
@@ -13357,7 +13387,7 @@
     "/zen/calendar/channels/{channelId}/slots": {
       "get": {
         "operationId": "get_zen_calendar_channels_By_channelId_slots",
-        "summary": "Listar slots disponibles",
+        "summary": "Lista los huecos disponibles",
         "tags": [
           "Calendar"
         ],
@@ -13455,7 +13485,7 @@
       },
       "post": {
         "operationId": "post_zen_calendar_channels_By_channelId_slots",
-        "summary": "Crear slot de disponibilidad",
+        "summary": "Crea un hueco de disponibilidad",
         "tags": [
           "Calendar"
         ],
@@ -13555,7 +13585,7 @@
     "/zen/calendar/channels/{objectId}": {
       "delete": {
         "operationId": "delete_zen_calendar_channels_By_objectId",
-        "summary": "Eliminar canal",
+        "summary": "Borra un canal de calendario",
         "tags": [
           "Calendar"
         ],
@@ -13648,7 +13678,7 @@
     "/zen/calendar/channels/{objectId}/sync": {
       "post": {
         "operationId": "post_zen_calendar_channels_By_objectId_sync",
-        "summary": "Forzar sync de canal",
+        "summary": "Sincroniza ya un canal de calendario",
         "tags": [
           "Calendar"
         ],
@@ -13748,7 +13778,7 @@
     "/zen/calendar/conflicts": {
       "post": {
         "operationId": "post_zen_calendar_conflicts",
-        "summary": "Detectar conflictos de horario",
+        "summary": "Detecta conflictos de horario",
         "tags": [
           "Calendar"
         ],
@@ -13837,7 +13867,7 @@
     "/zen/calendar/events": {
       "get": {
         "operationId": "get_zen_calendar_events",
-        "summary": "Listar eventos (filtros: from, to, targetId, status)",
+        "summary": "Lista los eventos (filtros: from, to, targetId, status)",
         "tags": [
           "Calendar"
         ],
@@ -13924,7 +13954,7 @@
       },
       "post": {
         "operationId": "post_zen_calendar_events",
-        "summary": "Crear evento (+ push al proveedor)",
+        "summary": "Crea un evento y lo envía al proveedor",
         "tags": [
           "Calendar"
         ],
@@ -14013,7 +14043,7 @@
     "/zen/calendar/events/{objectId}": {
       "get": {
         "operationId": "get_zen_calendar_events_By_objectId",
-        "summary": "Obtener evento",
+        "summary": "Lee un evento",
         "tags": [
           "Calendar"
         ],
@@ -14111,7 +14141,7 @@
       },
       "put": {
         "operationId": "put_zen_calendar_events_By_objectId",
-        "summary": "Actualizar evento",
+        "summary": "Actualiza un evento",
         "tags": [
           "Calendar"
         ],
@@ -14209,7 +14239,7 @@
       },
       "delete": {
         "operationId": "delete_zen_calendar_events_By_objectId",
-        "summary": "Cancelar evento",
+        "summary": "Cancela un evento",
         "tags": [
           "Calendar"
         ],
@@ -14302,7 +14332,7 @@
     "/zen/calendar/ics/channel/{channelId}": {
       "get": {
         "operationId": "get_zen_calendar_ics_channel_By_channelId",
-        "summary": "Feed iCal completo del canal (.ics)",
+        "summary": "Feed iCal de un canal (.ics)",
         "tags": [
           "Calendar"
         ],
@@ -14402,7 +14432,7 @@
     "/zen/calendar/ics/record/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_calendar_ics_record_By_targetClassName_By_targetId",
-        "summary": "Feed iCal por record CRM (.ics)",
+        "summary": "Feed iCal de un registro del CRM (.ics)",
         "tags": [
           "Calendar"
         ],
@@ -14511,7 +14541,7 @@
     "/zen/calendar/slots/{objectId}/book": {
       "post": {
         "operationId": "post_zen_calendar_slots_By_objectId_book",
-        "summary": "Reservar slot (appointment booking)",
+        "summary": "Reserva un hueco",
         "tags": [
           "Calendar"
         ],
@@ -14608,7 +14638,7 @@
     "/zen/cells": {
       "get": {
         "operationId": "get_zen_cells",
-        "summary": "Cells provider, classes and counters",
+        "summary": "Proveedor, clases y contadores de las cells",
         "tags": [
           "Cells"
         ],
@@ -14694,7 +14724,8 @@
     "/zen/cells/{binding}": {
       "get": {
         "operationId": "get_zen_cells_By_binding",
-        "summary": "Cells of a class that exist (local provider)",
+        "summary": "Cells existentes de una clase",
+        "description": "Con el proveedor local.",
         "tags": [
           "Cells"
         ],
@@ -14791,7 +14822,8 @@
     "/zen/cells/{binding}/{name}/hibernate": {
       "post": {
         "operationId": "post_zen_cells_By_binding_By_name_hibernate",
-        "summary": "Hibernate the cell called :name now, if idle",
+        "summary": "Hiberna una cell",
+        "description": "Hiberna ya la cell :name, si está inactiva.",
         "tags": [
           "Cells"
         ],
@@ -14897,7 +14929,8 @@
     "/zen/cells/{binding}/{name}/rpc/{method}": {
       "post": {
         "operationId": "post_zen_cells_By_binding_By_name_rpc_By_method",
-        "summary": "Call a method of the cell called :name",
+        "summary": "Llama a un método de una cell",
+        "description": "La cell se llama :name.",
         "tags": [
           "Cells"
         ],
@@ -15026,7 +15059,7 @@
     "/zen/comments": {
       "post": {
         "operationId": "post_zen_comments",
-        "summary": "Crear Comentario",
+        "summary": "Crea un comentario",
         "tags": [
           "Collaboration"
         ],
@@ -15115,7 +15148,7 @@
     "/zen/comments/{objectId}": {
       "put": {
         "operationId": "put_zen_comments_By_objectId",
-        "summary": "Editar Comentario",
+        "summary": "Edita un comentario",
         "tags": [
           "Collaboration"
         ],
@@ -15213,7 +15246,7 @@
       },
       "delete": {
         "operationId": "delete_zen_comments_By_objectId",
-        "summary": "Eliminar Comentario",
+        "summary": "Borra un comentario",
         "tags": [
           "Collaboration"
         ],
@@ -15306,7 +15339,7 @@
     "/zen/comments/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_comments_By_targetClassName_By_targetId",
-        "summary": "Listar Comentarios",
+        "summary": "Lista los comentarios de un registro",
         "tags": [
           "Collaboration"
         ],
@@ -15415,7 +15448,7 @@
     "/zen/content/vote": {
       "post": {
         "operationId": "post_zen_content_vote",
-        "summary": "Votar (Blog Post / Forum Thread / Reply)",
+        "summary": "Vota un contenido (post del blog, hilo del foro o respuesta)",
         "tags": [
           "Blog",
           "Forum"
@@ -15505,7 +15538,7 @@
     "/zen/crm/contacts": {
       "get": {
         "operationId": "get_zen_crm_contacts",
-        "summary": "Listar Contacto CRM",
+        "summary": "Lista los contactos",
         "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
@@ -15636,7 +15669,7 @@
       },
       "post": {
         "operationId": "post_zen_crm_contacts",
-        "summary": "Crear Contacto CRM",
+        "summary": "Crea un contacto",
         "tags": [
           "CRM"
         ],
@@ -15777,7 +15810,7 @@
     "/zen/crm/contacts/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_contacts_By_objectId",
-        "summary": "Obtener Contacto CRM por ID",
+        "summary": "Lee un contacto",
         "tags": [
           "CRM"
         ],
@@ -15874,7 +15907,7 @@
       },
       "put": {
         "operationId": "put_zen_crm_contacts_By_objectId",
-        "summary": "Actualizar Contacto CRM",
+        "summary": "Actualiza un contacto",
         "tags": [
           "CRM"
         ],
@@ -16022,7 +16055,7 @@
       },
       "delete": {
         "operationId": "delete_zen_crm_contacts_By_objectId",
-        "summary": "Eliminar Contacto CRM",
+        "summary": "Borra un contacto",
         "tags": [
           "CRM"
         ],
@@ -16114,7 +16147,7 @@
     "/zen/crm/deals": {
       "get": {
         "operationId": "get_zen_crm_deals",
-        "summary": "Listar Deal CRM",
+        "summary": "Lista los deals",
         "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
@@ -16245,7 +16278,7 @@
       },
       "post": {
         "operationId": "post_zen_crm_deals",
-        "summary": "Crear Deal CRM",
+        "summary": "Crea un deal",
         "tags": [
           "CRM"
         ],
@@ -16378,7 +16411,7 @@
     "/zen/crm/deals/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_deals_By_objectId",
-        "summary": "Obtener Deal CRM por ID",
+        "summary": "Lee un deal",
         "tags": [
           "CRM"
         ],
@@ -16475,7 +16508,7 @@
       },
       "put": {
         "operationId": "put_zen_crm_deals_By_objectId",
-        "summary": "Actualizar Deal CRM",
+        "summary": "Actualiza un deal",
         "tags": [
           "CRM"
         ],
@@ -16615,7 +16648,7 @@
       },
       "delete": {
         "operationId": "delete_zen_crm_deals_By_objectId",
-        "summary": "Eliminar Deal CRM",
+        "summary": "Borra un deal",
         "tags": [
           "CRM"
         ],
@@ -16707,7 +16740,7 @@
     "/zen/crm/leads": {
       "get": {
         "operationId": "get_zen_crm_leads",
-        "summary": "Listar Lead CRM",
+        "summary": "Lista los leads",
         "description": "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
         "tags": [
           "CRM"
@@ -16838,7 +16871,7 @@
       },
       "post": {
         "operationId": "post_zen_crm_leads",
-        "summary": "Crear Lead CRM",
+        "summary": "Crea un lead",
         "tags": [
           "CRM"
         ],
@@ -16973,7 +17006,7 @@
     "/zen/crm/leads/{leadId}/convert": {
       "post": {
         "operationId": "post_zen_crm_leads_By_leadId_convert",
-        "summary": "Convertir Lead a Deal",
+        "summary": "Convierte un lead en un deal",
         "description": "Convierte un Lead en un Deal con el mismo dueño, ACL y workspace. El Lead pasa a stage 'won'.",
         "tags": [
           "CRM"
@@ -17101,7 +17134,7 @@
     "/zen/crm/leads/{leadId}/qualify": {
       "post": {
         "operationId": "post_zen_crm_leads_By_leadId_qualify",
-        "summary": "Calificar Lead (Lead Scoring)",
+        "summary": "Califica un lead",
         "description": "Recalcula la puntuación; pide poder cambiar el lead.",
         "tags": [
           "CRM"
@@ -17201,7 +17234,7 @@
     "/zen/crm/leads/{objectId}": {
       "get": {
         "operationId": "get_zen_crm_leads_By_objectId",
-        "summary": "Obtener Lead CRM por ID",
+        "summary": "Lee un lead",
         "tags": [
           "CRM"
         ],
@@ -17298,7 +17331,7 @@
       },
       "put": {
         "operationId": "put_zen_crm_leads_By_objectId",
-        "summary": "Actualizar Lead CRM",
+        "summary": "Actualiza un lead",
         "tags": [
           "CRM"
         ],
@@ -17440,7 +17473,7 @@
       },
       "delete": {
         "operationId": "delete_zen_crm_leads_By_objectId",
-        "summary": "Eliminar Lead CRM",
+        "summary": "Borra un lead",
         "tags": [
           "CRM"
         ],
@@ -17532,7 +17565,7 @@
     "/zen/crm/pipeline/summary": {
       "get": {
         "operationId": "get_zen_crm_pipeline_summary",
-        "summary": "Resumen del Pipeline (Kanban)",
+        "summary": "Resumen del pipeline (Kanban)",
         "description": "Deals que el usuario puede leer, agrupados por stage con totales.",
         "tags": [
           "CRM"
@@ -17631,7 +17664,8 @@
     "/zen/csv/export/{className}": {
       "get": {
         "operationId": "get_zen_csv_export_By_className",
-        "summary": "Export the records the caller can read as CSV (download)",
+        "summary": "Exporta a CSV",
+        "description": "Descarga los registros que quien llama puede leer.",
         "tags": [
           "CSV"
         ],
@@ -17761,7 +17795,8 @@
     "/zen/csv/import/{className}": {
       "post": {
         "operationId": "post_zen_csv_import_By_className",
-        "summary": "Importar registros desde CSV (multipart/form-data)",
+        "summary": "Importa registros desde un CSV",
+        "description": "Por multipart/form-data.",
         "tags": [
           "CSV"
         ],
@@ -17882,7 +17917,7 @@
     "/zen/csv/schema": {
       "get": {
         "operationId": "get_zen_csv_schema",
-        "summary": "Clases y campos disponibles para CSV Import/Export",
+        "summary": "Clases y campos que admite el CSV",
         "tags": [
           "CSV"
         ],
@@ -17971,7 +18006,7 @@
     "/zen/email/channels": {
       "get": {
         "operationId": "get_zen_email_channels",
-        "summary": "Listar canales de email",
+        "summary": "Lista los canales de email",
         "tags": [
           "Email"
         ],
@@ -18058,7 +18093,7 @@
       },
       "post": {
         "operationId": "post_zen_email_channels",
-        "summary": "Crear canal IMAP/SMTP",
+        "summary": "Crea un canal IMAP/SMTP",
         "tags": [
           "Email"
         ],
@@ -18147,7 +18182,7 @@
     "/zen/email/channels/{objectId}": {
       "put": {
         "operationId": "put_zen_email_channels_By_objectId",
-        "summary": "Actualizar canal",
+        "summary": "Actualiza un canal de email",
         "tags": [
           "Email"
         ],
@@ -18245,7 +18280,7 @@
       },
       "delete": {
         "operationId": "delete_zen_email_channels_By_objectId",
-        "summary": "Eliminar canal",
+        "summary": "Borra un canal de email",
         "tags": [
           "Email"
         ],
@@ -18338,7 +18373,7 @@
     "/zen/email/channels/{objectId}/sync": {
       "post": {
         "operationId": "post_zen_email_channels_By_objectId_sync",
-        "summary": "Forzar sync de canal",
+        "summary": "Sincroniza ya un canal de email",
         "tags": [
           "Email"
         ],
@@ -18438,7 +18473,7 @@
     "/zen/email/send": {
       "post": {
         "operationId": "post_zen_email_send",
-        "summary": "Enviar email outbound",
+        "summary": "Envía un email",
         "tags": [
           "Email"
         ],
@@ -18527,7 +18562,7 @@
     "/zen/email/threads": {
       "get": {
         "operationId": "get_zen_email_threads",
-        "summary": "Listar hilos de email",
+        "summary": "Lista los hilos de email",
         "tags": [
           "Email"
         ],
@@ -18616,7 +18651,7 @@
     "/zen/email/threads/{objectId}": {
       "get": {
         "operationId": "get_zen_email_threads_By_objectId",
-        "summary": "Obtener hilo",
+        "summary": "Lee un hilo de email",
         "tags": [
           "Email"
         ],
@@ -18716,7 +18751,7 @@
     "/zen/email/threads/{objectId}/assign": {
       "post": {
         "operationId": "post_zen_email_threads_By_objectId_assign",
-        "summary": "Asignar hilo a usuario",
+        "summary": "Asigna un hilo a un usuario",
         "tags": [
           "Email"
         ],
@@ -18816,7 +18851,7 @@
     "/zen/email/threads/{objectId}/close": {
       "post": {
         "operationId": "post_zen_email_threads_By_objectId_close",
-        "summary": "Cerrar hilo",
+        "summary": "Cierra un hilo",
         "tags": [
           "Email"
         ],
@@ -19016,7 +19051,7 @@
     "/zen/erp/employees": {
       "get": {
         "operationId": "get_zen_erp_employees",
-        "summary": "Listar Empleados ERP",
+        "summary": "Lista los empleados",
         "tags": [
           "ERP",
           "HR"
@@ -19101,7 +19136,7 @@
       },
       "post": {
         "operationId": "post_zen_erp_employees",
-        "summary": "Registrar Empleado ERP",
+        "summary": "Registra un empleado",
         "tags": [
           "ERP",
           "HR"
@@ -19205,7 +19240,7 @@
     "/zen/erp/inventory/{productId}/stock": {
       "get": {
         "operationId": "get_zen_erp_inventory_By_productId_stock",
-        "summary": "Stock por Producto",
+        "summary": "Stock de un producto",
         "description": "Retorna stock global y desglose por almacén, incluyendo alerta de stock bajo.",
         "tags": [
           "ERP",
@@ -19303,7 +19338,7 @@
     "/zen/erp/invoices": {
       "get": {
         "operationId": "get_zen_erp_invoices",
-        "summary": "Listar Facturas ERP",
+        "summary": "Lista las facturas",
         "tags": [
           "ERP"
         ],
@@ -19390,7 +19425,7 @@
       },
       "post": {
         "operationId": "post_zen_erp_invoices",
-        "summary": "Crear Factura ERP",
+        "summary": "Crea una factura",
         "description": "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
         "tags": [
           "ERP"
@@ -19490,7 +19525,7 @@
     "/zen/erp/invoices/{objectId}": {
       "get": {
         "operationId": "get_zen_erp_invoices_By_objectId",
-        "summary": "Obtener Factura por ID",
+        "summary": "Lee una factura",
         "tags": [
           "ERP"
         ],
@@ -19588,7 +19623,7 @@
       },
       "put": {
         "operationId": "put_zen_erp_invoices_By_objectId",
-        "summary": "Actualizar Factura ERP",
+        "summary": "Actualiza una factura",
         "tags": [
           "ERP"
         ],
@@ -19685,7 +19720,7 @@
     "/zen/erp/orders": {
       "get": {
         "operationId": "get_zen_erp_orders",
-        "summary": "Listar Órdenes ERP",
+        "summary": "Lista los pedidos",
         "tags": [
           "ERP"
         ],
@@ -19772,7 +19807,7 @@
       },
       "post": {
         "operationId": "post_zen_erp_orders",
-        "summary": "Crear Orden ERP",
+        "summary": "Crea un pedido",
         "tags": [
           "ERP"
         ],
@@ -19883,7 +19918,7 @@
     "/zen/erp/orders/{objectId}": {
       "get": {
         "operationId": "get_zen_erp_orders_By_objectId",
-        "summary": "Obtener Orden por ID",
+        "summary": "Lee un pedido",
         "tags": [
           "ERP"
         ],
@@ -19981,7 +20016,7 @@
       },
       "put": {
         "operationId": "put_zen_erp_orders_By_objectId",
-        "summary": "Actualizar Orden ERP",
+        "summary": "Actualiza un pedido",
         "tags": [
           "ERP"
         ],
@@ -20078,7 +20113,7 @@
     "/zen/erp/orders/{orderId}/fulfill": {
       "post": {
         "operationId": "post_zen_erp_orders_By_orderId_fulfill",
-        "summary": "Cumplir Orden ERP",
+        "summary": "Completa un pedido",
         "description": "Deduce inventario. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
         "tags": [
           "ERP"
@@ -20175,7 +20210,7 @@
     "/zen/erp/products": {
       "get": {
         "operationId": "get_zen_erp_products",
-        "summary": "Listar Productos ERP",
+        "summary": "Lista los productos",
         "tags": [
           "ERP"
         ],
@@ -20259,7 +20294,7 @@
       },
       "post": {
         "operationId": "post_zen_erp_products",
-        "summary": "Crear Producto ERP",
+        "summary": "Crea un producto",
         "tags": [
           "ERP"
         ],
@@ -20374,7 +20409,7 @@
     "/zen/erp/products/{objectId}": {
       "get": {
         "operationId": "get_zen_erp_products_By_objectId",
-        "summary": "Obtener Producto por ID",
+        "summary": "Lee un producto",
         "tags": [
           "ERP"
         ],
@@ -20469,7 +20504,7 @@
       },
       "put": {
         "operationId": "put_zen_erp_products_By_objectId",
-        "summary": "Actualizar Producto ERP",
+        "summary": "Actualiza un producto",
         "tags": [
           "ERP"
         ],
@@ -20564,7 +20599,7 @@
       },
       "delete": {
         "operationId": "delete_zen_erp_products_By_objectId",
-        "summary": "Eliminar Producto ERP",
+        "summary": "Borra un producto",
         "tags": [
           "ERP"
         ],
@@ -20654,7 +20689,7 @@
     "/zen/favorites": {
       "get": {
         "operationId": "get_zen_favorites",
-        "summary": "Listar favoritos del usuario",
+        "summary": "Lista los favoritos del usuario",
         "tags": [
           "Favorites"
         ],
@@ -20743,7 +20778,7 @@
     "/zen/favorites/reorder": {
       "put": {
         "operationId": "put_zen_favorites_reorder",
-        "summary": "Reordenar favoritos (drag & drop)",
+        "summary": "Reordena los favoritos",
         "tags": [
           "Favorites"
         ],
@@ -20832,7 +20867,8 @@
     "/zen/favorites/toggle": {
       "post": {
         "operationId": "post_zen_favorites_toggle",
-        "summary": "Agregar/quitar favorito (toggle idempotente)",
+        "summary": "Añade o quita un favorito",
+        "description": "Alterna de forma idempotente.",
         "tags": [
           "Favorites"
         ],
@@ -20921,7 +20957,7 @@
     "/zen/features": {
       "get": {
         "operationId": "get_zen_features",
-        "summary": "Loaded features and whether each one is on",
+        "summary": "Piezas cargadas y si están encendidas",
         "tags": [
           "Features"
         ],
@@ -21007,7 +21043,8 @@
     "/zen/features/{id}": {
       "put": {
         "operationId": "put_zen_features_By_id",
-        "summary": "Turn a loaded feature on or off without restarting. Its routes answer 404 while it is off",
+        "summary": "Enciende o apaga una pieza cargada",
+        "description": "Sin reiniciar. Sus rutas responden 404 mientras está apagada.",
         "tags": [
           "Features"
         ],
@@ -21122,7 +21159,8 @@
     "/zen/files/{filename}/acl": {
       "put": {
         "operationId": "put_zen_files_By_filename_acl",
-        "summary": "Replace a file's ACL ({\"ACL\": {...}}, Parse form): whoever the current ACL lets write (the uploader, by default) shares the file; readers then renew their own signed URL",
+        "summary": "Sustituye la ACL de un archivo",
+        "description": "Cuerpo {\"ACL\": {...}}, con la forma de Parse. Comparte el archivo quien puede escribirlo según la ACL actual (por defecto, quien lo subió); los lectores renuevan luego su propia URL firmada.",
         "tags": [
           "Files"
         ],
@@ -21251,7 +21289,8 @@
     "/zen/files/{filename}/url": {
       "get": {
         "operationId": "get_zen_files_By_filename_url",
-        "summary": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
+        "summary": "Crea una URL de descarga firmada",
+        "description": "?expiresIn en segundos: 3600 por defecto, 7 días como máximo. La master key, para cualquier archivo; un usuario, para los que su ACL le deja leer.",
         "tags": [
           "Files"
         ],
@@ -21361,7 +21400,7 @@
     "/zen/forum/categories": {
       "get": {
         "operationId": "get_zen_forum_categories",
-        "summary": "Listar Categorías del Foro",
+        "summary": "Lista las categorías del foro",
         "tags": [
           "Forum"
         ],
@@ -21448,7 +21487,7 @@
       },
       "post": {
         "operationId": "post_zen_forum_categories",
-        "summary": "Crear Categoría",
+        "summary": "Crea una categoría",
         "tags": [
           "Forum"
         ],
@@ -21534,7 +21573,7 @@
     "/zen/forum/categories/{objectId}": {
       "put": {
         "operationId": "put_zen_forum_categories_By_objectId",
-        "summary": "Editar Categoría (moderación)",
+        "summary": "Edita una categoría (moderación)",
         "tags": [
           "Forum"
         ],
@@ -21631,7 +21670,7 @@
     "/zen/forum/categories/{objectId}/members": {
       "get": {
         "operationId": "get_zen_forum_categories_By_objectId_members",
-        "summary": "List the members of a category (moderators)",
+        "summary": "Lista los miembros de una categoría (moderadores)",
         "tags": [
           "Forum"
         ],
@@ -21729,7 +21768,7 @@
       },
       "post": {
         "operationId": "post_zen_forum_categories_By_objectId_members",
-        "summary": "Add a member to a category (moderators)",
+        "summary": "Añade un miembro a una categoría (moderadores)",
         "tags": [
           "Forum"
         ],
@@ -21829,7 +21868,7 @@
     "/zen/forum/categories/{objectId}/members/{userId}": {
       "delete": {
         "operationId": "delete_zen_forum_categories_By_objectId_members_By_userId",
-        "summary": "Remove a member from a category (moderators)",
+        "summary": "Quita un miembro de una categoría (moderadores)",
         "tags": [
           "Forum"
         ],
@@ -21931,7 +21970,7 @@
     "/zen/forum/replies/{objectId}": {
       "put": {
         "operationId": "put_zen_forum_replies_By_objectId",
-        "summary": "Editar Respuesta",
+        "summary": "Edita una respuesta",
         "tags": [
           "Forum"
         ],
@@ -22029,7 +22068,7 @@
       },
       "delete": {
         "operationId": "delete_zen_forum_replies_By_objectId",
-        "summary": "Eliminar Respuesta",
+        "summary": "Borra una respuesta",
         "tags": [
           "Forum"
         ],
@@ -22122,7 +22161,7 @@
     "/zen/forum/replies/{replyId}/accept": {
       "post": {
         "operationId": "post_zen_forum_replies_By_replyId_accept",
-        "summary": "Aceptar Respuesta (marcar como solución)",
+        "summary": "Acepta una respuesta (la marca como solución)",
         "tags": [
           "Forum"
         ],
@@ -22222,7 +22261,7 @@
     "/zen/forum/threads": {
       "get": {
         "operationId": "get_zen_forum_threads",
-        "summary": "Listar Hilos",
+        "summary": "Lista los hilos del foro",
         "tags": [
           "Forum"
         ],
@@ -22309,7 +22348,7 @@
       },
       "post": {
         "operationId": "post_zen_forum_threads",
-        "summary": "Crear Hilo",
+        "summary": "Crea un hilo",
         "tags": [
           "Forum"
         ],
@@ -22398,7 +22437,7 @@
     "/zen/forum/threads/{objectId}": {
       "get": {
         "operationId": "get_zen_forum_threads_By_objectId",
-        "summary": "Obtener Hilo con sus respuestas",
+        "summary": "Lee un hilo con sus respuestas",
         "tags": [
           "Forum"
         ],
@@ -22496,7 +22535,7 @@
       },
       "put": {
         "operationId": "put_zen_forum_threads_By_objectId",
-        "summary": "Editar Hilo (autor; estado y fijado: master)",
+        "summary": "Edita un hilo (su autor; el estado y el fijado, la master key)",
         "tags": [
           "Forum"
         ],
@@ -22594,7 +22633,7 @@
       },
       "delete": {
         "operationId": "delete_zen_forum_threads_By_objectId",
-        "summary": "Eliminar Hilo con sus respuestas",
+        "summary": "Borra un hilo con sus respuestas",
         "tags": [
           "Forum"
         ],
@@ -22687,7 +22726,7 @@
     "/zen/forum/threads/{threadId}/replies": {
       "post": {
         "operationId": "post_zen_forum_threads_By_threadId_replies",
-        "summary": "Responder Hilo",
+        "summary": "Responde a un hilo",
         "tags": [
           "Forum"
         ],
@@ -22787,7 +22826,8 @@
     "/zen/logs": {
       "get": {
         "operationId": "get_zen_logs",
-        "summary": "Last entries of the engine's structured log (this process, in memory)",
+        "summary": "Últimas entradas del log del motor",
+        "description": "El log estructurado de este proceso, en memoria.",
         "tags": [
           "Observability"
         ],
@@ -22912,7 +22952,8 @@
     "/zen/logs/stream": {
       "get": {
         "operationId": "get_zen_logs_stream",
-        "summary": "Server-sent events: the matching backlog, then every new log entry",
+        "summary": "Log del motor en directo (SSE)",
+        "description": "Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.",
         "tags": [
           "Observability"
         ],
@@ -23029,7 +23070,7 @@
     "/zen/metadata/field-types": {
       "get": {
         "operationId": "get_zen_metadata_field_types",
-        "summary": "Tipos de campo disponibles con descripción",
+        "summary": "Tipos de campo disponibles",
         "tags": [
           "Metadata"
         ],
@@ -23115,7 +23156,7 @@
     "/zen/metadata/objects": {
       "get": {
         "operationId": "get_zen_metadata_objects",
-        "summary": "Listar todos los Custom Objects",
+        "summary": "Lista los Custom Objects",
         "tags": [
           "Metadata"
         ],
@@ -23199,7 +23240,8 @@
       },
       "post": {
         "operationId": "post_zen_metadata_objects",
-        "summary": "Crear Custom Object (genera clase y schema)",
+        "summary": "Crea un Custom Object",
+        "description": "Genera su clase y su esquema.",
         "tags": [
           "Metadata"
         ],
@@ -23285,7 +23327,7 @@
     "/zen/metadata/objects/{name}": {
       "get": {
         "operationId": "get_zen_metadata_objects_By_name",
-        "summary": "Obtener Custom Object con sus fields",
+        "summary": "Lee un Custom Object con sus campos",
         "tags": [
           "Metadata"
         ],
@@ -23380,7 +23422,7 @@
       },
       "put": {
         "operationId": "put_zen_metadata_objects_By_name",
-        "summary": "Actualizar metadata del Custom Object",
+        "summary": "Actualiza los metadatos de un Custom Object",
         "tags": [
           "Metadata"
         ],
@@ -23475,7 +23517,7 @@
       },
       "delete": {
         "operationId": "delete_zen_metadata_objects_By_name",
-        "summary": "Eliminar Custom Object",
+        "summary": "Borra un Custom Object",
         "tags": [
           "Metadata"
         ],
@@ -23565,7 +23607,7 @@
     "/zen/metadata/objects/{name}/fields": {
       "post": {
         "operationId": "post_zen_metadata_objects_By_name_fields",
-        "summary": "Añadir campo al Custom Object",
+        "summary": "Añade un campo a un Custom Object",
         "tags": [
           "Metadata"
         ],
@@ -23662,7 +23704,7 @@
     "/zen/metadata/objects/{name}/fields/{fieldName}": {
       "put": {
         "operationId": "put_zen_metadata_objects_By_name_fields_By_fieldName",
-        "summary": "Actualizar campo del Custom Object",
+        "summary": "Actualiza un campo de un Custom Object",
         "tags": [
           "Metadata"
         ],
@@ -23766,7 +23808,7 @@
       },
       "delete": {
         "operationId": "delete_zen_metadata_objects_By_name_fields_By_fieldName",
-        "summary": "Eliminar campo del Custom Object",
+        "summary": "Borra un campo de un Custom Object",
         "tags": [
           "Metadata"
         ],
@@ -23865,7 +23907,8 @@
     "/zen/migrations/rollback": {
       "post": {
         "operationId": "post_zen_migrations_rollback",
-        "summary": "Revert the last applied migrations (body: { steps }, 1 by default)",
+        "summary": "Revierte las últimas migraciones aplicadas",
+        "description": "Cuerpo: { steps }, 1 por defecto.",
         "tags": [
           "Schema"
         ],
@@ -23951,7 +23994,8 @@
     "/zen/migrations/run": {
       "post": {
         "operationId": "post_zen_migrations_run",
-        "summary": "Apply the pending migrations, in name order",
+        "summary": "Aplica las migraciones pendientes",
+        "description": "Por orden de nombre.",
         "tags": [
           "Schema"
         ],
@@ -24037,7 +24081,7 @@
     "/zen/migrations/status": {
       "get": {
         "operationId": "get_zen_migrations_status",
-        "summary": "Registered migrations and whether each one is applied",
+        "summary": "Migraciones registradas y si están aplicadas",
         "tags": [
           "Schema"
         ],
@@ -24123,7 +24167,7 @@
     "/zen/notes": {
       "post": {
         "operationId": "post_zen_notes",
-        "summary": "Crear Nota",
+        "summary": "Crea una nota",
         "tags": [
           "Collaboration"
         ],
@@ -24212,7 +24256,7 @@
     "/zen/notes/{objectId}": {
       "put": {
         "operationId": "put_zen_notes_By_objectId",
-        "summary": "Actualizar Nota",
+        "summary": "Actualiza una nota",
         "tags": [
           "Collaboration"
         ],
@@ -24310,7 +24354,7 @@
       },
       "delete": {
         "operationId": "delete_zen_notes_By_objectId",
-        "summary": "Eliminar Nota",
+        "summary": "Borra una nota",
         "tags": [
           "Collaboration"
         ],
@@ -24403,7 +24447,7 @@
     "/zen/notes/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_notes_By_targetClassName_By_targetId",
-        "summary": "Listar Notas de un record",
+        "summary": "Lista las notas de un registro",
         "tags": [
           "Collaboration"
         ],
@@ -24512,7 +24556,7 @@
     "/zen/notifications": {
       "get": {
         "operationId": "get_zen_notifications",
-        "summary": "Listar notificaciones del usuario",
+        "summary": "Lista las notificaciones del usuario",
         "tags": [
           "Notifications"
         ],
@@ -24599,7 +24643,8 @@
       },
       "post": {
         "operationId": "post_zen_notifications",
-        "summary": "Crear notificación (admin/agent)",
+        "summary": "Crea una notificación",
+        "description": "Para administradores y agentes.",
         "tags": [
           "Notifications"
         ],
@@ -24685,7 +24730,7 @@
     "/zen/notifications/read-all": {
       "post": {
         "operationId": "post_zen_notifications_read_all",
-        "summary": "Marcar todas las notificaciones como leídas",
+        "summary": "Marca todas las notificaciones como leídas",
         "tags": [
           "Notifications"
         ],
@@ -24774,7 +24819,7 @@
     "/zen/notifications/stream": {
       "get": {
         "operationId": "get_zen_notifications_stream",
-        "summary": "SSE stream de notificaciones en tiempo real",
+        "summary": "Notificaciones en tiempo real (SSE)",
         "tags": [
           "Notifications"
         ],
@@ -24863,7 +24908,7 @@
     "/zen/notifications/{objectId}": {
       "delete": {
         "operationId": "delete_zen_notifications_By_objectId",
-        "summary": "Eliminar notificación",
+        "summary": "Borra una notificación",
         "tags": [
           "Notifications"
         ],
@@ -24956,7 +25001,7 @@
     "/zen/notifications/{objectId}/read": {
       "put": {
         "operationId": "put_zen_notifications_By_objectId_read",
-        "summary": "Marcar notificación como leída",
+        "summary": "Marca una notificación como leída",
         "tags": [
           "Notifications"
         ],
@@ -25056,7 +25101,7 @@
     "/zen/plugins/catalog": {
       "get": {
         "operationId": "get_zen_plugins_catalog",
-        "summary": "Explorar catálogo de plugins",
+        "summary": "Lista el catálogo de plugins",
         "tags": [
           "Plugins"
         ],
@@ -25142,7 +25187,8 @@
     "/zen/plugins/install": {
       "post": {
         "operationId": "post_zen_plugins_install",
-        "summary": "Instalar plugin (CLI: zen plugin install)",
+        "summary": "Instala un plugin",
+        "description": "Desde la CLI: zen plugin install.",
         "tags": [
           "Plugins"
         ],
@@ -25228,7 +25274,7 @@
     "/zen/plugins/installed": {
       "get": {
         "operationId": "get_zen_plugins_installed",
-        "summary": "Listar plugins instalados",
+        "summary": "Lista los plugins instalados",
         "tags": [
           "Plugins"
         ],
@@ -25314,7 +25360,7 @@
     "/zen/plugins/installed/{pluginId}": {
       "get": {
         "operationId": "get_zen_plugins_installed_By_pluginId",
-        "summary": "Obtener estado de un plugin instalado",
+        "summary": "Lee el estado de un plugin instalado",
         "tags": [
           "Plugins"
         ],
@@ -25409,7 +25455,7 @@
       },
       "delete": {
         "operationId": "delete_zen_plugins_installed_By_pluginId",
-        "summary": "Desinstalar plugin",
+        "summary": "Desinstala un plugin",
         "tags": [
           "Plugins"
         ],
@@ -25499,7 +25545,7 @@
     "/zen/plugins/installed/{pluginId}/config": {
       "put": {
         "operationId": "put_zen_plugins_installed_By_pluginId_config",
-        "summary": "Actualizar configuración de un plugin instalado",
+        "summary": "Actualiza la configuración de un plugin instalado",
         "tags": [
           "Plugins"
         ],
@@ -25596,7 +25642,7 @@
     "/zen/plugins/installed/{pluginId}/disable": {
       "post": {
         "operationId": "post_zen_plugins_installed_By_pluginId_disable",
-        "summary": "Desactivar plugin",
+        "summary": "Desactiva un plugin",
         "tags": [
           "Plugins"
         ],
@@ -25693,7 +25739,7 @@
     "/zen/plugins/installed/{pluginId}/enable": {
       "post": {
         "operationId": "post_zen_plugins_installed_By_pluginId_enable",
-        "summary": "Activar plugin desactivado",
+        "summary": "Activa un plugin desactivado",
         "tags": [
           "Plugins"
         ],
@@ -25790,7 +25836,8 @@
     "/zen/search": {
       "get": {
         "operationId": "get_zen_search",
-        "summary": "Full-text search across classes, as the caller reads them through /classes",
+        "summary": "Búsqueda de texto completo en varias clases",
+        "description": "Con lo que quien llama puede leer por /classes.",
         "tags": [
           "Search"
         ],
@@ -25928,7 +25975,8 @@
     "/zen/search/suggest": {
       "get": {
         "operationId": "get_zen_search_suggest",
-        "summary": "Search suggestions (searchbox autocomplete), as the caller reads them",
+        "summary": "Sugerencias de búsqueda",
+        "description": "Autocompletado de la caja de búsqueda, con lo que quien llama puede leer.",
         "tags": [
           "Search"
         ],
@@ -26024,7 +26072,7 @@
     "/zen/tags": {
       "get": {
         "operationId": "get_zen_tags",
-        "summary": "List the tags the caller may read",
+        "summary": "Lista las etiquetas que quien llama puede leer",
         "tags": [
           "Tags"
         ],
@@ -26111,7 +26159,7 @@
       },
       "post": {
         "operationId": "post_zen_tags",
-        "summary": "Create a tag (personal, or a workspace's as its admin)",
+        "summary": "Crea una etiqueta. Personal, o de un workspace si quien la crea es su administrador",
         "tags": [
           "Tags"
         ],
@@ -26200,7 +26248,7 @@
     "/zen/tags/record/{targetClassName}/{targetId}": {
       "get": {
         "operationId": "get_zen_tags_record_By_targetClassName_By_targetId",
-        "summary": "The tags the caller may read on a record it can read",
+        "summary": "Etiquetas de un registro. Las que quien llama puede leer, en un registro que puede leer",
         "tags": [
           "Tags"
         ],
@@ -26309,7 +26357,7 @@
     "/zen/tags/{objectId}": {
       "put": {
         "operationId": "put_zen_tags_By_objectId",
-        "summary": "Update a tag (owner or workspace admin)",
+        "summary": "Actualiza una etiqueta. Su dueño o el administrador del workspace",
         "tags": [
           "Tags"
         ],
@@ -26407,7 +26455,7 @@
       },
       "delete": {
         "operationId": "delete_zen_tags_By_objectId",
-        "summary": "Delete a tag and its assignments (owner or workspace admin)",
+        "summary": "Borra una etiqueta y sus asignaciones. Su dueño o el administrador del workspace",
         "tags": [
           "Tags"
         ],
@@ -26500,7 +26548,7 @@
     "/zen/tags/{tagId}/assign": {
       "post": {
         "operationId": "post_zen_tags_By_tagId_assign",
-        "summary": "Assign a tag to a record the caller can read",
+        "summary": "Asigna una etiqueta a un registro. Un registro que quien llama puede leer",
         "tags": [
           "Tags"
         ],
@@ -26600,7 +26648,7 @@
     "/zen/tags/{tagId}/records": {
       "get": {
         "operationId": "get_zen_tags_By_tagId_records",
-        "summary": "The records with this tag that the caller can read",
+        "summary": "Registros con una etiqueta. Los que quien llama puede leer",
         "tags": [
           "Tags"
         ],
@@ -26700,7 +26748,7 @@
     "/zen/tags/{tagId}/unassign": {
       "post": {
         "operationId": "post_zen_tags_By_tagId_unassign",
-        "summary": "Remove a tag from a record the caller can read",
+        "summary": "Quita una etiqueta de un registro. Un registro que quien llama puede leer",
         "tags": [
           "Tags"
         ],
@@ -26800,7 +26848,7 @@
     "/zen/tasks": {
       "get": {
         "operationId": "get_zen_tasks",
-        "summary": "Listar Tareas",
+        "summary": "Lista las tareas",
         "tags": [
           "Collaboration"
         ],
@@ -26887,7 +26935,7 @@
       },
       "post": {
         "operationId": "post_zen_tasks",
-        "summary": "Crear Tarea",
+        "summary": "Crea una tarea",
         "tags": [
           "Collaboration"
         ],
@@ -26976,7 +27024,7 @@
     "/zen/tasks/{objectId}": {
       "put": {
         "operationId": "put_zen_tasks_By_objectId",
-        "summary": "Actualizar Tarea",
+        "summary": "Actualiza una tarea",
         "tags": [
           "Collaboration"
         ],
@@ -27074,7 +27122,7 @@
       },
       "delete": {
         "operationId": "delete_zen_tasks_By_objectId",
-        "summary": "Eliminar Tarea",
+        "summary": "Borra una tarea",
         "tags": [
           "Collaboration"
         ],
@@ -27167,7 +27215,8 @@
     "/zen/timeline/{className}/{objectId}": {
       "get": {
         "operationId": "get_zen_timeline_By_className_By_objectId",
-        "summary": "Timeline unificado de un record (Notes/Tasks/Comments/Attachments/Activities)",
+        "summary": "Línea de tiempo de un registro",
+        "description": "Notas, tareas, comentarios, adjuntos y actividades juntos.",
         "tags": [
           "Timeline"
         ],
@@ -27292,7 +27341,7 @@
     "/zen/views": {
       "get": {
         "operationId": "get_zen_views",
-        "summary": "Listar Vistas por objectType",
+        "summary": "Lista las vistas de un objectType",
         "tags": [
           "Views"
         ],
@@ -27379,7 +27428,7 @@
       },
       "post": {
         "operationId": "post_zen_views",
-        "summary": "Crear Vista con configuración completa",
+        "summary": "Crea una vista con su configuración completa",
         "tags": [
           "Views"
         ],
@@ -27468,7 +27517,7 @@
     "/zen/views/{objectId}": {
       "get": {
         "operationId": "get_zen_views_By_objectId",
-        "summary": "Obtener Vista con filtros/sorts/fields",
+        "summary": "Lee una vista con sus filtros, orden y campos",
         "tags": [
           "Views"
         ],
@@ -27566,7 +27615,8 @@
       },
       "put": {
         "operationId": "put_zen_views_By_objectId",
-        "summary": "Actualizar Vista (sync filters/sorts)",
+        "summary": "Actualiza una vista",
+        "description": "Sincroniza sus filtros y su orden.",
         "tags": [
           "Views"
         ],
@@ -27664,7 +27714,8 @@
       },
       "delete": {
         "operationId": "delete_zen_views_By_objectId",
-        "summary": "Eliminar Vista (cascade)",
+        "summary": "Borra una vista",
+        "description": "En cascada.",
         "tags": [
           "Views"
         ],
@@ -27757,7 +27808,7 @@
     "/zen/webhooks": {
       "get": {
         "operationId": "get_zen_webhooks",
-        "summary": "List webhook endpoints (secrets are never returned)",
+        "summary": "Lista los endpoints de webhook. Nunca devuelve los secretos",
         "tags": [
           "Webhooks"
         ],
@@ -27841,7 +27892,7 @@
       },
       "post": {
         "operationId": "post_zen_webhooks",
-        "summary": "Create an endpoint. The signing secret is returned once",
+        "summary": "Crea un endpoint. El secreto de firma se devuelve una sola vez",
         "tags": [
           "Webhooks"
         ],
@@ -27927,7 +27978,7 @@
     "/zen/webhooks/{objectId}": {
       "get": {
         "operationId": "get_zen_webhooks_By_objectId",
-        "summary": "Get an endpoint",
+        "summary": "Lee un endpoint",
         "tags": [
           "Webhooks"
         ],
@@ -28022,7 +28073,7 @@
       },
       "put": {
         "operationId": "put_zen_webhooks_By_objectId",
-        "summary": "Update name, url, events, description or headers",
+        "summary": "Actualiza un endpoint. Su name, url, events, description o headers",
         "tags": [
           "Webhooks"
         ],
@@ -28117,7 +28168,7 @@
       },
       "delete": {
         "operationId": "delete_zen_webhooks_By_objectId",
-        "summary": "Delete an endpoint",
+        "summary": "Borra un endpoint",
         "tags": [
           "Webhooks"
         ],
@@ -28207,7 +28258,7 @@
     "/zen/webhooks/{objectId}/messages": {
       "get": {
         "operationId": "get_zen_webhooks_By_objectId_messages",
-        "summary": "Latest messages of an endpoint (?status=pending|succeeded|failed)",
+        "summary": "Últimos mensajes de un endpoint. Filtro opcional ?status=pending|succeeded|failed",
         "tags": [
           "Webhooks"
         ],
@@ -28304,7 +28355,7 @@
     "/zen/webhooks/{objectId}/messages/{messageId}/attempts": {
       "get": {
         "operationId": "get_zen_webhooks_By_objectId_messages_By_messageId_attempts",
-        "summary": "Delivery attempts of a message",
+        "summary": "Intentos de entrega de un mensaje",
         "tags": [
           "Webhooks"
         ],
@@ -28410,7 +28461,7 @@
     "/zen/webhooks/{objectId}/messages/{messageId}/redeliver": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_messages_By_messageId_redeliver",
-        "summary": "Deliver a message again (same webhook-id)",
+        "summary": "Entrega de nuevo un mensaje. Con el mismo webhook-id",
         "tags": [
           "Webhooks"
         ],
@@ -28516,7 +28567,7 @@
     "/zen/webhooks/{objectId}/pause": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_pause",
-        "summary": "Pause deliveries (messages wait until resume)",
+        "summary": "Pausa las entregas. Los mensajes esperan hasta que se reanudan",
         "tags": [
           "Webhooks"
         ],
@@ -28613,7 +28664,7 @@
     "/zen/webhooks/{objectId}/recover": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_recover",
-        "summary": "Requeue the failed messages created since a date ({ since })",
+        "summary": "Vuelve a encolar los mensajes fallidos. Los creados desde una fecha: { since }",
         "tags": [
           "Webhooks"
         ],
@@ -28710,7 +28761,7 @@
     "/zen/webhooks/{objectId}/resume": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_resume",
-        "summary": "Resume, or re-enable a disabled endpoint",
+        "summary": "Reanuda un endpoint. O vuelve a activar uno desactivado",
         "tags": [
           "Webhooks"
         ],
@@ -28807,7 +28858,7 @@
     "/zen/webhooks/{objectId}/rotate-secret": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_rotate_secret",
-        "summary": "New secret, returned once. The previous one keeps signing for graceHours (default 24)",
+        "summary": "Rota el secreto de un endpoint. El nuevo se devuelve una sola vez. El anterior sigue firmando durante graceHours (24 por defecto)",
         "tags": [
           "Webhooks"
         ],
@@ -28904,7 +28955,7 @@
     "/zen/webhooks/{objectId}/test": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_test",
-        "summary": "Send a webhook.test message",
+        "summary": "Envía un mensaje webhook.test",
         "tags": [
           "Webhooks"
         ],
@@ -29001,7 +29052,7 @@
     "/zen/webhooks/{objectId}/verify": {
       "post": {
         "operationId": "post_zen_webhooks_By_objectId_verify",
-        "summary": "Endpoint verification (Standard Webhooks): send a challenge; a correct answer activates an unverified endpoint",
+        "summary": "Verifica un endpoint (Standard Webhooks). Envía un challenge; una respuesta correcta activa un endpoint sin verificar",
         "tags": [
           "Webhooks"
         ],
@@ -29098,7 +29149,7 @@
     "/zen/workspace/invitations/accept": {
       "post": {
         "operationId": "post_zen_workspace_invitations_accept",
-        "summary": "Aceptar Invitación",
+        "summary": "Acepta una invitación",
         "tags": [
           "Workspace"
         ],
@@ -29187,7 +29238,7 @@
     "/zen/workspace/members/{objectId}": {
       "get": {
         "operationId": "get_zen_workspace_members_By_objectId",
-        "summary": "Obtener Miembro por ID",
+        "summary": "Lee un miembro",
         "tags": [
           "Workspace"
         ],
@@ -29285,7 +29336,7 @@
       },
       "put": {
         "operationId": "put_zen_workspace_members_By_objectId",
-        "summary": "Actualizar rol/estado del Miembro",
+        "summary": "Actualiza el rol o el estado de un miembro",
         "tags": [
           "Workspace"
         ],
@@ -29383,7 +29434,7 @@
       },
       "delete": {
         "operationId": "delete_zen_workspace_members_By_objectId",
-        "summary": "Eliminar Miembro del Workspace",
+        "summary": "Quita un miembro del workspace",
         "tags": [
           "Workspace"
         ],
@@ -29476,7 +29527,7 @@
     "/zen/workspace/{workspaceId}/invitations": {
       "post": {
         "operationId": "post_zen_workspace_By_workspaceId_invitations",
-        "summary": "Invitar Miembro al Workspace",
+        "summary": "Invita a un miembro al workspace",
         "tags": [
           "Workspace"
         ],
@@ -29576,7 +29627,7 @@
     "/zen/workspace/{workspaceId}/members": {
       "get": {
         "operationId": "get_zen_workspace_By_workspaceId_members",
-        "summary": "Listar Miembros del Workspace",
+        "summary": "Lista los miembros del workspace",
         "tags": [
           "Workspace"
         ],
@@ -29676,8 +29727,8 @@
     "/openapi.json": {
       "get": {
         "operationId": "get_openapi_json",
-        "summary": "OpenAPI Spec (JSON)",
-        "description": "Returns the full OpenAPI v3.1 spec for this Zenith instance.",
+        "summary": "Especificación OpenAPI (JSON)",
+        "description": "La especificación OpenAPI 3.1 completa de esta instancia de Zenith.",
         "tags": [
           "Meta"
         ],
@@ -29693,7 +29744,7 @@
       "get": {
         "operationId": "get_swagger_ui",
         "summary": "Swagger UI",
-        "description": "Interactive Swagger documentation UI.",
+        "description": "Documentación interactiva con Swagger UI.",
         "tags": [
           "Meta"
         ],

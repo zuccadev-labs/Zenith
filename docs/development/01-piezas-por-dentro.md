@@ -34,7 +34,7 @@ que publica una capacidad. Qué piezas hay y cómo se encienden está en
 
 ### `barrits build`
 
-`deno task barrits build .` describe hoy 70 traits: los 62 de `src/traits/` y 8 de fuera (los adaptadores de
+`deno task barrits build .` describe hoy 71 traits: los 63 de `src/traits/` y 8 de fuera (los adaptadores de
 `src/adapters/` y `src/core/server.trait.ts`). barrits 0.3.1 solo lee los JSDoc bajo una carpeta `traits/`, así que
 `barrits.config.ts` pasa esos 8 como `contracts.traits`, leídos de su mismo JSDoc. El CLI además exige una carpeta
 `barrits/`; por eso existe `zenith-backend/barrits/`, vacía. El trait de las funciones de tiempo de ejecución

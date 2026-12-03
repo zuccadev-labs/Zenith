@@ -92,9 +92,9 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
         access: "public",
         _openapi: {
           tag: "Media",
-          summary: "Media room signaling (WebSocket)",
+          summary: "Señalización de una sala de medios (WebSocket)",
           description:
-            "Upgrade to a WebSocket: join with a user session, then offers, answers and ICE candidates are relayed only to their target in the same room. peer_joined and peer_left announce the members.",
+            "Pasa a WebSocket: se entra con una sesión de usuario y luego las ofertas, respuestas y candidatos ICE se reenvían solo a su destinatario en la misma sala. peer_joined y peer_left anuncian a los miembros.",
           parameters: [
             { name: "roomId", in: "path", required: true, schema: { type: "string" } },
             { name: "appId", in: "query", schema: { type: "string" } },
@@ -112,7 +112,7 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
         method: "POST" as const,
         path: "/streams/:channelId/start",
         _openapi: {
-          summary: "Start a live media stream",
+          summary: "Inicia un stream en directo",
           parameters: [{
             name: "channelId",
             in: "path",
@@ -134,7 +134,7 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
         method: "POST" as const,
         path: "/streams/:channelId/stop",
         _openapi: {
-          summary: "Stop a live media stream",
+          summary: "Detiene un stream en directo",
           parameters: [{
             name: "channelId",
             in: "path",
@@ -162,7 +162,7 @@ https://cdn.zenith.example/streams/${channelId}/segment-1.ts
         method: "GET" as const,
         path: "/streams/:channelId/manifest.m3u8",
         _openapi: {
-          summary: "Get HLS manifest for a stream",
+          summary: "Lee el manifiesto HLS de un stream",
           parameters: [{
             name: "channelId",
             in: "path",

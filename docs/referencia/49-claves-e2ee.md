@@ -15,19 +15,19 @@ Claves públicas por dispositivo para el cifrado de extremo a extremo.
 Pieza opcional: estas rutas se montan con `features.e2ee_media: true` en `zen.config.ts`.
 :::
 
-| Operación                                                             | Ruta                        | Acceso  |
-| --------------------------------------------------------------------- | --------------------------- | ------- |
-| [Publish the caller's public key for a device](#post-e2ee-keys)       | `POST /e2ee/keys`           | Usuario |
-| [Revoke one of the caller's keys](#delete-e2ee-keys-keyid)            | `DELETE /e2ee/keys/{keyId}` | Usuario |
-| [Active public keys of a user, one per device](#get-e2ee-keys-userid) | `GET /e2ee/keys/{userId}`   | Usuario |
+| Operación                                                                 | Ruta                        | Acceso  |
+| ------------------------------------------------------------------------- | --------------------------- | ------- |
+| [Publica la clave pública de un dispositivo del usuario](#post-e2ee-keys) | `POST /e2ee/keys`           | Usuario |
+| [Revoca una clave del usuario](#delete-e2ee-keys-keyid)                   | `DELETE /e2ee/keys/{keyId}` | Usuario |
+| [Lista las claves públicas activas de un usuario](#get-e2ee-keys-userid)  | `GET /e2ee/keys/{userId}`   | Usuario |
 
-## Publish the caller's public key for a device {#post-e2ee-keys}
+## Publica la clave pública de un dispositivo del usuario {#post-e2ee-keys}
 
 `POST /e2ee/keys`
 
 **Acceso:** usuario con sesión.
 
-Publish the caller's public key for a device (`{ publicKey: SPKI base64 | JWK, algorithm, deviceId? }`); rotates that device's previous key
+Cuerpo: `{ publicKey: SPKI base64 | JWK, algorithm, deviceId? }`. Sustituye la clave anterior de ese dispositivo.
 
 La especificación no describe el cuerpo.
 
@@ -42,13 +42,13 @@ curl -X POST "http://localhost:1337/e2ee/keys" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Revoke one of the caller's keys {#delete-e2ee-keys-keyid}
+## Revoca una clave del usuario {#delete-e2ee-keys-keyid}
 
 `DELETE /e2ee/keys/{keyId}`
 
 **Acceso:** usuario con sesión.
 
-Revoke one of the caller's keys (a lost device)
+Para un dispositivo perdido.
 
 **Parámetros**
 
@@ -67,13 +67,13 @@ curl -X DELETE "http://localhost:1337/e2ee/keys/<keyId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Active public keys of a user, one per device {#get-e2ee-keys-userid}
+## Lista las claves públicas activas de un usuario {#get-e2ee-keys-userid}
 
 `GET /e2ee/keys/{userId}`
 
 **Acceso:** usuario con sesión.
 
-Active public keys of a user, one per device (publicKey: the newest)
+Una por dispositivo; publicKey es la más reciente.
 
 **Parámetros**
 

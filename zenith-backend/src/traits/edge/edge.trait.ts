@@ -72,7 +72,7 @@ export const EdgeTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/edge/deploy",
-        _openapi: { summary: "Deploy a WASM module to the edge" },
+        _openapi: { summary: "Despliega un módulo WASM en el edge" },
         handler: async (req: Request) => {
           const body = await req.json() as { name: string; bytes: string; entrypoint?: string };
           const bytes = Uint8Array.from(atob(body.bytes), (c) => c.charCodeAt(0));
@@ -89,7 +89,7 @@ export const EdgeTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/edge/invoke/:moduleName/:functionName",
         _openapi: {
-          summary: "Invoke a WASM function",
+          summary: "Invoca una función WASM",
           parameters: [{
             name: "moduleName",
             in: "path",

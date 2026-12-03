@@ -12,7 +12,6 @@ import { cloudStub, queryDb, schemaOf } from "./_query_db.ts";
 type Doc = Record<string, any>;
 const ana = { user: { objectId: "u1", roles: [] } };
 const ben = { user: { objectId: "u2", roles: [] } };
-const master = { master: true };
 const ptr = (className: string, objectId: string) => ({ __type: "Pointer", className, objectId });
 const mine = (id: string) => ({ [id]: { r: true, w: true } });
 

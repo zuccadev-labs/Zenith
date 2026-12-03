@@ -156,7 +156,7 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/cache/:key",
         _openapi: {
-          summary: "Get a cache value",
+          summary: "Lee un valor de la caché",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -178,7 +178,7 @@ export const CacheTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/cache/:key",
         _openapi: {
-          summary: "Invalidate a cache key",
+          summary: "Invalida una clave de la caché",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

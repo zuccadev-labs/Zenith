@@ -289,8 +289,9 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           path: "/queue/enqueue",
           access: "master" as const,
           _openapi: {
-            summary:
-              "Enqueue a background job: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }",
+            summary: "Encola un trabajo en segundo plano",
+            description:
+              "Cuerpo: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }.",
             tags: ["Queue"],
           },
           handler: async (req: Request) => {
@@ -316,7 +317,8 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           path: "/queue/jobs",
           access: "master" as const,
           _openapi: {
-            summary: "List jobs (?status=pending|running|completed|failed)",
+            summary: "Lista los trabajos de la cola",
+            description: "Filtro opcional ?status=pending|running|completed|failed.",
             tags: ["Queue"],
           },
           handler: async (req: Request) => {
@@ -331,7 +333,11 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           method: "POST" as const,
           path: "/queue/jobs/:jobId/retry",
           access: "master" as const,
-          _openapi: { summary: "Requeue a failed job (dead-letter)", tags: ["Queue"] },
+          _openapi: {
+            summary: "Vuelve a encolar un trabajo fallido",
+            description: "Lo saca de la cola de fallidos (dead-letter).",
+            tags: ["Queue"],
+          },
           handler: async (_req: Request, ctx: any) =>
             json(await traitApi.retry(String(ctx?.params?.jobId ?? ""))),
         },

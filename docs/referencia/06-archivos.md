@@ -11,14 +11,14 @@ generado: zen generate docs
 
 Subir, descargar y borrar archivos, y descargarlos con una URL firmada.
 
-| Operación                                                            | Ruta                               | Acceso  |
-| -------------------------------------------------------------------- | ---------------------------------- | ------- |
-| [Download a file by name](#get-files-filename)                       | `GET /files/{filename}`            | Master  |
-| [Upload a file](#post-files-filename)                                | `POST /files/{filename}`           | Pública |
-| [Delete a file by name](#delete-files-filename)                      | `DELETE /files/{filename}`         | Master  |
-| [Download a file through a signed URL](#get-files-objectid-filename) | `GET /files/{objectId}/{filename}` | Pública |
+| Operación                                                               | Ruta                               | Acceso  |
+| ----------------------------------------------------------------------- | ---------------------------------- | ------- |
+| [Descarga un archivo por su nombre](#get-files-filename)                | `GET /files/{filename}`            | Master  |
+| [Sube un archivo](#post-files-filename)                                 | `POST /files/{filename}`           | Pública |
+| [Borra un archivo por su nombre](#delete-files-filename)                | `DELETE /files/{filename}`         | Master  |
+| [Descarga un archivo con una URL firmada](#get-files-objectid-filename) | `GET /files/{objectId}/{filename}` | Pública |
 
-## Download a file by name {#get-files-filename}
+## Descarga un archivo por su nombre {#get-files-filename}
 
 `GET /files/{filename}`
 
@@ -45,13 +45,13 @@ curl "http://localhost:1337/files/<filename>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Upload a file {#post-files-filename}
+## Sube un archivo {#post-files-filename}
 
 `POST /files/{filename}`
 
 **Acceso:** pública, sin credenciales.
 
-Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it
+Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.
 
 **Parámetros**
 
@@ -75,7 +75,7 @@ curl -X POST "http://localhost:1337/files/<filename>" \
   --data-binary @archivo
 ```
 
-## Delete a file by name {#delete-files-filename}
+## Borra un archivo por su nombre {#delete-files-filename}
 
 `DELETE /files/{filename}`
 
@@ -102,13 +102,13 @@ curl -X DELETE "http://localhost:1337/files/<filename>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Download a file through a signed URL {#get-files-objectid-filename}
+## Descarga un archivo con una URL firmada {#get-files-objectid-filename}
 
 `GET /files/{objectId}/{filename}`
 
 **Acceso:** pública, sin credenciales.
 
-Download a file through a signed URL (expires, sig); 403 if the signature is invalid or expired
+La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado.
 
 **Parámetros**
 

@@ -823,56 +823,61 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     const email_routes = [
       // Channels
-      route("GET", "/zen/email/channels", "Listar canales de email", async (_r, c) => {
+      route("GET", "/zen/email/channels", "Lista los canales de email", async (_r, c) => {
         const { results } = await api.listChannels(c);
         return jsonRes({ results: results.map(publicChannel) });
       }),
       route(
         "POST",
         "/zen/email/channels",
-        "Crear canal IMAP/SMTP",
+        "Crea un canal IMAP/SMTP",
         async (r, c) => jsonRes(publicChannel(await api.createChannel(await r.json(), c)), 201),
       ),
       route(
         "PUT",
         "/zen/email/channels/:objectId",
-        "Actualizar canal",
+        "Actualiza un canal de email",
         async (r, c, p) =>
           jsonRes(publicChannel(await api.updateChannel(p.objectId, await r.json(), c))),
       ),
-      route("DELETE", "/zen/email/channels/:objectId", "Eliminar canal", async (_r, c, p) => {
-        await api.deleteChannel(p.objectId, c);
-        return new Response(null, { status: 204 });
-      }),
+      route(
+        "DELETE",
+        "/zen/email/channels/:objectId",
+        "Borra un canal de email",
+        async (_r, c, p) => {
+          await api.deleteChannel(p.objectId, c);
+          return new Response(null, { status: 204 });
+        },
+      ),
       route(
         "POST",
         "/zen/email/channels/:objectId/sync",
-        "Forzar sync de canal",
+        "Sincroniza ya un canal de email",
         async (_r, c, p) => jsonRes(await api.syncChannelFor(p.objectId, c)),
       ),
       // Threads
       route(
         "GET",
         "/zen/email/threads",
-        "Listar hilos de email",
+        "Lista los hilos de email",
         async (r, c) => jsonRes(await api.listThreads(queryParams(new URL(r.url)), c)),
       ),
       route(
         "GET",
         "/zen/email/threads/:objectId",
-        "Obtener hilo",
+        "Lee un hilo de email",
         async (_r, c, p) => jsonRes(await api.getThread(p.objectId, c)),
       ),
       route(
         "POST",
         "/zen/email/threads/:objectId/close",
-        "Cerrar hilo",
+        "Cierra un hilo",
         async (_r, c, p) => jsonRes(await api.closeThread(p.objectId, c)),
       ),
       route(
         "POST",
         "/zen/email/threads/:objectId/assign",
-        "Asignar hilo a usuario",
+        "Asigna un hilo a un usuario",
         async (r, c, p) => {
           const b = await r.json();
           return jsonRes(await api.assignThread(p.objectId, b?.userId, c));
@@ -889,7 +894,7 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "POST",
         "/zen/email/send",
-        "Enviar email outbound",
+        "Envía un email",
         async (r, c) => jsonRes(await api.send(await r.json(), c), 201),
       ),
     ];

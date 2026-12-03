@@ -144,7 +144,7 @@ export const WorkflowTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/workflows",
-        _openapi: { summary: "Define a new workflow" },
+        _openapi: { summary: "Define un workflow" },
         handler: async (req: Request) => {
           const body = await req.json() as { name: string; trigger: any; actions: any[] };
           traitApi.defineWorkflow(body.name, { trigger: body.trigger, actions: body.actions });
@@ -158,7 +158,7 @@ export const WorkflowTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/workflows/:name/execute",
         _openapi: {
-          summary: "Manually trigger a workflow",
+          summary: "Lanza un workflow a mano",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

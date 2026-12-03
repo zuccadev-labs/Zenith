@@ -11,12 +11,12 @@ generado: zen generate docs
 
 Ejecutar comandos de una lista permitida y consultar el historial.
 
-| Operación                                               | Ruta                 | Acceso |
-| ------------------------------------------------------- | -------------------- | ------ |
-| [Execute a whitelisted shell command](#post-shell-exec) | `POST /shell/exec`   | Master |
-| [Get shell execution history](#get-shell-history)       | `GET /shell/history` | Master |
+| Operación                                                   | Ruta                 | Acceso |
+| ----------------------------------------------------------- | -------------------- | ------ |
+| [Ejecuta un comando de shell permitido](#post-shell-exec)   | `POST /shell/exec`   | Master |
+| [Lee el historial de comandos de shell](#get-shell-history) | `GET /shell/history` | Master |
 
-## Execute a whitelisted shell command {#post-shell-exec}
+## Ejecuta un comando de shell permitido {#post-shell-exec}
 
 `POST /shell/exec`
 
@@ -46,7 +46,7 @@ curl -X POST "http://localhost:1337/shell/exec" \
 La master key solo se acepta desde localhost.
 :::
 
-## Get shell execution history {#get-shell-history}
+## Lee el historial de comandos de shell {#get-shell-history}
 
 `GET /shell/history`
 

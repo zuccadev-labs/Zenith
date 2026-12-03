@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 
-| Operación                                                                           | Ruta                            | Acceso |
-| ----------------------------------------------------------------------------------- | ------------------------------- | ------ |
-| [List all registered schemas](#get-schemas)                                         | `GET /schemas`                  | Master |
-| [Get the schema for a class](#get-schemas-classname)                                | `GET /schemas/{className}`      | Master |
-| [Create or replace the schema of a class](#post-schemas-classname)                  | `POST /schemas/{className}`     | Master |
-| [Update a schema](#put-schemas-classname)                                           | `PUT /schemas/{className}`      | Master |
-| [Delete an empty class](#delete-schemas-classname)                                  | `DELETE /schemas/{className}`   | Master |
-| [Revert the last applied migrations](#post-zen-migrations-rollback)                 | `POST /zen/migrations/rollback` | Master |
-| [Apply the pending migrations, in name order](#post-zen-migrations-run)             | `POST /zen/migrations/run`      | Master |
-| [Registered migrations and whether each one is applied](#get-zen-migrations-status) | `GET /zen/migrations/status`    | Master |
+| Operación                                                                   | Ruta                            | Acceso |
+| --------------------------------------------------------------------------- | ------------------------------- | ------ |
+| [Lista los esquemas](#get-schemas)                                          | `GET /schemas`                  | Master |
+| [Lee el esquema de una clase](#get-schemas-classname)                       | `GET /schemas/{className}`      | Master |
+| [Crea o sustituye el esquema de una clase](#post-schemas-classname)         | `POST /schemas/{className}`     | Master |
+| [Actualiza un esquema](#put-schemas-classname)                              | `PUT /schemas/{className}`      | Master |
+| [Borra una clase vacía](#delete-schemas-classname)                          | `DELETE /schemas/{className}`   | Master |
+| [Revierte las últimas migraciones aplicadas](#post-zen-migrations-rollback) | `POST /zen/migrations/rollback` | Master |
+| [Aplica las migraciones pendientes](#post-zen-migrations-run)               | `POST /zen/migrations/run`      | Master |
+| [Migraciones registradas y si están aplicadas](#get-zen-migrations-status)  | `GET /zen/migrations/status`    | Master |
 
-## List all registered schemas {#get-schemas}
+## Lista los esquemas {#get-schemas}
 
 `GET /schemas`
 
@@ -43,7 +43,7 @@ curl "http://localhost:1337/schemas" \
 La master key solo se acepta desde localhost.
 :::
 
-## Get the schema for a class {#get-schemas-classname}
+## Lee el esquema de una clase {#get-schemas-classname}
 
 `GET /schemas/{className}`
 
@@ -70,13 +70,13 @@ curl "http://localhost:1337/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Create or replace the schema of a class {#post-schemas-classname}
+## Crea o sustituye el esquema de una clase {#post-schemas-classname}
 
 `POST /schemas/{className}`
 
 **Acceso:** master key.
 
-Create or replace the schema of a class (fields, classLevelPermissions, indexes)
+Campos, classLevelPermissions e índices.
 
 **Parámetros**
 
@@ -110,13 +110,13 @@ curl -X POST "http://localhost:1337/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Update a schema {#put-schemas-classname}
+## Actualiza un esquema {#put-schemas-classname}
 
 `PUT /schemas/{className}`
 
 **Acceso:** master key.
 
-Update a schema: add fields (or remove them with `{"__op": "Delete"}`), classLevelPermissions, indexes
+Añade campos (o los quita con `{"__op": "Delete"}`), classLevelPermissions e índices.
 
 **Parámetros**
 
@@ -150,13 +150,13 @@ curl -X PUT "http://localhost:1337/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Delete an empty class {#delete-schemas-classname}
+## Borra una clase vacía {#delete-schemas-classname}
 
 `DELETE /schemas/{className}`
 
 **Acceso:** master key.
 
-Delete an empty class: its schema and its collection (255 if it has objects)
+Borra su esquema y su colección. Responde 255 si tiene objetos.
 
 **Parámetros**
 
@@ -179,13 +179,13 @@ curl -X DELETE "http://localhost:1337/schemas/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Revert the last applied migrations {#post-zen-migrations-rollback}
+## Revierte las últimas migraciones aplicadas {#post-zen-migrations-rollback}
 
 `POST /zen/migrations/rollback`
 
 **Acceso:** master key.
 
-Revert the last applied migrations (body: `{ steps }`, 1 by default)
+Cuerpo: `{ steps }`, 1 por defecto.
 
 La especificación no describe el cuerpo.
 
@@ -204,11 +204,13 @@ curl -X POST "http://localhost:1337/zen/migrations/rollback" \
 La master key solo se acepta desde localhost.
 :::
 
-## Apply the pending migrations, in name order {#post-zen-migrations-run}
+## Aplica las migraciones pendientes {#post-zen-migrations-run}
 
 `POST /zen/migrations/run`
 
 **Acceso:** master key.
+
+Por orden de nombre.
 
 La especificación no describe el cuerpo.
 
@@ -227,7 +229,7 @@ curl -X POST "http://localhost:1337/zen/migrations/run" \
 La master key solo se acepta desde localhost.
 :::
 
-## Registered migrations and whether each one is applied {#get-zen-migrations-status}
+## Migraciones registradas y si están aplicadas {#get-zen-migrations-status}
 
 `GET /zen/migrations/status`
 

@@ -321,7 +321,7 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "GET" as const,
         path: "/zen/plugins/catalog",
-        _openapi: { summary: "Explorar catálogo de plugins", tags: ["Plugins"] },
+        _openapi: { summary: "Lista el catálogo de plugins", tags: ["Plugins"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             return jsonRes(await api.listCatalog(queryParams(new URL(req.url))));
@@ -334,13 +334,13 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "GET" as const,
         path: "/zen/plugins/installed",
-        _openapi: { summary: "Listar plugins instalados", tags: ["Plugins"] },
+        _openapi: { summary: "Lista los plugins instalados", tags: ["Plugins"] },
         handler: (_req: Request, _ctx: any) => jsonRes(api.listInstalled()),
       },
       {
         method: "GET" as const,
         path: "/zen/plugins/installed/:pluginId",
-        _openapi: { summary: "Obtener estado de un plugin instalado", tags: ["Plugins"] },
+        _openapi: { summary: "Lee el estado de un plugin instalado", tags: ["Plugins"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId", req.url)!;
@@ -353,7 +353,11 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "POST" as const,
         path: "/zen/plugins/install",
-        _openapi: { summary: "Instalar plugin (CLI: zen plugin install)", tags: ["Plugins"] },
+        _openapi: {
+          summary: "Instala un plugin",
+          description: "Desde la CLI: zen plugin install.",
+          tags: ["Plugins"],
+        },
         handler: async (req: Request, _ctx: any) => {
           try {
             const b = await req.json();
@@ -366,7 +370,7 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "POST" as const,
         path: "/zen/plugins/installed/:pluginId/enable",
-        _openapi: { summary: "Activar plugin desactivado", tags: ["Plugins"] },
+        _openapi: { summary: "Activa un plugin desactivado", tags: ["Plugins"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId/enable", req.url)!;
@@ -379,7 +383,7 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "POST" as const,
         path: "/zen/plugins/installed/:pluginId/disable",
-        _openapi: { summary: "Desactivar plugin", tags: ["Plugins"] },
+        _openapi: { summary: "Desactiva un plugin", tags: ["Plugins"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId/disable", req.url)!;
@@ -392,7 +396,10 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "PUT" as const,
         path: "/zen/plugins/installed/:pluginId/config",
-        _openapi: { summary: "Actualizar configuración de un plugin instalado", tags: ["Plugins"] },
+        _openapi: {
+          summary: "Actualiza la configuración de un plugin instalado",
+          tags: ["Plugins"],
+        },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId/config", req.url)!;
@@ -407,7 +414,7 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
       {
         method: "DELETE" as const,
         path: "/zen/plugins/installed/:pluginId",
-        _openapi: { summary: "Desinstalar plugin", tags: ["Plugins"] },
+        _openapi: { summary: "Desinstala un plugin", tags: ["Plugins"] },
         handler: async (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId", req.url)!;

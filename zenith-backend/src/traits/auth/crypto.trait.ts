@@ -159,7 +159,7 @@ export const CryptoTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/crypto/hash",
         _openapi: {
-          summary: "Hash password with Argon2id",
+          summary: "Calcula el hash de una contraseña con Argon2id",
           requestBody: {
             content: {
               "application/json": {
@@ -191,7 +191,7 @@ export const CryptoTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/crypto/hmac",
         _openapi: {
-          summary: "Sign message with HMAC-SHA256/512",
+          summary: "Firma un mensaje con HMAC-SHA256/512",
           requestBody: {
             content: {
               "application/json": {

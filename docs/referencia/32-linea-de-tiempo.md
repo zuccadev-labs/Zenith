@@ -11,17 +11,17 @@ generado: zen generate docs
 
 La actividad de un registro: notas, tareas, comentarios, adjuntos y actividades.
 
-| Operación                                                               | Ruta                                       | Acceso  |
-| ----------------------------------------------------------------------- | ------------------------------------------ | ------- |
-| [Timeline unificado de un record](#get-zen-timeline-classname-objectid) | `GET /zen/timeline/{className}/{objectId}` | Usuario |
+| Operación                                                              | Ruta                                       | Acceso  |
+| ---------------------------------------------------------------------- | ------------------------------------------ | ------- |
+| [Línea de tiempo de un registro](#get-zen-timeline-classname-objectid) | `GET /zen/timeline/{className}/{objectId}` | Usuario |
 
-## Timeline unificado de un record {#get-zen-timeline-classname-objectid}
+## Línea de tiempo de un registro {#get-zen-timeline-classname-objectid}
 
 `GET /zen/timeline/{className}/{objectId}`
 
 **Acceso:** usuario con sesión.
 
-Timeline unificado de un record (Notes/Tasks/Comments/Attachments/Activities)
+Notas, tareas, comentarios, adjuntos y actividades juntos.
 
 **Parámetros**
 

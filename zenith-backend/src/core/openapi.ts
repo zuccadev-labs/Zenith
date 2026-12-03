@@ -589,7 +589,7 @@ function routeSpec(method: string, path: string): RouteSpec {
   // ── OpenAPI itself ───────────────────────────────────────────────
   if (path === "/openapi.json") {
     return {
-      summary: "OpenAPI Spec",
+      summary: "Especificación OpenAPI",
       description: "Returns this OpenAPI v3.1 specification as JSON.",
       tags: ["Meta"],
       responses: { "200": { description: "OpenAPI spec JSON" } },
@@ -599,7 +599,7 @@ function routeSpec(method: string, path: string): RouteSpec {
   if (path === "/swagger") {
     return {
       summary: "Swagger UI",
-      description: "Interactive Swagger UI for this Zenith API.",
+      description: "Swagger UI interactivo de esta API de Zenith.",
       tags: ["Meta"],
       responses: { "200": { description: "Swagger HTML page" } },
     };
@@ -664,8 +664,8 @@ export function generateOpenApiSchema(
   spec.paths["/openapi.json"] = {
     get: {
       operationId: "get_openapi_json",
-      summary: "OpenAPI Spec (JSON)",
-      description: "Returns the full OpenAPI v3.1 spec for this Zenith instance.",
+      summary: "Especificación OpenAPI (JSON)",
+      description: "La especificación OpenAPI 3.1 completa de esta instancia de Zenith.",
       tags: ["Meta"],
       parameters: [],
       responses: { "200": { description: "OpenAPI JSON spec" } },
@@ -676,7 +676,7 @@ export function generateOpenApiSchema(
     get: {
       operationId: "get_swagger_ui",
       summary: "Swagger UI",
-      description: "Interactive Swagger documentation UI.",
+      description: "Documentación interactiva con Swagger UI.",
       tags: ["Meta"],
       parameters: [],
       responses: { "200": { description: "HTML Swagger UI" } },

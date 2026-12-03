@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Consultas y mutaciones GraphQL sobre el CRUD, con los permisos de quien llama.
 
-| Operación                                       | Ruta            | Acceso  |
-| ----------------------------------------------- | --------------- | ------- |
-| [GraphQL GET endpoint](#get-graphql)            | `GET /graphql`  | Usuario |
-| [GraphQL endpoint over the CRUD](#post-graphql) | `POST /graphql` | Usuario |
+| Operación                              | Ruta            | Acceso  |
+| -------------------------------------- | --------------- | ------- |
+| [GraphQL por GET](#get-graphql)        | `GET /graphql`  | Usuario |
+| [GraphQL sobre el CRUD](#post-graphql) | `POST /graphql` | Usuario |
 
-## GraphQL GET endpoint {#get-graphql}
+## GraphQL por GET {#get-graphql}
 
 `GET /graphql`
 
 **Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
 
-GraphQL GET endpoint (queries only)
+Solo consultas.
 
 **Respuestas**
 
@@ -35,13 +35,13 @@ curl "http://localhost:1337/graphql" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## GraphQL endpoint over the CRUD {#post-graphql}
+## GraphQL sobre el CRUD {#post-graphql}
 
 `POST /graphql`
 
 **Acceso:** usuario con sesión o API key con el scope de la operación (`data:read`, `data:create`, `data:write` o `data:delete`; `users:read` o `users:write` en `_User`).
 
-GraphQL endpoint over the CRUD (as the caller)
+Con los permisos de quien llama.
 
 La especificación no describe el cuerpo.
 

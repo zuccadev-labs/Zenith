@@ -11,22 +11,22 @@ generado: zen generate docs
 
 Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 
-| Operación                           | Ruta               | Acceso  |
-| ----------------------------------- | ------------------ | ------- |
-| [Refused](#get-login)               | `GET /login`       | Pública |
-| [Log in](#post-login)               | `POST /login`      | Pública |
-| [Log out](#post-logout)             | `POST /logout`     | Pública |
-| [Current session](#get-sessions-me) | `GET /sessions/me` | Pública |
-| [Sign up](#post-users)              | `POST /users`      | Pública |
-| [Current user](#get-users-me)       | `GET /users/me`    | Pública |
+| Operación                          | Ruta               | Acceso  |
+| ---------------------------------- | ------------------ | ------- |
+| [Rechazado](#get-login)            | `GET /login`       | Pública |
+| [Inicia sesión](#post-login)       | `POST /login`      | Pública |
+| [Cierra la sesión](#post-logout)   | `POST /logout`     | Pública |
+| [Sesión actual](#get-sessions-me)  | `GET /sessions/me` | Pública |
+| [Registra un usuario](#post-users) | `POST /users`      | Pública |
+| [Usuario actual](#get-users-me)    | `GET /users/me`    | Pública |
 
-## Refused {#get-login}
+## Rechazado {#get-login}
 
 `GET /login`
 
 **Acceso:** pública, sin credenciales.
 
-Refused: send the credentials with POST /login
+Las credenciales van con POST /login.
 
 **Respuestas**
 
@@ -38,13 +38,13 @@ curl "http://localhost:1337/login" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Log in {#post-login}
+## Inicia sesión {#post-login}
 
 `POST /login`
 
 **Acceso:** pública, sin credenciales.
 
-Log in (username or email, password)
+Con username o email y password.
 
 La especificación no describe el cuerpo.
 
@@ -58,13 +58,13 @@ curl -X POST "http://localhost:1337/login" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Log out {#post-logout}
+## Cierra la sesión {#post-logout}
 
 `POST /logout`
 
 **Acceso:** pública, sin credenciales.
 
-Log out (ends the engine-auth session too)
+Cierra también la sesión de engine-auth.
 
 La especificación no describe el cuerpo.
 
@@ -78,13 +78,13 @@ curl -X POST "http://localhost:1337/logout" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Current session {#get-sessions-me}
+## Sesión actual {#get-sessions-me}
 
 `GET /sessions/me`
 
 **Acceso:** pública, sin credenciales.
 
-Current session (Parse Server)
+Sesión actual (Parse Server)
 
 **Respuestas**
 
@@ -96,13 +96,13 @@ curl "http://localhost:1337/sessions/me" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Sign up {#post-users}
+## Registra un usuario {#post-users}
 
 `POST /users`
 
 **Acceso:** pública, sin credenciales.
 
-Sign up (engine-auth account + Parse profile)
+Crea la cuenta de engine-auth y el perfil de Parse.
 
 La especificación no describe el cuerpo.
 
@@ -116,7 +116,7 @@ curl -X POST "http://localhost:1337/users" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Current user {#get-users-me}
+## Usuario actual {#get-users-me}
 
 `GET /users/me`
 

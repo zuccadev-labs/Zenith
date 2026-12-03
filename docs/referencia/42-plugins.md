@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Catálogo, instalación, configuración y estado de los plugins.
 
-| Operación                                                                                     | Ruta                                             | Acceso |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------ |
-| [Explorar catálogo de plugins](#get-zen-plugins-catalog)                                      | `GET /zen/plugins/catalog`                       | Master |
-| [Instalar plugin](#post-zen-plugins-install)                                                  | `POST /zen/plugins/install`                      | Master |
-| [Listar plugins instalados](#get-zen-plugins-installed)                                       | `GET /zen/plugins/installed`                     | Master |
-| [Obtener estado de un plugin instalado](#get-zen-plugins-installed-pluginid)                  | `GET /zen/plugins/installed/{pluginId}`          | Master |
-| [Desinstalar plugin](#delete-zen-plugins-installed-pluginid)                                  | `DELETE /zen/plugins/installed/{pluginId}`       | Master |
-| [Actualizar configuración de un plugin instalado](#put-zen-plugins-installed-pluginid-config) | `PUT /zen/plugins/installed/{pluginId}/config`   | Master |
-| [Desactivar plugin](#post-zen-plugins-installed-pluginid-disable)                             | `POST /zen/plugins/installed/{pluginId}/disable` | Master |
-| [Activar plugin desactivado](#post-zen-plugins-installed-pluginid-enable)                     | `POST /zen/plugins/installed/{pluginId}/enable`  | Master |
+| Operación                                                                                       | Ruta                                             | Acceso |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------ |
+| [Lista el catálogo de plugins](#get-zen-plugins-catalog)                                        | `GET /zen/plugins/catalog`                       | Master |
+| [Instala un plugin](#post-zen-plugins-install)                                                  | `POST /zen/plugins/install`                      | Master |
+| [Lista los plugins instalados](#get-zen-plugins-installed)                                      | `GET /zen/plugins/installed`                     | Master |
+| [Lee el estado de un plugin instalado](#get-zen-plugins-installed-pluginid)                     | `GET /zen/plugins/installed/{pluginId}`          | Master |
+| [Desinstala un plugin](#delete-zen-plugins-installed-pluginid)                                  | `DELETE /zen/plugins/installed/{pluginId}`       | Master |
+| [Actualiza la configuración de un plugin instalado](#put-zen-plugins-installed-pluginid-config) | `PUT /zen/plugins/installed/{pluginId}/config`   | Master |
+| [Desactiva un plugin](#post-zen-plugins-installed-pluginid-disable)                             | `POST /zen/plugins/installed/{pluginId}/disable` | Master |
+| [Activa un plugin desactivado](#post-zen-plugins-installed-pluginid-enable)                     | `POST /zen/plugins/installed/{pluginId}/enable`  | Master |
 
-## Explorar catálogo de plugins {#get-zen-plugins-catalog}
+## Lista el catálogo de plugins {#get-zen-plugins-catalog}
 
 `GET /zen/plugins/catalog`
 
@@ -43,13 +43,13 @@ curl "http://localhost:1337/zen/plugins/catalog" \
 La master key solo se acepta desde localhost.
 :::
 
-## Instalar plugin {#post-zen-plugins-install}
+## Instala un plugin {#post-zen-plugins-install}
 
 `POST /zen/plugins/install`
 
 **Acceso:** master key.
 
-Instalar plugin (CLI: zen plugin install)
+Desde la CLI: zen plugin install.
 
 La especificación no describe el cuerpo.
 
@@ -68,7 +68,7 @@ curl -X POST "http://localhost:1337/zen/plugins/install" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar plugins instalados {#get-zen-plugins-installed}
+## Lista los plugins instalados {#get-zen-plugins-installed}
 
 `GET /zen/plugins/installed`
 
@@ -89,7 +89,7 @@ curl "http://localhost:1337/zen/plugins/installed" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener estado de un plugin instalado {#get-zen-plugins-installed-pluginid}
+## Lee el estado de un plugin instalado {#get-zen-plugins-installed-pluginid}
 
 `GET /zen/plugins/installed/{pluginId}`
 
@@ -116,7 +116,7 @@ curl "http://localhost:1337/zen/plugins/installed/<pluginId>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Desinstalar plugin {#delete-zen-plugins-installed-pluginid}
+## Desinstala un plugin {#delete-zen-plugins-installed-pluginid}
 
 `DELETE /zen/plugins/installed/{pluginId}`
 
@@ -143,7 +143,7 @@ curl -X DELETE "http://localhost:1337/zen/plugins/installed/<pluginId>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Actualizar configuración de un plugin instalado {#put-zen-plugins-installed-pluginid-config}
+## Actualiza la configuración de un plugin instalado {#put-zen-plugins-installed-pluginid-config}
 
 `PUT /zen/plugins/installed/{pluginId}/config`
 
@@ -172,7 +172,7 @@ curl -X PUT "http://localhost:1337/zen/plugins/installed/<pluginId>/config" \
 La master key solo se acepta desde localhost.
 :::
 
-## Desactivar plugin {#post-zen-plugins-installed-pluginid-disable}
+## Desactiva un plugin {#post-zen-plugins-installed-pluginid-disable}
 
 `POST /zen/plugins/installed/{pluginId}/disable`
 
@@ -201,7 +201,7 @@ curl -X POST "http://localhost:1337/zen/plugins/installed/<pluginId>/disable" \
 La master key solo se acepta desde localhost.
 :::
 
-## Activar plugin desactivado {#post-zen-plugins-installed-pluginid-enable}
+## Activa un plugin desactivado {#post-zen-plugins-installed-pluginid-enable}
 
 `POST /zen/plugins/installed/{pluginId}/enable`
 

@@ -528,13 +528,13 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       {
         method: "GET" as const,
         path: "/zen/agents",
-        _openapi: { summary: "Listar Agentes ADK disponibles", tags: ["Agents"] },
+        _openapi: { summary: "Lista los agentes ADK", tags: ["Agents"] },
         handler: (_req: Request, _ctx: any) => jsonRes(api.listAgents()),
       },
       {
         method: "GET" as const,
         path: "/zen/agents/:agentId",
-        _openapi: { summary: "Obtener definición de un Agente", tags: ["Agents"] },
+        _openapi: { summary: "Lee la definición de un agente", tags: ["Agents"] },
         handler: (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId", req.url)!;
@@ -547,7 +547,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       {
         method: "POST" as const,
         path: "/zen/agents/:agentId/run",
-        _openapi: { summary: "Ejecutar Agente con un input", tags: ["Agents"] },
+        _openapi: { summary: "Ejecuta un agente con una entrada", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/run", req.url)!;
@@ -565,7 +565,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         access: "user" as const,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions",
-        _openapi: { summary: "Crear sesión de conversación con Agente", tags: ["Agents"] },
+        _openapi: { summary: "Crea una sesión de conversación con un agente", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions", req.url)!;
@@ -596,7 +596,8 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
         _openapi: {
-          summary: "Un turno de la sesión (uno a la vez por sesión, con su historial)",
+          summary: "Un turno de la sesión",
+          description: "Uno a la vez por sesión, con su historial.",
           tags: ["Agents"],
         },
         handler: async (req: Request, ctx: any) => {

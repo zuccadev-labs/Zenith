@@ -32,7 +32,7 @@
       "name": "Agent Orchestrator",
       "item": [
         {
-          "name": "Register a new agent",
+          "name": "Registra un agente",
           "request": {
             "method": "POST",
             "header": [
@@ -58,7 +58,7 @@
           "response": []
         },
         {
-          "name": "List registered agents",
+          "name": "Lista los agentes registrados",
           "request": {
             "method": "GET",
             "header": [
@@ -84,7 +84,7 @@
           "response": []
         },
         {
-          "name": "Execute an agent run",
+          "name": "Ejecuta un agente",
           "request": {
             "method": "POST",
             "header": [
@@ -130,7 +130,7 @@
       "name": "CRUD",
       "item": [
         {
-          "name": "Aggregate or list distinct values of a class (master key)",
+          "name": "Agrega los objetos de una clase",
           "request": {
             "method": "GET",
             "header": [
@@ -157,7 +157,7 @@
           "response": []
         },
         {
-          "name": "Run up to 50 operations in one request (not a transaction)",
+          "name": "Hasta 50 operaciones en una petición",
           "request": {
             "method": "POST",
             "header": [
@@ -179,7 +179,7 @@
           "response": []
         },
         {
-          "name": "Register this device's installation (or update it, if it already exists)",
+          "name": "Registra la instalación de este dispositivo",
           "request": {
             "method": "POST",
             "header": [
@@ -215,7 +215,7 @@
           "response": []
         },
         {
-          "name": "Get this device's installation",
+          "name": "Lee la instalación de este dispositivo",
           "request": {
             "method": "GET",
             "header": [
@@ -239,7 +239,7 @@
           "response": []
         },
         {
-          "name": "Update this device's installation",
+          "name": "Actualiza la instalación de este dispositivo",
           "request": {
             "method": "PUT",
             "header": [
@@ -276,7 +276,7 @@
           "response": []
         },
         {
-          "name": "List objects in a class",
+          "name": "Lista los objetos de una clase",
           "request": {
             "method": "GET",
             "header": [
@@ -299,7 +299,7 @@
           "response": []
         },
         {
-          "name": "Create a new object",
+          "name": "Crea un objeto",
           "request": {
             "method": "POST",
             "header": [
@@ -335,7 +335,7 @@
           "response": []
         },
         {
-          "name": "Get a single object",
+          "name": "Lee un objeto",
           "request": {
             "method": "GET",
             "header": [
@@ -359,7 +359,7 @@
           "response": []
         },
         {
-          "name": "Update an object",
+          "name": "Actualiza un objeto",
           "request": {
             "method": "PUT",
             "header": [
@@ -396,7 +396,7 @@
           "response": []
         },
         {
-          "name": "Delete an object",
+          "name": "Borra un objeto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -420,7 +420,7 @@
           "response": []
         },
         {
-          "name": "Atomic increment on a numeric field",
+          "name": "Incrementa un campo numérico de forma atómica",
           "request": {
             "method": "POST",
             "header": [
@@ -463,7 +463,7 @@
       "name": "Ai",
       "item": [
         {
-          "name": "Send a chat completion request",
+          "name": "Envía una petición de chat a un modelo",
           "request": {
             "method": "POST",
             "header": [
@@ -490,7 +490,7 @@
           "response": []
         },
         {
-          "name": "Retrieval-Augmented Generation",
+          "name": "Responde con generación aumentada por recuperación (RAG)",
           "request": {
             "method": "POST",
             "header": [
@@ -522,7 +522,7 @@
       "name": "Billing",
       "item": [
         {
-          "name": "Create a Stripe customer for a user",
+          "name": "Crea un cliente de Stripe para un usuario",
           "request": {
             "method": "POST",
             "header": [
@@ -549,7 +549,7 @@
           "response": []
         },
         {
-          "name": "Subscribe a Stripe customer to a price",
+          "name": "Suscribe un cliente de Stripe a un precio",
           "request": {
             "method": "POST",
             "header": [
@@ -576,7 +576,7 @@
           "response": []
         },
         {
-          "name": "Receive Stripe webhook events (Stripe-Signature verified)",
+          "name": "Recibe los eventos del webhook de Stripe",
           "request": {
             "method": "POST",
             "header": [
@@ -604,7 +604,7 @@
       "name": "Cache",
       "item": [
         {
-          "name": "Get a cache value",
+          "name": "Lee un valor de la caché",
           "request": {
             "method": "GET",
             "header": [
@@ -631,7 +631,7 @@
           "response": []
         },
         {
-          "name": "Invalidate a cache key",
+          "name": "Invalida una clave de la caché",
           "request": {
             "method": "DELETE",
             "header": [
@@ -663,7 +663,7 @@
       "name": "Compliance",
       "item": [
         {
-          "name": "Query audit log",
+          "name": "Consulta el registro de auditoría",
           "request": {
             "method": "GET",
             "header": [
@@ -690,7 +690,7 @@
           "response": []
         },
         {
-          "name": "Register a PII field",
+          "name": "Registra un campo con datos personales (PII)",
           "request": {
             "method": "POST",
             "header": [
@@ -722,7 +722,7 @@
       "name": "Crypto",
       "item": [
         {
-          "name": "Hash password with Argon2id",
+          "name": "Calcula el hash de una contraseña con Argon2id",
           "request": {
             "method": "POST",
             "header": [
@@ -762,7 +762,7 @@
           "response": []
         },
         {
-          "name": "Sign message with HMAC-SHA256/512",
+          "name": "Firma un mensaje con HMAC-SHA256/512",
           "request": {
             "method": "POST",
             "header": [
@@ -807,7 +807,7 @@
       "name": "E2EE",
       "item": [
         {
-          "name": "Publish the caller's public key for a device ({ publicKey: SPKI base64 | JWK, algorithm, deviceId? }); rotates that device's previous key",
+          "name": "Publica la clave pública de un dispositivo del usuario",
           "request": {
             "method": "POST",
             "header": [
@@ -834,7 +834,7 @@
           "response": []
         },
         {
-          "name": "Revoke one of the caller's keys (a lost device)",
+          "name": "Revoca una clave del usuario",
           "request": {
             "method": "DELETE",
             "header": [
@@ -862,7 +862,7 @@
           "response": []
         },
         {
-          "name": "Active public keys of a user, one per device (publicKey: the newest)",
+          "name": "Lista las claves públicas activas de un usuario",
           "request": {
             "method": "GET",
             "header": [
@@ -895,7 +895,7 @@
       "name": "Edge",
       "item": [
         {
-          "name": "Deploy a WASM module to the edge",
+          "name": "Despliega un módulo WASM en el edge",
           "request": {
             "method": "POST",
             "header": [
@@ -922,7 +922,7 @@
           "response": []
         },
         {
-          "name": "Invoke a WASM function",
+          "name": "Invoca una función WASM",
           "request": {
             "method": "POST",
             "header": [
@@ -969,7 +969,7 @@
       "name": "Events",
       "item": [
         {
-          "name": "Emit a custom domain event",
+          "name": "Emite un evento de dominio propio",
           "request": {
             "method": "POST",
             "header": [
@@ -996,7 +996,7 @@
           "response": []
         },
         {
-          "name": "Replay event log",
+          "name": "Reproduce el registro de eventos",
           "request": {
             "method": "GET",
             "header": [
@@ -1028,7 +1028,7 @@
       "name": "Federation",
       "item": [
         {
-          "name": "Trigger a gossip round",
+          "name": "Lanza una ronda de gossip",
           "request": {
             "method": "POST",
             "header": [
@@ -1055,7 +1055,7 @@
           "response": []
         },
         {
-          "name": "List known federation peers",
+          "name": "Lista los nodos conocidos de la federación",
           "request": {
             "method": "GET",
             "header": [
@@ -1087,7 +1087,7 @@
       "name": "Storage",
       "item": [
         {
-          "name": "Upload a file: a signed-in user, an API key with files:write or the master key (anonymous only with files.allowAnonymous). 413 past files.maxBytes; 415 for a type outside files.allowedTypes or content that does not match it",
+          "name": "Sube un archivo",
           "request": {
             "method": "POST",
             "header": [
@@ -1123,7 +1123,7 @@
           "response": []
         },
         {
-          "name": "Download a file by name",
+          "name": "Descarga un archivo por su nombre",
           "request": {
             "method": "GET",
             "header": [
@@ -1150,7 +1150,7 @@
           "response": []
         },
         {
-          "name": "Delete a file by name",
+          "name": "Borra un archivo por su nombre",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1177,7 +1177,7 @@
           "response": []
         },
         {
-          "name": "Download a file through a signed URL (expires, sig); 403 if the signature is invalid or expired",
+          "name": "Descarga un archivo con una URL firmada",
           "request": {
             "method": "GET",
             "header": [
@@ -1206,7 +1206,7 @@
       "name": "Cloudcode",
       "item": [
         {
-          "name": "List all registered Cloud Code functions",
+          "name": "Lista las funciones de Cloud Code registradas",
           "request": {
             "method": "GET",
             "header": [
@@ -1232,7 +1232,7 @@
           "response": []
         },
         {
-          "name": "Execute a registered Cloud Code function",
+          "name": "Ejecuta una función de Cloud Code",
           "request": {
             "method": "POST",
             "header": [
@@ -1268,7 +1268,7 @@
           "response": []
         },
         {
-          "name": "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
+          "name": "Lanza un job de Cloud Code",
           "request": {
             "method": "POST",
             "header": [
@@ -1313,7 +1313,7 @@
       "name": "Segmentation",
       "item": [
         {
-          "name": "Export all user data (DSAR)",
+          "name": "Exporta todos los datos de un usuario (DSAR)",
           "request": {
             "method": "GET",
             "header": [
@@ -1341,7 +1341,7 @@
           "response": []
         },
         {
-          "name": "Delete all user data (right to be forgotten)",
+          "name": "Borra todos los datos de un usuario",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1369,7 +1369,7 @@
           "response": []
         },
         {
-          "name": "Define or update a segment",
+          "name": "Define o actualiza un segmento",
           "request": {
             "method": "POST",
             "header": [
@@ -1408,7 +1408,7 @@
           "response": []
         },
         {
-          "name": "Evaluate a segment and return matching user IDs",
+          "name": "Evalúa un segmento",
           "request": {
             "method": "GET",
             "header": [
@@ -1441,7 +1441,7 @@
       "name": "GRAPHQL",
       "item": [
         {
-          "name": "GraphQL endpoint over the CRUD (as the caller)",
+          "name": "GraphQL sobre el CRUD",
           "request": {
             "method": "POST",
             "header": [
@@ -1467,7 +1467,7 @@
           "response": []
         },
         {
-          "name": "GraphQL GET endpoint (queries only)",
+          "name": "GraphQL por GET",
           "request": {
             "method": "GET",
             "header": [
@@ -1498,7 +1498,7 @@
       "name": "Observability",
       "item": [
         {
-          "name": "Liveness probe",
+          "name": "Sonda de vida (liveness)",
           "request": {
             "method": "GET",
             "header": [
@@ -1520,7 +1520,7 @@
           "response": []
         },
         {
-          "name": "Prometheus metrics scrape endpoint",
+          "name": "Métricas para Prometheus",
           "request": {
             "method": "GET",
             "header": [
@@ -1546,7 +1546,7 @@
           "response": []
         },
         {
-          "name": "Readiness probe",
+          "name": "Sonda de disponibilidad (readiness)",
           "request": {
             "method": "GET",
             "header": [
@@ -1568,7 +1568,7 @@
           "response": []
         },
         {
-          "name": "Service version info",
+          "name": "Versión del servicio",
           "request": {
             "method": "GET",
             "header": [
@@ -1590,7 +1590,7 @@
           "response": []
         },
         {
-          "name": "Last entries of the engine's structured log (this process, in memory)",
+          "name": "Últimas entradas del log del motor",
           "request": {
             "method": "GET",
             "header": [
@@ -1617,7 +1617,7 @@
           "response": []
         },
         {
-          "name": "Server-sent events: the matching backlog, then every new log entry",
+          "name": "Log del motor en directo (SSE)",
           "request": {
             "method": "GET",
             "header": [
@@ -1650,7 +1650,7 @@
       "name": "Hooks",
       "item": [
         {
-          "name": "List function hooks (Parse Server)",
+          "name": "Lista los hooks de función (Parse Server)",
           "request": {
             "method": "GET",
             "header": [
@@ -1677,7 +1677,7 @@
           "response": []
         },
         {
-          "name": "Create a function hook: { functionName, url }",
+          "name": "Crea un hook de función: { functionName, url }",
           "request": {
             "method": "POST",
             "header": [
@@ -1704,7 +1704,7 @@
           "response": []
         },
         {
-          "name": "Get a function hook",
+          "name": "Lee un hook de función",
           "request": {
             "method": "GET",
             "header": [
@@ -1732,7 +1732,7 @@
           "response": []
         },
         {
-          "name": "Update its url, or delete it with { __op: \"Delete\" }",
+          "name": "Actualiza un hook de función: cambia su url, o lo borra con { __op: \"Delete\" }",
           "request": {
             "method": "PUT",
             "header": [
@@ -1760,7 +1760,7 @@
           "response": []
         },
         {
-          "name": "List trigger hooks (Parse Server)",
+          "name": "Lista los hooks de trigger (Parse Server)",
           "request": {
             "method": "GET",
             "header": [
@@ -1787,7 +1787,7 @@
           "response": []
         },
         {
-          "name": "Create a trigger hook: { className, triggerName, url }",
+          "name": "Crea un hook de trigger: { className, triggerName, url }",
           "request": {
             "method": "POST",
             "header": [
@@ -1814,7 +1814,7 @@
           "response": []
         },
         {
-          "name": "Get a trigger hook",
+          "name": "Lee un hook de trigger",
           "request": {
             "method": "GET",
             "header": [
@@ -1843,7 +1843,7 @@
           "response": []
         },
         {
-          "name": "Update its url, or delete it with { __op: \"Delete\" }",
+          "name": "Actualiza un hook de trigger: cambia su url, o lo borra con { __op: \"Delete\" }",
           "request": {
             "method": "PUT",
             "header": [
@@ -1877,7 +1877,7 @@
       "name": "IOT",
       "item": [
         {
-          "name": "Register a new IoT device",
+          "name": "Registra un dispositivo IoT",
           "request": {
             "method": "POST",
             "header": [
@@ -1904,7 +1904,7 @@
           "response": []
         },
         {
-          "name": "List all registered IoT devices",
+          "name": "Lista los dispositivos IoT registrados",
           "request": {
             "method": "GET",
             "header": [
@@ -1931,7 +1931,7 @@
           "response": []
         },
         {
-          "name": "Issue a new MQTT token for a device",
+          "name": "Emite un token MQTT nuevo para un dispositivo",
           "request": {
             "method": "POST",
             "header": [
@@ -1960,7 +1960,7 @@
           "response": []
         },
         {
-          "name": "MQTT topic authorization of a device (EMQX HTTP authorizer)",
+          "name": "Autoriza los topics MQTT de un dispositivo",
           "request": {
             "method": "POST",
             "header": [
@@ -1997,7 +1997,7 @@
           "response": []
         },
         {
-          "name": "MQTT authentication of a device (EMQX HTTP authenticator)",
+          "name": "Autentica un dispositivo MQTT",
           "request": {
             "method": "POST",
             "header": [
@@ -2034,7 +2034,7 @@
           "response": []
         },
         {
-          "name": "Ingest telemetry (SenML or JSON)",
+          "name": "Recibe telemetría (SenML o JSON)",
           "request": {
             "method": "POST",
             "header": [
@@ -2080,7 +2080,7 @@
       "name": "LiveQuery",
       "item": [
         {
-          "name": "LiveQuery WebSocket (Parse LiveQuery protocol)",
+          "name": "WebSocket de LiveQuery",
           "request": {
             "method": "GET",
             "header": [
@@ -2107,7 +2107,7 @@
       "name": "User Management",
       "item": [
         {
-          "name": "Log in (username or email, password)",
+          "name": "Inicia sesión",
           "request": {
             "method": "POST",
             "header": [
@@ -2129,7 +2129,7 @@
           "response": []
         },
         {
-          "name": "Refused: send the credentials with POST /login",
+          "name": "Rechazado",
           "request": {
             "method": "GET",
             "header": [
@@ -2151,7 +2151,7 @@
           "response": []
         },
         {
-          "name": "Log out (ends the engine-auth session too)",
+          "name": "Cierra la sesión",
           "request": {
             "method": "POST",
             "header": [
@@ -2173,7 +2173,7 @@
           "response": []
         },
         {
-          "name": "Current session (Parse Server)",
+          "name": "Sesión actual (Parse Server)",
           "request": {
             "method": "GET",
             "header": [
@@ -2196,7 +2196,7 @@
           "response": []
         },
         {
-          "name": "Sign up (engine-auth account + Parse profile)",
+          "name": "Registra un usuario",
           "request": {
             "method": "POST",
             "header": [
@@ -2218,7 +2218,7 @@
           "response": []
         },
         {
-          "name": "Current user",
+          "name": "Usuario actual",
           "request": {
             "method": "GET",
             "header": [
@@ -2246,7 +2246,7 @@
       "name": "Media",
       "item": [
         {
-          "name": "Media room signaling (WebSocket)",
+          "name": "Señalización de una sala de medios (WebSocket)",
           "request": {
             "method": "GET",
             "header": [
@@ -2274,7 +2274,7 @@
       "name": "Push",
       "item": [
         {
-          "name": "Send a push notification",
+          "name": "Envía una notificación push",
           "request": {
             "method": "POST",
             "header": [
@@ -2305,7 +2305,7 @@
       "name": "Queue",
       "item": [
         {
-          "name": "Enqueue a background job: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }",
+          "name": "Encola un trabajo en segundo plano",
           "request": {
             "method": "POST",
             "header": [
@@ -2332,7 +2332,7 @@
           "response": []
         },
         {
-          "name": "List jobs (?status=pending|running|completed|failed)",
+          "name": "Lista los trabajos de la cola",
           "request": {
             "method": "GET",
             "header": [
@@ -2359,7 +2359,7 @@
           "response": []
         },
         {
-          "name": "Requeue a failed job (dead-letter)",
+          "name": "Vuelve a encolar un trabajo fallido",
           "request": {
             "method": "POST",
             "header": [
@@ -2393,7 +2393,7 @@
       "name": "Ratelimit",
       "item": [
         {
-          "name": "Requests counted for a key in the current minute (`api:<ip>`, `auth:<ip>`, `key:<id>`)",
+          "name": "Peticiones contadas para una clave en el minuto actual",
           "request": {
             "method": "GET",
             "header": [
@@ -2420,7 +2420,7 @@
           "response": []
         },
         {
-          "name": "Reset the count of a key",
+          "name": "Pone a cero la cuenta de una clave",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2452,7 +2452,7 @@
       "name": "User",
       "item": [
         {
-          "name": "Not available yet (501)",
+          "name": "Pide el correo para restablecer la contraseña",
           "request": {
             "method": "POST",
             "header": [
@@ -2474,7 +2474,7 @@
           "response": []
         },
         {
-          "name": "Not available yet (501)",
+          "name": "Pide de nuevo el correo de verificación",
           "request": {
             "method": "POST",
             "header": [
@@ -2501,7 +2501,7 @@
       "name": "Runner",
       "item": [
         {
-          "name": "List active script runs",
+          "name": "Lista los scripts en ejecución",
           "request": {
             "method": "GET",
             "header": [
@@ -2528,7 +2528,7 @@
           "response": []
         },
         {
-          "name": "Execute a script in a sandbox",
+          "name": "Ejecuta un script en un sandbox",
           "request": {
             "method": "POST",
             "header": [
@@ -2560,7 +2560,7 @@
       "name": "Schema",
       "item": [
         {
-          "name": "List all registered schemas",
+          "name": "Lista los esquemas",
           "request": {
             "method": "GET",
             "header": [
@@ -2586,7 +2586,7 @@
           "response": []
         },
         {
-          "name": "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
+          "name": "Crea o sustituye el esquema de una clase",
           "request": {
             "method": "POST",
             "header": [
@@ -2626,7 +2626,7 @@
           "response": []
         },
         {
-          "name": "Get the schema for a class",
+          "name": "Lee el esquema de una clase",
           "request": {
             "method": "GET",
             "header": [
@@ -2653,7 +2653,7 @@
           "response": []
         },
         {
-          "name": "Update a schema: add fields (or remove them with {\"__op\": \"Delete\"}), classLevelPermissions, indexes",
+          "name": "Actualiza un esquema",
           "request": {
             "method": "PUT",
             "header": [
@@ -2693,7 +2693,7 @@
           "response": []
         },
         {
-          "name": "Delete an empty class: its schema and its collection (255 if it has objects)",
+          "name": "Borra una clase vacía",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2720,7 +2720,7 @@
           "response": []
         },
         {
-          "name": "Revert the last applied migrations (body: { steps }, 1 by default)",
+          "name": "Revierte las últimas migraciones aplicadas",
           "request": {
             "method": "POST",
             "header": [
@@ -2748,7 +2748,7 @@
           "response": []
         },
         {
-          "name": "Apply the pending migrations, in name order",
+          "name": "Aplica las migraciones pendientes",
           "request": {
             "method": "POST",
             "header": [
@@ -2776,7 +2776,7 @@
           "response": []
         },
         {
-          "name": "Registered migrations and whether each one is applied",
+          "name": "Migraciones registradas y si están aplicadas",
           "request": {
             "method": "GET",
             "header": [
@@ -2809,7 +2809,7 @@
       "name": "Sframe Signaling",
       "item": [
         {
-          "name": "Create an SFrame room for selective encryption",
+          "name": "Crea una sala SFrame con cifrado selectivo",
           "request": {
             "method": "POST",
             "header": [
@@ -2836,7 +2836,7 @@
           "response": []
         },
         {
-          "name": "Join an SFrame room",
+          "name": "Entra en una sala SFrame",
           "request": {
             "method": "POST",
             "header": [
@@ -2865,7 +2865,7 @@
           "response": []
         },
         {
-          "name": "Rotate all keys in an SFrame room",
+          "name": "Rota todas las claves de una sala SFrame",
           "request": {
             "method": "POST",
             "header": [
@@ -2899,7 +2899,7 @@
       "name": "Shell",
       "item": [
         {
-          "name": "Execute a whitelisted shell command",
+          "name": "Ejecuta un comando de shell permitido",
           "request": {
             "method": "POST",
             "header": [
@@ -2939,7 +2939,7 @@
           "response": []
         },
         {
-          "name": "Get shell execution history",
+          "name": "Lee el historial de comandos de shell",
           "request": {
             "method": "GET",
             "header": [
@@ -2971,7 +2971,7 @@
       "name": "Mediastream",
       "item": [
         {
-          "name": "Get HLS manifest for a stream",
+          "name": "Lee el manifiesto HLS de un stream",
           "request": {
             "method": "GET",
             "header": [
@@ -2999,7 +2999,7 @@
           "response": []
         },
         {
-          "name": "Start a live media stream",
+          "name": "Inicia un stream en directo",
           "request": {
             "method": "POST",
             "header": [
@@ -3027,7 +3027,7 @@
           "response": []
         },
         {
-          "name": "Stop a live media stream",
+          "name": "Detiene un stream en directo",
           "request": {
             "method": "POST",
             "header": [
@@ -3060,7 +3060,7 @@
       "name": "Tenant",
       "item": [
         {
-          "name": "Create a new tenant",
+          "name": "Crea un tenant",
           "request": {
             "method": "POST",
             "header": [
@@ -3086,7 +3086,7 @@
           "response": []
         },
         {
-          "name": "List all tenants",
+          "name": "Lista los tenants",
           "request": {
             "method": "GET",
             "header": [
@@ -3112,7 +3112,7 @@
           "response": []
         },
         {
-          "name": "Get a specific tenant",
+          "name": "Lee un tenant",
           "request": {
             "method": "GET",
             "header": [
@@ -3144,7 +3144,7 @@
       "name": "Timeseries",
       "item": [
         {
-          "name": "Grafana datasource API endpoint",
+          "name": "Fuente de datos para Grafana",
           "request": {
             "method": "POST",
             "header": [
@@ -3171,7 +3171,7 @@
           "response": []
         },
         {
-          "name": "Query time-series data",
+          "name": "Consulta series temporales",
           "request": {
             "method": "POST",
             "header": [
@@ -3198,7 +3198,7 @@
           "response": []
         },
         {
-          "name": "Write a time-series data point",
+          "name": "Escribe un punto de una serie temporal",
           "request": {
             "method": "POST",
             "header": [
@@ -3230,7 +3230,7 @@
       "name": "Vectordb",
       "item": [
         {
-          "name": "Create a vector collection",
+          "name": "Crea una colección de vectores",
           "request": {
             "method": "POST",
             "header": [
@@ -3257,7 +3257,7 @@
           "response": []
         },
         {
-          "name": "Search a collection by text or vector",
+          "name": "Busca en una colección por texto o vector",
           "request": {
             "method": "POST",
             "header": [
@@ -3299,7 +3299,7 @@
           "response": []
         },
         {
-          "name": "Upsert a vector into a collection",
+          "name": "Inserta o actualiza un vector en una colección",
           "request": {
             "method": "POST",
             "header": [
@@ -3346,7 +3346,7 @@
       "name": "Web3",
       "item": [
         {
-          "name": "Get native token balance",
+          "name": "Lee el saldo del token nativo",
           "request": {
             "method": "GET",
             "header": [
@@ -3374,7 +3374,7 @@
           "response": []
         },
         {
-          "name": "Sign-In With Ethereum (EIP-4361)",
+          "name": "Inicia sesión con Ethereum (EIP-4361)",
           "request": {
             "method": "POST",
             "header": [
@@ -3401,7 +3401,7 @@
           "response": []
         },
         {
-          "name": "Verify a signed message",
+          "name": "Verifica un mensaje firmado",
           "request": {
             "method": "POST",
             "header": [
@@ -3433,7 +3433,7 @@
       "name": "Workflow",
       "item": [
         {
-          "name": "Define a new workflow",
+          "name": "Define un workflow",
           "request": {
             "method": "POST",
             "header": [
@@ -3459,7 +3459,7 @@
           "response": []
         },
         {
-          "name": "Manually trigger a workflow",
+          "name": "Lanza un workflow a mano",
           "request": {
             "method": "POST",
             "header": [
@@ -3492,7 +3492,7 @@
       "name": "Agents",
       "item": [
         {
-          "name": "Listar Agentes ADK disponibles",
+          "name": "Lista los agentes ADK",
           "request": {
             "method": "GET",
             "header": [
@@ -3519,7 +3519,7 @@
           "response": []
         },
         {
-          "name": "Obtener definición de un Agente",
+          "name": "Lee la definición de un agente",
           "request": {
             "method": "GET",
             "header": [
@@ -3547,7 +3547,7 @@
           "response": []
         },
         {
-          "name": "Ejecutar Agente con un input",
+          "name": "Ejecuta un agente con una entrada",
           "request": {
             "method": "POST",
             "header": [
@@ -3576,7 +3576,7 @@
           "response": []
         },
         {
-          "name": "Crear sesión de conversación con Agente",
+          "name": "Crea una sesión de conversación con un agente",
           "request": {
             "method": "POST",
             "header": [
@@ -3636,7 +3636,7 @@
           "response": []
         },
         {
-          "name": "Un turno de la sesión (uno a la vez por sesión, con su historial)",
+          "name": "Un turno de la sesión",
           "request": {
             "method": "POST",
             "header": [
@@ -3672,7 +3672,7 @@
       "name": "API Keys",
       "item": [
         {
-          "name": "List the app's API keys (hashes only)",
+          "name": "Lista las API keys de la app",
           "request": {
             "method": "GET",
             "header": [
@@ -3699,7 +3699,7 @@
           "response": []
         },
         {
-          "name": "Create an API key; the plaintext is returned once. Scope * needs allowedIps and expiresIn of at most 90 days (ADR-015)",
+          "name": "Crea una API key",
           "request": {
             "method": "POST",
             "header": [
@@ -3726,7 +3726,7 @@
           "response": []
         },
         {
-          "name": "Revoke an API key",
+          "name": "Revoca una API key",
           "request": {
             "method": "POST",
             "header": [
@@ -3755,7 +3755,7 @@
           "response": []
         },
         {
-          "name": "Rotate an API key with a grace period",
+          "name": "Rota una API key con un periodo de gracia",
           "request": {
             "method": "POST",
             "header": [
@@ -3789,7 +3789,7 @@
       "name": "Collaboration",
       "item": [
         {
-          "name": "Subir Adjunto (multipart)",
+          "name": "Sube un adjunto (multipart/form-data)",
           "request": {
             "method": "POST",
             "header": [
@@ -3816,7 +3816,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Adjunto",
+          "name": "Borra un adjunto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3844,7 +3844,7 @@
           "response": []
         },
         {
-          "name": "Listar Adjuntos",
+          "name": "Lista los adjuntos de un registro",
           "request": {
             "method": "GET",
             "header": [
@@ -3873,7 +3873,7 @@
           "response": []
         },
         {
-          "name": "Crear Comentario",
+          "name": "Crea un comentario",
           "request": {
             "method": "POST",
             "header": [
@@ -3900,7 +3900,7 @@
           "response": []
         },
         {
-          "name": "Editar Comentario",
+          "name": "Edita un comentario",
           "request": {
             "method": "PUT",
             "header": [
@@ -3928,7 +3928,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Comentario",
+          "name": "Borra un comentario",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3956,7 +3956,7 @@
           "response": []
         },
         {
-          "name": "Listar Comentarios",
+          "name": "Lista los comentarios de un registro",
           "request": {
             "method": "GET",
             "header": [
@@ -3985,7 +3985,7 @@
           "response": []
         },
         {
-          "name": "Crear Nota",
+          "name": "Crea una nota",
           "request": {
             "method": "POST",
             "header": [
@@ -4012,7 +4012,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Nota",
+          "name": "Actualiza una nota",
           "request": {
             "method": "PUT",
             "header": [
@@ -4040,7 +4040,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Nota",
+          "name": "Borra una nota",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4068,7 +4068,7 @@
           "response": []
         },
         {
-          "name": "Listar Notas de un record",
+          "name": "Lista las notas de un registro",
           "request": {
             "method": "GET",
             "header": [
@@ -4097,7 +4097,7 @@
           "response": []
         },
         {
-          "name": "Listar Tareas",
+          "name": "Lista las tareas",
           "request": {
             "method": "GET",
             "header": [
@@ -4124,7 +4124,7 @@
           "response": []
         },
         {
-          "name": "Crear Tarea",
+          "name": "Crea una tarea",
           "request": {
             "method": "POST",
             "header": [
@@ -4151,7 +4151,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Tarea",
+          "name": "Actualiza una tarea",
           "request": {
             "method": "PUT",
             "header": [
@@ -4179,7 +4179,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Tarea",
+          "name": "Borra una tarea",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4212,7 +4212,7 @@
       "name": "Automation",
       "item": [
         {
-          "name": "Listar acciones disponibles",
+          "name": "Lista las acciones disponibles",
           "request": {
             "method": "GET",
             "header": [
@@ -4240,7 +4240,7 @@
           "response": []
         },
         {
-          "name": "Listar reglas de automatización",
+          "name": "Lista las reglas de automatización",
           "request": {
             "method": "GET",
             "header": [
@@ -4268,7 +4268,7 @@
           "response": []
         },
         {
-          "name": "Crear regla IF-THEN",
+          "name": "Crea una regla IF-THEN",
           "request": {
             "method": "POST",
             "header": [
@@ -4296,7 +4296,7 @@
           "response": []
         },
         {
-          "name": "Obtener regla",
+          "name": "Lee una regla",
           "request": {
             "method": "GET",
             "header": [
@@ -4325,7 +4325,7 @@
           "response": []
         },
         {
-          "name": "Actualizar regla",
+          "name": "Actualiza una regla",
           "request": {
             "method": "PUT",
             "header": [
@@ -4354,7 +4354,7 @@
           "response": []
         },
         {
-          "name": "Eliminar regla",
+          "name": "Borra una regla",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4383,7 +4383,7 @@
           "response": []
         },
         {
-          "name": "Historial de ejecuciones de la regla",
+          "name": "Historial de ejecuciones de una regla",
           "request": {
             "method": "GET",
             "header": [
@@ -4413,7 +4413,7 @@
           "response": []
         },
         {
-          "name": "Probar regla con datos de muestra",
+          "name": "Prueba una regla con datos de muestra",
           "request": {
             "method": "POST",
             "header": [
@@ -4443,7 +4443,7 @@
           "response": []
         },
         {
-          "name": "Activar / desactivar regla",
+          "name": "Activa o desactiva una regla",
           "request": {
             "method": "POST",
             "header": [
@@ -4478,7 +4478,7 @@
       "name": "Blog",
       "item": [
         {
-          "name": "Listar Blog Posts",
+          "name": "Lista los posts del blog",
           "request": {
             "method": "GET",
             "header": [
@@ -4506,7 +4506,7 @@
           "response": []
         },
         {
-          "name": "Crear Blog Post",
+          "name": "Crea un post del blog",
           "request": {
             "method": "POST",
             "header": [
@@ -4534,7 +4534,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Blog Post",
+          "name": "Actualiza un post del blog",
           "request": {
             "method": "PUT",
             "header": [
@@ -4563,7 +4563,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Blog Post",
+          "name": "Borra un post del blog",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4592,7 +4592,7 @@
           "response": []
         },
         {
-          "name": "Obtener Post por slug",
+          "name": "Lee un post por su slug",
           "request": {
             "method": "GET",
             "header": [
@@ -4621,7 +4621,7 @@
           "response": []
         },
         {
-          "name": "List premium access grants",
+          "name": "Lista los accesos premium concedidos",
           "request": {
             "method": "GET",
             "header": [
@@ -4650,7 +4650,7 @@
           "response": []
         },
         {
-          "name": "Grant premium access to a user (optional expiresAt, note)",
+          "name": "Concede acceso premium a un usuario (expiresAt y note opcionales)",
           "request": {
             "method": "PUT",
             "header": [
@@ -4680,7 +4680,7 @@
           "response": []
         },
         {
-          "name": "Revoke a user's premium access grant",
+          "name": "Revoca el acceso premium de un usuario",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4710,7 +4710,7 @@
           "response": []
         },
         {
-          "name": "Votar (Blog Post / Forum Thread / Reply)",
+          "name": "Vota un contenido (post del blog, hilo del foro o respuesta)",
           "request": {
             "method": "POST",
             "header": [
@@ -4743,7 +4743,7 @@
       "name": "Calendar",
       "item": [
         {
-          "name": "Listar canales de calendario",
+          "name": "Lista los canales de calendario",
           "request": {
             "method": "GET",
             "header": [
@@ -4771,7 +4771,7 @@
           "response": []
         },
         {
-          "name": "Crear canal de calendario",
+          "name": "Crea un canal de calendario",
           "request": {
             "method": "POST",
             "header": [
@@ -4799,7 +4799,7 @@
           "response": []
         },
         {
-          "name": "Listar slots disponibles",
+          "name": "Lista los huecos disponibles",
           "request": {
             "method": "GET",
             "header": [
@@ -4829,7 +4829,7 @@
           "response": []
         },
         {
-          "name": "Crear slot de disponibilidad",
+          "name": "Crea un hueco de disponibilidad",
           "request": {
             "method": "POST",
             "header": [
@@ -4859,7 +4859,7 @@
           "response": []
         },
         {
-          "name": "Eliminar canal",
+          "name": "Borra un canal de calendario",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4888,7 +4888,7 @@
           "response": []
         },
         {
-          "name": "Forzar sync de canal",
+          "name": "Sincroniza ya un canal de calendario",
           "request": {
             "method": "POST",
             "header": [
@@ -4918,7 +4918,7 @@
           "response": []
         },
         {
-          "name": "Detectar conflictos de horario",
+          "name": "Detecta conflictos de horario",
           "request": {
             "method": "POST",
             "header": [
@@ -4946,7 +4946,7 @@
           "response": []
         },
         {
-          "name": "Listar eventos (filtros: from, to, targetId, status)",
+          "name": "Lista los eventos (filtros: from, to, targetId, status)",
           "request": {
             "method": "GET",
             "header": [
@@ -4974,7 +4974,7 @@
           "response": []
         },
         {
-          "name": "Crear evento (+ push al proveedor)",
+          "name": "Crea un evento y lo envía al proveedor",
           "request": {
             "method": "POST",
             "header": [
@@ -5002,7 +5002,7 @@
           "response": []
         },
         {
-          "name": "Obtener evento",
+          "name": "Lee un evento",
           "request": {
             "method": "GET",
             "header": [
@@ -5031,7 +5031,7 @@
           "response": []
         },
         {
-          "name": "Actualizar evento",
+          "name": "Actualiza un evento",
           "request": {
             "method": "PUT",
             "header": [
@@ -5060,7 +5060,7 @@
           "response": []
         },
         {
-          "name": "Cancelar evento",
+          "name": "Cancela un evento",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5089,7 +5089,7 @@
           "response": []
         },
         {
-          "name": "Feed iCal completo del canal (.ics)",
+          "name": "Feed iCal de un canal (.ics)",
           "request": {
             "method": "GET",
             "header": [
@@ -5119,7 +5119,7 @@
           "response": []
         },
         {
-          "name": "Feed iCal por record CRM (.ics)",
+          "name": "Feed iCal de un registro del CRM (.ics)",
           "request": {
             "method": "GET",
             "header": [
@@ -5150,7 +5150,7 @@
           "response": []
         },
         {
-          "name": "Reservar slot (appointment booking)",
+          "name": "Reserva un hueco",
           "request": {
             "method": "POST",
             "header": [
@@ -5185,7 +5185,7 @@
       "name": "Cells",
       "item": [
         {
-          "name": "Cells provider, classes and counters",
+          "name": "Proveedor, clases y contadores de las cells",
           "request": {
             "method": "GET",
             "header": [
@@ -5212,7 +5212,7 @@
           "response": []
         },
         {
-          "name": "Cells of a class that exist (local provider)",
+          "name": "Cells existentes de una clase",
           "request": {
             "method": "GET",
             "header": [
@@ -5240,7 +5240,7 @@
           "response": []
         },
         {
-          "name": "Hibernate the cell called :name now, if idle",
+          "name": "Hiberna una cell",
           "request": {
             "method": "POST",
             "header": [
@@ -5270,7 +5270,7 @@
           "response": []
         },
         {
-          "name": "Call a method of the cell called :name",
+          "name": "Llama a un método de una cell",
           "request": {
             "method": "POST",
             "header": [
@@ -5319,7 +5319,7 @@
       "name": "CRM",
       "item": [
         {
-          "name": "Listar Contacto CRM",
+          "name": "Lista los contactos",
           "request": {
             "method": "GET",
             "header": [
@@ -5347,7 +5347,7 @@
           "response": []
         },
         {
-          "name": "Crear Contacto CRM",
+          "name": "Crea un contacto",
           "request": {
             "method": "POST",
             "header": [
@@ -5388,7 +5388,7 @@
           "response": []
         },
         {
-          "name": "Obtener Contacto CRM por ID",
+          "name": "Lee un contacto",
           "request": {
             "method": "GET",
             "header": [
@@ -5417,7 +5417,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Contacto CRM",
+          "name": "Actualiza un contacto",
           "request": {
             "method": "PUT",
             "header": [
@@ -5459,7 +5459,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Contacto CRM",
+          "name": "Borra un contacto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5488,7 +5488,7 @@
           "response": []
         },
         {
-          "name": "Listar Deal CRM",
+          "name": "Lista los deals",
           "request": {
             "method": "GET",
             "header": [
@@ -5516,7 +5516,7 @@
           "response": []
         },
         {
-          "name": "Crear Deal CRM",
+          "name": "Crea un deal",
           "request": {
             "method": "POST",
             "header": [
@@ -5557,7 +5557,7 @@
           "response": []
         },
         {
-          "name": "Obtener Deal CRM por ID",
+          "name": "Lee un deal",
           "request": {
             "method": "GET",
             "header": [
@@ -5586,7 +5586,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Deal CRM",
+          "name": "Actualiza un deal",
           "request": {
             "method": "PUT",
             "header": [
@@ -5628,7 +5628,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Deal CRM",
+          "name": "Borra un deal",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5657,7 +5657,7 @@
           "response": []
         },
         {
-          "name": "Listar Lead CRM",
+          "name": "Lista los leads",
           "request": {
             "method": "GET",
             "header": [
@@ -5685,7 +5685,7 @@
           "response": []
         },
         {
-          "name": "Crear Lead CRM",
+          "name": "Crea un lead",
           "request": {
             "method": "POST",
             "header": [
@@ -5726,7 +5726,7 @@
           "response": []
         },
         {
-          "name": "Convertir Lead a Deal",
+          "name": "Convierte un lead en un deal",
           "request": {
             "method": "POST",
             "header": [
@@ -5769,7 +5769,7 @@
           "response": []
         },
         {
-          "name": "Calificar Lead (Lead Scoring)",
+          "name": "Califica un lead",
           "request": {
             "method": "POST",
             "header": [
@@ -5799,7 +5799,7 @@
           "response": []
         },
         {
-          "name": "Obtener Lead CRM por ID",
+          "name": "Lee un lead",
           "request": {
             "method": "GET",
             "header": [
@@ -5828,7 +5828,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Lead CRM",
+          "name": "Actualiza un lead",
           "request": {
             "method": "PUT",
             "header": [
@@ -5870,7 +5870,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Lead CRM",
+          "name": "Borra un lead",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5899,7 +5899,7 @@
           "response": []
         },
         {
-          "name": "Resumen del Pipeline (Kanban)",
+          "name": "Resumen del pipeline (Kanban)",
           "request": {
             "method": "GET",
             "header": [
@@ -5933,7 +5933,7 @@
       "name": "CSV",
       "item": [
         {
-          "name": "Export the records the caller can read as CSV (download)",
+          "name": "Exporta a CSV",
           "request": {
             "method": "GET",
             "header": [
@@ -5962,7 +5962,7 @@
           "response": []
         },
         {
-          "name": "Importar registros desde CSV (multipart/form-data)",
+          "name": "Importa registros desde un CSV",
           "request": {
             "method": "POST",
             "header": [
@@ -5991,7 +5991,7 @@
           "response": []
         },
         {
-          "name": "Clases y campos disponibles para CSV Import/Export",
+          "name": "Clases y campos que admite el CSV",
           "request": {
             "method": "GET",
             "header": [
@@ -6024,7 +6024,7 @@
       "name": "Email",
       "item": [
         {
-          "name": "Listar canales de email",
+          "name": "Lista los canales de email",
           "request": {
             "method": "GET",
             "header": [
@@ -6052,7 +6052,7 @@
           "response": []
         },
         {
-          "name": "Crear canal IMAP/SMTP",
+          "name": "Crea un canal IMAP/SMTP",
           "request": {
             "method": "POST",
             "header": [
@@ -6080,7 +6080,7 @@
           "response": []
         },
         {
-          "name": "Actualizar canal",
+          "name": "Actualiza un canal de email",
           "request": {
             "method": "PUT",
             "header": [
@@ -6109,7 +6109,7 @@
           "response": []
         },
         {
-          "name": "Eliminar canal",
+          "name": "Borra un canal de email",
           "request": {
             "method": "DELETE",
             "header": [
@@ -6138,7 +6138,7 @@
           "response": []
         },
         {
-          "name": "Forzar sync de canal",
+          "name": "Sincroniza ya un canal de email",
           "request": {
             "method": "POST",
             "header": [
@@ -6168,7 +6168,7 @@
           "response": []
         },
         {
-          "name": "Enviar email outbound",
+          "name": "Envía un email",
           "request": {
             "method": "POST",
             "header": [
@@ -6196,7 +6196,7 @@
           "response": []
         },
         {
-          "name": "Listar hilos de email",
+          "name": "Lista los hilos de email",
           "request": {
             "method": "GET",
             "header": [
@@ -6224,7 +6224,7 @@
           "response": []
         },
         {
-          "name": "Obtener hilo",
+          "name": "Lee un hilo de email",
           "request": {
             "method": "GET",
             "header": [
@@ -6253,7 +6253,7 @@
           "response": []
         },
         {
-          "name": "Asignar hilo a usuario",
+          "name": "Asigna un hilo a un usuario",
           "request": {
             "method": "POST",
             "header": [
@@ -6283,7 +6283,7 @@
           "response": []
         },
         {
-          "name": "Cerrar hilo",
+          "name": "Cierra un hilo",
           "request": {
             "method": "POST",
             "header": [
@@ -6348,7 +6348,7 @@
       "name": "ERP",
       "item": [
         {
-          "name": "Listar Empleados ERP",
+          "name": "Lista los empleados",
           "request": {
             "method": "GET",
             "header": [
@@ -6376,7 +6376,7 @@
           "response": []
         },
         {
-          "name": "Registrar Empleado ERP",
+          "name": "Registra un empleado",
           "request": {
             "method": "POST",
             "header": [
@@ -6417,7 +6417,7 @@
           "response": []
         },
         {
-          "name": "Stock por Producto",
+          "name": "Stock de un producto",
           "request": {
             "method": "GET",
             "header": [
@@ -6447,7 +6447,7 @@
           "response": []
         },
         {
-          "name": "Listar Facturas ERP",
+          "name": "Lista las facturas",
           "request": {
             "method": "GET",
             "header": [
@@ -6475,7 +6475,7 @@
           "response": []
         },
         {
-          "name": "Crear Factura ERP",
+          "name": "Crea una factura",
           "request": {
             "method": "POST",
             "header": [
@@ -6516,7 +6516,7 @@
           "response": []
         },
         {
-          "name": "Obtener Factura por ID",
+          "name": "Lee una factura",
           "request": {
             "method": "GET",
             "header": [
@@ -6545,7 +6545,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Factura ERP",
+          "name": "Actualiza una factura",
           "request": {
             "method": "PUT",
             "header": [
@@ -6574,7 +6574,7 @@
           "response": []
         },
         {
-          "name": "Listar Órdenes ERP",
+          "name": "Lista los pedidos",
           "request": {
             "method": "GET",
             "header": [
@@ -6602,7 +6602,7 @@
           "response": []
         },
         {
-          "name": "Crear Orden ERP",
+          "name": "Crea un pedido",
           "request": {
             "method": "POST",
             "header": [
@@ -6643,7 +6643,7 @@
           "response": []
         },
         {
-          "name": "Obtener Orden por ID",
+          "name": "Lee un pedido",
           "request": {
             "method": "GET",
             "header": [
@@ -6672,7 +6672,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Orden ERP",
+          "name": "Actualiza un pedido",
           "request": {
             "method": "PUT",
             "header": [
@@ -6701,7 +6701,7 @@
           "response": []
         },
         {
-          "name": "Cumplir Orden ERP",
+          "name": "Completa un pedido",
           "request": {
             "method": "POST",
             "header": [
@@ -6731,7 +6731,7 @@
           "response": []
         },
         {
-          "name": "Listar Productos ERP",
+          "name": "Lista los productos",
           "request": {
             "method": "GET",
             "header": [
@@ -6759,7 +6759,7 @@
           "response": []
         },
         {
-          "name": "Crear Producto ERP",
+          "name": "Crea un producto",
           "request": {
             "method": "POST",
             "header": [
@@ -6800,7 +6800,7 @@
           "response": []
         },
         {
-          "name": "Obtener Producto por ID",
+          "name": "Lee un producto",
           "request": {
             "method": "GET",
             "header": [
@@ -6829,7 +6829,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Producto ERP",
+          "name": "Actualiza un producto",
           "request": {
             "method": "PUT",
             "header": [
@@ -6858,7 +6858,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Producto ERP",
+          "name": "Borra un producto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -6892,7 +6892,7 @@
       "name": "Favorites",
       "item": [
         {
-          "name": "Listar favoritos del usuario",
+          "name": "Lista los favoritos del usuario",
           "request": {
             "method": "GET",
             "header": [
@@ -6919,7 +6919,7 @@
           "response": []
         },
         {
-          "name": "Reordenar favoritos (drag & drop)",
+          "name": "Reordena los favoritos",
           "request": {
             "method": "PUT",
             "header": [
@@ -6947,7 +6947,7 @@
           "response": []
         },
         {
-          "name": "Agregar/quitar favorito (toggle idempotente)",
+          "name": "Añade o quita un favorito",
           "request": {
             "method": "POST",
             "header": [
@@ -6980,7 +6980,7 @@
       "name": "Features",
       "item": [
         {
-          "name": "Loaded features and whether each one is on",
+          "name": "Piezas cargadas y si están encendidas",
           "request": {
             "method": "GET",
             "header": [
@@ -7007,7 +7007,7 @@
           "response": []
         },
         {
-          "name": "Turn a loaded feature on or off without restarting. Its routes answer 404 while it is off",
+          "name": "Enciende o apaga una pieza cargada",
           "request": {
             "method": "PUT",
             "header": [
@@ -7053,7 +7053,7 @@
       "name": "Files",
       "item": [
         {
-          "name": "Replace a file's ACL ({\"ACL\": {...}}, Parse form): whoever the current ACL lets write (the uploader, by default) shares the file; readers then renew their own signed URL",
+          "name": "Sustituye la ACL de un archivo",
           "request": {
             "method": "PUT",
             "header": [
@@ -7095,7 +7095,7 @@
           "response": []
         },
         {
-          "name": "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days): the master key for any file, a user for the files whose ACL lets them read",
+          "name": "Crea una URL de descarga firmada",
           "request": {
             "method": "GET",
             "header": [
@@ -7129,7 +7129,7 @@
       "name": "Forum",
       "item": [
         {
-          "name": "Listar Categorías del Foro",
+          "name": "Lista las categorías del foro",
           "request": {
             "method": "GET",
             "header": [
@@ -7157,7 +7157,7 @@
           "response": []
         },
         {
-          "name": "Crear Categoría",
+          "name": "Crea una categoría",
           "request": {
             "method": "POST",
             "header": [
@@ -7185,7 +7185,7 @@
           "response": []
         },
         {
-          "name": "Editar Categoría (moderación)",
+          "name": "Edita una categoría (moderación)",
           "request": {
             "method": "PUT",
             "header": [
@@ -7214,7 +7214,7 @@
           "response": []
         },
         {
-          "name": "List the members of a category (moderators)",
+          "name": "Lista los miembros de una categoría (moderadores)",
           "request": {
             "method": "GET",
             "header": [
@@ -7244,7 +7244,7 @@
           "response": []
         },
         {
-          "name": "Add a member to a category (moderators)",
+          "name": "Añade un miembro a una categoría (moderadores)",
           "request": {
             "method": "POST",
             "header": [
@@ -7274,7 +7274,7 @@
           "response": []
         },
         {
-          "name": "Remove a member from a category (moderators)",
+          "name": "Quita un miembro de una categoría (moderadores)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7305,7 +7305,7 @@
           "response": []
         },
         {
-          "name": "Editar Respuesta",
+          "name": "Edita una respuesta",
           "request": {
             "method": "PUT",
             "header": [
@@ -7334,7 +7334,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Respuesta",
+          "name": "Borra una respuesta",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7363,7 +7363,7 @@
           "response": []
         },
         {
-          "name": "Aceptar Respuesta (marcar como solución)",
+          "name": "Acepta una respuesta (la marca como solución)",
           "request": {
             "method": "POST",
             "header": [
@@ -7393,7 +7393,7 @@
           "response": []
         },
         {
-          "name": "Listar Hilos",
+          "name": "Lista los hilos del foro",
           "request": {
             "method": "GET",
             "header": [
@@ -7421,7 +7421,7 @@
           "response": []
         },
         {
-          "name": "Crear Hilo",
+          "name": "Crea un hilo",
           "request": {
             "method": "POST",
             "header": [
@@ -7449,7 +7449,7 @@
           "response": []
         },
         {
-          "name": "Obtener Hilo con sus respuestas",
+          "name": "Lee un hilo con sus respuestas",
           "request": {
             "method": "GET",
             "header": [
@@ -7478,7 +7478,7 @@
           "response": []
         },
         {
-          "name": "Editar Hilo (autor; estado y fijado: master)",
+          "name": "Edita un hilo (su autor; el estado y el fijado, la master key)",
           "request": {
             "method": "PUT",
             "header": [
@@ -7507,7 +7507,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Hilo con sus respuestas",
+          "name": "Borra un hilo con sus respuestas",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7536,7 +7536,7 @@
           "response": []
         },
         {
-          "name": "Responder Hilo",
+          "name": "Responde a un hilo",
           "request": {
             "method": "POST",
             "header": [
@@ -7571,7 +7571,7 @@
       "name": "Metadata",
       "item": [
         {
-          "name": "Tipos de campo disponibles con descripción",
+          "name": "Tipos de campo disponibles",
           "request": {
             "method": "GET",
             "header": [
@@ -7599,7 +7599,7 @@
           "response": []
         },
         {
-          "name": "Listar todos los Custom Objects",
+          "name": "Lista los Custom Objects",
           "request": {
             "method": "GET",
             "header": [
@@ -7627,7 +7627,7 @@
           "response": []
         },
         {
-          "name": "Crear Custom Object (genera clase y schema)",
+          "name": "Crea un Custom Object",
           "request": {
             "method": "POST",
             "header": [
@@ -7655,7 +7655,7 @@
           "response": []
         },
         {
-          "name": "Obtener Custom Object con sus fields",
+          "name": "Lee un Custom Object con sus campos",
           "request": {
             "method": "GET",
             "header": [
@@ -7684,7 +7684,7 @@
           "response": []
         },
         {
-          "name": "Actualizar metadata del Custom Object",
+          "name": "Actualiza los metadatos de un Custom Object",
           "request": {
             "method": "PUT",
             "header": [
@@ -7713,7 +7713,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Custom Object",
+          "name": "Borra un Custom Object",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7742,7 +7742,7 @@
           "response": []
         },
         {
-          "name": "Añadir campo al Custom Object",
+          "name": "Añade un campo a un Custom Object",
           "request": {
             "method": "POST",
             "header": [
@@ -7772,7 +7772,7 @@
           "response": []
         },
         {
-          "name": "Actualizar campo del Custom Object",
+          "name": "Actualiza un campo de un Custom Object",
           "request": {
             "method": "PUT",
             "header": [
@@ -7803,7 +7803,7 @@
           "response": []
         },
         {
-          "name": "Eliminar campo del Custom Object",
+          "name": "Borra un campo de un Custom Object",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7839,7 +7839,7 @@
       "name": "Notifications",
       "item": [
         {
-          "name": "Listar notificaciones del usuario",
+          "name": "Lista las notificaciones del usuario",
           "request": {
             "method": "GET",
             "header": [
@@ -7866,7 +7866,7 @@
           "response": []
         },
         {
-          "name": "Crear notificación (admin/agent)",
+          "name": "Crea una notificación",
           "request": {
             "method": "POST",
             "header": [
@@ -7893,7 +7893,7 @@
           "response": []
         },
         {
-          "name": "Marcar todas las notificaciones como leídas",
+          "name": "Marca todas las notificaciones como leídas",
           "request": {
             "method": "POST",
             "header": [
@@ -7921,7 +7921,7 @@
           "response": []
         },
         {
-          "name": "SSE stream de notificaciones en tiempo real",
+          "name": "Notificaciones en tiempo real (SSE)",
           "request": {
             "method": "GET",
             "header": [
@@ -7949,7 +7949,7 @@
           "response": []
         },
         {
-          "name": "Eliminar notificación",
+          "name": "Borra una notificación",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7977,7 +7977,7 @@
           "response": []
         },
         {
-          "name": "Marcar notificación como leída",
+          "name": "Marca una notificación como leída",
           "request": {
             "method": "PUT",
             "header": [
@@ -8011,7 +8011,7 @@
       "name": "Plugins",
       "item": [
         {
-          "name": "Explorar catálogo de plugins",
+          "name": "Lista el catálogo de plugins",
           "request": {
             "method": "GET",
             "header": [
@@ -8039,7 +8039,7 @@
           "response": []
         },
         {
-          "name": "Instalar plugin (CLI: zen plugin install)",
+          "name": "Instala un plugin",
           "request": {
             "method": "POST",
             "header": [
@@ -8067,7 +8067,7 @@
           "response": []
         },
         {
-          "name": "Listar plugins instalados",
+          "name": "Lista los plugins instalados",
           "request": {
             "method": "GET",
             "header": [
@@ -8095,7 +8095,7 @@
           "response": []
         },
         {
-          "name": "Obtener estado de un plugin instalado",
+          "name": "Lee el estado de un plugin instalado",
           "request": {
             "method": "GET",
             "header": [
@@ -8124,7 +8124,7 @@
           "response": []
         },
         {
-          "name": "Desinstalar plugin",
+          "name": "Desinstala un plugin",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8153,7 +8153,7 @@
           "response": []
         },
         {
-          "name": "Actualizar configuración de un plugin instalado",
+          "name": "Actualiza la configuración de un plugin instalado",
           "request": {
             "method": "PUT",
             "header": [
@@ -8183,7 +8183,7 @@
           "response": []
         },
         {
-          "name": "Desactivar plugin",
+          "name": "Desactiva un plugin",
           "request": {
             "method": "POST",
             "header": [
@@ -8213,7 +8213,7 @@
           "response": []
         },
         {
-          "name": "Activar plugin desactivado",
+          "name": "Activa un plugin desactivado",
           "request": {
             "method": "POST",
             "header": [
@@ -8248,7 +8248,7 @@
       "name": "Search",
       "item": [
         {
-          "name": "Full-text search across classes, as the caller reads them through /classes",
+          "name": "Búsqueda de texto completo en varias clases",
           "request": {
             "method": "GET",
             "header": [
@@ -8275,7 +8275,7 @@
           "response": []
         },
         {
-          "name": "Search suggestions (searchbox autocomplete), as the caller reads them",
+          "name": "Sugerencias de búsqueda",
           "request": {
             "method": "GET",
             "header": [
@@ -8308,7 +8308,7 @@
       "name": "Tags",
       "item": [
         {
-          "name": "List the tags the caller may read",
+          "name": "Lista las etiquetas que quien llama puede leer",
           "request": {
             "method": "GET",
             "header": [
@@ -8335,7 +8335,7 @@
           "response": []
         },
         {
-          "name": "Create a tag (personal, or a workspace's as its admin)",
+          "name": "Crea una etiqueta. Personal, o de un workspace si quien la crea es su administrador",
           "request": {
             "method": "POST",
             "header": [
@@ -8362,7 +8362,7 @@
           "response": []
         },
         {
-          "name": "The tags the caller may read on a record it can read",
+          "name": "Etiquetas de un registro. Las que quien llama puede leer, en un registro que puede leer",
           "request": {
             "method": "GET",
             "header": [
@@ -8392,7 +8392,7 @@
           "response": []
         },
         {
-          "name": "Update a tag (owner or workspace admin)",
+          "name": "Actualiza una etiqueta. Su dueño o el administrador del workspace",
           "request": {
             "method": "PUT",
             "header": [
@@ -8420,7 +8420,7 @@
           "response": []
         },
         {
-          "name": "Delete a tag and its assignments (owner or workspace admin)",
+          "name": "Borra una etiqueta y sus asignaciones. Su dueño o el administrador del workspace",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8448,7 +8448,7 @@
           "response": []
         },
         {
-          "name": "Assign a tag to a record the caller can read",
+          "name": "Asigna una etiqueta a un registro. Un registro que quien llama puede leer",
           "request": {
             "method": "POST",
             "header": [
@@ -8477,7 +8477,7 @@
           "response": []
         },
         {
-          "name": "The records with this tag that the caller can read",
+          "name": "Registros con una etiqueta. Los que quien llama puede leer",
           "request": {
             "method": "GET",
             "header": [
@@ -8506,7 +8506,7 @@
           "response": []
         },
         {
-          "name": "Remove a tag from a record the caller can read",
+          "name": "Quita una etiqueta de un registro. Un registro que quien llama puede leer",
           "request": {
             "method": "POST",
             "header": [
@@ -8540,7 +8540,7 @@
       "name": "Timeline",
       "item": [
         {
-          "name": "Timeline unificado de un record (Notes/Tasks/Comments/Attachments/Activities)",
+          "name": "Línea de tiempo de un registro",
           "request": {
             "method": "GET",
             "header": [
@@ -8574,7 +8574,7 @@
       "name": "Views",
       "item": [
         {
-          "name": "Listar Vistas por objectType",
+          "name": "Lista las vistas de un objectType",
           "request": {
             "method": "GET",
             "header": [
@@ -8601,7 +8601,7 @@
           "response": []
         },
         {
-          "name": "Crear Vista con configuración completa",
+          "name": "Crea una vista con su configuración completa",
           "request": {
             "method": "POST",
             "header": [
@@ -8628,7 +8628,7 @@
           "response": []
         },
         {
-          "name": "Obtener Vista con filtros/sorts/fields",
+          "name": "Lee una vista con sus filtros, orden y campos",
           "request": {
             "method": "GET",
             "header": [
@@ -8656,7 +8656,7 @@
           "response": []
         },
         {
-          "name": "Actualizar Vista (sync filters/sorts)",
+          "name": "Actualiza una vista",
           "request": {
             "method": "PUT",
             "header": [
@@ -8684,7 +8684,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Vista (cascade)",
+          "name": "Borra una vista",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8717,7 +8717,7 @@
       "name": "Webhooks",
       "item": [
         {
-          "name": "List webhook endpoints (secrets are never returned)",
+          "name": "Lista los endpoints de webhook. Nunca devuelve los secretos",
           "request": {
             "method": "GET",
             "header": [
@@ -8744,7 +8744,7 @@
           "response": []
         },
         {
-          "name": "Create an endpoint. The signing secret is returned once",
+          "name": "Crea un endpoint. El secreto de firma se devuelve una sola vez",
           "request": {
             "method": "POST",
             "header": [
@@ -8771,7 +8771,7 @@
           "response": []
         },
         {
-          "name": "Get an endpoint",
+          "name": "Lee un endpoint",
           "request": {
             "method": "GET",
             "header": [
@@ -8799,7 +8799,7 @@
           "response": []
         },
         {
-          "name": "Update name, url, events, description or headers",
+          "name": "Actualiza un endpoint. Su name, url, events, description o headers",
           "request": {
             "method": "PUT",
             "header": [
@@ -8827,7 +8827,7 @@
           "response": []
         },
         {
-          "name": "Delete an endpoint",
+          "name": "Borra un endpoint",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8855,7 +8855,7 @@
           "response": []
         },
         {
-          "name": "Latest messages of an endpoint (?status=pending|succeeded|failed)",
+          "name": "Últimos mensajes de un endpoint. Filtro opcional ?status=pending|succeeded|failed",
           "request": {
             "method": "GET",
             "header": [
@@ -8884,7 +8884,7 @@
           "response": []
         },
         {
-          "name": "Delivery attempts of a message",
+          "name": "Intentos de entrega de un mensaje",
           "request": {
             "method": "GET",
             "header": [
@@ -8915,7 +8915,7 @@
           "response": []
         },
         {
-          "name": "Deliver a message again (same webhook-id)",
+          "name": "Entrega de nuevo un mensaje. Con el mismo webhook-id",
           "request": {
             "method": "POST",
             "header": [
@@ -8946,7 +8946,7 @@
           "response": []
         },
         {
-          "name": "Pause deliveries (messages wait until resume)",
+          "name": "Pausa las entregas. Los mensajes esperan hasta que se reanudan",
           "request": {
             "method": "POST",
             "header": [
@@ -8975,7 +8975,7 @@
           "response": []
         },
         {
-          "name": "Requeue the failed messages created since a date ({ since })",
+          "name": "Vuelve a encolar los mensajes fallidos. Los creados desde una fecha: { since }",
           "request": {
             "method": "POST",
             "header": [
@@ -9004,7 +9004,7 @@
           "response": []
         },
         {
-          "name": "Resume, or re-enable a disabled endpoint",
+          "name": "Reanuda un endpoint. O vuelve a activar uno desactivado",
           "request": {
             "method": "POST",
             "header": [
@@ -9033,7 +9033,7 @@
           "response": []
         },
         {
-          "name": "New secret, returned once. The previous one keeps signing for graceHours (default 24)",
+          "name": "Rota el secreto de un endpoint. El nuevo se devuelve una sola vez. El anterior sigue firmando durante graceHours (24 por defecto)",
           "request": {
             "method": "POST",
             "header": [
@@ -9062,7 +9062,7 @@
           "response": []
         },
         {
-          "name": "Send a webhook.test message",
+          "name": "Envía un mensaje webhook.test",
           "request": {
             "method": "POST",
             "header": [
@@ -9091,7 +9091,7 @@
           "response": []
         },
         {
-          "name": "Endpoint verification (Standard Webhooks): send a challenge; a correct answer activates an unverified endpoint",
+          "name": "Verifica un endpoint (Standard Webhooks). Envía un challenge; una respuesta correcta activa un endpoint sin verificar",
           "request": {
             "method": "POST",
             "header": [
@@ -9125,7 +9125,7 @@
       "name": "Workspace",
       "item": [
         {
-          "name": "Aceptar Invitación",
+          "name": "Acepta una invitación",
           "request": {
             "method": "POST",
             "header": [
@@ -9154,7 +9154,7 @@
           "response": []
         },
         {
-          "name": "Obtener Miembro por ID",
+          "name": "Lee un miembro",
           "request": {
             "method": "GET",
             "header": [
@@ -9183,7 +9183,7 @@
           "response": []
         },
         {
-          "name": "Actualizar rol/estado del Miembro",
+          "name": "Actualiza el rol o el estado de un miembro",
           "request": {
             "method": "PUT",
             "header": [
@@ -9212,7 +9212,7 @@
           "response": []
         },
         {
-          "name": "Eliminar Miembro del Workspace",
+          "name": "Quita un miembro del workspace",
           "request": {
             "method": "DELETE",
             "header": [
@@ -9241,7 +9241,7 @@
           "response": []
         },
         {
-          "name": "Invitar Miembro al Workspace",
+          "name": "Invita a un miembro al workspace",
           "request": {
             "method": "POST",
             "header": [
@@ -9270,7 +9270,7 @@
           "response": []
         },
         {
-          "name": "Listar Miembros del Workspace",
+          "name": "Lista los miembros del workspace",
           "request": {
             "method": "GET",
             "header": [
@@ -9304,7 +9304,7 @@
       "name": "Meta",
       "item": [
         {
-          "name": "OpenAPI Spec (JSON)",
+          "name": "Especificación OpenAPI (JSON)",
           "request": {
             "method": "GET",
             "header": [

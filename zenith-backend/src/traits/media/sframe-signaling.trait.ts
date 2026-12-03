@@ -89,7 +89,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/sframe/rooms",
-        _openapi: { summary: "Create an SFrame room for selective encryption" },
+        _openapi: { summary: "Crea una sala SFrame con cifrado selectivo" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             roomId: string;
@@ -107,7 +107,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/sframe/rooms/:roomId/join",
         _openapi: {
-          summary: "Join an SFrame room",
+          summary: "Entra en una sala SFrame",
           parameters: [{ name: "roomId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -124,7 +124,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/sframe/rooms/:roomId/rotate",
         _openapi: {
-          summary: "Rotate all keys in an SFrame room",
+          summary: "Rota todas las claves de una sala SFrame",
           parameters: [{ name: "roomId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

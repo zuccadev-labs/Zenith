@@ -135,7 +135,7 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/segments",
         _openapi: {
-          summary: "Define or update a segment",
+          summary: "Define o actualiza un segmento",
           requestBody: {
             content: {
               "application/json": {
@@ -167,7 +167,8 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/segments/:name/evaluate",
         _openapi: {
-          summary: "Evaluate a segment and return matching user IDs",
+          summary: "Evalúa un segmento",
+          description: "Devuelve los ids de los usuarios que cumplen.",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -183,7 +184,7 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/gdpr/export/:userId",
         _openapi: {
-          summary: "Export all user data (DSAR)",
+          summary: "Exporta todos los datos de un usuario (DSAR)",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -199,7 +200,8 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/gdpr/user/:userId",
         _openapi: {
-          summary: "Delete all user data (right to be forgotten)",
+          summary: "Borra todos los datos de un usuario",
+          description: "Derecho al olvido.",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

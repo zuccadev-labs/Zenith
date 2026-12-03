@@ -854,7 +854,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "POST" as const,
       path: "/users",
       _openapi: {
-        summary: "Sign up (engine-auth account + Parse profile)",
+        summary: "Registra un usuario",
+        description: "Crea la cuenta de engine-auth y el perfil de Parse.",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
@@ -869,7 +870,11 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "POST" as const,
       path: "/login",
-      _openapi: { summary: "Log in (username or email, password)", tags: ["User Management"] },
+      _openapi: {
+        summary: "Inicia sesión",
+        description: "Con username o email y password.",
+        tags: ["User Management"],
+      },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().logIn(await readJson(req), ip(ctx), ctx.installationId));
@@ -884,7 +889,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "GET" as const,
       path: "/login",
       _openapi: {
-        summary: "Refused: send the credentials with POST /login",
+        summary: "Rechazado",
+        description: "Las credenciales van con POST /login.",
         tags: ["User Management"],
       },
       handler: async () =>
@@ -898,7 +904,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "POST" as const,
       path: "/logout",
       _openapi: {
-        summary: "Log out (ends the engine-auth session too)",
+        summary: "Cierra la sesión",
+        description: "Cierra también la sesión de engine-auth.",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
@@ -914,7 +921,7 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "GET" as const,
       path: "/users/me",
-      _openapi: { summary: "Current user", tags: ["User Management"] },
+      _openapi: { summary: "Usuario actual", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().me(tokenOf(req, ctx)));
@@ -927,7 +934,7 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "GET" as const,
       path: "/sessions/me",
-      _openapi: { summary: "Current session (Parse Server)", tags: ["User Management"] },
+      _openapi: { summary: "Sesión actual (Parse Server)", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().currentSession(tokenOf(req, ctx)));
@@ -940,7 +947,10 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "POST" as const,
       path: "/requestPasswordReset",
-      _openapi: { summary: "Not available yet (501)" },
+      _openapi: {
+        summary: "Pide el correo para restablecer la contraseña",
+        description: "Aún no disponible: responde 501.",
+      },
       // When engine-auth offers the reset, run Zen.Cloud.beforePasswordResetRequest here first (key `_User`,
       // runRegistryTrigger), as beforeLogin runs above: a trigger that throws refuses the request.
       handler: notYet("Password reset"),
@@ -949,7 +959,10 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "POST" as const,
       path: "/verificationEmailRequest",
-      _openapi: { summary: "Not available yet (501)" },
+      _openapi: {
+        summary: "Pide de nuevo el correo de verificación",
+        description: "Aún no disponible: responde 501.",
+      },
       handler: notYet("E-mail verification"),
     },
   ];

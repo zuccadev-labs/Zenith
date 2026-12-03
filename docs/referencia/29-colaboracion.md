@@ -11,31 +11,31 @@ generado: zen generate docs
 
 Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.
 
-| Operación                                                            | Ruta                                                | Acceso  |
-| -------------------------------------------------------------------- | --------------------------------------------------- | ------- |
-| [Subir Adjunto](#post-zen-attachments)                               | `POST /zen/attachments`                             | Usuario |
-| [Eliminar Adjunto](#delete-zen-attachments-objectid)                 | `DELETE /zen/attachments/{objectId}`                | Usuario |
-| [Listar Adjuntos](#get-zen-attachments-targetclassname-targetid)     | `GET /zen/attachments/{targetClassName}/{targetId}` | Usuario |
-| [Crear Comentario](#post-zen-comments)                               | `POST /zen/comments`                                | Usuario |
-| [Editar Comentario](#put-zen-comments-objectid)                      | `PUT /zen/comments/{objectId}`                      | Usuario |
-| [Eliminar Comentario](#delete-zen-comments-objectid)                 | `DELETE /zen/comments/{objectId}`                   | Usuario |
-| [Listar Comentarios](#get-zen-comments-targetclassname-targetid)     | `GET /zen/comments/{targetClassName}/{targetId}`    | Usuario |
-| [Crear Nota](#post-zen-notes)                                        | `POST /zen/notes`                                   | Usuario |
-| [Actualizar Nota](#put-zen-notes-objectid)                           | `PUT /zen/notes/{objectId}`                         | Usuario |
-| [Eliminar Nota](#delete-zen-notes-objectid)                          | `DELETE /zen/notes/{objectId}`                      | Usuario |
-| [Listar Notas de un record](#get-zen-notes-targetclassname-targetid) | `GET /zen/notes/{targetClassName}/{targetId}`       | Usuario |
-| [Listar Tareas](#get-zen-tasks)                                      | `GET /zen/tasks`                                    | Usuario |
-| [Crear Tarea](#post-zen-tasks)                                       | `POST /zen/tasks`                                   | Usuario |
-| [Actualizar Tarea](#put-zen-tasks-objectid)                          | `PUT /zen/tasks/{objectId}`                         | Usuario |
-| [Eliminar Tarea](#delete-zen-tasks-objectid)                         | `DELETE /zen/tasks/{objectId}`                      | Usuario |
+| Operación                                                                          | Ruta                                                | Acceso  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
+| [Sube un adjunto](#post-zen-attachments)                                           | `POST /zen/attachments`                             | Usuario |
+| [Borra un adjunto](#delete-zen-attachments-objectid)                               | `DELETE /zen/attachments/{objectId}`                | Usuario |
+| [Lista los adjuntos de un registro](#get-zen-attachments-targetclassname-targetid) | `GET /zen/attachments/{targetClassName}/{targetId}` | Usuario |
+| [Crea un comentario](#post-zen-comments)                                           | `POST /zen/comments`                                | Usuario |
+| [Edita un comentario](#put-zen-comments-objectid)                                  | `PUT /zen/comments/{objectId}`                      | Usuario |
+| [Borra un comentario](#delete-zen-comments-objectid)                               | `DELETE /zen/comments/{objectId}`                   | Usuario |
+| [Lista los comentarios de un registro](#get-zen-comments-targetclassname-targetid) | `GET /zen/comments/{targetClassName}/{targetId}`    | Usuario |
+| [Crea una nota](#post-zen-notes)                                                   | `POST /zen/notes`                                   | Usuario |
+| [Actualiza una nota](#put-zen-notes-objectid)                                      | `PUT /zen/notes/{objectId}`                         | Usuario |
+| [Borra una nota](#delete-zen-notes-objectid)                                       | `DELETE /zen/notes/{objectId}`                      | Usuario |
+| [Lista las notas de un registro](#get-zen-notes-targetclassname-targetid)          | `GET /zen/notes/{targetClassName}/{targetId}`       | Usuario |
+| [Lista las tareas](#get-zen-tasks)                                                 | `GET /zen/tasks`                                    | Usuario |
+| [Crea una tarea](#post-zen-tasks)                                                  | `POST /zen/tasks`                                   | Usuario |
+| [Actualiza una tarea](#put-zen-tasks-objectid)                                     | `PUT /zen/tasks/{objectId}`                         | Usuario |
+| [Borra una tarea](#delete-zen-tasks-objectid)                                      | `DELETE /zen/tasks/{objectId}`                      | Usuario |
 
-## Subir Adjunto {#post-zen-attachments}
+## Sube un adjunto {#post-zen-attachments}
 
 `POST /zen/attachments`
 
 **Acceso:** usuario con sesión.
 
-Subir Adjunto (multipart)
+Sube un adjunto (multipart/form-data)
 
 La especificación no describe el cuerpo.
 
@@ -50,7 +50,7 @@ curl -X POST "http://localhost:1337/zen/attachments" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Adjunto {#delete-zen-attachments-objectid}
+## Borra un adjunto {#delete-zen-attachments-objectid}
 
 `DELETE /zen/attachments/{objectId}`
 
@@ -73,7 +73,7 @@ curl -X DELETE "http://localhost:1337/zen/attachments/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Adjuntos {#get-zen-attachments-targetclassname-targetid}
+## Lista los adjuntos de un registro {#get-zen-attachments-targetclassname-targetid}
 
 `GET /zen/attachments/{targetClassName}/{targetId}`
 
@@ -97,7 +97,7 @@ curl "http://localhost:1337/zen/attachments/<targetClassName>/<targetId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Comentario {#post-zen-comments}
+## Crea un comentario {#post-zen-comments}
 
 `POST /zen/comments`
 
@@ -116,7 +116,7 @@ curl -X POST "http://localhost:1337/zen/comments" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Editar Comentario {#put-zen-comments-objectid}
+## Edita un comentario {#put-zen-comments-objectid}
 
 `PUT /zen/comments/{objectId}`
 
@@ -141,7 +141,7 @@ curl -X PUT "http://localhost:1337/zen/comments/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Comentario {#delete-zen-comments-objectid}
+## Borra un comentario {#delete-zen-comments-objectid}
 
 `DELETE /zen/comments/{objectId}`
 
@@ -164,7 +164,7 @@ curl -X DELETE "http://localhost:1337/zen/comments/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Comentarios {#get-zen-comments-targetclassname-targetid}
+## Lista los comentarios de un registro {#get-zen-comments-targetclassname-targetid}
 
 `GET /zen/comments/{targetClassName}/{targetId}`
 
@@ -188,7 +188,7 @@ curl "http://localhost:1337/zen/comments/<targetClassName>/<targetId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Nota {#post-zen-notes}
+## Crea una nota {#post-zen-notes}
 
 `POST /zen/notes`
 
@@ -207,7 +207,7 @@ curl -X POST "http://localhost:1337/zen/notes" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Nota {#put-zen-notes-objectid}
+## Actualiza una nota {#put-zen-notes-objectid}
 
 `PUT /zen/notes/{objectId}`
 
@@ -232,7 +232,7 @@ curl -X PUT "http://localhost:1337/zen/notes/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Nota {#delete-zen-notes-objectid}
+## Borra una nota {#delete-zen-notes-objectid}
 
 `DELETE /zen/notes/{objectId}`
 
@@ -255,7 +255,7 @@ curl -X DELETE "http://localhost:1337/zen/notes/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Notas de un record {#get-zen-notes-targetclassname-targetid}
+## Lista las notas de un registro {#get-zen-notes-targetclassname-targetid}
 
 `GET /zen/notes/{targetClassName}/{targetId}`
 
@@ -279,7 +279,7 @@ curl "http://localhost:1337/zen/notes/<targetClassName>/<targetId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar Tareas {#get-zen-tasks}
+## Lista las tareas {#get-zen-tasks}
 
 `GET /zen/tasks`
 
@@ -296,7 +296,7 @@ curl "http://localhost:1337/zen/tasks" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear Tarea {#post-zen-tasks}
+## Crea una tarea {#post-zen-tasks}
 
 `POST /zen/tasks`
 
@@ -315,7 +315,7 @@ curl -X POST "http://localhost:1337/zen/tasks" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar Tarea {#put-zen-tasks-objectid}
+## Actualiza una tarea {#put-zen-tasks-objectid}
 
 `PUT /zen/tasks/{objectId}`
 
@@ -340,7 +340,7 @@ curl -X PUT "http://localhost:1337/zen/tasks/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar Tarea {#delete-zen-tasks-objectid}
+## Borra una tarea {#delete-zen-tasks-objectid}
 
 `DELETE /zen/tasks/{objectId}`
 

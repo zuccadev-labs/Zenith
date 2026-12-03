@@ -11,25 +11,25 @@ generado: zen generate docs
 
 Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.
 
-| Operación                                                                         | Ruta                                                        | Acceso  |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
-| [Listar canales de calendario](#get-zen-calendar-channels)                        | `GET /zen/calendar/channels`                                | Usuario |
-| [Crear canal de calendario](#post-zen-calendar-channels)                          | `POST /zen/calendar/channels`                               | Usuario |
-| [Listar slots disponibles](#get-zen-calendar-channels-channelid-slots)            | `GET /zen/calendar/channels/{channelId}/slots`              | Usuario |
-| [Crear slot de disponibilidad](#post-zen-calendar-channels-channelid-slots)       | `POST /zen/calendar/channels/{channelId}/slots`             | Usuario |
-| [Eliminar canal](#delete-zen-calendar-channels-objectid)                          | `DELETE /zen/calendar/channels/{objectId}`                  | Usuario |
-| [Forzar sync de canal](#post-zen-calendar-channels-objectid-sync)                 | `POST /zen/calendar/channels/{objectId}/sync`               | Usuario |
-| [Detectar conflictos de horario](#post-zen-calendar-conflicts)                    | `POST /zen/calendar/conflicts`                              | Usuario |
-| [Listar eventos](#get-zen-calendar-events)                                        | `GET /zen/calendar/events`                                  | Usuario |
-| [Crear evento](#post-zen-calendar-events)                                         | `POST /zen/calendar/events`                                 | Usuario |
-| [Obtener evento](#get-zen-calendar-events-objectid)                               | `GET /zen/calendar/events/{objectId}`                       | Usuario |
-| [Actualizar evento](#put-zen-calendar-events-objectid)                            | `PUT /zen/calendar/events/{objectId}`                       | Usuario |
-| [Cancelar evento](#delete-zen-calendar-events-objectid)                           | `DELETE /zen/calendar/events/{objectId}`                    | Usuario |
-| [Feed iCal completo del canal](#get-zen-calendar-ics-channel-channelid)           | `GET /zen/calendar/ics/channel/{channelId}`                 | Usuario |
-| [Feed iCal por record CRM](#get-zen-calendar-ics-record-targetclassname-targetid) | `GET /zen/calendar/ics/record/{targetClassName}/{targetId}` | Usuario |
-| [Reservar slot](#post-zen-calendar-slots-objectid-book)                           | `POST /zen/calendar/slots/{objectId}/book`                  | Master  |
+| Operación                                                                                 | Ruta                                                        | Acceso  |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
+| [Lista los canales de calendario](#get-zen-calendar-channels)                             | `GET /zen/calendar/channels`                                | Usuario |
+| [Crea un canal de calendario](#post-zen-calendar-channels)                                | `POST /zen/calendar/channels`                               | Usuario |
+| [Lista los huecos disponibles](#get-zen-calendar-channels-channelid-slots)                | `GET /zen/calendar/channels/{channelId}/slots`              | Usuario |
+| [Crea un hueco de disponibilidad](#post-zen-calendar-channels-channelid-slots)            | `POST /zen/calendar/channels/{channelId}/slots`             | Usuario |
+| [Borra un canal de calendario](#delete-zen-calendar-channels-objectid)                    | `DELETE /zen/calendar/channels/{objectId}`                  | Usuario |
+| [Sincroniza ya un canal de calendario](#post-zen-calendar-channels-objectid-sync)         | `POST /zen/calendar/channels/{objectId}/sync`               | Usuario |
+| [Detecta conflictos de horario](#post-zen-calendar-conflicts)                             | `POST /zen/calendar/conflicts`                              | Usuario |
+| [Lista los eventos](#get-zen-calendar-events)                                             | `GET /zen/calendar/events`                                  | Usuario |
+| [Crea un evento y lo envía al proveedor](#post-zen-calendar-events)                       | `POST /zen/calendar/events`                                 | Usuario |
+| [Lee un evento](#get-zen-calendar-events-objectid)                                        | `GET /zen/calendar/events/{objectId}`                       | Usuario |
+| [Actualiza un evento](#put-zen-calendar-events-objectid)                                  | `PUT /zen/calendar/events/{objectId}`                       | Usuario |
+| [Cancela un evento](#delete-zen-calendar-events-objectid)                                 | `DELETE /zen/calendar/events/{objectId}`                    | Usuario |
+| [Feed iCal de un canal](#get-zen-calendar-ics-channel-channelid)                          | `GET /zen/calendar/ics/channel/{channelId}`                 | Usuario |
+| [Feed iCal de un registro del CRM](#get-zen-calendar-ics-record-targetclassname-targetid) | `GET /zen/calendar/ics/record/{targetClassName}/{targetId}` | Usuario |
+| [Reserva un hueco](#post-zen-calendar-slots-objectid-book)                                | `POST /zen/calendar/slots/{objectId}/book`                  | Master  |
 
-## Listar canales de calendario {#get-zen-calendar-channels}
+## Lista los canales de calendario {#get-zen-calendar-channels}
 
 `GET /zen/calendar/channels`
 
@@ -46,7 +46,7 @@ curl "http://localhost:1337/zen/calendar/channels" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear canal de calendario {#post-zen-calendar-channels}
+## Crea un canal de calendario {#post-zen-calendar-channels}
 
 `POST /zen/calendar/channels`
 
@@ -65,7 +65,7 @@ curl -X POST "http://localhost:1337/zen/calendar/channels" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar slots disponibles {#get-zen-calendar-channels-channelid-slots}
+## Lista los huecos disponibles {#get-zen-calendar-channels-channelid-slots}
 
 `GET /zen/calendar/channels/{channelId}/slots`
 
@@ -88,7 +88,7 @@ curl "http://localhost:1337/zen/calendar/channels/<channelId>/slots" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear slot de disponibilidad {#post-zen-calendar-channels-channelid-slots}
+## Crea un hueco de disponibilidad {#post-zen-calendar-channels-channelid-slots}
 
 `POST /zen/calendar/channels/{channelId}/slots`
 
@@ -113,7 +113,7 @@ curl -X POST "http://localhost:1337/zen/calendar/channels/<channelId>/slots" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Eliminar canal {#delete-zen-calendar-channels-objectid}
+## Borra un canal de calendario {#delete-zen-calendar-channels-objectid}
 
 `DELETE /zen/calendar/channels/{objectId}`
 
@@ -136,7 +136,7 @@ curl -X DELETE "http://localhost:1337/zen/calendar/channels/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Forzar sync de canal {#post-zen-calendar-channels-objectid-sync}
+## Sincroniza ya un canal de calendario {#post-zen-calendar-channels-objectid-sync}
 
 `POST /zen/calendar/channels/{objectId}/sync`
 
@@ -161,7 +161,7 @@ curl -X POST "http://localhost:1337/zen/calendar/channels/xWMyZ4YYGX/sync" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Detectar conflictos de horario {#post-zen-calendar-conflicts}
+## Detecta conflictos de horario {#post-zen-calendar-conflicts}
 
 `POST /zen/calendar/conflicts`
 
@@ -180,13 +180,13 @@ curl -X POST "http://localhost:1337/zen/calendar/conflicts" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Listar eventos {#get-zen-calendar-events}
+## Lista los eventos {#get-zen-calendar-events}
 
 `GET /zen/calendar/events`
 
 **Acceso:** usuario con sesión.
 
-Listar eventos (filtros: from, to, targetId, status)
+Lista los eventos (filtros: from, to, targetId, status)
 
 **Respuestas**
 
@@ -199,13 +199,11 @@ curl "http://localhost:1337/zen/calendar/events" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Crear evento {#post-zen-calendar-events}
+## Crea un evento y lo envía al proveedor {#post-zen-calendar-events}
 
 `POST /zen/calendar/events`
 
 **Acceso:** usuario con sesión.
-
-Crear evento (+ push al proveedor)
 
 La especificación no describe el cuerpo.
 
@@ -220,7 +218,7 @@ curl -X POST "http://localhost:1337/zen/calendar/events" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Obtener evento {#get-zen-calendar-events-objectid}
+## Lee un evento {#get-zen-calendar-events-objectid}
 
 `GET /zen/calendar/events/{objectId}`
 
@@ -243,7 +241,7 @@ curl "http://localhost:1337/zen/calendar/events/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Actualizar evento {#put-zen-calendar-events-objectid}
+## Actualiza un evento {#put-zen-calendar-events-objectid}
 
 `PUT /zen/calendar/events/{objectId}`
 
@@ -268,7 +266,7 @@ curl -X PUT "http://localhost:1337/zen/calendar/events/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Cancelar evento {#delete-zen-calendar-events-objectid}
+## Cancela un evento {#delete-zen-calendar-events-objectid}
 
 `DELETE /zen/calendar/events/{objectId}`
 
@@ -291,13 +289,13 @@ curl -X DELETE "http://localhost:1337/zen/calendar/events/xWMyZ4YYGX" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Feed iCal completo del canal {#get-zen-calendar-ics-channel-channelid}
+## Feed iCal de un canal {#get-zen-calendar-ics-channel-channelid}
 
 `GET /zen/calendar/ics/channel/{channelId}`
 
 **Acceso:** usuario con sesión.
 
-Feed iCal completo del canal (.ics)
+Feed iCal de un canal (.ics)
 
 **Parámetros**
 
@@ -316,13 +314,13 @@ curl "http://localhost:1337/zen/calendar/ics/channel/<channelId>" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Feed iCal por record CRM {#get-zen-calendar-ics-record-targetclassname-targetid}
+## Feed iCal de un registro del CRM {#get-zen-calendar-ics-record-targetclassname-targetid}
 
 `GET /zen/calendar/ics/record/{targetClassName}/{targetId}`
 
 **Acceso:** usuario con sesión.
 
-Feed iCal por record CRM (.ics)
+Feed iCal de un registro del CRM (.ics)
 
 **Parámetros**
 
@@ -342,13 +340,11 @@ curl "http://localhost:1337/zen/calendar/ics/record/<targetClassName>/<targetId>
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
-## Reservar slot {#post-zen-calendar-slots-objectid-book}
+## Reserva un hueco {#post-zen-calendar-slots-objectid-book}
 
 `POST /zen/calendar/slots/{objectId}/book`
 
 **Acceso:** master key.
-
-Reservar slot (appointment booking)
 
 **Parámetros**
 

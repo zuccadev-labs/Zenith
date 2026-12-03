@@ -15,13 +15,13 @@ Colecciones vectoriales: crearlas, insertar vectores y buscar.
 Pieza opcional: estas rutas se montan con `features.vectordb: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                       | Ruta                                       | Acceso |
-| ------------------------------------------------------------------------------- | ------------------------------------------ | ------ |
-| [Create a vector collection](#post-vectordb-collections)                        | `POST /vectordb/collections`               | Master |
-| [Search a collection by text or vector](#post-vectordb-collections-name-search) | `POST /vectordb/collections/{name}/search` | Master |
-| [Upsert a vector into a collection](#post-vectordb-collections-name-upsert)     | `POST /vectordb/collections/{name}/upsert` | Master |
+| Operación                                                                                | Ruta                                       | Acceso |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------ | ------ |
+| [Crea una colección de vectores](#post-vectordb-collections)                             | `POST /vectordb/collections`               | Master |
+| [Busca en una colección por texto o vector](#post-vectordb-collections-name-search)      | `POST /vectordb/collections/{name}/search` | Master |
+| [Inserta o actualiza un vector en una colección](#post-vectordb-collections-name-upsert) | `POST /vectordb/collections/{name}/upsert` | Master |
 
-## Create a vector collection {#post-vectordb-collections}
+## Crea una colección de vectores {#post-vectordb-collections}
 
 `POST /vectordb/collections`
 
@@ -44,7 +44,7 @@ curl -X POST "http://localhost:1337/vectordb/collections" \
 La master key solo se acepta desde localhost.
 :::
 
-## Search a collection by text or vector {#post-vectordb-collections-name-search}
+## Busca en una colección por texto o vector {#post-vectordb-collections-name-search}
 
 `POST /vectordb/collections/{name}/search`
 
@@ -81,7 +81,7 @@ curl -X POST "http://localhost:1337/vectordb/collections/<name>/search" \
 La master key solo se acepta desde localhost.
 :::
 
-## Upsert a vector into a collection {#post-vectordb-collections-name-upsert}
+## Inserta o actualiza un vector en una colección {#post-vectordb-collections-name-upsert}
 
 `POST /vectordb/collections/{name}/upsert`
 

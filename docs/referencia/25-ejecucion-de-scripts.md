@@ -11,12 +11,12 @@ generado: zen generate docs
 
 Ejecutar un script en un sandbox y ver las ejecuciones activas.
 
-| Operación                                             | Ruta                   | Acceso |
-| ----------------------------------------------------- | ---------------------- | ------ |
-| [List active script runs](#get-runner-active)         | `GET /runner/active`   | Master |
-| [Execute a script in a sandbox](#post-runner-execute) | `POST /runner/execute` | Master |
+| Operación                                               | Ruta                   | Acceso |
+| ------------------------------------------------------- | ---------------------- | ------ |
+| [Lista los scripts en ejecución](#get-runner-active)    | `GET /runner/active`   | Master |
+| [Ejecuta un script en un sandbox](#post-runner-execute) | `POST /runner/execute` | Master |
 
-## List active script runs {#get-runner-active}
+## Lista los scripts en ejecución {#get-runner-active}
 
 `GET /runner/active`
 
@@ -37,7 +37,7 @@ curl "http://localhost:1337/runner/active" \
 La master key solo se acepta desde localhost.
 :::
 
-## Execute a script in a sandbox {#post-runner-execute}
+## Ejecuta un script en un sandbox {#post-runner-execute}
 
 `POST /runner/execute`
 

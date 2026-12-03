@@ -15,12 +15,12 @@ Emitir eventos de dominio y reproducir el registro de eventos.
 Pieza opcional: estas rutas se montan con `features.events: true` en `zen.config.ts`.
 :::
 
-| Operación                                       | Ruta                 | Acceso |
-| ----------------------------------------------- | -------------------- | ------ |
-| [Emit a custom domain event](#post-events-emit) | `POST /events/emit`  | Master |
-| [Replay event log](#get-events-replay)          | `GET /events/replay` | Master |
+| Operación                                              | Ruta                 | Acceso |
+| ------------------------------------------------------ | -------------------- | ------ |
+| [Emite un evento de dominio propio](#post-events-emit) | `POST /events/emit`  | Master |
+| [Reproduce el registro de eventos](#get-events-replay) | `GET /events/replay` | Master |
 
-## Emit a custom domain event {#post-events-emit}
+## Emite un evento de dominio propio {#post-events-emit}
 
 `POST /events/emit`
 
@@ -43,7 +43,7 @@ curl -X POST "http://localhost:1337/events/emit" \
 La master key solo se acepta desde localhost.
 :::
 
-## Replay event log {#get-events-replay}
+## Reproduce el registro de eventos {#get-events-replay}
 
 `GET /events/replay`
 

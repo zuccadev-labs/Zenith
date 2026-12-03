@@ -11,27 +11,27 @@ generado: zen generate docs
 
 Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos.
 
-| Operación                                                                         | Ruta                                             | Acceso  |
-| --------------------------------------------------------------------------------- | ------------------------------------------------ | ------- |
-| [Aggregate or list distinct values of a class](#get-aggregate-classname)          | `GET /aggregate/{className}`                     | Master  |
-| [Run up to 50 operations in one request](#post-batch)                             | `POST /batch`                                    | Pública |
-| [Register this device's installation](#post-classes-installation)                 | `POST /classes/_Installation`                    | Pública |
-| [Get this device's installation](#get-classes-installation-objectid)              | `GET /classes/_Installation/{objectId}`          | Pública |
-| [Update this device's installation](#put-classes-installation-objectid)           | `PUT /classes/_Installation/{objectId}`          | Pública |
-| [List objects in a class](#get-classes-classname)                                 | `GET /classes/{className}`                       | Pública |
-| [Create a new object](#post-classes-classname)                                    | `POST /classes/{className}`                      | Pública |
-| [Get a single object](#get-classes-classname-objectid)                            | `GET /classes/{className}/{objectId}`            | Pública |
-| [Update an object](#put-classes-classname-objectid)                               | `PUT /classes/{className}/{objectId}`            | Pública |
-| [Delete an object](#delete-classes-classname-objectid)                            | `DELETE /classes/{className}/{objectId}`         | Pública |
-| [Atomic increment on a numeric field](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Pública |
+| Operación                                                                                   | Ruta                                             | Acceso  |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------- |
+| [Agrega los objetos de una clase](#get-aggregate-classname)                                 | `GET /aggregate/{className}`                     | Master  |
+| [Hasta 50 operaciones en una petición](#post-batch)                                         | `POST /batch`                                    | Pública |
+| [Registra la instalación de este dispositivo](#post-classes-installation)                   | `POST /classes/_Installation`                    | Pública |
+| [Lee la instalación de este dispositivo](#get-classes-installation-objectid)                | `GET /classes/_Installation/{objectId}`          | Pública |
+| [Actualiza la instalación de este dispositivo](#put-classes-installation-objectid)          | `PUT /classes/_Installation/{objectId}`          | Pública |
+| [Lista los objetos de una clase](#get-classes-classname)                                    | `GET /classes/{className}`                       | Pública |
+| [Crea un objeto](#post-classes-classname)                                                   | `POST /classes/{className}`                      | Pública |
+| [Lee un objeto](#get-classes-classname-objectid)                                            | `GET /classes/{className}/{objectId}`            | Pública |
+| [Actualiza un objeto](#put-classes-classname-objectid)                                      | `PUT /classes/{className}/{objectId}`            | Pública |
+| [Borra un objeto](#delete-classes-classname-objectid)                                       | `DELETE /classes/{className}/{objectId}`         | Pública |
+| [Incrementa un campo numérico de forma atómica](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Pública |
 
-## Aggregate or list distinct values of a class {#get-aggregate-classname}
+## Agrega los objetos de una clase {#get-aggregate-classname}
 
 `GET /aggregate/{className}`
 
 **Acceso:** master key.
 
-Aggregate or list distinct values of a class (master key)
+Pipeline de agregación o valores distintos de un campo. Solo con la master key.
 
 **Parámetros**
 
@@ -57,13 +57,13 @@ curl "http://localhost:1337/aggregate/<className>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Run up to 50 operations in one request {#post-batch}
+## Hasta 50 operaciones en una petición {#post-batch}
 
 `POST /batch`
 
 **Acceso:** pública, sin credenciales.
 
-Run up to 50 operations in one request (not a transaction)
+No es una transacción: cada operación se aplica por su cuenta.
 
 La especificación no describe el cuerpo.
 
@@ -77,13 +77,13 @@ curl -X POST "http://localhost:1337/batch" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Register this device's installation {#post-classes-installation}
+## Registra la instalación de este dispositivo {#post-classes-installation}
 
 `POST /classes/_Installation`
 
 **Acceso:** pública, sin credenciales.
 
-Register this device's installation (or update it, if it already exists)
+Si ya existe, la actualiza.
 
 **Cuerpo** (`application/json`)
 
@@ -101,7 +101,7 @@ curl -X POST "http://localhost:1337/classes/_Installation" \
   -d '{}'
 ```
 
-## Get this device's installation {#get-classes-installation-objectid}
+## Lee la instalación de este dispositivo {#get-classes-installation-objectid}
 
 `GET /classes/_Installation/{objectId}`
 
@@ -123,7 +123,7 @@ curl "http://localhost:1337/classes/_Installation/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Update this device's installation {#put-classes-installation-objectid}
+## Actualiza la instalación de este dispositivo {#put-classes-installation-objectid}
 
 `PUT /classes/_Installation/{objectId}`
 
@@ -151,7 +151,7 @@ curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
   -d '{}'
 ```
 
-## List objects in a class {#get-classes-classname}
+## Lista los objetos de una clase {#get-classes-classname}
 
 `GET /classes/{className}`
 
@@ -180,7 +180,7 @@ curl "http://localhost:1337/classes/<className>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Create a new object {#post-classes-classname}
+## Crea un objeto {#post-classes-classname}
 
 `POST /classes/{className}`
 
@@ -208,7 +208,7 @@ curl -X POST "http://localhost:1337/classes/<className>" \
   -d '{}'
 ```
 
-## Get a single object {#get-classes-classname-objectid}
+## Lee un objeto {#get-classes-classname-objectid}
 
 `GET /classes/{className}/{objectId}`
 
@@ -232,7 +232,7 @@ curl "http://localhost:1337/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Update an object {#put-classes-classname-objectid}
+## Actualiza un objeto {#put-classes-classname-objectid}
 
 `PUT /classes/{className}/{objectId}`
 
@@ -261,7 +261,7 @@ curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
   -d '{}'
 ```
 
-## Delete an object {#delete-classes-classname-objectid}
+## Borra un objeto {#delete-classes-classname-objectid}
 
 `DELETE /classes/{className}/{objectId}`
 
@@ -284,7 +284,7 @@ curl -X DELETE "http://localhost:1337/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Atomic increment on a numeric field {#post-classes-classname-objectid-increment}
+## Incrementa un campo numérico de forma atómica {#post-classes-classname-objectid-increment}
 
 `POST /classes/{className}/{objectId}/Increment`
 

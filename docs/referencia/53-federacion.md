@@ -15,12 +15,12 @@ Los pares conocidos y las rondas de gossip entre servidores.
 Pieza opcional: estas rutas se montan con `features.federation: true` en `zen.config.ts`.
 :::
 
-| Operación                                            | Ruta                      | Acceso |
-| ---------------------------------------------------- | ------------------------- | ------ |
-| [Trigger a gossip round](#post-federation-gossip)    | `POST /federation/gossip` | Master |
-| [List known federation peers](#get-federation-peers) | `GET /federation/peers`   | Master |
+| Operación                                                           | Ruta                      | Acceso |
+| ------------------------------------------------------------------- | ------------------------- | ------ |
+| [Lanza una ronda de gossip](#post-federation-gossip)                | `POST /federation/gossip` | Master |
+| [Lista los nodos conocidos de la federación](#get-federation-peers) | `GET /federation/peers`   | Master |
 
-## Trigger a gossip round {#post-federation-gossip}
+## Lanza una ronda de gossip {#post-federation-gossip}
 
 `POST /federation/gossip`
 
@@ -43,7 +43,7 @@ curl -X POST "http://localhost:1337/federation/gossip" \
 La master key solo se acepta desde localhost.
 :::
 
-## List known federation peers {#get-federation-peers}
+## Lista los nodos conocidos de la federación {#get-federation-peers}
 
 `GET /federation/peers`
 

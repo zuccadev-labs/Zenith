@@ -233,7 +233,8 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/search",
         _openapi: {
-          summary: "Full-text search across classes, as the caller reads them through /classes",
+          summary: "Búsqueda de texto completo en varias clases",
+          description: "Con lo que quien llama puede leer por /classes.",
           tags: ["Search"],
           parameters: [
             { name: "q", in: "query", description: "Search term", schema: { type: "string" } },
@@ -286,7 +287,8 @@ export const SearchTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/search/suggest",
         _openapi: {
-          summary: "Search suggestions (searchbox autocomplete), as the caller reads them",
+          summary: "Sugerencias de búsqueda",
+          description: "Autocompletado de la caja de búsqueda, con lo que quien llama puede leer.",
           tags: ["Search"],
         },
         handler: async (req: Request, ctx: any) => {

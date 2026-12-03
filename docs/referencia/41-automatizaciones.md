@@ -11,19 +11,19 @@ generado: zen generate docs
 
 Reglas IF-THEN, sus acciones, sus pruebas y su historial.
 
-| Operación                                                                       | Ruta                                           | Acceso |
-| ------------------------------------------------------------------------------- | ---------------------------------------------- | ------ |
-| [Listar acciones disponibles](#get-zen-automation-actions)                      | `GET /zen/automation/actions`                  | Master |
-| [Listar reglas de automatización](#get-zen-automation-rules)                    | `GET /zen/automation/rules`                    | Master |
-| [Crear regla IF-THEN](#post-zen-automation-rules)                               | `POST /zen/automation/rules`                   | Master |
-| [Obtener regla](#get-zen-automation-rules-objectid)                             | `GET /zen/automation/rules/{objectId}`         | Master |
-| [Actualizar regla](#put-zen-automation-rules-objectid)                          | `PUT /zen/automation/rules/{objectId}`         | Master |
-| [Eliminar regla](#delete-zen-automation-rules-objectid)                         | `DELETE /zen/automation/rules/{objectId}`      | Master |
-| [Historial de ejecuciones de la regla](#get-zen-automation-rules-objectid-logs) | `GET /zen/automation/rules/{objectId}/logs`    | Master |
-| [Probar regla con datos de muestra](#post-zen-automation-rules-objectid-test)   | `POST /zen/automation/rules/{objectId}/test`   | Master |
-| [Activar / desactivar regla](#post-zen-automation-rules-objectid-toggle)        | `POST /zen/automation/rules/{objectId}/toggle` | Master |
+| Operación                                                                         | Ruta                                           | Acceso |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | ------ |
+| [Lista las acciones disponibles](#get-zen-automation-actions)                     | `GET /zen/automation/actions`                  | Master |
+| [Lista las reglas de automatización](#get-zen-automation-rules)                   | `GET /zen/automation/rules`                    | Master |
+| [Crea una regla IF-THEN](#post-zen-automation-rules)                              | `POST /zen/automation/rules`                   | Master |
+| [Lee una regla](#get-zen-automation-rules-objectid)                               | `GET /zen/automation/rules/{objectId}`         | Master |
+| [Actualiza una regla](#put-zen-automation-rules-objectid)                         | `PUT /zen/automation/rules/{objectId}`         | Master |
+| [Borra una regla](#delete-zen-automation-rules-objectid)                          | `DELETE /zen/automation/rules/{objectId}`      | Master |
+| [Historial de ejecuciones de una regla](#get-zen-automation-rules-objectid-logs)  | `GET /zen/automation/rules/{objectId}/logs`    | Master |
+| [Prueba una regla con datos de muestra](#post-zen-automation-rules-objectid-test) | `POST /zen/automation/rules/{objectId}/test`   | Master |
+| [Activa o desactiva una regla](#post-zen-automation-rules-objectid-toggle)        | `POST /zen/automation/rules/{objectId}/toggle` | Master |
 
-## Listar acciones disponibles {#get-zen-automation-actions}
+## Lista las acciones disponibles {#get-zen-automation-actions}
 
 `GET /zen/automation/actions`
 
@@ -44,7 +44,7 @@ curl "http://localhost:1337/zen/automation/actions" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar reglas de automatización {#get-zen-automation-rules}
+## Lista las reglas de automatización {#get-zen-automation-rules}
 
 `GET /zen/automation/rules`
 
@@ -65,7 +65,7 @@ curl "http://localhost:1337/zen/automation/rules" \
 La master key solo se acepta desde localhost.
 :::
 
-## Crear regla IF-THEN {#post-zen-automation-rules}
+## Crea una regla IF-THEN {#post-zen-automation-rules}
 
 `POST /zen/automation/rules`
 
@@ -88,7 +88,7 @@ curl -X POST "http://localhost:1337/zen/automation/rules" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener regla {#get-zen-automation-rules-objectid}
+## Lee una regla {#get-zen-automation-rules-objectid}
 
 `GET /zen/automation/rules/{objectId}`
 
@@ -115,7 +115,7 @@ curl "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Actualizar regla {#put-zen-automation-rules-objectid}
+## Actualiza una regla {#put-zen-automation-rules-objectid}
 
 `PUT /zen/automation/rules/{objectId}`
 
@@ -144,7 +144,7 @@ curl -X PUT "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Eliminar regla {#delete-zen-automation-rules-objectid}
+## Borra una regla {#delete-zen-automation-rules-objectid}
 
 `DELETE /zen/automation/rules/{objectId}`
 
@@ -171,7 +171,7 @@ curl -X DELETE "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
 La master key solo se acepta desde localhost.
 :::
 
-## Historial de ejecuciones de la regla {#get-zen-automation-rules-objectid-logs}
+## Historial de ejecuciones de una regla {#get-zen-automation-rules-objectid-logs}
 
 `GET /zen/automation/rules/{objectId}/logs`
 
@@ -198,7 +198,7 @@ curl "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX/logs" \
 La master key solo se acepta desde localhost.
 :::
 
-## Probar regla con datos de muestra {#post-zen-automation-rules-objectid-test}
+## Prueba una regla con datos de muestra {#post-zen-automation-rules-objectid-test}
 
 `POST /zen/automation/rules/{objectId}/test`
 
@@ -227,7 +227,7 @@ curl -X POST "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX/test" \
 La master key solo se acepta desde localhost.
 :::
 
-## Activar / desactivar regla {#post-zen-automation-rules-objectid-toggle}
+## Activa o desactiva una regla {#post-zen-automation-rules-objectid-toggle}
 
 `POST /zen/automation/rules/{objectId}/toggle`
 

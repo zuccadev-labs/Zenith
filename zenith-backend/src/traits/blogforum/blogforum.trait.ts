@@ -880,35 +880,35 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/blog/posts",
-        "Listar Blog Posts",
+        "Lista los posts del blog",
         BLOG,
         async (req, ctx) => jsonRes(await blog.list(queryParams(new URL(req.url)), ctx)),
       ),
       route(
         "GET",
         "/zen/blog/posts/:slug",
-        "Obtener Post por slug",
+        "Lee un post por su slug",
         BLOG,
         async (_r, ctx, p) => jsonRes(await blog.getBySlug(p.slug, ctx)),
       ),
       route(
         "POST",
         "/zen/blog/posts",
-        "Crear Blog Post",
+        "Crea un post del blog",
         BLOG,
         async (req, ctx) => jsonRes(await blog.create(await req.json(), ctx), 201),
       ),
       route(
         "PUT",
         "/zen/blog/posts/:objectId",
-        "Actualizar Blog Post",
+        "Actualiza un post del blog",
         BLOG,
         async (req, ctx, p) => jsonRes(await blog.update(p.objectId, await req.json(), ctx)),
       ),
       route(
         "DELETE",
         "/zen/blog/posts/:objectId",
-        "Eliminar Blog Post",
+        "Borra un post del blog",
         BLOG,
         async (_r, ctx, p) => {
           await blog.delete(p.objectId, ctx);
@@ -919,7 +919,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/blog/premium/grants",
-        "List premium access grants",
+        "Lista los accesos premium concedidos",
         BLOG,
         async () => jsonRes(await blog.listGrants()),
         "master",
@@ -927,7 +927,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "PUT",
         "/zen/blog/premium/grants/:userId",
-        "Grant premium access to a user (optional expiresAt, note)",
+        "Concede acceso premium a un usuario (expiresAt y note opcionales)",
         BLOG,
         async (req, ctx, p) => {
           const text = await req.text();
@@ -944,7 +944,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "DELETE",
         "/zen/blog/premium/grants/:userId",
-        "Revoke a user's premium access grant",
+        "Revoca el acceso premium de un usuario",
         BLOG,
         async (_r, _ctx, p) => jsonRes(await blog.revokePremium(p.userId)),
         "master",
@@ -953,14 +953,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/forum/categories",
-        "Listar Categorías del Foro",
+        "Lista las categorías del foro",
         FORUM,
         async (_r, ctx) => jsonRes(await forum.listCategories(ctx)),
       ),
       route(
         "POST",
         "/zen/forum/categories",
-        "Crear Categoría",
+        "Crea una categoría",
         FORUM,
         async (req) => jsonRes(await forum.createCategory(await req.json()), 201),
         "master",
@@ -968,7 +968,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "PUT",
         "/zen/forum/categories/:objectId",
-        "Editar Categoría (moderación)",
+        "Edita una categoría (moderación)",
         FORUM,
         async (req, _ctx, p) => jsonRes(await forum.updateCategory(p.objectId, await req.json())),
         "master",
@@ -977,14 +977,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "GET",
         "/zen/forum/categories/:objectId/members",
-        "List the members of a category (moderators)",
+        "Lista los miembros de una categoría (moderadores)",
         FORUM,
         async (_r, ctx, p) => jsonRes(await forum.listCategoryMembers(p.objectId, ctx)),
       ),
       route(
         "POST",
         "/zen/forum/categories/:objectId/members",
-        "Add a member to a category (moderators)",
+        "Añade un miembro a una categoría (moderadores)",
         FORUM,
         async (req, ctx, p) => {
           const b = await req.json();
@@ -994,42 +994,42 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "DELETE",
         "/zen/forum/categories/:objectId/members/:userId",
-        "Remove a member from a category (moderators)",
+        "Quita un miembro de una categoría (moderadores)",
         FORUM,
         async (_r, ctx, p) => jsonRes(await forum.removeCategoryMember(p.objectId, p.userId, ctx)),
       ),
       route(
         "GET",
         "/zen/forum/threads",
-        "Listar Hilos",
+        "Lista los hilos del foro",
         FORUM,
         async (req, ctx) => jsonRes(await forum.listThreads(queryParams(new URL(req.url)), ctx)),
       ),
       route(
         "POST",
         "/zen/forum/threads",
-        "Crear Hilo",
+        "Crea un hilo",
         FORUM,
         async (req, ctx) => jsonRes(await forum.createThread(await req.json(), ctx), 201),
       ),
       route(
         "GET",
         "/zen/forum/threads/:objectId",
-        "Obtener Hilo con sus respuestas",
+        "Lee un hilo con sus respuestas",
         FORUM,
         async (_r, ctx, p) => jsonRes(await forum.getThread(p.objectId, ctx)),
       ),
       route(
         "PUT",
         "/zen/forum/threads/:objectId",
-        "Editar Hilo (autor; estado y fijado: master)",
+        "Edita un hilo (su autor; el estado y el fijado, la master key)",
         FORUM,
         async (req, ctx, p) => jsonRes(await forum.updateThread(p.objectId, await req.json(), ctx)),
       ),
       route(
         "DELETE",
         "/zen/forum/threads/:objectId",
-        "Eliminar Hilo con sus respuestas",
+        "Borra un hilo con sus respuestas",
         FORUM,
         async (_r, ctx, p) => {
           await forum.deleteThread(p.objectId, ctx);
@@ -1039,7 +1039,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "POST",
         "/zen/forum/threads/:threadId/replies",
-        "Responder Hilo",
+        "Responde a un hilo",
         FORUM,
         async (req, ctx, p) =>
           jsonRes(await forum.replyThread(p.threadId, await req.json(), ctx), 201),
@@ -1047,14 +1047,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "PUT",
         "/zen/forum/replies/:objectId",
-        "Editar Respuesta",
+        "Edita una respuesta",
         FORUM,
         async (req, ctx, p) => jsonRes(await forum.updateReply(p.objectId, await req.json(), ctx)),
       ),
       route(
         "DELETE",
         "/zen/forum/replies/:objectId",
-        "Eliminar Respuesta",
+        "Borra una respuesta",
         FORUM,
         async (_r, ctx, p) => {
           await forum.deleteReply(p.objectId, ctx);
@@ -1064,7 +1064,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "POST",
         "/zen/forum/replies/:replyId/accept",
-        "Aceptar Respuesta (marcar como solución)",
+        "Acepta una respuesta (la marca como solución)",
         FORUM,
         async (_r, ctx, p) => jsonRes(await forum.acceptReply(p.replyId, ctx)),
       ),
@@ -1072,7 +1072,7 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
       route(
         "POST",
         "/zen/content/vote",
-        "Votar (Blog Post / Forum Thread / Reply)",
+        "Vota un contenido (post del blog, hilo del foro o respuesta)",
         ["Blog", "Forum"],
         async (req, ctx) => {
           const b = await req.json();

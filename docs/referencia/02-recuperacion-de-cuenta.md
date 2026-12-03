@@ -11,18 +11,18 @@ generado: zen generate docs
 
 Restablecer la contraseña y verificar el email. Todavía responden 501.
 
-| Operación                                           | Ruta                             | Acceso  |
-| --------------------------------------------------- | -------------------------------- | ------- |
-| [Not available yet](#post-requestpasswordreset)     | `POST /requestPasswordReset`     | Pública |
-| [Not available yet](#post-verificationemailrequest) | `POST /verificationEmailRequest` | Pública |
+| Operación                                                                   | Ruta                             | Acceso  |
+| --------------------------------------------------------------------------- | -------------------------------- | ------- |
+| [Pide el correo para restablecer la contraseña](#post-requestpasswordreset) | `POST /requestPasswordReset`     | Pública |
+| [Pide de nuevo el correo de verificación](#post-verificationemailrequest)   | `POST /verificationEmailRequest` | Pública |
 
-## Not available yet {#post-requestpasswordreset}
+## Pide el correo para restablecer la contraseña {#post-requestpasswordreset}
 
 `POST /requestPasswordReset`
 
 **Acceso:** pública, sin credenciales.
 
-Not available yet (501)
+Aún no disponible: responde 501.
 
 La especificación no describe el cuerpo.
 
@@ -36,13 +36,13 @@ curl -X POST "http://localhost:1337/requestPasswordReset" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Not available yet {#post-verificationemailrequest}
+## Pide de nuevo el correo de verificación {#post-verificationemailrequest}
 
 `POST /verificationEmailRequest`
 
 **Acceso:** pública, sin credenciales.
 
-Not available yet (501)
+Aún no disponible: responde 501.
 
 La especificación no describe el cuerpo.
 

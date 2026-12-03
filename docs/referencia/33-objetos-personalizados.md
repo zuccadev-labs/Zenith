@@ -11,19 +11,19 @@ generado: zen generate docs
 
 Objetos y campos personalizados, sin escribir código.
 
-| Operación                                                                              | Ruta                                                     | Acceso |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------ |
-| [Tipos de campo disponibles con descripción](#get-zen-metadata-field-types)            | `GET /zen/metadata/field-types`                          | Master |
-| [Listar todos los Custom Objects](#get-zen-metadata-objects)                           | `GET /zen/metadata/objects`                              | Master |
-| [Crear Custom Object](#post-zen-metadata-objects)                                      | `POST /zen/metadata/objects`                             | Master |
-| [Obtener Custom Object con sus fields](#get-zen-metadata-objects-name)                 | `GET /zen/metadata/objects/{name}`                       | Master |
-| [Actualizar metadata del Custom Object](#put-zen-metadata-objects-name)                | `PUT /zen/metadata/objects/{name}`                       | Master |
-| [Eliminar Custom Object](#delete-zen-metadata-objects-name)                            | `DELETE /zen/metadata/objects/{name}`                    | Master |
-| [Añadir campo al Custom Object](#post-zen-metadata-objects-name-fields)                | `POST /zen/metadata/objects/{name}/fields`               | Master |
-| [Actualizar campo del Custom Object](#put-zen-metadata-objects-name-fields-fieldname)  | `PUT /zen/metadata/objects/{name}/fields/{fieldName}`    | Master |
-| [Eliminar campo del Custom Object](#delete-zen-metadata-objects-name-fields-fieldname) | `DELETE /zen/metadata/objects/{name}/fields/{fieldName}` | Master |
+| Operación                                                                                 | Ruta                                                     | Acceso |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------ |
+| [Tipos de campo disponibles](#get-zen-metadata-field-types)                               | `GET /zen/metadata/field-types`                          | Master |
+| [Lista los Custom Objects](#get-zen-metadata-objects)                                     | `GET /zen/metadata/objects`                              | Master |
+| [Crea un Custom Object](#post-zen-metadata-objects)                                       | `POST /zen/metadata/objects`                             | Master |
+| [Lee un Custom Object con sus campos](#get-zen-metadata-objects-name)                     | `GET /zen/metadata/objects/{name}`                       | Master |
+| [Actualiza los metadatos de un Custom Object](#put-zen-metadata-objects-name)             | `PUT /zen/metadata/objects/{name}`                       | Master |
+| [Borra un Custom Object](#delete-zen-metadata-objects-name)                               | `DELETE /zen/metadata/objects/{name}`                    | Master |
+| [Añade un campo a un Custom Object](#post-zen-metadata-objects-name-fields)               | `POST /zen/metadata/objects/{name}/fields`               | Master |
+| [Actualiza un campo de un Custom Object](#put-zen-metadata-objects-name-fields-fieldname) | `PUT /zen/metadata/objects/{name}/fields/{fieldName}`    | Master |
+| [Borra un campo de un Custom Object](#delete-zen-metadata-objects-name-fields-fieldname)  | `DELETE /zen/metadata/objects/{name}/fields/{fieldName}` | Master |
 
-## Tipos de campo disponibles con descripción {#get-zen-metadata-field-types}
+## Tipos de campo disponibles {#get-zen-metadata-field-types}
 
 `GET /zen/metadata/field-types`
 
@@ -44,7 +44,7 @@ curl "http://localhost:1337/zen/metadata/field-types" \
 La master key solo se acepta desde localhost.
 :::
 
-## Listar todos los Custom Objects {#get-zen-metadata-objects}
+## Lista los Custom Objects {#get-zen-metadata-objects}
 
 `GET /zen/metadata/objects`
 
@@ -65,13 +65,13 @@ curl "http://localhost:1337/zen/metadata/objects" \
 La master key solo se acepta desde localhost.
 :::
 
-## Crear Custom Object {#post-zen-metadata-objects}
+## Crea un Custom Object {#post-zen-metadata-objects}
 
 `POST /zen/metadata/objects`
 
 **Acceso:** master key.
 
-Crear Custom Object (genera clase y schema)
+Genera su clase y su esquema.
 
 La especificación no describe el cuerpo.
 
@@ -90,7 +90,7 @@ curl -X POST "http://localhost:1337/zen/metadata/objects" \
 La master key solo se acepta desde localhost.
 :::
 
-## Obtener Custom Object con sus fields {#get-zen-metadata-objects-name}
+## Lee un Custom Object con sus campos {#get-zen-metadata-objects-name}
 
 `GET /zen/metadata/objects/{name}`
 
@@ -117,7 +117,7 @@ curl "http://localhost:1337/zen/metadata/objects/<name>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Actualizar metadata del Custom Object {#put-zen-metadata-objects-name}
+## Actualiza los metadatos de un Custom Object {#put-zen-metadata-objects-name}
 
 `PUT /zen/metadata/objects/{name}`
 
@@ -146,7 +146,7 @@ curl -X PUT "http://localhost:1337/zen/metadata/objects/<name>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Eliminar Custom Object {#delete-zen-metadata-objects-name}
+## Borra un Custom Object {#delete-zen-metadata-objects-name}
 
 `DELETE /zen/metadata/objects/{name}`
 
@@ -173,7 +173,7 @@ curl -X DELETE "http://localhost:1337/zen/metadata/objects/<name>" \
 La master key solo se acepta desde localhost.
 :::
 
-## Añadir campo al Custom Object {#post-zen-metadata-objects-name-fields}
+## Añade un campo a un Custom Object {#post-zen-metadata-objects-name-fields}
 
 `POST /zen/metadata/objects/{name}/fields`
 
@@ -202,7 +202,7 @@ curl -X POST "http://localhost:1337/zen/metadata/objects/<name>/fields" \
 La master key solo se acepta desde localhost.
 :::
 
-## Actualizar campo del Custom Object {#put-zen-metadata-objects-name-fields-fieldname}
+## Actualiza un campo de un Custom Object {#put-zen-metadata-objects-name-fields-fieldname}
 
 `PUT /zen/metadata/objects/{name}/fields/{fieldName}`
 
@@ -232,7 +232,7 @@ curl -X PUT "http://localhost:1337/zen/metadata/objects/<name>/fields/<fieldName
 La master key solo se acepta desde localhost.
 :::
 
-## Eliminar campo del Custom Object {#delete-zen-metadata-objects-name-fields-fieldname}
+## Borra un campo de un Custom Object {#delete-zen-metadata-objects-name-fields-fieldname}
 
 `DELETE /zen/metadata/objects/{name}/fields/{fieldName}`
 

@@ -335,7 +335,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/views",
-        _openapi: { summary: "Listar Vistas por objectType", tags: ["Views"] },
+        _openapi: { summary: "Lista las vistas de un objectType", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const q = new URL(req.url).searchParams;
@@ -349,7 +349,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "GET" as const,
         path: "/zen/views/:objectId",
-        _openapi: { summary: "Obtener Vista con filtros/sorts/fields", tags: ["Views"] },
+        _openapi: { summary: "Lee una vista con sus filtros, orden y campos", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/views/:objectId", req.url)!;
@@ -363,7 +363,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "POST" as const,
         path: "/zen/views",
-        _openapi: { summary: "Crear Vista con configuración completa", tags: ["Views"] },
+        _openapi: { summary: "Crea una vista con su configuración completa", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonRes(await api.createView(await req.json(), ctx), 201);
@@ -376,7 +376,11 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "PUT" as const,
         path: "/zen/views/:objectId",
-        _openapi: { summary: "Actualizar Vista (sync filters/sorts)", tags: ["Views"] },
+        _openapi: {
+          summary: "Actualiza una vista",
+          description: "Sincroniza sus filtros y su orden.",
+          tags: ["Views"],
+        },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/views/:objectId", req.url)!;
@@ -390,7 +394,7 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
         access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/views/:objectId",
-        _openapi: { summary: "Eliminar Vista (cascade)", tags: ["Views"] },
+        _openapi: { summary: "Borra una vista", description: "En cascada.", tags: ["Views"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/views/:objectId", req.url)!;

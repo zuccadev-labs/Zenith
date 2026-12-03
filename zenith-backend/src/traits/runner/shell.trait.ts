@@ -136,7 +136,7 @@ export const ShellApiTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/shell/exec",
         _openapi: {
-          summary: "Execute a whitelisted shell command",
+          summary: "Ejecuta un comando de shell permitido",
           requestBody: {
             content: {
               "application/json": {
@@ -162,7 +162,7 @@ export const ShellApiTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/shell/history",
-        _openapi: { summary: "Get shell execution history" },
+        _openapi: { summary: "Lee el historial de comandos de shell" },
         handler: async (req: Request, ctx: any) => {
           const userId = ctx?.user?.masterKey ? undefined : ctx?.user?.objectId;
           const history = traitApi.getHistory(userId);
