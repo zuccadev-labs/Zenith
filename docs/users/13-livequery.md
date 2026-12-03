@@ -29,13 +29,13 @@ sub.on("update", (msg) => console.log("cambió", msg.id));
 sub.on("error", (code, error) => console.error(code, error));
 ```
 
-| Paso | Qué manda el cliente | Qué responde el servidor |
-|---|---|---|
-| Conectar | `{op: "connect", applicationId, sessionToken}` | `{op: "connected", clientId}`. Un `sessionToken` que no vale cierra el socket (error 209) |
-| Suscribirse | `{op: "subscribe", requestId, query: {className, where, keys}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", requestId, code, error}` |
-| Cambiar la consulta | `{op: "update", requestId, query}` | `subscribed` |
-| Dejarlo | `{op: "unsubscribe", requestId}` | `{op: "unsubscribed", requestId}` |
-| Eventos | | `{op, clientId, requestId, object, original?}` con `op` = `create`, `enter`, `update`, `leave` o `delete` |
+| Paso                | Qué manda el cliente                                                           | Qué responde el servidor                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Conectar            | `{op: "connect", applicationId, sessionToken}`                                 | `{op: "connected", clientId}`. Un `sessionToken` que no vale cierra el socket (error 209)                 |
+| Suscribirse         | `{op: "subscribe", requestId, query: {className, where, keys}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", requestId, code, error}`                                 |
+| Cambiar la consulta | `{op: "update", requestId, query}`                                             | `subscribed`                                                                                              |
+| Dejarlo             | `{op: "unsubscribe", requestId}`                                               | `{op: "unsubscribed", requestId}`                                                                         |
+| Eventos             |                                                                                | `{op, clientId, requestId, object, original?}` con `op` = `create`, `enter`, `update`, `leave` o `delete` |
 
 Un objeto que cumple la consulta antes y después de guardarse llega como `update`; solo después, como `enter`; solo
 antes, como `leave`. `original` (el objeto antes del cambio) solo va si quien está suscrito podía leerlo. Con
@@ -74,12 +74,12 @@ LiveQuery después de guardar. Un trait que escribe directamente en la base no g
 
 ## Varias réplicas
 
-Cada réplica manda sus propias escrituras a sus sockets al momento, y el *fan-out* las lleva a las demás:
+Cada réplica manda sus propias escrituras a sus sockets al momento, y el _fan-out_ las lleva a las demás:
 
-| `liveQuery.fanout` | Qué hace | Cuándo |
-|---|---|---|
-| `local` | Nada sale del proceso | Una réplica, o desarrollo. Por defecto fuera de producción |
-| `mongo` | Cada escritura se apunta en `_LiveQueryEvent`, una colección *capped* de la base de la app, y cada réplica la lee con un cursor *tailable* | Varias réplicas. Por defecto en producción (`--mode=production` o `ZENITH_MODE=production`) |
+| `liveQuery.fanout` | Qué hace                                                                                                                                   | Cuándo                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `local`            | Nada sale del proceso                                                                                                                      | Una réplica, o desarrollo. Por defecto fuera de producción                                  |
+| `mongo`            | Cada escritura se apunta en `_LiveQueryEvent`, una colección _capped_ de la base de la app, y cada réplica la lee con un cursor _tailable_ | Varias réplicas. Por defecto en producción (`--mode=production` o `ZENITH_MODE=production`) |
 
 ```ts
 // zen.config.ts
@@ -94,7 +94,7 @@ suyos.
 - **Entrega como mucho una vez**, como Parse Server sobre Redis: si el cursor de una réplica se cae y la colección
   da la vuelta antes de que vuelva, esos eventos no llegan. Al reconectar, el cursor relee los últimos 5 segundos y
   descarta los que ya trató, así que los relojes de las réplicas tienen que coincidir dentro de ese margen (NTP).
-- **Una colección `_LiveQueryEvent` que ya existe y no es *capped*** para el arranque: se borra o se convierte
+- **Una colección `_LiveQueryEvent` que ya existe y no es _capped_** para el arranque: se borra o se convierte
   (`convertToCapped`).
 - Cuesta una inserción por escritura en las clases que se escriben, haya o no suscriptores.
 

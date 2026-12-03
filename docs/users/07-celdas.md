@@ -117,24 +117,24 @@ export default {
 };
 ```
 
-| Campo | Por defecto | Qué hace |
-|---|---|---|
-| `provider` | `local` | `local` o `celld` (este necesita `celld.experimental: true`) |
-| `dir` | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`) |
-| `maxResidentCells` | 1000 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla |
-| `maxStorageBytesPerCell` | 256 MiB | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla |
-| `hibernateAfterMs` | 60 000 | Inactividad antes de hibernar |
-| `blockTimeoutMs` | 30 000 | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia |
-| `alarmRetries` | 6 | Reintentos de una alarma que lanza |
-| `alarmRetryBaseMs` | 2000 | Espera antes del primer reintento; se dobla en cada uno |
-| `vars` | | Variables que recibe cada celda en `env` |
-| `kv` | | Espacios `KVNamespace` (`local`), cada uno sobre una celda |
-| `queues` | | Productores `Queue` (`local`), sobre la cola de trabajos |
-| `celld.url` | | URL del listener de Workers (o del ingress) de la flota. Tiene que ser `https`: con `http` solo se aceptan `localhost` y las direcciones de loopback, porque cada llamada lleva el token. Otra URL detiene el arranque |
-| `celld.timeoutMs` | 30 000 | Tope de cada llamada a celld. Si lo pasa, la ruta responde 504 `timeout` |
-| `celld.tokenEnv` | `ZENITH_CELLS_TOKEN` | Variable de entorno con el token |
-| `celld.token` | | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código |
-| `celld.experimental` | | Tiene que ser `true` |
+| Campo                    | Por defecto                                          | Qué hace                                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`               | `local`                                              | `local` o `celld` (este necesita `celld.experimental: true`)                                                                                                                                                           |
+| `dir`                    | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`)                                                                                                                                                                                  |
+| `maxResidentCells`       | 1000                                                 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla                                                                                                    |
+| `maxStorageBytesPerCell` | 256 MiB                                              | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla                                                                                                                                                 |
+| `hibernateAfterMs`       | 60 000                                               | Inactividad antes de hibernar                                                                                                                                                                                          |
+| `blockTimeoutMs`         | 30 000                                               | Tope de `blockConcurrencyWhile()`. Si lo pasa, la celda se reinicia                                                                                                                                                    |
+| `alarmRetries`           | 6                                                    | Reintentos de una alarma que lanza                                                                                                                                                                                     |
+| `alarmRetryBaseMs`       | 2000                                                 | Espera antes del primer reintento; se dobla en cada uno                                                                                                                                                                |
+| `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                                                                                                                               |
+| `kv`                     |                                                      | Espacios `KVNamespace` (`local`), cada uno sobre una celda                                                                                                                                                             |
+| `queues`                 |                                                      | Productores `Queue` (`local`), sobre la cola de trabajos                                                                                                                                                               |
+| `celld.url`              |                                                      | URL del listener de Workers (o del ingress) de la flota. Tiene que ser `https`: con `http` solo se aceptan `localhost` y las direcciones de loopback, porque cada llamada lleva el token. Otra URL detiene el arranque |
+| `celld.timeoutMs`        | 30 000                                               | Tope de cada llamada a celld. Si lo pasa, la ruta responde 504 `timeout`                                                                                                                                               |
+| `celld.tokenEnv`         | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                                                                                                                       |
+| `celld.token`            |                                                      | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código                                                                                                                                         |
+| `celld.experimental`     |                                                      | Tiene que ser `true`                                                                                                                                                                                                   |
 
 Los consumidores de cola se registran desde Cloud Code con `Zen.Cells.consume("EMAILS", async (batch, env) => { … })`.
 Como `Zen.Cells.define`, vale para todas las apps del servidor, también las que arrancan después, y uno posterior
@@ -266,7 +266,9 @@ Para desarrollo, `startCelldDev({ projectDir, port, token })` arranca `celld dev
 - `newUniqueId()` es `newUniqueIdAsync()`.
 - El id hexadecimal de un nombre lo calcula celld (`resolveId`).
 - KV y Queue no están cableados.
-- Si celld no responde, la ruta contesta 502 `remote`; si tarda más que `celld.timeoutMs`, 504 `timeout`. Un token que celld rechaza también es 502: es un fallo de la configuración del servidor, no de quien llama. Antes estos casos salían como 400 `bad_request`.
+- Si celld no responde, la ruta contesta 502 `remote`; si tarda más que `celld.timeoutMs`, 504 `timeout`. Un
+  token que celld rechaza también es 502: es un fallo de la configuración del servidor, no de quien llama. Antes
+  estos casos salían como 400 `bad_request`.
 
 ## Pruebas
 

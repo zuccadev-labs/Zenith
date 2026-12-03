@@ -20,10 +20,10 @@ SDK de cliente. Por debajo, quien decide quién eres es engine-auth: Zenith no g
 export default {
   appId: "miapp",
   engineAuth: {
-    issuer: "https://auth.example.com",   // iss de los tokens
-    url: "http://engine-auth:8470",       // si Zenith lo alcanza por otra dirección
+    issuer: "https://auth.example.com", // iss de los tokens
+    url: "http://engine-auth:8470", // si Zenith lo alcanza por otra dirección
     clientId: "zenith-miapp",
-    audience: "https://api.example.com",  // los tokens deben traerlo en aud
+    audience: "https://api.example.com", // los tokens deben traerlo en aud
     sessionKey: Deno.env.get("ZENITH_SESSION_KEY")!, // 32 bytes aleatorios, base64; igual en todas las instancias
     // provider: "local" (por defecto) o el id de un proveedor LDAP de engine-auth
     // sessionLength: segundos; por defecto 90 días, el máximo de engine-auth
@@ -44,8 +44,9 @@ acceso en local, por FFI, contra el JWKS en caché.
      -d '{"username":"alice","password":"a-long-passphrase","email":"alice@example.com"}'
    ```
 
-   Responde 201 con `objectId`, `createdAt` y `sessionToken`, como Parse Server. La cuenta se crea en engine-auth y el perfil en `_User`, con
-   `objectId` igual al `sub` de engine-auth, así que las ACL y los punteros siguen funcionando.
+   Responde 201 con `objectId`, `createdAt` y `sessionToken`, como Parse Server. La cuenta se crea en engine-auth
+   y el perfil en `_User`, con `objectId` igual al `sub` de engine-auth, así que las ACL y los punteros siguen
+   funcionando.
 
    El email es obligatorio, porque las cuentas de engine-auth se identifican por él: sin `email` responde 400 con
    código 204, y sin `password`, 400 con código 201. Un campo cuyo nombre empieza por `_` o contiene `$` o `.`
@@ -81,8 +82,8 @@ user.password = "a-long-passphrase";
 await user.signUp();
 
 await ZenithUser.logIn("alice", "a-long-passphrase");
-await ZenithUser.currentAsync();    // el usuario guardado en el almacenamiento del SDK
-await ZenithUser.become(token);     // retomar una sesión por su token
+await ZenithUser.currentAsync(); // el usuario guardado en el almacenamiento del SDK
+await ZenithUser.become(token); // retomar una sesión por su token
 await ZenithUser.logOut();
 ```
 
@@ -116,19 +117,19 @@ En React, `useZenithUser` de `@zuccadev-labs/zenith-client/react`.
 
 ## Lo que todavía no funciona
 
-| Qué | Respuesta | Por qué |
-|---|---|---|
-| `POST /requestPasswordReset` (`ZenithUser.requestPasswordReset`) | 501 | engine-auth aún no tiene recuperación de contraseña |
-| `POST /verificationEmailRequest` (`ZenithUser.requestEmailVerification`) | 501 | Lo mismo con la verificación de email |
-| MFA | No existe | Pendiente en engine-auth |
+| Qué                                                                      | Respuesta | Por qué                                             |
+| ------------------------------------------------------------------------ | --------- | --------------------------------------------------- |
+| `POST /requestPasswordReset` (`ZenithUser.requestPasswordReset`)         | 501       | engine-auth aún no tiene recuperación de contraseña |
+| `POST /verificationEmailRequest` (`ZenithUser.requestEmailVerification`) | 501       | Lo mismo con la verificación de email               |
+| MFA                                                                      | No existe | Pendiente en engine-auth                            |
 
 Preferí que respondan 501 a que funcionen a medias. Dos métodos del SDK de cliente no tienen servidor que los
 atienda, y están marcados como obsoletos:
 
-| Método | Qué pasa |
-|---|---|
+| Método                   | Qué pasa                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
 | `ZenithUser.verifyEmail` | El servidor no tiene `POST /verifyEmail`: el enlace del correo de verificación es de engine-auth |
-| `ZenithUser.linkWith` | El registro de engine-auth no acepta el `authData` de Parse |
+| `ZenithUser.linkWith`    | El registro de engine-auth no acepta el `authData` de Parse                                      |
 
 Los dos fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y un mensaje que dice que el
 servidor no los admite, sin mandar ninguna petición. Antes llamaban a la ruta y recibían un 404 o un 400 con el
@@ -137,10 +138,10 @@ el código que ya los usa siga compilando.
 
 ## Problemas frecuentes
 
-| Síntoma | Causa | Solución |
-|---|---|---|
-| 503 en `/users` o `/login` | Falta `engineAuth` en `zen.config.ts` | Configurarlo y reiniciar |
-| 405 en `/login` | Se mandó con `GET` | `POST` con las credenciales en el cuerpo |
+| Síntoma                            | Causa                                           | Solución                                                                                                             |
+| ---------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts`           | Configurarlo y reiniciar                                                                                             |
+| 405 en `/login`                    | Se mandó con `GET`                              | `POST` con las credenciales en el cuerpo                                                                             |
 | 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto desde la misma IP | Esperar; es la protección contra fuerza bruta ([Acceso y API keys](./04-acceso-y-api-keys.md#límites-de-peticiones)) |
 
 ## Relacionado

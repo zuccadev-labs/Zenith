@@ -1,64 +1,72 @@
-# 08 — Disaster Recovery
+---
+description: "Plan de recuperación ante desastres que diseñé para el servicio alojado: escenarios, copias, multirregión activo-pasivo, pérdida de una región y simulacros."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# 08 — Recuperación ante desastres
 
-> **Owner:** VP Engineering + Platform lead
-> **RTO:** 4 hours (recovery time objective)
-> **RPO:** 15 minutes (recovery point objective, last continuous backup)
-> **Test cadence:** quarterly full DR drill; monthly backup-restore smoke test.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## Threat model
+Los objetivos del plan eran un RTO (tiempo de recuperación) de 4 horas y un RPO (punto de recuperación, la última
+copia continua) de 15 minutos. Preveía un simulacro completo cada trimestre y una prueba rápida de restauración cada
+mes. Lo dirigían el VP de Ingeniería y el responsable de plataforma.
 
-| Scenario                        | Probability | Impact   | DR plan    |
-| ------------------------------- | ----------- | -------- | ---------- |
-| Single AZ failure               | medium      | low      | Multi-AZ   |
-| Single region failure           | low         | high     | Multi-region (active-passive) |
-| Accidental data deletion        | medium      | high     | Point-in-time restore |
-| Ransomware / data corruption    | low         | critical | Restore from immutable backup |
-| Vault compromise                | very low    | critical | Vault HA + offline root tokens |
+## Modelo de amenazas
 
-## Backup strategy
+| Escenario                           | Probabilidad | Impacto | Plan                                |
+| ----------------------------------- | ------------ | ------- | ----------------------------------- |
+| Fallo de una zona de disponibilidad | media        | bajo    | Varias zonas                        |
+| Fallo de una región                 | baja         | alto    | Multirregión (activo-pasivo)        |
+| Borrado accidental de datos         | media        | alto    | Restauración a un instante          |
+| Ransomware o corrupción de datos    | baja         | crítico | Restaurar desde una copia inmutable |
+| Vault comprometido                  | muy baja     | crítico | Vault en HA y tokens raíz offline   |
 
-| Component   | Method                     | Frequency          | Retention          | Storage         |
-| ----------- | -------------------------- | ------------------ | ------------------ | --------------- |
-| MongoDB     | `mongodump` + PITR oplog   | continuous + 4 h   | 30 d hot, 1 y cold | S3 + Glacier    |
-| Vault       | Raft snapshots             | 1 h                | 30 d               | S3 + HSM-encrypted |
-| S3 / GCS    | Cross-region replication   | real-time          | 30 d CRR           | multi-region    |
-| Logs        | Loki → S3                  | real-time          | 90 d               | S3              |
-| API keys    | Vault KV (encrypted)       | on change          | 30 d backup        | S3 + Glacier    |
+## Estrategia de copias
 
-See `09_backup_restore.md` for restore procedures.
+| Componente | Método                     | Frecuencia          | Retención                       | Almacenamiento       |
+| ---------- | -------------------------- | ------------------- | ------------------------------- | -------------------- |
+| MongoDB    | `mongodump` + oplog PITR   | continua + cada 4 h | 30 d en caliente, 1 año en frío | S3 + Glacier         |
+| Vault      | Snapshots de Raft          | cada hora           | 30 d                            | S3 + cifrado con HSM |
+| S3 / GCS   | Replicación entre regiones | en tiempo real      | 30 d de CRR                     | Multirregión         |
+| Logs       | Loki → S3                  | en tiempo real      | 90 d                            | S3                   |
+| API keys   | Vault KV (cifrado)         | en cada cambio      | 30 d de copia                   | S3 + Glacier         |
 
-## Active-passive multi-region
+Los procedimientos de restauración están en [Copias de seguridad y restauración](./09-backup-restore.md).
 
-| Region   | Role     | Replica set | Latency to primary  |
-| -------- | -------- | ----------- | ------------------- |
-| us-east-1| primary  | 3 nodes     | —                   |
-| us-west-2| passive  | 3 nodes     | 70 ms RTT           |
-| eu-west-1| passive  | 3 nodes     | 90 ms RTT           |
+## Multirregión activo-pasivo
 
-Promotion: run `09_backup_restore.md#promote-passive` after declaring DR.
+| Región    | Papel    | Replica set | Latencia al primario |
+| --------- | -------- | ----------- | -------------------- |
+| us-east-1 | primaria | 3 nodos     | —                    |
+| us-west-2 | pasiva   | 3 nodos     | 70 ms RTT            |
+| eu-west-1 | pasiva   | 3 nodos     | 90 ms RTT            |
 
-## Runbook — full region loss
+Promoción: tras declarar el desastre, se sigue [Promover una región pasiva](./09-backup-restore.md#promover-una-región-pasiva-multirregión).
 
-1. **Declare DR** in `#zenith-incidents`: `DR-1 — <region> lost`.
-2. **Page DR team:** VP Eng, Platform lead, Security lead, Customer Success lead.
-3. **Promote passive region** (see `09_backup_restore.md`).
-4. **Update DNS:** lower TTL to 60 s (already pre-set); flip `api.zenith.io` to passive region's load balancer.
-5. **Update Vault:** rotate root tokens, re-initialize any AppRole that was region-specific.
-6. **Customer comms:** Statuspage + email blast + Zendesk macros.
-7. **Status:** once stable, run `09_backup_restore.md#post-dr-validation`.
+## Runbook: pérdida completa de una región
 
-## Validation (quarterly drill)
+1. **Declarar el desastre** en `#zenith-incidents`: `DR-1 — <region> lost`.
+2. **Avisar al equipo de recuperación:** VP de Ingeniería, responsable de plataforma, responsable de seguridad y
+   responsable de atención al cliente.
+3. **Promover la región pasiva** (ver [Copias de seguridad y restauración](./09-backup-restore.md)).
+4. **Actualizar el DNS:** bajar el TTL a 60 s (ya preconfigurado) y apuntar `api.zenith.io` al balanceador de la
+   región pasiva.
+5. **Actualizar Vault:** rotar los tokens raíz y reinicializar los AppRole que dependieran de la región.
+6. **Comunicación con clientes:** Statuspage, correo masivo y macros de Zendesk.
+7. **Estado:** cuando esté estable, hacer la [validación posterior](./09-backup-restore.md#validación-después-de-restaurar).
 
-- [ ] Restore MongoDB from S3 backup into a sandbox cluster.
-- [ ] Run integration tests against the restored cluster.
-- [ ] Time the full restore: must be < RPO × 2.
-- [ ] Time the full promotion: must be < RTO / 2.
-- [ ] Sign off in the DR drill report.
+## Validación (simulacro trimestral)
 
-## Communication
+- [ ] Restaurar MongoDB desde la copia de S3 en un clúster de pruebas.
+- [ ] Pasar las pruebas de integración contra el clúster restaurado.
+- [ ] Cronometrar la restauración completa: debe tardar menos de RPO × 2.
+- [ ] Cronometrar la promoción completa: debe tardar menos de RTO / 2.
+- [ ] Firmar el informe del simulacro.
 
-- Internal: `#zenith-incidents` and `#leadership`.
-- External: Statuspage (`Major outage`), customer email within 1 h, post-mortem within 5 business days.
-- Legal/PR: notify if any customer data is at risk of exposure (GDPR, CCPA).
+## Comunicación
+
+- Interna: `#zenith-incidents` y `#leadership`.
+- Externa: Statuspage (`Major outage`), correo a clientes en 1 h y post-mortem en 5 días laborables.
+- Legal y comunicación: aviso si algún dato de cliente corre riesgo de exposición (RGPD, CCPA).

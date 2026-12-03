@@ -1,10 +1,11 @@
 ---
-description: "ADR-006: Prometheus remote_write + Loki Logs Shipper."
+description: "Zenith empuja sus métricas a Prometheus con remote_write y sus logs a Loki, sin sidecar, además de exponer /metrics."
 tipo: adr
 estado: aceptada
+fecha: 2026-06-06
 ---
 
-# ADR-006: Prometheus remote_write + Loki Logs Shipper
+# ADR-006 — Enviar las métricas con Prometheus remote_write y los logs a Loki
 
 > **Nota del 2026-12-01.** No conectada. `src/observability/prometheus-remote-write.ts` y `loki-shipper.ts` existen,
 > pero nada los importa ni los arranca. Lo que funciona hoy es el listener de `/metrics` de `ZENITH_METRICS_PORT`, que
@@ -18,100 +19,108 @@ estado: aceptada
 > sin seguir redirecciones. Las variables de autenticación son `*_BEARER_TOKEN`, `*_BASIC_AUTH` y `*_TENANT_ID`;
 > `ZENITH_ENV` no se lee. El formato ya no es JSON: ningún receptor lo acepta, y desde el 2026-12-01 se manda
 > protobuf con snappy, probado contra Prometheus ([Métricas](../../development/04-metricas.md#cómo-se-envían-las-métricas-y-los-logs)).
-> La sección 2 de abajo es la decisión de entonces.
+> La sección «Decisión» de abajo es la decisión de entonces.
 
-**Status**: Accepted
-**Date**: 2026-06-06
-**Authors**: @zuccadev
-**Phase**: 1.G (closes H-7)
-**Supersedes**: local-only `/metrics` endpoint, stdout-only logs
+## Contexto
 
----
+`ZenithObservability` (v0.1) solo publicaba métricas y logs en local:
 
-## Context
+- **Métricas:** agregados en memoria en un `Map` plano (`metricsRegistry.requestsTotal`, `requestDurations`, etc.),
+  expuestos en `GET /metrics` en el formato de texto de Prometheus. Es un modelo pull: cada instancia expone su
+  endpoint y Prometheus o VictoriaMetrics lo raspa cada N segundos.
+- **Logs:** exportador de OTel a stdout, en JSON ECS. Sin almacenamiento central.
 
-El trait `ZenithObservability` (v0.1) emitía métricas y logs únicamente de forma **local**:
+Con varias instancias eso trae problemas:
 
-- **Métricas**: agregados en memoria con un `Map` plano (`metricsRegistry.requestsTotal`, `requestDurations`, etc.) y expuestos vía `GET /metrics` en formato Prometheus text. Esto fuerza un modelo **pull-based**: cada instancia de Zenith expone su propio endpoint, y Prometheus/VictoriaMetrics debe **scrapearlo** cada N segundos.
-- **Logs**: OTel exporter a stdout, formato ECS JSON. Sin persistencia centralizada.
+1. **Sin agregación entre instancias:** diez instancias son diez targets de scrape, y agregar entre ellas pide
+   federation o recording rules.
+2. **Sin outbox:** si Prometheus está caído o no llega, las métricas de ese tiempo se pierden.
+3. **Los logs centralizados piden un sidecar:** llevarlos a ELK o Loki exige otro proceso (Fluent Bit, Promtail)
+   que lea `docker logs`. Es otro punto de fallo y consume CPU y memoria.
+4. **Sin reintentos ni contrapresión:** el pull supone que Prometheus siempre puede raspar; si Kubernetes reinicia
+   un pod, esa ventana de scrape se pierde.
 
-**Problemas en producción Fortune 500**:
+Me puse cinco objetivos:
 
-1. **Multi-instancia sin agregación**: un deployment con 10 instancias de Zenith requiere configurar Prometheus con 10 targets de scrape. La agregación de métricas cross-instance requiere federation o recording rules.
-2. **Sin outbox**: si Prometheus se cae o está unreachable, las métricas durante el outage se pierden.
-3. **Logs centralizados requieren sidecar**: ELK/Loki requiere un proceso extra (Fluent-Bit, Promtail) para hacer `docker logs` → Elasticsearch/Loki. Esto añade un failure mode y consume CPU/RAM.
-4. **No hay retry/backpressure**: el modelo pull-based asume que Prometheus siempre puede scrapear. En realidad, Kubernetes puede reiniciar pods y la ventana de scrape se pierde.
+- **M-1:** enviar a un endpoint central (Prometheus, Cortex, Mimir, Thanos, VictoriaMetrics) sin configurar service
+  discovery.
+- **M-2:** que los logs estructurados lleguen a Grafana/Loki en menos de 30 s, sin sidecar.
+- **M-3:** si el endpoint remoto no responde, guardar métricas y logs en un buffer y mandarlos en el siguiente envío.
+- **M-4:** evitar la explosión de cardinalidad (una etiqueta `userId` genera millones de series).
+- **M-5:** no usar nunca `userId`, `requestId` ni `traceId` como etiqueta de stream (Loki cobra por series activas).
 
-### Métricas de éxito
+## Decisión
 
-- **M-1**: Zero-config push a un endpoint centralizado (Prometheus/Cortex/Mimir/Thanos/VictoriaMetrics) sin necesidad de configurar service discovery.
-- **M-2**: Logs estructurados aparecen en Grafana/Loki con latencia < 30s, sin necesidad de sidecar.
-- **M-3**: Failure resilience: si el endpoint remoto está down, las métricas/logs se bufferean y se recuperan en el siguiente flush.
-- **M-4**: Cardinality safety: previene el bug clásico de "label explosion" (un `userId` label genera millones de series).
-- **M-5**: PII safety: nunca se loguea `userId`/`requestId`/`traceId` como label de stream (Loki cobra por series activas).
+Implemento dos clientes que empujan por HTTP, uno de Prometheus remote_write y otro de Loki, con estas propiedades.
 
----
+### Registro de métricas en memoria con límite de cardinalidad
 
-## Decision
+`src/observability/metric-registry.ts` sustituye el `metricsRegistry.requestsTotal++` plano del trait anterior:
 
-Implementar dos clientes de push HTTP — **Prometheus remote_write** y **Loki shipper** — con las siguientes propiedades:
+- `register(name, type, help, options?)`: cada métrica se declara antes de usarla, con su tipo; `incCounter` sobre una
+  `gauge` lanza un error.
+- Counter, gauge e histogram, los tipos estándar de Prometheus.
+- Límite de cardinalidad que falla en voz alta (10 000 series por métrica por defecto). Evita el caso de `userId`
+  como etiqueta.
+- Dos salidas: `toPrometheusText()` (el `/metrics` de siempre) y `toTimeSeries()` (para remote_write).
+- Sin dependencias externas.
 
-### 1. In-memory MetricRegistry con cardinality limit
+### Prometheus remote_write (formato JSON)
 
-Nuevo módulo `src/observability/metric-registry.ts` que reemplaza el `metricsRegistry.requestsTotal++` plano del trait legacy:
+`src/observability/prometheus-remote-write.ts`:
 
-- `register(name, type, help, options?)`: declaración explícita antes de uso. Type-checked: `incCounter` en una `gauge` lanza.
-- Counter / Gauge / Histogram (estándar Prometheus).
-- Cardinality limit fail-loud (default 10,000 series por métrica). Previene el bug de `userId` label.
-- Export dual: `toPrometheusText()` (legacy /metrics) y `toTimeSeries()` (para remote_write).
-- Sin dependencias externas. ~280 LOC.
+- **Formato:** JSON con `Content-Type: application/json`. Lo elegí creyendo que Cortex, Mimir, Thanos,
+  VictoriaMetrics y Grafana Cloud lo aceptaban como alternativa al protobuf con snappy de la especificación. No era
+  así (ver la nota de arriba).
+- **Endpoint:** `POST <endpoint>/api/v1/push`.
+- **Autenticación:** token Bearer, Basic Auth o tenant ID con `X-Scope-OrgID` (multi-tenancy de Cortex y Mimir).
+- **Reintentos:** backoff exponencial con jitter (tope de 60 s) ante HTTP 429 y 5xx. Un 4xx se descarta: es un error
+  de configuración y no se reintenta.
+- **Contrapresión:** buffer en memoria con `maxBufferSize` (10 000 por defecto). Si se llena, se descarta lo más
+  antiguo.
+- **HTTPS obligatorio:** el constructor rechaza `http://` (CWE-319).
+- **Determinismo:** `serializeToJson()` agrupa por conjunto de etiquetas y produce siempre la misma salida, para que
+  las pruebas sean reproducibles.
 
-### 2. Prometheus remote_write (JSON wire format)
+**JSON o protobuf con snappy.** La especificación oficial
+(https://prometheus.io/docs/concepts/remote_write_spec/) usa protobuf con snappy. Elegí JSON porque:
 
-Nuevo módulo `src/observability/prometheus-remote-write.ts`:
+- creía que los cinco receptores principales lo aceptaban;
+- codificar protobuf y el formato de bloque de snappy bien exige código defensivo (varint, length-delimited, la tabla
+  hash de snappy);
+- con un envío cada 15 s y unas 100 series, el cuerpo es pequeño y la diferencia de ancho de banda no importa.
 
-- **Wire format**: JSON con `Content-Type: application/json` (alternativa soportada por Cortex/Mimir/Thanos/VictoriaMetrics/Grafana Cloud al spec oficial protobuf+snappy).
-- **Endpoint**: `POST <endpoint>/api/v1/push`.
-- **Auth**: Bearer token, Basic Auth, o tenant ID via `X-Scope-OrgID` (Cortex/Mimir multi-tenancy).
-- **Retry**: exponential backoff con jitter (cap 60s) en HTTP 429 / 5xx. Drop en 4xx (config error, no se reintenta).
-- **Backpressure**: buffer in-memory con `maxBufferSize` (default 10,000). Overflow → drop oldest.
-- **HTTPS obligatorio**: el constructor rechaza `http://` (CWE-319).
-- **Determinism**: `serializeToJson()` produce output determinístico (group por label set) → tests reproducibles.
+Dejé para una v2 el protobuf con `Content-Encoding: snappy` como opción.
 
-**Decisión sobre JSON vs protobuf+snappy**:
+### Envío a Loki (formato JSON)
 
-El spec oficial (https://prometheus.io/docs/concepts/remote_write_spec/) usa protobuf+snappy. Sin embargo:
+`src/observability/loki-shipper.ts`:
 
-- Los 5 backends principales (Cortex, Mimir, Thanos, VictoriaMetrics, Grafana Cloud) aceptan JSON como alternativa.
-- Implementar protobuf encoding + snappy block format correctamente requiere ~500 LOC de código defensivo (varint, length-delimited, hash table de 4-elementos de snappy).
-- Para un BaaS con flush de 15s y ~100 series, el body es < 50 KB, donde la diferencia de bandwidth es despreciable.
+- **Formato:** JSON con `Content-Type: application/json`, el nativo de Loki.
+- **Endpoint:** `POST <endpoint>/loki/api/v1/push`.
+- **Buffer:** agrupa por las etiquetas del stream (conjunto canónico).
+- **Reintentos:** el mismo algoritmo que remote_write.
+- **Datos personales:** rechaza las etiquetas `userId`, `requestId`, `traceId`, `spanId`, `user_id`, etc. (lista por
+  defecto, configurable en `forbiddenLabelNames`). Loki cobra por series activas, y un `requestId` distinto por
+  petición son millones de series.
+- **Streams:** 1000 como máximo en el buffer por defecto; lo que pase se descarta.
+- **Líneas:** cada línea se trunca a `maxLineBytes` (4 KB por defecto), para que un log enorme no tumbe el envío.
+- **Tenant ID:** cabecera `X-Scope-OrgID`.
 
-Roadmap v2: añadir `Content-Encoding: snappy` con protobuf opcional via feature flag para deployments de > 10 MB/push.
+### Integración en `ZenithObservability`
 
-### 3. Loki shipper (JSON wire format)
+- `GET /metrics` sigue funcionando y expone los dos formatos: el registro con límite de cardinalidad y los agregados
+  anteriores con el sufijo `_legacy`.
+- Métodos nuevos en `telemetry`:
+  - `metricRegistry`: acceso al registro, para que otros traits registren sus métricas.
+  - `setupRemoteExport(prometheusConfig?, lokiConfig?)`: configura uno o los dos envíos. Se llama una vez, al
+    arrancar.
+  - `getPrometheusText()`: instantánea del registro.
+- `withSpan()` duplica sus contadores en el registro, para que estén a la vez en `getPrometheusText()` y en
+  remote_write.
+- `shutdown()` cierra también los envíos remotos.
 
-Nuevo módulo `src/observability/loki-shipper.ts`:
-
-- **Wire format**: JSON con `Content-Type: application/json` (Loki spec nativo).
-- **Endpoint**: `POST <endpoint>/loki/api/v1/push`.
-- **Buffer**: agrupa por stream labels (label set canónico).
-- **Retry**: mismo algoritmo que remote_write.
-- **PII safety**: rechaza labels `userId`/`requestId`/`traceId`/`spanId`/`user_id`/etc. (default list, configurable). Loki cobra por series activas — un `requestId` único por request = millones de series = bill shock.
-- **Max streams**: default 1000 streams en buffer. Overflow → drop.
-- **Line truncation**: cada log line se trunca a `maxLineBytes` (default 4 KB) para prevenir log bombs.
-- **Tenant ID**: `X-Scope-OrgID` header.
-
-### 4. Integración en el trait `ZenithObservability`
-
-- El trait mantiene retrocompat: el endpoint `GET /metrics` sigue funcionando, ahora exponiendo AMBOS formatos (cardinal-safe registry + legacy aggregates con sufijo `_legacy`).
-- Nuevos métodos en `telemetry`:
-  - `metricRegistry`: getter al registry cardinal-safe para que otros traits registren métricas custom.
-  - `setupRemoteExport(prometheusConfig?, lokiConfig?)`: configura uno o ambos pushers. Llamar UNA vez durante bootstrap.
-  - `getPrometheusText()`: snapshot actual del registry cardinal-safe.
-- `withSpan()` ahora duplica los contadores al registry cardinal-safe (mirror), para que las métricas estén disponibles vía `getPrometheusText()` y remote_write simultáneamente.
-- `shutdown()` ahora también cierra los writers remotos (graceful).
-
-### 5. Configuración
+### Configuración
 
 ```typescript
 // En el bootstrap del engine:
@@ -119,7 +128,7 @@ const telemetry = engine.traits.Observability.telemetry;
 
 telemetry.setupRemoteExport(
   {
-    endpoint: Deno.env.get("PROMETHEUS_REMOTE_WRITE_URL")!,  // https://cortex.example.com
+    endpoint: Deno.env.get("PROMETHEUS_REMOTE_WRITE_URL")!, // https://cortex.example.com
     bearerToken: Deno.env.get("PROMETHEUS_BEARER_TOKEN"),
     tenantId: Deno.env.get("PROMETHEUS_TENANT_ID"),
     flushIntervalMs: 15_000,
@@ -130,7 +139,7 @@ telemetry.setupRemoteExport(
     ],
   },
   {
-    endpoint: Deno.env.get("LOKI_URL")!,  // https://loki.example.com
+    endpoint: Deno.env.get("LOKI_URL")!, // https://loki.example.com
     bearerToken: Deno.env.get("LOKI_BEARER_TOKEN"),
     baseLabels: {
       service: "zenith",
@@ -141,103 +150,93 @@ telemetry.setupRemoteExport(
 );
 ```
 
-### 6. Fail-closed
+### Fallos
 
-- Si el endpoint de push no es HTTPS → `Error: HTTPS required` en startup. Sin fallback a HTTP.
-- Si push() se llama antes de setupRemoteExport() → las métricas/logs solo se exponen vía `/metrics` local. No se pierden, pero no se exportan remotamente. (fail-open por diseño: el sistema sigue funcionando.)
-- Si remote_write recibe 4xx persistente → log error, drop batch, NO spam de reintentos. (config malo, requiere intervención humana.)
-- Si remote_write recibe 5xx → exponential backoff. El buffer puede llenarse; overflow drops oldest con warning.
+- Un endpoint que no es HTTPS da `Error: HTTPS required` al arrancar. No hay vuelta a HTTP.
+- Si no se llama a `setupRemoteExport()`, métricas y logs solo se exponen en `/metrics`. No se pierden, pero no se
+  envían: el sistema sigue funcionando.
+- Un 4xx persistente en remote_write deja un error en el log y descarta el lote, sin reintentar en bucle: la
+  configuración está mal y alguien tiene que corregirla.
+- Un 5xx activa el backoff exponencial. El buffer puede llenarse; al desbordar se descarta lo más antiguo, con un
+  aviso.
 
----
+## Opciones consideradas
 
-## Alternatives Considered
+| Opción                                                       | A favor                                                       | En contra                                                                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empujar con remote_write y a Loki desde el proceso (elegida) | Sin service discovery ni sidecar; reintentos y buffer propios | Más código propio; formato JSON (que resultó no servir)                                                                                     |
+| Seguir solo con pull (`/metrics`)                            | Simple; Prometheus está pensado para raspar                   | Pide service discovery (anotaciones de Kubernetes, Consul…), va mal con autoescalado agresivo y la ventana de scrape se pierde al reiniciar |
+| protobuf con snappy completo                                 | Cumple la especificación; más eficiente                       | Código defensivo y fácil de equivocar en el formato de bloque de snappy. Lo dejé para más adelante                                          |
+| OpenTelemetry Collector como sidecar                         | Es el estándar de la CNCF para esto                           | Otro proceso en el despliegue; Zenith se despliega como un solo binario sin configuración                                                   |
+| `prom-client` de npm                                         | Mantenido por el equipo de Prometheus                         | Solo hace pull, no remote_write: habría que envolverlo igual                                                                                |
 
-### A. Mantener pull-based (status quo)
+Descarté el pull porque, con varias instancias y autoescalado en Kubernetes, exige service discovery, y espero que
+Zenith funcione sin montar nada alrededor.
 
-- **Pro**: simplicidad. Prometheus está diseñado para scrape.
-- **Con**: requiere service discovery (K8s annotations, Consul, etc.), no funciona bien con auto-scaling agresivo, ventana de scrape se pierde en restarts.
+## Consecuencias
 
-**Rechazado** porque multi-instancia con K8s HPA requiere service mesh + service discovery, y Zenith es un BaaS donde se espera que funcione out-of-the-box.
+A favor:
 
-### B. Implementar protobuf+snappy completo
+- Se configura en pocas líneas, con el mismo código para Grafana Cloud, Cortex, Mimir, Thanos y VictoriaMetrics.
+- `forbiddenLabelNames` evita por defecto pagar en Loki por series creadas con datos personales.
+- Si Prometheus o Loki se reinician, los envíos se reintentan con backoff en vez de perderse.
+- Cada instancia envía con sus etiquetas (`instance`, `cluster`) y la agregación entre instancias la hace el receptor.
+- `/metrics` sigue ahí para lo que lo necesite (el agente de Datadog, sondas de Kubernetes…).
+- `metricsRegistry.requestsTotal` se conserva, con el sufijo `_legacy`, para no romper dashboards.
 
-- **Pro**: spec-compliant, máxima eficiencia.
-- **Con**: ~500 LOC de código defensivo, alta probabilidad de bugs en snappy block format (hash table de 4 elementos con edge cases).
+En contra:
 
-**Rechazado** por ahora. Roadmap v2 si el throughput lo demanda.
+- JSON ocupa más que protobuf.
+- Los logs llegan a Loki con un retraso de hasta un intervalo de envío (5 s por defecto, configurable).
+- No hay `prometheus_sd`: con muchas instancias el service discovery sigue siendo útil, aunque el envío funciona sin
+  él.
 
-### C. Usar OpenTelemetry Collector como sidecar
+### Plan de entonces
 
-- **Pro**: OTel Collector es el estándar CNCF para esto.
-- **Con**: requiere un proceso extra en el deployment, complica el DX, no es "BaaS in a box".
+1. v0.2.0: disponible con `telemetry.setupRemoteExport()`; sin efecto si no se llama.
+2. v0.3.0: configuración por defecto desde `PROMETHEUS_REMOTE_WRITE_URL` y `LOKI_URL`.
+3. v0.4.0: protobuf con snappy opcional (`wireFormat: "protobuf-snappy"`).
+4. v0.5.0: OpenTelemetry Collector (métricas OTel por OTLP) como alternativa a remote_write.
 
-**Rechazado** porque contradice el principio de Zenith: zero-config, single-binary deployment.
+A 2026-12-01 los pasos 2 y 3 están hechos de otra manera: las variables se leen al arrancar desde `shipping.ts`, y
+protobuf con snappy no es opcional sino el único formato. El paso 4 no está hecho.
 
-### D. Usar Prometheus client library oficial (`prom-client` npm)
+### Archivos
 
-- **Pro**: battle-tested, mantenido por Prometheus team.
-- **Con**: solo soporta pull model (no remote_write). Para push habría que usar `prom-client` + otro wrapper.
+- Nuevo `src/observability/metric-registry.ts`: el registro con límite de cardinalidad.
+- Nuevo `src/observability/prometheus-remote-write.ts`: el cliente de remote_write.
+- Nuevo `src/observability/loki-shipper.ts`: el envío de logs.
+- Nuevo `src/observability/mod.ts`: reexportaciones.
+- Cambiado `src/traits/observability/observability.trait.ts`: registro, `setupRemoteExport` y `getPrometheusText`.
+- Nuevas pruebas en `tests/unit/`: `metric-registry.test.ts` (14), `prometheus-remote-write.test.ts` (15),
+  `loki-shipper.test.ts` (16) y `observability-mod.test.ts` (1).
+- La investigación previa, hoy en [previas/10-observability-remote-write.md](../previas/10-observability-remote-write.md).
 
-**Rechazado** por el mismo motivo que A.
+## Verificación
 
----
+- Las pruebas unitarias de `tests/unit/`: `metric-registry.test.ts`, `prometheus-remote-write.test.ts`,
+  `loki-shipper.test.ts`, `observability-mod.test.ts` y, desde la conexión, `telemetry-shipping.test.ts`, contra un
+  receptor falso local.
+- El formato protobuf con snappy se probó contra el receptor de Prometheus el 2026-12-01 (ver
+  [Métricas](../../development/04-metricas.md#cómo-se-envían-las-métricas-y-los-logs)).
 
-## Consequences
+## Lo que no he comprobado
 
-### Positive
+- Las cifras de entonces: que JSON ocupe entre 2 y 3 veces lo que protobuf, unos 50 KB por minuto e instancia con
+  100 series cada 15 s, y que el código de protobuf y snappy llevara unas 500 líneas.
+- Que se cumplan M-1 a M-5 en un despliegue real con varias instancias.
+- Que `setupRemoteExport`, `metricRegistry`, `getPrometheusText` y el sufijo `_legacy` llegaran a existir en el
+  trait: hoy no están en `zenith-backend/src`, y la conexión real es la de la nota de arriba.
 
-- **M-1, M-2, M-3, M-4, M-5**: todas las métricas de éxito se cumplen.
-- **DX**: setup en 10 líneas. Compatible con Grafana Cloud, Cortex, Mimir, Thanos, VictoriaMetrics sin config adicional.
-- **Cost**: Loki cobra por series activas. El default `forbiddenLabelNames` previene el bill shock por PII.
-- **Observability**: las métricas y logs están disponibles **incluso si Prometheus/Loki se reinicia** (retry con backoff).
-- **Multi-instancia**: cada instancia pushea con labels `instance=<pod-name>` y `cluster=prod-1`. Prometheus agrega cross-instance automáticamente.
-
-### Negative
-
-- **Bandwidth**: JSON > protobuf en bytes (típicamente 2-3x). Para 100 series/15s = ~50 KB/min/instancia. Aceptable.
-- **Latencia**: los logs llegan a Loki con latencia 0-5s (configurable). En el modelo pull, la latencia es la ventana de scrape (típicamente 15-60s). **Net win**.
-- **No soporta prometheus_sd**: para deployments de > 100 instancias, el service discovery sigue siendo útil. Pero el push sigue funcionando sin él.
-
-### Neutral
-
-- El endpoint `/metrics` local **sigue funcionando** para tooling que lo necesite (Datadog agent, k8s probes, etc.).
-- El trait legacy `metricsRegistry.requestsTotal` se mantiene para retrocompat con dashboards existentes (suffix `_legacy` en el output).
-
----
-
-## Files Changed
-
-- **NEW** `src/observability/metric-registry.ts` (280 LOC): cardinal-safe registry.
-- **NEW** `src/observability/prometheus-remote-write.ts` (320 LOC): push client.
-- **NEW** `src/observability/loki-shipper.ts` (260 LOC): log shipper.
-- **NEW** `src/observability/mod.ts`: re-exports.
-- **MODIFIED** `src/traits/observability/observability.trait.ts`: integró registry cardinal-safe + setupRemoteExport + getPrometheusText.
-- **NEW** `tests/unit/metric-registry.test.ts` (14 tests).
-- **NEW** `tests/unit/prometheus-remote-write.test.ts` (15 tests).
-- **NEW** `tests/unit/loki-shipper.test.ts` (16 tests).
-- **NEW** `tests/unit/observability-mod.test.ts` (1 test).
-- **NEW** `docs/investigations/10_observability_remote_write.md` (Fortune 500–style research).
-
-**Total**: 46 nuevos tests passing. Total acumulado: 163 tests passing.
-
----
-
-## Migration Path
-
-1. **Hoy** (v0.2.0): el feature está disponible via `telemetry.setupRemoteExport()`. No-op si no se llama.
-2. **v0.3.0**: añadir default config desde env vars (`PROMETHEUS_REMOTE_WRITE_URL`, `LOKI_URL`) para que sea zero-config en deployments con Grafana Cloud.
-3. **v0.4.0**: añadir protobuf+snappy opcional via `wireFormat: "protobuf-snappy"` para deployments de alto throughput.
-4. **v0.5.0**: integrar con OpenTelemetry Collector (métricas OTel → OTLP) como alternativa a remote_write.
-
----
-
-## References
+## Referencias
 
 - https://prometheus.io/docs/concepts/remote_write_spec/
 - https://grafana.com/docs/loki/latest/reference/api/#push-log-entries-to-loki
 - https://grafana.com/docs/loki/latest/best-practices/
-- ADR-002 (mTLS) — precedent for "defense in depth at the wire level"
-- ADR-003 (API Keys) — precedent for "no plaintext transport"
-- ADR-004 (Plugin Signing) — precedent for "fail-closed at startup"
-- ADR-005 (OpenAPI) — precedent for "single source of truth for API contract"
-- H-7 in `06_security_microservices_audit.md`
+- `zenith-backend/src/observability/shipping.ts`, `prometheus-remote-write.ts`, `remote-write-wire.ts`,
+  `loki-shipper.ts`
+- [ADR-002](./02-mtls.md): defensa en profundidad en el transporte.
+- [ADR-003](./03-api-keys.md): nada en claro por la red.
+- [ADR-004](./04-plugin-signing.md): fallar cerrado al arrancar.
+- [ADR-005](./05-openapi-ast-generation.md): una sola fuente para el contrato de la API.
+- H-7 en [previas/06-security-microservices-audit.md](../previas/06-security-microservices-audit.md).

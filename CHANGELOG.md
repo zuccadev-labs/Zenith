@@ -7,6 +7,11 @@
 
 ## Unreleased
 
+### Security
+
+- `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) in the engine and CLI lockfiles and in the vite-react example; the example also
+  updates `terser` and drops the vulnerable `stream-json`.
+
 ### Added
 
 - Server image (`zenith-backend/apps.config.ts`): engine-auth from the environment (`ENGINE_AUTH_ISSUER`,
@@ -71,6 +76,10 @@
 
 ### Changed
 
+- Terraform (`infra/terraform`): AWS provider 6.74, modules `eks` 21, `vpc` 6, `alb` 10, `s3-bucket` 5, `acm` 6 and
+  `iam` 6, Kubernetes 1.37. With `eks` 21 the nodes allow one IMDS hop, so the AWS Load Balancer Controller needs
+  `vpcId` and `region`. The VPC CNI IRSA role now trusts `kube-system:aws-node`.
+- Engine dependencies: `@anthropic-ai/sdk` 1.16, `openai` 7.68, `@aws-sdk/s3-request-presigner` 3.1183.
 - Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
   `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
   each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.

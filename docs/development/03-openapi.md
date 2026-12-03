@@ -28,22 +28,22 @@ Falla si sobra o falta una ruta, o si la seguridad documentada no coincide con l
 
 Cada operación toma su `security` del `access` de la ruta, igual que la aplica el pipeline ([ADR-013](../investigations/adr/13-composition-and-access.md)):
 
-| `access` | `security` en la spec |
-|---|---|
-| `public` | `[]` |
-| `user` | sesión (`sessionToken`, `jwtRs256`); API key (`apiKeyBearer`, `apiKeyHeader`) solo si la ruta declara `scope`, que aparece en la lista del esquema. Si es `per-operation`, lo explica la extensión `x-api-key-scope` |
-| `master` o sin declarar | `masterKey` (solo se acepta desde localhost) |
+| `access`                | `security` en la spec                                                                                                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public`                | `[]`                                                                                                                                                                                                                 |
+| `user`                  | sesión (`sessionToken`, `jwtRs256`); API key (`apiKeyBearer`, `apiKeyHeader`) solo si la ruta declara `scope`, que aparece en la lista del esquema. Si es `per-operation`, lo explica la extensión `x-api-key-scope` |
+| `master` o sin declarar | `masterKey` (solo se acepta desde localhost)                                                                                                                                                                         |
 
 Una ruta puede sobrescribirla con `_openapi.security`.
 
 ## Dónde se genera
 
-| Qué | Cómo | Contenido |
-|---|---|---|
-| Servidor en marcha | `GET /openapi.json` y `GET /swagger` (públicas) | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/` |
-| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`) | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía |
-| Desde código | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi` | Lo mismo que `zen generate openapi` |
-| La referencia publicada | `zen generate docs --out site/static/reference --app-id miapp`, desde una carpeta sin `zen.config.ts` | `site/static/reference/openapi.json`, la spec con las piezas por defecto que publica el sitio; `tools/docs-coverage.ts` comprueba que no esté desfasada |
+| Qué                         | Cómo                                                                                                  | Contenido                                                                                                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Servidor en marcha          | `GET /openapi.json` y `GET /swagger` (públicas)                                                       | Las rutas montadas, más `POST /functions/<fn>` y `POST /jobs/<job>` por cada función y job registrados en `cloud/`                                      |
+| Un proyecto, sin arrancarlo | `zen generate openapi` (o `docs`)                                                                     | Compone los traits que eligen `features` y `topology` de `zen.config.ts`, sin base de datos. Termina con error si la spec sale vacía                    |
+| Desde código                | `generateProjectOpenApi(config)` de `@zuccadev-labs/zenith/openapi`                                   | Lo mismo que `zen generate openapi`                                                                                                                     |
+| La referencia publicada     | `zen generate docs --out site/static/reference --app-id miapp`, desde una carpeta sin `zen.config.ts` | `site/static/reference/openapi.json`, la spec con las piezas por defecto que publica el sitio; `tools/docs-coverage.ts` comprueba que no esté desfasada |
 
 `zenith-backend/swagger.json` y el script que lo escribía (`scripts/generate-openapi.ts`) ya no existen: lo
 regeneraba alguien a mano, nada lo leía (ni el Dockerfile, ni la CI, ni la documentación) y se había quedado
@@ -73,8 +73,8 @@ barrits falla si dos rutas tienen el mismo método y ruta, o el mismo `operation
 documentar solo una. Así apareció `/health` montado dos veces, y `/zen/apikeys` (workspace) y
 `/zen/api-keys` compartiendo un `operationId`. Los `operationId` usan el formato de barrits
 (`get_users_By_id`, `get_zen_api_keys`). El anterior (`getusersid`) quitaba la puntuación y podía
-repetirse. El cambio se hizo antes de publicar Zenith, así que ningún cliente generado depende del
-formato anterior.
+repetirse. Lo cambié antes de publicar Zenith, así que ningún cliente generado depende del formato
+anterior.
 
 El generador antiguo de barrits (`generateOpenApiSchema`) sigue sin servir a Zenith: documenta un
 endpoint por trait.

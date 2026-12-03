@@ -18,12 +18,12 @@ nunca toca los medios.
 
 ## Cómo funciona
 
-| Pieza | Qué expone | Acceso |
-|---|---|---|
-| `mediaStream` (encendida por defecto) | `GET /media/:roomId` (WebSocket de la sala), `POST /streams/:channelId/start`, `POST /streams/:channelId/stop`, `GET /streams/:channelId/manifest.m3u8` | La sala pide una sesión de usuario al entrar; las rutas de streams, `master` |
-| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | `POST /e2ee/keys`, `GET /e2ee/keys/:userId`, `DELETE /e2ee/keys/:keyId`, `POST /sframe/rooms`, `POST /sframe/rooms/:roomId/join`, `POST /sframe/rooms/:roomId/rotate` | Las claves, `user` ([abajo](#claves-públicas-e2ee)); las salas SFrame, `master` |
-| SDK de cliente | `ZenithMediaRoom` y, en React, `useZenithMedia({ roomId, userId, username, mode, audio, video })`. `mode` es `strict_sframe` (cifrado en el cliente) o `hop_by_hop`, que el hook pasa a la sala como `e2eeMode: "off"`: sin cifrado de extremo a extremo. `username` es el nombre que se muestra | Abre `<serverURL en ws>/media/<sala>?appId=…&sessionToken=…` |
-| Cloud Code | `Zen.Cloud.beforeWatch` decide quién entra en una sala, `beforePublish` qué ofertas y respuestas pasan, y `onStreamEvent` se entera de lo que ocurre | Los tres corren en la sala (ver abajo) |
+| Pieza                                                    | Qué expone                                                                                                                                                                                                                                                                                       | Acceso                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `mediaStream` (encendida por defecto)                    | `GET /media/:roomId` (WebSocket de la sala), `POST /streams/:channelId/start`, `POST /streams/:channelId/stop`, `GET /streams/:channelId/manifest.m3u8`                                                                                                                                          | La sala pide una sesión de usuario al entrar; las rutas de streams, `master`    |
+| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | `POST /e2ee/keys`, `GET /e2ee/keys/:userId`, `DELETE /e2ee/keys/:keyId`, `POST /sframe/rooms`, `POST /sframe/rooms/:roomId/join`, `POST /sframe/rooms/:roomId/rotate`                                                                                                                            | Las claves, `user` ([abajo](#claves-públicas-e2ee)); las salas SFrame, `master` |
+| SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia({ roomId, userId, username, mode, audio, video })`. `mode` es `strict_sframe` (cifrado en el cliente) o `hop_by_hop`, que el hook pasa a la sala como `e2eeMode: "off"`: sin cifrado de extremo a extremo. `username` es el nombre que se muestra | Abre `<serverURL en ws>/media/<sala>?appId=…&sessionToken=…`                    |
+| Cloud Code                                               | `Zen.Cloud.beforeWatch` decide quién entra en una sala, `beforePublish` qué ofertas y respuestas pasan, y `onStreamEvent` se entera de lo que ocurre                                                                                                                                             | Los tres corren en la sala (ver abajo)                                          |
 
 **La sala, paso a paso:**
 
@@ -103,11 +103,11 @@ await fetch(`${serverURL}/e2ee/keys`, {
 });
 ```
 
-| Ruta | Quién | Qué hace |
-|---|---|---|
-| `POST /e2ee/keys` | El usuario, para sí mismo (la master key, para el `userId` que diga) | Publica la clave de un dispositivo. `publicKey` es SPKI en base64 o una JWK pública; `algorithm`, uno de `ECDH-P256`, `ECDH-P384`, `ECDSA-P256`, `ECDSA-P384`, `X25519` y `Ed25519`; `deviceId`, `default` si no viene. Una clave nueva para el mismo dispositivo jubila la anterior |
-| `GET /e2ee/keys/:userId` | Cualquier usuario con sesión | Las claves activas de ese usuario, una por dispositivo, en `keys`; `publicKey` es la más reciente |
-| `DELETE /e2ee/keys/:keyId` | Su dueño o la master key | Revoca una clave (un dispositivo perdido). La de otro usuario es un 404 |
+| Ruta                       | Quién                                                                | Qué hace                                                                                                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /e2ee/keys`          | El usuario, para sí mismo (la master key, para el `userId` que diga) | Publica la clave de un dispositivo. `publicKey` es SPKI en base64 o una JWK pública; `algorithm`, uno de `ECDH-P256`, `ECDH-P384`, `ECDSA-P256`, `ECDSA-P384`, `X25519` y `Ed25519`; `deviceId`, `default` si no viene. Una clave nueva para el mismo dispositivo jubila la anterior |
+| `GET /e2ee/keys/:userId`   | Cualquier usuario con sesión                                         | Las claves activas de ese usuario, una por dispositivo, en `keys`; `publicKey` es la más reciente                                                                                                                                                                                    |
+| `DELETE /e2ee/keys/:keyId` | Su dueño o la master key                                             | Revoca una clave (un dispositivo perdido). La de otro usuario es un 404                                                                                                                                                                                                              |
 
 El servidor importa la clave con WebCrypto para comprobar que es una clave pública de ese algoritmo y la guarda en
 SPKI. Rechaza una JWK con miembros privados (`d` y los de RSA), una clave PKCS#8 y cualquier otro campo del cuerpo,

@@ -10,12 +10,12 @@ petición. La decisión está en [ADR-017](../investigations/adr/17-webhooks-hoo
 
 Las dos formas, una al lado de la otra:
 
-| | Webhooks (`/zen/webhooks`) | Cloud Code Hooks (`/hooks`, Parse Server) |
-|---|---|---|
+|          | Webhooks (`/zen/webhooks`)                            | Cloud Code Hooks (`/hooks`, Parse Server)                           |
+| -------- | ----------------------------------------------------- | ------------------------------------------------------------------- |
 | Para qué | Avisar de eventos: `Todo.created`, `CRM.dealUpdated`… | Que una URL externa resuelva una función de Cloud Code o un trigger |
-| Cuándo | Después, de forma asíncrona y con reintentos | Durante la petición, de forma síncrona |
-| Formato | Standard Webhooks 1.0 | El de Parse Server, más la firma Standard Webhooks |
-| Pieza | `webhooks` | `cloudHooks` |
+| Cuándo   | Después, de forma asíncrona y con reintentos          | Durante la petición, de forma síncrona                              |
+| Formato  | Standard Webhooks 1.0                                 | El de Parse Server, más la firma Standard Webhooks                  |
+| Pieza    | `webhooks`                                            | `cloudHooks`                                                        |
 
 Las dos son solo para la master key y se pueden apagar en caliente (`/zen/features`).
 
@@ -37,11 +37,11 @@ zen webhook rotate-secret <id> --grace-hours 24
 
 Un endpoint recibe los eventos del bus que encajan con su lista: el nombre exacto, `Prefijo.*` o `*`.
 
-| Quién lo emite | Eventos |
-|---|---|
-| CRUD de `/classes` | `<Clase>.created`, `<Clase>.updated`, `<Clase>.deleted` (`Todo.created`…) |
-| CRM | `CRM.contactCreated`, `CRM.contactUpdated`, `CRM.contactDeleted`, `CRM.leadCreated`, `CRM.leadUpdated`, `CRM.leadDeleted`, `CRM.leadConverted`, `CRM.dealCreated`, `CRM.dealUpdated`, `CRM.dealDeleted` |
-| Sincronización de correo | `CRM.emailReceived` |
+| Quién lo emite           | Eventos                                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CRUD de `/classes`       | `<Clase>.created`, `<Clase>.updated`, `<Clase>.deleted` (`Todo.created`…)                                                                                                                               |
+| CRM                      | `CRM.contactCreated`, `CRM.contactUpdated`, `CRM.contactDeleted`, `CRM.leadCreated`, `CRM.leadUpdated`, `CRM.leadDeleted`, `CRM.leadConverted`, `CRM.dealCreated`, `CRM.dealUpdated`, `CRM.dealDeleted` |
+| Sincronización de correo | `CRM.emailReceived`                                                                                                                                                                                     |
 
 No hay un evento para un trato ganado: cambiar la etapa de un trato emite `CRM.dealUpdated`.
 
@@ -88,25 +88,26 @@ app.post("/zenith", express.raw({ type: "application/json" }), (req, res) => {
 
 ### Reintentos
 
-| Qué | Cómo |
-|---|---|
-| Calendario | Un intento inmediato y nueve reintentos: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h, con ±10 % de variación. Unas 75 h en total |
-| Fallo | Cualquier respuesta que no sea 2xx, incluidas las redirecciones, que no se siguen |
-| Mensaje agotado | Queda `failed`; `zen webhook redeliver` o `recover` lo vuelven a mandar |
-| Endpoint desactivado | Tras 5 mensajes agotados seguidos, o con un 410. Se emite el evento `webhook.endpoint.disabled` |
+| Qué                  | Cómo                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Calendario           | Un intento inmediato y nueve reintentos: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h, con ±10 % de variación. Unas 75 h en total |
+| Fallo                | Cualquier respuesta que no sea 2xx, incluidas las redirecciones, que no se siguen                                                          |
+| Mensaje agotado      | Queda `failed`; `zen webhook redeliver` o `recover` lo vuelven a mandar                                                                    |
+| Endpoint desactivado | Tras 5 mensajes agotados seguidos, o con un 410. Se emite el evento `webhook.endpoint.disabled`                                            |
 
 Los mensajes viven en la base de datos (`ZenithWebhookMessage`): sobreviven a un reinicio y varias instancias se
 reparten las entregas sin duplicarlas.
 
 ### Producción
 
-| Variable | Para qué |
-|---|---|
-| `WEBHOOK_SECRETS_KEY` | Cifra los secretos de los endpoints en la base. Igual en todas las réplicas. Sin ella se guardan en claro y se avisa |
-| `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo desarrollo: permite `http` y destinos privados (localhost) |
-| `ZENITH_WEBHOOKS_VERIFY=0` | Los endpoints nuevos empiezan activos, sin pasar la verificación |
+| Variable                          | Para qué                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_SECRETS_KEY`             | Cifra los secretos de los endpoints en la base. Igual en todas las réplicas. Sin ella se guardan en claro y se avisa |
+| `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo desarrollo: permite `http` y destinos privados (localhost)                                                      |
+| `ZENITH_WEBHOOKS_VERIFY=0`        | Los endpoints nuevos empiezan activos, sin pasar la verificación                                                     |
 
 **Protección SSRF de Zenith:**
+
 - solo `https`;
 - todas las direcciones del host tienen que ser públicas: fuera loopback, redes privadas, link-local y metadatos
   de nube;
@@ -133,18 +134,20 @@ función de `Zen.Cloud.define` sin validador. Un cliente con sesión o con API k
 una función que no existe. Si la misma función existe en Cloud Code, el hook la sustituye hasta que se borra.
 
 **El receptor:**
+
 - recibe `POST` con `{ functionName, params, master, user, … }` o `{ triggerName, object, original, … }`;
 - responde `{ "success": … }` o `{ "error": { "code": 141, "error": "…" } }`;
 - en `beforeSave`, un objeto en `success` cambia el objeto antes de guardarlo.
 
 **Triggers soportados:** `beforeSave`, `afterSave`, `beforeDelete`, `afterDelete`, `beforeFind` y `afterFind`.
 
-| Variable | Para qué |
-|---|---|
-| `PARSE_SERVER_WEBHOOK_KEY` o `ZENITH_WEBHOOK_KEY` | Se envía en `X-Parse-Webhook-Key`, como en Parse Server |
-| `ZENITH_HOOKS_SECRET` (`whsec_…`) | Firma cada llamada con Standard Webhooks; el receptor la verifica como un webhook |
+| Variable                                          | Para qué                                                                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `PARSE_SERVER_WEBHOOK_KEY` o `ZENITH_WEBHOOK_KEY` | Se envía en `X-Parse-Webhook-Key`, como en Parse Server                           |
+| `ZENITH_HOOKS_SECRET` (`whsec_…`)                 | Firma cada llamada con Standard Webhooks; el receptor la verifica como un webhook |
 
 Respecto a Parse Server:
+
 - el cuerpo no lleva credenciales ni las cabeceras del cliente;
 - las llamadas tienen tiempo límite y protección SSRF;
 - un hook `after*` que falla no deshace la operación.
@@ -153,10 +156,10 @@ Respecto a Parse Server:
 
 ```ts
 // Solo master (por defecto, ADR-013): sin validador, o con solo `fields`.
-Zen.Cloud.define("recalculate", async () => { /* … */ });
+Zen.Cloud.define("recalculate", async () => {/* … */});
 
 // Usuarios con sesión, y API keys con functions:invoke; los params se validan como en Parse.
-Zen.Cloud.define("comment", async (req) => { /* … */ }, {
+Zen.Cloud.define("comment", async (req) => {/* … */}, {
   requireUser: true,
   fields: { text: { required: true, type: "string" }, tone: { options: ["neutral", "formal"], default: "neutral" } },
 });
@@ -168,7 +171,7 @@ Zen.Cloud.define("status", () => "ok", { public: true });
 Zen.Cloud.beforeSave("Todo", (req) => {
   const todo = req.object as Record<string, unknown>; // req.object es de solo lectura en su tipo
   if (!todo.title) throw new Error("title is required"); // → 400 { code: 142, error: "title is required" }
-  todo.slug = String(todo.title).toLowerCase();          // se guarda
+  todo.slug = String(todo.title).toLowerCase(); // se guarda
 }, { requireUser: true, fields: { owner: { constant: true } } });
 
 // Un error con su código de Parse.
@@ -212,13 +215,13 @@ Una función inexistente responde como una cerrada.
 
 **Qué triggers corren:**
 
-| Triggers | Dónde corren |
-|---|---|
-| `beforeSave`, `afterSave`, `beforeFind`, `afterFind`, `beforeDelete`, `afterDelete` | CRUD de `/classes` |
-| `beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile`, `afterDeleteFile` | almacenamiento de archivos |
-| `beforeLogin`, `afterLogin`, `beforeLogout`, `afterLogout` | engine-auth (ver abajo) |
-| `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`, `onLiveQueryEvent` | LiveQuery ([LiveQuery](./13-livequery.md)) |
-| `beforeWatch`, `beforePublish`, `onStreamEvent` | salas de medios ([Medios en tiempo real](./11-medios-en-tiempo-real.md)) |
+| Triggers                                                                            | Dónde corren                                                             |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `beforeSave`, `afterSave`, `beforeFind`, `afterFind`, `beforeDelete`, `afterDelete` | CRUD de `/classes`                                                       |
+| `beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile`, `afterDeleteFile`            | almacenamiento de archivos                                               |
+| `beforeLogin`, `afterLogin`, `beforeLogout`, `afterLogout`                          | engine-auth (ver abajo)                                                  |
+| `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`, `onLiveQueryEvent`       | LiveQuery ([LiveQuery](./13-livequery.md))                               |
+| `beforeWatch`, `beforePublish`, `onStreamEvent`                                     | salas de medios ([Medios en tiempo real](./11-medios-en-tiempo-real.md)) |
 
 `beforeLogin` corre después de comprobar las credenciales y antes de crear la sesión. Si rechaza el login, se revoca
 también lo que engine-auth ya había emitido. El logout no se bloquea nunca.
@@ -244,7 +247,11 @@ Zen.Cloud.defineSchema("Ticket", {
   status: { type: "String", defaultValue: "open" },
 }, {
   // Opcional: sin `clp`, la clase es solo de la master key.
-  clp: { find: { requiresAuthentication: true }, get: { requiresAuthentication: true }, create: { requiresAuthentication: true } },
+  clp: {
+    find: { requiresAuthentication: true },
+    get: { requiresAuthentication: true },
+    create: { requiresAuthentication: true },
+  },
 });
 ```
 
@@ -307,8 +314,8 @@ La migración `erp_001_order_class` mueve las órdenes del ERP que ya estén en 
 La pieza ERP la registra sola cuando las migraciones están compuestas: el servidor la aplica al arrancar, y en un
 proyecto aparece en `zen migrate status` y se aplica con `zen migrate run`. También se exporta como
 `erpOrderClassMigration`. Está probada con una base en memoria (`tests/unit/erp-migrations.test.ts`) y contra
-MongoDB (`tests/integration/billing-metering-mongo.test.ts`). Un trigger de tu Cloud Code sobre las órdenes del ERP tiene que usar ahora
-`beforeSave("ErpOrder")` o `afterSave("ErpOrder")`.
+MongoDB (`tests/integration/billing-metering-mongo.test.ts`). Un trigger de tu Cloud Code sobre las órdenes del ERP
+tiene que usar ahora `beforeSave("ErpOrder")` o `afterSave("ErpOrder")`.
 
 `Zen.API.defineRoute` sirve una ruta HTTP de la app con las mismas reglas que las del motor
 ([Acceso y API keys](./04-acceso-y-api-keys.md)):
@@ -317,9 +324,9 @@ MongoDB (`tests/integration/billing-metering-mongo.test.ts`). Un trigger de tu C
 Zen.API.defineRoute({
   method: "POST",
   path: "/reports/:id/approve",
-  access: "user",                                  // sin `access`, la ruta es solo master
-  scope: "functions:invoke",                       // sin `scope`, una ruta `user` rechaza las API keys
-  security: { requireRoles: ["managers"] },        // además, uno de estos roles (la master key pasa)
+  access: "user", // sin `access`, la ruta es solo master
+  scope: "functions:invoke", // sin `scope`, una ruta `user` rechaza las API keys
+  security: { requireRoles: ["managers"] }, // además, uno de estos roles (la master key pasa)
   handler: (req, ctx) => Response.json({ id: ctx.params.id, by: ctx.user.objectId }),
 });
 ```

@@ -1,20 +1,33 @@
-# WebRTC Media Integration & Resiliency
+---
+description: "La primera versión de la guía de medios WebRTC: interceptar la señalización en Cloud Code y una sala de vídeo con un SDK de React que no existe."
+tipo: guia
+estado: histórica
+---
 
-> **Archivado el 2026-11-26.** Usa paquetes (`@zenith/core`, `@zenith/react-sdk`) y una API de medios que no existen. Lo vigente: [Medios en tiempo real](../11-medios-en-tiempo-real.md).
+# Integración de medios WebRTC y resiliencia
 
-This document outlines the architecture, integration patterns, and best practices for implementing Real-Time Communication (WebRTC) using the Zenith Cloud Functions and the Zenith React SDK. 
+> **Archivado el 2026-11-26.** Usa paquetes (`@zenith/core`, `@zenith/react-sdk`) y una API de medios que no
+> existen. Lo vigente: [Medios en tiempo real](../11-medios-en-tiempo-real.md).
 
-The Zenith Media framework is designed to provide enterprise-grade reliability, including automatic exponential backoff reconnection, seamless peer lifecycle management, and blind Selective Forwarding Unit (SFU) signaling for Zero-Knowledge architectures (Strict SFrame).
+Describía la arquitectura, la integración y las prácticas para comunicación en tiempo real (WebRTC) con las Cloud
+Functions de Zenith y un SDK de React.
 
-## 1. Cloud Infrastructure (Backend Interception)
+El diseño incluía reconexión con backoff exponencial, gestión del ciclo de vida de los peers y señalización
+ciega a través de una Selective Forwarding Unit (SFU), para que el servidor no viera el contenido de los medios
+(SFrame estricto).
 
-The Zenith Media orchestrator (`SFrameSignalingTrait`) is designed with a strict Separation of Concerns (SoC). The underlying WebRTC signaling logic is handled automatically, but critical lifecycle events are bubbled up to the Zenith Cloud Functions engine. 
+## 1. Infraestructura en la nube (interceptar en el backend)
 
-This architecture allows DevOps and Backend Engineering teams to implement business logic, access control, and auditing without modifying the underlying real-time transport layer.
+El orquestador de medios (`SFrameSignalingTrait`) separa responsabilidades: la señalización WebRTC se resuelve sola,
+y los eventos importantes del ciclo de vida suben al motor de Cloud Functions.
 
-### Example: Enforcing Access Control via Cloud Functions
+Así la lógica de negocio, el control de acceso y la auditoría se escriben sin tocar la capa de transporte en
+tiempo real.
 
-To intercept WebRTC signaling events and enforce business rules (e.g., restricting access to premium rooms), developers can register an event handler using `ZenithCloud.onStreamEvent`.
+### Ejemplo: control de acceso desde Cloud Functions
+
+Para interceptar los eventos de señalización WebRTC y aplicar reglas de negocio (por ejemplo, limitar las salas
+premium), se registra un manejador con `ZenithCloud.onStreamEvent`.
 
 ```typescript
 // zenith-backend/src/cloud/main.ts
@@ -25,17 +38,17 @@ import { ZenithCloud } from "@zenith/core";
  */
 ZenithCloud.onStreamEvent("signal_received", async (request) => {
   const { roomId, senderId, ctx } = request;
-  
+
   // Retrieve the authenticated user context
   const user = await ctx.user();
-  
+
   if (!user) {
     throw new Error("Unauthorized: Access denied to media room.");
   }
-  
+
   // Implement Business Logic: Enforce premium role requirements
   if (roomId.startsWith("premium-") && user.get("role") !== "premium") {
-    // Throwing an error aborts the SDP exchange, effectively 
+    // Throwing an error aborts the SDP exchange, effectively
     // preventing the WebRTC connection from being established.
     throw new Error("Forbidden: Subscription required for premium rooms.");
   }
@@ -44,18 +57,19 @@ ZenithCloud.onStreamEvent("signal_received", async (request) => {
 });
 ```
 
-## 2. Client SDK (Frontend Integration)
+## 2. SDK de cliente (integración en el frontend)
 
-The Zenith React SDK abstracts the complexity of `RTCPeerConnection` negotiation, ICE Candidate queuing, cryptographic token handling, and WebSocket reconnection strategies.
+El SDK de React oculta la negociación de `RTCPeerConnection`, la cola de candidatos ICE, el manejo de los tokens
+criptográficos y la reconexión del WebSocket.
 
-The SDK implements a Zero-Touch UX philosophy. Developers only need to invoke the `useZenithMedia` hook and bind the resulting media streams to the DOM.
+Basta con llamar al hook `useZenithMedia` y conectar los streams que devuelve al DOM.
 
-### Example: Implementing a Resilient Video Room
+### Ejemplo: una sala de vídeo que aguanta cortes de red
 
 ```tsx
 // frontend/src/components/EnterpriseVideoRoom.tsx
-import React, { useEffect } from 'react';
-import { useZenithMedia, useZenithUser } from '@zenith/react-sdk';
+import React, { useEffect } from "react";
+import { useZenithMedia, useZenithUser } from "@zenith/react-sdk";
 
 interface VideoRoomProps {
   roomId: string;
@@ -63,29 +77,29 @@ interface VideoRoomProps {
 
 export const EnterpriseVideoRoom: React.FC<VideoRoomProps> = ({ roomId }) => {
   const { user } = useZenithUser();
-  
+
   // 1. Initialize the Zenith Media SDK Hook
   const {
-    join, 
-    leave, 
-    localStream, 
-    remoteStreams, 
-    connectionState, 
-    toggleAudio, 
-    isAudioEnabled
+    join,
+    leave,
+    localStream,
+    remoteStreams,
+    connectionState,
+    toggleAudio,
+    isAudioEnabled,
   } = useZenithMedia({
     roomId: roomId,
     userId: user?.id,
-    username: user?.get('username'),
+    username: user?.get("username"),
     mode: "strict_sframe", // Enforces End-to-End Encryption (E2EE)
     audio: true,
-    video: true
+    video: true,
   });
 
   // 2. Automate Room Lifecycle
   useEffect(() => {
-    join().catch(err => console.error("Failed to join room:", err.message));
-    
+    join().catch((err) => console.error("Failed to join room:", err.message));
+
     // Ensure hardware tracks are released and memory is cleared on unmount
     return () => leave();
   }, [join, leave]);
@@ -94,7 +108,7 @@ export const EnterpriseVideoRoom: React.FC<VideoRoomProps> = ({ roomId }) => {
   return (
     <div className="video-room-container">
       <h2>Room: {roomId}</h2>
-      
+
       {/* Network Resiliency Indicator */}
       {connectionState === "reconnecting" && (
         <div className="alert-warning">
@@ -106,23 +120,27 @@ export const EnterpriseVideoRoom: React.FC<VideoRoomProps> = ({ roomId }) => {
         {/* Local Hardware Stream */}
         {localStream && (
           <div className="video-card local-video">
-            <video 
-              autoPlay 
-              playsInline 
+            <video
+              autoPlay
+              playsInline
               muted // Always mute local video to prevent feedback loops
-              ref={el => { if(el) el.srcObject = localStream; }}
+              ref={(el) => {
+                if (el) el.srcObject = localStream;
+              }}
             />
-            <p>You (Microphone {isAudioEnabled ? 'ON' : 'OFF'})</p>
+            <p>You (Microphone {isAudioEnabled ? "ON" : "OFF"})</p>
           </div>
         )}
 
         {/* Dynamic Remote Streams Mapping */}
         {remoteStreams.map(([peerId, meta]) => (
           <div key={peerId} className="video-card remote-video">
-            <video 
-              autoPlay 
+            <video
+              autoPlay
               playsInline
-              ref={el => { if(el) el.srcObject = meta.stream; }}
+              ref={(el) => {
+                if (el) el.srcObject = meta.stream;
+              }}
             />
             <p>Participant: {meta.username || peerId}</p>
           </div>
@@ -132,7 +150,7 @@ export const EnterpriseVideoRoom: React.FC<VideoRoomProps> = ({ roomId }) => {
       {/* Hardware Controls */}
       <div className="controls">
         <button onClick={() => toggleAudio(!isAudioEnabled)}>
-          {isAudioEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
+          {isAudioEnabled ? "Mute Microphone" : "Unmute Microphone"}
         </button>
         <button onClick={leave}>
           Disconnect
@@ -143,8 +161,12 @@ export const EnterpriseVideoRoom: React.FC<VideoRoomProps> = ({ roomId }) => {
 };
 ```
 
-## Architectural Highlights
+## Puntos clave de la arquitectura
 
-1. **Hardware Resource Management:** The `leave()` lifecycle method guarantees that all underlying `MediaStreamTrack` instances are properly stopped. This prevents memory leaks and ensures device activity indicators (e.g., webcam LEDs) turn off immediately, complying with strict privacy standards.
-2. **Exponential Backoff Reconnection:** The SDK implements an enterprise-grade reconnection engine. In the event of a WebSocket drop, the SDK silently attempts to reconnect using an exponential backoff strategy (up to 30 seconds). During this phase, the `connectionState` flag is updated to `reconnecting`, allowing the UI to react gracefully without requiring developer intervention.
-3. **Ghost Peer Prevention:** The framework proactively manages peer lifecycles. When an existing peer drops and reconnects abruptly, the SDK performs an automatic "Cleanup and Replace" operation, destroying stale `RTCPeerConnection` objects to prevent "black screen" artifacts.
+1. **Liberar el hardware:** `leave()` detiene todas las `MediaStreamTrack`. Así no hay fugas de memoria y el
+   indicador del dispositivo (el LED de la webcam) se apaga en el acto, como exige la privacidad del usuario.
+2. **Reconexión con backoff exponencial:** si se cae el WebSocket, el SDK reintenta en silencio con backoff
+   exponencial (hasta 30 segundos). Mientras tanto, `connectionState` vale `reconnecting` y la interfaz puede
+   reaccionar sin que el desarrollador haga nada.
+3. **Sin peers fantasma:** cuando un peer se cae y vuelve de golpe, el SDK limpia y sustituye: destruye los
+   `RTCPeerConnection` viejos para que no quede una pantalla en negro.

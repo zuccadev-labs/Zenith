@@ -1,65 +1,71 @@
-# Multi-Region Active-Active Architecture
+---
+description: "Diseño de una arquitectura multirregión activa-activa para el servicio alojado (fase 4.0 en adelante): topología, residencia de datos, conflictos, failover y coste."
+tipo: explicacion
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../users/README.md).
+# Arquitectura multirregión activa-activa
 
-> **Status:** Design (Phase 4.0+).
-> **Owner:** Platform lead.
-> **Goal:** < 100 ms p95 latency for 95 % of customers, RPO < 1 s, RTO < 30 s.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../users/README.md).
+> Era un diseño para la fase 4.0 en adelante y nunca se construyó.
 
-## 1. Topology
+El objetivo era una latencia p95 por debajo de 100 ms para el 95 % de los clientes, con RPO < 1 s y RTO < 30 s.
+
+## 1. Topología
 
 ```
-                          Global Anycast IP
-                                  │
-                                  ▼
-                  ┌────────────────────────────────┐
-                  │  Cloudflare / Route53 Geolocation │
-                  └────────────────────────────────┘
-                       │              │              │
-                       ▼              ▼              ▼
-                 us-east-1     eu-west-1      ap-southeast-1
-                  ┌─────┐         ┌─────┐           ┌─────┐
-                  │ EKS │         │ EKS │           │ EKS │
-                  │     │         │     │           │     │
-                  │  Z  │         │  Z  │           │  Z  │
-                  └──┬──┘         └──┬──┘           └──┬──┘
-                     │              │                 │
-                     ▼              ▼                 ▼
-              ┌──────────┐  ┌──────────┐       ┌──────────┐
-              │ MongoDB  │  │ MongoDB  │       │ MongoDB  │
-              │ (primary │  │ (primary │       │ (primary │
-              │  in us-1)│  │  in eu-1)│       │  in ap-1)│
-              └────┬─────┘  └────┬─────┘       └────┬─────┘
-                   │             │                  │
-                   ▼             ▼                  ▼
-              ┌──────────────────────────────────────────┐
-              │  Cross-region async replication          │
-              │  (Stream + change streams)              │
-              └──────────────────────────────────────────┘
+            Global Anycast IP
+                    │
+                    ▼
+    ┌────────────────────────────────┐
+    │  Cloudflare / Route53 Geolocation │
+    └────────────────────────────────┘
+         │              │              │
+         ▼              ▼              ▼
+   us-east-1     eu-west-1      ap-southeast-1
+    ┌─────┐         ┌─────┐           ┌─────┐
+    │ EKS │         │ EKS │           │ EKS │
+    │     │         │     │           │     │
+    │  Z  │         │  Z  │           │  Z  │
+    └──┬──┘         └──┬──┘           └──┬──┘
+       │              │                 │
+       ▼              ▼                 ▼
+┌──────────┐  ┌──────────┐       ┌──────────┐
+│ MongoDB  │  │ MongoDB  │       │ MongoDB  │
+│ (primary │  │ (primary │       │ (primary │
+│  in us-1)│  │  in eu-1)│       │  in ap-1)│
+└────┬─────┘  └────┬─────┘       └────┬─────┘
+     │             │                  │
+     ▼             ▼                  ▼
+┌──────────────────────────────────────────┐
+│  Cross-region async replication          │
+│  (Stream + change streams)              │
+└──────────────────────────────────────────┘
 ```
 
-Each region is **active** (serves writes) for its geography. Data is
-replicated asynchronously across regions within ~1 s.
+Cada región está **activa** (acepta escrituras) para su zona geográfica. Los datos se replican de forma asíncrona
+entre regiones en ~1 s.
 
-## 2. Data sovereignty
+## 2. Residencia de los datos
 
-| Region         | Primary data residency | Replicated to                |
-| -------------- | ---------------------- | ---------------------------- |
-| us-east-1      | US customers           | us-west-2 (DR), eu-west-1 (read) |
-| us-west-2      | US-west customers      | us-east-1 (DR)               |
-| eu-west-1      | EU customers (GDPR)    | us-east-1 (DR, encrypted)    |
-| ap-southeast-1 | APAC customers         | us-east-1 (DR, encrypted)    |
+| Región         | Residencia principal          | Se replica a                        |
+| -------------- | ----------------------------- | ----------------------------------- |
+| us-east-1      | Clientes de EE. UU.           | us-west-2 (DR), eu-west-1 (lectura) |
+| us-west-2      | Clientes del oeste de EE. UU. | us-east-1 (DR)                      |
+| eu-west-1      | Clientes de la UE (RGPD)      | us-east-1 (DR, cifrada)             |
+| ap-southeast-1 | Clientes de Asia-Pacífico     | us-east-1 (DR, cifrada)             |
 
-**GDPR compliance:** EU customer data stays in eu-west-1 by default. The
-US-east-1 replica is encrypted with EU-controlled KMS keys; if US access
-is denied (legal action), the replica is unrecoverable.
+**RGPD:** los datos de clientes de la UE se quedan por defecto en eu-west-1. La réplica de us-east-1 va cifrada con
+claves KMS controladas desde la UE; si se niega el acceso desde EE. UU. (por una acción legal), la réplica no se
+puede recuperar.
 
-## 3. Conflict resolution
+## 3. Resolución de conflictos
 
-Conflicts are resolved using **last-writer-wins (LWW) per field**, with a
-**vector clock** for tie-breaking.
+Los conflictos se resuelven con **gana la última escritura (LWW) por campo**, con un **reloj vectorial** para
+desempatar.
 
-Each write carries:
+Cada escritura lleva:
 
 ```typescript
 {
@@ -73,86 +79,80 @@ Each write carries:
 }
 ```
 
-On read, the most recent `updatedAt` wins; ties broken by `region` (lex order).
+Al leer gana el `updatedAt` más reciente; los empates se deciden por `region` (orden lexicográfico).
 
-For sensitive collections (e.g. `Order`, `Payment`), conflict is
-prevented by routing all writes to a single region (sticky session by
-tenant).
+En colecciones sensibles (por ejemplo, `Order` o `Payment`) el conflicto se evita mandando todas las escrituras a
+una sola región (sesión fija por tenant).
 
-## 4. Session affinity
+## 4. Afinidad de sesión
 
-Sessions are routed to the **nearest region** by IP geolocation. If the
-nearest region is unavailable, the next-nearest is used. Sessions are
-stored in a distributed cache (Redis Cluster, multi-region) so any
-region can validate them.
+Las sesiones van a la **región más cercana** según la geolocalización de la IP. Si no está disponible, a la
+siguiente más cercana. Las sesiones se guardan en una caché distribuida (Redis Cluster multirregión), así que
+cualquier región puede validarlas.
 
-## 5. Active-active for the data plane
+## 5. Activo-activo en el plano de datos
 
-| Service          | Active-active? | How                                           |
-| ---------------- | :------------: | --------------------------------------------- |
-| API              | ✅             | Cloudflare geo + anycast                       |
-| WebSocket        | ✅             | Cloudflare geo + sticky session                |
-| Push             | ✅             | APNs / FCM is global                          |
-| Cloud functions  | ✅             | All regions run the same code                  |
-| MongoDB          | ⚠️             | Sharded by tenant; per-tenant primary          |
-| Redis            | ✅             | Multi-region CRDT (Redis Enterprise Active-Active) |
-| S3               | ✅             | Cross-region replication                      |
-| Vault            | ❌             | One region per cluster; performance standby in another |
+| Servicio                | ¿Activo-activo? | Cómo                                                   |
+| ----------------------- | :-------------: | ------------------------------------------------------ |
+| API                     |       Sí        | Geolocalización de Cloudflare + anycast                |
+| WebSocket               |       Sí        | Geolocalización de Cloudflare + sesión fija            |
+| Push                    |       Sí        | APNs y FCM son globales                                |
+| Funciones de Cloud Code |       Sí        | Todas las regiones ejecutan el mismo código            |
+| MongoDB                 |     Parcial     | Particionado por tenant; primario por tenant           |
+| Redis                   |       Sí        | CRDT multirregión (Redis Enterprise Active-Active)     |
+| S3                      |       Sí        | Replicación entre regiones                             |
+| Vault                   |       No        | Una región por clúster; standby de rendimiento en otra |
 
 ## 6. Failover
 
-### 6.1 Single region down
+### 6.1 Cae una región
 
-- Cloudflare removes the dead region from DNS.
-- Cloudflare Workers handle auth at the edge (cached JWKS) — short-lived
-  requests succeed.
-- Sessions are validated by the remaining regions (cache hit on JWT
-  signature + JTI in local Redis).
-- Data is available from the next-nearest replica with < 1 s staleness.
-- RTO: 30 s (DNS propagation).
-- RPO: 1 s (last replicated write).
+- Cloudflare quita la región caída del DNS.
+- Cloudflare Workers resuelven la autenticación en el borde (JWKS en caché): las peticiones cortas salen bien.
+- Las regiones que quedan validan las sesiones (acierto de caché con la firma del JWT y el JTI en el Redis local).
+- Los datos se sirven desde la réplica más cercana, con menos de 1 s de retraso.
+- RTO: 30 s (propagación del DNS).
+- RPO: 1 s (la última escritura replicada).
 
-### 6.2 Multi-region down
+### 6.2 Caen varias regiones
 
-- All requests routed to the remaining region(s).
-- Throughput reduced; latency increased.
-- Degraded mode: read-only if MongoDB primary is in the dead region.
-- RTO: 1 h (manual cutover or auto-promotion of cross-region replica).
+- Todas las peticiones van a las regiones que quedan.
+- Baja el rendimiento y sube la latencia.
+- Modo degradado: solo lectura si el primario de MongoDB estaba en la región caída.
+- RTO: 1 h (cambio manual o promoción automática de la réplica de otra región).
 - RPO: 1 s.
 
-## 7. Observability
+## 7. Observabilidad
 
-Each region has independent Prometheus + Grafana. Cross-region queries
-are done via Thanos or Grafana Cloud.
+Cada región tiene su Prometheus y su Grafana. Las consultas entre regiones van por Thanos o Grafana Cloud.
 
-Key cross-region SLOs:
+SLO principales entre regiones:
 
-- **Global p95 latency:** < 100 ms (measured at the edge).
-- **Replication lag:** < 1 s (p99).
-- **Region health:** all regions must be healthy for "All systems operational".
+- **Latencia p95 global:** < 100 ms (medida en el borde).
+- **Retraso de replicación:** < 1 s (p99).
+- **Salud de las regiones:** todas deben estar sanas para mostrar «All systems operational».
 
-## 8. Cost
+## 8. Coste
 
-Active-active roughly **doubles** the infrastructure cost. For an
-Enterprise deployment:
+El activo-activo **duplica**, más o menos, el coste de infraestructura. Para un despliegue Enterprise:
 
-| Region      | EKS cost | MongoDB cost | Redis cost | S3 cost | Total     |
-| ----------- | -------- | ------------ | ---------- | ------- | --------- |
-| us-east-1   | $3 500   | $4 200       | $1 100     | $40     | $8 840    |
-| us-west-2   | $3 500   | $4 200       | $1 100     | $40     | $8 840    |
-| eu-west-1   | $3 500   | $4 200       | $1 100     | $40     | $8 840    |
-| ap-southeast-1 | $3 500 | $4 200       | $1 100     | $40     | $8 840    |
-| **Total**   | $14 000  | $16 800      | $4 400     | $160    | **$35 360 / month** |
+| Región         | EKS     | MongoDB | Redis  | S3   | Total             |
+| -------------- | ------- | ------- | ------ | ---- | ----------------- |
+| us-east-1      | $3 500  | $4 200  | $1 100 | $40  | $8 840            |
+| us-west-2      | $3 500  | $4 200  | $1 100 | $40  | $8 840            |
+| eu-west-1      | $3 500  | $4 200  | $1 100 | $40  | $8 840            |
+| ap-southeast-1 | $3 500  | $4 200  | $1 100 | $40  | $8 840            |
+| **Total**      | $14 000 | $16 800 | $4 400 | $160 | **$35 360 / mes** |
 
-This is the **Enterprise+ tier**; included in the $4 999+ base price plus
-usage.
+Correspondía al **plan Enterprise+**, incluido en el precio base de $4 999 o más, más el uso. Las cifras eran
+estimaciones del plan, no costes medidos.
 
-## 9. Phased rollout
+## 9. Despliegue por fases
 
-| Phase | Regions active            | Notes                          |
-| ----- | ------------------------- | ------------------------------ |
-| 4.0   | us-east-1 only            | single-region launch           |
-| 4.1   | us-east-1 + us-west-2     | US multi-region                |
-| 4.2   | + eu-west-1                | EU multi-region (GDPR)         |
-| 4.3   | + ap-southeast-1          | APAC coverage                  |
-| 5.0   | full active-active        | all regions active             |
+| Fase | Regiones activas       | Notas                        |
+| ---- | ---------------------- | ---------------------------- |
+| 4.0  | Solo us-east-1         | Lanzamiento en una región    |
+| 4.1  | us-east-1 + us-west-2  | Multirregión en EE. UU.      |
+| 4.2  | + eu-west-1            | Multirregión en la UE (RGPD) |
+| 4.3  | + ap-southeast-1       | Cobertura de Asia-Pacífico   |
+| 5.0  | Activo-activo completo | Todas las regiones activas   |

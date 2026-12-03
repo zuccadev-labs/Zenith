@@ -1,10 +1,11 @@
 ---
-description: "ADR-002: mTLS with SPKI Pinning for Inter-Node Federation."
+description: "El tráfico gRPC entre nodos de Zenith va con TLS mutuo y pines SPKI de los pares."
 tipo: adr
 estado: aceptada
+fecha: 2026-06-06
 ---
 
-# ADR-002: mTLS with SPKI Pinning for Inter-Node Federation
+# ADR-002 — mTLS con pinning de SPKI entre nodos de la federación
 
 > **Nota del 2026-12-01.** Aplicada a medias. `src/traits/cluster/mtls.ts` (carga de certificados con
 > `ZENITH_TLS_*_PATH` y pines SPKI con `ZENITH_PEER_SPKI_PINS`) existe y está probado, y el trait gRPC exige la
@@ -22,131 +23,141 @@ estado: aceptada
 > grpc-js reales con certificados de una CA hecha con openssl: pasa el par con pines, y se rechazan el cliente sin
 > pin y el servidor sin pin.
 
-**Status:** Accepted (Phase 0.C)
-**Date:** 2026-06-06
-**Deciders:** Zenith Security Audit Team
+## Contexto
 
-## Context
+El transporte gRPC entre nodos de Zenith (`src/traits/cluster/grpc.trait.ts`) usaba
+`grpc.ServerCredentials.createInsecure()` y `grpc.ChannelCredentials.createInsecure()`. Eso significaba:
 
-The gRPC transport between Zenith nodes (`src/traits/cluster/grpc.trait.ts`)
-was using `grpc.ServerCredentials.createInsecure()` and
-`grpc.ChannelCredentials.createInsecure()`. This means:
+- Todas las llamadas entre nodos (federación, replicación, reparto de trabajos de la cola) cruzaban la red en
+  claro.
+- Quien tuviera acceso a la red del clúster (un sidecar comprometido, un plugin CNI malicioso, un movimiento
+  lateral tras entrar por el perímetro) podía leer y modificar ese tráfico.
+- No había autenticación de los pares: un certificado comprometido de cualquier CA del almacén de confianza podía
+  hacerse pasar por cualquier nodo.
 
-- All inter-node RPCs (federation, replication, job queue dispatch) traversed
-  the network in cleartext.
-- Any attacker with network access to the cluster (e.g., compromised pod
-  sidecar, malicious CNI plugin, lateral movement after a perimeter breach)
-  could read and modify cluster traffic.
-- Any compromised cert from any CA in the trust store could impersonate
-  any node — there was no peer authentication.
+Es lo que describen CWE-300 (transmisión en claro de información sensible) y CWE-295 (validación incorrecta de
+certificados).
 
-This violates the CWE-300 (Cleartext Transmission of Sensitive Information)
-and CWE-295 (Improper Certificate Validation) requirements expected of a
-Fortune 500 BaaS.
+## Decisión
 
-## Decision
+Uso **TLS mutuo (mTLS) con pinning de SPKI** como seguridad de transporte por defecto en toda la comunicación gRPC
+entre nodos.
 
-We adopt **mTLS (mutual TLS) with SPKI pinning** as the default transport
-security for all inter-node gRPC communication.
+### Certificados
 
-### 1. Certificate provisioning
+En producción los emite una CA privada real. Las que contemplé:
 
-Production deployments use a real private CA:
-- HashiCorp Vault PKI engine (preferred for self-hosted)
-- cert-manager (preferred for Kubernetes)
-- AWS Private CA (preferred for AWS-native)
-- Smallstep step-ca (lightweight alternative)
+- el motor PKI de HashiCorp Vault, para despliegues propios;
+- cert-manager, en Kubernetes;
+- AWS Private CA, en AWS;
+- step-ca de Smallstep, como alternativa ligera.
 
-Each node receives a server cert + client cert, both signed by the same CA.
-Certs are mounted at:
-- `ZENITH_TLS_CA_PATH`    (default: `/etc/zenith/tls/ca.pem`)
-- `ZENITH_TLS_CERT_PATH`  (default: `/etc/zenith/tls/node.pem`)
-- `ZENITH_TLS_KEY_PATH`   (default: `/etc/zenith/tls/node.key`)
+Cada nodo recibe un certificado de servidor y uno de cliente, firmados por la misma CA. Se montan en:
 
-The CA file is shared across all nodes; per-node certs are unique.
+- `ZENITH_TLS_CA_PATH` (por defecto `/etc/zenith/tls/ca.pem`)
+- `ZENITH_TLS_CERT_PATH` (por defecto `/etc/zenith/tls/node.pem`)
+- `ZENITH_TLS_KEY_PATH` (por defecto `/etc/zenith/tls/node.key`)
 
-### 2. TLS configuration
+El archivo de la CA es el mismo en todos los nodos; los certificados de cada nodo son únicos.
 
-| Setting | Value | Rationale |
-|---|---|---|
-| Minimum TLS version | 1.3 | Disables 1.0/1.1 ciphers; PFS mandatory |
-| Client cert required | `true` | mTLS (mutual authentication) |
-| Server cert chain validation | `rejectUnauthorized: true` | Refuse self-signed or untrusted CAs |
-| Cipher suites | OS default for TLS 1.3 | AES-256-GCM + ChaCha20-Poly1305 |
+### Configuración de TLS
 
-### 3. SPKI pinning (defense vs. compromised CA)
+| Ajuste                               | Valor                        | Motivo                                                                       |
+| ------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------- |
+| Versión mínima de TLS                | 1.3                          | Fuera los cifrados de 1.0 y 1.1; secreto perfecto hacia adelante obligatorio |
+| Certificado de cliente obligatorio   | `true`                       | mTLS (autenticación mutua)                                                   |
+| Validación de la cadena del servidor | `rejectUnauthorized: true`   | Rechaza certificados autofirmados o de CA no confiables                      |
+| Suites de cifrado                    | Las del sistema para TLS 1.3 | AES-256-GCM y ChaCha20-Poly1305                                              |
 
-Each peer (server) has its SPKI hash pre-distributed via
-`ZENITH_PEER_SPKI_PINS` — a comma-separated list of
-`sha256-<base64>` SPKI fingerprints of trusted peers.
+La versión mínima se puede bajar a 1.2 con `ZENITH_TLS_MIN_VERSION`; otro valor detiene el arranque.
 
-**Client-side enforcement** (handshake-time, strongest):
-Implemented via `grpc.credentials.createSsl(rootCerts, key, cert, {
-checkServerIdentity })`. After the standard chain validation, the callback
-hashes the peer's `PeerCertificate.pubkey` (PKCS#1 RSAPublicKey DER) and
-compares against the allowlist. A mismatch aborts the handshake.
+### Pinning de SPKI, contra una CA comprometida
 
-**Server-side enforcement** (post-handshake, best-effort):
-The `@grpc/grpc-js` library's `ServerCredentials.createSsl()` only accepts a
-**boolean** for `checkClientCertificate` — it has no callback hook for
-custom verification. This is a library limitation, not a protocol limitation.
+El hash SPKI de cada par se reparte de antemano en `ZENITH_PEER_SPKI_PINS`: una lista separada por comas de
+huellas `sha256-<base64>` de los pares de confianza.
 
-Workarounds, in order of preference:
-1. **Deploy behind an Envoy/Istio sidecar** that enforces SPKI pinning via
-   `verify_certificate_spki` filter. This is the production recommendation.
-2. **Use the secondary auth factor**: the `Call` handler already requires a
-   signed JWT in the `auth-header` metadata. A compromised cert alone is
-   insufficient to authenticate.
-3. **Future**: when `@grpc/grpc-js` adds a `verifyClientCert` callback (the
-   Node.js native `tls.createSecureServer` API supports it; the gRPC JS
-   binding does not yet), upgrade to handshake-time enforcement.
+**En el cliente** (durante el handshake, la comprobación más fuerte): se hace con
+`grpc.credentials.createSsl(rootCerts, key, cert, { checkServerIdentity })`. Tras la validación normal de la
+cadena, el callback calcula el hash de `PeerCertificate.pubkey` (DER de RSAPublicKey, PKCS#1) y lo compara con la
+lista. Si no coincide, se aborta el handshake.
 
-### 4. Dev mode
+**En el servidor** (después del handshake). Cuando escribí este ADR, `ServerCredentials.createSsl()` de
+`@grpc/grpc-js` solo aceptaba un **booleano** en `checkClientCertificate`, sin callback para una verificación
+propia: un límite de la librería, no del protocolo. Las salidas que planteé, por orden de preferencia:
 
-`zenith mtls:gen-dev` generates a private CA + server cert + client cert
-using the system `openssl` CLI. Certs are valid for 30 days, with SANs
-covering `localhost`, `127.0.0.1`, `::1`. The command prints the server
-SPKI pin so it can be exported as `ZENITH_PEER_SPKI_PINS`.
+1. **Desplegar detrás de un sidecar de Envoy o Istio** que aplique el pinning con el filtro
+   `verify_certificate_spki`. Era la recomendación para producción.
+2. **Usar el segundo factor de autenticación**: un JWT firmado en la metadata `auth-header` del handler `Call`,
+   de modo que un certificado comprometido no bastara.
+3. **Más adelante**, cuando `@grpc/grpc-js` añadiera un callback `verifyClientCert` (la API nativa
+   `tls.createSecureServer` de Node.js lo tiene; el binding de gRPC para JS no lo tenía), pasar a la comprobación
+   durante el handshake.
 
-In dev only, if no certs are provisioned, the gRPC server falls back to
-insecure mode with a loud warning. Production (`--mode=production`) refuses
-to start without mTLS.
+La nota del principio cuenta cómo quedó: el servidor comprueba el pin del cliente con un interceptor.
 
-## Consequences
+### Modo de desarrollo
 
-### Positive
-- Inter-node traffic is encrypted and authenticated.
-- A compromised node cert only works until its next rotation (90 days).
-- A compromised CA cannot impersonate a peer whose SPKI is pinned.
-- All mTLS config is fail-closed (CWE-798 regression: no `unsafe_default_`).
+`zenith mtls:gen-dev` genera una CA privada, un certificado de servidor y uno de cliente con el `openssl` del
+sistema. Por defecto valen 30 días (`--days`), con SAN para `localhost`, `127.0.0.1` y `::1`. El comando imprime el
+pin SPKI del servidor para exportarlo en `ZENITH_PEER_SPKI_PINS`.
 
-### Negative / Risks
-- Cert rotation requires updating `ZENITH_PEER_SPKI_PINS` on every node.
-  Mitigated by short cert lifetimes (90 days) and the `mtls:gen-dev` script.
-- Server-side SPKI pinning requires a sidecar in production. The audit log
-  records any client cert that fails the chain validation.
-- Dev experience is slightly more involved (must run `mtls:gen-dev` once).
+Solo en desarrollo, si no hay certificados, el servidor gRPC escucha sin TLS y lo avisa. En producción
+(`--mode=production`) no arranca sin mTLS.
 
-### Operational
-- Cert rotation is manual today. A future ADR will introduce a rotation
-  controller that watches the CA and updates `ZENITH_PEER_SPKI_PINS` via
-  a config map reload.
-- All mTLS events (handshake success/failure, cert expiry warnings) emit
-  structured logs to the existing observability trait.
+## Opciones consideradas
 
-## Alternatives Considered
+| Opción                                   | A favor                                                                                            | En contra                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| mTLS con pinning de SPKI (la elegida)    | Cifra y autentica a los dos extremos; una CA comprometida no basta para suplantar a un par con pin | Rotar certificados obliga a actualizar los pines en cada nodo                |
+| Solo TLS, sin mTLS                       | Más sencillo                                                                                       | No autentica al cliente; un nodo se puede suplantar                          |
+| Listas de IP permitidas                  | Sin certificados                                                                                   | Se rompen con infraestructura dinámica (los pods de Kubernetes van y vienen) |
+| Solo malla de servicios (Istio, Linkerd) | Lo resuelve la plataforma                                                                          | No cubre dos nodos de Zenith en el mismo pod                                 |
+| Malla de WireGuard                       | Cifra todo el tráfico del host                                                                     | Compleja de operar; no ayuda si el host está comprometido                    |
+| PKI propia en Deno                       | Sin dependencias externas                                                                          | Reinventar lo que ya hacen Vault y cert-manager                              |
 
-| Alternative | Rejected because |
-|---|---|
-| TLS only (no mTLS) | Doesn't authenticate the client; node impersonation still possible |
-| IP allowlists | Breaks dynamic infra (k8s pods come and go) |
-| Service mesh only (Istio/Linkerd) | Doesn't solve the case of two Zenith nodes in the same pod |
-| WireGuard mesh | Operationally complex; doesn't help if the host is compromised |
-| Custom PKI in Deno | Reinventing the wheel; Vault/cert-manager exist |
+## Consecuencias
 
-## References
+A favor:
 
-- RFC 5246 (TLS 1.2) and RFC 8446 (TLS 1.3)
-- RFC 7469 (Public Key Pinning Extension for HTTP, expired but SPKI pin format reused)
+- El tráfico entre nodos va cifrado y autenticado.
+- Un certificado de nodo comprometido solo sirve hasta su siguiente rotación.
+- Una CA comprometida no puede suplantar a un par cuyo SPKI está fijado.
+- Toda la configuración de mTLS falla cerrada: no hay valores inseguros por defecto (CWE-798).
+
+En contra:
+
+- Rotar certificados obliga a actualizar `ZENITH_PEER_SPKI_PINS` en cada nodo. Lo atenúan certificados de vida
+  corta y el comando `mtls:gen-dev`.
+- Cuando lo decidí, el pinning en el servidor necesitaba un sidecar en producción (hoy lo hace el interceptor; ver
+  la nota del principio).
+- Desarrollar en local pide un paso más: ejecutar `mtls:gen-dev` una vez.
+
+Pendiente:
+
+- La rotación de certificados es manual. Un controlador que vigile la CA y actualice `ZENITH_PEER_SPKI_PINS` con
+  una recarga de configuración quedaría para otro ADR.
+
+## Verificación
+
+- `tests/unit/mtls-grpc.test.ts` levanta un servidor y un cliente grpc-js reales con certificados de una CA hecha
+  con openssl: el par con pines se conecta; el cliente sin pin y el servidor sin pin se rechazan.
+- Comprobé en el código los valores por defecto de las rutas de certificados, `ZENITH_TLS_MIN_VERSION`
+  (`TLSv1.3` por defecto), el formato `sha256-<base64>` de los pines y los 30 días por defecto de `mtls:gen-dev`.
+
+## Lo que no he comprobado
+
+- Que Deno aplique la versión mínima de TLS que se le pasa al servidor y al cliente.
+- La vida de 90 días de los certificados de producción: depende de la CA de cada despliegue, no de Zenith.
+- El ADR original decía que el registro de auditoría guarda los certificados de cliente que fallan la validación
+  y que los eventos de mTLS (handshakes, avisos de caducidad) salen como logs estructurados por el trait de
+  observabilidad. No lo encuentro en `mtls.ts` ni en `mtls.trait.ts`: solo hay avisos por consola al arrancar.
+- El JWT en la metadata `auth-header` como segundo factor: no lo encuentro en `grpc.trait.ts`.
+
+## Referencias
+
+- `zenith-backend/src/traits/cluster/mtls.ts`, `mtls.trait.ts` y `grpc.trait.ts`
+- `zenith-cli/commands/mtls-gen-dev.ts`
+- RFC 5246 (TLS 1.2) y RFC 8446 (TLS 1.3)
+- RFC 7469 (Public Key Pinning Extension for HTTP; caducado, pero el formato de pin SPKI se reutiliza)
 - OWASP Transport Layer Protection Cheat Sheet
-- NIST SP 800-52 Rev. 2 (Guidelines for the Selection, Configuration, and Use of TLS Implementations)
+- NIST SP 800-52 Rev. 2 (pautas para elegir, configurar y usar implementaciones de TLS)

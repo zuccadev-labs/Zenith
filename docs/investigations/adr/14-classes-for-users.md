@@ -1,19 +1,16 @@
 ---
-description: "ADR-014 — El CRUD `/classes` abierto a usuarios."
+description: "El CRUD /classes se abre a usuarios con las comprobaciones de Parse Server: clase, CLP, ACL y entrada validada."
 tipo: adr
 estado: aceptada
+fecha: 2026-11-10
 ---
 
 # ADR-014 — El CRUD `/classes` abierto a usuarios
 
-> **Estado:** Aceptada
-> **Fecha:** 2026-11-10
-> **Relacionado:** `zenith-backend/src/traits/rest/crud.trait.ts`, `crud.guard.ts`, `src/core/router.ts`, ADR-012, ADR-013
-
 ## Contexto
 
-ADR-013 dejó todas las rutas de negocio con master key. El CRUD `/classes` es lo primero que necesita un cliente
-Parse, pero no podía abrirse tal como estaba. Tenía estos fallos:
+[ADR-013](./13-composition-and-access.md) dejó todas las rutas de negocio con master key. El CRUD `/classes` es lo
+primero que necesita un cliente Parse, pero no podía abrirse tal como estaba. Tenía estos fallos:
 
 1. **No había identidad.** Leía `ctx.user` y `ctx.master`, que nadie rellenaba: todo usuario era anónimo.
 2. **Listar no filtraba por ACL.** `listClass` devolvía todos los objetos de la clase. Además, el filtro `where`
@@ -32,7 +29,7 @@ Parse, pero no podía abrirse tal como estaba. Tenía estos fallos:
 
 ## Decisión
 
-Se abre con `access: "user"` y aplica las comprobaciones de Parse Server en producción
+Abro `/classes` con `access: "user"` y aplico las comprobaciones de Parse Server en producción
 (`allowClientClassCreation: false`), en este orden:
 
 1. **La clase.** Solo las definidas en el esquema (`POST /schemas/:className`, con master key). Las que empiezan
@@ -58,28 +55,37 @@ Se abre con `access: "user"` y aplica las comprobaciones de Parse Server en prod
    `Add` se calcula en memoria.
 
 **Identidad.** El router añade `ctx.master` y `ctx.user` a cada handler. Los roles de `ctx.user` son los roles
-Parse más los grupos del directorio (FreeIPA/LDAP vía engine-auth): un ACL `role:admins` incluye a los miembros
-del grupo `admins`.
+Parse más los grupos del directorio (FreeIPA/LDAP vía engine-auth, [ADR-012](./12-engine-auth.md)): un ACL
+`role:admins` incluye a los miembros del grupo `admins`.
 
 **Esquemas.** Las definiciones se leen de `_SCHEMA` y se guardan en caché 30 s por instancia. Antes vivían solo
 en la memoria del proceso que las creó.
 
 ## Consecuencias
 
-- **Pruebas:** `tests/unit/crud-guard.test.ts` cubre cada regla. `tests/integration/classes.test.ts` prueba con
-  dos usuarios reales, MongoDB 9 y engine-auth:
-  - no ven ni tocan lo del otro;
-  - la paginación respeta el ACL;
-  - las clases del servidor y las colecciones internas están cerradas;
-  - la inyección se rechaza;
-  - `batch` aplica las mismas comprobaciones;
-  - `allowClientClassCreation` no adopta colecciones existentes.
-
-  Quitar el filtro ACL de la consulta hace fallar la prueba (mutación comprobada).
 - **Para un cliente Parse:**
   - las clases hay que definirlas antes con la master key;
   - un objeto creado sin ACL no es público.
-- **Pendiente** (`zenith-backend/docs/pending.md`):
+- **Pendiente** al decidirlo (hoy en [Lo que falta](../../development/10-lo-que-falta.md)):
   - `$inQuery` seguro en el adaptador;
   - `updatedAt` en cada escritura;
   - abrir funciones Cloud y LiveQuery.
+
+## Verificación
+
+`tests/unit/crud-guard.test.ts` cubre cada regla. `tests/integration/classes.test.ts` prueba con dos usuarios
+reales, MongoDB 9 y engine-auth:
+
+- no ven ni tocan lo del otro;
+- la paginación respeta el ACL;
+- las clases del servidor y las colecciones internas están cerradas;
+- la inyección se rechaza;
+- `batch` aplica las mismas comprobaciones;
+- `allowClientClassCreation` no adopta colecciones existentes.
+
+Quitar el filtro ACL de la consulta hace fallar la prueba (mutación comprobada).
+
+## Referencias
+
+- `zenith-backend/src/traits/rest/crud.trait.ts`, `src/traits/rest/crud.guard.ts`, `src/core/router.ts`
+- [ADR-012](./12-engine-auth.md), [ADR-013](./13-composition-and-access.md)

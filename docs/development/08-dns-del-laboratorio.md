@@ -8,85 +8,90 @@ tipo: guia
 El laboratorio resuelve sus servicios bajo `zen.ll` con un CoreDNS dentro de la VM; el equipo de trabajo lo usa
 como servidor DNS o añade las entradas a su archivo `hosts`. La zona está en `lab-infra/docker/configs/zen.ll.zone`.
 
-## Dominio de Laboratorio: `zen.ll`
+## Cómo está montado
 
-El laboratorio usa el dominio **`zen.ll`** para todos los servicios internos.
-No es un TLD real (`.ll` no existe en internet), por lo que no hay riesgo de
-colisión con el DNS público.
-
----
-
-## Arquitectura DNS
+Elegí `zen.ll` porque `.ll` no es un TLD real: no puede chocar con un nombre del DNS público.
 
 ```
-Tu PC Windows / Mac / Linux
+Equipo de trabajo (Windows, macOS o Linux)
         │
-        │  DNS query: postal.zen.ll → ?
+        │  consulta DNS: postal.zen.ll → ?
         ▼
-  CoreDNS (en la VM Zenith, puerto 53)
+  CoreDNS (contenedor zenith-coredns en la VM, puerto 53 UDP y TCP)
         │
-        ├─ *.zen.ll  → responde localmente (zona autoritativa)
-        │              registros A, MX, TXT (SPF) incluidos
+        ├─ *.zen.ll → responde él mismo (zona autoritativa: registros A, MX y TXT con SPF)
         │
-        └─ *.* (google.com, etc.) → forward a 1.1.1.1 / 8.8.8.8
+        └─ el resto  → lo reenvía a 1.1.1.1 y, si falla, a 8.8.8.8
 ```
 
-**CoreDNS corre como contenedor dentro de la VM Zenith** y escucha en el
-puerto 53 UDP/TCP expuesto al host.
+La configuración está en `lab-infra/docker/configs/`: `Corefile` (las dos zonas) y `zen.ll.zone` (los registros).
 
----
+## Requisitos
 
-## Paso 1 — Obtener la IP de la VM Zenith
+- La VM 902 en marcha, con el contenedor `zenith-coredns` arrancado
+  ([Laboratorio](./07-laboratorio.md#procedimiento)).
+- Su IP, que es fija: `192.168.14.50`. La pone cloud-init desde `vmStaticIp` en `lab-infra/pulumi/index.ts`, y
+  `ZENITH_VM_IP` la repite en `lab-infra/.env`.
 
-Después del primer arranque de la VM en Proxmox, obtén su IP:
+La IP está escrita también en `Corefile`, en `zen.ll.zone` y en los puertos de `zenith-coredns` del
+`docker-compose.yml`. Si la red del laboratorio es otra, hay que cambiarla en los cinco sitios y reconstruir la
+plantilla.
+
+Para comprobar la IP de la VM:
 
 ```bash
-# En el host Proxmox:
+# En el host de Proxmox:
 qm guest cmd 902 network-get-interfaces
-# o directamente en la consola de la VM:
+# O en la consola de la VM:
 ip addr show
 ```
 
-Anota la IP (ej: `192.168.14.50`) y colócala en el archivo `.env`:
+## Pasos
 
-```env
-ZENITH_VM_IP=192.168.14.50
-```
+### Windows: en el adaptador de red
 
----
+1. Panel de control → Centro de redes → Cambiar configuración del adaptador.
+2. Clic derecho en el adaptador → Propiedades.
+3. **Protocolo de Internet versión 4 (TCP/IPv4)** → Propiedades.
+4. **DNS preferido:** `192.168.14.50`. **DNS alternativo:** `1.1.1.1`.
+5. Aceptar.
 
-## Paso 2 — Configurar DNS en tu PC (Windows)
+CoreDNS reenvía todo lo que no es `zen.ll`, así que internet sigue resolviendo con normalidad.
 
-### Opción A: Adaptador de red (recomendada para desarrollo diario)
-
-1. Panel de Control → Centro de redes → Cambiar configuración del adaptador
-2. Clic derecho en tu adaptador → Propiedades
-3. Selecciona **Protocolo de Internet versión 4 (TCP/IPv4)** → Propiedades
-4. Configura:
-   - **DNS preferido:** `192.168.14.50` (IP de la VM Zenith)
-   - **DNS alternativo:** `1.1.1.1` (Cloudflare — fallback para internet)
-5. Aceptar
-
-> CoreDNS reenvía todo lo que no sea `zen.ll` a Cloudflare/Google,
-> así que el acceso a internet seguirá funcionando con normalidad.
-
-### Opción B: PowerShell (rápido, reversible)
+### Windows: con PowerShell
 
 ```powershell
-# Listar adaptadores disponibles
+# Listar los adaptadores
 Get-NetAdapter | Select Name, InterfaceDescription
 
-# Configurar DNS en el adaptador "Wi-Fi" (cambia el nombre según el tuyo)
+# DNS del adaptador "Wi-Fi" (cambia el nombre por el tuyo)
 Set-DnsClientServerAddress -InterfaceAlias "Wi-Fi" -ServerAddresses ("192.168.14.50", "1.1.1.1")
 
-# Verificar
 Resolve-DnsName postal.zen.ll
 ```
 
-### Opción C: Hosts file (sin DNS, solo para acceso web — NO funciona para correo SMTP)
+Se deshace con `Set-DnsClientServerAddress -InterfaceAlias "Wi-Fi" -ResetServerAddresses`.
+
+### Linux y macOS
+
+```bash
+# Linux (systemd-resolved)
+sudo resolvectl dns eth0 192.168.14.50 1.1.1.1
+sudo resolvectl domain eth0 zen.ll
+
+# macOS
+networksetup -setdnsservers Wi-Fi 192.168.14.50 1.1.1.1
+```
+
+## Variantes
+
+### Solo el archivo `hosts`
+
+Sirve para abrir las interfaces web, no para el correo: un archivo `hosts` no tiene registros MX, así que Postal no
+puede enviar ni recibir de punta a punta. Para el correo hay que usar el DNS.
 
 ```
-# C:\Windows\System32\drivers\etc\hosts
+# C:\Windows\System32\drivers\etc\hosts  (en Linux y macOS, /etc/hosts)
 192.168.14.50  postal.zen.ll
 192.168.14.50  keycloak.zen.ll
 192.168.14.50  zitadel.zen.ll
@@ -94,97 +99,55 @@ Resolve-DnsName postal.zen.ll
 192.168.14.50  rustfs.zen.ll
 ```
 
-> ⚠️ El archivo hosts **NO soporta registros MX**. Para que el correo
-> funcione end-to-end (incluyendo envío/recepción en Postal), usa la
-> Opción A o B.
+### Toda la red local, desde el router
 
----
-
-## Paso 3 — Configurar DNS en Linux / Mac
-
-```bash
-# Linux (systemd-resolved)
-sudo resolvectl dns eth0 192.168.14.50 1.1.1.1
-sudo resolvectl domain eth0 zen.ll
-
-# Mac
-networksetup -setdnsservers Wi-Fi 192.168.14.50 1.1.1.1
-
-# Verificar en cualquier OS
-dig postal.zen.ll @192.168.14.50
-nslookup postal.zen.ll 192.168.14.50
-```
-
----
-
-## Paso 4 — Agregar DNS al Router (opcional, para toda la LAN)
-
-Si tu router soporta DNS personalizado (OpenWRT, pfSense, OPNsense, Unbound):
+Si el router usa Unbound (OPNsense, pfSense, o OpenWrt con Unbound), basta con reenviar `zen.ll` al CoreDNS de la
+VM. Así se conservan los registros MX y TXT de la zona:
 
 ```
-# OpenWRT / Unbound — agregar en la configuración:
 server:
-  local-zone: "zen.ll." transparent
-  local-data: "*.zen.ll. A 192.168.14.50"
+  domain-insecure: "zen.ll."     # .ll no existe en la raíz; con DNSSEC activo, la respuesta saldría como falsa
+  private-domain: "zen.ll."      # si el router filtra respuestas con IP privadas (private-address)
 
-# Alternativa: conditional forwarding
-# Redirigir todas las consultas de zen.ll al CoreDNS de la VM
 forward-zone:
   name: "zen.ll."
   forward-addr: 192.168.14.50
 ```
 
-> 📋 **Nota para el README del laboratorio:** Documentar la IP de la VM
-> Zenith como referencia permanente para el equipo.
-
----
-
-## Paso 5 — Verificar que CoreDNS funciona
+## Verificación
 
 ```bash
-# Desde tu PC (después de configurar el DNS):
-nslookup postal.zen.ll
-# Debería responder con: Address: 192.168.14.50
-
-nslookup -type=MX zen.ll
-# Debería responder: zen.ll  mail exchanger = 10 postal.zen.ll
-
-nslookup -type=TXT zen.ll
-# Debería responder: v=spf1 a mx ip4:192.168.14.50 ~all
-
-# Verificar que internet sigue funcionando:
-nslookup google.com
-# Debería responder normalmente vía Cloudflare/Google
+dig postal.zen.ll @192.168.14.50          # o: nslookup postal.zen.ll 192.168.14.50
+nslookup postal.zen.ll                    # Address: 192.168.14.50
+nslookup -type=MX zen.ll                  # zen.ll  mail exchanger = 10 postal.zen.ll
+nslookup -type=TXT zen.ll                 # "v=spf1 a mx ip4:192.168.14.50 ~all"
+nslookup google.com                       # sigue resolviendo, reenviado por CoreDNS
 ```
 
----
+## Servicios y puertos
 
-## Servicios y Puertos (referencia rápida)
+| Servicio            | Dirección                     | Puerto en la VM |
+| ------------------- | ----------------------------- | --------------- |
+| Postal (web)        | http://postal.zen.ll:50614    | 50614           |
+| Postal (SMTP)       | postal.zen.ll:25614           | 25614           |
+| Keycloak            | http://keycloak.zen.ll:8080   | 8080            |
+| Zitadel             | http://zitadel.zen.ll:8081    | 8081            |
+| Novu (dashboard)    | http://novu.zen.ll:4614       | 4614            |
+| Novu (API)          | http://novu.zen.ll:3614       | 3614            |
+| RustFS (consola)    | http://rustfs.zen.ll:8615     | 8615            |
+| MongoDB             | mongodb://192.168.14.50:53017 | 53017           |
+| PostgreSQL (núcleo) | 192.168.14.50:54614           | 54614           |
+| ScyllaDB (CQL)      | 192.168.14.50:53042           | 53042           |
+| LuxDB (Redis)       | 192.168.14.50:53079           | 53079           |
+| OTel (HTTP)         | http://192.168.14.50:43180    | 43180           |
 
-| Servicio          | URL Local                          | Puerto Externo |
-|-------------------|------------------------------------|----------------|
-| Postal Web UI     | http://postal.zen.ll:50614         | 50614          |
-| Postal SMTP       | postal.zen.ll:25614                | 25614          |
-| Keycloak          | http://keycloak.zen.ll:8080        | 8080           |
-| Zitadel           | http://zitadel.zen.ll:8081         | 8081           |
-| Novu Dashboard    | http://novu.zen.ll:4614            | 4614           |
-| Novu API          | http://novu.zen.ll:3614            | 3614           |
-| RustFS Console    | http://rustfs.zen.ll:8615          | 8615           |
-| MongoDB           | mongodb://192.168.14.50:53017      | 53017          |
-| PostgreSQL Core   | 192.168.14.50:54614                | 54614          |
-| ScyllaDB CQL      | 192.168.14.50:53042                | 53042          |
-| LuxDB (Redis)     | 192.168.14.50:53079                | 53079          |
-| OTel HTTP         | http://192.168.14.50:43180         | 43180          |
+## Correo en `zen.ll`
 
----
+Un cliente de correo (Thunderbird, Outlook…) envía con una cuenta `<usuario>@zen.ll` a través de `postal.zen.ll`,
+puerto `25614`, sin TLS. La recepción se configura en la interfaz web de Postal (http://postal.zen.ll:50614).
 
-## Configurar cliente de correo para zen.ll
+El correo no sale a internet: se queda en la red local, así que se puede probar sin tocar dominios reales.
 
-Para enviar correo a `cep@zen.ll` desde Thunderbird, Outlook, etc.:
+## Lo que no he comprobado
 
-1. Configurar cuenta con email: `cep@zen.ll`
-2. **SMTP saliente:** `postal.zen.ll` puerto `25614` (sin TLS para desarrollo)
-3. **SMTP entrante:** Configurar en Postal web UI (http://postal.zen.ll:50614)
-
-> En entorno de laboratorio, el correo **no sale a internet** — todo queda
-> dentro de la red local. Ideal para testing sin afectar dominios reales.
+- La configuración de Unbound de arriba en un router con este laboratorio.

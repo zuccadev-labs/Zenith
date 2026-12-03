@@ -13,13 +13,13 @@ READMEs are in English, each with a Spanish version next to it (`README.es.md`).
 
 ## Two different SDKs: server and client
 
-| | Server SDK | Client SDK |
-|---|---|---|
-| What for | Building and running your backend | Letting an app (web, mobile, IoT) talk to a running Zenith |
-| Packages | `@zuccadev-labs/zenith` (the engine) and `@zuccadev-labs/zenith-cli` (the `zen` command), on JSR | `@zuccadev-labs/zenith-client`, on npm |
-| Where it runs | Deno 2.4 or later | Browser, Node, Deno and React |
-| Creates projects | Yes, with `zen init` | No |
-| Code | `zenith-backend/`, `zenith-cli/`, `create-zenith/` | `sdk/Typescript/` |
+|                  | Server SDK                                                                                       | Client SDK                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| What for         | Building and running your backend                                                                | Letting an app (web, mobile, IoT) talk to a running Zenith |
+| Packages         | `@zuccadev-labs/zenith` (the engine) and `@zuccadev-labs/zenith-cli` (the `zen` command), on JSR | `@zuccadev-labs/zenith-client`, on npm                     |
+| Where it runs    | Deno 2.4 or later                                                                                | Browser, Node, Deno and React                              |
+| Creates projects | Yes, with `zen init`                                                                             | No                                                         |
+| Code             | `zenith-backend/`, `zenith-cli/`, `create-zenith/`                                               | `sdk/Typescript/`                                          |
 
 `sdk/arduino/` also holds an MQTT library for Arduino and ESP32 (`ZenithIoT.h`, `ZenithIoT.cpp`) and an ESP32
 example, meant for the `iot` feature (`features.iot`); I have not tested them against it. The other folders in `sdk/` are empty.
@@ -85,16 +85,16 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 
 ## Repository
 
-| Folder | Contents |
-|---|---|
-| `zenith-backend/` | The engine: traits, security pipeline and adapters. [README](zenith-backend/README.md) |
-| `zenith-cli/` | `zen`: init, dev, compile, generate, api-keys… [README](zenith-cli/README.md) |
-| `create-zenith/` | `npm create @zuccadev-labs/zenith`: checks for Deno and calls `zen init` |
-| `sdk/Typescript/` | Client SDK and an example with Vite and React. [README](sdk/Typescript/README.md) |
-| `docs/` | Documentation, published at https://zuccadev-labs.github.io/Zenith/. By area: [usage](docs/users/README.md), [development](docs/development/README.md), [research](docs/investigations/README.md), [publishing](docs/package/README.md) and [agents](docs/agents/README.md) |
-| `site/` | Configuration of the documentation site and the generated API reference. It is built by zudocs, which lives in the public [zuix](https://github.com/zuccadev-labs/zuix) repository: `.github/workflows/pages.yml` fetches it at a pinned commit |
-| `lab-infra/` | Lab with every service (Proxmox and Docker). [Recreating it](docs/development/07-laboratorio.md) |
-| `k8s/`, `infra/`, `observability/` | Helm chart, image registry, Terraform and dashboards |
+| Folder                             | Contents                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zenith-backend/`                  | The engine: traits, security pipeline and adapters. [README](zenith-backend/README.md)                                                                                                                                                                                      |
+| `zenith-cli/`                      | `zen`: init, dev, compile, generate, api-keys… [README](zenith-cli/README.md)                                                                                                                                                                                               |
+| `create-zenith/`                   | `npm create @zuccadev-labs/zenith`: checks for Deno and calls `zen init`                                                                                                                                                                                                    |
+| `sdk/Typescript/`                  | Client SDK and an example with Vite and React. [README](sdk/Typescript/README.md)                                                                                                                                                                                           |
+| `docs/`                            | Documentation, published at https://zuccadev-labs.github.io/Zenith/. By area: [usage](docs/users/README.md), [development](docs/development/README.md), [research](docs/investigations/README.md), [publishing](docs/package/README.md) and [agents](docs/agents/README.md) |
+| `site/`                            | Configuration of the documentation site and the generated API reference. It is built by zudocs, which lives in the public [zuix](https://github.com/zuccadev-labs/zuix) repository: `.github/workflows/pages.yml` fetches it at a pinned commit                             |
+| `lab-infra/`                       | Lab with every service (Proxmox and Docker). [Recreating it](docs/development/07-laboratorio.md)                                                                                                                                                                            |
+| `k8s/`, `infra/`, `observability/` | Helm chart, image registry, Terraform and dashboards                                                                                                                                                                                                                        |
 
 For AI agents: `AGENTS.md`. Security: `SECURITY.md`.
 

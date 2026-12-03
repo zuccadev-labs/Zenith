@@ -12,14 +12,14 @@ Descargar por nombre y borrar siguen siendo solo para la master key.
 
 ## Quién puede hacer qué
 
-| Ruta | Quién |
-|---|---|
-| `POST /files/:filename` | Un usuario con sesión, una API key con el scope `files:write` o la master key. Sin credenciales, solo si la app pone `files.allowAnonymous: true` |
-| `GET /files/:filename` | La master key |
-| `GET /zen/files/:filename/url` (URL firmada) | La master key, para cualquier archivo; un usuario o una API key con `files:read`, para los archivos que su ACL le deja leer (los que subió). Un archivo que no puede leer responde 404, como uno que no existe |
-| `PUT /zen/files/:filename/acl` (compartir) | La master key; un usuario o una API key con `files:write`, si el ACL actual le deja escribir (quien lo subió). Si no puede ni leerlo, 404 |
-| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida |
-| `DELETE /files/:filename` | La master key, como en Parse Server |
+| Ruta                                             | Quién                                                                                                                                                                                                          |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /files/:filename`                          | Un usuario con sesión, una API key con el scope `files:write` o la master key. Sin credenciales, solo si la app pone `files.allowAnonymous: true`                                                              |
+| `GET /files/:filename`                           | La master key                                                                                                                                                                                                  |
+| `GET /zen/files/:filename/url` (URL firmada)     | La master key, para cualquier archivo; un usuario o una API key con `files:read`, para los archivos que su ACL le deja leer (los que subió). Un archivo que no puede leer responde 404, como uno que no existe |
+| `PUT /zen/files/:filename/acl` (compartir)       | La master key; un usuario o una API key con `files:write`, si el ACL actual le deja escribir (quien lo subió). Si no puede ni leerlo, 404                                                                      |
+| `GET /files/:objectId/:filename?expires=…&sig=…` | Quien tenga una URL firmada válida                                                                                                                                                                             |
+| `DELETE /files/:filename`                        | La master key, como en Parse Server                                                                                                                                                                            |
 
 `POST /files/:filename` figura como `public` para el router porque `allowAnonymous` lo puede abrir; la comprobación
 de usuario, API key o master la hace su manejador, con la misma regla que una ruta `user`.
@@ -36,9 +36,9 @@ files: {
 },
 ```
 
-- **`maxBytes`.** Lo cuento mientras llega el cuerpo, no me fío de `Content-Length`: al pasar el límite corto la
-  lectura y respondo 413, así que una subida enorme nunca entra entera en memoria. Si `Content-Length` ya lo pasa,
-  respondo 413 sin leer nada.
+- **`maxBytes`.** Se cuenta mientras llega el cuerpo, sin fiarse de `Content-Length`: al pasar el límite se corta
+  la lectura y la respuesta es 413, así que una subida enorme nunca entra entera en memoria. Si `Content-Length` ya
+  lo pasa, responde 413 sin leer nada.
 - **`allowedTypes`.** Por defecto: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`,
   `application/pdf`, `text/plain`, `audio/mpeg`, `audio/ogg`, `audio/wav`, `audio/webm`, `audio/mp4`, `video/mp4`,
   `video/webm` y `video/ogg`. Nada que un navegador muestre como página o ejecute: `text/html`, `image/svg+xml` o
@@ -126,15 +126,15 @@ subida y el borrado, como en Parse Server. Corren después de las comprobaciones
 
 ## Problemas frecuentes
 
-| Síntoma | Causa | Solución |
-|---|---|---|
-| 401 `{ "code": 209 }` al subir | Sin sesión, API key ni master key | Iniciar sesión antes de `save()`, o `files.allowAnonymous: true` si de verdad lo quieres abierto |
-| 403 `{ "code": 119 }` al subir con una API key | La key no tiene `files:write` | Darle ese scope |
-| 413 `{ "code": 130 }` | El archivo pasa de `files.maxBytes` | Subir el límite o reducir el archivo |
-| 415 `{ "code": 130 }` | Tipo fuera de `files.allowedTypes`, sin tipo ni extensión, o contenido que no coincide con su tipo | Mandar el `Content-Type` correcto o añadir el tipo a la lista |
-| 400 `{ "code": 122 }` | El nombre no deja nada usable (`....`, solo símbolos) | Usar un nombre con letras o dígitos |
-| 403 `{ "code": 119, "error": "Invalid or expired signed URL." }` | Firma inválida, URL caducada o archivo que no existe. La respuesta es la misma en los tres casos para que la URL no revele nada | Pedir otra URL |
-| Las URLs firmadas dejan de valer al reiniciar | Falta `FILE_SIGNING_KEY` | Fijarla, igual en todas las réplicas |
+| Síntoma                                                          | Causa                                                                                                                           | Solución                                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 401 `{ "code": 209 }` al subir                                   | Sin sesión, API key ni master key                                                                                               | Iniciar sesión antes de `save()`, o `files.allowAnonymous: true` si de verdad lo quieres abierto |
+| 403 `{ "code": 119 }` al subir con una API key                   | La key no tiene `files:write`                                                                                                   | Darle ese scope                                                                                  |
+| 413 `{ "code": 130 }`                                            | El archivo pasa de `files.maxBytes`                                                                                             | Subir el límite o reducir el archivo                                                             |
+| 415 `{ "code": 130 }`                                            | Tipo fuera de `files.allowedTypes`, sin tipo ni extensión, o contenido que no coincide con su tipo                              | Mandar el `Content-Type` correcto o añadir el tipo a la lista                                    |
+| 400 `{ "code": 122 }`                                            | El nombre no deja nada usable (`....`, solo símbolos)                                                                           | Usar un nombre con letras o dígitos                                                              |
+| 403 `{ "code": 119, "error": "Invalid or expired signed URL." }` | Firma inválida, URL caducada o archivo que no existe. La respuesta es la misma en los tres casos para que la URL no revele nada | Pedir otra URL                                                                                   |
+| Las URLs firmadas dejan de valer al reiniciar                    | Falta `FILE_SIGNING_KEY`                                                                                                        | Fijarla, igual en todas las réplicas                                                             |
 
 ## Lo que falta
 

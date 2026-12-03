@@ -34,8 +34,8 @@ En el chart, `service.metricsPort` (9090 por defecto) es el puerto que usan:
 - las anotaciones `prometheus.io/*`;
 - la regla de la NetworkPolicy.
 
-**Antes de este cambio el ServiceMonitor apuntaba a un puerto 9090 que nadie servía**, así que en Kubernetes no se
-raspaba nada.
+**Antes de este listener, el ServiceMonitor apuntaba a un puerto 9090 que nadie servía**, así que en Kubernetes no
+se raspaba nada.
 
 ## Cómo se envían las métricas y los logs
 
@@ -59,21 +59,21 @@ con las etiquetas `job=zenith`, `app`, `level` y, si la hay, `service`. Autentic
 
 ## Catálogo
 
-| Métrica | Tipo | Etiquetas | Dónde |
-|---|---|---|---|
-| `http_requests_total` | counter | `method`, `route`, `code` | middleware HTTP (`observability.trait.ts`) |
-| `http_request_duration_seconds` | histogram (buckets de Prometheus, 5 ms – 10 s) | `method`, `route` | ídem |
-| `zenith_master_key_usage_total` | counter | — | `core/pipeline.ts` (`onMasterKey`), solo la master key estática |
-| `zenith_api_key_requests_total` | counter | `env` (`live`/`test`) | `core/pipeline.ts` (`onApiKey`) |
-| `zenith_internal_token_total` | counter | `outcome` (`accepted`/`rejected`) | `core/pipeline.ts` (`onInternalToken`), cada `Zen-Internal-Token` recibido. La alerta `ZenithInternalTokenRejected` salta con rechazos durante 5 min |
-| `zenith_circuit_breaker_state` | gauge (1 el estado actual, 0 los demás) | `circuit`, `state` (`CLOSED`/`OPEN`/`HALF_OPEN`) | `resilience/circuit.breaker.trait.ts` |
-| `zenith_jobs_total` | counter | `type`, `result` | cola duradera ([ADR-017](../investigations/adr/17-webhooks-hooks-event-bus.md)) |
-| `zenith_job_duration_ms` | summary (count y sum) | `type`, `result` | ídem |
-| `zenith_jobs` | gauge | `status` (`pending`, `failed`) | ídem, `reportBacklog()` |
-| `zenith_webhook_attempts_total` | counter | `result` | webhooks |
-| `zenith_webhook_attempt_duration_ms` | summary | `result` | ídem |
-| `zenith_webhook_messages_failed_total`, `zenith_webhook_endpoints_disabled_total` | counter | — | ídem |
-| `zenith_webhook_messages`, `zenith_webhook_endpoints_disabled` | gauge | `status` | ídem |
+| Métrica                                                                           | Tipo                                           | Etiquetas                                        | Dónde                                                                                                                                                |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http_requests_total`                                                             | counter                                        | `method`, `route`, `code`                        | middleware HTTP (`observability.trait.ts`)                                                                                                           |
+| `http_request_duration_seconds`                                                   | histogram (buckets de Prometheus, 5 ms – 10 s) | `method`, `route`                                | ídem                                                                                                                                                 |
+| `zenith_master_key_usage_total`                                                   | counter                                        | —                                                | `core/pipeline.ts` (`onMasterKey`), solo la master key estática                                                                                      |
+| `zenith_api_key_requests_total`                                                   | counter                                        | `env` (`live`/`test`)                            | `core/pipeline.ts` (`onApiKey`)                                                                                                                      |
+| `zenith_internal_token_total`                                                     | counter                                        | `outcome` (`accepted`/`rejected`)                | `core/pipeline.ts` (`onInternalToken`), cada `Zen-Internal-Token` recibido. La alerta `ZenithInternalTokenRejected` salta con rechazos durante 5 min |
+| `zenith_circuit_breaker_state`                                                    | gauge (1 el estado actual, 0 los demás)        | `circuit`, `state` (`CLOSED`/`OPEN`/`HALF_OPEN`) | `resilience/circuit.breaker.trait.ts`                                                                                                                |
+| `zenith_jobs_total`                                                               | counter                                        | `type`, `result`                                 | cola duradera ([ADR-017](../investigations/adr/17-webhooks-hooks-event-bus.md))                                                                      |
+| `zenith_job_duration_ms`                                                          | summary (count y sum)                          | `type`, `result`                                 | ídem                                                                                                                                                 |
+| `zenith_jobs`                                                                     | gauge                                          | `status` (`pending`, `failed`)                   | ídem, `reportBacklog()`                                                                                                                              |
+| `zenith_webhook_attempts_total`                                                   | counter                                        | `result`                                         | webhooks                                                                                                                                             |
+| `zenith_webhook_attempt_duration_ms`                                              | summary                                        | `result`                                         | ídem                                                                                                                                                 |
+| `zenith_webhook_messages_failed_total`, `zenith_webhook_endpoints_disabled_total` | counter                                        | —                                                | ídem                                                                                                                                                 |
+| `zenith_webhook_messages`, `zenith_webhook_endpoints_disabled`                    | gauge                                          | `status`                                         | ídem                                                                                                                                                 |
 
 Además, en el listener todas las series llevan `app`, y Prometheus añade `job` e `instance`.
 
@@ -98,7 +98,7 @@ La fuente es `observability/prometheus/zenith-alerts.yaml` (29 reglas). El chart
 extra, y está vacío en `values.yaml` y en `values-prod.yaml`. Antes, producción repetía 7 reglas, con etiquetas que el
 código no emite, y promtool las rechazaba por duplicadas.
 
-Cambios de este repaso:
+Lo que cambió al dejar un solo archivo de reglas:
 
 - **`ZenithCircuitOpen`** pasa al archivo canónico, ahora que el circuit breaker publica su estado.
 - **`ZenithCrashLooping`** reemplaza a `ZenithPluginSignatureInvalid`. Cuando la firma de un plugin no verifica, el
@@ -127,10 +127,10 @@ muestran 100 % y 0, en lugar de quedarse sin datos.
 
 Son dos preguntas distintas y cada una tiene su ruta pública:
 
-| Ruta | Pregunta | Qué comprueba | Sonda del chart |
-|---|---|---|---|
-| `/health` (y `/healthz`) | ¿El proceso está vivo? | Nada fuera del proceso | `livenessProbe` y `startupProbe` |
-| `/ready` (y `/readyz`) | ¿Puede atender peticiones? | La base de datos de cada app y, si hay, la caché externa | `readinessProbe` |
+| Ruta                     | Pregunta                   | Qué comprueba                                            | Sonda del chart                  |
+| ------------------------ | -------------------------- | -------------------------------------------------------- | -------------------------------- |
+| `/health` (y `/healthz`) | ¿El proceso está vivo?     | Nada fuera del proceso                                   | `livenessProbe` y `startupProbe` |
+| `/ready` (y `/readyz`)   | ¿Puede atender peticiones? | La base de datos de cada app y, si hay, la caché externa | `readinessProbe`                 |
 
 `/ready` hace un viaje de ida y vuelta real a cada dependencia, en paralelo y con 1,5 s como máximo por cada una:
 
@@ -141,8 +141,17 @@ Son dos preguntas distintas y cada una tiene su ruta pública:
 Si algo falla responde 503 con el estado de cada componente:
 
 ```json
-{ "status": "unavailable", "apps": { "crm": { "status": "unavailable", "checks": {
-  "database": { "status": "fail", "latencyMs": 1501, "error": "timeout" } } } } }
+{
+  "status": "unavailable",
+  "apps": {
+    "crm": {
+      "status": "unavailable",
+      "checks": {
+        "database": { "status": "fail", "latencyMs": 1501, "error": "timeout" }
+      }
+    }
+  }
+}
 ```
 
 `error` solo dice `timeout` o `error`: la ruta es pública y el texto del error (hosts, puertos) se queda en el log
@@ -166,9 +175,10 @@ docker run -d --name zenith-smoke --network host ... -e ZENITH_METRICS_PORT=2909
 ```
 
 Con tráfico real (CRUD con master key, 404 de objeto, rutas inexistentes, peticiones sin credenciales, una API key
-`test`, jobs sin worker), se comprobó:
+`test`, jobs sin worker), comprobé:
 
-- el target sale `up` y las 28 reglas cargan sin error;
+- el target sale `up` y las 28 reglas que había entonces cargan sin error (`ZenithInternalTokenRejected` llegó
+  el 2026-11-30);
 - `ZenithMasterKeyUsed` pasa a `firing` al minuto;
 - todas las consultas del dashboard se ejecutaron a través de la API de Grafana (`/api/ds/query`):
   - devuelven datos las de HTTP, SLO, burn rate, API keys, master key, 401/429 y el backlog de jobs y webhooks;

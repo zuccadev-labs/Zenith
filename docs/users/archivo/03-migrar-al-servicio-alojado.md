@@ -1,53 +1,61 @@
-# Migrating from self-hosted Parse-Server to Zenith
+---
+description: "La migración desde Parse Server a un servicio alojado de Zenith que planeé con una herramienta que nunca se escribió."
+tipo: guia
+estado: histórica
+---
 
-> **Archivado el 2026-11-26.** Describe una migración a un servicio alojado, con una herramienta (`zenith-cli migrate parse-server`) que no existe. Lo vigente: [Migrar desde Parse Server](../10-migrar-desde-parse-server.md).
+# Migrar de Parse Server propio al servicio alojado
 
-> **Audience:** engineering teams running Parse-Server in production.
-> **Time to migrate:** 2-4 weeks for a typical app (1-3 engineers).
-> **Tooling:** `zenith-cli migrate parse-server` (planned Phase 4.0 GA).
+> **Archivado el 2026-11-26.** Describe una migración a un servicio alojado, con una herramienta
+> (`zenith-cli migrate parse-server`) que no existe. Lo vigente:
+> [Migrar desde Parse Server](../10-migrar-desde-parse-server.md).
 
-## Why migrate?
+La escribí para equipos que tuvieran Parse Server en producción. Calculaba de 2 a 4 semanas para una app típica,
+con 1 a 3 personas, y contaba con una herramienta, `zenith-cli migrate parse-server`, prevista para la fase 4.0. La
+tabla de compatibilidad y las certificaciones que cita eran lo que esperaba tener, no lo que había.
 
-| Concern with self-hosted Parse-Server      | How Zenith solves it                              |
-| ------------------------------------------ | ------------------------------------------------- |
-| Operational burden (MongoDB, Redis, Vault) | Fully managed; we run it for you                  |
-| No high-availability by default            | Multi-AZ + multi-region from day 1                |
-| Master key is a single string              | Argon2id-hashed, scoped, auditable (ADR-003)      |
-| Plugins are unverified code                | Ed25519-signed, JCS-canonical, sandboxed (ADR-004) |
-| OpenAPI spec is hand-maintained            | Auto-generated from AST (ADR-005)                 |
-| Metrics/logs need third-party setup        | Prometheus + Loki shipped (ADR-006)               |
-| No built-in secret manager                 | HashiCorp Vault first-class (ADR-008)             |
-| SOC 2 / ISO 27001 require effort           | Already certified (ADR-011)                       |
-| No formal SLO                              | 99.95 % availability, error budget policy         |
+## Por qué migrar
 
-## What is compatible?
+| Problema de Parse Server propio              | Cómo lo resolvía Zenith                                 |
+| -------------------------------------------- | ------------------------------------------------------- |
+| Carga de operación (MongoDB, Redis, Vault)   | Servicio gestionado: lo opera Zenith                    |
+| Sin alta disponibilidad por defecto          | Varias zonas y varias regiones desde el primer día      |
+| La master key es una sola cadena             | Hash Argon2id, con alcances y auditable (ADR-003)       |
+| Los plugins son código sin verificar         | Firmados con Ed25519, canónicos JCS, aislados (ADR-004) |
+| La especificación OpenAPI se mantiene a mano | Generada desde el AST (ADR-005)                         |
+| Métricas y logs requieren montar terceros    | Prometheus y Loki incluidos (ADR-006)                   |
+| Sin gestor de secretos                       | HashiCorp Vault integrado (ADR-008)                     |
+| SOC 2 / ISO 27001 cuestan esfuerzo           | Certificado (ADR-011)                                   |
+| Sin SLO formal                               | 99,95 % de disponibilidad y política de error budget    |
 
-The Zenith REST API is **90 % compatible** with Parse-Server's REST API
-(see `docs/development/03_api_parity_audit.md`). For most apps, **zero
-code changes are needed** — just point the SDK to the new endpoint.
+## Qué es compatible
 
-| Parse-Server feature         | Zenith parity |
-| ---------------------------- | :-----------: |
-| CRUD on user-defined classes | ✅            |
-| User auth + sessions         | ✅            |
-| Roles + ACL                  | ✅            |
-| Cloud Code functions         | ⚠️ partial   |
-| Cloud Code jobs              | ❌ (Phase 4.0)|
-| Cloud Code triggers          | ✅            |
-| Push notifications           | ✅            |
-| File upload                  | ✅            |
-| Live queries                 | ✅            |
-| GraphQL                      | ✅            |
-| Schema API                   | ✅            |
-| Webhooks                     | ✅            |
-| Analytics                    | ✅            |
-| Sessions (revocable)         | ✅            |
-| Batch ops                    | ❌ (Phase 4.0)|
-| Aggregate pipeline           | ⚠️ partial   |
+La API REST de Zenith sería **compatible en un 90 %** con la de Parse Server (ver
+`docs/development/03_api_parity_audit.md`). Para la mayoría de las apps **no haría falta cambiar código**: basta
+con apuntar el SDK al endpoint nuevo.
 
-## Migration steps
+| Función de Parse Server  | Paridad en Zenith |
+| ------------------------ | :---------------: |
+| CRUD de clases propias   |        Sí         |
+| Autenticación y sesiones |        Sí         |
+| Roles y ACL              |        Sí         |
+| Funciones de Cloud Code  |      Parcial      |
+| Jobs de Cloud Code       |   No (fase 4.0)   |
+| Triggers de Cloud Code   |        Sí         |
+| Notificaciones push      |        Sí         |
+| Subida de archivos       |        Sí         |
+| Live queries             |        Sí         |
+| GraphQL                  |        Sí         |
+| API de esquemas          |        Sí         |
+| Webhooks                 |        Sí         |
+| Analítica                |        Sí         |
+| Sesiones revocables      |        Sí         |
+| Operaciones batch        |   No (fase 4.0)   |
+| Pipeline de agregación   |      Parcial      |
 
-### Step 1: Provision a Zenith tenant
+## Pasos de la migración
+
+### Paso 1: crear un tenant de Zenith
 
 ```bash
 zenith-cli tenants create \
@@ -56,9 +64,9 @@ zenith-cli tenants create \
   --plan growth
 ```
 
-Save the `appId`, `masterKey`, and three API keys (`pk` / `sk` / `rk`).
+Se guardan el `appId`, la `masterKey` y las tres API keys (`pk` / `sk` / `rk`).
 
-### Step 2: Export data from Parse-Server
+### Paso 2: exportar los datos de Parse Server
 
 ```bash
 # On your Parse-Server host
@@ -67,21 +75,20 @@ mongoexport --uri="$MONGO_URI" --collection=YourClass --out=yourclass.json
 # ... repeat for every class
 ```
 
-For large databases, use `mongodump` instead:
+Con bases grandes, mejor `mongodump`:
 
 ```bash
 mongodump --uri="$MONGO_URI" --out=dump-2026-06-06
 ```
 
-### Step 3: Transform passwords (if migrating users)
+### Paso 3: tratar las contraseñas (si se migran usuarios)
 
-Parse-Server uses **bcrypt** by default. Zenith uses **Argon2id**.
+Parse Server usa **bcrypt** por defecto y Zenith usaría **Argon2id**. Las contraseñas no se pueden migrar tal cual:
+los usuarios tienen que restablecerlas.
 
-> Passwords cannot be migrated directly. Users must reset their passwords.
+Hay dos opciones:
 
-**Two options:**
-
-#### Option A: Force password reset (recommended)
+#### Opción A: obligar a restablecer la contraseña (la recomendada)
 
 ```bash
 # Generate a "password reset required" flag in your data export
@@ -93,12 +100,12 @@ mongoeval --uri="$MONGO_URI" --eval '
 zenith-cli users bulk-reset --tenant my-app --template reset-email
 ```
 
-#### Option B: Dual-hash during transition (advanced)
+#### Opción B: doble hash durante la transición (avanzada)
 
-Keep both hashes in the user record; on first login, re-hash with Argon2id
-and drop the bcrypt field. See `zenith-cli migrate rehash` (Phase 4.0).
+Se guardan los dos hashes en el usuario; en el primer inicio de sesión se vuelve a calcular con Argon2id y se borra
+el campo de bcrypt. Lo haría `zenith-cli migrate rehash` (fase 4.0).
 
-### Step 4: Import data into Zenith
+### Paso 4: importar los datos en Zenith
 
 ```bash
 # Use the official importer
@@ -108,14 +115,14 @@ zenith-cli migrate import-parse \
   --skip-collections _Session,_Installation
 ```
 
-The importer:
+El importador:
 
-- Preserves `objectId` values (so references survive).
-- Converts ACL format from Parse-Server `{ "*": { r: true, w: true } }` to Zenith format.
-- Skips `_Session` (re-issued on first login).
-- Skips `_Installation` (re-issued on first push registration).
+- conserva los `objectId` (para que las referencias sigan valiendo);
+- convierte el ACL del formato de Parse Server, `{ "*": { r: true, w: true } }`, al de Zenith;
+- se salta `_Session` (se emiten de nuevo en el primer inicio de sesión);
+- se salta `_Installation` (se emiten de nuevo al registrarse para push).
 
-### Step 5: Update SDK config
+### Paso 5: cambiar la configuración del SDK
 
 ```diff
 - Parse.initialize("APP_ID", "JS_KEY", "MASTER_KEY");
@@ -128,7 +135,7 @@ The importer:
 + Zenith.serverURL = "https://api.zenith.io/v1/my-app";
 ```
 
-For the official Parse SDKs, the only change is `serverURL`:
+Con los SDK oficiales de Parse, lo único que cambia es `serverURL`:
 
 ```diff
 - Parse.serverURL = "https://api.parse-server.example.com/parse";
@@ -137,26 +144,25 @@ For the official Parse SDKs, the only change is `serverURL`:
 + Parse.serverAuthToken = process.env.ZENITH_API_KEY;  // or set the key header
 ```
 
-### Step 6: Verify
+### Paso 6: comprobar
 
-Run the migration smoke test:
+La prueba de humo de la migración:
 
 ```bash
 zenith-cli migrate verify --tenant my-app --sample-size 1000
 ```
 
-This compares a random sample of records in Parse-Server and Zenith and
-reports discrepancies.
+Compara una muestra aleatoria de registros entre Parse Server y Zenith e informa de las diferencias.
 
-### Step 7: Cut over
+### Paso 7: el cambio
 
-1. Enable read-only mode on Parse-Server (drain writes).
-2. Run final sync.
-3. Switch DNS / load balancer to Zenith.
-4. Monitor for 24 h; roll back if SEV-1.
-5. Decommission Parse-Server after 7 d.
+1. Poner Parse Server en solo lectura (vaciar las escrituras).
+2. Hacer la última sincronización.
+3. Cambiar el DNS o el balanceador a Zenith.
+4. Vigilar 24 h; volver atrás si hay un SEV-1.
+5. Retirar Parse Server a los 7 días.
 
-### Step 8: Decommission
+### Paso 8: retirar Parse Server
 
 ```bash
 # Backup one last time
@@ -168,30 +174,30 @@ systemctl stop parse-server
 # Keep the MongoDB backup for 90 days, then delete
 ```
 
-## Common pitfalls
+## Errores habituales
 
-| Pitfall                                          | Mitigation                                       |
-| ------------------------------------------------ | ------------------------------------------------ |
-| `objectId` mismatch                              | Use `zenith-cli migrate import-parse` (preserves IDs) |
-| Pointer references break                         | Same — IDs are preserved                         |
-| File URLs change                                 | Use the migration proxy: old URL → 301 → new URL for 30 d |
-| Custom auth providers not supported              | Zenith uses OIDC / Keycloak; migrate users       |
-| Push certificates need re-issuing                | New APNs key + FCM key; re-issue via admin UI   |
-| Master key lost during migration                 | Rotate before starting                           |
-| Tests rely on Parse-Server's `beforeSave`        | Convert to Zenith triggers (different API)       |
-| Schema with reserved field names                 | Zenith reserves the same names — no change       |
-| Live queries using Parse-Server's protocol       | Compatible; no code change                       |
+| Error                                                 | Cómo se evita                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------- |
+| Los `objectId` no coinciden                           | Usar `zenith-cli migrate import-parse` (conserva los ID)             |
+| Se rompen los punteros                                | Lo mismo: los ID se conservan                                        |
+| Cambian las URL de los archivos                       | El proxy de migración: URL antigua → 301 → URL nueva durante 30 días |
+| Proveedores de autenticación propios sin soporte      | Zenith usa OIDC / Keycloak; se migran los usuarios                   |
+| Hay que emitir de nuevo los certificados de push      | Clave APNs y clave FCM nuevas, desde el panel de administración      |
+| Se pierde la master key durante la migración          | Rotarla antes de empezar                                             |
+| Las pruebas dependen del `beforeSave` de Parse Server | Pasarlas a triggers de Zenith (otra API)                             |
+| Esquemas con nombres de campo reservados              | Zenith reserva los mismos: no cambia nada                            |
+| Live queries con el protocolo de Parse Server         | Compatibles; no cambia el código                                     |
 
-## Cost comparison
+## Comparación de costes
 
-See `docs/customer/02_tco.md` for the full breakdown. In short:
+El desglose estaba en `docs/customer/02_tco.md`, hoy [Coste total](./02-coste-total.md). En resumen:
 
-| Workload    | Self-hosted / month | Zenith / month | Saving |
-| ----------- | ------------------- | -------------- | ------ |
-| MVP         | $300                | $7             | 98 %   |
-| SMB         | $2 000              | $1 099         | 45 %   |
-| Mid-market  | $8 000              | $8 099         | par    |
-| Enterprise  | $20 800             | $4 999+        | 76 %   |
+| Carga      | Propio / mes | Zenith / mes | Ahorro |
+| ---------- | ------------ | ------------ | ------ |
+| MVP        | $300         | $7           | 98 %   |
+| Pyme       | $2 000       | $1 099       | 45 %   |
+| Mediana    | $8 000       | $8 099       | igual  |
+| Enterprise | $20 800      | $4 999+      | 76 %   |
 
-At scale, Zenith is **4-5x cheaper** than self-hosted Parse-Server
-once you factor in the SRE time.
+Con esos supuestos, y contando el tiempo de SRE, Zenith salía de **4 a 5 veces más barato** a escala que Parse
+Server propio.

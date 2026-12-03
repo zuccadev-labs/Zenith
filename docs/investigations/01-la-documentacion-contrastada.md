@@ -1,6 +1,7 @@
 ---
 description: "Notas de la revisión de la documentación contra el código del 2026-11-26: lo que no coincidía, lo que arreglé y lo que queda."
 tipo: investigacion
+fecha: 2026-11-26
 ---
 
 # ¿Cuánto se parecía la documentación al código?
@@ -28,29 +29,29 @@ Todo lo que se puede comprobar sin un servidor quedó en `tools/docs-coverage.ts
 
 ## Lo que no coincidía
 
-| Qué encontré | Qué hice |
-|---|---|
-| La referencia de la API tenía 234 rutas; el motor monta 241. Faltaban `GET /sessions/me`, las cuatro de `/zen/cells` y las dos de mensajes de sesiones de agentes | La regeneré. Con el motor local y con el publicado sale idéntica |
-| Los documentos decían 234 rutas por defecto y 278 con todas las piezas | Son 241 y 285. La comprobación falla ahora si una cifra se desvía |
-| El README decía que ningún paquete estaba publicado | Los cuatro están publicados desde el 2026-11-19 |
-| La ayuda de `zen generate` anunciaba `openapi \| docs \| postman` | El comando acepta `docs \| openapi \| schema \| sdk`. Corregí la ayuda |
-| La guía de pruebas decía que el CI no ejecuta las pruebas con engine-auth | Las ejecuta el trabajo `e2e-engine-auth`, con `ZUTOOL_E2E=true` |
-| El documento de pendientes daba por roto `updatedAt` en MongoDB, por no publicados los paquetes y por manual el CI | Los tres ya no eran ciertos; pasaron al archivo del documento con su motivo |
-| Seis enlaces con el esquema `file:` y la ruta de una unidad local, y una sección que nombraba carpetas privadas de mi equipo | Enlaces relativos, y la sección fuera. El repositorio es público |
+| Qué encontré                                                                                                                                                      | Qué hice                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| La referencia de la API tenía 234 rutas; el motor monta 241. Faltaban `GET /sessions/me`, las cuatro de `/zen/cells` y las dos de mensajes de sesiones de agentes | La regeneré. Con el motor local y con el publicado sale idéntica            |
+| Los documentos decían 234 rutas por defecto y 278 con todas las piezas                                                                                            | Son 241 y 285. La comprobación falla ahora si una cifra se desvía           |
+| El README decía que ningún paquete estaba publicado                                                                                                               | Los cuatro están publicados desde el 2026-11-19                             |
+| La ayuda de `zen generate` anunciaba `openapi \| docs \| postman`                                                                                                 | El comando acepta `docs \| openapi \| schema \| sdk`. Corregí la ayuda      |
+| La guía de pruebas decía que el CI no ejecuta las pruebas con engine-auth                                                                                         | Las ejecuta el trabajo `e2e-engine-auth`, con `ZUTOOL_E2E=true`             |
+| El documento de pendientes daba por roto `updatedAt` en MongoDB, por no publicados los paquetes y por manual el CI                                                | Los tres ya no eran ciertos; pasaron al archivo del documento con su motivo |
+| Seis enlaces con el esquema `file:` y la ruta de una unidad local, y una sección que nombraba carpetas privadas de mi equipo                                      | Enlaces relativos, y la sección fuera. El repositorio es público            |
 
 ## Lo que no era de documentación
 
 Al comprobar lo que contaban los documentos de uso aparecieron fallos del código. Estaban en la
 prioridad alta de [Lo que falta](../development/10-lo-que-falta.md); hoy, resueltos, en su archivo.
 
-| Qué | Por qué importa |
-|---|---|
+| Qué                                                                                                       | Por qué importa                                                        |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | LiveQuery: `mod.ts` busca `engine["realtime-pubsub"].handleWebSocket` y ningún trait provee esa capacidad | Un cliente de Parse que use LiveQuery recibe el código 107 al conectar |
-| La sala de medios del SDK de cliente abre `/media/<sala>` y ningún trait implementa `handleWebSocket` | `useZenithMedia` no conecta con nada |
-| Una API key que pasa su límite por minuto deja de autenticar y la petición sigue como anónima | La respuesta parece un fallo de credenciales, no un 429 |
-| Sin `RUSTFS_ACCESS_KEY` ni `RUSTFS_SECRET_KEY`, el cliente S3 usa `admin`/`admin` | Unas credenciales conocidas en producción |
-| `ZenithFile.save()` sube con la sesión del usuario y `/files` solo acepta la master key | Subir un archivo desde el SDK de cliente falla |
-| `tests/load/scenarios/push.js` llama a `/installations`, `/push` y `/push_audiences` | No existen; el escenario no puede pasar |
+| La sala de medios del SDK de cliente abre `/media/<sala>` y ningún trait implementa `handleWebSocket`     | `useZenithMedia` no conecta con nada                                   |
+| Una API key que pasa su límite por minuto deja de autenticar y la petición sigue como anónima             | La respuesta parece un fallo de credenciales, no un 429                |
+| Sin `RUSTFS_ACCESS_KEY` ni `RUSTFS_SECRET_KEY`, el cliente S3 usa `admin`/`admin`                         | Unas credenciales conocidas en producción                              |
+| `ZenithFile.save()` sube con la sesión del usuario y `/files` solo acepta la master key                   | Subir un archivo desde el SDK de cliente falla                         |
+| `tests/load/scenarios/push.js` llama a `/installations`, `/push` y `/push_audiences`                      | No existen; el escenario no puede pasar                                |
 
 No arreglé ninguno de estos: son cambios de comportamiento y cada uno merece su prueba. Lo dejé documentado tal
 como es hoy, en los documentos de uso y en la lista de pendientes.

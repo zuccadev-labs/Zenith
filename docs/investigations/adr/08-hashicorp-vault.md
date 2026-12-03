@@ -1,116 +1,64 @@
 ---
-description: "ADR-008: HashiCorp Vault como gestor centralizado de secretos."
+description: "Los secretos de Zenith se guardan en HashiCorp Vault OSS, al que el motor habla por su API HTTP."
 tipo: adr
 estado: aceptada
+fecha: 2026-06-06
 ---
 
-# ADR-008: HashiCorp Vault como gestor centralizado de secretos
+# ADR-008 — HashiCorp Vault como gestor centralizado de secretos
 
-- **Status**: Aceptado
-- **Fecha**: 2026-06-06
-- **Decisores**: Zenith Core Team
-- **Hallaazgo relacionado**: H-4 (Auditoría de seguridad microservices)
+Guardo los secretos de Zenith en HashiCorp Vault OSS y el motor le habla por su API HTTP, sin CLI ni librería de
+terceros. Cierra el hallazgo H-4 de la auditoría de seguridad de microservicios.
 
 ## Contexto
 
-Zenith maneja 7 categorías de secretos sensibles (JWT keys, DB credentials, vendor tokens, mTLS certs, OAuth client secrets, encryption keys, CI secrets). Hasta ahora se almacenaban en variables de entorno o archivos de configuración, lo que generaba:
+Zenith maneja siete categorías de secretos: claves JWT, credenciales de bases de datos, tokens de proveedores,
+certificados mTLS, secretos de clientes OAuth, claves de cifrado y secretos del CI. Hasta esta decisión vivían en
+variables de entorno o en archivos de configuración, y eso traía:
 
-- **Rotación manual** y propensa a errores
-- **Auditoría deficiente** (no había registro de accesos)
-- **Falta de cifrado-at-rest en CI** (secrets en GitHub Actions en plaintext)
-- **Sin PKI dinámica** para mTLS
-- **Onboarding doloroso** para nuevos ops engineers
+- **Rotación manual**, propensa a errores.
+- **Sin auditoría:** no quedaba registro de quién leía qué.
+- **Secretos del CI sin cifrar en reposo** (en GitHub Actions, en texto plano).
+- **Sin PKI dinámica** para mTLS.
+- **Una incorporación difícil** para quien tuviera que operar el sistema.
 
-El stack target (definido en `00_intro.md` y `stack.txt`) lista explícitamente HashiCorp Vault para gestión de secretos y PKI.
-
-## Opciones consideradas
-
-### 1. Variables de entorno (status quo)
-- **Pros**: cero dependencias, simple
-- **Contras**: rotación manual, sin auditoría, sin cifrado at-rest, riesgo de exposición en logs
-- **Veredicto**: ❌ Insuficiente
-
-### 2. AWS Secrets Manager / GCP Secret Manager / Azure Key Vault
-- **Pros**: integración nativa con su cloud
-- **Contras**: vendor lock-in, no apto para multi-cloud, sin PKI dinámica
-- **Veredicto**: ❌ Lock-in + capabilities insuficientes
-
-### 3. SOPS + KMS (Mozilla SOPS)
-- **Pros**: GitOps-friendly, cifrado at-rest
-- **Contras**: sin runtime fetching, sin rotación automática, sin PKI
-- **Veredicto**: ❌ Complementario, no sustituto
-
-### 4. HashiCorp Vault OSS
-- **Pros**: estándar de la industria, KV v2, PKI dinámica, Transit, audit log, auto-renewal, k8s auth
-- **Contras**: complejidad operacional (HA cluster, unseal, policies)
-- **Veredicto**: ✅ Adoptado
-
-### 5. HashiCorp Vault Enterprise
-- **Pros**: features enterprise (HSM, namespaces, MFA, DR replication)
-- **Contras**: licencia pagada
-- **Veredicto**: Diferido hasta que se justifique el costo
-
-### 6. Infisical / Doppler / Akeyless
-- **Pros**: SaaS gestionado
-- **Contras**: comunidad más pequeña, vendor lock-in, precios por secret
-- **Veredicto**: ❌ Riesgo de mercado
+El stack previsto en la [introducción previa](../previas/00-intro.md) ya contaba con Vault para secretos y PKI.
 
 ## Decisión
 
-Adoptar **HashiCorp Vault OSS** como gestor centralizado de secretos, con integración vía **HTTP API** (no CLI, no librería de terceros).
+Uso **HashiCorp Vault OSS** como gestor centralizado de secretos y lo integro por su **API HTTP**: no dependo de
+su CLI ni de una librería de terceros.
 
-## Rationale
+Lo elegí por estos motivos:
 
-- Vault es el estándar de facto (CNCF Graduated, usado por miles de empresas Fortune 500)
-- HTTP API nativo evita dependencias externas y problemas de sandboxing
-- KV v2 cubre el 90% de los casos (secretos estáticos)
-- PKI engine permite emitir certificados mTLS de corta duración sin cert-manager
-- Transit engine externaliza envelope encryption (PII fields en MongoDB)
-- Audit log con chained HMAC cumple SOC 2 / ISO 27001
-- Auto-renewal de tokens hace la rotación transparente para la aplicación
+- La API HTTP evita dependencias externas y problemas con el sandbox de Deno.
+- KV v2 cubre los secretos estáticos, que son la mayoría.
+- El motor PKI emite certificados mTLS de corta duración sin cert-manager.
+- El motor Transit saca fuera el cifrado por sobres (campos con datos personales en MongoDB).
+- El audit log encadena HMAC: queda registro de cada acceso.
+- La renovación automática de tokens hace que la rotación no la note la aplicación.
 
-## Consecuencias
+### Implementación
 
-### Positivas
-- **Rotación automática** de credenciales
-- **Auditoría completa**: quién leyó qué y cuándo
-- **PKI dinámica**: certificados mTLS con TTL de 4-72h
-- **Cifrado at-rest** en CI sin secrets en plaintext
-- **Multi-cloud**: Vault corre en cualquier cloud o on-prem
-- **H-4 cerrado** en la auditoría
+| Componente             | Ruta                                   | Líneas                          |
+| ---------------------- | -------------------------------------- | ------------------------------- |
+| `VaultClient`          | `src/security/secrets/vault-client.ts` | 442                             |
+| Barrel                 | `src/security/secrets/mod.ts`          | 8                               |
+| Adaptador              | `src/adapters/vault.adapter.ts`        | refactor                        |
+| Arranque               | `src/mod.ts`                           | +60                             |
+| Pruebas unitarias      | `tests/unit/vault-client.test.ts`      | 280                             |
+| Pruebas de integración | (el mismo archivo)                     | se saltan sin `VAULT_TEST_ADDR` |
 
-### Negativas
-- **Dependencia crítica**: Vault caído = pods nuevos no arrancan (mitigación: HA cluster)
-- **Complejidad operacional**: unseal, policies, audit, monitoring
-- **Latencia**: +5-15ms por secret con caché fría
-- **Costo de adopción**: equipo necesita aprender Vault
+Las líneas son las de 2026-06-06; hoy `vault-client.ts` tiene 489 y el archivo de pruebas 483.
 
-### Mitigaciones
-- HA cluster (3 nodos mínimo) con Raft storage
-- Auto-unseal con cloud KMS
-- Cache local con TTL 5min
-- Monitoring con Prometheus (`vault.core.*` metrics)
-- Documentación operativa (runbook)
+Operaciones que cubre el cliente:
 
-## Implementación
+- **KV v2:** `kvGet`, `kvPut`, `kvList`, `kvDelete`, con versión fija opcional.
+- **Auth:** `loginAppRole`, `loginUserpass`, `lookupSelf`, `renewSelf`. Hoy también `loginKubernetes`.
+- **PKI:** `pkiIssue`, con `altNames`, `ipSans` y TTL.
+- **Transit:** `transitEncrypt`, `transitDecrypt` (con base64 automático).
 
-| Componente | Path | LOC |
-|------------|------|-----|
-| VaultClient | `src/security/secrets/vault-client.ts` | 442 |
-| Barrel | `src/security/secrets/mod.ts` | 8 |
-| Adapter refactor | `src/adapters/vault.adapter.ts` | refactor |
-| Bootstrap integration | `src/mod.ts` | +60 |
-| Tests unit | `tests/unit/vault-client.test.ts` | 280 |
-| Tests integration | (mismo archivo) | skipped sin `VAULT_TEST_ADDR` |
-
-### Endpoints cubiertos
-
-- **KV v2**: `kvGet`, `kvPut`, `kvList`, `kvDelete` con version pinning
-- **Auth**: `loginAppRole`, `loginUserpass`, `lookupSelf`, `renewSelf`
-- **PKI**: `pkiIssue` con altNames, ipSans, TTL
-- **Transit**: `transitEncrypt`, `transitDecrypt` (base64 automático)
-
-### Path conventions
+### Convención de rutas
 
 ```
 secret/zenith/jwt-keys       # Par RSA/EdDSA para JWT
@@ -122,20 +70,59 @@ auth/approle/login           # AppRole auth
 auth/kubernetes/login        # k8s (futuro)
 ```
 
-### Modo de activación
+En el código actual, el arranque lee y escribe las claves JWT en `zenith/<appId>/jwt-keys` (`src/mod.ts`), una por
+app, no en `secret/zenith/jwt-keys`.
 
-- Si `VAULT_ADDR` está en env → **auto-activa** y carga JWT keys desde Vault
-- Si no → **fallback a MongoDB** (recomendado solo dev/CI)
+### Activación
 
-## Tests
+- Con `VAULT_ADDR` en el entorno, el arranque carga las claves JWT desde Vault; si no las encuentra, las genera y
+  las guarda allí. Si `VAULT_ADDR` está puesto y el plugin de Vault no está activo, el arranque se detiene.
+- Sin `VAULT_ADDR`, las claves se guardan en MongoDB (`_GlobalConfig`), pensado solo para desarrollo y CI. En
+  producción sin Vault, `Zen-Internal-Token` queda apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`.
 
-| Tipo | Cantidad | Status |
-|------|----------|--------|
-| Unit (mock fetch) | 17 | ✅ passing |
-| Integration (Vault real) | 3 | ⚠️ ignored sin `VAULT_TEST_ADDR` |
-| **Total** | **20** | **20 ✅, 1 ignored** |
+## Opciones consideradas
 
-Comando:
+| Opción                                                   | A favor                                                                            | En contra                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Variables de entorno (lo que había)                      | Ninguna dependencia, simple                                                        | Rotación manual, sin auditoría, sin cifrado en reposo, riesgo de que acaben en logs. Insuficiente |
+| AWS Secrets Manager, GCP Secret Manager, Azure Key Vault | Integración nativa con su nube                                                     | Atan a un proveedor, no sirven para varias nubes, sin PKI dinámica                                |
+| SOPS con KMS                                             | Encaja con GitOps, cifrado en reposo                                               | Sin lectura en tiempo de ejecución, sin rotación automática, sin PKI. Complementa, no sustituye   |
+| **Vault OSS (elegida)**                                  | KV v2, PKI dinámica, Transit, audit log, renovación automática, auth de Kubernetes | Complejidad de operación: clúster HA, unseal, políticas                                           |
+| Vault Enterprise                                         | HSM, namespaces, MFA, replicación para DR                                          | Licencia de pago. La aplazo hasta que se justifique                                               |
+| Infisical, Doppler, Akeyless                             | Servicio gestionado                                                                | Comunidad más pequeña, atan a un proveedor, precio por secreto                                    |
+
+## Consecuencias
+
+- Rotación automática de credenciales y registro de quién leyó qué y cuándo.
+- Certificados mTLS dinámicos, con TTL de 4 a 72 h.
+- El CI no necesita secretos en texto plano.
+- Vault corre en cualquier nube o en local.
+- H-4 queda cerrado en la auditoría.
+- Vault pasa a ser una dependencia crítica: si cae, los pods nuevos no arrancan.
+- Hay que operarlo: unseal, políticas, auditoría, monitorización. Y aprenderlo.
+- Leer un secreto con la caché fría añade latencia.
+
+Las mitigaciones previstas:
+
+- Clúster HA de al menos 3 nodos con almacenamiento Raft.
+- Auto-unseal con el KMS de la nube.
+- Caché local con TTL de 5 min.
+- Monitorización con Prometheus (métricas `vault.core.*`).
+- Un runbook de operación.
+
+Lo que dejé para después, con el calendario que tenía entonces: auth de Kubernetes y Transit para datos personales
+(T3 2026), secretos dinámicos de MongoDB con credenciales temporales (T4 2026), una caché distribuida en Redis para
+bajar la latencia (T1 2027) y replicación entre regiones (T2 2027).
+
+## Verificación
+
+| Tipo                       | Cantidad | Estado (2026-06-06)              |
+| -------------------------- | -------- | -------------------------------- |
+| Unitarias (fetch simulado) | 17       | Pasan                            |
+| Integración (Vault real)   | 3        | Se ignoran sin `VAULT_TEST_ADDR` |
+
+Para correr las de integración contra un Vault de desarrollo:
+
 ```bash
 docker run -d --name zenith-vault-test -p 8200:8200 \
   -e VAULT_DEV_ROOT_TOKEN_ID=root -e VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
@@ -145,17 +132,20 @@ VAULT_TEST_ADDR=https://localhost:8200 VAULT_TEST_TOKEN=root \
   deno test --no-check --allow-all tests/unit/vault-client.test.ts
 ```
 
-## Roadmap
+En 2026-12 comprobé en el código los métodos del cliente y la carga de claves JWT del arranque. Hoy el archivo de
+pruebas tiene 24 `Deno.test`, no 20.
 
-- **Q3 2026**: K8s auth + Transit para PII
-- **Q4 2026**: Dynamic secrets MongoDB (credenciales temporales)
-- **Q1 2027**: Distributed cache (Redis) para reducir latencia
-- **Q2 2027**: Multi-region replication (PR cluster)
+## Lo que no he comprobado
+
+- La latencia añadida con caché fría (el original daba 5-15 ms por secreto): no la he medido.
+- Que el audit log de Vault cumpla SOC 2 o ISO 27001: es una afirmación del original sin fuente.
+- Qué partes del calendario de después se hicieron, salvo `loginKubernetes`, que existe.
+- Que la caché local de 5 min, el auto-unseal y el clúster HA estén montados en algún despliegue.
 
 ## Referencias
 
-- [Investigación 11: HashiCorp Vault como gestor de secretos](../previas/11-hashicorp-vault-secrets.md)
-- [Vault docs oficiales](https://developer.hashicorp.com/vault/docs)
-- [H-4 en auditoría de seguridad](../previas/06-security-microservices-audit.md)
-- [00_intro.md](../previas/00-intro.md) — Stack target
-- `stack.txt` — Integraciones confirmadas (notas locales; no están en el repositorio)
+- [Investigación previa: HashiCorp Vault como gestor de secretos](../previas/11-hashicorp-vault-secrets.md)
+- [Auditoría de seguridad de microservicios (H-4)](../previas/06-security-microservices-audit.md)
+- [Introducción previa: el stack previsto](../previas/00-intro.md)
+- `stack.txt`: integraciones confirmadas; eran notas locales y no están en el repositorio.
+- https://developer.hashicorp.com/vault/docs

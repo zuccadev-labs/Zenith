@@ -1,21 +1,26 @@
-# Zenith Plugin Marketplace — Design
+---
+description: "Diseño del marketplace de plugins que planeé para la fase 4.0 del servicio alojado: formato de paquete, revisión, niveles de confianza y reparto de ingresos."
+tipo: explicacion
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../users/README.md).
+# Diseño del marketplace de plugins
 
-> **Status:** Phase 4.0 design, not yet implemented.
-> **Owner:** Platform lead, Product lead.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../users/README.md).
+> Era el diseño de la fase 4.0 y nunca se implementó.
 
-## 1. Goals
+## 1. Objetivos
 
-- **Discoverability:** customers can find vetted, high-quality plugins.
-- **Trust:** every plugin is cryptographically signed and reviewed.
-- **Versioning:** semantic versioning; clean upgrade paths.
-- **Distribution:** no customer should ever `npm install` from a random
-  registry; plugins ship through the marketplace.
+- **Que se encuentren:** el cliente encuentra plugins revisados.
+- **Confianza:** cada plugin va firmado criptográficamente y revisado.
+- **Versionado:** versionado semántico y actualizaciones sin sorpresas.
+- **Distribución:** ningún cliente hace `npm install` desde un registro cualquiera; los plugins llegan por el
+  marketplace.
 
-## 2. Plugin package format
+## 2. Formato del paquete
 
-A plugin is a single tarball:
+Un plugin es un único tarball:
 
 ```
 zenith-plugin-ecommerce-1.4.2.tpz
@@ -33,7 +38,7 @@ zenith-plugin-ecommerce-1.4.2.tpz
     └── dashboard.png
 ```
 
-`manifest.json` (signed portion, JCS canonical JSON):
+`manifest.json` (la parte firmada, JSON canónico JCS):
 
 ```json
 {
@@ -65,7 +70,7 @@ zenith-plugin-ecommerce-1.4.2.tpz
 }
 ```
 
-## 3. Submission flow
+## 3. Flujo de publicación
 
 ```
 1. Author builds the plugin
@@ -105,44 +110,46 @@ zenith-plugin-ecommerce-1.4.2.tpz
    → mounts in tenant's plugin runtime
 ```
 
-## 4. Marketplace UI
+El paso 4 suponía equipos de seguridad, producto y legal que no existen.
 
-A web app at `https://marketplace.zenith.io`:
+## 4. Interfaz del marketplace
 
-- **Browse** by category (commerce, analytics, AI, dev tools, etc.).
-- **Search** with full-text + faceted search.
-- **Plugin page:** description, screenshots, permissions, pricing, reviews.
-- **Install button:** one-click to install in a tenant.
-- **Versioning:** show changelog per version.
-- **Security:** show SBOM + last-scan date.
+Una aplicación web en `https://marketplace.zenith.io`:
 
-## 5. Trust tiers
+- **Explorar** por categoría (comercio, analítica, IA, herramientas de desarrollo, etc.).
+- **Buscar** con texto completo y facetas.
+- **Página del plugin:** descripción, capturas, permisos, precio, reseñas.
+- **Botón de instalar:** instala en un tenant con un clic.
+- **Versiones:** el changelog de cada versión.
+- **Seguridad:** el SBOM y la fecha del último análisis.
 
-| Tier           | Requirements                                          | Visibility |
-| -------------- | ----------------------------------------------------- | ---------- |
-| **Community**  | Author signed, automated review passed                | public     |
-| **Verified**   | Community + human code review                         | featured   |
-| **Certified**  | Verified + SOC 2 + signed SLA + 99.9 % uptime         | top        |
-| **Enterprise** | Custom plugins, private to one tenant                 | private    |
+## 5. Niveles de confianza
 
-## 6. Revenue sharing (planned)
+| Nivel           | Requisitos                                                  | Visibilidad |
+| --------------- | ----------------------------------------------------------- | ----------- |
+| **Comunidad**   | Firmado por el autor, revisión automática superada          | Pública     |
+| **Verificado**  | Comunidad + revisión humana del código                      | Destacada   |
+| **Certificado** | Verificado + SOC 2 + SLA firmado + 99,9 % de disponibilidad | Primera     |
+| **Enterprise**  | Plugins a medida, privados de un tenant                     | Privada     |
 
-- Author gets 70 % of the license fee.
-- Zenith gets 30 % (covers hosting, review, support).
-- Paid out monthly via Stripe Connect.
+## 6. Reparto de ingresos (previsto)
 
-## 7. Phased rollout
+- El autor se queda el 70 % de la licencia.
+- Zenith, el 30 % (cubre alojamiento, revisión y soporte).
+- Pago mensual con Stripe Connect.
 
-| Phase | Scope                                                   |
-| ----- | ------------------------------------------------------- |
-| 4.0   | Internal-only marketplace; 5 plugins                    |
-| 4.1   | Public marketplace; 20 vetted plugins                    |
-| 4.2   | Paid plugins + revenue share                            |
-| 4.3   | Enterprise private marketplaces                          |
+## 7. Despliegue por fases
 
-## 8. Open questions
+| Fase | Alcance                                        |
+| ---- | ---------------------------------------------- |
+| 4.0  | Marketplace solo interno; 5 plugins            |
+| 4.1  | Marketplace público; 20 plugins revisados      |
+| 4.2  | Plugins de pago y reparto de ingresos          |
+| 4.3  | Marketplaces privados para clientes Enterprise |
 
-- How do we handle plugin dependency conflicts?
-- Can a plugin depend on another plugin?
-- How do we monetize free plugins (data, support, hosting)?
-- How do we handle breaking changes in plugin dependencies?
+## 8. Preguntas abiertas
+
+- ¿Cómo se resuelven los conflictos de dependencias entre plugins?
+- ¿Puede un plugin depender de otro?
+- ¿Cómo se rentabilizan los plugins gratuitos (datos, soporte, alojamiento)?
+- ¿Cómo se gestionan los cambios incompatibles en las dependencias de un plugin?

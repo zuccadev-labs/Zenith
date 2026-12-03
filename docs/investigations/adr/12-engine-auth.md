@@ -1,18 +1,16 @@
 ---
-description: "ADR-012 — Usuarios y sesiones delegados en engine-auth."
+description: "Zenith no gestiona credenciales: delega usuarios y sesiones en engine-auth y mantiene la API de Parse Server."
 tipo: adr
 estado: aceptada
+fecha: 2026-11-09
 ---
 
 # ADR-012 — Usuarios y sesiones delegados en engine-auth
 
-> **Estado:** Aceptada
-> **Fecha:** 2026-11-09
-> **Relacionado:** `zenith-backend/src/traits/auth/engine-auth.ts`, `zutool/docs/development/engine-auth.md`
-
 ## Contexto
 
 El `user.trait.ts` anterior no funcionaba:
+
 - consumía `db`, una capacidad que no provee ningún trait;
 - llamaba a métodos que el adaptador no tiene (`db.read`, `update` por filtro);
 - guardaba las sesiones en un `Map` en memoria, con un año de vida.
@@ -21,6 +19,7 @@ Además, ningún trait proveía `authentication`. El pipeline llamaba a `undefin
 tragaba y **todas las peticiones quedaban anónimas**.
 
 Tenía también fallos de seguridad que se habrían activado al conectarlo:
+
 - `verifyEmail` no pedía ningún token;
 - el MFA quedaba activo antes de confirmarlo y su secreto iba en base64.
 
@@ -58,10 +57,9 @@ delega en engine-auth manteniendo la API de Parse Server.
   - si engine-auth rechaza el refresh (`invalid_grant`), la sesión se borra.
 - **No se aceptan credenciales en la URL:** `GET /login` responde 405 (OWASP).
 - **Recuperación de contraseña y verificación de correo:** responden 501 hasta que engine-auth las tenga. El MFA
-  no expone rutas, porque las rutas del trait anterior se retiraron. No se mantienen funciones de seguridad a
-  medias.
+  no expone rutas, porque retiré las del trait anterior. No mantengo funciones de seguridad a medias.
 
-## Configuración
+### Configuración
 
 ```jsonc
 "engineAuth": {
@@ -76,6 +74,7 @@ delega en engine-auth manteniendo la API de Parse Server.
 ```
 
 En engine-auth:
+
 - el cliente necesita `"firstParty": true` y la audiencia en `audiences`;
 - las direcciones de Zenith van en `trustedProxies`.
 
@@ -89,5 +88,13 @@ El proceso necesita `--allow-ffi`.
   no lo tiene, así que las sesiones no funcionan sobre él: el arranque falla con un error claro.
 - Revocación: un logout llega a las demás instancias en 5 s como máximo. Una cuenta deshabilitada en engine-auth
   deja de funcionar al siguiente refresh, en 15 min como máximo.
-- Pruebas: `tests/integration/engine-auth.test.ts` usa el binario real de engine-auth y su librería FFI, y corre
-  en memoria o sobre MongoDB (`ZENITH_TEST_MONGO`; probado con MongoDB 9.0.4).
+
+## Verificación
+
+`tests/integration/engine-auth.test.ts` usa el binario real de engine-auth y su librería FFI, y corre en memoria o
+sobre MongoDB (`ZENITH_TEST_MONGO`; probado con MongoDB 9.0.4).
+
+## Referencias
+
+- `zenith-backend/src/traits/auth/engine-auth.ts`
+- En zutool, `docs/development/engine-auth.md`

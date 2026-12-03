@@ -1,89 +1,95 @@
-# 02 — Incident Response
+---
+description: "Procedimiento de respuesta a incidentes que planeé para el servicio alojado: primeros minutos, roles, investigación, comunicación y post-mortem."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# 02 — Respuesta a incidentes
 
-> **Owner:** On-call SRE
-> **Activation:** paged by PagerDuty, or any engineer via `#zenith-incidents`
-> **Goal:** restore customer-impacting service within the SLO.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## First 5 minutes
+Se activaba con un aviso de PagerDuty o cuando cualquier ingeniero lo pedía en `#zenith-incidents`. El objetivo era
+devolver el servicio a los clientes afectados dentro del SLO.
 
-1. **Acknowledge** the page in PagerDuty.
-2. **Open `#zenith-incidents`** Slack channel (or join if it exists).
-3. **Declare SEV** level in channel topic: `SEV-X — <one-line summary>`.
-4. **Page the incident commander** (default: on-call SRE; rotate weekly).
-5. **Start the timer:** `Incident started at HH:MM UTC`.
+## Primeros 5 minutos
 
-## Roles (assign immediately)
+1. **Confirmar** el aviso en PagerDuty.
+2. **Abrir el canal de Slack `#zenith-incidents`** (o unirse si ya existe).
+3. **Declarar la severidad** en el tema del canal: `SEV-X — <resumen en una línea>`.
+4. **Avisar al responsable del incidente** (por defecto, el SRE de guardia; rota cada semana).
+5. **Poner en marcha el reloj:** `Incident started at HH:MM UTC`.
 
-| Role              | Default                  | Responsibility                                      |
-| ----------------- | ------------------------ | --------------------------------------------------- |
-| Incident Commander| First responder          | Decisions, comms, escalation                        |
-| Tech Lead         | Senior on-call engineer  | Investigation, mitigations                         |
-| Comms Lead        | Engineering manager      | Status page, customer support, exec updates         |
-| Scribe            | Any volunteer            | Live timeline in the incident doc                   |
+## Roles (se asignan de inmediato)
 
-## Investigation
+| Rol                         | Por defecto                 | Responsabilidad                                          |
+| --------------------------- | --------------------------- | -------------------------------------------------------- |
+| Responsable del incidente   | Quien responde primero      | Decisiones, comunicación, escalado                       |
+| Responsable técnico         | Ingeniero sénior de guardia | Investigación y mitigaciones                             |
+| Responsable de comunicación | Responsable de ingeniería   | Página de estado, soporte a clientes, avisos a dirección |
+| Secretario                  | Cualquier voluntario        | Cronología en vivo en el documento del incidente         |
 
-### 1. Triage dashboard
+## Investigación
 
-Open the Zenith SRE Grafana board:
+### 1. Panel de triaje
 
-- **API health:** RPS, error rate, p95/p99 latency (per route)
-- **Saturation:** CPU, memory, connection pools
-- **Dependencies:** MongoDB, Vault, Postal, S3, Keycloak
-- **Recent deploys:** in the last 4 h?
-- **Customer impact:** which tenants, which endpoints, which regions
+Se abre el panel de Grafana de SRE de Zenith:
 
-### 2. Hypotheses (in priority order)
+- **Salud de la API:** RPS, tasa de errores, latencia p95/p99 (por ruta).
+- **Saturación:** CPU, memoria, pools de conexiones.
+- **Dependencias:** MongoDB, Vault, Postal, S3, Keycloak.
+- **Despliegues recientes:** ¿hubo alguno en las últimas 4 h?
+- **Impacto en clientes:** qué tenants, qué endpoints, qué regiones.
 
-1. **Recent deploy** — see `kubectl rollout history`.
-2. **Dependency outage** — MongoDB, Vault, S3, etc.
-3. **Resource saturation** — CPU, memory, file descriptors, conn pool.
-4. **Bad config** — env var change, secret rotation, DNS.
-5. **External attack** — DDoS, credential stuffing.
-6. **Cascading bug** — feature flag flipped, scheduled job.
+### 2. Hipótesis (por orden de prioridad)
 
-### 3. Mitigations
+1. **Despliegue reciente**: ver `kubectl rollout history`.
+2. **Caída de una dependencia**: MongoDB, Vault, S3, etc.
+3. **Saturación de recursos**: CPU, memoria, descriptores de archivo, pool de conexiones.
+4. **Configuración errónea**: cambio de una variable de entorno, rotación de un secreto, DNS.
+5. **Ataque externo**: DDoS, credential stuffing.
+6. **Fallo en cascada**: una feature flag cambiada, un trabajo programado.
 
-- **Roll back** if the deploy was within 4 h.
-- **Drain traffic** from saturated pods: `kubectl cordon && kubectl drain`.
-- **Throttle** at the ingress (Cloudflare WAF rule).
-- **Failover** MongoDB replica (see `03_mongodb_failover.md`).
-- **Disable feature flag** if a specific feature is at fault.
+### 3. Mitigaciones
 
-## Communication
+- **Rollback** si el despliegue fue en las últimas 4 h.
+- **Sacar tráfico** de los pods saturados: `kubectl cordon && kubectl drain`.
+- **Limitar** en el ingress (regla del WAF de Cloudflare).
+- **Failover** de la réplica de MongoDB (ver [Failover de MongoDB](./03-mongodb-failover.md)).
+- **Desactivar la feature flag** si la culpa es de una funcionalidad concreta.
 
-### Status page
+## Comunicación
 
-Update every 30 min (SEV-1) or 1 h (SEV-2) with:
+### Página de estado
 
-- Component(s) affected
-- Current status (`Investigating`, `Identified`, `Monitoring`, `Resolved`)
-- Customer-visible impact
+Se actualiza cada 30 min (SEV-1) o cada hora (SEV-2) con:
 
-### Internal
+- los componentes afectados;
+- el estado actual (`Investigating`, `Identified`, `Monitoring`, `Resolved`);
+- el impacto que ven los clientes.
 
-- Slack: post 5-line summary every 30 min.
-- Email: optional update to `leadership@` for SEV-1 only.
+### Interna
 
-### Customer support
+- Slack: un resumen de 5 líneas cada 30 min.
+- Correo: actualización opcional a `leadership@`, solo en SEV-1.
 
-- Brief Zendesk macros in `#zenith-support`.
-- Status page link in auto-replies.
+### Soporte a clientes
 
-## Resolution
+- Macros breves de Zendesk en `#zenith-support`.
+- Enlace a la página de estado en las respuestas automáticas.
 
-- [ ] Customer impact ended.
-- [ ] Error rate and latency back to baseline.
-- [ ] SLO dashboard green for 15 min.
-- [ ] Status page set to `Resolved`.
-- [ ] Incident doc shared in `#zenith-incidents`.
+## Resolución
 
-## Post-incident (within 5 business days)
+- [ ] Terminó el impacto en clientes.
+- [ ] La tasa de errores y la latencia vuelven a su nivel habitual.
+- [ ] El panel de SLO lleva 15 min en verde.
+- [ ] Página de estado en `Resolved`.
+- [ ] Documento del incidente compartido en `#zenith-incidents`.
 
-- [ ] **Post-mortem** doc written (template in `docs/templates/postmortem.md`).
-- [ ] **Blameless review** meeting scheduled (60 min, all-hands).
-- [ ] **Action items** logged in the issue tracker with owner and due date.
-- [ ] **Runbook updates** if the runbook was wrong or missing.
-- [ ] **Detection improvements** if the incident was > 15 min undetected.
+## Después del incidente (en 5 días laborables)
+
+- [ ] **Post-mortem** escrito (plantilla en `docs/templates/postmortem.md`, que no llegó a existir).
+- [ ] **Revisión sin culpables** convocada (60 min, con todo el equipo).
+- [ ] **Acciones** registradas en el gestor de incidencias con responsable y fecha.
+- [ ] **Runbooks actualizados** si el runbook estaba mal o faltaba.
+- [ ] **Mejoras de detección** si el incidente pasó más de 15 min sin detectarse.

@@ -1,83 +1,92 @@
-# Zenith — Service Level Indicators (SLI) & Objectives (SLO)
+---
+description: "SLI, SLO, alertas de burn rate y política de presupuesto de error que planeé para el servicio alojado de Zenith, que nunca existió."
+tipo: referencia
+estado: histórica
+fecha: 2026-06-06
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Indicadores (SLI) y objetivos (SLO) de nivel de servicio de Zenith
 
-> **Methodology:** Google SRE Workbook, Chapter 5 (SLI/SLO).
-> **Date:** 2026-06-06
-> **Owner:** SRE lead, Product lead.
-> **Review:** quarterly.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## 1. User journeys
+Seguía el capítulo 5 del Google SRE Workbook y preveía una revisión trimestral. Los objetivos nunca se midieron
+contra tráfico real: no hubo servicio que medir. Las métricas de las consultas PromQL (`http_requests_total` con la
+etiqueta `code`, y el histograma `http_request_duration_seconds`) sí existen hoy en el trait `observability`, pero sus
+cubos (`HTTP_DURATION_BUCKETS`) no incluyen `le="0.4"`: la consulta de latencia de la sección 3.2 no funcionaría tal
+cual. La etiqueta `job="zenith"` depende de cómo se configure el Prometheus que las recoja.
 
-We define SLIs around the **3 user journeys** that matter most:
+## 1. Recorridos de usuario
 
-| Journey                          | Description                                                |
-| -------------------------------- | ---------------------------------------------------------- |
-| **J1 — API request**             | Customer makes an HTTP request to Zenith                   |
-| **J2 — Real-time delivery**      | Customer subscribes to a live query / push channel         |
-| **J3 — Cloud function execution**| Customer invokes a cloud function and gets a response      |
+Los SLI se definían alrededor de los **3 recorridos** que más importaban:
 
-## 2. SLI definitions
+| Recorrido                           | Descripción                                               |
+| ----------------------------------- | --------------------------------------------------------- |
+| **J1: petición a la API**           | El cliente hace una petición HTTP a Zenith                |
+| **J2: entrega en tiempo real**      | El cliente se suscribe a una live query o a un canal push |
+| **J3: ejecución de cloud function** | El cliente invoca una cloud function y recibe respuesta   |
 
-### 2.1 J1 — API request
+## 2. Definición de los SLI
 
-| SLI                                  | Definition                                                                              | Window |
-| ------------------------------------ | --------------------------------------------------------------------------------------- | ------ |
-| **Availability** (binary)            | `count(status < 500) / count(all)`                                                      | 30 d   |
-| **Latency** (fraction)               | `count(duration < 400ms) / count(all)`                                                  | 30 d   |
-| **Throughput** (informational)       | RPS                                                                                     | —      |
+### 2.1 J1: petición a la API
 
-**SLO targets:**
+| SLI                          | Definición                             | Ventana |
+| ---------------------------- | -------------------------------------- | ------- |
+| **Disponibilidad** (binaria) | `count(status < 500) / count(all)`     | 30 d    |
+| **Latencia** (fracción)      | `count(duration < 400ms) / count(all)` | 30 d    |
+| **Throughput** (informativo) | RPS                                    | —       |
 
-| SLI                  | Target | Error budget (30 d) |
-| -------------------- | -----: | ------------------: |
-| Availability         | 99.95 %| 21.6 min downtime   |
-| Latency (p95 < 400ms)| 99.0 % | 7.2 h of slowness   |
+**Objetivos de SLO:**
 
-### 2.2 J2 — Real-time delivery
+| SLI                    | Objetivo | Presupuesto de error (30 d) |
+| ---------------------- | -------: | --------------------------: |
+| Disponibilidad         |  99,95 % |           21,6 min de caída |
+| Latencia (p95 < 400ms) |   99,0 % |           7,2 h de lentitud |
 
-| SLI                          | Definition                                                        | Window |
-| ---------------------------- | ----------------------------------------------------------------- | ------ |
-| **Delivery success rate**    | `count(delivered in < 5s) / count(sent)`                          | 30 d   |
-| **Connection success rate**  | `count(ws open < 1s) / count(ws open attempts)`                   | 30 d   |
+### 2.2 J2: entrega en tiempo real
 
-**SLO targets:**
+| SLI                  | Definición                                      | Ventana |
+| -------------------- | ----------------------------------------------- | ------- |
+| **Tasa de entrega**  | `count(delivered in < 5s) / count(sent)`        | 30 d    |
+| **Tasa de conexión** | `count(ws open < 1s) / count(ws open attempts)` | 30 d    |
 
-| SLI                          | Target |
-| ---------------------------- | -----: |
-| Delivery success rate        | 99.5 % |
-| Connection success rate      | 99.0 % |
+**Objetivos de SLO:**
 
-### 2.3 J3 — Cloud function
+| SLI              | Objetivo |
+| ---------------- | -------: |
+| Tasa de entrega  |   99,5 % |
+| Tasa de conexión |   99,0 % |
 
-| SLI                          | Definition                                                        | Window |
-| ---------------------------- | ----------------------------------------------------------------- | ------ |
-| **Execution success rate**   | `count(2xx) / count(all)`                                         | 30 d   |
-| **Execution latency**        | p95 < 1 s                                                        | 30 d   |
+### 2.3 J3: cloud function
 
-**SLO targets:**
+| SLI                               | Definición                | Ventana |
+| --------------------------------- | ------------------------- | ------- |
+| **Tasa de ejecuciones correctas** | `count(2xx) / count(all)` | 30 d    |
+| **Latencia de ejecución**         | p95 < 1 s                 | 30 d    |
 
-| SLI                          | Target |
-| ---------------------------- | -----: |
-| Execution success rate       | 99.0 % |
-| Execution latency            | 95.0 % |
+**Objetivos de SLO:**
 
-## 3. Burn rate alerts
+| SLI                           | Objetivo |
+| ----------------------------- | -------: |
+| Tasa de ejecuciones correctas |   99,0 % |
+| Latencia de ejecución         |   95,0 % |
 
-We use the **multi-window burn rate** approach (Google SRE Workbook, Ch. 5).
+## 3. Alertas por burn rate
 
-### 3.1 Availability burn rate
+El plan usaba el enfoque de **burn rate con varias ventanas** (Google SRE Workbook, cap. 5).
 
-For an SLO of 99.95 %, the **error budget** is 0.05 %.
+### 3.1 Burn rate de la disponibilidad
 
-| Window | Burn rate threshold | Time to exhaust | Page severity | Alert        |
-| ------ | ------------------- | --------------- | ------------- | ------------ |
-| 1 h    | 14.4 ×              | 2 days          | critical      | page         |
-| 6 h    | 6 ×                 | 4 days          | warning       | ticket       |
-| 24 h   | 3 ×                 | 8 days          | warning       | ticket       |
-| 3 d    | 1 ×                 | 25 days         | info          | log only     |
+Con un SLO del 99,95 %, el **presupuesto de error** es el 0,05 %.
 
-The corresponding PromQL:
+| Ventana | Umbral de burn rate | Tiempo hasta agotarlo | Severidad | Alerta          |
+| ------- | ------------------- | --------------------- | --------- | --------------- |
+| 1 h     | 14,4 ×              | 2 días                | crítica   | aviso a guardia |
+| 6 h     | 6 ×                 | 4 días                | aviso     | ticket          |
+| 24 h    | 3 ×                 | 8 días                | aviso     | ticket          |
+| 3 d     | 1 ×                 | 25 días               | info      | solo log        |
+
+La consulta PromQL correspondiente:
 
 ```promql
 # 1h window, alert if burn rate > 14.4x for 2 minutes
@@ -88,9 +97,9 @@ The corresponding PromQL:
 ) > (14.4 * 0.001)
 ```
 
-### 3.2 Latency burn rate
+### 3.2 Burn rate de la latencia
 
-For an SLO of 99 % requests < 400 ms:
+Para un SLO del 99 % de peticiones por debajo de 400 ms:
 
 ```promql
 # 1h window
@@ -142,19 +151,20 @@ groups:
           ) / 0.0005
 ```
 
-## 5. Error budget policy
+## 5. Política de presupuesto de error
 
-- **Budget > 75 %** — normal mode, ship features at will.
-- **Budget 50-75 %** — SRE reviews recent incidents; freeze non-critical deploys.
-- **Budget 25-50 %** — feature freeze; only reliability work ships.
-- **Budget < 25 %** — incident mode; on-call + product + eng manager meet daily.
-- **Budget exhausted (0 %)** — hard freeze; only security + critical bug fixes ship.
+- **Presupuesto > 75 %**: modo normal, se publican funcionalidades con libertad.
+- **Presupuesto 50-75 %**: revisión de los incidentes recientes; se congelan los despliegues no críticos.
+- **Presupuesto 25-50 %**: congelación de funcionalidades; solo se publica trabajo de fiabilidad.
+- **Presupuesto < 25 %**: modo incidente; reunión diaria de guardia, producto e ingeniería.
+- **Presupuesto agotado (0 %)**: congelación total; solo seguridad y fallos críticos.
 
-The current budget is visible at <https://grafana.zenith.io/d/zenith-slo>.
+El presupuesto vigente se vería en `https://grafana.zenith.io/d/zenith-slo`.
 
-## 6. Reporting
+## 6. Informes
 
-A weekly SLO report is auto-generated to `#slo-report`:
+Un informe semanal de SLO se generaría solo en el canal `#slo-report`. Este era el formato de ejemplo; las cifras son
+inventadas para ilustrarlo:
 
 ```
 Week of 2026-06-01 → 2026-06-07
@@ -164,4 +174,4 @@ Incidents:    1 SEV-3 (10 min downtime)
 Postmortems:  0 outstanding
 ```
 
-The report includes a burn-down chart and a per-route breakdown.
+El informe incluiría una gráfica de consumo del presupuesto y el desglose por ruta.

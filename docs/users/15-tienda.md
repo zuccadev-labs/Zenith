@@ -22,23 +22,23 @@ installEcommercePlugin(Zen);
 
 ## Funciones
 
-| Función | Acceso por HTTP | Quién pasa dentro | Qué hace |
-|---|---|---|---|
-| `store_addToCart` | `public` | Usuario o invitado con `sessionId` | Añade un producto; crea el carrito si no hay uno activo |
-| `store_getCart` | `public` | Dueño del carrito | El carrito por `cartId`, o el activo de la sesión o del `sessionId` |
-| `store_removeFromCart` | `public` | Dueño del carrito | Quita un producto |
-| `store_applyDiscount` | `public` | Dueño del carrito | Aplica un código de `Discount` |
-| `store_quote` | `public` | Dueño del carrito | Impuesto, envío y total para un destino, sin crear la orden |
-| `store_checkout` | `public` | Dueño del carrito | Reserva el stock y crea la `Order` |
-| `store_getOrdersByUser` | `user` | El usuario de la sesión | Sus órdenes |
-| `store_searchProducts`, `store_productRating` | `public` | Cualquiera | Catálogo y valoraciones |
-| `store_setCountryRule` | `master` | Master | Crea o cambia la regla de un país |
-| `store_setExchangeRate` | `master` | Master | Crea o cambia un tipo de cambio |
+| Función                                       | Acceso por HTTP | Quién pasa dentro                  | Qué hace                                                            |
+| --------------------------------------------- | --------------- | ---------------------------------- | ------------------------------------------------------------------- |
+| `store_addToCart`                             | `public`        | Usuario o invitado con `sessionId` | Añade un producto; crea el carrito si no hay uno activo             |
+| `store_getCart`                               | `public`        | Dueño del carrito                  | El carrito por `cartId`, o el activo de la sesión o del `sessionId` |
+| `store_removeFromCart`                        | `public`        | Dueño del carrito                  | Quita un producto                                                   |
+| `store_applyDiscount`                         | `public`        | Dueño del carrito                  | Aplica un código de `Discount`                                      |
+| `store_quote`                                 | `public`        | Dueño del carrito                  | Impuesto, envío y total para un destino, sin crear la orden         |
+| `store_checkout`                              | `public`        | Dueño del carrito                  | Reserva el stock y crea la `Order`                                  |
+| `store_getOrdersByUser`                       | `user`          | El usuario de la sesión            | Sus órdenes                                                         |
+| `store_searchProducts`, `store_productRating` | `public`        | Cualquiera                         | Catálogo y valoraciones                                             |
+| `store_setCountryRule`                        | `master`        | Master                             | Crea o cambia la regla de un país                                   |
+| `store_setExchangeRate`                       | `master`        | Master                             | Crea o cambia un tipo de cambio                                     |
 
 «Acceso por HTTP» es lo que deja pasar `/functions/:name` según el validador con que el plugin define cada función
 ([Webhooks y Cloud Code Hooks](./06-webhooks-y-hooks.md)). Las del comprador son `public` porque un invitado no
-tiene sesión: la función identifica a quien llama (el usuario de la sesión, nunca un `userId` de los parámetros, o el
-`sessionId` del invitado) y solo le deja tocar su carrito; un carrito con dueño solo lo toca ese dueño, comparando
+tiene sesión: la función identifica a quien llama (el usuario de la sesión, nunca un `userId` de los parámetros, o
+el `sessionId` del invitado) y solo le deja tocar su carrito; un carrito con dueño solo lo toca ese dueño, comparando
 `ownerId`. Las del operador llevan `requireMaster`: ni un usuario ni una API key las pasan, tampoco desde Cloud Code
 sin la master key. Una API key sin usuario llega a las funciones `public` como un invitado.
 
@@ -76,7 +76,10 @@ No hay tasas por defecto: los impuestos cambian por ley y por negocio, y prefier
 cobre un impuesto supuesto. Sin una regla activa para el destino, `store_checkout` y `store_quote` responden 400:
 
 ```json
-{ "code": 102, "error": "Store does not sell to 'MX': no active country rule (the operator loads one with store_setCountryRule)." }
+{
+  "code": 102,
+  "error": "Store does not sell to 'MX': no active country rule (the operator loads one with store_setCountryRule)."
+}
 ```
 
 Cada regla se carga con la master key, desde la máquina del servidor (la master key solo vale desde localhost):
@@ -89,16 +92,16 @@ curl -X POST http://localhost:1337/functions/store_setCountryRule \
        "shippingFlat": 4.95, "freeShippingFrom": 50}'
 ```
 
-| Campo | Qué es |
-|---|---|
-| `code` | ISO 3166: un país (`ES`) o una subdivisión (`US-CA`). La subdivisión gana si la dirección trae `region` |
-| `currency` | ISO 4217, la moneda en que se vende allí |
-| `decimals` | Decimales de esa moneda, de 0 a 4 (2 por defecto; 0 para CLP o JPY) |
-| `taxName`, `taxRate` | Nombre y porcentaje del impuesto, de 0 a 100 |
-| `taxIncluded` | El precio ya lo incluye: se desglosa en vez de sumarse |
-| `taxableShipping` | El envío también paga impuesto |
-| `shippingFlat`, `freeShippingFrom` | Envío fijo y subtotal desde el que es gratis (sin valor, nunca lo es) |
-| `isActive` | `false` deja de vender allí sin borrar la regla |
+| Campo                              | Qué es                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `code`                             | ISO 3166: un país (`ES`) o una subdivisión (`US-CA`). La subdivisión gana si la dirección trae `region` |
+| `currency`                         | ISO 4217, la moneda en que se vende allí                                                                |
+| `decimals`                         | Decimales de esa moneda, de 0 a 4 (2 por defecto; 0 para CLP o JPY)                                     |
+| `taxName`, `taxRate`               | Nombre y porcentaje del impuesto, de 0 a 100                                                            |
+| `taxIncluded`                      | El precio ya lo incluye: se desglosa en vez de sumarse                                                  |
+| `taxableShipping`                  | El envío también paga impuesto                                                                          |
+| `shippingFlat`, `freeShippingFrom` | Envío fijo y subtotal desde el que es gratis (sin valor, nunca lo es)                                   |
+| `isActive`                         | `false` deja de vender allí sin borrar la regla                                                         |
 
 Volver a llamarla con el mismo `code` actualiza la regla. Las tasas reales de cada país son dato de negocio: las
 tienes que cargar tú, y revisarlas cuando cambien.

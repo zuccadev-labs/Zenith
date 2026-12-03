@@ -54,13 +54,14 @@ Un motor del ecosistema, como engine-auth o los motores de zutool, se acopla sie
 que publica una capacidad**. Las demás piezas consumen la capacidad, sin saber si detrás hay un servicio HTTP,
 una biblioteca nativa o una implementación en memoria.
 
-| Cómo corre el motor | Cómo se acopla | Ejemplo en Zenith |
-|---|---|---|
-| Servicio aparte (HTTP/gRPC) | El trait llama a su API con `fetch` o el cliente gRPC, con la URL y las credenciales de `zen.config.ts` | engine-auth: login, refresco y revocación (`traits/auth/engine-auth.ts`) |
-| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/zutool-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | Verificación local de JWT con `auth.verify` (`engine-auth.ts`) |
-| Dentro del proceso | El trait implementa la capacidad directamente | Caché LRU, cola de trabajos |
+| Cómo corre el motor                       | Cómo se acopla                                                                                                                      | Ejemplo en Zenith                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Servicio aparte (HTTP/gRPC)               | El trait llama a su API con `fetch` o el cliente gRPC, con la URL y las credenciales de `zen.config.ts`                             | engine-auth: login, refresco y revocación (`traits/auth/engine-auth.ts`) |
+| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/zutool-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | Verificación local de JWT con `auth.verify` (`engine-auth.ts`)           |
+| Dentro del proceso                        | El trait implementa la capacidad directamente                                                                                       | Caché LRU, cola de trabajos                                              |
 
 Reglas:
+
 - **Inyectable para pruebas.** El adaptador acepta su cliente o su biblioteca como opción (`fetch`, `feature`).
   Así se prueba sin el motor real: `tests/unit/engine-auth-facade.test.ts` inyecta `fetch` y la feature en la
   fachada de `engine-auth.ts`.

@@ -11,11 +11,11 @@ las piezas por defecto: 261 rutas.
 
 ## Resumen
 
-| Formato | Dónde |
-|---|---|
-| Portal Redoc | [API (Redoc)](pathname:///reference/index.html) |
-| OpenAPI 3.1 | [openapi.json](pathname:///reference/openapi.json) |
-| Colección de Postman | [zenith.postman.json](pathname:///reference/zenith.postman.json) |
+| Formato              | Dónde                                                                 |
+| -------------------- | --------------------------------------------------------------------- |
+| Portal Redoc         | [API (Redoc)](pathname:///reference/index.html)                       |
+| OpenAPI 3.1          | [openapi.json](pathname:///reference/openapi.json)                    |
+| Colección de Postman | [zenith.postman.json](pathname:///reference/zenith.postman.json)      |
 | Markdown por sección | [api/](pathname:///reference/README.md), un archivo por etiqueta (45) |
 
 En un servidor en marcha: `http://localhost:1337/openapi.json` y `http://localhost:1337/swagger`. La de un servidor
@@ -31,12 +31,12 @@ zen generate schema [--json]          # los nombres de components.schemas, o el 
 zen generate sdk                      # interfaces TypeScript en sdk/Typescript/src/types/zenith.generated.ts
 ```
 
-| Subcomando | Escribe |
-|---|---|
-| `docs` | En `--out` (por defecto `./docs`): `openapi.json`, `api/` con un Markdown por etiqueta, la colección de Postman `zenith.postman.json` y el portal Redoc `index.html`. Es el único que genera Postman y Redoc |
-| `openapi` | Solo la especificación: `<--out>/openapi.json`, o `--out` tal cual si acaba en `.json` |
-| `schema` | Nada: imprime `components.schemas` |
-| `sdk` | `sdk/Typescript/src/types/zenith.generated.ts`, relativo a la carpeta actual, con una interfaz por esquema |
+| Subcomando | Escribe                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docs`     | En `--out` (por defecto `./docs`): `openapi.json`, `api/` con un Markdown por etiqueta, la colección de Postman `zenith.postman.json` y el portal Redoc `index.html`. Es el único que genera Postman y Redoc |
+| `openapi`  | Solo la especificación: `<--out>/openapi.json`, o `--out` tal cual si acaba en `.json`                                                                                                                       |
+| `schema`   | Nada: imprime `components.schemas`                                                                                                                                                                           |
+| `sdk`      | `sdk/Typescript/src/types/zenith.generated.ts`, relativo a la carpeta actual, con una interfaz por esquema                                                                                                   |
 
 Opciones: `--out`, `--app-id` (por defecto `ZENITH_APP_ID` o `my_app`), `--title`, `--version` y `--url`, la URL
 del servidor que figura en la especificación y en Postman. `--url` toma `ZENITH_SERVER_URL` o, sin ella,
@@ -58,11 +58,11 @@ zen generate docs --out site/static/reference --app-id miapp
 
 La `security` de cada operación dice quién puede llamarla ([Acceso y API keys](./04-acceso-y-api-keys.md)):
 
-| `security` | Acceso |
-|---|---|
-| `masterKey` | `master`: la master key, desde localhost |
+| `security`                                                 | Acceso                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `masterKey`                                                | `master`: la master key, desde localhost                                          |
 | `sessionToken`, `apiKeyBearer`, `apiKeyHeader`, `jwtRs256` | `user`: una sesión, un token de engine-auth o una API key con el scope de la ruta |
-| vacía | `public`: el router no pide credenciales |
+| vacía                                                      | `public`: el router no pide credenciales                                          |
 
 Con las piezas por defecto, de las 261 rutas, 113 son `master`, 127 son `user` y 21 son públicas. Las `master`
 lo son a propósito: denegar por defecto y abrir ruta por ruta, cuando el handler comprueba de quién es cada
@@ -75,13 +75,13 @@ socket, y piden la sesión dentro del protocolo; las de instalaciones, el webhoo
 autentican por la instalación, la firma o el secreto compartido ([LiveQuery](./13-livequery.md),
 [Medios en tiempo real](./11-medios-en-tiempo-real.md)).
 
-| Ruta | Quién puede |
-|---|---|
-| `POST /functions/:functionName` | Lo decide cada función: solo master, salvo `requireUser`, roles o `public: true` |
-| `POST /logout`, `GET /users/me`, `GET /sessions/me` | Quien envía una sesión |
-| `GET /files/:objectId/:filename` | Quien tiene una URL firmada válida (`expires` y `sig`) |
-| `POST /files/:filename` | Un usuario con sesión, una API key con `files:write` o la master key; sin credenciales, solo con `files.allowAnonymous` ([Archivos](./03-archivos.md)) |
-| `GET /zen/files/:filename/url`, `PUT /zen/files/:filename/acl` | Un usuario o una API key con `files:read` / `files:write`, sobre los archivos que su ACL le deja leer o cambiar ([Archivos](./03-archivos.md)) |
+| Ruta                                                           | Quién puede                                                                                                                                            |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /functions/:functionName`                                | Lo decide cada función: solo master, salvo `requireUser`, roles o `public: true`                                                                       |
+| `POST /logout`, `GET /users/me`, `GET /sessions/me`            | Quien envía una sesión                                                                                                                                 |
+| `GET /files/:objectId/:filename`                               | Quien tiene una URL firmada válida (`expires` y `sig`)                                                                                                 |
+| `POST /files/:filename`                                        | Un usuario con sesión, una API key con `files:write` o la master key; sin credenciales, solo con `files.allowAnonymous` ([Archivos](./03-archivos.md)) |
+| `GET /zen/files/:filename/url`, `PUT /zen/files/:filename/acl` | Un usuario o una API key con `files:read` / `files:write`, sobre los archivos que su ACL le deja leer o cambiar ([Archivos](./03-archivos.md))         |
 
 ## Ver también
 

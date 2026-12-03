@@ -1,66 +1,117 @@
-# Decisiones de arquitectura originales
+---
+description: "Las dos primeras decisiones de arquitectura: el SFU de medios en Rust por FFI y la topología por traits con agentes de IA aislados."
+tipo: adr
+estado: histórica
+---
 
-## Architecture Decision Record (ADR): Media Streaming & WebRTC Scalability
+# Decisiones de arquitectura originales
 
 > **Archivado el 2026-11-26.** El primer documento de decisiones. `ZENITH_TOPOLOGY` y el CLI `zenith-agent` no
 > existen (lo real es `config.topology` y `zen agent`), y el SFU que describe no está conectado.
 
-## Contexto y Problema
-Zenith requiere capacidades nativas de streaming de audio y video en tiempo real, operando sobre WebRTC (WHIP/WHEP) para lograr latencias ultra bajas. 
+## Primera decisión: streaming de medios y escalado de WebRTC
 
-El dilema arquitectónico radica en **dónde y cómo** se enrutan los paquetes de medios. Un flujo de video típico genera miles de paquetes UDP por segundo por cada cliente conectado.
-- En una sala de streaming con 1 emisor y 1,000 espectadores, el servidor (Selective Forwarding Unit o SFU) debe replicar y enrutar 1,000 veces cada paquete de video en tiempo real.
-- Las plataformas construidas puramente en ecosistemas V8 (Node.js / Deno) manejan eficientemente I/O asíncrono (WebSockets, HTTP), pero sufren bloqueos en el Event Loop y una alta recolección de basura (Garbage Collection) cuando se ven forzadas a procesar arreglos binarios crudos a tasas extremadamente altas.
+## Contexto
 
-## Alternativas Evaluadas
+Quería que Zenith tuviera streaming de audio y vídeo en tiempo real sobre WebRTC (WHIP/WHEP), con latencia baja.
 
-### Opción 1: SFU Nativo en Deno/TypeScript
-Construir el motor de retransmisión directamente en Zenith usando las APIs de Deno.
-* **Pros:** Un solo binario, ecosistema unificado, fácil despliegue.
-* **Cons:** Cuellos de botella severos de CPU, penalizaciones por el Garbage Collector bajo alta carga, límite bajo de espectadores concurrentes por nodo antes de degradar la experiencia (latencia inducida).
+La pregunta era **dónde y cómo** se enrutan los paquetes de medios. Un flujo de vídeo genera miles de paquetes UDP
+por segundo por cada cliente conectado.
 
-### Opción 2: Separación de Planos (Control Plane vs Data Plane)
-Zenith actúa como el "Control Plane" gestionando la autenticación, señalización (SDP), permisos (JWT) y estados en memoria, pero delega el "Data Plane" (reenvío masivo de paquetes UDP de video/audio) a un binario externo nativo escrito exclusivamente en **Rust**.
-* **Pros:** Separación estricta de responsabilidades, concurrencia masiva segura gracias al modelo de Ownership de Rust, cero recolección de basura (Zero-cost abstractions), y cero interferencia con la API REST principal de Zenith.
-* **Cons:** Complejidad operativa al requerir orquestar el nodo Rust (SFU) junto a Zenith.
+- En una sala con 1 emisor y 1.000 espectadores, el servidor (una Selective Forwarding Unit, SFU) replica y enruta
+  cada paquete de vídeo 1.000 veces, en tiempo real.
+- Un runtime sobre V8 (Node.js, Deno) maneja bien la E/S asíncrona (WebSockets, HTTP), pero bloquea el event loop
+  y dispara la recolección de basura cuando tiene que procesar arrays binarios crudos a ese ritmo.
 
-## Decisión Adoptada
-Hemos decidido adoptar la **Opción 2: Separación de Planos usando Rust como motor Data Plane**.
+## Alternativas evaluadas
 
-Como ingenieros de sistemas a escala corporativa, el **Single Responsibility Principle (SRP)** también aplica a la topología de red:
-1. **Control Plane (Zenith en Deno):** Se encarga de quién entra, quién sale, grabar el estado en la base de datos y proveer la API WHIP/WHEP (`MediaStreamTrait`). *Nota Corporativa: Para el almacenamiento de estado en memoria ultra-rápido de los streams y el Media LiveQuery, la arquitectura recomienda el uso de **ScyllaDB** (el mismo motor usado por Discord para su infraestructura en tiempo real), garantizando velocidad extrema sin cuellos de botella.*
-2. **Data Plane (Zenith SFU en Rust vía FFI):** Manejará los túneles UDP crudos. Rust se acopla directamente al proceso de Deno usando **FFI (Foreign Function Interface)**. Al no levantar un servidor HTTP interno, eliminamos cualquier vector de ataque de red (como SSRF). Rust y Deno comparten el mismo espacio de memoria segura.
+### Opción 1: SFU en Deno/TypeScript
+
+Construir el reenvío dentro de Zenith con las API de Deno.
+
+- **A favor:** un solo binario, un solo ecosistema, despliegue sencillo.
+- **En contra:** CPU como cuello de botella, pausas del recolector de basura con carga alta y pocos espectadores
+  por nodo antes de que suba la latencia.
+
+### Opción 2: separar el plano de control del plano de datos
+
+Zenith hace de plano de control (autenticación, señalización SDP, permisos con JWT y estado en memoria) y delega
+el plano de datos (el reenvío de paquetes UDP de audio y vídeo) en un binario nativo escrito en **Rust**.
+
+- **A favor:** cada parte con una sola responsabilidad, concurrencia segura gracias al modelo de ownership de Rust,
+  sin recolector de basura y sin interferir con la API REST de Zenith.
+- **En contra:** hay que operar el SFU de Rust junto a Zenith.
+
+## Decisión
+
+Elegí la **opción 2: separar los planos, con Rust en el plano de datos**. La responsabilidad única también vale
+para la topología de red:
+
+1. **Plano de control (Zenith, en Deno):** decide quién entra y quién sale, guarda el estado en la base de datos y
+   sirve la API WHIP/WHEP (`MediaStreamTrait`). Para el estado en memoria de los streams y el Media LiveQuery, el
+   diseño proponía **ScyllaDB**, la base que usa Discord para sus mensajes.
+2. **Plano de datos (SFU de Zenith en Rust, por FFI):** maneja los túneles UDP. Rust se carga dentro del proceso
+   de Deno con **FFI (Foreign Function Interface)**. Como no levanta un servidor HTTP interno, no hay un puerto más
+   que proteger (por ejemplo, contra SSRF). Rust y Deno comparten el mismo proceso.
 
 ## Consecuencias
-- La compilación generará una librería dinámica (`.dll` o `.so`) nativa de Rust (`zenith_sfu`), en lugar de un ejecutable independiente.
-- El `MediaStreamTrait` de Zenith se convertirá en un orquestador que usa `Deno.dlopen` para conectarse a nivel de C-ABI (Application Binary Interface) con Rust.
-- **Protección FFI (Buenas Prácticas):** La interfaz binaria será protegida previniendo fugas de memoria (Memory Leaks) al gestionar la transferencia de punteros entre JS y C, garantizando que Rust capture sus propios "Panics" mediante `catch_unwind` para evitar que un fallo en WebRTC derribe el servidor principal de Deno.
-- Todo el proyecto está diseñado para eventualmente ser empaquetado y compilado como binarios nativos portables (Single Executable Applications) usando Rust y Deno Compile, garantizando despliegues DevOps sin dependencias externas.
+
+- La compilación produce una librería dinámica nativa (`.dll` o `.so`), `zenith_sfu`, en lugar de un ejecutable.
+- `MediaStreamTrait` pasa a orquestar: usa `Deno.dlopen` para hablar con Rust por la C-ABI (Application Binary
+  Interface).
+- **Protección de la frontera FFI:** la interfaz tiene que evitar fugas de memoria al pasar punteros entre JS y C, y
+  Rust captura sus propios panics con `catch_unwind` para que un fallo en WebRTC no tumbe el proceso de Deno.
+- El proyecto entero se pensó para empaquetarse como binarios nativos portables (Single Executable Applications)
+  con Rust y `deno compile`, sin dependencias externas en el despliegue.
 
 ---
 
-## Architecture Decision Record (ADR): Orquestación Modular e Inteligencia Artificial AIOps (Fase 9 - 14)
+## Segunda decisión: orquestación modular y agentes de IA (fases 9 a 14)
 
-## Contexto y Problema
-En las fases avanzadas de desarrollo, surgió la necesidad de dotar a Zenith de las siguientes capacidades de grado corporativo:
-1. **Topología Dinámica:** Capacidad de escalar diferentes módulos del servidor de forma asimétrica (ej: nodos dedicados solo a WebRTC, nodos dedicados solo a AI, nodos puramente HTTP).
-2. **Data Plane Inter-Nodo Seguro:** Necesidad de comunicación de clúster sub-milisegundo sin sobrecargar el Event Loop de Deno.
-3. **Agentes de IA (AIOps):** Integrar Modelos de Lenguaje (LLMs) para tareas de infraestructura y negocio sin arriesgar la seguridad del SO o comprometer la latencia de las peticiones HTTP concurrentes.
+## Contexto y problema
 
-## Decisiones Adoptadas
+En las fases 9 a 14 quise que Zenith tuviera:
 
-### 1. Inversión de Control mediante `barrits` (Dynamic Traits)
-*Decisión:* Reestructurar la base de Zenith para usar un patrón de *Traits* (vía la librería `@zuccadev-labs/barrits`).
-*Justificación:* Permite inyección de dependencias estricta. Al arrancar Zenith, se especifica una variable de entorno `ZENITH_TOPOLOGY`. Si el nodo se levanta como `runner`, Zenith NO cargará los middlewares HTTP ni el ruteador REST. Esto asegura que la memoria RAM se use estrictamente para la tarea requerida (Microservicios Puros).
+1. **Topología dinámica:** escalar módulos del servidor por separado (nodos solo para WebRTC, solo para IA o solo
+   HTTP).
+2. **Plano de datos entre nodos:** comunicación de clúster por debajo del milisegundo sin cargar el event loop de
+   Deno.
+3. **Agentes de IA para operación (AIOps):** usar modelos de lenguaje en tareas de infraestructura y de negocio sin
+   poner en riesgo el sistema operativo ni la latencia de las peticiones HTTP.
 
-### 2. Clúster ZeroMQ (CurveZMQ) en Rust FFI
-*Decisión:* Para la sincronización del estado del clúster y la ejecución remota de comandos, implementar `zenith-cluster` en Rust exponiendo una API FFI a Deno. 
-*Justificación:* HTTP(s) o gRPC sobre Node/Deno implican serialización pesada y sobrecarga de red. ZeroMQ escrito en Rust usando cifrado matemático de curvas elípticas (CurveZMQ) garantiza transferencias directas sobre TCP con cero recolección de basura, posibilitando envío de comandos Sysadmin entre servidores en microsegundos de manera blindada.
+## Decisiones adoptadas
 
-### 3. Aislamiento Zero-Trust para la Inteligencia Artificial (Deno Web Workers)
-*Decisión:* Ejecutar todos los Agentes de IA (`AITrait`) dentro de Deno Web Workers efímeros con permisos restringidos a nivel del Kernel (`--allow-net=openai.com` pero `--deny-read --deny-env --deny-run`).
-*Justificación:* Si un LLM (Ollama, GPT-4, Claude) es engañado mediante un Prompt Injection, no podrá ejecutar comandos de shell ni leer el sistema de archivos del host. Para interactuar con bases de datos, debe hacer una petición RPC (postMessage) al hilo Maestro, quien aplica un estricto Control de Acceso (ACL).
+### 1. Inversión de control con `barrits` (traits dinámicos)
 
-### 4. Desacoplamiento de AIOps Sysadmin (Zenith Agent CLI)
-*Decisión:* Extraer la lógica de gestión autónoma de clúster (reiniciar pods, leer logs de red) a un **CLI independiente (`zenith-agent`)**, fuera del núcleo del servidor Zenith.
-*Justificación:* Aplicar la filosofía UNIX. Si el servidor HTTP de Zenith colapsa por alto tráfico, un Agente IA alojado internamente también moriría. Al tener un CLI independiente corriendo en modo Demonio (`--daemon`), el agente puede despertar, monitorear la caída usando herramientas estandarizadas de *Function Calling* y reiniciar el servidor mediante el RunnerTrait.
+_Decisión:_ reestructurar la base de Zenith con traits, mediante la librería `@zuccadev-labs/barrits`.
+
+_Por qué:_ la inyección de dependencias queda explícita. Al arrancar, la variable de entorno `ZENITH_TOPOLOGY` dice
+qué es el nodo. Si arranca como `runner`, Zenith no carga los middlewares HTTP ni el router REST, y la memoria se
+dedica solo a la tarea del nodo.
+
+### 2. Clúster ZeroMQ (CurveZMQ) en Rust por FFI
+
+_Decisión:_ para sincronizar el estado del clúster y ejecutar comandos remotos, implementar `zenith-cluster` en Rust
+con una API FFI hacia Deno.
+
+_Por qué:_ HTTP(S) o gRPC desde Node o Deno suponen serialización pesada y más carga de red. ZeroMQ en Rust con
+cifrado de curva elíptica (CurveZMQ) transfiere directamente sobre TCP, sin recolector de basura, y permite enviar
+comandos de administración entre servidores en microsegundos y cifrados.
+
+### 3. Aislamiento de los agentes de IA (Web Workers de Deno)
+
+_Decisión:_ ejecutar los agentes de IA (`AITrait`) dentro de Web Workers efímeros de Deno con permisos restringidos
+(`--allow-net=openai.com`, pero `--deny-read --deny-env --deny-run`).
+
+_Por qué:_ si a un modelo (Ollama, GPT-4, Claude) le cuelan una inyección de prompt, no puede ejecutar comandos de
+shell ni leer el sistema de archivos. Para tocar la base de datos tiene que pedírselo por RPC (`postMessage`) al
+hilo principal, que aplica el control de acceso (ACL).
+
+### 4. Agente de operación fuera del servidor (CLI `zenith-agent`)
+
+_Decisión:_ sacar la gestión autónoma del clúster (reiniciar pods, leer logs de red) a un **CLI independiente
+(`zenith-agent`)**, fuera del núcleo de Zenith.
+
+_Por qué:_ la filosofía UNIX. Si el servidor HTTP de Zenith cae por exceso de tráfico, un agente alojado dentro cae
+con él. Un CLI aparte en modo demonio (`--daemon`) puede despertar, vigilar la caída con herramientas de function
+calling y reiniciar el servidor a través de `RunnerTrait`.

@@ -1,11 +1,17 @@
-# Zenith — C4 Architecture Model
+---
+description: "Modelo C4 de la arquitectura del servicio alojado que planeé: contexto, contenedores, componentes, flujo de código y topología de despliegue."
+tipo: explicacion
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../users/README.md).
+# Modelo C4 de la arquitectura
 
-> **Notation:** C4 model (Context, Containers, Components, Code)
-> **Format:** Mermaid (renders natively in GitHub, GitLab, Notion, Obsidian)
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../users/README.md).
 
-## Level 1 — System Context
+Sigue la notación C4 (contexto, contenedores, componentes, código) y dibuja cada nivel con Mermaid.
+
+## Nivel 1: contexto del sistema
 
 ```mermaid
 graph LR
@@ -30,7 +36,7 @@ graph LR
     Zenith -->|Auth| Keycloak[Keycloak / Zitadel]
 ```
 
-## Level 2 — Container
+## Nivel 2: contenedores
 
 ```mermaid
 graph TB
@@ -86,7 +92,7 @@ graph TB
     Files --> Audit
 ```
 
-## Level 3 — Component (Auth trait)
+## Nivel 3: componentes (pieza de autenticación)
 
 ```mermaid
 graph TB
@@ -110,7 +116,7 @@ graph TB
     ACL --> MongoACL[(MongoDB)]
 ```
 
-## Level 4 — Code (CRUD request flow)
+## Nivel 4: código (flujo de una petición CRUD)
 
 ```mermaid
 sequenceDiagram
@@ -137,7 +143,7 @@ sequenceDiagram
     CRUD-->>Client: 201 { objectId, createdAt }
 ```
 
-## Deployment topology
+## Topología de despliegue
 
 ```mermaid
 graph TB
@@ -173,7 +179,7 @@ graph TB
     Pod3 --> Mongo2
 ```
 
-## Data flow — file upload
+## Flujo de datos: subida de un archivo
 
 ```mermaid
 sequenceDiagram
@@ -195,7 +201,7 @@ sequenceDiagram
     API-->>App: 201 { name, url }
 ```
 
-## Data flow — cloud function
+## Flujo de datos: función de Cloud Code
 
 ```mermaid
 sequenceDiagram

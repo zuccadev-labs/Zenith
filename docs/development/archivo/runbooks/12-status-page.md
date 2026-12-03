@@ -1,38 +1,46 @@
-# Zenith — Status Page
+---
+description: "Página de estado que planeé para el servicio alojado: componentes, estados, plantilla de incidente y reglas de comunicación."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Página de estado de Zenith
 
-> **Live:** https://status.zenith.io
-> **Tool:** Statuspage.io (or self-hosted Cachet)
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## Components
+La página iba a estar en https://status.zenith.io, con Statuspage.io o, como alternativa, Cachet alojado por mí.
 
-| Component               | Description                                   | Impact if down            |
-| ----------------------- | --------------------------------------------- | ------------------------- |
-| **API — us-east-1**     | Primary region API                            | US customers affected     |
-| **API — us-west-2**     | Secondary region API                          | US-west customers         |
-| **API — eu-west-1**     | European region API                           | EU customers affected     |
-| **API — ap-southeast-1**| Asian region API                              | APAC customers affected   |
-| **Dashboard**           | Admin dashboard at admin.zenith.io            | Admin operations slowed   |
-| **WebSocket**           | Real-time queries                             | Live queries fail         |
-| **Push — APNs**         | Apple Push Notification service               | iOS push fails            |
-| **Push — FCM**          | Firebase Cloud Messaging                      | Android push fails         |
-| **Push — Web**          | Web Push                                      | Web push fails            |
-| **File storage**        | S3 uploads + downloads                        | Files unavailable         |
-| **Backups**             | MongoDB PITR + S3 cross-region               | Restore degraded          |
-| **Vault**               | HashiCorp Vault (HA cluster)                  | Secret rotation fails     |
-| **Status page itself**  | https://status.zenith.io                     | Customer comms degraded   |
+## Componentes
 
-## Incident status values
+| Componente                     | Descripción                                | Impacto si cae                           |
+| ------------------------------ | ------------------------------------------ | ---------------------------------------- |
+| **API — us-east-1**            | API de la región primaria                  | Clientes de EE. UU. afectados            |
+| **API — us-west-2**            | API de la región secundaria                | Clientes del oeste de EE. UU.            |
+| **API — eu-west-1**            | API de la región europea                   | Clientes de la UE afectados              |
+| **API — ap-southeast-1**       | API de la región asiática                  | Clientes de Asia-Pacífico afectados      |
+| **Panel**                      | Panel de administración en admin.zenith.io | Operaciones de administración más lentas |
+| **WebSocket**                  | Consultas en tiempo real                   | Fallan las live queries                  |
+| **Push — APNs**                | Apple Push Notification service            | Falla el push de iOS                     |
+| **Push — FCM**                 | Firebase Cloud Messaging                   | Falla el push de Android                 |
+| **Push — Web**                 | Web Push                                   | Falla el push web                        |
+| **Almacenamiento de archivos** | Subidas y descargas a S3                   | Archivos no disponibles                  |
+| **Copias de seguridad**        | MongoDB PITR + S3 entre regiones           | Restauración degradada                   |
+| **Vault**                      | HashiCorp Vault (clúster HA)               | Falla la rotación de secretos            |
+| **La propia página de estado** | https://status.zenith.io                   | Comunicación con clientes degradada      |
 
-- 🟢 **Operational** — no issues
-- 🟡 **Degraded performance** — slower than usual, no errors
-- 🟠 **Partial outage** — some customers affected
-- 🔴 **Major outage** — full outage, all customers affected
-- 🔵 **Maintenance** — scheduled maintenance window
-- ⚪ **Under maintenance** — planned work in progress
+## Estados de un incidente
 
-## Status page template (per incident)
+| Estado                   | Significado                                  |
+| ------------------------ | -------------------------------------------- |
+| **Operational**          | Sin problemas                                |
+| **Degraded performance** | Más lento de lo habitual, sin errores        |
+| **Partial outage**       | Algunos clientes afectados                   |
+| **Major outage**         | Caída completa, todos los clientes afectados |
+| **Maintenance**          | Ventana de mantenimiento programada          |
+| **Under maintenance**    | Trabajo planificado en curso                 |
+
+## Plantilla de la página por incidente
 
 ```markdown
 ## [SEV-1] Elevated error rates on API — us-east-1
@@ -65,6 +73,7 @@ Post-mortem will be published within 5 business days at
 <https://zenith.io/incidents/2026-06-06-sev1>.
 
 We're adding two follow-up items:
+
 - Auto-detect connection pool exhaustion (5 min → 1 min detection)
 - Quorum-based failover with at least 2 healthy secondaries
 
@@ -73,13 +82,15 @@ We're adding two follow-up items:
 Subscribe to component updates at <https://status.zenith.io/subscribe>.
 ```
 
-## Communication rules
+El incidente de la plantilla es un ejemplo inventado, no uno ocurrido.
 
-- **First update:** within 15 min of detection.
-- **Updates:** every 30 min for SEV-1, every 1 h for SEV-2.
-- **Resolution update:** within 15 min of fix.
-- **Post-mortem:** within 5 business days.
-- **Proactive notification:** for any change that may affect customers
-  (maintenance, security, performance).
-- **Avoid jargon:** customers are engineers, not SREs.
-- **Be honest:** if we don't know, say "we don't know yet".
+## Reglas de comunicación
+
+- **Primera actualización:** en los 15 min siguientes a la detección.
+- **Actualizaciones:** cada 30 min en SEV-1 y cada hora en SEV-2.
+- **Actualización de resolución:** en los 15 min siguientes al arreglo.
+- **Post-mortem:** en 5 días laborables.
+- **Aviso proactivo:** ante cualquier cambio que pueda afectar a los clientes (mantenimiento, seguridad,
+  rendimiento).
+- **Sin jerga:** los clientes son ingenieros, no SRE.
+- **Con honestidad:** si no se sabe algo, se dice «aún no lo sabemos».

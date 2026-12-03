@@ -10,29 +10,29 @@ hasta que pasa contra servicios reales, no solo en pruebas unitarias; este docum
 
 ## Qué ejecuta el CI
 
-| Trabajo de `.github/workflows/ci.yml` | Qué hace |
-|---|---|
-| `engine` | Formato, lint, tipos y pruebas unitarias del motor con `deno.lock` congelado; publicación simulada en JSR |
-| `integration` | Integración contra MongoDB 9.0.8 (standalone y replica set), SurrealDB 4 y Vault 2 con TLS; también la prueba de carga |
-| `e2e-engine-auth` | Punta a punta con engine-auth real. Solo corre con la variable de repositorio `ZUTOOL_E2E=true` y dos deploy keys de solo lectura: la de zutool (`ZUTOOL_DEPLOY_KEY`), que se trae en el commit `ZUTOOL_REF`, y la de `zuccadev-labs/engines` (`ENGINES_DEPLOY_KEY`), de donde cargo toma las piezas universales. Los dos repositorios son privados |
-| `cli` | Formato, tipos y pruebas del CLI, `zen init` y `zen dev` de punta a punta, publicación simulada y `tools/docs-coverage.ts` |
-| `sdk` | `npm ci`, tipos y pruebas (`npm test`) del SDK de cliente |
-| `image` | Build de la imagen, Trivy, SBOM, firma y publicación en el registro propio |
-| `chart` | Helm lint y render, kubeconform, promtool sobre las alertas |
-| `terraform` | `terraform fmt -check` y `validate` del módulo de AWS (a través de `envs/prod`), sin credenciales |
-| `security` | gitleaks sobre todo el historial, Semgrep, zizmor, actionlint, hadolint, Trivy config, Checkov y OSV-Scanner |
+| Trabajo de `.github/workflows/ci.yml` | Qué hace                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine`                              | Formato, lint, tipos y pruebas unitarias del motor con `deno.lock` congelado; publicación simulada en JSR                                                                                                                                                                                                                                           |
+| `integration`                         | Integración contra MongoDB 9.0.8 (standalone y replica set), SurrealDB 4 y Vault 2 con TLS; también la prueba de carga                                                                                                                                                                                                                              |
+| `e2e-engine-auth`                     | Punta a punta con engine-auth real. Solo corre con la variable de repositorio `ZUTOOL_E2E=true` y dos deploy keys de solo lectura: la de zutool (`ZUTOOL_DEPLOY_KEY`), que se trae en el commit `ZUTOOL_REF`, y la de `zuccadev-labs/engines` (`ENGINES_DEPLOY_KEY`), de donde cargo toma las piezas universales. Los dos repositorios son privados |
+| `cli`                                 | Formato, tipos y pruebas del CLI, `zen init` y `zen dev` de punta a punta, publicación simulada y `tools/docs-coverage.ts`                                                                                                                                                                                                                          |
+| `sdk`                                 | `npm ci`, tipos y pruebas (`npm test`) del SDK de cliente                                                                                                                                                                                                                                                                                           |
+| `image`                               | Build de la imagen, Trivy, SBOM, firma y publicación en el registro propio                                                                                                                                                                                                                                                                          |
+| `chart`                               | Helm lint y render, kubeconform, promtool sobre las alertas                                                                                                                                                                                                                                                                                         |
+| `terraform`                           | `terraform fmt -check` y `validate` del módulo de AWS (a través de `envs/prod`), sin credenciales                                                                                                                                                                                                                                                   |
+| `security`                            | gitleaks sobre todo el historial, Semgrep, zizmor, actionlint, hadolint, Trivy config, Checkov y OSV-Scanner                                                                                                                                                                                                                                        |
 
 Aparte, `.github/workflows/codeql.yml` pasa CodeQL (`javascript-typescript`) por el TypeScript del monorepo en cada
 pull request, en cada push a `main` y cada lunes.
 
 ## Niveles
 
-| Nivel | Qué prueba | Dónde |
-|---|---|---|
-| Unitarias | Módulos aislados, con dobles (`tests/unit/_fake_db.ts`) | Local y CI |
-| Integración | Adaptadores contra MongoDB 9.0.8 (standalone y replica set), SurrealDB y Vault | Local y CI |
+| Nivel         | Qué prueba                                                                                                                                                                                                               | Dónde                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Unitarias     | Módulos aislados, con dobles (`tests/unit/_fake_db.ts`)                                                                                                                                                                  | Local y CI                                                        |
+| Integración   | Adaptadores contra MongoDB 9.0.8 (standalone y replica set), SurrealDB y Vault                                                                                                                                           | Local y CI                                                        |
 | Punta a punta | `createZenithApp` con MongoDB y engine-auth reales, peticiones HTTP y comprobación en la base (`tests/integration/pieces-e2e.test.ts`, `boot.test.ts`, `engine-auth.test.ts`, `classes.test.ts`, `realtime-e2e.test.ts`) | Local, y CI con `ZUTOOL_E2E` (necesita el binario de engine-auth) |
-| Imagen | Build, escaneo de Trivy y arranque del contenedor con MongoDB y ScyllaDB | CI (build y Trivy) y local (arranque) |
+| Imagen        | Build, escaneo de Trivy y arranque del contenedor con MongoDB y ScyllaDB                                                                                                                                                 | CI (build y Trivy) y local (arranque)                             |
 
 Dos pruebas unitarias cubren motores de zutool sin el motor real:
 
@@ -49,12 +49,12 @@ Dos pruebas unitarias cubren motores de zutool sin el motor real:
 cd zenith-backend && TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --unstable-kv tests/unit/cells-*.test.ts
 ```
 
-| Suite | Qué cubre |
-|---|---|
-| `cells-local` | Ids, puerta de entrada, `blockConcurrencyWhile`, hibernación, alarmas, almacenamiento, SQL, transacciones y límites |
-| `cells-bindings` | KV, Queue, `Zen.Cells` y las rutas de administración |
-| `cells-agents` | Agentes sobre celdas |
-| `cells-celld` | Proyecto generado, router, cliente HTTP y una prueba de punta a punta contra `celld dev` |
+| Suite            | Qué cubre                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `cells-local`    | Ids, puerta de entrada, `blockConcurrencyWhile`, hibernación, alarmas, almacenamiento, SQL, transacciones y límites |
+| `cells-bindings` | KV, Queue, `Zen.Cells` y las rutas de administración                                                                |
+| `cells-agents`   | Agentes sobre celdas                                                                                                |
+| `cells-celld`    | Proyecto generado, router, cliente HTTP y una prueba de punta a punta contra `celld dev`                            |
 
 La prueba de punta a punta de `cells-celld` se salta sin `CELLD_BIN` y `ESBUILD_DIR` (o sus copias en
 `$HOME/.cache/zutool-tmp/celld-bin`).
@@ -122,13 +122,13 @@ que `lab-infra/docker/docker-compose.yml`. Todo sale del entorno, sin direccione
 biblioteca de engine-auth; si falta cualquiera, sus 20 pruebas se omiten.
 
 ```bash
-docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.3.6 \
+docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.4.0 \
   --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
 docker run -d --rm --name zenith-it-lux -p 127.0.0.1:29079:6379 -e LUX_BIND_HOST=0.0.0.0 -e LUX_PASSWORD=$LUXPW \
   ghcr.io/lux-db/lux:0.37.1
 docker run -d --rm --name zenith-it-rustfs -p 127.0.0.1:29000:9000 -e "RUSTFS_VOLUMES=/data/rustfs{0..3}" \
   -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_ADDRESS=0.0.0.0:9000 -e RUSTFS_ACCESS_KEY=zenithlab \
-  -e RUSTFS_SECRET_KEY=$RSK rustfs/rustfs:1.0.6
+  -e RUSTFS_SECRET_KEY=$RSK rustfs/rustfs:1.0.7
 export ZENITH_MASTER_KEY=$(openssl rand -hex 40) MONGO_URI="mongodb://127.0.0.1:27999/lab?directConnection=true" \
   SCYLLA_URI=127.0.0.1:29042 RUSTFS_URI=http://127.0.0.1:29000 RUSTFS_ACCESS_KEY=zenithlab RUSTFS_SECRET_KEY=$RSK \
   REDIS_URI="redis://:$LUXPW@127.0.0.1:29079"
@@ -137,6 +137,7 @@ export ZENITH_MASTER_KEY=$(openssl rand -hex 40) MONGO_URI="mongodb://127.0.0.1:
 ## Carga y fallos
 
 `tests/integration/stress.test.ts` (con `ZENITH_STRESS=1`, el replica set y `ZENITH_STRESS_MONGO_CONTAINER`):
+
 - **Cola:** 3 instancias procesan 600 trabajos sobre el mismo MongoDB. El 10 % falla una vez y MongoDB se pausa
   3 s en mitad de la ejecución.
 - **Webhooks:** 300 mensajes, con un receptor que rechaza el 20 %.
@@ -149,9 +150,9 @@ Durante la pausa el driver de MongoDB espera en lugar de fallar, y el trabajo co
 
 ```bash
 docker build -t zenith-backend:local zenith-backend/
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image \
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
   --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 zenith-backend:local
-docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.3.6 \
+docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.4.0 \
   --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
 docker run -d --name zenith-smoke --network host --read-only --tmpfs /tmp:exec -v zenith-smoke-data:/data \
   -e APP1_MASTER_KEY=$(openssl rand -hex 40) -e APP2_MASTER_KEY=$(openssl rand -hex 40) \
@@ -169,13 +170,13 @@ el usuario `zenith` no puede escribir.
 Arrancan el servidor multi-app del monorepo (`src/mod.ts` con `apps.config.ts`), el mismo que la imagen; un
 proyecto propio arranca con `zen dev` y `zen compile`.
 
-| Tarea | Qué hace |
-|---|---|
-| `deno task dev` | `src/mod.ts --mode=development` con `--watch` |
-| `deno task start` | `src/mod.ts --mode=production` |
-| `deno task compile` (alias `build`) | El binario de la imagen, con las mismas opciones que el `Dockerfile`, en `bin/zenith-server` |
-| `deno task lab:up`, `lab:down` | `docker compose` sobre `lab-infra/docker/docker-compose.yml` |
-| `deno task verify` | `deno lint src/`, `deno check` de `src/` y todas las pruebas (las que necesitan servicios se omiten sin ellos) |
+| Tarea                               | Qué hace                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `deno task dev`                     | `src/mod.ts --mode=development` con `--watch`                                                                  |
+| `deno task start`                   | `src/mod.ts --mode=production`                                                                                 |
+| `deno task compile` (alias `build`) | El binario de la imagen, con las mismas opciones que el `Dockerfile`, en `bin/zenith-server`                   |
+| `deno task lab:up`, `lab:down`      | `docker compose` sobre `lab-infra/docker/docker-compose.yml`                                                   |
+| `deno task verify`                  | `deno lint src/`, `deno check` de `src/` y todas las pruebas (las que necesitan servicios se omiten sin ellos) |
 
 `apps.config.ts` necesita `APP1_MASTER_KEY` y `APP2_MASTER_KEY` (64 caracteres o más), `MONGO_URI` y
 `SCYLLA_URI`. `MONGO_URI` es el servidor de las dos apps: cada una usa la base con el nombre de su `appId`.
@@ -235,7 +236,7 @@ La primera vez (2026-11-11) destapó fallos que ninguna validación estática ve
 ## Lo que no he comprobado
 
 - **Terraform contra AWS:** el CI pasa `fmt` y `validate` sin credenciales; nunca he ejecutado `terraform plan` ni
-  `apply` en una cuenta.
+  `apply` en una cuenta, tampoco tras pasar al proveedor AWS 6 y a los módulos nuevos (`eks` 21, `iam` 6).
 - **El chart en un clúster gestionado** (EKS u otro) con varias réplicas: lo he desplegado en kind, no en un clúster
   de producción.
 - **ScyllaDB y Stripe reales:** las pruebas usan un cliente simulado

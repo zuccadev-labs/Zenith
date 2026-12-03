@@ -1,53 +1,62 @@
 ---
-description: "Investigación previa al código actual: Diseño del Sistema de Esquemas y Soporte Blockchain."
+description: "Investigación previa al código actual: los esquemas heredados de Parse Server y los dos tipos de campo para web3 que añadí."
 tipo: investigacion
 estado: histórica
 ---
 
-# Diseño del Sistema de Esquemas y Soporte Blockchain
+# ¿Cómo pensaba los esquemas y los tipos para blockchain?
 
 > **Nota del 2026-11-26.** La escribí antes del código actual: sus imports y rutas (`@zenith/core`, `src/cli/`…)
 > no son los de hoy. La dejo porque explica de dónde salen varias decisiones. Lo vigente está en
 > [Usar Zenith](../../users/README.md).
 
-Este documento detalla la arquitectura de inferencia y validación de tipos del motor Zenith, combinando la flexibilidad de Parse Server con soporte de primera clase para la Web3 y la era de la IA.
+Los esquemas de Zenith son los de Parse Server: las mismas clases base, los mismos tipos de campo y un tipo que no
+cambia una vez registrado. Encima añadí dos tipos para web3, `BlockchainAddress` y `EncryptedKey`, con una regla:
+Zenith no guarda nunca una clave privada en claro.
 
-## 1. Clases Base de Parse Integradas
+## Lo que me planteé
 
-Para mantener retrocompatibilidad y adoptar 10 años de estabilidad probada, Zenith hereda las colecciones por defecto de Parse con sus columnas estrictas:
+Cómo inferir y validar los tipos en el motor sin perder la compatibilidad con Parse Server y, a la vez, dar soporte
+de primera clase a aplicaciones web3, al estilo de lo que hizo Moralis con Parse.
+
+## Qué decidí
+
+### Las clases base de Parse
+
+Para mantener la compatibilidad y aprovechar diez años de estabilidad, Zenith adopta las colecciones por defecto de
+Parse con sus columnas:
 
 - **`_User`**: `username`, `password` (protegido), `email`, `emailVerified`, `authData`.
 - **`_Role`**: `name`, `users` (Relation a `_User`), `roles` (Relation a `_Role`).
 - **`_Session`**: `user` (Pointer a `_User`), `sessionToken`, `installationId`, `expiresAt`.
 - **`_Installation`**: `installationId`, `deviceToken`, `deviceType`, `pushType`.
 
-Cualquier intento de crear un objeto en estas colecciones sin respetar los tipos originales será rechazado automáticamente por el `SchemaTrait`.
+`SchemaTrait` rechaza cualquier objeto de estas colecciones que no respete los tipos originales.
 
-## 2. Soporte Extendido de Tipos de Datos (Parse Clásico)
+### Los tipos de Parse
 
-Al igual que Parse, cada campo se adhiere a un tipo estricto. Una vez registrado, su mutación a otro tipo está bloqueada (evitando corrupción de datos en DB NoSQL como MongoDB o ScyllaDB):
+Como en Parse, cada campo tiene un tipo y, una vez registrado, no se puede cambiar a otro, para no corromper datos
+en una base NoSQL como MongoDB o ScyllaDB:
+
 - `String`, `Number`, `Boolean`, `Date`, `Object`, `Array`
-- `Pointer` (Relación 1:1, N:1 extendida con `databaseId` en Zenith)
-- `Relation` (Relación N:N)
-- `GeoPoint` (Soporte nativo para coordenadas y búsquedas radiales)
-- `File` (Referencias a RustFS/S3)
-- `Bytes` (Datos binarios)
+- `Pointer` (relación 1:1 y N:1; en Zenith, con `databaseId`)
+- `Relation` (relación N:N)
+- `GeoPoint` (coordenadas y búsquedas por radio)
+- `File` (referencias a RustFS o S3)
+- `Bytes` (datos binarios)
 
-## 3. Soporte Nativo Web3 (Nuevos Tipos Blockchain)
+### Dos tipos para web3
 
-Para hacer que Zenith no solo sea el sucesor de Parse, sino el estándar de la era Web3, hemos extendido el sistema de esquemas con tipos nativos para contratos inteligentes y carteras:
+**`BlockchainAddress`** deriva de `String` y valida el formato: un cliente no puede guardar `"hola mundo"` en un
+campo de este tipo. El trait de esquemas comprueba la expresión regular o la suma de verificación (hexadecimal
+`0x…` de Ethereum, Base58 de Solana).
 
-### `BlockchainAddress`
-Un tipo especializado derivado de `String` que implementa validaciones criptográficas. Un cliente no puede guardar `"hola mundo"` en un campo definido como `BlockchainAddress`. El Trait de esquemas verificará expresiones regulares o sumas de comprobación (ej. Formato hexadecimal de Ethereum `0x...` o Base58 de Solana).
+**`EncryptedKey`** es un `Object` para guardar claves privadas sin custodiarlas. La regla: Zenith no guarda nunca
+una clave privada expuesta, ni un token estático que la descifre.
 
-### `EncryptedKey` (Arquitectura Non-Custodial)
-Un tipo complejo (`Object`) diseñado para proteger llaves privadas. 
-**Regla de Oro:** Zenith jamás almacenará llaves privadas expuestas ni tokens estáticos que desencripten la llave directamente en el schema.
+El SDK del cliente genera la clave privada, la cifra en local con la contraseña o la biometría del usuario (con una
+KDF) y envía al backend solo el cifrado. El esquema exige esta estructura:
 
-#### Flujo de Inserción:
-El SDK del Frontend será responsable de generar la llave privada, encriptarla localmente usando la contraseña o biométricos del usuario (KDF), y enviar **solo la bóveda encriptada (Ciphertext)** al backend.
-
-El esquema en Zenith asegurará la estructura:
 ```json
 {
   "type": "EncryptedKey",
@@ -57,7 +66,20 @@ El esquema en Zenith asegurará la estructura:
   "mac": "..."
 }
 ```
-*Si un objeto se define como `EncryptedKey`, se aplicará automáticamente un mecanismo de `protectedFields` (similar al `password` de `_User`) para que no se devuelva nunca por error en un query abierto sin los ACLs adecuados.*
 
-## 4. Inmutabilidad en Producción
-A través de `zen.config.ts`, la variable `allowClientClassCreation` determinará si el sistema es "Elástico" o "Rígido". Si está en `false`, el servidor leerá la colección `_SCHEMA` en memoria y actuará como un motor SQL estricto, ideal para infraestructura de gran corporación con migraciones controladas.
+Un campo `EncryptedKey` entra automáticamente en `protectedFields`, como `password` en `_User`, para que no salga
+por error en una consulta abierta sin las ACL adecuadas.
+
+### Esquema elástico o rígido
+
+En `zen.config.ts`, `allowClientClassCreation` decide si el sistema es elástico o rígido. Con `false`, el servidor
+carga la colección `_SCHEMA` en memoria y se comporta como un motor SQL estricto, pensado para equipos que migran
+el esquema de forma controlada.
+
+## Lo que no he comprobado
+
+- `BlockchainAddress` y `EncryptedKey` están declarados como tipos de campo en
+  `zenith-backend/src/core/schema.types.ts`; no he comprobado que la validación de direcciones ni el paso a
+  `protectedFields` estén implementados como cuento aquí.
+- `allowClientClassCreation` existe en la configuración (`core/types.ts`); no he revisado que el modo rígido cargue
+  `_SCHEMA` como describo.

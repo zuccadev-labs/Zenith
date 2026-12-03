@@ -1,19 +1,13 @@
 ---
-description: "ADR-019 — La celda (Durable Object) como unidad estándar de trabajo con estado, local o sobre celld."
+description: "La celda (Durable Object) es la unidad estándar del trabajo con estado de Zenith, con un proveedor local y otro sobre celld."
 tipo: adr
 estado: aceptada
+fecha: 2026-11-19
 ---
 
 # ADR-019 — La celda (Durable Object) como unidad estándar de trabajo con estado, local o sobre celld
 
-> **Estado:** Aceptada (fase 1 implementada; proveedor `celld` experimental)
-> **Fecha:** 2026-11-19
-> **Deciders:** product owner de Zenith, equipo de backend
-> **Supersedes:** none
-> **Related:** `zenith-backend/src/traits/cells/*`, `src/traits/agents/adk.agents.trait.ts`,
-> `tests/unit/cells-*.test.ts`, [docs/architecture/cells.md](../../users/07-celdas.md),
-> [ADR-013](./13-composition-and-access.md), [ADR-017](./17-webhooks-hooks-event-bus.md);
-> celld 0.6.3 (https://celld.dev, https://github.com/denoland/celld, Apache-2.0)
+> La fase 1 está implementada; el proveedor `celld` es experimental.
 
 ## Contexto
 
@@ -34,7 +28,7 @@ Cada objeto es una **celda**: un actor de un solo hilo con su propia base de dat
 en unos 4 ms. El estado vive en un bucket S3, GCS o Azure, y se despliega con `celld deploy` desde un
 `wrangler.json`. Encima ofrece KV, Queues, D1, R2, Workflows y Cron, todos construidos sobre celdas.
 
-El product owner pidió que celld sea el motor de uso y el estándar de todo en Zenith, empezando por los agentes.
+Quiero que celld sea el motor de uso y el estándar de todo en Zenith, empezando por los agentes.
 
 ### Qué tiene celld y qué tenía Zenith
 
@@ -47,7 +41,7 @@ El product owner pidió que celld sea el motor de uso y el estándar de todo en 
 | Hibernación y desalojo por inactividad                              | —                                                              | Hibernación tras `hibernateAfterMs`; vuelve desde SQLite                                                                   |
 | Límites de residencia y por objeto                                  | —                                                              | `maxResidentCells` (LRU), `maxStorageBytesPerCell`, 30 s en `blockConcurrencyWhile`                                        |
 | Propiedad por escritura condicional en bucket, época, _failover_    | `federation` (CRDT LWW) y gRPC/ZeroMQ, sin escritor único      | Un proceso por directorio en `local`. Lo distribuido es `celld`                                                            |
-| Replicación LTX y RPO 0                                             | Copias de Mongo ([ADR-010](./10-backup-strategy.md))        | `local`: WAL con `synchronous=FULL` en disco local. `celld`: el bucket                                                     |
+| Replicación LTX y RPO 0                                             | Copias de Mongo ([ADR-010](./10-backup-strategy.md))           | `local`: WAL con `synchronous=FULL` en disco local. `celld`: el bucket                                                     |
 | KV                                                                  | `cache` (LRU/Redis) y `Zen.Config` (Deno KV)                   | Binding `KVNamespace` sobre una celda por espacio, como celld                                                              |
 | Queues                                                              | `queue` (`_Job`, reintentos, DLQ)                              | Binding `Queue` y consumidor `queue(batch, env)` sobre `queue`                                                             |
 | R2                                                                  | `storage`/`files` (RustFS/S3)                                  | Pendiente: binding R2 sobre `storage`                                                                                      |
@@ -104,7 +98,7 @@ El product owner pidió que celld sea el motor de uso y el estándar de todo en 
    El contexto de la petición llega a las herramientas por referencia, no por RPC. `AgentSessionCell` solo
    depende de `env.AGENT_RUNTIME`, así que la misma clase puede ir a celld.
 
-## Migración del trait de agentes
+### Migración del trait de agentes
 
 - **`ZenithADKAgents`:** `run(agentId, input, ctx, sessionId)` toma el camino de la celda cuando existe `cells`.
   Conserva la forma del resultado y añade `turn` y `backend: "cells"`. `ADKSession.messages` sigue escribiéndose,
@@ -117,7 +111,7 @@ El product owner pidió que celld sea el motor de uso y el estándar de todo en 
 - **Sesiones anteriores en `ADKSession`:** no se copian. Su historial no llegaba al modelo, y la celda empieza
   vacía con el mismo `sessionId`.
 
-## Seguridad
+### Seguridad
 
 - **Aislamiento:**
   - en `local`, el código de una celda corre en el mismo isolate que Zenith: las celdas son código de confianza
@@ -143,86 +137,60 @@ El product owner pidió que celld sea el motor de uso y el estándar de todo en 
 - **Binario:** celld se verifica con su atestación de procedencia (`gh attestation verify --repo denoland/celld`)
   y se instala fuera del sistema. Zenith no lo descarga.
 
-## Alternativas consideradas
+## Opciones consideradas
 
-### Seguir con la base común más bloqueos
-
-Un documento por sesión en Mongo con `updateIf` (concurrencia optimista) y reintentos.
-
-**Pros:**
-
-- No añade piezas.
-
-**Cons:**
-
-- Cada turno pasa por la base común, con reintentos bajo contención.
-- No hay alarmas ni hibernación.
-- No resuelve salas, limitadores ni flujos.
-- No es portable a celld ni a Cloudflare.
-
-### Adoptar celld como único runtime desde ya
-
-Todo el estado de celdas en una flota celld, sin proveedor local.
-
-**Pros:**
-
-- Distribuido y con _failover_ desde el primer día.
-
-**Cons:**
-
-- Obliga a tener un bucket y nodos celld incluso en desarrollo y en instalaciones de un nodo.
-- Las celdas no ven las capacidades en proceso de Zenith (IA, `db`) sin _service bindings_, que aún no existen.
-- celld es beta (0.6.3).
-
-### API propia de actores
-
-Una interfaz de Zenith distinta de la de Durable Objects.
-
-**Pros:**
-
-- Libertad de diseño.
-
-**Cons:**
-
-- No es portable.
-- Reinventa semánticas (_input gate_, alarmas) que celld y Cloudflare ya definen y prueban.
+| Opción                                                                                                                       | A favor                                                                         | En contra                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Celdas con la superficie de Durable Objects, proveedor `local` y `celld` (la elegida)                                        | Portable a celld y a Cloudflare; funciona en desarrollo y en un nodo sin bucket | `local` no es distribuido; `celld` sigue siendo experimental                                                                                                                                                                    |
+| Seguir con la base común más bloqueos: un documento por sesión en Mongo con `updateIf` (concurrencia optimista) y reintentos | No añade piezas                                                                 | Cada turno pasa por la base común, con reintentos bajo contención. No hay alarmas ni hibernación. No resuelve salas, limitadores ni flujos. No es portable a celld ni a Cloudflare                                              |
+| Adoptar celld como único runtime desde ya, sin proveedor local                                                               | Distribuido y con _failover_ desde el primer día                                | Obliga a tener un bucket y nodos celld incluso en desarrollo y en instalaciones de un nodo. Las celdas no ven las capacidades en proceso de Zenith (IA, `db`) sin _service bindings_, que aún no existen. celld es beta (0.6.3) |
+| Una API propia de actores, distinta de la de Durable Objects                                                                 | Libertad de diseño                                                              | No es portable. Reinventa semánticas (_input gate_, alarmas) que celld y Cloudflare ya definen y prueban                                                                                                                        |
 
 ## Consecuencias
 
-### Positivas
+**Positivas:**
 
 - Las sesiones de agentes tienen memoria real y orden por sesión, y una sesión inactiva no ocupa memoria.
-- Una clase de celda se mueve de `local` a celld o a Cloudflare sin reescribirse. Lo comprueba la prueba
-  _end-to-end_ contra celld 0.6.3: la misma clase de `tests/fixtures/cells/counter-cell.js` corre en los dos
-  proveedores, con 25 llamadas concurrentes serializadas, `fetch`, alarma y persistencia tras reiniciar el nodo.
+- Una clase de celda se mueve de `local` a celld o a Cloudflare sin reescribirse (ver Verificación).
 - KV y Queues se integran con la cola duradera existente, en lugar de duplicarla.
 
-### Negativas
+**Negativas:**
 
 - **`local` no es distribuido:** dos procesos no deben compartir `dir`. Para varios nodos hace falta celld.
-- **Semántica más débil que la de celld** (ver [cells.md](../../users/07-celdas.md#diferencias)):
+- **Semántica más débil que la de celld** (ver [Celdas](../../users/07-celdas.md#diferencias)):
   - no hay _output gate_ porque no hace falta: cada escritura ya está en disco al volver;
   - el _input gate_ es por macrotarea;
   - la durabilidad es la del disco local, no la de un bucket.
 - **Limitaciones del proveedor `celld` en esta fase:** el RPC viaja como JSON, sin `Map`, `Date` ni binarios;
   `newUniqueId()` es asíncrono (`newUniqueIdAsync`); y cada módulo de celda debe ser autocontenido.
 
-### Neutrales
+**Neutrales:**
 
 - Pieza nueva en el catálogo: `cells` (`features.cells`), con `config.cells` y la variable `ZENITH_CELLS_DIR`.
 - `swagger.json` incluye las rutas nuevas.
 
-## Lo que NO está hecho
+**Pendiente:**
 
-- **Proveedor `celld` en producción:** no se ha probado `celld deploy` contra un bucket real ni una flota de varios
-  nodos. La prueba usa `celld dev`, un nodo con almacén local. Por eso sigue siendo experimental.
-- **Celdas en celld con capacidades de Zenith:** faltan _service bindings_ de vuelta a Zenith (IA, `db`, herramientas).
-  Hasta entonces, `AgentSessionCell` solo corre en celld si se le da otro `AGENT_RUNTIME`.
+- **Celdas en celld con capacidades de Zenith:** faltan _service bindings_ de vuelta a Zenith (IA, `db`,
+  herramientas). Hasta entonces, `AgentSessionCell` solo corre en celld si se le da otro `AGENT_RUNTIME`.
 - **Bindings:** faltan R2 sobre `storage`, Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets.
   En celld no hay KV ni Queue cableados.
 - **Migraciones:** de `realtime` (salas), `ratelimit`, `workflow` y el orquestador de agentes a celdas.
 - **Cuotas:** de CPU y de peticiones por celda, y métricas de celdas en `observability`.
 - **Sesiones abiertas a usuarios:** comprobar que la sesión pertenece al usuario.
+
+## Verificación
+
+- `tests/unit/cells-*.test.ts` cubre el proveedor local, los bindings, los agentes y celld.
+- `tests/unit/cells-agents.test.ts`: historial, orden, paralelismo entre sesiones, hibernación, reinicio, contexto
+  de las herramientas y API anterior.
+- La prueba _end-to-end_ contra celld 0.6.3: la misma clase de `tests/fixtures/cells/counter-cell.js` corre en los
+  dos proveedores, con 25 llamadas concurrentes serializadas, `fetch`, alarma y persistencia tras reiniciar el nodo.
+
+## Lo que no he comprobado
+
+El proveedor `celld` en producción: no he probado `celld deploy` contra un bucket real ni una flota de varios
+nodos. La prueba usa `celld dev`, un nodo con almacén local. Por eso sigue siendo experimental.
 
 ## Referencias
 
@@ -233,4 +201,7 @@ Una interfaz de Zenith distinta de la de Durable Objects.
   [limitaciones](https://github.com/denoland/celld/blob/main/docs/limitations.md)
 - Cloudflare: [Durable Objects](https://developers.cloudflare.com/durable-objects/),
   [reglas de Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)
-- Guía: [docs/architecture/cells.md](../../users/07-celdas.md)
+- Guía de uso: [Celdas](../../users/07-celdas.md)
+- `zenith-backend/src/traits/cells/*`, `src/traits/agents/adk.agents.trait.ts`, `tests/unit/cells-*.test.ts`
+- [ADR-013](./13-composition-and-access.md), [ADR-017](./17-webhooks-hooks-event-bus.md)
+- celld 0.6.3 (https://celld.dev, https://github.com/denoland/celld, Apache-2.0)

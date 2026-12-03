@@ -33,7 +33,9 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
   clúster. Hoy, con un cliente simulado que comprueba el CQL.
 - **El chart con `values-prod.yaml`** (ingress-nginx, Vault, cert-manager) en un clúster: `helm lint`,
   `helm template` y kubeconform pasan, y la sonda de disponibilidad usa `/ready`.
-- **Terraform:** `fmt` y `validate` pasan en el CI; nunca se ha hecho `plan` contra una cuenta de AWS.
+- **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
+  `s3-bucket` 5, `acm` 6 e `iam` 6 y Kubernetes 1.37; nunca se ha hecho `plan` contra una cuenta de AWS, ni antes ni
+  después de esa migración.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
 - **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox.
@@ -51,8 +53,8 @@ Decisiones y pasos del mantenedor, no del código:
 
 Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto es lo siguiente:
 
-- **celld en producción:** `celld deploy` contra un bucket real, una flota de dos o más nodos, el *failover* y el
-  TLS del *ingress*. Hasta entonces se activa con `cells.celld.experimental: true`.
+- **celld en producción:** `celld deploy` contra un bucket real, una flota de dos o más nodos, el _failover_ y el
+  TLS del _ingress_. Hasta entonces se activa con `cells.celld.experimental: true`.
 - **Service bindings de vuelta a Zenith:** en celld una celda no ve la IA, `db` ni las herramientas de Zenith;
   `AgentSessionCell` necesita un `AGENT_RUNTIME` que llame a Zenith por HTTP.
 - **Bindings que faltan:** R2 sobre `storage`, Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets;
@@ -78,7 +80,7 @@ desde sus triggers.
 
 - **Una ruta local en el historial de Git.** El historial de este repositorio público contiene una ruta absoluta de
   la máquina de desarrollo (estaba en `zenith-backend/tests/unit/engine-push.test.ts`). Quitarla exige reescribir
-  todo el historial y forzar el *push*; el 2026-12-01 decidí dejarla: es una ruta de carpeta, no un secreto.
+  todo el historial y forzar el _push_; el 2026-12-01 decidí dejarla: es una ruta de carpeta, no un secreto.
 
 ## Dependencias
 
@@ -95,6 +97,7 @@ aplica al añadir o actualizar una dependencia.
 ### Dependencias que no están en su última versión
 
 El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepciones, forzadas por compatibilidad:
+
 - **TypeScript 6.0.3 en el ejemplo de Vite:** typescript-eslint 8.74 solo admite `<6.1`. El SDK ya usa TypeScript 7.
 - **`@solana/web3.js` 1.99:** la 3.x existe, pero el wallet-adapter exige `^1.99`.
 - **Proxmox en Pulumi:** se usa `VmLegacy`, el recurso estable de la v8; `Vm` está marcado como experimental.
@@ -102,6 +105,29 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Tono de la documentación y versiones al día (2026-12-03)
+
+**Documentación.** Revisé las 117 páginas contra el estándar de zuix. Las investigaciones previas, los ADR y el
+archivo tenían autores y equipos inventados, metadatos en inglés en el cuerpo, emojis y frases de folleto: ahora son
+notas mías, en español y con la estructura de su plantilla, sin cambiar ninguna decisión. Al contrastarlas con el
+código corregí afirmaciones falsas: `06-registro-de-imagenes.md` decía que ningún pipeline publica en GHCR, la IP del
+laboratorio es fija y no se elige al arrancar, el ejemplo de Unbound usaba un comodín que Unbound no admite, `zen
+deploy` no despliega (construye la imagen o escribe el manifiesto), y varios ADR citaban archivos o rutas que ya no
+existen. El Markdown se formatea con `deno.docs.json` (120 columnas, sin reajustar la prosa) y el CI lo comprueba;
+`tools/docs-coverage.ts` acepta ahora las celdas alineadas.
+
+**Dependencias.** El CI fallaba por un aviso nuevo de `ws` (GHSA-37g9-w4hg-h9qr): `ws` 8.23.1 en los lockfiles del
+motor y del CLI, y en el ejemplo vite-react un `override` solo para la rama 8.x. En el ejemplo, además, `terser` y
+`stream-json` (las alertas de Dependabot) y los 56 errores de ESLint que arrastraba. Se quedan en su versión mayor
+anterior TypeScript 6 (typescript-eslint no admite la 7) y `@solana/web3.js` 1.x (los adaptadores de wallet la
+exigen). Imágenes del CI: Trivy 0.77.0, Checkov 3.4.14, Terraform 1.17.3, Semgrep 1.188.0, el digest nuevo de
+`mongo:9.0.8` y `setup-node` v7.2.0. Laboratorio: MariaDB 13.1.2, Qdrant 1.20.3, ScyllaDB 2026.4.0, RustFS 1.0.7,
+Zitadel 4.21.0 y Novu 3.21.0; PostgreSQL sigue en 18.7 porque la 19 exige migrar los volúmenes.
+
+**Terraform.** Proveedor AWS 6.74 con los módulos en su última versión mayor y Kubernetes 1.37 (la 1.29 ya no tenía
+soporte en EKS). El rol IRSA del VPC CNI confiaba en `kube-system:vpc-cni`, una cuenta de servicio que no usa nadie:
+ahora es `kube-system:aws-node`.
 
 ### La documentación contra el estándar de zuix (2026-12-02)
 
@@ -165,8 +191,8 @@ OpenAPI y los códigos de error que nadie usaba se usan o se quitaron.
 
 ### LiveQuery entre réplicas, `Zen.DB`, canales y archivos compartidos (2026-12-01)
 
-- **LiveQuery entre réplicas.** Los eventos viajan por `_LiveQueryEvent`, una colección *capped* de la base de la
-  app que cada réplica lee con un cursor *tailable* (`traits/realtime/fanout.ts`). Se elige con
+- **LiveQuery entre réplicas.** Los eventos viajan por `_LiveQueryEvent`, una colección _capped_ de la base de la
+  app que cada réplica lee con un cursor _tailable_ (`traits/realtime/fanout.ts`). Se elige con
   `liveQuery.fanout` (`local` o `mongo`; `mongo` por defecto en producción) o `ZENITH_LIVEQUERY_FANOUT`. No hace falta
   Redis ni NATS. Lo prueban dos réplicas de la misma app contra MongoDB 9 en `realtime-e2e.test.ts`
   ([LiveQuery](../users/13-livequery.md)).
@@ -302,8 +328,8 @@ OpenAPI y los códigos de error que nadie usaba se usan o se quitaron.
   `--mode=production`; el resto también `ZENITH_MODE=production`. Ahora todo `mod.ts` usa las dos.
 - **`zen deploy`.** El manifiesto de `k8s` usaba el puerto 3000, una sonda `/healthz` que no existe y no pasaba
   `ZENITH_APP_ID`; ahora usa el 1337, una sonda TCP y lee `ZENITH_APP_ID` del secret. Con `docker --push`, una
-  subida fallida terminaba con ✅; ahora el comando falla. La ayuda de `zen generate` daba `localhost:3000` como URL
-  por defecto; es `localhost:1337`.
+  subida fallida terminaba como si hubiera ido bien; ahora el comando falla. La ayuda de `zen generate` daba
+  `localhost:3000` como URL por defecto; es `localhost:1337`.
 
 ### Lo que encontré el 2026-11-26 y no era un fallo
 
@@ -315,7 +341,7 @@ fija `tests/integration/mongo-adapter-updated-at.test.ts`.
 
 Antes de abrir el repositorio, GitHub no lanzaba las ejecuciones en el repositorio privado y `tools/ship.sh` las
 lanzaba a mano. Con el repositorio público, `ci.yml` corre en cada push a `main` y en cada pull request, y las
-atestaciones de GitHub, la firma *keyless* y los rulesets de `main` están activos
+atestaciones de GitHub, la firma _keyless_ y los rulesets de `main` están activos
 ([Cadena de suministro](./05-cadena-de-suministro.md)).
 
 ### Publicación: hecha el 2026-11-19
@@ -323,6 +349,7 @@ atestaciones de GitHub, la firma *keyless* y los rulesets de `main` están activ
 Lo que preparé el 2026-11-10 y publiqué después ([Publicación](../package/README.md)):
 
 Los paquetes pasaban `deno publish --dry-run` y `npm pack`, con licencia MIT:
+
 - **Servidor:** `@zuccadev-labs/zenith` 0.1.0 (motor, con los subpaths `./openapi` y `./plugin-signing`) y
   `@zuccadev-labs/zenith-cli` 0.2.0 (`zen`), en JSR; `@zuccadev-labs/create-zenith` 0.1.0, en npm.
 - **Cliente:** `@zuccadev-labs/zenith-client` 0.2.0, en npm. Antes se llamaba `@zuccadev-labs/zenith-sdk`; se
@@ -338,6 +365,7 @@ fuerza cualquiera de los dos). El CLI usa el motor local por `links` en su `deno
 
 Las pruebas se ejecutan con `--no-check`, así que la verificación de tipos de la publicación encontró 14
 errores. Varios eran fallos reales:
+
 - **`grpc.callService`** hacía `new` sobre el módulo de grpc-js, así que fallaba siempre, e ignoraba el nombre del
   servicio. Ahora es una llamada unaria a `/<servicio>/<método>` con mensajes JSON.
 - **El SSE de notificaciones** enviaba texto a `Response`. Deno exige bytes; ahora pasa por `TextEncoderStream`.
@@ -353,6 +381,7 @@ el ejemplo y unos 45 en el CLI, sobre todo `any`.
 
 Antes, `denied()` daba acceso `user` a cualquier API key válida, así que una `pk_` de solo lectura podía escribir.
 Ahora se comprueba en dos capas:
+
 - **Router:** una ruta `user` solo acepta API keys si declara `scope`. Sin `scope`, las rechaza (falla en cerrado).
 - **CRUD:** cada operación comprueba su scope (`data:read`, `data:create`, `data:write` o `data:delete`; para
   `_User`, `users:read` o `users:write`). `/batch` comprueba cada suboperación, porque pasa por las mismas
@@ -363,6 +392,7 @@ limitada por la key. Pruebas: `tests/integration/api-key-scopes.test.ts` (verifi
 `core-router`. No había keys emitidas en producción, así que el cambio no afectó a ningún cliente.
 
 Las keys con scope `*` tienen su propia política ([ADR-015](../investigations/adr/15-api-key-access-policy.md)):
+
 - solo `sk_`;
 - `allowedIps` obligatoria;
 - caducan en 90 días como máximo;
@@ -375,12 +405,14 @@ acciones sensibles para keys de agentes y avisos activos de los intentos bloquea
 
 **El estándar de barrits** (guía `docs/users/ES/packages/ts_js/10-deno-baas-core.md`, ejemplo
 `examples/example-deno-baas`) funciona así:
+
 1. Cada endpoint es un trait con JSDoc pegado a su `export`: `@barrits-trait` y
    `@barrits-tags http:method=GET http:path=/api/x`, o la etiqueta `http-endpoint`.
 2. `barrits build` genera `.barrits/build-manifest.json`.
 3. `generateOpenApiSchema(manifest)` (`src/barrits/schema/openapi.ts`) produce la OpenAPI 3.1.
 
 **Por qué no da el swagger completo de Zenith:**
+
 - **Un trait, una operación.** Los traits de Zenith exponen listas de rutas: con las features por defecto,
   43 traits exponían 217 rutas de entonces (223 con `/health`, `/zen/api-keys` y las de metadatos). Solo el CRUD tiene 7.
 - **Sin detalle.** No genera parámetros, `requestBody`, seguridad ni respuestas distintas de 200, y marca la API
@@ -397,6 +429,7 @@ acciones sensibles para keys de agentes y avisos activos de los intentos bloquea
   `discoveryRoots`). Sin carpeta `barrits/`, la CLI sube por las carpetas padre hasta dar con el repositorio de barrits.
 
 **Hecho en barrits 0.3.1 (2026-11-10), como versión aditiva tras la 0.3.0 publicada:**
+
 - un contrato de rutas por capacidad (`*routes` con `method`, `path`, `access`, `scope` y `_openapi`) y
   `generateOpenApiFromRoutes`, validado con el código real de Zenith (221 de 221 rutas de entonces por defecto y 265 de 265 con
   todas las features);
@@ -469,7 +502,7 @@ El workflow probaba una carpeta que no existe (`src/test/`), sin `--unstable-kv`
 `trivy-action@master` sin fijar. El nuevo (`ci.yml`, ver [Pruebas](./02-pruebas.md)) ejecuta lint (0 errores tras limpiar
 40), typecheck, pruebas unitarias con lock congelado, integración contra MongoDB, CLI, SDK, build de la imagen y
 Trivy. Que GitHub lance las ejecuciones en el repo privado depende de la organización (Settings → Actions y
-facturación de minutos): no lo puedo cambiar con los permisos de este token.
+facturación de minutos), no del repositorio.
 
 ### La imagen Docker no arrancaba (2026-11-11)
 
@@ -481,6 +514,7 @@ Probado arrancando el contenedor de solo lectura con MongoDB y ScyllaDB reales.
 
 Estaba escrita antes de ADR-012/013 y no podía pasar. Ahora arranca engine-auth real y pasa 20/20 contra MongoDB,
 ScyllaDB, RustFS, LuxDB y engine-auth locales (receta en [Pruebas](./02-pruebas.md)). Destapó:
+
 - **`GET /sessions/me` (Parse Server) no existía.** Ya existe: devuelve la sesión en el formato de Parse, sin el
   refresh token sellado.
 - **`loadCloudCode` no aceptaba URLs `file://`:** las daba por "no encontradas" y no cargaba el código cloud.
@@ -494,6 +528,7 @@ ScyllaDB, RustFS, LuxDB y engine-auth locales (receta en [Pruebas](./02-pruebas.
 
 Revisando `/functions` aparecieron tres fallos, ya corregidos y probados (unidad, engine-auth real y `zen dev` con
 MongoDB):
+
 - **Los validadores no se aplicaban** (ni en funciones ni en triggers), aunque la OpenAPI decía que sí.
 - **Los triggers de `Zen.Cloud` no se ejecutaban nunca:** `beforeSave`/`afterSave`/`before|afterFind`/
   `before|afterDelete`, los de archivos y los de login/logout. Solo se copiaban las funciones.
@@ -503,6 +538,7 @@ MongoDB):
 
 Desplegado en kind con Calico: el pod llega a Ready, pasa `helm test` y la NetworkPolicy se aplica de verdad en
 entrada y salida. Fallos encontrados y corregidos (detalle en [Pruebas](./02-pruebas.md)):
+
 - puerto fijo en la app;
 - `/health` inaccesible para las sondas;
 - sin volúmenes escribibles y UID incorrecto;

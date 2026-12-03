@@ -175,9 +175,9 @@ else {
       `${featuresDoc}: no nombra ${missing.length} pieza(s) del catálogo: ${missing.join(", ")}`,
     );
   }
-  // The catalog table is the one whose header starts with "| Pieza |".
-  const table = text[featuresDoc].split(/^\| Pieza \|.*$/m)[1]?.split(/\n(?!\|)/)[0] ?? "";
-  const catalogRows = [...table.matchAll(/^\| `([A-Za-z0-9_.]+)` \|/gm)].map((m) => m[1]);
+  // The catalog table is the one whose header starts with "| Pieza |"; deno fmt pads its cells.
+  const table = text[featuresDoc].split(/^\|\s*Pieza\s*\|.*$/m)[1]?.split(/\n(?!\|)/)[0] ?? "";
+  const catalogRows = [...table.matchAll(/^\|\s*`([A-Za-z0-9_.]+)`\s*\|/gm)].map((m) => m[1]);
   if (!catalogRows.length) {
     fail(`${featuresDoc}: no tiene la tabla del catálogo (cabecera "| Pieza |")`);
   }
@@ -194,7 +194,7 @@ else {
   const body = enumSrc.slice(enumSrc.indexOf("export enum ZenithErrorCode"));
   const codes = [...body.slice(0, body.indexOf("}")).matchAll(/^\s+([A-Z_]+)\s*=\s*(\d+)/gm)];
   for (const [, name, code] of codes) {
-    if (!new RegExp(`\\| \`${name}\` \\| ${code} \\|`).test(text[errorsDoc] ?? "")) {
+    if (!new RegExp(`\\|\\s*\`${name}\`\\s*\\|\\s*${code}\\s*\\|`).test(text[errorsDoc] ?? "")) {
       fail(`${errorsDoc}: falta ${name} (${code})`);
     }
   }

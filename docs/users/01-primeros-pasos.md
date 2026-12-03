@@ -1,12 +1,12 @@
 ---
-description: "Un servidor Zenith con zen y una app que lo usa con el SDK de cliente, en unos quince minutos."
+description: "Un servidor Zenith con zen y una app que lo usa con el SDK de cliente."
 tipo: tutorial
 ---
 
 # ¿Cómo levanto un servidor y le hablo desde una app?
 
 Con `zen init` y `zen dev` tienes un servidor en `http://localhost:1337`; con `@zuccadev-labs/zenith-client`, una
-app que guarda y consulta objetos en él. El recorrido entero lleva unos quince minutos.
+app que guarda y consulta objetos en él.
 
 ## Qué vas a construir
 
@@ -109,12 +109,12 @@ Resultado esperado: `{"result":{"message":"hello zen"}}`.
 
 ## Paso 5: elegir la credencial
 
-| Credencial | Para | Cómo |
-|---|---|---|
-| Sesión de usuario | Apps de usuario final | `ZenithUser.logIn`. Necesita `engineAuth` |
-| API key `sk_` | Backends de confianza | `zen api-keys create --name ci --env test --allowed-ips 203.0.113.10`. La key se muestra una sola vez |
-| API key `pk_` | Lectura pública | Por defecto solo lee; una escritura responde 403 |
-| Master key | Administración desde localhost | Está en `.env`. Nunca en un cliente |
+| Credencial        | Para                           | Cómo                                                                                                  |
+| ----------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Sesión de usuario | Apps de usuario final          | `ZenithUser.logIn`. Necesita `engineAuth`                                                             |
+| API key `sk_`     | Backends de confianza          | `zen api-keys create --name ci --env test --allowed-ips 203.0.113.10`. La key se muestra una sola vez |
+| API key `pk_`     | Lectura pública                | Por defecto solo lee; una escritura responde 403                                                      |
+| Master key        | Administración desde localhost | Está en `.env`. Nunca en un cliente                                                                   |
 
 El detalle está en [Acceso y API keys](./04-acceso-y-api-keys.md).
 
@@ -135,7 +135,7 @@ await ZenithUser.logIn("alice", "s3cret");
 
 const todo = new ZenithObject("Todo");
 todo.set({ title: "Buy milk", done: false });
-await todo.save();                                   // POST /classes/Todo
+await todo.save(); // POST /classes/Todo
 
 const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find();
 ```
@@ -155,10 +155,10 @@ curl -X POST http://localhost:1337/classes/Todo \
 
 Límites de las consultas y lotes, para cualquier credencial:
 
-| Qué | Límite |
-|---|---|
-| `limit` | 100 por defecto; un valor mayor que 1000 se queda en 1000 |
-| `skip` | De 0 a 100 000; fuera de ese rango, 400 |
+| Qué      | Límite                                                                     |
+| -------- | -------------------------------------------------------------------------- |
+| `limit`  | 100 por defecto; un valor mayor que 1000 se queda en 1000                  |
+| `skip`   | De 0 a 100 000; fuera de ese rango, 400                                    |
 | `/batch` | De 1 a 50 operaciones por petición; se ejecutan una a una, sin transacción |
 
 ## Comprueba el resultado
@@ -172,19 +172,19 @@ zen compile --output miapp-server
 ```
 
 Genera un binario con `cloud/` y `plugins/` dentro, que arranca en modo producción (`--mode=production` queda
-dentro del binario). `zen deploy` compila el mismo binario; con `--target docker` o `--target k8s` además lo
-despliega ([El comando zen](./12-cli-zen.md)).
+dentro del binario). `zen deploy` compila el mismo binario; con `--target docker` construye además una imagen y
+con `--target k8s` escribe un manifiesto, sin aplicarlo ([El comando zen](./12-cli-zen.md#zen-deploy)).
 
 Qué cambia en modo producción:
 
-| Qué | En desarrollo | En producción |
-|---|---|---|
-| Cloud Code | Se importa de `cloudCodePath` al arrancar | No se importa: vale lo que `zen compile` enlazó dentro del binario. Cambiar `cloud/` exige compilar otra vez |
-| `plugins.lock.json` | Opcional; si existe, un hash distinto detiene el arranque | Obligatorio cuando la carpeta de plugins tiene archivos `.ts` o `.js` (`zen plugins-lock`). Un plugin que no está en el lock detiene el arranque |
-| Un plugin alterado o que falla al cargar | Detiene el arranque. `ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` lo salta con un aviso en el log | Detiene el arranque; `ZENITH_ALLOW_UNVERIFIED_PLUGINS` no cuenta |
-| Plugins | Se comprueban y se importan de `pluginsPath` | Los del binario de `zen compile`, comprobados al compilar; la carpeta junto al binario no se lee |
-| Key de arranque | Se crea una `sk_live` de 24 h si la app no tiene keys ([Acceso y API keys](./04-acceso-y-api-keys.md#la-key-de-arranque)) | No se crea |
-| Credenciales de RustFS | `admin`/`admin` si faltan `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` | Ninguna fija: el almacenamiento de objetos falla al usarse |
+| Qué                                      | En desarrollo                                                                                                             | En producción                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cloud Code                               | Se importa de `cloudCodePath` al arrancar                                                                                 | No se importa: vale lo que `zen compile` enlazó dentro del binario. Cambiar `cloud/` exige compilar otra vez                                     |
+| `plugins.lock.json`                      | Opcional; si existe, un hash distinto detiene el arranque                                                                 | Obligatorio cuando la carpeta de plugins tiene archivos `.ts` o `.js` (`zen plugins-lock`). Un plugin que no está en el lock detiene el arranque |
+| Un plugin alterado o que falla al cargar | Detiene el arranque. `ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` lo salta con un aviso en el log                               | Detiene el arranque; `ZENITH_ALLOW_UNVERIFIED_PLUGINS` no cuenta                                                                                 |
+| Plugins                                  | Se comprueban y se importan de `pluginsPath`                                                                              | Los del binario de `zen compile`, comprobados al compilar; la carpeta junto al binario no se lee                                                 |
+| Key de arranque                          | Se crea una `sk_live` de 24 h si la app no tiene keys ([Acceso y API keys](./04-acceso-y-api-keys.md#la-key-de-arranque)) | No se crea                                                                                                                                       |
+| Credenciales de RustFS                   | `admin`/`admin` si faltan `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`                                                       | Ninguna fija: el almacenamiento de objetos falla al usarse                                                                                       |
 
 Si hay un trust store de autores (`zen plugin`), cada plugin necesita su `<archivo>.manifest.json` firmado
 (`zen plugin sign <archivo> --author=<id>`). Un plugin sin manifiesto o con una firma que no cuadra detiene el

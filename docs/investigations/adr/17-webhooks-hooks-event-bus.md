@@ -1,17 +1,13 @@
 ---
-description: "ADR-017 — Webhooks (Standard Webhooks), Cloud Code Hooks de Parse y bus de eventos en el núcleo."
+description: "Un solo módulo de webhooks con Standard Webhooks, los Cloud Code Hooks de Parse y un bus de eventos en el núcleo."
 tipo: adr
 estado: aceptada
+fecha: 2026-11-11
 ---
 
 # ADR-017 — Webhooks (Standard Webhooks), Cloud Code Hooks de Parse y bus de eventos en el núcleo
 
-> **Estado:** Aceptada
-> **Fecha:** 2026-11-11
-> **Sustituye en parte a:** [ADR-016](./16-shared-crypto-and-single-api-keys.md) (el formato de firma de webhooks)
-> **Relacionado:** `src/traits/webhooks/`, `src/traits/cloud/hooks.trait.ts`, `src/traits/events/event-bus.trait.ts`,
-> `src/security/outbound-http.ts`, `src/security/webhook-signature.ts`, `src/security/sanitize.ts`, `src/core/net.ts`,
-> `src/core/lifecycle.ts`, `docs/architecture/webhooks-and-hooks.md`
+> Sustituye en parte a [ADR-016](./16-shared-crypto-and-single-api-keys.md): el formato de firma de webhooks.
 
 ## Contexto
 
@@ -29,11 +25,11 @@ estado: aceptada
    Supabase, Kong y otros, con bibliotecas oficiales en nueve lenguajes.
 4. **Parse Server ofrece Cloud Code Hooks** (`/hooks/functions`, `/hooks/triggers`; `HooksRouter.js` y
    `HooksController.js` de parse-server 9.12) y Zenith no los tenía. Esto rompía la paridad con los SDK y con la
-   CLI de Parse. Además, el análisis del código de Parse mostró varias carencias que conviene no copiar:
+   CLI de Parse. Además, al leer el código de Parse vi varias carencias que no quería copiar:
    - la clave `X-Parse-Webhook-Key` viaja en claro y sin protección contra reenvíos;
    - no hay tiempo límite ni protección SSRF;
    - se reenvían las cabeceras del cliente, incluido el token de sesión.
-   Parse Server no tiene webhooks de eventos.
+     Parse Server no tiene webhooks de eventos.
 
 ## Decisión
 
@@ -46,21 +42,21 @@ estado: aceptada
 
 ### Un solo módulo de webhooks (pieza `webhooks`)
 
-Se queda `webhooks/webhook.manager.trait.ts` y se retira `cloud/webhook.trait.ts`.
+Me quedo con `webhooks/webhook.manager.trait.ts` y retiro `cloud/webhook.trait.ts`.
 
-| Aspecto | Decisión | Fuente |
-|---|---|---|
-| Formato | Cuerpo `{type, timestamp, data}`; cabeceras `webhook-id`, `webhook-timestamp` y `webhook-signature: v1,<base64 HMAC-SHA256(id.ts.cuerpo)>` | Standard Webhooks §Payload y §Signature |
-| Secreto | `whsec_` + base64 de 32 bytes, uno por endpoint, cifrado en reposo con `WEBHOOK_SECRETS_KEY` (AES-256-GCM, AAD = endpoint) | SW §Signature: 24-64 bytes, uno por endpoint |
-| Rotación | El secreto anterior firma también durante `graceHours` (24 h por defecto, máximo 7 días) | SW §Signature; Stripe permite hasta 7 días |
-| Entrega | Outbox en base de datos (`ZenithWebhookMessage`), reclamada con `updateIf` sobre intentos y concesión. Sobrevive a reinicios y no duplica entre instancias | Patrón transactional outbox |
-| Reintentos | Inmediato, 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h, 24 h, con ±10 % (unas 75 h) | SW §Retry schedule |
-| Respuestas | 2xx éxito; 3xx fallo (no se siguen); 410 desactiva; 429/502/503/504 respetan `retry-after` | SW §HTTP status |
-| Desactivación | Tras 5 mensajes agotados seguidos, o con 410; evento `webhook.endpoint.disabled` | SW §Disabling failing endpoints |
-| SSRF | Solo https; todas las direcciones del host públicas (registros de IANA); sin credenciales en la URL; 15 s por intento | SW §SSRF, OWASP API7:2023 |
-| Payload | Sin `sessionToken`, `password`, `authData` ni hashes, en cualquier nivel (`security/sanitize.ts`) | — |
-| API | Solo con master key: CRUD, pausar, reanudar, probar, rotar el secreto, mensajes, intentos, reentrega con el mismo `webhook-id` y recuperación desde una fecha | SW §Additional functionality |
-| En caliente | Con la pieza apagada no se encola ni se entrega. Un endpoint pausado acumula los mensajes | `/zen/features` |
+| Aspecto       | Decisión                                                                                                                                                      | Fuente                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Formato       | Cuerpo `{type, timestamp, data}`; cabeceras `webhook-id`, `webhook-timestamp` y `webhook-signature: v1,<base64 HMAC-SHA256(id.ts.cuerpo)>`                    | Standard Webhooks §Payload y §Signature      |
+| Secreto       | `whsec_` + base64 de 32 bytes, uno por endpoint, cifrado en reposo con `WEBHOOK_SECRETS_KEY` (AES-256-GCM, AAD = endpoint)                                    | SW §Signature: 24-64 bytes, uno por endpoint |
+| Rotación      | El secreto anterior firma también durante `graceHours` (24 h por defecto, máximo 7 días)                                                                      | SW §Signature; Stripe permite hasta 7 días   |
+| Entrega       | Outbox en base de datos (`ZenithWebhookMessage`), reclamada con `updateIf` sobre intentos y concesión. Sobrevive a reinicios y no duplica entre instancias    | Patrón transactional outbox                  |
+| Reintentos    | Inmediato, 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h, 24 h, con ±10 % (unas 75 h)                                                                        | SW §Retry schedule                           |
+| Respuestas    | 2xx éxito; 3xx fallo (no se siguen); 410 desactiva; 429/502/503/504 respetan `retry-after`                                                                    | SW §HTTP status                              |
+| Desactivación | Tras 5 mensajes agotados seguidos, o con 410; evento `webhook.endpoint.disabled`                                                                              | SW §Disabling failing endpoints              |
+| SSRF          | Solo https; todas las direcciones del host públicas (registros de IANA); sin credenciales en la URL; 15 s por intento                                         | SW §SSRF, OWASP API7:2023                    |
+| Payload       | Sin `sessionToken`, `password`, `authData` ni hashes, en cualquier nivel (`security/sanitize.ts`)                                                             | —                                            |
+| API           | Solo con master key: CRUD, pausar, reanudar, probar, rotar el secreto, mensajes, intentos, reentrega con el mismo `webhook-id` y recuperación desde una fecha | SW §Additional functionality                 |
+| En caliente   | Con la pieza apagada no se encola ni se entrega. Un endpoint pausado acumula los mensajes                                                                     | `/zen/features`                              |
 
 La interoperabilidad se comprueba en ambos sentidos con la biblioteca oficial `standardwebhooks@1.1.1`.
 
@@ -68,6 +64,7 @@ La interoperabilidad se comprueba en ambos sentidos con la biblioteca oficial `s
 
 Las mismas rutas, errores (143), almacén (`_Hooks`) y semántica de respuesta (`{success}`, `{error}`, objeto de
 `beforeSave`) que Parse Server. Encima, Zenith añade:
+
 - firma Standard Webhooks con `ZENITH_HOOKS_SECRET`, además de `X-Parse-Webhook-Key` para compatibilidad;
 - el mismo cliente saliente seguro;
 - cuerpo sin credenciales, sin reenviar las cabeceras del cliente;
@@ -78,23 +75,21 @@ momento.
 
 ### Piezas compartidas
 
-| Pieza | Uso |
-|---|---|
-| `core/net.ts` | IP y CIDR; lo comparten la política de API keys y el SSRF |
-| `security/outbound-http.ts` | Webhooks, Hooks y la acción `send_webhook` de las automatizaciones |
-| `security/sanitize.ts` | Webhooks y Hooks |
-| `core/lifecycle.ts` | `startBackground()`: el trabajo en segundo plano arranca en `createZenithApp` con la base conectada, nunca al generar la OpenAPI |
+| Pieza                       | Uso                                                                                                                              |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `core/net.ts`               | IP y CIDR; lo comparten la política de API keys y el SSRF                                                                        |
+| `security/outbound-http.ts` | Webhooks, Hooks y la acción `send_webhook` de las automatizaciones                                                               |
+| `security/sanitize.ts`      | Webhooks y Hooks                                                                                                                 |
+| `core/lifecycle.ts`         | `startBackground()`: el trabajo en segundo plano arranca en `createZenithApp` con la base conectada, nunca al generar la OpenAPI |
 
-## Alternativas consideradas
+## Opciones consideradas
 
-- **Mantener la firma de Stripe** (ADR-016). Es más conocida, pero es de un proveedor: no firma el id del mensaje,
-  usa hex y no tiene bibliotecas neutrales. Standard Webhooks resuelve todo eso y es lo que hoy adoptan los
-  proveedores nuevos.
-- **Reutilizar la cola de trabajos** (`queue`) tal como estaba. Guardaba los trabajos en memoria y no los
-  recargaba al reiniciar. Se extrajo el mecanismo de reclamo a `core/outbox.ts`, y ahora la cola y los webhooks lo
-  comparten.
-- **Un proxy de salida** (smokescreen). Es la protección SSRF completa: elimina la carrera entre la resolución y
-  la conexión (DNS rebinding). Es infraestructura, así que queda recomendado en `webhooks-and-hooks.md`.
+| Opción                                                   | A favor                                                                                                                      | En contra                                                                                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standard Webhooks (la elegida)                           | Especificación neutral, firma el id del mensaje, bibliotecas oficiales en nueve lenguajes; la adoptan los proveedores nuevos | Cambio incompatible con el formato de ADR-016                                                                                                                     |
+| Mantener la firma de Stripe (ADR-016)                    | Es más conocida                                                                                                              | Es de un proveedor: no firma el id del mensaje, usa hex y no tiene bibliotecas neutrales                                                                          |
+| Reutilizar la cola de trabajos (`queue`) tal como estaba | Ya existía                                                                                                                   | Guardaba los trabajos en memoria y no los recargaba al reiniciar. Extraje el mecanismo de reclamo a `core/outbox.ts`, y ahora la cola y los webhooks lo comparten |
+| Un proxy de salida (smokescreen)                         | Es la protección SSRF completa: elimina la carrera entre la resolución y la conexión (DNS rebinding)                         | Es infraestructura, no código de Zenith; queda recomendado en [Webhooks y hooks](../../users/06-webhooks-y-hooks.md)                                              |
 
 ## Consecuencias
 
@@ -103,17 +98,28 @@ momento.
   - `/zen/webhooks/:id/deliveries` pasa a `/messages`; la CLI conserva `deliveries` como alias;
   - el SDK `ZenithWebhooks` exige la master key;
   - `EventStreamingTrait` ya no provee `events`.
-- **Pruebas:**
-  - `webhook-signature`: interoperabilidad con la biblioteca oficial;
-  - `webhook-manager`: receptor real, reintentos, 410, pausa, rotación, reentrega, recuperación, dos instancias sin
-    duplicar (detecta la carrera si se quita la concesión de la condición) y pieza apagada;
-  - `outbound-http`;
-  - `cloud-hooks`: con el Cloud Code real.
-- **Rutas:** 230 por defecto y 274 con todas las features.
+- **Rutas:** quedaron 230 por defecto y 274 con todas las features.
 - **Resuelto después, el mismo día:**
   - el mecanismo de reclamo de la outbox pasó a `core/outbox.ts` y la cola de trabajos lo reutiliza (`_Job`
     duradero);
   - los cambios de un `beforeSave` se guardan también al actualizar.
-  Los dos están probados con MongoDB real en `tests/integration/pieces-e2e.test.ts`.
+    Los dos están probados con MongoDB real en `tests/integration/pieces-e2e.test.ts`.
 - **Verificación de endpoints** (extensión `endpoint-verification`): también implementada el mismo día, activa por
   defecto (`ZENITH_WEBHOOKS_VERIFY=0` la desactiva).
+
+## Verificación
+
+- `webhook-signature`: interoperabilidad con la biblioteca oficial;
+- `webhook-manager`: receptor real, reintentos, 410, pausa, rotación, reentrega, recuperación, dos instancias sin
+  duplicar (detecta la carrera si se quita la concesión de la condición) y pieza apagada;
+- `outbound-http`;
+- `cloud-hooks`: con el Cloud Code real.
+
+## Referencias
+
+- `zenith-backend/src/traits/webhooks/`, `src/traits/cloud/hooks.trait.ts`, `src/traits/events/event-bus.trait.ts`
+- `zenith-backend/src/security/outbound-http.ts`, `src/security/webhook-signature.ts`, `src/security/sanitize.ts`
+- `zenith-backend/src/core/net.ts`, `src/core/lifecycle.ts`, `src/core/outbox.ts`
+- Guía de uso: [Webhooks y hooks](../../users/06-webhooks-y-hooks.md)
+- [ADR-016](./16-shared-crypto-and-single-api-keys.md)
+- Standard Webhooks 1.0: https://www.standardwebhooks.com/

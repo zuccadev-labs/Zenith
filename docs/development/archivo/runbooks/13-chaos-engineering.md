@@ -1,88 +1,92 @@
-# Chaos Engineering & Game Day Plan
+---
+description: "Plan de ingeniería del caos que diseñé para el servicio alojado: estado estable, catálogo de experimentos, game days, criterios de parada y seguridad."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Plan de ingeniería del caos y game days
 
-> **Methodology:** Principles of Chaos Engineering.
-> **Cadence:** monthly game day + ad-hoc experiments.
-> **Owner:** SRE lead.
-> **Tooling:** LitmusChaos, ChaosBlade, Gremlin.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## 1. Steady state (hypothesis)
+El plan seguía los Principles of Chaos Engineering, con un game day al mes y experimentos sueltos cuando hiciera
+falta. Las herramientas previstas eran LitmusChaos, ChaosBlade y Gremlin.
 
-Before any experiment, define the **steady state** — the metric that should
-not change during the chaos:
+## 1. Estado estable (hipótesis)
 
-| Component  | Steady state (control metric)              | SLO            |
-| ---------- | ------------------------------------------ | -------------- |
-| API        | `sli:zenith:availability:ratio_30d` > 99.95 %| 99.95 %        |
-| API        | p95 < 400 ms                               | 99 %           |
-| MongoDB    | replication lag < 5 s                     | 5 s            |
-| Vault      | sealed = false                              | always         |
-| WebSocket  | connection success rate > 99 %              | 99 %           |
-| Push       | delivery success rate > 99.5 %              | 99.5 %         |
+Antes de cada experimento se define el **estado estable**: la métrica que no debe cambiar durante el caos.
 
-## 2. Experiment catalog
+| Componente | Estado estable (métrica de control)           | SLO     |
+| ---------- | --------------------------------------------- | ------- |
+| API        | `sli:zenith:availability:ratio_30d` > 99.95 % | 99,95 % |
+| API        | p95 < 400 ms                                  | 99 %    |
+| MongoDB    | retraso de replicación < 5 s                  | 5 s     |
+| Vault      | sealed = false                                | siempre |
+| WebSocket  | tasa de conexiones correctas > 99 %           | 99 %    |
+| Push       | tasa de entregas correctas > 99,5 %           | 99,5 %  |
 
-| ID   | Experiment                                     | Tool          | Steady state to verify         |
-| ---- | ---------------------------------------------- | ------------- | ------------------------------ |
-| C-01 | Kill 1 of 6 backend pods                       | LitmusChaos   | RPS, p95, error rate           |
-| C-02 | Kill 2 of 6 backend pods (50 % capacity)       | LitmusChaos   | HPA scale-up within 2 min      |
-| C-03 | Node drain (simulate cluster upgrade)          | kubectl       | PDB holds; no downtime         |
-| C-04 | MongoDB primary failover                       | ChaosBlade    | < 30 s failover; no data loss  |
-| C-05 | MongoDB network partition (10 s)               | ChaosBlade    | writes retry; no duplicates    |
-| C-06 | Vault seal (1 node)                            | chaos-mesh    | HA cluster; reads succeed      |
-| C-07 | Vault all-sealed                                | chaos-mesh    | recovery via unseal tokens     |
-| C-08 | Redis instance kill                            | LitmusChaos   | cache miss storm; no data loss |
-| C-09 | S3 upload throttle (simulate 50 % slowdown)   | Toxiproxy     | uploads queue; eventual success|
-| C-10 | Cloudflare 503 for 30 s                        | chaos-mesh    | WAF fallback; full outage OK   |
-| C-11 | DNS failure for vault.zenith.internal (5 min)  | chaos-mesh    | circuit breaker opens; no crash|
-| C-12 | Latency injection: +200 ms on MongoDB          | Toxiproxy     | p95 spike < 1 s                |
-| C-13 | Memory leak in one pod (grow to OOM)           | chaos-mesh    | OOMKilled; HPA re-creates      |
-| C-14 | Network blackhole: AZ us-east-1c for 5 min     | chaos-mesh    | traffic shifts to 1a/1b        |
-| C-15 | Rate limit: send 10x normal traffic            | k6 + Gremlin  | WAF rate-limits; no crash      |
-| C-16 | Malformed payload flood                        | k6            | input validation rejects; no crash |
-| C-17 | Cert rotation in the middle of the day         | manual        | no TLS errors                  |
-| C-18 | API key revocation under load                  | manual        | 401 returned; no DoS           |
-| C-19 | Plugin signing key compromise                  | manual        | all unsigned plugins rejected  |
-| C-20 | Region failover us-east-1 → us-west-2          | manual        | RTO < 4 h, RPO < 15 min       |
+## 2. Catálogo de experimentos
 
-## 3. Game day plan (monthly, 2 h block)
+| ID   | Experimento                                           | Herramienta  | Estado estable que se comprueba                    |
+| ---- | ----------------------------------------------------- | ------------ | -------------------------------------------------- |
+| C-01 | Matar 1 de 6 pods del backend                         | LitmusChaos  | RPS, p95, tasa de errores                          |
+| C-02 | Matar 2 de 6 pods del backend (50 % de capacidad)     | LitmusChaos  | El HPA escala en menos de 2 min                    |
+| C-03 | Vaciar un nodo (simula una actualización del clúster) | kubectl      | El PDB aguanta; sin caída                          |
+| C-04 | Failover del primario de MongoDB                      | ChaosBlade   | Failover en menos de 30 s; sin pérdida de datos    |
+| C-05 | Partición de red de MongoDB (10 s)                    | ChaosBlade   | Las escrituras se reintentan; sin duplicados       |
+| C-06 | Sellar Vault (1 nodo)                                 | chaos-mesh   | Clúster HA; las lecturas funcionan                 |
+| C-07 | Vault sellado por completo                            | chaos-mesh   | Recuperación con los tokens de desellado           |
+| C-08 | Matar la instancia de Redis                           | LitmusChaos  | Avalancha de fallos de caché; sin pérdida de datos |
+| C-09 | Limitar las subidas a S3 (50 % más lentas)            | Toxiproxy    | Las subidas se encolan y acaban saliendo           |
+| C-10 | Cloudflare devuelve 503 durante 30 s                  | chaos-mesh   | Respaldo del WAF; se acepta caída completa         |
+| C-11 | Fallo de DNS de vault.zenith.internal (5 min)         | chaos-mesh   | Se abre el circuit breaker; sin crash              |
+| C-12 | Inyectar +200 ms de latencia en MongoDB               | Toxiproxy    | Pico de p95 por debajo de 1 s                      |
+| C-13 | Fuga de memoria en un pod (hasta OOM)                 | chaos-mesh   | OOMKilled; el HPA lo recrea                        |
+| C-14 | Agujero negro de red: zona us-east-1c durante 5 min   | chaos-mesh   | El tráfico pasa a 1a/1b                            |
+| C-15 | Rate limit: enviar 10 veces el tráfico normal         | k6 + Gremlin | El WAF limita; sin crash                           |
+| C-16 | Avalancha de payloads mal formados                    | k6           | La validación los rechaza; sin crash               |
+| C-17 | Rotar certificados a mitad del día                    | manual       | Sin errores de TLS                                 |
+| C-18 | Revocar una API key bajo carga                        | manual       | Devuelve 401; sin DoS                              |
+| C-19 | Clave de firma de plugins comprometida                | manual       | Se rechazan todos los plugins sin firmar           |
+| C-20 | Failover de región us-east-1 → us-west-2              | manual       | RTO < 4 h, RPO < 15 min                            |
 
-| Time    | Activity                                                |
-| ------- | ------------------------------------------------------- |
-| 0:00    | Kick-off: scope, abort criteria, comms                  |
-| 0:10    | Run 1-2 experiments from the catalog                    |
-| 0:50    | Pause: observe metrics, hypotheses, surprises            |
-| 1:00    | Debrief: what broke, what surprised us                  |
-| 1:30    | Action items: file tickets, assign owners                |
-| 1:50    | Update runbooks                                         |
-| 2:00    | End                                                     |
+## 3. Plan de game day (mensual, bloque de 2 h)
 
-## 4. Abort criteria
+| Hora | Actividad                                          |
+| ---- | -------------------------------------------------- |
+| 0:00 | Inicio: alcance, criterios de parada, comunicación |
+| 0:10 | Ejecutar 1 o 2 experimentos del catálogo           |
+| 0:50 | Pausa: observar métricas, hipótesis, sorpresas     |
+| 1:00 | Repaso: qué se rompió y qué sorprendió             |
+| 1:30 | Acciones: abrir tickets y asignar responsables     |
+| 1:50 | Actualizar los runbooks                            |
+| 2:00 | Fin                                                |
 
-Stop the experiment **immediately** if:
+## 4. Criterios de parada
 
-- Steady state metric degrades by > 5 % sustained for 1 min.
-- Customer-impacting bug discovered (any severity).
-- SEV-1 or SEV-2 incident declared in another service.
-- PagerDuty pages an unrelated on-call (collateral).
-- On-call IC calls abort.
+El experimento se para **de inmediato** si:
 
-## 5. Safety
+- la métrica de estado estable empeora más de un 5 % durante 1 min seguido;
+- aparece un fallo que afecta a clientes (de cualquier severidad);
+- se declara un incidente SEV-1 o SEV-2 en otro servicio;
+- PagerDuty avisa a una guardia ajena al experimento (daño colateral);
+- el responsable del incidente de guardia pide parar.
 
-- All experiments run in **staging** unless explicitly approved for prod.
-- Prod experiments require:
-  - Written approval from VP Eng.
-  - Change-management ticket (CHG-XXXX).
-  - Customer notification 24 h in advance.
-  - Roll-back plan documented.
-  - On-call IC present.
-- Customer data is never touched (use synthetic data).
-- Experiments during business hours only (09:00-17:00 UTC).
+## 5. Seguridad
 
-## 6. Reporting
+- Todos los experimentos van en **staging** salvo aprobación expresa para producción.
+- Los experimentos en producción requieren:
+  - aprobación por escrito del VP de Ingeniería;
+  - ticket de gestión de cambios (CHG-XXXX);
+  - aviso a los clientes con 24 h de antelación;
+  - plan de rollback documentado;
+  - responsable de incidente de guardia presente.
+- Nunca se tocan datos de clientes (se usan datos sintéticos).
+- Solo en horario laboral (09:00-17:00 UTC).
 
-A monthly report goes to `#sre` and `#leadership`:
+## 6. Informes
+
+Cada mes se publica un informe en `#sre` y `#leadership`:
 
 ```
 Game day report — 2026-06-06
@@ -95,14 +99,16 @@ Action items:       3
   - [SRE-125] Document Redis failover (owner: carol)
 ```
 
-## 7. Production chaos
+El informe es un ejemplo de formato: ni el game day ni sus responsables existieron.
 
-Once a quarter, one experiment runs in production:
+## 7. Caos en producción
 
-- Q1: C-14 (AZ blackhole)
-- Q2: C-04 (MongoDB primary failover)
-- Q3: C-20 (region failover)
-- Q4: full DR drill (see `tools/dr-drill/run-dr-drill.sh`)
+Una vez por trimestre se ejecuta un experimento en producción:
 
-Production experiments are scheduled, communicated to customers in advance,
-and only run during the lowest-traffic window (Sunday 04:00 UTC).
+- T1: C-14 (agujero negro de una zona).
+- T2: C-04 (failover del primario de MongoDB).
+- T3: C-20 (failover de región).
+- T4: simulacro completo de recuperación ante desastres (ver `tools/dr-drill/run-dr-drill.sh`).
+
+Los experimentos en producción se programan, se avisan a los clientes con antelación y solo se ejecutan en la
+ventana de menos tráfico (domingo a las 04:00 UTC).

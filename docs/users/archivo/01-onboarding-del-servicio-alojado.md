@@ -1,26 +1,33 @@
-# Zenith — Customer Onboarding
+---
+description: "El proceso de alta de clientes que diseñé para un servicio alojado de Zenith que no existe: tenant, claves, entrega y seguimiento."
+tipo: guia
+estado: histórica
+---
 
-> **Archivado el 2026-11-26.** Describe el alta en un servicio alojado (`*.zenith.io`, regiones, planes) que no existe. Lo vigente: [Primeros pasos](../01-primeros-pasos.md).
+# Alta de clientes en el servicio alojado
 
-> **Audience:** Customer Success, Sales Engineers, Onboarding Managers.
-> **Time to first request:** < 30 minutes.
+> **Archivado el 2026-11-26.** Describe el alta en un servicio alojado (`*.zenith.io`, regiones, planes) que no
+> existe. Lo vigente: [Primeros pasos](../01-primeros-pasos.md).
 
-## 1. Pre-sales checklist
+Lo escribí para el equipo de atención al cliente y ventas que ese servicio habría tenido, con el objetivo de que un
+cliente hiciera su primera petición en menos de 30 minutos. Ni el CLI `zenith-cli` ni sus comandos existen.
 
-Before provisioning a new tenant, confirm:
+## 1. Antes de la venta
 
-- [ ] Customer signed MSA and DPA.
-- [ ] Compliance requirements documented (SOC 2, HIPAA, GDPR, CCPA).
-- [ ] Region selected: `us-east-1`, `us-west-2`, `eu-west-1`, `ap-southeast-1`.
-- [ ] Tenant name: kebab-case, max 32 chars, unique.
-- [ ] Admin email(s) for the first super-user.
-- [ ] SSO requirements (OIDC / SAML).
-- [ ] Data residency requirements.
-- [ ] Expected RPS / storage / monthly active users.
+Antes de crear un tenant nuevo había que confirmar:
 
-## 2. Provisioning
+- [ ] El cliente ha firmado el contrato marco (MSA) y el DPA.
+- [ ] Los requisitos de cumplimiento están anotados (SOC 2, HIPAA, RGPD, CCPA).
+- [ ] La región elegida: `us-east-1`, `us-west-2`, `eu-west-1` o `ap-southeast-1`.
+- [ ] El nombre del tenant: kebab-case, 32 caracteres como máximo, único.
+- [ ] Los correos del primer superusuario.
+- [ ] Los requisitos de SSO (OIDC / SAML).
+- [ ] Los requisitos de residencia de datos.
+- [ ] Las RPS, el almacenamiento y los usuarios activos al mes previstos.
 
-### 2.1 Create the tenant
+## 2. Aprovisionamiento
+
+### 2.1 Crear el tenant
 
 ```bash
 zenith-cli tenants create \
@@ -30,7 +37,7 @@ zenith-cli tenants create \
   --admin-email admin@acme.com
 ```
 
-Output:
+Salida:
 
 ```json
 {
@@ -43,10 +50,10 @@ Output:
 }
 ```
 
-**Critical:** the master key is shown **once**. Store it in the customer's
-1Password / Vault. Lost keys require a rotation event (24 h SLA).
+La master key se muestra **una sola vez**. El cliente la guarda en su 1Password o su Vault; perderla obliga a
+rotarla, con un SLA de 24 h.
 
-### 2.2 Create the admin user
+### 2.2 Crear el usuario administrador
 
 ```bash
 zenith-cli users create \
@@ -56,9 +63,9 @@ zenith-cli users create \
   --mfa-required
 ```
 
-### 2.3 Issue API keys
+### 2.3 Emitir las API keys
 
-Three key types are issued (see ADR-003):
+Se emiten tres tipos de clave (ver ADR-003):
 
 ```bash
 # Publishable key (browser-safe, low rate limit)
@@ -74,7 +81,7 @@ zenith-cli keys create --tenant acme-corp --type rk --name "ci-cd" --scopes "dat
 # → rk_live_***
 ```
 
-### 2.4 Configure webhook for billing alerts
+### 2.4 Configurar el webhook de avisos de facturación
 
 ```bash
 zenith-cli webhooks create \
@@ -83,9 +90,10 @@ zenith-cli webhooks create \
   --events billing.alert,tenant.quota
 ```
 
-## 3. Customer handoff
+## 3. Entrega al cliente
 
-Email template (subject: "Welcome to Zenith — Your API Keys & Quickstart"):
+La plantilla del correo de bienvenida (asunto: «Welcome to Zenith — Your API Keys & Quickstart»), en inglés como
+la escribí:
 
 ```
 Hi {{admin_name}},
@@ -117,43 +125,43 @@ Welcome aboard!
 — The Zenith Team
 ```
 
-## 4. Day-1 checklist
+## 4. Primer día
 
-- [ ] Customer has 1Password vault with master key + API keys.
-- [ ] Customer has issued an `rk` key for their CI/CD.
-- [ ] Customer's first app is deployed and producing 1 000+ requests.
-- [ ] Status page bookmarked by customer's SRE.
-- [ ] Slack channel created (Enterprise only).
-- [ ] Office hours invite sent.
-- [ ] First 7-day check-in scheduled.
+- [ ] El cliente tiene un almacén de 1Password con la master key y las API keys.
+- [ ] El cliente ha emitido una clave `rk` para su CI/CD.
+- [ ] La primera app del cliente está desplegada y ha hecho más de 1.000 peticiones.
+- [ ] El equipo de SRE del cliente tiene la página de estado en marcadores.
+- [ ] Está creado el canal de Slack (solo plan Enterprise).
+- [ ] Se ha enviado la invitación al horario de consultas.
+- [ ] Está agendada la revisión de los 7 días.
 
-## 5. 7-day check-in
+## 5. Revisión a los 7 días
 
-Ask:
+Preguntas:
 
-- Did the quickstart work end-to-end? Any friction?
-- How is the SDK experience?
-- Are the rate limits appropriate?
-- Any compliance / audit questions?
-- Are there gaps in our documentation?
+- ¿Funcionó el quickstart de principio a fin? ¿Dónde se atascó?
+- ¿Qué tal los SDK?
+- ¿Son adecuados los rate limits?
+- ¿Hay preguntas de cumplimiento o de auditoría?
+- ¿Falta algo en la documentación?
 
-Open follow-up tickets for any friction points.
+Cada punto de fricción abre un ticket de seguimiento.
 
-## 6. 30-day check-in
+## 6. Revisión a los 30 días
 
-- [ ] Customer is at expected RPS / MAU.
-- [ ] No SEV-1 / SEV-2 incidents in their tenant.
-- [ ] Customer has consumed < 80 % of any quota.
-- [ ] Renewal conversation started (if annual contract).
-- [ ] NPS score collected.
+- [ ] El cliente está en las RPS y los usuarios activos previstos.
+- [ ] Su tenant no ha tenido incidentes SEV-1 ni SEV-2.
+- [ ] No ha consumido más del 80 % de ninguna cuota.
+- [ ] Ha empezado la conversación de renovación (si el contrato es anual).
+- [ ] Se ha recogido su NPS.
 
-## 7. Common onboarding pitfalls
+## 7. Errores habituales en el alta
 
-| Pitfall                                     | Mitigation                                  |
-| ------------------------------------------- | ------------------------------------------- |
-| Customer stores master key in plaintext     | Document 1Password flow; auto-detect on keys issue |
-| Customer uses `sk` in browser               | Auto-reject at the WAF; provide `pk` instead |
-| Customer skips MFA for admin                | MFA required by default; cannot disable    |
-| Customer chooses wrong region               | Confirm with sales; migration is a paid engagement |
-| Customer expects Parse-Server edge cases    | Link to `docs/development/03_api_parity_audit.md` (90% parity) |
-| Customer tries to upload > 50 MB file       | Default cap; raise via support ticket       |
+| Error                                               | Cómo se evita                                                                                |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| El cliente guarda la master key en claro            | Documentar el flujo con 1Password; detectarlo al emitir claves                               |
+| El cliente usa una clave `sk` en el navegador       | El WAF la rechaza; se le da una `pk`                                                         |
+| El cliente quiere quitar el MFA del administrador   | El MFA es obligatorio por defecto y no se puede desactivar                                   |
+| El cliente elige mal la región                      | Confirmarla con ventas; migrar es un servicio de pago                                        |
+| El cliente espera los casos límite de Parse Server  | Enlazar la auditoría de paridad (`docs/development/03_api_parity_audit.md`, 90 % de paridad) |
+| El cliente intenta subir un archivo de más de 50 MB | Es el límite por defecto; se sube con un ticket de soporte                                   |

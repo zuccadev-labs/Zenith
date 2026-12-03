@@ -1,38 +1,34 @@
 ---
-description: "ADR-004: Plugin Manifest Signing con Ed25519."
+description: "Los plugins se cargan con un manifiesto firmado con Ed25519 y verificado contra un almacén de claves de confianza."
 tipo: adr
 estado: aceptada
+fecha: 2026-06-06
 ---
 
-# ADR-004: Plugin Manifest Signing con Ed25519
+# ADR-004 — Firma de manifiestos de plugins con Ed25519
 
-- **Estado:** Accepted
-- **Fecha:** 2026-06-06
-- **Decisores:** Zenith Core Team
-- **Sprint:** Phase 1.E (cierra H-5)
+Cierra el hallazgo H-5 de la auditoría de seguridad (fase 1.E).
 
 ## Contexto
 
-El sistema actual de plugins (`src/mod.ts` boot loader) verifica que
-cada plugin coincida con un SHA-256 en `plugins.lock.json`. Este
-mecanismo es vulnerable a los siguientes ataques de supply chain:
+El cargador de plugins (`src/mod.ts`) comprobaba que cada plugin coincidiera con un SHA-256 de
+`plugins.lock.json`. Ese mecanismo deja abiertos estos ataques a la cadena de suministro:
 
-| # | Amenaza | Impacto |
-|---|---------|---------|
-| 1 | Insider con write access al repo agrega un plugin backdoor | RCE en el cluster |
-| 2 | Cuenta de developer comprometida vía phishing | RCE persistente |
-| 3 | MITM al `git push` (sin TLS enforced en el remote) | Inyección silenciosa |
-| 4 | Compromiso del registry/CDN donde se distribuyen plugins | RCE masivo |
-| 5 | Lockfile desactualizado con hashes viejos de plugins vulnerables | DoS o RCE |
+| # | Amenaza                                                                                   | Impacto                                   |
+| - | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| 1 | Alguien con permiso de escritura en el repositorio añade un plugin con una puerta trasera | Ejecución remota en el clúster            |
+| 2 | Cuenta de un desarrollador robada con phishing                                            | Ejecución remota persistente              |
+| 3 | Intermediario en el `git push` (remoto sin TLS obligatorio)                               | Inyección silenciosa                      |
+| 4 | Compromiso del registro o CDN donde se distribuyen los plugins                            | Ejecución remota masiva                   |
+| 5 | Lockfile desactualizado, con hashes de versiones vulnerables                              | Denegación de servicio o ejecución remota |
 
-El SHA-256 **detecta modificación del archivo** pero **no la
-autoría**. Cualquiera que pueda escribir al lockfile puede "registrar"
-un nuevo plugin malicioso con su hash válido.
+El SHA-256 **detecta que el archivo cambió**, pero **no dice quién lo escribió**. Quien pueda escribir en el
+lockfile puede «registrar» un plugin malicioso con su hash válido.
 
 ## Decisión
 
-Implementamos un sistema de **firma criptográfica de manifests con
-Ed25519** y una **cadena de confianza tipo TOFU (Trust On First Use)**:
+Firmo los **manifiestos de los plugins con Ed25519** y los verifico contra una **cadena de confianza TOFU** (se
+confía en una clave la primera vez que el operador la aprueba):
 
 ```
 Plugin Author
@@ -43,7 +39,7 @@ Plugin Author
                           + <project>/.zenith/trusted-keys.json (local)
 ```
 
-### Formato del manifest firmado
+### Formato del manifiesto firmado
 
 ```json
 {
@@ -71,29 +67,26 @@ Plugin Author
 
 ### Algoritmos y formatos
 
-- **Firma:** Ed25519 (RFC 8032), 64 bytes raw, base64.
-- **Hash de contenido:** SHA-256, hex (sin cambios respecto a Phase 0).
-- **Serialización para firma:** JCS (RFC 8785) — JSON canónico con keys
-  ordenadas lexicográficamente, sin whitespace, escapes JSON
-  estándar. Sin esto, dos manifests lógicamente iguales firmarían
-  diferente.
-- **Storage de claves:**
-  - Pública: SPKI DER (~44 bytes) → base64
-  - Privada: PKCS8 DER (~48 bytes) → base64
-- **Key ID:** `<author-id>-ed25519-<8hex>` donde los 8 hex son los
-  primeros 4 bytes del SHA-256 de la SPKI pública.
-- **Fingerprint visual:** `ed25519:AB:CD:EF:GH` (mismo SHA-256, con
-  separadores, para display).
+- **Firma:** Ed25519 (RFC 8032), 64 bytes en crudo, en base64.
+- **Hash del contenido:** SHA-256 en hexadecimal, igual que en la fase 0.
+- **Serialización para firmar:** JCS (RFC 8785), JSON canónico con las claves en orden lexicográfico, sin
+  espacios y con los escapes estándar. Sin esto, dos manifiestos lógicamente iguales darían firmas distintas.
+- **Almacenamiento de claves:**
+  - pública: SPKI DER (unos 44 bytes) en base64;
+  - privada: PKCS8 DER (unos 48 bytes) en base64.
+- **Key ID:** `<author-id>-ed25519-<8hex>`, donde los 8 dígitos hexadecimales son los 4 primeros bytes del SHA-256
+  de la SPKI pública.
+- **Huella para mostrar:** `ed25519:AB:CD:EF:GH` (el mismo SHA-256, con separadores).
 
-### Trust store
+### Almacén de confianza
 
 - **Global:** `~/.zenith/trusted-keys.json`
-- **Project-local:** `<project>/.zenith/trusted-keys.json`
-- **Merge:** project-local pisa a global si hay conflicto.
+- **Del proyecto:** `<project>/.zenith/trusted-keys.json`
+- **Combinación:** si hay conflicto, gana el del proyecto.
 - **Formato:** JSON canónico, ordenado por `keyId`.
-- **Permisos:** lectura pública, escritura solo manual via CLI.
+- **Permisos:** lectura para todos; se escribe solo a mano, con el CLI.
 
-### Política de carga (loader en `src/mod.ts`)
+### Política de carga
 
 ```
 ¿Existe trust store con al menos 1 clave?
@@ -112,181 +105,137 @@ Plugin Author
 
 ### Revocación
 
-- Una key revocada (campo `revokedAt`) **no valida nuevas firmas**.
-- Mantiene las firmas previas en la base (auditoría forense).
-- Cargar un plugin firmado con key revocada → `key_revoked` failure.
+- Una clave revocada (campo `revokedAt`) **no valida firmas nuevas**.
+- Las firmas anteriores se conservan, para el análisis forense.
+- Cargar un plugin firmado con una clave revocada da el fallo `key_revoked`.
 - CLI: `zenith plugin revoke <keyId> --reason="..."`
 
-### Workflow de adoption (zero-friction)
+### Flujo de adopción
 
-1. **Dev genera su par:** `zenith plugin keygen acme-corp` → guarda
-   en `~/.zenith/keys/acme-corp.{pub,priv}` con permisos 600.
-2. **Dev firma cada plugin:** `zenith plugin sign crm.plugin.ts
-   --author=acme-corp --version=1.2.3 --permissions="data:read,..."`
-   → produce `crm.plugin.ts.manifest.json`.
-3. **Dev commitea al repo:** `crm.plugin.ts` + `crm.plugin.ts.manifest.json`.
-4. **Operator aprueba la key (una sola vez):** `zenith plugin trust
-   acme-corp-ed25519-A11B3055 <pubKey>` → guarda en
-   `<project>/.zenith/trusted-keys.json`.
-5. **Backend en CI:** detecta trust store, verifica firmas, rechaza
-   plugins sin firmar o con firmas inválidas.
+1. **El autor genera su par:** `zenith plugin keygen acme-corp` lo guarda en `~/.zenith/keys/acme-corp.{pub,priv}`
+   con permisos 600.
+2. **El autor firma cada plugin:**
+   `zenith plugin sign crm.plugin.ts --author=acme-corp --version=1.2.3 --permissions="data:read,..."` produce
+   `crm.plugin.ts.manifest.json`.
+3. **El autor sube al repositorio** `crm.plugin.ts` y `crm.plugin.ts.manifest.json`.
+4. **El operador aprueba la clave, una vez:** `zenith plugin trust acme-corp-ed25519-A11B3055 <pubKey>` la guarda
+   en `<project>/.zenith/trusted-keys.json`.
+5. **El backend, en el CI,** detecta el almacén de confianza, verifica las firmas y rechaza los plugins sin firmar
+   o con firmas inválidas.
 
-### Threat model (qué cubre, qué NO cubre)
+### Modelo de amenazas
 
 **Cubre:**
-- Insider malicioso que NO tiene la private key del author.
-- Cuenta de developer comprometida sin acceso a `~/.zenith/keys/`.
-- MITM en git remote (la firma está en el manifest commiteado).
-- Compromiso del CDN/registry (la firma no se puede falsificar sin
-  la private key).
-- Plugin modificado post-firma (SHA-256 en manifest vs archivo real).
 
-**NO cubre (out of scope para este ADR):**
-- Compromiso de la máquina del author (keylogger, etc.) → requeriría
-  HSM o keys en enclave (Apple Secure Enclave, AWS Nitro).
-- Vulnerabilidades en el código del plugin mismo → eso es SCA
-  (Software Composition Analysis), no signing.
-- Reproducción de un manifest viejo válido para un plugin viejo
-  vulnerable → mitigable con revocación de versión + lockfile
-  semver.
-- Compromiso del backend que verifica (si alguien controla el
-  proceso que llama `verifyPlugin`, puede bypasearlo) → out of scope,
-  requiere runtime attestation.
+- Alguien malicioso con acceso al repositorio pero sin la clave privada del autor.
+- Una cuenta de desarrollador robada sin acceso a `~/.zenith/keys/`.
+- Un intermediario en el remoto de git (la firma va en el manifiesto que se sube).
+- Un compromiso del CDN o del registro (la firma no se falsifica sin la clave privada).
+- Un plugin modificado después de firmarlo (el SHA-256 del manifiesto frente al del archivo real).
 
-### Por qué Ed25519 (no RSA, ECDSA P-256, etc.)
+**No cubre (fuera del alcance de este ADR):**
 
-- **Velocidad:** Ed25519 es 10-100x más rápido que RSA-2048 para
-  sign/verify. Importante porque la verificación se hace en cada
-  boot, no una sola vez.
-- **Tamaño:** Firma de 64 bytes vs 256 de RSA-2048 → manifests
-  más pequeños.
-- **Seguridad:** 128-bit security level (vs 112 de RSA-2048).
-  Recomendado por NIST desde 2023.
-- **Determinismo:** RFC 8032 Ed25519 es determinista (no como
-  ECDSA), lo que permite reproducibilidad de tests.
-- **Curva segura:** Ed25519 es una curva Twisted Edwards completa
-  (no las "weak" curves de NIST P-256).
+- El compromiso de la máquina del autor (un keylogger, por ejemplo): haría falta un HSM o claves en un enclave
+  (Apple Secure Enclave, AWS Nitro).
+- Las vulnerabilidades del propio código del plugin: eso es análisis de composición de software, no firma.
+- Reutilizar un manifiesto viejo y válido de una versión vulnerable: se atenúa revocando la versión y con un
+  lockfile por semver.
+- El compromiso del backend que verifica: quien controle el proceso que llama a `verifyPlugin` puede saltárselo.
+  Requeriría atestación en tiempo de ejecución.
 
-### Por qué JCS (RFC 8785) y no otro canonical JSON
+### Por qué Ed25519
 
-- Estándar IETF (RFC oficial).
-- No requiere libraries externas (subset de JSON normalizado).
-- Soportado por todas las implementaciones modernas de Sigstore /
-  TUF / sigstore-go.
-- Resistente a malleability (no permite reordenamiento de keys
-  sin invalidar la firma).
+- **Velocidad:** firma y verifica más rápido que RSA-2048, y la verificación se repite en cada arranque.
+- **Tamaño:** firmas de 64 bytes frente a 256 de RSA-2048; manifiestos más pequeños.
+- **Seguridad:** nivel de 128 bits (112 en RSA-2048). NIST lo admite desde 2023 (FIPS 186-5).
+- **Determinismo:** Ed25519 según RFC 8032 es determinista, a diferencia de ECDSA, y eso hace reproducibles las
+  pruebas.
+- **Curva:** es una curva de Edwards torcida completa, sin las dudas que arrastran las curvas de NIST como P-256.
 
-### Por qué TOFU y no transparencia tipo Certificate Transparency
+### Por qué JCS (RFC 8785) y no otro JSON canónico
 
-- CT requiere infraestructura (logs, monitores, gossip) que está
-  fuera del scope de un BaaS open-source.
-- TOFU es el estándar de facto para code signing en ausencia de
-  PKI global (npm signing, cargo, go modules).
-- Upgrade path: cuando haya un "Zenith Trust Root" oficial, el
-  trust store puede incluir claves firmadas por la root (key
-  transparency opcional).
+- Es un estándar de la IETF.
+- No necesita librerías externas: es un subconjunto normalizado de JSON.
+- Lo usan las implementaciones actuales de Sigstore y TUF.
+- Resiste la maleabilidad: reordenar claves invalida la firma.
 
-## Alternativas consideradas
+### Por qué TOFU y no una transparencia al estilo de Certificate Transparency
 
-### 1. RSA-2048 + PKCS#1 v1.5
+- CT necesita infraestructura (logs, monitores, gossip) que queda fuera de un BaaS de código abierto.
+- TOFU es lo habitual para firmar código cuando no hay una PKI global (firmas de npm, cargo, módulos de Go).
+- Camino de mejora: si algún día hay una raíz de confianza oficial de Zenith, el almacén puede incluir claves
+  firmadas por ella (transparencia de claves opcional).
 
-- ❌ Más lento (especialmente verify).
-- ❌ Firmas 4x más grandes.
-- ✅ Compatibilidad legacy con HSMs.
-- **Rechazado:** sin ventaja para nuestro caso de uso.
+## Opciones consideradas
 
-### 2. ECDSA P-256 (secp256r1)
-
-- ✅ Curva NIST, soporte amplio.
-- ❌ No determinista (requiere RFC 6979 para reproducibilidad).
-- ❌ Históricamente controversial (Dual_EC_DRBG backdoor, aunque
-  P-256 no estaba afectada, manchó la reputación).
-- **Rechazado:** Ed25519 es superior técnicamente.
-
-### 3. HMAC con shared secret
-
-- ❌ Requiere secreto compartido entre author y operator (no escala).
-- ❌ No hay no-repudio.
-- **Rechazado:** pierde la propiedad principal de firma digital.
-
-### 4. The Update Framework (TUF)
-
-- ✅ Estándar de la Cloud Native Computing Foundation.
-- ✅ Roles separados (root, targets, snapshot, timestamp).
-- ❌ Mucha más infraestructura (varios metadata files, repo server).
-- ❌ Overkill para plugins single-tenant.
-- **Rechazado para v1.** Considerado para v2 si hay un "Zenith
-  Plugin Registry" centralizado.
-
-### 5. Sigstore / cosign
-
-- ✅ Estándar moderno, integración con OIDC + Rekor.
-- ✅ Transparencia built-in (Rekor log).
-- ❌ Dependencia externa (sigstore infrastructure).
-- ❌ Keyless signing requiere OIDC provider.
-- **Rechazado para v1.** Considerado para v2 si el ecosistema
-  Zenith crece y se quiere firma keyless contra un IdP corporativo.
+| Opción                              | A favor                                                                   | En contra                                                                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ed25519 con JCS y TOFU (la elegida) | Rápida, firmas pequeñas, determinista, sin infraestructura externa        | El autor firma cada plugin; perder la clave privada obliga a volver a firmar                                                                                                          |
+| RSA-2048 con PKCS#1 v1.5            | Compatible con HSM antiguos                                               | Más lenta, sobre todo al verificar; firmas cuatro veces más grandes. Sin ventaja para este caso                                                                                       |
+| ECDSA P-256 (secp256r1)             | Curva de NIST, soporte amplio                                             | No determinista (pide RFC 6979 para reproducir); reputación dañada por el caso Dual_EC_DRBG, aunque a P-256 no le afectó                                                              |
+| HMAC con un secreto compartido      | Sencillo                                                                  | Exige compartir el secreto entre autor y operador, no escala y no da no repudio: pierde lo esencial de una firma                                                                      |
+| The Update Framework (TUF)          | Estándar de la CNCF, roles separados (root, targets, snapshot, timestamp) | Mucha más infraestructura (varios archivos de metadatos, servidor de repositorio); excesivo para plugins de un solo tenant. Lo dejo para una v2 si hay un registro central de plugins |
+| Sigstore / cosign                   | Moderno, con OIDC y el log de transparencia Rekor                         | Depende de infraestructura externa y la firma sin claves necesita un proveedor OIDC. Lo dejo para una v2 si se quiere firmar sin claves contra un IdP                                 |
 
 ## Consecuencias
 
-### Positivas
+A favor:
 
-- **Detección de supply chain attacks:** cualquier modificación no
-  autorizada del plugin o de su registro es detectable.
-- **No-repudio:** una firma válida prueba que el plugin fue
-  publicado por el autor (su private key, al menos).
-- **Rotación de claves sin downtime:** se pueden tener múltiples
-  keys activas por author (válidas hasta que se revoquen).
-- **Fail-closed en producción:** si el trust store está
-  configurado, plugins sin firma rechazados.
-- **Adopción gradual:** si no hay trust store configurado, se
-  cae al modo legacy (SHA-256 only). Cero fricción para migrar.
-- **Compatible con el sistema de permisos:** el manifest declara
-  qué permisos necesita el plugin, y el runtime puede hacer
-  enforcement adicional (Fase 2).
+- **Ataques a la cadena de suministro detectables:** cualquier cambio no autorizado del plugin o de su registro se
+  detecta.
+- **No repudio:** una firma válida prueba que el plugin lo publicó quien tiene la clave privada del autor.
+- **Rotación de claves sin corte:** un autor puede tener varias claves activas a la vez hasta revocarlas.
+- **Falla cerrado:** con el almacén de confianza configurado, un plugin sin firma se rechaza.
+- **Adopción gradual:** sin almacén de confianza se sigue en el modo heredado (solo SHA-256), sin fricción para
+  migrar.
+- **Encaja con los permisos:** el manifiesto declara los permisos que necesita el plugin, y el runtime puede
+  aplicarlos además (fase 2).
 
-### Negativas
+En contra:
 
-- **Más fricción para developers:** tienen que firmar cada plugin.
-- **Rotación de claves:** si pierden la private key, hay que
-  re-firmar todos los plugins. Mitigable con múltiples keys.
-- **No recovery sin backup de la private key:** si el author
-  pierde `~/.zenith/keys/<author>.priv`, los plugins firmados
-  quedan inverificables. Mitigable con KMS/HSM en corporativo.
-- **Migración de plugins existentes:** todos los plugins
-  actuales en `src/plugins/` no tienen manifest. En strict mode,
-  fallarían. Hay que firmarlos todos en una migration window.
+- **Más trabajo para quien desarrolla:** hay que firmar cada plugin.
+- **Perder la clave privada** (`~/.zenith/keys/<author>.priv`) sin copia deja los plugins firmados sin poder
+  verificarse; hay que volver a firmarlos todos. Se atenúa con varias claves o con un KMS o HSM.
+- **Migración:** los plugins de `src/plugins/` no tenían manifiesto; en modo estricto fallarían. Había que
+  firmarlos todos en una ventana de migración.
 
-### Neutrales
+Sin cambio:
 
-- Se mantiene el lockfile SHA-256 (Phase 0.A) como segunda capa
-  de defensa. Defense in depth.
-- El sistema no bloquea el desarrollo: en dev sin trust store,
-  funciona como antes.
+- El lockfile SHA-256 de la fase 0.A se queda como segunda capa de defensa.
+- En desarrollo sin almacén de confianza todo funciona como antes.
 
-## Plan de migración
+### Plan de migración
 
-1. **Fase 1 (este ADR):** implementar y mergear. **No romper nada**
-   en proyectos existentes.
-2. **Fase 2 (próximo sprint):** firmar todos los plugins de
-   `src/plugins/` (crm, erp, ecommerce). Agregar al trust store
-   de la organización.
-3. **Fase 3:** mover el sistema a "strict-by-default" en CI. Hacer
-   que `zenith dev` falle si hay plugins sin firmar en strict mode.
+1. **Fase 1 (este ADR):** implementar sin romper los proyectos existentes.
+2. **Fase 2:** firmar todos los plugins de `src/plugins/` (crm, erp, ecommerce) y añadir la clave al almacén de
+   confianza.
+3. **Fase 3:** estricto por defecto en el CI; `zenith dev` falla si hay plugins sin firmar en modo estricto.
 
-## Métricas de éxito
+Los objetivos que me puse: todos los plugins oficiales firmados, ningún falso positivo en el CI, verificar un
+plugin en menos de 10 ms y rotar una clave en menos de 5 minutos.
 
-- 100% de los plugins oficiales firmados.
-- 0 falsos positivos en CI (la verificación tarda <10ms por plugin).
-- Tiempo de rotación de clave: < 5 minutos.
-- Tests: 34/34 pasando en el nuevo módulo (Phase 1.E).
+## Verificación
+
+- El código está en `zenith-backend/src/security/plugin-signing/` (`loader.ts`, `verifier.ts`, `trust-store.ts`,
+  `manifest.ts`); `src/mod.ts` carga los plugins con `loadPlugins` de `loader.ts`. El verificador rechaza una
+  clave revocada salvo con `allowRevoked`.
+- El CLI tiene `zen plugin` con `keygen | sign | verify | trust | revoke | list` y `zen plugins-lock` para
+  `plugins.lock.json` (`zenith-cli/commands/plugin.ts`).
+- Las pruebas están en `tests/unit/plugin-signing*.test.ts`. El ADR original daba 34 pruebas pasando en
+  `plugin-signing.test.ts`, que es lo que cuenta hoy ese archivo; hay además pruebas de claves, del almacén de
+  confianza, del verificador y de la serialización canónica.
+
+## Lo que no he comprobado
+
+- Si los plugins de `src/plugins/` están firmados hoy, ni si el CI usa el modo estricto (fases 2 y 3).
+- Los tiempos: que verificar un plugin tarde menos de 10 ms, ni cuánto más rápido es Ed25519 que RSA-2048 en este
+  código (el ADR original decía de 10 a 100 veces, sin medición).
 
 ## Referencias
 
+- `zenith-backend/src/security/plugin-signing/` y `zenith-cli/commands/plugin.ts`
 - RFC 8032: Edwards-Curve Digital Signature Algorithm (EdDSA)
 - RFC 8785: JSON Canonicalization Scheme (JCS)
-- OWASP Top 10 - A06:2021 Vulnerable and Outdated Components
-- SLSA (Supply-chain Levels for Software Artifacts): nivel 3
-  requiere firma criptográfica.
-- NIST SP 800-186: Recommendations for Discrete Logarithm-Based
-  Cryptography (incluye Ed25519).
+- OWASP Top 10, A06:2021 Vulnerable and Outdated Components
+- SLSA (Supply-chain Levels for Software Artifacts): el nivel 3 exige firma criptográfica
+- NIST SP 800-186: Recommendations for Discrete Logarithm-Based Cryptography (incluye Ed25519)

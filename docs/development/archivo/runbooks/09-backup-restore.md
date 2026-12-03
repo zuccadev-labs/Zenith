@@ -1,26 +1,33 @@
-# 09 — Backup & Restore
+---
+description: "Copias de seguridad y restauración que planeé para el servicio alojado: ventanas de copia, restauración de MongoDB y Vault, promoción de una región y validación."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# 09 — Copias de seguridad y restauración
 
-> **Owner:** Database SRE
-> **Tooling:** `mongodump`/`mongorestore`, AWS S3, AWS Backup, HashiCorp Vault Raft snapshots.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## Backup windows
+Las herramientas previstas eran `mongodump`/`mongorestore`, AWS S3, AWS Backup y los snapshots de Raft de HashiCorp
+Vault.
 
-| Backup type       | Window (UTC)     | Duration  | Storage class   |
-| ----------------- | ---------------- | --------- | --------------- |
-| MongoDB full      | daily 02:00      | ~30 min   | S3 Standard     |
-| MongoDB incr      | every 15 min     | < 1 min   | S3 Standard     |
-| MongoDB oplog PITR| continuous       | real-time | S3 Standard     |
-| Vault Raft snap   | hourly           | < 10 s    | S3 + Glacier    |
-| S3 buckets        | CRR real-time    | real-time | S3 CRR          |
-| API keys metadata | on change        | < 1 s     | Vault + S3      |
+## Ventanas de copia
 
-All backups are encrypted with `AES-256-GCM` using a customer-managed KMS key.
+| Tipo de copia             | Ventana (UTC)      | Duración       | Clase de almacenamiento |
+| ------------------------- | ------------------ | -------------- | ----------------------- |
+| MongoDB completa          | diaria a las 02:00 | ~30 min        | S3 Standard             |
+| MongoDB incremental       | cada 15 min        | < 1 min        | S3 Standard             |
+| MongoDB oplog PITR        | continua           | en tiempo real | S3 Standard             |
+| Snapshot de Raft de Vault | cada hora          | < 10 s         | S3 + Glacier            |
+| Buckets de S3             | CRR en tiempo real | en tiempo real | S3 CRR                  |
+| Metadatos de API keys     | en cada cambio     | < 1 s          | Vault + S3              |
 
-## Restore procedures
+Todas las copias se cifran con `AES-256-GCM` con una clave KMS gestionada por el cliente.
 
-### Restore MongoDB to a point in time
+## Procedimientos de restauración
+
+### Restaurar MongoDB a un instante
 
 ```bash
 # 1. Identify the target timestamp (UTC)
@@ -54,7 +61,7 @@ mongo --eval 'db.adminCommand({dbHash: 1})'
 kubectl -n zenith scale deployment/zenith-backend --replicas=6
 ```
 
-### Promote a passive region (multi-region)
+### Promover una región pasiva (multirregión)
 
 ```bash
 # 1. Verify replica set health in passive region
@@ -75,7 +82,7 @@ kubectl -n zenith rollout restart deployment/zenith-backend
 curl -fsS https://api.zenith.io/health
 ```
 
-### Restore Vault from a Raft snapshot
+### Restaurar Vault desde un snapshot de Raft
 
 ```bash
 # 1. Stop Vault
@@ -89,17 +96,16 @@ kubectl -n zenith exec -it vault-0 -- \
 kubectl -n zenith scale statefulset/vault --replicas=3
 ```
 
-## Post-restore validation
+## Validación después de restaurar
 
-- [ ] `dbHash` matches a known-good hash (compare with the dashboard).
-- [ ] All shards / collections present (`db.getCollectionInfos()`).
-- [ ] Application smoke tests pass.
-- [ ] API key signing works (vault unwrap test).
-- [ ] Push, file upload, cloud functions all return 200.
-- [ ] Open a post-incident if data was lost beyond RPO.
+- [ ] `dbHash` coincide con un hash conocido como bueno (se compara con el del panel).
+- [ ] Están todos los shards y colecciones (`db.getCollectionInfos()`).
+- [ ] Pasan los smoke tests de la aplicación.
+- [ ] La firma de API keys funciona (prueba de unwrap en Vault).
+- [ ] Push, subida de archivos y funciones de Cloud Code devuelven 200.
+- [ ] Se abre un post-incidente si se perdieron datos más allá del RPO.
 
-## Backup integrity
+## Integridad de las copias
 
-Daily cron runs `mongorestore --dryRun` against a sandbox cluster and
-asserts the doc count of the top-20 collections matches the production
-counts. Failure pages the on-call SRE.
+Un cron diario ejecuta `mongorestore --dryRun` contra un clúster de pruebas y comprueba que el número de documentos
+de las 20 colecciones principales coincide con el de producción. Si falla, avisa al SRE de guardia.

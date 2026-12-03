@@ -13,9 +13,11 @@ proxy, porque el proxy gratuito corta las subidas de más de 100 MB. La contrase
 ## Por qué
 
 Lo monté cuando el repositorio era privado: GHCR daba 500 MB a los repos privados del plan gratuito, y las
-atestaciones de GitHub exigían Enterprise. Ningún pipeline publica la imagen en GHCR.
+atestaciones de GitHub exigían Enterprise. Zot guarda la imagen de cada commit de `main`; desde que el repositorio es
+público, `release.yml` sube además a GHCR la imagen de cada versión del motor
+([Cadena de suministro](./05-cadena-de-suministro.md#la-imagen-de-cada-versión-en-ghcr)).
 [Zot](https://zotregistry.dev) es un registro OCI 1.1 de código abierto (Apache-2.0). Guarda las firmas y
-atestaciones de cosign como *referrers* de la imagen, sin etiquetas aparte, y es un binario único con poca memoria.
+atestaciones de cosign como _referrers_ de la imagen, sin etiquetas aparte, y es un binario único con poca memoria.
 La imagen de Zenith comprimida ocupa unos 97 MB.
 
 ## Cómo está montado
@@ -68,7 +70,7 @@ Con la clave de cosign configurada ([Cadena de suministro](./05-cadena-de-sumini
 5. deja la referencia por digest en el archivo `zenith-backend.image-ref` del artefacto `sbom-zenith-backend-<sha>`
    (`gh run download <run> -n sbom-zenith-backend-<sha>`).
 
-Primera publicación verificada el 2026-11-12 (run 43159733424): la firma y las atestaciones SLSA y CycloneDX
+La primera publicación la verifiqué el 2026-11-12 (run 43159733424): la firma y las atestaciones SLSA y CycloneDX
 validan con `cosign.pub`, `reader` descarga pero no puede publicar y el acceso anónimo recibe 401.
 
 ## Usarlo en Kubernetes
@@ -79,9 +81,9 @@ image:
   registry: registry.vemar.app
   repository: zenith/zenith-backend
   tag: "<sha>"
-  digest: "sha256:…"   # el de zenith-backend.image-ref: fija exactamente la imagen firmada
+  digest: "sha256:…" # el de zenith-backend.image-ref: fija exactamente la imagen firmada
 imagePullSecrets:
-  - name: zenith-registry   # kubectl create secret docker-registry zenith-registry --docker-server=… --docker-username=reader --docker-password=…
+  - name: zenith-registry # kubectl create secret docker-registry zenith-registry --docker-server=… --docker-username=reader --docker-password=…
 ```
 
 ## Rollback

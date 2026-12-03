@@ -1,31 +1,37 @@
-# 03 — MongoDB Failover
+---
+description: "Procedimiento de failover de MongoDB que planeé para el servicio alojado: detección, failover automático y manual, y comprobaciones posteriores."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# 03 — Failover de MongoDB
 
-> **Owner:** Database SRE
-> **Trigger:** MongoDB primary unreachable, `mongo` health check failing, or replication lag > 30 s sustained.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## Pre-flight
+Se aplica cuando el primario de MongoDB no responde, falla el health check de `mongo` o el retraso de replicación
+pasa de 30 s de forma sostenida.
 
-- Replica set: 3 nodes (1 primary + 2 secondaries) across 3 AZs.
-- Automatic failover enabled (`replSetFailoverTimeoutMillis` = 10 s).
-- Driver: official MongoDB driver with `retryWrites=true` and `retryReads=true`.
+## Punto de partida
 
-## Detection
+- Replica set de 3 nodos (1 primario y 2 secundarios) repartidos en 3 zonas de disponibilidad.
+- Failover automático activado (`replSetFailoverTimeoutMillis` = 10 s).
+- Driver oficial de MongoDB con `retryWrites=true` y `retryReads=true`.
 
-Symptoms in alerts / dashboards:
+## Detección
 
-- `mongodb_up{node="primary"} == 0` for > 30 s
-- `mongodb_replset_member_health != 1`
-- Application logs: `MongoServerSelectionError`, `No primary found`
+Síntomas en alertas y paneles:
 
-## Automatic failover (replica set)
+- `mongodb_up{node="primary"} == 0` durante más de 30 s.
+- `mongodb_replset_member_health != 1`.
+- Logs de la aplicación: `MongoServerSelectionError`, `No primary found`.
 
-The replica set elects a new primary within 10–30 s. The application
-driver retries automatically. **No human action is required for
-single-primary loss** if the secondaries are healthy.
+## Failover automático (replica set)
 
-## Manual failover (when automation fails)
+El replica set elige un primario nuevo en 10–30 s y el driver de la aplicación reintenta solo. **Si los secundarios
+están sanos, perder un único primario no requiere intervención.**
+
+## Failover manual (cuando falla el automático)
 
 ```bash
 # 1. SSH to one of the healthy secondaries
@@ -48,17 +54,19 @@ mongo --host mongo-2 --eval '
 mongo --eval 'rs.status()' | jq '.members[] | {name, stateStr}'
 ```
 
-## Post-failover
+## Después del failover
 
 - [ ] `mongodb_up{node="primary"} == 1`.
-- [ ] Application error rate back to baseline within 5 min.
-- [ ] Replication lag (`mongodb_replset_member_replication_lag`) < 5 s.
-- [ ] New primary logs: `election succeeded`.
-- [ ] Open a post-mortem if the failover took > 1 min.
+- [ ] La tasa de errores de la aplicación vuelve a su nivel habitual en 5 min.
+- [ ] Retraso de replicación (`mongodb_replset_member_replication_lag`) por debajo de 5 s.
+- [ ] Los logs del nuevo primario dicen `election succeeded`.
+- [ ] Post-mortem si el failover tardó más de 1 min.
 
-## Common pitfalls
+## Errores frecuentes
 
-- **Split-brain:** never reconfigure a replica set with two members thinking they are primary. Always use `rs.stepDown` first.
-- **DNS caching:** drivers may cache the old primary's hostname. Use `mongo+srv://` for SRV-based discovery.
-- **Write concern:** ensure all writes use `w:"majority"` for durability.
-- **Backups:** backups may pause during failover (WiredTiger flush). Resume is automatic.
+- **Split-brain:** nunca se reconfigura un replica set con dos miembros que se creen primarios. Primero, siempre,
+  `rs.stepDown`.
+- **Caché de DNS:** los drivers pueden guardar el nombre del primario antiguo. Con `mongo+srv://` el descubrimiento
+  va por registros SRV.
+- **Write concern:** todas las escrituras deben usar `w:"majority"` para que sean durables.
+- **Copias de seguridad:** pueden pausarse durante el failover (flush de WiredTiger). Se reanudan solas.

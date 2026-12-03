@@ -1,103 +1,105 @@
 ---
-description: "Investigación previa al código actual: 06 — Hardening de Seguridad, Microservicios y Auditoría Corporativa."
+description: "Investigación previa al código actual: CLP y ACL como en Parse Server, rate limit por IP, un router que monta solo las rutas de los traits compuestos, y la revisión que hice después."
 tipo: investigacion
 estado: histórica
+fecha: 2026-05-22
 ---
 
-# 06 — Hardening de Seguridad, Microservicios y Auditoría Corporativa
+# ¿Cómo endurecí la seguridad y partí el router por traits?
 
 > **Nota del 2026-11-26.** La escribí antes del código actual: sus imports y rutas (`@zenith/core`, `src/cli/`…)
 > no son los de hoy. La dejo porque explica de dónde salen varias decisiones. Lo vigente está en
 > [Usar Zenith](../../users/README.md).
 
-> **Fase**: Implementación Enterprise  
-> **Autor**: Equipo Zenith — @zuccadev-labs  
-> **Fecha**: 2026-05-22  
-> **Estado**: Implementado v1.0  
-> **Prerrequisito**: [05_observability_and_openapi.md](./05-observability-and-openapi.md)
+Adopté las dos capas de permisos de Parse Server (CLP por clase y ACL por objeto), puse un rate limit por IP antes
+del enrutado, resolví la identidad del usuario en cada petición a partir del JWT y cambié el router fijo por uno que
+monta solo las rutas de los traits compuestos. Después revisé los archivos fuente y corregí seis fallos. Sigue a
+[OpenTelemetry y OpenAPI](./05-observability-and-openapi.md).
 
----
+## Lo que me planteé
 
-## 1. Seguridad en Dos Capas: CLPs + ACLs
+Cuatro huecos a la vez: el motor de permisos no sabía quién era el usuario, no había defensa contra la fuerza bruta,
+el router conocía todos los traits por su nombre y no se podía desplegar un binario con solo una parte de las rutas.
 
-### 1.1 Decisión Arquitectónica (ADR)
-Parse Server implementa seguridad en dos niveles complementarios. Zenith adopta esta misma filosofía:
+## Qué decidí
 
-- **Class Level Permissions (CLP):** Reglas a nivel de tabla. Definen quién puede hacer `find`, `get`, `create`, `update`, `delete` sobre una clase entera. Se configuran vía `PUT /schemas/:className` con Master Key.
-- **Object Level ACL:** Reglas a nivel de fila. Cada objeto puede tener un campo `ACL` que define permisos por usuario o rol específico.
+### Seguridad en dos capas: CLP y ACL
 
-**Flujo de Evaluación:**
+Como Parse Server:
+
+- **Class Level Permissions (CLP):** reglas por clase. Dicen quién puede hacer `find`, `get`, `create`, `update` y
+  `delete` sobre una clase entera. Se configuran con `PUT /schemas/:className` y la master key.
+- **ACL por objeto:** reglas por fila. Cada objeto puede tener un campo `ACL` con permisos por usuario o por rol.
+
 ```
 Request → CLP Check → ACL Check → Operación en BD
 ```
 
-El motor CLP se evalúa **antes** del ACL. Si el CLP niega la operación, el ACL del objeto nunca se evalúa. Esto es exactamente como funciona Parse Server.
+La CLP se evalúa **antes** que la ACL: si la CLP niega la operación, la ACL del objeto no se llega a mirar. Es
+exactamente como funciona Parse Server.
 
-### 1.2 Zero-Trust Mode
-Configurable vía `zen.config.ts`. Cuando `zeroTrustMode: true`, los objetos sin ACL explícito deniegan todo acceso. Cuando `false` (default, compatibilidad Parse), los objetos sin ACL son públicos.
+Dos ajustes encima:
 
-### 1.3 `requiresAuthentication`
-Si una CLP define `requiresAuthentication: true` para una operación, cualquier request sin un JWT válido recibirá HTTP 403. Esto protege clases sensibles sin necesidad de configurar roles.
+- **Modo de confianza cero**, en `zen.config.ts`. Con `zeroTrustMode: true`, un objeto sin ACL explícita niega todo
+  acceso. Con `false` (por defecto, como Parse), un objeto sin ACL es público.
+- **`requiresAuthentication`**. Si una CLP lo pone a `true` para una operación, una petición sin JWT válido recibe
+  un 403. Protege clases sensibles sin configurar roles.
 
----
+### Rate limit en el pipeline
 
-## 2. Rate Limiting (Infraestructura Pura)
+Elegí `Deno.Kv` para los contadores, por ser nativo de Deno y no añadir dependencias.
 
-### 2.1 Decisión Arquitectónica (ADR)
-Se adopta `Deno.Kv` como almacén de contadores de rate limiting por su latencia sub-milisegundo y por ser nativo de Deno (cero dependencias externas).
+- Es transparente: un paso del pipeline que cuenta peticiones por IP.
+- **Contra la fuerza bruta:** `/login` y `/users` admiten 10 peticiones por minuto por IP; la undécima recibe un 429.
+- **Contra la saturación:** el resto de rutas, 100 por minuto por IP.
+- **La master key no cuenta:** las operaciones de administración no tienen límite.
 
-**Justificación:**
-- **No es visible para el usuario final.** Es un mecanismo transparente del pipeline que cuenta peticiones por IP.
-- **Anti-fuerza bruta:** Los endpoints `/login` y `/users` tienen una cuota estricta de 10 req/min por IP. Si un atacante intenta millones de contraseñas, será bloqueado con HTTP 429 después de 10 intentos.
-- **Anti-DDoS global:** Todos los demás endpoints tienen una cuota de 100 req/min por IP.
-- **Master Key bypass:** Las operaciones administrativas no están sujetas a rate limiting.
+Va **después** de la autenticación y **antes** del enrutado, para saber quién es el usuario (si lo hay) antes de
+contar.
 
-### 2.2 Posición en el Pipeline
-El rate limiter se ejecuta **después** de la autenticación y **antes** del routing. Esto permite que el sistema identifique al usuario (si existe) antes de evaluar la cuota.
+### Un router que descubre las rutas
 
----
+Quité el router monolítico (`buildZenithRouter`) y escribí uno dinámico (`buildDynamicRouter`):
 
-## 3. Arquitectura de Microservicios (Cloud Native)
-
-### 3.1 Decisión Arquitectónica (ADR)
-Se desmanteló el Router Monolítico (`buildZenithRouter`) y se creó un Router Dinámico (`buildDynamicRouter`) que descubre rutas automáticamente.
-
-**Justificación:**
-- **Kubernetes-Ready:** Cada Trait declara sus propias rutas HTTP mediante un array `routes`. Si un binario de Zenith se compone solo con `[MediaStreamTrait]`, ese pod expondrá únicamente `/media/*`. Las rutas `/classes/*` y `/users` **no existirán** en memoria.
-- **Eliminación de acoplamiento:** El archivo `router.ts` ya no conoce la existencia de ningún Trait específico. Solo itera las dependencias inyectadas y monta lo que encuentre.
-- **Binarios independientes:** Esto prepara el camino para que CI/CD compile distintos contenedores Docker:
+- Cada trait declara sus rutas en un array `routes`. Un binario compuesto solo con `[MediaStreamTrait]` expone
+  `/media/*` y nada más: `/classes/*` y `/users` no existen en memoria.
+- `router.ts` ya no conoce ningún trait concreto: recorre las dependencias inyectadas y monta lo que encuentra.
+- Con eso, el CI puede compilar imágenes distintas:
   - `zenith-api` → ServerTrait + RestCrudTrait + UserTrait + SchemaTrait
   - `zenith-media` → ServerTrait + MediaStreamTrait
-  - `zenith-full` → Todos los Traits
+  - `zenith-full` → todos los traits
 
-### 3.2 `RestCrudTrait`
-Las operaciones genéricas de base de datos (`GET /classes/:className`, etc.) se extrajeron a un Trait independiente que consume `database-crud`, `schema-validation` y `access-control`. Esto garantiza que la seguridad (CLPs + ACLs) se evalúe obligatoriamente antes de cualquier operación CRUD.
+Las operaciones genéricas (`GET /classes/:className` y las demás) pasaron a su propio trait, `RestCrudTrait`, que
+consume `database-crud`, `schema-validation` y `access-control`. Así la seguridad (CLP y ACL) se evalúa siempre antes
+de cualquier operación CRUD.
 
----
+### La identidad, en cada petición
 
-## 4. Resolución de Autenticación en el Pipeline
+`resolveAuthentication()` corre en cada petición: decodifica el JWT y pone `ctx.auth` (userId y roles) en el
+contexto, sin mutarlo.
 
-### 4.1 Decisión Arquitectónica (ADR)
-Se creó el paso `resolveAuthentication()` que se ejecuta en cada request para decodificar el JWT e inyectar `ctx.auth` (userId + roles) de forma inmutable en el contexto.
+- Sin este paso, CLP y ACL evaluaban permisos sin saber quién era el usuario.
+- Con un JWT asimétrico (RS256) la identidad se valida sin consultar la base de datos.
+- Si el token no es válido o no existe, el usuario es anónimo y la ACL o la CLP deciden si tiene acceso.
 
-**Justificación:**
-- Sin este paso, el motor de CLPs y ACLs estaba "ciego": evaluaba permisos pero nunca sabía quién era el usuario.
-- El JWT asimétrico (RS256) permite validar la identidad **sin consultar la base de datos**, reduciendo la latencia a cero para la fase de autenticación.
-- Si el token es inválido o no existe, el usuario queda como "anónimo" y el ACL/CLP decidirá si tiene acceso.
+## Qué medí
 
----
+Al terminar revisé los 20 archivos fuente que había entonces. Encontré seis fallos y los corregí en la misma tanda:
 
-## 5. Auditoría Post-Implementación
+| ID      | Gravedad | Qué pasaba                                                                                      |
+| ------- | -------- | ----------------------------------------------------------------------------------------------- |
+| AUDIT-1 | Crítica  | `RateLimitTrait` y `RestCrudTrait` no estaban en la composición de barrits                      |
+| AUDIT-2 | Crítica  | El rate limiter existía pero no estaba conectado al pipeline                                    |
+| AUDIT-3 | Alta     | `MediaTrait` lanzaba `new Error()` y la respuesta era un 500 genérico                           |
+| AUDIT-4 | Alta     | Los errores internos de `MediaTrait` no tenían códigos HTTP con significado                     |
+| AUDIT-5 | Media    | La validación del registro devolvía un error de servidor (500) en lugar de uno de cliente (400) |
+| AUDIT-6 | Media    | `ZenithAuthContext` tenía campos que no se usaban (`isMaster`, `isReadOnly`)                    |
 
-Se ejecutó una auditoría completa de los 20 archivos fuente. Se encontraron y corrigieron 6 hallazgos:
+## Lo que no he comprobado
 
-| ID | Severidad | Descripción |
-|---|---|---|
-| AUDIT-1 | Crítico | `RateLimitTrait` y `RestCrudTrait` no registrados en composición de Barrits |
-| AUDIT-2 | Crítico | Rate Limiter existía pero no estaba conectado al pipeline |
-| AUDIT-3 | Alto | MediaTrait lanzaba `new Error()` causando HTTP 500 genéricos |
-| AUDIT-4 | Alto | Errores internos de MediaTrait sin códigos HTTP semánticos |
-| AUDIT-5 | Medio | Validación de registro emitía error de servidor (500) en vez de cliente (400) |
-| AUDIT-6 | Medio | Tipo `ZenithAuthContext` definía campos muertos (`isMaster`, `isReadOnly`) |
-
-Todos los hallazgos fueron corregidos en el mismo ciclo de auditoría.
+- El rate limit ya no usa `Deno.Kv`: hoy cuenta en memoria o en MongoDB
+  (`zenith-backend/src/security/rate-limit-store.ts`), por IP en el pipeline y por API key. No he comprobado que
+  los límites de 10 y 100 por minuto sigan siendo esos.
+- `buildDynamicRouter`, `zeroTrustMode` y `requiresAuthentication` siguen en el código; no he revisado que se
+  comporten exactamente como cuento.
+- Las imágenes `zenith-api`, `zenith-media` y `zenith-full` eran un plan; no he comprobado que el CI las compile.

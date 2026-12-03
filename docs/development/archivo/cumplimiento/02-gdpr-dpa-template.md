@@ -1,14 +1,21 @@
-# GDPR Data Processing Addendum (DPA) — Template
+---
+description: "Plantilla en inglés del DPA del GDPR que redacté para los clientes del servicio alojado de Zenith, que nunca existió."
+tipo: referencia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Plantilla de DPA del GDPR (Data Processing Addendum)
 
-> **Effective:** 2026-07-15 (planned)
-> **Owner:** Legal, DPO
-> **Required for:** all customers in the EU/EEA/UK.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-This template is provided to customers as part of the MSA. The full
-executable version is signed by both parties and stored in the customer's
-1Password vault and Zenith's contract repository.
+Es la plantilla de anexo de tratamiento de datos (DPA) que el servicio alojado iba a ofrecer, como parte del MSA, a
+todos sus clientes de la UE, el EEE y el Reino Unido, con entrada en vigor prevista el 2026-07-15. La versión firmada
+por las dos partes se guardaría en el gestor de contratos de Zenith y en el del cliente. Nunca se firmó ninguna: no
+hubo servicio ni clientes.
+
+Dejo el texto de la plantilla en inglés, tal como lo redacté, porque el inglés es el idioma del contrato que se iba a
+firmar; traducirlo cambiaría el documento.
 
 ---
 
@@ -31,14 +38,14 @@ Customer's use of the service).
 
 ## 3. Processing details
 
-| Category                | Details                                            |
-| ----------------------- | -------------------------------------------------- |
-| Subject matter          | hosting of Customer's application data             |
-| Duration                | for the term of the MSA + 30 d deletion window     |
-| Nature                  | storage, retrieval, processing, transmission      |
-| Purpose                 | providing the Zenith service                      |
-| Categories of data      | any data the Customer chooses to upload            |
-| Categories of data subjects | end users of the Customer's application         |
+| Category                    | Details                                        |
+| --------------------------- | ---------------------------------------------- |
+| Subject matter              | hosting of Customer's application data         |
+| Duration                    | for the term of the MSA + 30 d deletion window |
+| Nature                      | storage, retrieval, processing, transmission   |
+| Purpose                     | providing the Zenith service                   |
+| Categories of data          | any data the Customer chooses to upload        |
+| Categories of data subjects | end users of the Customer's application        |
 
 ## 4. Processor obligations
 

@@ -1,45 +1,48 @@
 ---
-description: "ADR-005: OpenAPI 3.1 Generado desde el AST Compuesto de Barrits."
+description: "La especificación OpenAPI 3.1 se genera de las rutas que declaran los traits compuestos, no de un archivo escrito a mano."
 tipo: adr
 estado: aceptada
+fecha: 2026-06-06
 ---
 
-# ADR-005: OpenAPI 3.1 Generado desde el AST Compuesto de Barrits
+# ADR-005 — Generar la especificación OpenAPI 3.1 a partir de los traits compuestos
 
-- **Estado:** Accepted
-- **Fecha:** 2026-06-06
-- **Decisores:** Zenith Core Team
-- **Sprint:** Phase 1.F (cierra H-6)
-- **Prerrequisito:** [ADR-004-plugin-signing.md](./04-plugin-signing.md)
+> **Nota del 2026-12-03.** La decisión sigue en pie, pero el mecanismo cambió dos veces. El 2026-11-10 el generador
+> pasó a leer la lista de rutas de `src/core/route-collection.ts`, la misma que monta el router (antes perdía entre
+> el 26 % y el 38 % de las rutas), y a delegar en `generateOpenApiFromRoutes` de barrits 0.3.1. La seguridad de cada
+> operación sale ahora del `access` de la ruta (ADR-013), no de un valor por defecto con todos los esquemas. Cómo
+> funciona hoy está en [¿Cómo se genera la especificación de la API?](../../development/03-openapi.md). Lo que sigue
+> conserva el razonamiento del 2026-06-06.
 
 ## Contexto
 
-El generador OpenAPI actual (`src/core/openapi.ts`) está hardcoded:
+El generador de OpenAPI (`src/core/openapi.ts`) estaba escrito a mano:
 
-- Solo describe `/health`, `/metrics`, `/openapi.json` y `/swagger`.
-- Hardcoded de 7 schemas básicos.
-- Cada vez que se agrega un trait, hay que **editar manualmente** `openapi.ts` para incluir las nuevas routes en la spec.
-- Las descripciones de las 100+ rutas Parse-Server compat (CRUD, auth, schemas, etc.) **no existen** en la spec — el developer no tiene documentación.
-- El equipo de frontend no puede generar clientes tipados automáticamente.
-- El SOC no puede auditar la superficie de ataque sin abrir el código.
+- Solo describía `/health`, `/metrics`, `/openapi.json` y `/swagger`.
+- Tenía 7 esquemas básicos fijos.
+- Cada trait nuevo obligaba a editar `openapi.ts` para que sus rutas aparecieran en la spec.
+- Las más de 100 rutas compatibles con Parse Server (CRUD, autenticación, esquemas…) no estaban en la spec: quien
+  usara la API no tenía documentación.
+- No se podían generar clientes tipados a partir de la spec.
+- Para revisar la superficie de ataque había que leer el código.
 
-### Estado anterior (hardcoded)
+Así era:
 
 ```typescript
 // src/core/openapi.ts:147-394
-const ZENITH_SCHEMAS: Record<string, unknown> = { /* 7 schemas */ };
-const AUTH_HEADER_PARAMS = [ /* ... */ ];
-function routeSpec(method: string, path: string): RouteSpec { /* if-elseif */ }
+const ZENITH_SCHEMAS: Record<string, unknown> = {/* 7 schemas */};
+const AUTH_HEADER_PARAMS = [/* ... */];
+function routeSpec(method: string, path: string): RouteSpec {/* if-elseif */}
 // 250+ LOC de if/else por path conocido
 ```
 
-Esto era una bomba de tiempo: cada `getRealtimeRoutes()`, `getWebhookRoutes()` agregado a un trait requería tocar `openapi.ts`.
+Cada `getRealtimeRoutes()` o `getWebhookRoutes()` que se añadía a un trait obligaba a tocar `openapi.ts`, y
+olvidarlo dejaba la spec desfasada sin que nada fallara.
 
 ## Decisión
 
-Implementamos un generador **automático** que descubre dinámicamente todas las
-rutas HTTP declaradas en los traits, leyendo la **misma fuente de verdad** que
-usa el router de Barrits: las `*_routes` arrays en el state compuesto.
+Genero la spec automáticamente leyendo la misma fuente que el router de barrits: los arrays `*_routes` del estado
+compuesto.
 
 ### Arquitectura
 
@@ -71,12 +74,12 @@ for (const [key, value] of Object.entries(state)) {
 }
 ```
 
-**No hay lista hardcoded** de providers. Si un trait expone
-`x_routes: [...]`, automáticamente aparece en la spec.
+No hay una lista fija de proveedores: si un trait expone `x_routes: [...]`, aparece en la spec. (Hoy la detección
+vive en `route-collection.ts` y acepta cualquier capacidad cuya clave contenga `routes`.)
 
-### Metadata opcional por route
+### Metadatos opcionales por ruta
 
-Cada route puede adjuntar `_openapi: {...}` para enriquecer la spec:
+Cada ruta puede llevar `_openapi: {...}` para enriquecer la spec:
 
 ```typescript
 {
@@ -101,21 +104,24 @@ Cada route puede adjuntar `_openapi: {...}` para enriquecer la spec:
 }
 ```
 
-Si `_openapi` está ausente, el generador aplica defaults sensatos:
-- summary derivado del method+path
-- tags derivados del provider name (`crud_routes` → "CRUD")
-- responses por método (GET → 200, POST → 201, DELETE → 204, etc.)
-- security: bearer + apiKey + session + JWT (todos opcionales)
+Sin `_openapi`, el generador aplica valores por defecto:
 
-### Schemas reutilizables
+- `summary` a partir del método y la ruta;
+- `tags` a partir del nombre del proveedor (`crud_routes` → `CRUD`);
+- respuestas por método (GET → 200, POST → 201, DELETE → 204, etc.);
+- `security`: bearer, API key, sesión y JWT, todos opcionales. (Sustituido: hoy sale del `access` de la ruta.)
 
-Built-in (auto-incluidos):
+### Esquemas reutilizables
+
+Incluidos siempre:
+
 - `ZenithObject`, `ZenithUser`, `ZenithSession`, `ZenithError`
 - `CloudFunctionResult`, `BatchRequest`, `GraphQLRequest`
-- `ApiKey` (Phase 0.D)
-- `PluginManifest` (Phase 1.E)
+- `ApiKey` (ADR-003)
+- `PluginManifest` (ADR-004)
 
-Custom (provistos por traits vía `state._openapi_schemas`):
+Los traits añaden los suyos en `state._openapi_schemas`:
+
 ```typescript
 return {
   _openapi_schemas: { Customer: {...}, Invoice: {...} },
@@ -123,26 +129,27 @@ return {
 };
 ```
 
-O por el caller vía `additionalSchemas`:
+Y quien llama, con `additionalSchemas`:
+
 ```typescript
 generateOpenApiFromState(state, {
   additionalSchemas: { Tenant: { type: "object", ... } },
 });
 ```
 
-### Security schemes (Phase 0.D compat)
+### Esquemas de seguridad
 
-| Scheme | Tipo | Uso |
-|---|---|---|
-| `apiKeyBearer` | http + bearer | Phase 0.D: `sk_live_*`, `pk_live_*`, `rk_live_*` |
-| `apiKeyHeader` | apiKey header | Alternativa a Bearer (X-API-Key) |
-| `masterKey` | apiKey header | Solo localhost, bypassa ACL |
-| `sessionToken` | apiKey header | Parse-Server compat |
-| `jwtRs256` | http + bearer | JWT interno RSA |
+| Esquema        | Tipo          | Uso                                                        |
+| -------------- | ------------- | ---------------------------------------------------------- |
+| `apiKeyBearer` | http + bearer | API keys de ADR-003: `sk_live_*`, `pk_live_*`, `rk_live_*` |
+| `apiKeyHeader` | apiKey header | Alternativa a Bearer (`X-API-Key`)                         |
+| `masterKey`    | apiKey header | Solo desde localhost; se salta las ACL                     |
+| `sessionToken` | apiKey header | Compatibilidad con Parse Server                            |
+| `jwtRs256`     | http + bearer | JWT interno RSA                                            |
 
 ### Compatibilidad con la API anterior
 
-`generateOpenApiSchema(engine, options)` se mantiene como **wrapper**:
+`generateOpenApiSchema(engine, options)` se queda como envoltorio, así que quien ya la llamaba no cambia nada:
 
 ```typescript
 // src/core/openapi.ts:405
@@ -155,202 +162,105 @@ export function generateOpenApiSchema(engine, options) {
 }
 ```
 
-Cero breaking change para callers existentes.
-
-## Trade-offs
-
-### Positivos
-
-1. **Zero maintenance.** Agregar un trait = automáticamente en la spec.
-   No hay que tocar `openapi.ts` para routes nuevas.
-2. **Single source of truth.** El router de Barrits y la spec OpenAPI
-   leen del mismo `*_routes` array. Imposible que se desincronicen.
-3. **Custom metadata opt-in.** Traits críticos pueden adjuntar `_openapi`
-   para descripciones ricas. El resto usa defaults sensatos.
-4. **Compatible con tooling estándar.** La spec es OpenAPI 3.1.0 puro:
-   funciona con Swagger UI, Redoc, Stoplight Elements, openapi-generator,
-   etc.
-5. **Testeable.** 24 tests cubren happy path + todas las failure modes.
-6. **Discovery-driven.** El team no necesita recordar agregar un nuevo
-   provider; cualquier cosa que matche `*_routes` array entra.
-
-### Negativos
-
-1. **Defaults son básicos.** Sin `_openapi` metadata, un endpoint sale
-   con summary "POST /users" y responses genéricos. La spec es válida
-   pero no es "linda".
-2. **No infiere schemas de los handlers.** El handler es una closure
-   opaca; no podemos leer qué request/response type espera. La
-   metadata se especifica manualmente.
-3. **No soporta jsdoc parsing en runtime.** En `webhook.trait.ts:24-33`
-   hay jsdoc rico (`@barrits-trait http-endpoint POST /webhooks/:hookName
-   @description Webhook seguro...`). Ese jsdoc es solo documentación
-   humana; no se parsea en runtime.
-4. **Diffs en git pueden ser grandes.** Cambiar un trait regenera paths
-   en orden diferente. Mitigado por sorts estables en tags.
-
-### Neutrales
-
-- El tamaño de la spec crece con cada trait. Una binario Zenith
-  full-stack genera una spec de ~200KB — perfectamente manejable.
-- Requiere Deno 2.x+ (WebCrypto + `Object.entries` estable).
-
-## Alternativas consideradas
-
-### 1. Parsear jsdoc en runtime con un AST parser
-
-```typescript
-const parsed = parseJsdoc(sourceFile);
-const summary = parsed.summary;
-const description = parsed.description;
-```
-
-**Rechazado porque:**
-- Agregar `deno_ast` como dependencia (300KB+) solo para esto.
-- JSDoc no es un estándar OpenAPI: `@param foo` no mapea a query param
-  sin reglas custom.
-- Imposible inferir `requestBody` schema desde jsdoc.
-- Hacerlo bien requeriría un lenguaje de anotaciones custom (overkill).
-
-### 2. Hand-written `openapi.ts` (status quo)
-
-**Rechazado porque:**
-- Ya está en deuda técnica: 250+ LOC de if/else.
-- Cada trait nuevo requiere editar `openapi.ts`.
-- Drift entre spec y realidad: el router puede tener 50 routes y la
-  spec solo 8.
-
-### 3. Generar OpenAPI desde un TypeScript compiler API
-
-**Rechazado porque:**
-- El compiler API de TS es lento (segundos por archivo).
-- Requiere `tsc` o `@swc/core` como dep.
-- No agrega información que no esté en `*_routes`.
-
-### 4. Usar `@zuccadev-labs/barrits/schema` (cuando exista v0.2+)
-
-**Resuelto el 2026-11-10 con barrits 0.3.1.** `generateOpenApiSchema` documenta un endpoint por trait,
-así que no sirve. barrits 0.3.1 añade `generateOpenApiFromRoutes`, un generador por rutas, y
-`generateOpenApiFromState` delega en él: Zenith solo aporta sus valores por defecto, su seguridad y
-sus extensiones. El contrato público no cambia, salvo el formato de `operationId`, que pasa a ser el de
-barrits porque el anterior repetía ids (ver `docs/architecture/openapi-swagger.md`).
-
-Lo que sigue es el análisis original: El plan original era delegar a
-`generateOpenApiSchema(manifest)` de barrits. Investigando el package
-(JSR 0.1.7), ese export **no existe** todavía. La nota en
-`openapi.ts:7-11` lo describe como "available in Barrits v0.2+".
-
-Cuando se publique barrits v0.2 con esa API, este generador puede
-delegar a barrits o seguir siendo el adaptador. El contrato público
-no cambia.
-
-## Implementación
-
 ### Archivos
 
-| Archivo | LOC | Función |
-|---|---|---|
-| `src/core/openapi-generator.ts` | ~500 | Implementación del generador AST-based |
-| `src/core/openapi.ts` | refactor | Wrapper de compatibilidad |
-| `tests/unit/openapi-generator.test.ts` | ~410 | 24 tests |
-| `src/traits/cloud/webhook.trait.ts` | +35 | Metadata rica para webhook |
-| `src/traits/auth/user.trait.ts` | +85 | Metadata para /users y /login |
-| `src/traits/billing/billing.trait.ts` | +35 | Metadata para /billing/subscribe |
+| Archivo                                | LOC      | Función                           |
+| -------------------------------------- | -------- | --------------------------------- |
+| `src/core/openapi-generator.ts`        | ~500     | El generador                      |
+| `src/core/openapi.ts`                  | refactor | Envoltorio de compatibilidad      |
+| `tests/unit/openapi-generator.test.ts` | ~410     | 24 pruebas                        |
+| `src/traits/cloud/webhook.trait.ts`    | +35      | Metadatos del webhook             |
+| `src/traits/auth/user.trait.ts`        | +85      | Metadatos de `/users` y `/login`  |
+| `src/traits/billing/billing.trait.ts`  | +35      | Metadatos de `/billing/subscribe` |
 
-### Tests (24 total)
+## Opciones consideradas
 
-- empty state produces valid empty spec
-- detects `*_routes` arrays automatically
-- derives tags from provider name (con acronym awareness: CRUD, API, etc.)
-- extracts path params with examples
-- respects `_openapi` metadata on routes
-- default responses per method
-- default security scheme is included
-- skips invalid HTTP methods
-- skips non-arrays and empty arrays
-- merges additional schemas and security
-- reads `_openapi_schemas` from state
-- `includeBuiltinSchemas=false` excludes built-ins
-- `serverURL` becomes servers entry
-- `appId` propagates to `x-app-id`
-- operationId auto-generation
-- explicit operationId wins
-- deprecated flag propagates
-- realistic multi-trait state
-- `extractAllRoutes` helper
-- generated spec is valid OpenAPI 3.1 JSON
-- paths are stable (deterministic generation)
-- path with same name in two providers merges HTTP methods
-- explicit security overrides default
-- webhook with body uses custom request body schema
+| Opción                                                       | A favor                                                                   | En contra                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leer los `*_routes` del estado compuesto (elegida)           | Una sola fuente para router y spec; un trait nuevo aparece sin tocar nada | Los valores por defecto son pobres sin `_openapi`; no infiere esquemas de los handlers                                                                                                                               |
+| Parsear el JSDoc en tiempo de ejecución con un parser de AST | Aprovecha los comentarios que ya hay                                      | Añade `deno_ast` (más de 300 KB) solo para esto; JSDoc no es OpenAPI (`@param foo` no es un query param sin reglas propias); no da el esquema de `requestBody`; hacerlo bien exige un lenguaje de anotaciones propio |
+| Seguir con `openapi.ts` escrito a mano                       | Nada que construir                                                        | Ya eran más de 250 líneas de if/else; cada trait nuevo obliga a editarlo; el router puede tener 50 rutas y la spec 8                                                                                                 |
+| Usar la API del compilador de TypeScript                     | Podría leer tipos                                                         | Es lenta (segundos por archivo), exige `tsc` o `@swc/core` y no aporta nada que no esté en `*_routes`                                                                                                                |
+| Delegar en barrits (`generateOpenApiSchema(manifest)`)       | El generador vive con el router                                           | En JSR 0.1.7 ese export no existía; `openapi.ts:7-11` lo anunciaba para la v0.2                                                                                                                                      |
 
-## Métricas de éxito
+La última se resolvió el 2026-11-10 con barrits 0.3.1. Su `generateOpenApiSchema` documenta un endpoint por trait,
+así que no servía; barrits 0.3.1 añade `generateOpenApiFromRoutes`, un generador por rutas, y
+`generateOpenApiFromState` delega en él. Zenith solo aporta sus valores por defecto, su seguridad y sus extensiones.
+El contrato público no cambió, salvo el formato de `operationId`, que pasó a ser el de barrits porque el anterior
+repetía ids (ver [¿Cómo se genera la especificación de la API?](../../development/03-openapi.md)).
 
-| Métrica | Antes | Después |
-|---|---|---|
-| Routes en la spec generadas automáticamente | 0 (hardcoded) | **100+** (todas las `*_routes` descubiertas) |
-| LOC en `openapi.ts` que requieren mantenimiento | 250+ | ~50 (wrapper) |
-| Schemas registrados | 7 | 9 built-in + N custom |
-| Security schemes | 4 | 5 + 3 Parse-Server compat |
-| Tests del generador | 0 | 24 |
-| Cobertura de la spec vs realidad | ~10% | **100%** |
-| Tiempo para agregar un nuevo trait a la spec | minutos (edición manual) | **0 segundos** (automático) |
+## Consecuencias
 
-## Consecuencias operativas
+A favor:
 
-### Para developers
+- Añadir un trait no exige tocar `openapi.ts`: cualquier array que encaje con `*_routes` entra en la spec.
+- Router y spec leen la misma lista. En junio di por hecho que con eso no podían desincronizarse; no era cierto
+  hasta que ambos pasaron a `route-collection.ts` el 2026-11-10, y desde entonces lo comprueba
+  `openapi-parity.test.ts`.
+- Los traits que lo necesitan describen sus rutas con `_openapi`; el resto usa los valores por defecto.
+- La spec es OpenAPI 3.1.0 sin extensiones obligatorias, así que la leen Swagger UI, Redoc, Stoplight Elements u
+  openapi-generator. Con ella se genera un cliente tipado, por ejemplo con
+  `openapi-generator-cli generate -i openapi.json -g typescript-fetch -o ./sdk`.
+- `/openapi.json` describe la superficie de ataque, y el diff de un `openapi.json` versionado muestra qué endpoints
+  se añadieron o cambiaron.
 
-- Para que un endpoint aparezca con docs rica, agregar `_openapi` al
-  route object. Convention: cada vez que agreguen una route, dediquen
-  5 min a la metadata.
-- Para custom types en el response, registrarlos en
-  `_openapi_schemas` en el return del trait.
+En contra:
 
-### Para el SOC / auditoría
+- Sin `_openapi`, un endpoint sale con un `summary` como «POST /users» y respuestas genéricas: la spec es válida,
+  pero pobre.
+- No infiere esquemas de los handlers: un handler es una closure opaca, así que los metadatos se escriben a mano.
+- No lee el JSDoc. En `webhook.trait.ts:24-33` hay JSDoc detallado (`@barrits-trait http-endpoint POST
+  /webhooks/:hookName @description Webhook seguro...`), pero solo lo leen las personas.
+- Cambiar un trait puede regenerar los paths en otro orden y producir diffs grandes. Lo mitigan las ordenaciones
+  estables de los tags.
+- La spec crece con cada trait.
 
-- La spec OpenAPI en `/openapi.json` es ahora la fuente de verdad para
-  la superficie de ataque.
-- Diff en git del archivo `openapi.json` (si se commitea) muestra
-  exactamente qué endpoints se agregaron/modificaron.
+Para quien escribe un trait: si quiere que un endpoint salga bien documentado, añade `_openapi` a la ruta; los tipos
+propios de la respuesta se registran en `_openapi_schemas`.
 
-### Para el frontend
+### Plan de entonces
 
-- Pueden correr `openapi-generator-cli generate -i openapi.json -g
-  typescript-fetch -o ./sdk` y obtener un cliente tipado.
-- El equipo ya no necesita mantener docs separadas: la spec ES la doc.
+Hecho con este ADR: el generador, sus pruebas, la compatibilidad con `generateOpenApiSchema` y los metadatos de tres
+traits (webhook, user, billing).
 
-## Plan de migración
+| Paso                                                                                                 | Estado                                                                                                    |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Delegar en barrits: `generateOpenApiFromRoutes` (barrits 0.3.1)                                      | Hecho el 2026-11-10                                                                                       |
+| Versionar `openapi.json`                                                                             | Hecho: `site/static/reference/openapi.json`, que `tools/docs-coverage.ts` comprueba que no esté desfasada |
+| Publicar la spec con Swagger UI estático                                                             | Hecho de otra forma: la referencia del sitio, en Redoc, generada con `zen generate docs`                  |
+| Metadatos `_openapi` en los otros 37 traits                                                          | No lo he comprobado traza a traza                                                                         |
+| Que el CI falle si la spec cambia sin justificación                                                  | Lo cubre en parte `tools/docs-coverage.ts`, que falla si la referencia publicada está desfasada           |
+| `requestBody` inferido de los tipos de TypeScript (`tsc --noEmit --emitDeclarationOnly` y un parser) | Pendiente                                                                                                 |
+| Extensión de VS Code que muestre la spec junto a cada array `*_routes`                               | Pendiente                                                                                                 |
 
-### Fase 1 (este ADR)
+## Verificación
 
-- ✅ Implementar el generador.
-- ✅ Tests exhaustivos.
-- ✅ Mantener compatibilidad con `generateOpenApiSchema` viejo.
-- ✅ Adjuntar metadata rica a 3 traits críticos (webhook, user, billing).
+- `tests/unit/openapi-generator.test.ts` cubrió con 24 pruebas: estado vacío, detección de `*_routes`, tags a
+  partir del proveedor (con siglas como CRUD o API), parámetros de ruta con ejemplos, `_openapi` respetado,
+  respuestas por método, seguridad por defecto, métodos HTTP inválidos descartados, arrays vacíos y no arrays
+  descartados, esquemas y seguridad adicionales, `_openapi_schemas`, `includeBuiltinSchemas=false`, `serverURL`,
+  `appId` en `x-app-id`, `operationId` generado y explícito, `deprecated`, un estado con varios traits,
+  `extractAllRoutes`, spec OpenAPI 3.1 válida, generación determinista, la misma ruta en dos proveedores, seguridad
+  explícita y un webhook con cuerpo propio. Hoy el archivo tiene 27 pruebas.
+- `tests/unit/openapi-parity.test.ts` compara lo que monta el router con lo que documenta la spec, ruta a ruta y
+  con su seguridad.
 
-### Fase 2
+## Lo que no he comprobado
 
-- [ ] Adjuntar metadata a los otros 37 traits.
-- [ ] Commitear `openapi.json` al repo (snapshot para el frontend SDK).
-- [ ] CI check: si la spec cambió sin justificación, falla el build.
-- [ ] Publicar la spec en `/docs` (Swagger UI estático).
-
-### Fase 3
-
-- [x] Delegar en barrits: `generateOpenApiFromRoutes` (barrits 0.3.1), 2026-11-10.
-- [ ] Soporte para `requestBody` inferido desde TS types (usando
-      `tsc --noEmit --emitDeclarationOnly` + parsing).
-- [ ] Plugin de VSCode que muestre la OpenAPI spec inline en cada
-      `*_routes` array.
+- El tamaño de la spec: en junio anoté unos 200 KB para un binario con todas las piezas, sin dejar cómo lo medí.
+- Que el generador necesite Deno 2.x por WebCrypto y `Object.entries`, como anoté entonces.
 
 ## Referencias
 
-- OpenAPI 3.1.0 Specification: https://spec.openapis.org/oas/v3.1.0
-- Barrits `composeTraitDescriptors`: la fuente del state.
-- [ADR-003 — API Keys](./03-api-keys.md): scopes compatibles con `security` schemes
-- [ADR-004 — Plugin Signing](./04-plugin-signing.md): `PluginManifest` schema
+- Especificación OpenAPI 3.1.0: https://spec.openapis.org/oas/v3.1.0
+- `composeTraitDescriptors` de barrits, de donde sale el estado.
+- La investigación previa: [previas/09-openapi-ast-generation.md](../previas/09-openapi-ast-generation.md).
+- `zenith-backend/src/core/openapi-generator.ts`, `src/core/openapi.ts`, `src/core/route-collection.ts`
+- [ADR-003](./03-api-keys.md): los scopes de las API keys en los esquemas de `security`.
+- [ADR-004](./04-plugin-signing.md): el esquema `PluginManifest`.
+- [ADR-013](./13-composition-and-access.md): el `access` de cada ruta, del que sale su `security`.
 
-## Apéndice: ejemplo completo
+### Ejemplo completo
 
 ```typescript
 // Estado compuesto después de composeTraitDescriptors:
@@ -372,19 +282,26 @@ const state = {
         tags: ["Authentication"],
         requestBody: {
           required: true,
-          content: { "application/json": { schema: {
-            type: "object",
-            required: ["username", "password"],
-            properties: {
-              username: { type: "string" },
-              password: { type: "string", format: "password" },
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["username", "password"],
+                properties: {
+                  username: { type: "string" },
+                  password: { type: "string", format: "password" },
+                },
+              },
             },
-          } } },
+          },
         },
         responses: {
-          "201": { description: "Created", content: {
-            "application/json": { schema: { $ref: "#/components/schemas/ZenithUser" } }
-          } },
+          "201": {
+            description: "Created",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/ZenithUser" } },
+            },
+          },
           "409": { description: "Username ya existe" },
         },
       },

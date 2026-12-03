@@ -1,50 +1,58 @@
-# Zenith Operational Runbooks
+---
+description: "Índice de los runbooks que planeé para operar un servicio alojado de Zenith: severidades, escalado, canales y accesos."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Runbooks de operación de Zenith
 
-> **Audience:** SRE, Platform Engineering, On-Call Engineers.
-> **Severity model:** SEV-1 (full outage, customer-impacting) · SEV-2 (degraded service) · SEV-3 (single-tenant issue or non-critical) · SEV-4 (informational).
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
 
-## Index
+Los runbooks estaban pensados para quien hiciera guardia en ese servicio. El modelo de severidad era: SEV-1
+(caída completa con impacto en clientes), SEV-2 (servicio degradado), SEV-3 (problema de un solo tenant o no
+crítico) y SEV-4 (informativo).
 
-| #  | Runbook                                          | SEV-1 | SEV-2 | SEV-3 |
-| -- | ------------------------------------------------ | :---: | :---: | :---: |
-| 01 | [Production deployment](./01-production-deployment.md) | | | ✓ |
-| 02 | [Incident response](./02-incident-response.md)        | ✓ | ✓ | ✓ |
-| 03 | [MongoDB failover](./03-mongodb-failover.md)          | ✓ | ✓ | |
-| 04 | Vault unsealing            | ✓ | ✓ | |
-| 05 | [API outage — Zenith backend](./05-api-outage.md)     | ✓ | | |
-| 06 | [API key compromise](./06-api-key-compromise.md)      | | ✓ | |
-| 07 | Plugin security incident   | | ✓ | |
-| 08 | [Disaster recovery](./08-disaster-recovery.md)        | ✓ | | |
-| 09 | [Backup & restore](./09-backup-restore.md)            | | ✓ | ✓ |
-| 10 | Scaling & capacity        | | | ✓ |
-| 11 | Certificate rotation | | | ✓ |
-| 99 | [SRE cheat sheet](./99-sre-cheatsheet.md)             | ✓ | ✓ | ✓ |
+## Índice
 
-## Severity escalation
+| #  | Runbook                                                      | SEV-1 | SEV-2 | SEV-3 |
+| -- | ------------------------------------------------------------ | :---: | :---: | :---: |
+| 01 | [Despliegue en producción](./01-production-deployment.md)    |       |       |  Sí   |
+| 02 | [Respuesta a incidentes](./02-incident-response.md)          |  Sí   |  Sí   |  Sí   |
+| 03 | [Failover de MongoDB](./03-mongodb-failover.md)              |  Sí   |  Sí   |       |
+| 04 | Desellado de Vault (no se escribió)                          |  Sí   |  Sí   |       |
+| 05 | [Caída de la API del backend](./05-api-outage.md)            |  Sí   |       |       |
+| 06 | [API key comprometida](./06-api-key-compromise.md)           |       |  Sí   |       |
+| 07 | Incidente de seguridad en un plugin (no se escribió)         |       |  Sí   |       |
+| 08 | [Recuperación ante desastres](./08-disaster-recovery.md)     |  Sí   |       |       |
+| 09 | [Copias de seguridad y restauración](./09-backup-restore.md) |       |  Sí   |  Sí   |
+| 10 | Escalado y capacidad (no se escribió)                        |       |       |  Sí   |
+| 11 | Rotación de certificados (no se escribió)                    |       |       |  Sí   |
+| 99 | [Chuleta de SRE](./99-sre-cheatsheet.md)                     |  Sí   |  Sí   |  Sí   |
 
-| SEV | Response time | Escalation path                                 |
-| --- | ------------- | ----------------------------------------------- |
-| 1   | 5 min         | On-call SRE → Platform lead → VP Engineering    |
-| 2   | 15 min        | On-call SRE → Platform lead                     |
-| 3   | 1 h           | On-call SRE (during business hours)             |
-| 4   | 24 h          | Async (issue tracker)                           |
+## Escalado por severidad
 
-## Communication channels
+| SEV | Tiempo de respuesta | Ruta de escalado                                              |
+| --- | ------------------- | ------------------------------------------------------------- |
+| 1   | 5 min               | SRE de guardia → responsable de plataforma → VP de Ingeniería |
+| 2   | 15 min              | SRE de guardia → responsable de plataforma                    |
+| 3   | 1 h                 | SRE de guardia (en horario laboral)                           |
+| 4   | 24 h                | Asíncrono (gestor de incidencias)                             |
 
-- **Internal:** `#zenith-incidents` Slack channel
-- **Status page:** `status.zenith.io` (Statuspage.io)
-- **Customer support:** Zendesk integration via `webhook.trait.ts`
-- **War room:** Zoom (link in Slack channel topic, rotates weekly)
+## Canales de comunicación
 
-## Required access
+- **Interno:** canal de Slack `#zenith-incidents`.
+- **Página de estado:** `status.zenith.io` (Statuspage.io).
+- **Soporte a clientes:** integración con Zendesk a través de `webhook.trait.ts`.
+- **Sala de crisis:** Zoom (enlace en el tema del canal de Slack, rota cada semana).
 
-| Resource         | Tool              | Auth                       |
-| ---------------- | ----------------- | -------------------------- |
-| Production K8s   | kubectl + oidc    | SRE Okta group             |
-| Production DB    | mongo-shell + Vault | Vault dynamic creds     |
-| Production Vault | vault-cli         | SRE Okta group             |
-| AWS account      | aws-vault         | role `zenith-prod-admin`   |
-| Status page      | Statuspage.io UI  | SRE Okta group             |
-| PagerDuty        | PD web            | on-call rotation schedule  |
+## Accesos necesarios
+
+| Recurso                     | Herramienta               | Autenticación                   |
+| --------------------------- | ------------------------- | ------------------------------- |
+| K8s de producción           | kubectl + oidc            | Grupo SRE de Okta               |
+| Base de datos de producción | mongo-shell + Vault       | Credenciales dinámicas de Vault |
+| Vault de producción         | vault-cli                 | Grupo SRE de Okta               |
+| Cuenta de AWS               | aws-vault                 | Rol `zenith-prod-admin`         |
+| Página de estado            | Interfaz de Statuspage.io | Grupo SRE de Okta               |
+| PagerDuty                   | Web de PD                 | Calendario de guardias          |

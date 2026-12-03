@@ -1,111 +1,117 @@
-# Zenith Public Roadmap
+---
+description: "La hoja de ruta que escribí para un servicio alojado de Zenith que nunca existió: temas, trimestres y lo que descartaba."
+tipo: investigacion
+estado: histórica
+fecha: 2026-06-06
+---
+
+# Hoja de ruta del servicio alojado
 
 > **Archivado el 2026-11-26.** El roadmap de un servicio alojado (`zenith.io`, regiones, planes, certificaciones)
 > que no existe. Lo que viene, por prioridad, está en [Lo que falta](../../development/10-lo-que-falta.md).
 
-> **Updated:** 2026-06-06
-> **Cadence:** monthly update
-> **Owner:** Product lead
-> **Live:** https://zenith.io/roadmap
+La escribí el 2026-06-06 pensando en actualizarla cada mes y publicarla en `zenith.io/roadmap`. Las casillas
+marcadas eran documentos y diseños escritos, no un servicio en marcha; las auditorías, certificaciones y
+proveedores que aparecen nunca se contrataron.
 
-## Themes for 2026
+## Temas de 2026
 
-- **H1 — Production readiness** (shipped Q2)
-- **H2 — Multi-region & SDK maturity** (in progress)
-- **H3 — Marketplace & ecosystem** (Q3)
-- **H4 — AI & data** (Q4)
+- **H1: preparar producción** (entregado en el segundo trimestre)
+- **H2: multirregión y madurez de los SDK** (en curso)
+- **H3: marketplace y ecosistema** (tercer trimestre)
+- **H4: IA y datos** (cuarto trimestre)
 
-## Now (in progress, Q2 2026)
+## Ahora (en curso, segundo trimestre de 2026)
 
-- [x] Test coverage audit (H-8)
-- [x] Parse-Server parity audit
-- [x] k6 performance benchmarks
-- [x] Operational runbooks (8)
-- [x] Security audit + trust center
-- [x] Helm chart (Fortune 500-grade)
-- [x] Terraform AWS module
-- [x] Grafana + Prometheus dashboards
-- [x] SLI/SLO definitions
-- [x] Container image security policy
-- [x] Public vulnerability disclosure
-- [x] C4 architecture diagrams
-- [x] Customer onboarding playbook
-- [x] DR drill automation
-- [x] SRE cheat sheet
-- [x] API versioning policy
-- [x] Plugin marketplace design
-- [x] Multi-region active-active design
+- [x] Auditoría de cobertura de pruebas (H-8)
+- [x] Auditoría de paridad con Parse Server
+- [x] Benchmarks de rendimiento con k6
+- [x] Runbooks de operación (8)
+- [x] Auditoría de seguridad y centro de confianza
+- [x] Chart de Helm
+- [x] Módulo de Terraform para AWS
+- [x] Paneles de Grafana y Prometheus
+- [x] Definición de SLI y SLO
+- [x] Política de seguridad de imágenes de contenedor
+- [x] Política pública de divulgación de vulnerabilidades
+- [x] Diagramas de arquitectura C4
+- [x] Guía de alta de clientes
+- [x] Automatización del simulacro de recuperación ante desastres
+- [x] Chuleta de SRE
+- [x] Política de versionado de la API
+- [x] Diseño del marketplace de plugins
+- [x] Diseño multirregión activo-activo
 
-## Next (Q3 2026)
+## Después (tercer trimestre de 2026)
 
-- [ ] **Phase 4.0 — batch + jobs + cloud_code/jobs** (ADR-009)
-- [ ] **External penetration test** (NCC Group)
-- [ ] **Bug bounty public launch** (HackerOne)
-- [ ] **SOC 2 Type I** audit (Schellman)
-- [ ] **GDPR DPA template** published
-- [ ] **ISO 27001 Stage 1** audit (BSI)
-- [ ] **Internal plugin marketplace** (5 plugins)
-- [ ] **SDK auto-generation** from OpenAPI (TypeScript, Python, Swift, Kotlin)
-- [ ] **Self-service tenant onboarding** (sign up via dashboard)
-- [ ] **Multi-region: us-east-1 + us-west-2** active-active
-- [ ] **Webhooks v2** (with retry + DLQ)
-- [ ] **GraphQL subscriptions**
-- [ ] **Custom domain per tenant** (e.g. api.acme.com)
-- [ ] **Per-tenant custom rate limits** (self-service)
-- [ ] **Audit log export** to SIEM (Splunk, Datadog, Sumo)
-- [ ] **Per-tenant IP allow-lists**
-- [ ] **Chaos engineering program** (monthly game days)
+- [ ] **Fase 4.0: batch, jobs y cloud_code/jobs** (ADR-009)
+- [ ] **Pentest externo** (NCC Group)
+- [ ] **Bug bounty público** (HackerOne)
+- [ ] **Auditoría SOC 2 Tipo I** (Schellman)
+- [ ] **Publicar la plantilla de DPA del RGPD**
+- [ ] **Auditoría ISO 27001, fase 1** (BSI)
+- [ ] **Marketplace interno de plugins** (5 plugins)
+- [ ] **SDK generados desde OpenAPI** (TypeScript, Python, Swift, Kotlin)
+- [ ] **Alta de tenants por autoservicio** (registro desde el panel)
+- [ ] **Multirregión: us-east-1 y us-west-2** en activo-activo
+- [ ] **Webhooks v2** (con reintentos y DLQ)
+- [ ] **Suscripciones de GraphQL**
+- [ ] **Dominio propio por tenant** (por ejemplo, api.acme.com)
+- [ ] **Rate limits propios por tenant** (autoservicio)
+- [ ] **Exportar la auditoría a un SIEM** (Splunk, Datadog, Sumo)
+- [ ] **Listas de IP permitidas por tenant**
+- [ ] **Programa de chaos engineering** (un game day al mes)
 
-## Later (Q4 2026)
+## Más adelante (cuarto trimestre de 2026)
 
-- [ ] **Phase 4.1 — full SDK suite** (Java, Go, Ruby, PHP, .NET, Flutter)
-- [ ] **Phase 4.1 — public plugin marketplace** (20+ vetted plugins)
-- [ ] **Phase 4.1 — paid plugins + revenue share**
-- [ ] **SOC 2 Type II** audit window opens
-- [ ] **ISO 27001 Stage 2** audit
-- [ ] **Multi-region: + eu-west-1** (GDPR data residency)
-- [ ] **HIPAA risk assessment** (Phase 1)
-- [ ] **AI Gateway** (OpenAI, Anthropic, Cohere, custom models)
-- [ ] **Vector DB GA** (Qdrant, Pinecone, Weaviate adapters)
-- [ ] **Realtime WebSocket fan-out** (millions of concurrent connections)
-- [ ] **Time-series DB GA** (TimescaleDB, InfluxDB, ScyllaDB adapters)
-- [ ] **Workflow engine GA** (BPMN-like orchestration)
-- [ ] **Edge functions** (Cloudflare Workers, Fastly Compute)
-- [ ] **WebRTC GA** (media server, E2EE, recording)
-- [ ] **IoT MQTT bridge GA** (millions of devices)
+- [ ] **Fase 4.1: SDK para el resto de lenguajes** (Java, Go, Ruby, PHP, .NET, Flutter)
+- [ ] **Fase 4.1: marketplace público de plugins** (más de 20 plugins revisados)
+- [ ] **Fase 4.1: plugins de pago con reparto de ingresos**
+- [ ] **Se abre la ventana de auditoría SOC 2 Tipo II**
+- [ ] **Auditoría ISO 27001, fase 2**
+- [ ] **Multirregión: añadir eu-west-1** (residencia de datos por el RGPD)
+- [ ] **Evaluación de riesgos HIPAA** (fase 1)
+- [ ] **AI Gateway** (OpenAI, Anthropic, Cohere, modelos propios)
+- [ ] **Base vectorial estable** (adaptadores para Qdrant, Pinecone, Weaviate)
+- [ ] **Difusión por WebSocket en tiempo real** (millones de conexiones simultáneas)
+- [ ] **Base de series temporales estable** (adaptadores para TimescaleDB, InfluxDB, ScyllaDB)
+- [ ] **Motor de workflows estable** (orquestación al estilo BPMN)
+- [ ] **Funciones en el edge** (Cloudflare Workers, Fastly Compute)
+- [ ] **WebRTC estable** (servidor de medios, E2EE, grabación)
+- [ ] **Puente MQTT para IoT estable** (millones de dispositivos)
 
-## Considering (2027+)
+## En estudio (2027 en adelante)
 
-- [ ] **Multi-region: + ap-southeast-1**
-- [ ] **PCI-DSS SAQ-D** certification
-- [ ] **FedRAMP Moderate** certification
-- [ ] **HIPAA** certification
-- [ ] **BAA template** for healthcare customers
-- [ ] **Quantum-safe crypto migration** (Dilithium, Kyber)
-- [ ] **On-prem edition** (Zenith in a box for air-gapped deployments)
-- [ ] **White-label** admin dashboard
-- [ ] **AI agent marketplace**
-- [ ] **Block-chain anchor** for tamper-evident audit log
+- [ ] **Multirregión: añadir ap-southeast-1**
+- [ ] **Certificación PCI-DSS SAQ-D**
+- [ ] **Certificación FedRAMP Moderate**
+- [ ] **Certificación HIPAA**
+- [ ] **Plantilla de BAA** para clientes sanitarios
+- [ ] **Migración a criptografía poscuántica** (Dilithium, Kyber)
+- [ ] **Edición local** (Zenith en una caja para despliegues aislados)
+- [ ] **Panel de administración de marca blanca**
+- [ ] **Marketplace de agentes de IA**
+- [ ] **Anclaje en blockchain** para que la auditoría delate cualquier manipulación
 
-## Recently shipped
+## Entregado recientemente
 
-See `CHANGELOG.md` for the full list.
+La lista completa está en `CHANGELOG.md`.
 
-## How to influence the roadmap
+## Cómo pedir cambios en la hoja de ruta
 
-- **Feature requests:** open a ticket at https://github.com/zuccadev-labs/Zenith/issues
-- **Customer requests:** file via your CSM (Enterprise) or support@zenith.io
-- **Quarterly survey:** every customer gets a survey in March, June, September, December
-- **Office hours:** every Tuesday 14:00 UTC — https://zenith.io/office-hours
+- **Peticiones de funciones:** una issue en https://github.com/zuccadev-labs/Zenith/issues
+- **Peticiones de clientes:** a través del gestor de cuenta (plan Enterprise) o del soporte del servicio
+- **Encuesta trimestral:** cada cliente la recibiría en marzo, junio, septiembre y diciembre
+- **Horario de consultas:** cada martes a las 14:00 UTC
 
-## What we are NOT doing
+## Lo que no iba a hacer
 
-To set expectations, here are things we have **deliberately decided not to do**:
+Para fijar expectativas, esto lo había **descartado a propósito**:
 
-- ❌ Native mobile SDKs for unsupported platforms (we use the official Parse SDKs)
-- ❌ On-prem single-tenant installation (use a dedicated region instead)
-- ❌ Custom server-side frameworks (use Cloud Code)
-- ❌ Native GraphQL schema merging with REST (one or the other)
-- ❌ PHP SDK (use the REST API via Guzzle)
-- ❌ Custom auth providers beyond OIDC / SAML (use Keycloak federation)
-- ❌ Bring-your-own KMS (use HashiCorp Vault + AWS KMS / GCP KMS)
+- SDK móviles nativos para plataformas sin soporte (se usan los SDK oficiales de Parse)
+- Instalación local de un solo tenant (en su lugar, una región dedicada)
+- Frameworks de servidor a medida (en su lugar, Cloud Code)
+- Mezclar el esquema GraphQL con REST (o uno o el otro)
+- SDK de PHP (en su lugar, la API REST con Guzzle)
+- Proveedores de autenticación más allá de OIDC y SAML (en su lugar, federación con Keycloak)
+- KMS propio del cliente (en su lugar, HashiCorp Vault con AWS KMS o GCP KMS)

@@ -1,72 +1,78 @@
-# API Versioning Policy
+---
+description: "La política de versionado de la API que planeé para el servicio alojado: versión mayor en la URL, niveles de estabilidad y retirada de endpoints."
+tipo: referencia
+estado: histórica
+fecha: 2026-06-06
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../users/README.md).
+# Política de versionado de la API
 
-> **Owner:** API lead, Product lead.
-> **Effective:** 2026-06-06.
-> **Status:** Accepted.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../users/README.md).
+> El versionado por URL (`/v1`) que propone no se aplica.
 
-## 1. Version scheme
+La di por aceptada el 2026-06-06, con vigencia desde ese día.
 
-We use **URI versioning** with a major-only scheme:
+## 1. Esquema de versiones
+
+Versionado en la URI, solo con la versión mayor:
 
 ```
 https://api.zenith.io/v1/...
 https://api.zenith.io/v2/...
 ```
 
-Major version is bumped for **breaking changes** only (see §3).
-Minor and patch versions are **never** exposed in the URI.
+La versión mayor sube **solo con cambios incompatibles** (ver §3). Las versiones menor y de parche **nunca**
+aparecen en la URI.
 
-## 2. Stability tiers
+## 2. Niveles de estabilidad
 
-| Tier             | Guarantee                                | SLA                          |
-| ---------------- | ----------------------------------------- | ---------------------------- |
-| **Stable**       | No breaking changes for 12 months         | 99.95 %                      |
-| **Beta**         | May break with 3 months notice            | 99.5 %                       |
-| **Experimental** | May break at any time, no notice          | best-effort                  |
+| Nivel            | Garantía                                       | SLA          |
+| ---------------- | ---------------------------------------------- | ------------ |
+| **Estable**      | Sin cambios incompatibles durante 12 meses     | 99,95 %      |
+| **Beta**         | Puede romperse con 3 meses de aviso            | 99,5 %       |
+| **Experimental** | Puede romperse en cualquier momento, sin aviso | Sin garantía |
 
-Stable endpoints are marked with `stability: stable` in OpenAPI.
-Beta endpoints are marked with `stability: beta` and prefixed `/v1/beta/...`.
+Los endpoints estables llevan `stability: stable` en OpenAPI. Los beta llevan `stability: beta` y el prefijo
+`/v1/beta/...`.
 
-## 3. Breaking vs non-breaking
+## 3. Cambios incompatibles y compatibles
 
-A change is **breaking** if it requires the customer to modify their code
-to keep working. Examples:
+Un cambio es **incompatible** si obliga al cliente a modificar su código para seguir funcionando. Ejemplos:
 
-### Breaking (requires major version bump)
+### Incompatibles (suben la versión mayor)
 
-- Removing an endpoint.
-- Removing a request field.
-- Removing a response field that is documented as part of the contract.
-- Renaming a field.
-- Changing the type of a field.
-- Tightening validation (e.g. making a previously-optional field required).
-- Changing authentication requirements.
-- Changing the status code of an error.
-- Changing pagination defaults (e.g. limit) that customers rely on.
+- Quitar un endpoint.
+- Quitar un campo de la petición.
+- Quitar un campo de la respuesta que esté documentado como parte del contrato.
+- Renombrar un campo.
+- Cambiar el tipo de un campo.
+- Endurecer la validación (por ejemplo, hacer obligatorio un campo que era opcional).
+- Cambiar los requisitos de autenticación.
+- Cambiar el código de estado de un error.
+- Cambiar valores por defecto de la paginación (por ejemplo, el límite) de los que dependen los clientes.
 
-### Non-breaking (no version bump)
+### Compatibles (no suben la versión)
 
-- Adding a new endpoint.
-- Adding a new optional request field.
-- Adding a new response field.
-- Loosening validation (e.g. making a previously-required field optional).
-- Adding a new error code.
-- Adding new enum values (with backwards-compatible handling).
-- Performance improvements.
-- Bug fixes that change behaviour in a previously-undocumented way.
+- Añadir un endpoint.
+- Añadir un campo opcional a la petición.
+- Añadir un campo a la respuesta.
+- Relajar la validación (por ejemplo, hacer opcional un campo que era obligatorio).
+- Añadir un código de error.
+- Añadir valores a un enum (con un tratamiento compatible hacia atrás).
+- Mejoras de rendimiento.
+- Correcciones de errores que cambian un comportamiento no documentado.
 
-## 4. Deprecation process
+## 4. Proceso de retirada
 
-1. **Announce** deprecation in `CHANGELOG.md` and the API docs.
-2. **Mark** the endpoint with `deprecated: true` in OpenAPI.
-3. **Email** all customers who have called the endpoint in the last 90 days.
-4. **Sunset header:** `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`.
-5. **Maintain** the endpoint for at least **12 months** after deprecation.
-6. **Remove** only with a major version bump.
+1. **Anunciar** la retirada en `CHANGELOG.md` y en la documentación de la API.
+2. **Marcar** el endpoint con `deprecated: true` en OpenAPI.
+3. **Escribir** a todos los clientes que hayan llamado al endpoint en los últimos 90 días.
+4. **Cabecera Sunset:** `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`.
+5. **Mantener** el endpoint al menos **12 meses** después de anunciar la retirada.
+6. **Quitarlo** solo al subir la versión mayor.
 
-Example deprecation header on response:
+Ejemplo de cabeceras de retirada en una respuesta:
 
 ```http
 HTTP/1.1 200 OK
@@ -75,39 +81,39 @@ Sunset: Sat, 01 Jan 2028 00:00:00 GMT
 Link: <https://docs.zenith.io/migration/v1-to-v2/users>; rel="successor-version"
 ```
 
-## 5. Version roadmap
+## 5. Calendario de versiones
 
-| Version | Status    | Sunset        | Notes                           |
-| ------- | --------- | ------------- | ------------------------------- |
-| **v1**  | current   | 2028-06-06    | first GA release                |
-| v0      | retired   | 2026-01-01    | pre-release, never GA           |
+| Versión | Estado   | Retirada   | Notas                   |
+| ------- | -------- | ---------- | ----------------------- |
+| **v1**  | Actual   | 2028-06-06 | Primera versión general |
+| v0      | Retirada | 2026-01-01 | Previa, nunca general   |
 
-## 6. Beta → Stable graduation
+## 6. Paso de beta a estable
 
-An endpoint is promoted from beta to stable when:
+Un endpoint pasa de beta a estable cuando:
 
-- It has been in beta for at least 3 months.
-- It has at least 5 production customers using it.
-- The API is documented in OpenAPI.
-- The error codes are stable.
-- The performance is within the SLO.
+- Lleva al menos 3 meses en beta.
+- Lo usan al menos 5 clientes en producción.
+- Está documentado en OpenAPI.
+- Sus códigos de error son estables.
+- Su rendimiento está dentro del SLO.
 
-## 7. Customer notification
+## 7. Aviso a los clientes
 
-We notify customers of any breaking change via:
+Cualquier cambio incompatible se avisa por:
 
-- Email to the technical contact (per tenant, 30 days before).
-- Slack (Enterprise customers only, 60 days before).
-- Status page banner.
-- Deprecation header on every affected response.
+- Correo al contacto técnico de cada tenant, 30 días antes.
+- Slack (solo clientes del plan Enterprise), 60 días antes.
+- Un aviso en la página de estado.
+- La cabecera de retirada en cada respuesta afectada.
 
-## 8. SDK compatibility
+## 8. Compatibilidad de los SDK
 
-SDKs follow the same versioning policy as the API:
+Los SDK siguen la misma política que la API:
 
-- **Major version** matches the API major version.
-- **Minor version** for new features (e.g. new endpoint support).
-- **Patch version** for bug fixes.
+- **Versión mayor:** coincide con la versión mayor de la API.
+- **Versión menor:** funciones nuevas (por ejemplo, soporte de un endpoint nuevo).
+- **Versión de parche:** correcciones de errores.
 
-SDKs are maintained for the latest API major version plus the previous
-one for 12 months after sunset.
+Se mantienen los SDK de la última versión mayor de la API y los de la anterior durante 12 meses después de su
+retirada.

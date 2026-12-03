@@ -16,11 +16,11 @@ verifica la firma de Stripe antes de leer nada.
 export default { appId: "crm", features: { saas: true } };
 ```
 
-| Variable | Qué es |
-|---|---|
-| `STRIPE_API_KEY` | La clave secreta (`sk_live_…`, `sk_test_…` o una restringida `rk_…`) |
-| `STRIPE_WEBHOOK_SECRET` | El secreto del endpoint del webhook (`whsec_…`). Durante una rotación, varios separados por comas |
-| `STRIPE_METER_EVENTS` | Opcional. Qué métricas de uso se envían a Stripe y con qué medidor: `api_requests=api_calls,bandwidth_bytes=bandwidth` |
+| Variable                | Qué es                                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `STRIPE_API_KEY`        | La clave secreta (`sk_live_…`, `sk_test_…` o una restringida `rk_…`)                                                   |
+| `STRIPE_WEBHOOK_SECRET` | El secreto del endpoint del webhook (`whsec_…`). Durante una rotación, varios separados por comas                      |
+| `STRIPE_METER_EVENTS`   | Opcional. Qué métricas de uso se envían a Stripe y con qué medidor: `api_requests=api_calls,bandwidth_bytes=bandwidth` |
 
 - **En producción** (`ZENITH_MODE=production` o `--mode=production`) el servidor no arranca si falta cualquiera
   de las dos. Antes caía en una clave inventada y en una verificación de firma que aceptaba cualquier cosa.
@@ -29,23 +29,23 @@ export default { appId: "crm", features: { saas: true } };
 
 ## Rutas
 
-| Ruta | Acceso | Qué hace |
-|---|---|---|
-| `POST /billing/customers` | master | Crea el cliente en Stripe (`userId`, `email`, `name`) y lo guarda en `_BillingCustomer` |
+| Ruta                          | Acceso | Qué hace                                                                                                                 |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `POST /billing/customers`     | master | Crea el cliente en Stripe (`userId`, `email`, `name`) y lo guarda en `_BillingCustomer`                                  |
 | `POST /billing/subscriptions` | master | Suscribe un cliente a un precio (`customerId`, `priceId`, `trialDays`) y guarda la suscripción en `_BillingSubscription` |
-| `POST /billing/webhook` | public | Recibe los eventos de Stripe; la autenticación es la firma |
+| `POST /billing/webhook`       | public | Recibe los eventos de Stripe; la autenticación es la firma                                                               |
 
 Un error de Stripe sale con su mensaje y, en `provider`, su `type`, su `code` y el id de la petición de Stripe. El
 estado HTTP depende de quién tiene la culpa:
 
-| Stripe responde | Zenith responde |
-|---|---|
-| 402 (tarjeta rechazada) | 402 |
-| 400, 404 (datos de la petición) | 400, 404 |
-| 401, 403 (clave mala o sin permisos) | 502: es configuración del servidor |
-| 429 | 503 |
-| 5xx | 502 |
-| Sin respuesta (red o 20 s sin contestar) | 504 |
+| Stripe responde                          | Zenith responde                    |
+| ---------------------------------------- | ---------------------------------- |
+| 402 (tarjeta rechazada)                  | 402                                |
+| 400, 404 (datos de la petición)          | 400, 404                           |
+| 401, 403 (clave mala o sin permisos)     | 502: es configuración del servidor |
+| 429                                      | 503                                |
+| 5xx                                      | 502                                |
+| Sin respuesta (red o 20 s sin contestar) | 504                                |
 
 ## El cliente de Stripe
 
@@ -79,14 +79,14 @@ capacidad, así que no se contaba nada.
    la ventana más el total al que la lleva: un reintento tras una caída, o dos réplicas enviando la misma ventana,
    mandan el mismo evento y Stripe se queda con uno.
 
-| Caso | Qué pasa |
-|---|---|
-| La métrica no está en `STRIPE_METER_EVENTS` | Se cuenta y no se envía (`skipped: "no_meter"`) |
-| El usuario no tiene `_BillingCustomer` | Se cuenta y no se envía (`skipped: "no_customer"`) |
+| Caso                                                   | Qué pasa                                                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| La métrica no está en `STRIPE_METER_EVENTS`            | Se cuenta y no se envía (`skipped: "no_meter"`)                                                              |
+| El usuario no tiene `_BillingCustomer`                 | Se cuenta y no se envía (`skipped: "no_customer"`)                                                           |
 | Stripe rechaza el evento (un 4xx que no es 409 ni 429) | Se reintenta en los ciclos siguientes; a los 5 rechazos se abandona (`skipped: "rejected"`, con `lastError`) |
-| Error de red o 5xx de Stripe | La ventana queda pendiente y va en el siguiente ciclo, con el mismo `identifier` |
-| La ventana tiene más de 35 días | No se envía: Stripe no acepta eventos tan viejos (`skipped: "too_old"`) |
-| Sin `STRIPE_API_KEY` (desarrollo) | Se cuenta en `_UsageWindow` y no se envía nada |
+| Error de red o 5xx de Stripe                           | La ventana queda pendiente y va en el siguiente ciclo, con el mismo `identifier`                             |
+| La ventana tiene más de 35 días                        | No se envía: Stripe no acepta eventos tan viejos (`skipped: "too_old"`)                                      |
+| Sin `STRIPE_API_KEY` (desarrollo)                      | Se cuenta en `_UsageWindow` y no se envía nada                                                               |
 
 `_UsageWindow` empieza por `_`: por `/classes` solo la lee la master key.
 
@@ -107,9 +107,9 @@ billing.setQuotaPolicy(({ appId, userId, metric }) => {
 
 El uso que se compara es el que MongoDB tenía en la última escritura de esta réplica más lo que aún no ha escrito:
 entre réplicas, el límite puede pasarse por lo que cada una cuente en un intervalo de escritura. Si la comprobación
-falla (la base no responde), la petición sigue: una caída de la medición no tira la API. El tamaño de la ventana, los
-intervalos y los medidores se cambian con `billing.configureMetering({ windowMs, flushIntervalMs, reportIntervalMs,
-meterEvents })`.
+falla (la base no responde), la petición sigue: una caída de la medición no tira la API. El tamaño de la ventana,
+los intervalos y los medidores se cambian con
+`billing.configureMetering({ windowMs, flushIntervalMs, reportIntervalMs, meterEvents })`.
 
 ## El webhook
 
@@ -156,10 +156,10 @@ cambia una suscripción, y el webhook ya trae cada cambio firmado.
 `tests/unit/billing-metering.test.ts` prueba la medición (ventanas, réplicas, fallos de escritura, envío a Stripe
 con un `fetch` simulado, rechazos, cuotas y el 429 del servidor) con una base en memoria, y
 `tests/integration/billing-metering-mongo.test.ts` lo repite contra MongoDB real, con cuatro réplicas sumando en la
-misma ventana. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato, cabeceras,
-reintentos con la misma clave, timeout, errores) y las firmas se calculan en la prueba con WebCrypto, aparte del
-código que verifican. `tests/unit/blogforum-entitlement.test.ts` prueba
-el espejo de suscripciones (al crear, con eventos del webhook, el fin del periodo y el filtro por precios).
+misma ventana. `tests/unit/billing-stripe.test.ts`, sin red: un `fetch` simulado comprueba cada petición (formato,
+cabeceras, reintentos con la misma clave, timeout, errores) y las firmas se calculan en la prueba con WebCrypto,
+aparte del código que verifican. `tests/unit/blogforum-entitlement.test.ts` prueba el espejo de suscripciones (al
+crear, con eventos del webhook, el fin del periodo y el filtro por precios).
 
 ## Lo que no he comprobado
 

@@ -1,50 +1,43 @@
 ---
-description: "Investigación previa al código actual: Investigación 10: Observability Push (Prometheus remote_write + Loki Shipper)."
+description: "Investigación previa al código actual: por qué Zenith empuja métricas a Prometheus remote_write y logs a Loki, con reintentos, búfer acotado y límites de cardinalidad."
 tipo: investigacion
 estado: histórica
+fecha: 2026-06-06
 ---
 
-# Investigación 10: Observability Push (Prometheus remote_write + Loki Shipper)
+# ¿Cómo envío las métricas y los logs a Prometheus y Loki?
 
 > **Nota del 2026-11-26.** La escribí antes del código actual: sus imports y rutas (`@zenith/core`, `src/cli/`…)
 > no son los de hoy. La dejo porque explica de dónde salen varias decisiones. Lo vigente está en
 > [Usar Zenith](../../users/README.md).
+>
+> En esta, además, una decisión resultó equivocada. Elegí enviar `remote_write` en JSON creyendo que los receptores
+> lo aceptaban; ninguno lo hacía. Desde el 2026-12-01 Zenith envía lo que pide el estándar: un `WriteRequest` en
+> protobuf comprimido con el formato de bloque de Snappy, probado contra el receptor de Prometheus
+> (`zenith-backend/src/observability/remote-write-wire.ts`). Lo cuento abajo, en «Qué medí». La decisión vigente
+> es el [ADR 006](../adr/06-prometheus-remote-write-loki.md).
 
-**Fecha**: 2026-06-06
-**Autor**: @zuccadev (Zenith Core Team)
-**Estado**: Implementado y merged en Phase 1.G
-**Cierra**: H-7 del audit de seguridad
-**Tags**: `observability`, `prometheus`, `loki`, `remote_write`, `fortune-500`, `sre`
+Empujando: un cliente de Prometheus `remote_write` para las métricas y otro de Loki para los logs, los dos por HTTPS,
+con reintentos con backoff exponencial y jitter, un búfer en memoria que descarta lo más antiguo cuando se llena, un
+límite de 10 000 series por métrica y una lista de etiquetas prohibidas en Loki (`userId`, `requestId`…) para no
+disparar la cardinalidad. `GET /metrics` se queda para quien prefiera el modelo pull. Cerraba el hallazgo H-7 de la
+revisión de seguridad.
 
----
+## Lo que me planteé
 
-## Executive Summary
+La primera versión de Zenith exponía métricas y logs en local: `GET /metrics` y la salida estándar. Eso no llega a
+producción cuando:
 
-Zenith v0.1 emitía métricas y logs en modo **pull/local** (`GET /metrics` + stdout). Esto no escala a producción Fortune 500 donde:
+1. Hay varias instancias (diez pods o más): hace falta descubrimiento de servicios y las consultas entre instancias
+   son más lentas.
+2. Prometheus se cae: las métricas de ese rato se pierden.
+3. Los logs centralizados necesitan un sidecar (Fluent Bit, Promtail), que es una pieza más que puede fallar.
 
-1. **Multi-instancia** (10+ pods) requiere service discovery y agrega latencia a queries cross-instance.
-2. **Outage blindness**: si Prometheus se cae, las métricas durante el outage se pierden.
-3. **Logs centralizados requieren sidecar** (Fluent-Bit, Promtail), añadiendo un failure mode.
+## Qué comparé
 
-Phase 1.G introduce dos clientes de push HTTP — **Prometheus remote_write** y **Loki shipper** — con:
+### Pull frente a push
 
-- **Fail-closed startup**: HTTPS obligatorio (CWE-319).
-- **Retry con backoff exponencial** + jitter.
-- **Buffer in-memory con backpressure** (drop oldest, no spam).
-- **PII safety**: bloquea `userId`/`requestId` como Loki labels (Loki cobra por series activas).
-- **Cardinality limit** (10,000 series por métrica) para prevenir "label explosion".
-
-Decisión de wire format: **JSON** (no protobuf+snappy) por simplicidad, mantenibilidad, y compatibilidad universal con Cortex/Mimir/Thanos/VictoriaMetrics/Grafana Cloud.
-
-**Tests**: 46 nuevos, 163 totales passing.
-
----
-
-## 1. Background: por qué pull-based no escala
-
-### 1.1 El modelo pull de Prometheus
-
-Prometheus fue diseñado en 2012 con un modelo **pull** inspirado en Borgmon (Google):
+Prometheus nació en 2012 con un modelo **pull** inspirado en Borgmon, de Google:
 
 ```
 ┌──────────────┐  scrape   ┌──────────────┐
@@ -57,20 +50,23 @@ Prometheus fue diseñado en 2012 con un modelo **pull** inspirado en Borgmon (Go
 └──────────────┘           └──────────────┘
 ```
 
-**Ventajas**:
+A favor:
 
-- Service discovery natural (DNS, k8s API, Consul).
-- Prometheus controla la cadencia (scrape_interval).
-- Si una instancia muere, Prometheus lo sabe (target down alert).
+- El descubrimiento de servicios sale solo (DNS, la API de Kubernetes, Consul).
+- Prometheus marca la cadencia (`scrape_interval`).
+- Si una instancia muere, Prometheus se entera (alerta de target caído).
 
-**Desventajas en producción moderna**:
+En contra, en un despliegue de hoy:
 
-- **Service discovery overhead**: para 100+ pods, Prometheus necesita configurar `kubernetes_sd_configs` o equivalente, mantener lista actualizada, y manejar pods efímeros (HPA).
-- **Scrape window loss**: si un pod se reinicia en < 15s (ventana típica de scrape), sus métricas de ese intervalo se pierden.
-- **No funciona con serverless**: AWS Lambda, Cloudflare Workers, etc. no tienen un endpoint scrapeable estático.
-- **Cross-instance aggregation requiere federation**: para sumar `requests_total` cross-pod, necesitas Thanos/Mimir o recording rules.
+- **El coste del descubrimiento:** con más de 100 pods hay que configurar `kubernetes_sd_configs` o similar,
+  mantener la lista al día y lidiar con pods efímeros (HPA).
+- **Se pierde la ventana de scrape:** si un pod se reinicia en menos de 15 s (la ventana habitual), sus métricas de
+  ese intervalo se pierden.
+- **No sirve con serverless:** AWS Lambda o Cloudflare Workers no tienen un endpoint fijo que leer.
+- **Agregar entre instancias exige federación:** para sumar `requests_total` de todos los pods hacen falta Thanos,
+  Mimir o recording rules.
 
-### 1.2 El modelo push de OpenTelemetry Collector / remote_write
+El modelo **push**, el del OpenTelemetry Collector o `remote_write`:
 
 ```
 ┌──────────────┐           ┌──────────────┐
@@ -84,40 +80,32 @@ Prometheus fue diseñado en 2012 con un modelo **pull** inspirado en Borgmon (Go
 └──────────────┘           └──────────────┘
 ```
 
-**Ventajas**:
+A favor:
 
-- Zero-config (solo env var con endpoint).
-- Funciona con serverless, k8s HPA agresivo, pods efímeros.
-- Cross-instance aggregation nativa.
-- El cliente controla backpressure (drop oldest si buffer lleno).
+- Sin configuración: basta una variable de entorno con el endpoint.
+- Funciona con serverless, con un HPA agresivo y con pods efímeros.
+- La agregación entre instancias sale de serie.
+- El cliente controla la contrapresión (descarta lo más antiguo si el búfer se llena).
 
-**Desventajas**:
+En contra:
 
-- Si el endpoint se cae, hay que decidir política: drop, buffer infinito, o backpressure.
-- Cardinality ilimitada en cliente = riesgo de OOM en el backend (label explosion attack).
+- Si el endpoint cae, hay que elegir: descartar, un búfer sin límite o contrapresión.
+- Sin límite de cardinalidad en el cliente, el receptor puede quedarse sin memoria (explosión de etiquetas).
 
-### 1.3 El caso Zenith
+Quien despliega Zenith puede hacerlo en cuatro sitios:
 
-Zenith es un BaaS. Los clientes (developers) hacen deploy a:
+| Dónde                                                                   | Pull             | Push                        |
+| ----------------------------------------------------------------------- | ---------------- | --------------------------- |
+| Desarrollo local (una instancia)                                        | Basta `/metrics` | Funciona                    |
+| Vercel, Netlify, Cloudflare Workers (serverless, sin endpoint que leer) | No funciona      | Funciona                    |
+| Kubernetes con HPA (de 10 a 100 pods efímeros)                          | No funciona bien | Funciona                    |
+| Un VPS (una instancia)                                                  | Basta `/metrics` | Funciona, y es más sencillo |
 
-- **Local dev** (1 instancia, /metrics suficiente)
-- **Vercel/Netlify/Cloudflare Workers** (serverless, sin endpoint scrapeable)
-- **Kubernetes HPA** (10-100 pods efímeros)
-- **Single VPS** (1 instancia, /metrics suficiente pero push más simple)
+Elegí push por defecto y dejé `/metrics` por compatibilidad.
 
-El pull model falla en los casos 2 y 3. El push model funciona en los 4.
+### El formato de `remote_write`
 
-**Decisión**: push by default, con `/metrics` legacy endpoint para retrocompat.
-
----
-
-## 2. Prometheus remote_write: spec vs implementación
-
-### 2.1 El spec oficial
-
-Spec: https://prometheus.io/docs/concepts/remote_write_spec/
-
-Wire format: **Protocol Buffers** (`io.prometheus.write.v2.Request`) con **Snappy framing** compression.
+El estándar: https://prometheus.io/docs/concepts/remote_write_spec/. Protocol Buffers comprimidos con Snappy:
 
 ```
 POST /api/v1/push
@@ -126,7 +114,7 @@ Content-Encoding: snappy
 Body: <snappy-framed protobuf>
 ```
 
-Protobuf schema (v2):
+El esquema protobuf:
 
 ```protobuf
 message WriteRequest {
@@ -152,134 +140,32 @@ message Sample {
 }
 ```
 
-### 2.2 Snappy framing format
+Entonces creí que hacía falta el formato de _framing_ de Snappy y calculé unas 230 líneas de compresor (varints,
+tabla hash, cabeceras de bloque y casos límite), con riesgo de fallos sutiles. Y creí que casi todos los receptores
+(Cortex, Mimir, Thanos, VictoriaMetrics, Grafana Cloud) aceptaban JSON como alternativa, y que solo el servidor de
+Prometheus exigía protobuf.
 
-Spec: https://github.com/google/snappy/blob/main/framing_format.txt
+Con eso decidí **JSON por defecto**: lo aceptaban, según yo, cinco de seis receptores; con un envío cada 15 segundos
+y unas cien series el cuerpo ronda los 30-50 KB y el ancho de banda no importa; y mantener JSON es trivial frente a
+un compresor propio. Dejé para más adelante una opción `wireFormat: "protobuf-snappy"`.
 
-Stream de chunks:
+### Loki
 
-```
-┌────────────────────────────────────┐
-│ Chunk type (1 byte)                │
-│   0x00: compressed (default)       │
-│   0x01: uncompressed               │
-│   0xfe: stream identifier          │
-│   0x80-0xff: reserved              │
-├────────────────────────────────────┤
-│ Compressed payload length (varint) │
-├────────────────────────────────────┤
-│ Uncompressed payload length (varint)│ ← solo si compressed
-├────────────────────────────────────┤
-│ Compressed/uncompressed data       │
-└────────────────────────────────────┘
-```
+La arquitectura: https://grafana.com/docs/loki/latest/get-started/architecture/
 
-**Snappy block format** (compresión dentro de compressed chunks):
+- **Stream**: las líneas de log con el mismo conjunto de etiquetas.
+- **Etiquetas**: pares clave-valor que identifican el stream (en minúsculas, snake_case).
+- **Entradas**: pares `[timestamp_ns, line]` dentro de un stream.
+- **Chunks**: Loki agrupa las entradas en bloques comprimidos (por defecto, 1,5 MB o 24 h).
 
-- Elemento: literal byte (1 byte, 1 element) o copy (back-reference a los últimos 64 KB).
-- Copy tag (1 byte): high 2 bits = tipo, low 6 bits = offset/length.
-  - `01`: 1-byte length (1-60 bytes), 1-byte offset (0-255).
-  - `10`: 2-byte length (1-64 bytes), 2-byte offset (0-65535).
-  - `11`: 3-byte length (1-512 bytes), 2-byte offset (0-65535).
-  - `00`: 4-byte length, 3-byte offset (longer copies).
-- Límite: 64 KB window. Copy > 64 KB requiere múltiples chunks.
+Grafana Cloud cobra Loki por **series activas**: cada combinación distinta de etiquetas es una serie. Con
+`{service="zenith", level="info", userId="u-1"}` y un millón de usuarios hay un millón de series, y la factura se
+dispara.
 
-**Implementación correcta** requiere:
+El fallo de cardinalidad es muy común: alguien añade `userId` como etiqueta «para depurar», cada usuario abre un
+stream, Loki indexa todas las etiquetas en memoria y, con muchos usuarios, se queda sin memoria o sale carísimo.
 
-- Varint encoding (~30 LOC).
-- Snappy block compressor con hash table de 4 elementos por posición (~150 LOC).
-- Snappy frame writer con chunk headers (~50 LOC).
-- Manejo de edge cases: input < 4 bytes (no compression), 64 KB+ copies (chunk boundary), CRC32 en stream identifier (opcional pero recomendado).
-
-**Total**: ~230 LOC de código defensivo, alto riesgo de bugs sutiles en el compressor.
-
-### 2.3 Backends que aceptan JSON
-
-A pesar de que el spec es protobuf+snappy, los backends principales aceptan **JSON como alternativa documentada**:
-
-| Backend | JSON endpoint | Content-Type | Auth |
-|---|---|---|---|
-| **Cortex** | `/api/v1/push` | `application/json` | Bearer / X-Scope-OrgID |
-| **Mimir** | `/api/v1/push` | `application/json` | Bearer / X-Scope-OrgID |
-| **Thanos** | `/api/v1/push` | `application/json` | Bearer / X-Scope-OrgID |
-| **VictoriaMetrics** | `/api/v1/push` | `application/json` | Bearer / Basic |
-| **Grafana Cloud** | `/api/prom/push` | `application/json` | Bearer + Instance ID |
-| **Prometheus (server)** | `/api/v1/push` (v2.26+) | `application/x-protobuf` only | — |
-
-**Limitación**: Prometheus server (no Cortex/Mimir/Thanos) **NO acepta JSON**. Solo protobuf. Esto es importante si el target es un Prometheus single-tenant.
-
-**Decisión para Zenith**: **JSON by default**. Justificación:
-
-- 5/6 backends principales lo aceptan.
-- El spec no es restrictivo (dice "the protobuf format is the default" pero no "the only").
-- Para un BaaS con push cada 15s y ~100 series, body típico es 30-50 KB → bandwidth difference es despreciable.
-- Mantenibilidad: JSON es trivial vs 230 LOC de snappy block format con bugs latentes.
-
-**Roadmap v2**: añadir feature flag `wireFormat: "protobuf-snappy"` para deployments de alto throughput o single-Prometheus.
-
-### 2.4 Schema JSON usado
-
-Basado en el subset del WriteRequest protobuf:
-
-```json
-{
-  "timeseries": [
-    {
-      "labels": [
-        { "name": "__name__", "value": "zenith_http_requests_total" },
-        { "name": "method", "value": "GET" },
-        { "name": "path", "value": "/classes/GameScore" }
-      ],
-      "samples": [
-        { "value": 1337, "timestamp": 1700000000000 }
-      ]
-    }
-  ],
-  "globalLabels": [
-    { "name": "service", "value": "zenith" },
-    { "name": "env", "value": "production" }
-  ]
-}
-```
-
-Notas:
-
-- `__name__` es la convención Prometheus para el nombre de la métrica.
-- `globalLabels` es opcional, se aplica a todas las series. Útil para `service`, `cluster`, `region`.
-- `timestamp` es Unix milliseconds (JSON no tiene decimal fijo; los backends aceptan ms o s según documentación).
-
----
-
-## 3. Loki: arquitectura y PII
-
-### 3.1 Conceptos
-
-Spec: https://grafana.com/docs/loki/latest/get-started/architecture/
-
-- **Stream**: conjunto de log lines con el mismo label set.
-- **Labels**: key-value que identifican el stream (lowercase, snake_case).
-- **Entries**: `[timestamp_ns, line]` tuples dentro de un stream.
-- **Chunks**: Loki agrupa entries en chunks comprimidos (default 1.5 MB / 24h).
-
-**Modelo de costos**: Loki cobra (en Grafana Cloud) por **series activas**. Cada combinación única de labels = 1 serie. Si tienes `{service="zenith", level="info", userId="u-1"}` con 1M userIds, tienes 1M series activas = **bill shock**.
-
-### 3.2 PII y label explosion
-
-El **label cardinality bug** es endémico:
-
-- Developer añade `userId` como label "para debug".
-- Cada user genera 1 stream único.
-- 10K usuarios activos = 10K streams.
-- Loki indexa todos los labels en RAM (TSDB).
-- 1M usuarios = 1M streams = OOM en Loki + factura de 5 dígitos USD/mes.
-
-**Solución defensiva en el cliente** (Zenith):
-
-- Default `forbiddenLabelNames`: `["userId", "requestId", "traceId", "spanId", "user_id", "request_id", "trace_id", "span_id"]`.
-- Si el developer llama `lokiShipper.push({ userId: "x", ... }, "line")`, el `userId` se silencia con un warning.
-- Para correlacionar logs con un user/trace específico, usar el log line content (`traceId=abc-123` dentro del line), no labels.
-
-### 3.3 Wire format
+El formato de envío:
 
 ```json
 {
@@ -299,74 +185,100 @@ El **label cardinality bug** es endémico:
 }
 ```
 
-Notas:
+- Las marcas de tiempo van en **nanosegundos como string**, no en milisegundos.
+- `values` va en orden ascendente de tiempo dentro de cada stream.
+- Varios streams en una petición agrupan el envío.
 
-- Timestamps en **nanoseconds as string** (Loki format nativo, no Unix ms).
-- `values` debe estar ordenado por timestamp ascendente dentro de cada stream.
-- Múltiples streams en una request = batching eficiente.
+| Aspecto               | Prometheus          | Loki                     |
+| --------------------- | ------------------- | ------------------------ |
+| Endpoint              | `/api/v1/push`      | `/loki/api/v1/push`      |
+| Identidad             | Etiqueta `__name__` | Las etiquetas del stream |
+| Tiempo                | Unix en ms (número) | Unix en ns (string)      |
+| Contenido             | `value: number`     | `line: string`           |
+| Cabecera de inquilino | `X-Scope-OrgID`     | `X-Scope-OrgID`          |
 
-### 3.4 Diferencias con remote_write
+### El búfer cuando el receptor no responde
 
-| Aspecto | Prometheus | Loki |
-|---|---|---|
-| Wire format | JSON o protobuf | JSON only |
-| Endpoint | `/api/v1/push` | `/loki/api/v1/push` |
-| Identidad | `__name__` label | `stream.labels` |
-| Time | Unix ms (number) | Unix ns (string) |
-| Body content | `value: number` | `line: string` |
-| Tenant header | `X-Scope-OrgID` | `X-Scope-OrgID` |
+| Estrategia                | Memoria         | Fiabilidad | Caso de uso                      |
+| ------------------------- | --------------- | ---------- | -------------------------------- |
+| **Descartar al llenarse** | O(1)            | Baja       | Lo que se pueda (logs)           |
+| **Bloquear al llenarse**  | O(∞)            | Alta       | Métricas críticas (facturación)  |
+| **Spool en disco**        | O(1) en RAM     | Alta       | Logs de auditoría (cumplimiento) |
+| **Comprimir en memoria**  | O(n) comprimido | Media      | Volumen medio                    |
 
----
+### Las métricas de OpenTelemetry
 
-## 4. Cardinality: el bug más caro en observability
-
-### 4.1 Anatomía del label explosion
+El trait `Observability` ya usaba OpenTelemetry para las **trazas**:
 
 ```typescript
-// ❌ Peligroso: userId es high-cardinality
+import { SpanStatusCode, trace } from "npm:@opentelemetry/api";
+import { BasicTracerProvider, BatchSpanProcessor } from "npm:@opentelemetry/sdk-trace-base";
+import { OTLPTraceExporter } from "npm:@opentelemetry/exporter-trace-otlp-http";
+```
+
+El exportador apunta a `OTEL_EXPORTER_OTLP_ENDPOINT` (por defecto `http://localhost:4318/v1/traces`).
+
+OpenTelemetry también tiene exportadores para Prometheus y Loki:
+
+- `npm:@opentelemetry/exporter-prometheus`: expone `/metrics` en el formato de texto de Prometheus (pull).
+- `npm:@opentelemetry/exporter-prometheus-remote-write`: empuja a `remote_write` (protobuf).
+- Para Loki no hay exportador oficial en el SDK, pero el OpenTelemetry Collector tiene uno.
+
+No lo pasé todo a OpenTelemetry porque:
+
+1. La API de métricas de OpenTelemetry estaba en beta en junio de 2026, con cambios incompatibles frecuentes.
+2. La de logs estaba aún más verde (alfa en muchas implementaciones).
+3. Su exportador de Prometheus es pull, justo lo contrario de lo que buscaba.
+4. Su exportador de `remote_write` solo envía protobuf, y yo había elegido JSON. Con lo que sé hoy, este motivo no
+   vale.
+
+Usé OpenTelemetry solo para las trazas, que es donde es fuerte.
+
+## Qué decidí
+
+### Dos clientes de push
+
+- **HTTPS obligatorio** (CWE-319): una URL `http://` se rechaza al configurar el cliente, salvo que se permita a
+  propósito para desarrollo y pruebas.
+- **Reintentos con backoff exponencial y jitter.**
+- **Búfer en memoria con contrapresión**: si se llena, se descarta lo más antiguo, con un aviso.
+- **Etiquetas prohibidas en Loki**: `userId` y `requestId` no pueden ser etiquetas.
+- **Límite de cardinalidad**: 10 000 series por métrica.
+
+### La cardinalidad, en tres capas
+
+```typescript
+// Peligroso: userId es high-cardinality
 metricRegistry.incCounter("requests_total", [
-  { name: "userId", value: userId },  // 1M users = 1M series
-  { name: "plan", value: "pro" },      // 1-3 series
+  { name: "userId", value: userId }, // 1M users = 1M series
+  { name: "plan", value: "pro" }, // 1-3 series
 ]);
 
-// ✅ Seguro: solo dimensiones bounded
+// Seguro: solo dimensiones bounded
 metricRegistry.incCounter("requests_total", [
-  { name: "plan", value: "pro" },      // 1-3 series
-  { name: "method", value: "GET" },    // 3-7 series
-  { name: "status", value: "200" },    // ~5 series
+  { name: "plan", value: "pro" }, // 1-3 series
+  { name: "method", value: "GET" }, // 3-7 series
+  { name: "status", value: "200" }, // ~5 series
 ]);
 ```
 
-**Regla**: cada label debe tener **< 100 valores únicos** en producción. Si excede, es una señal de que el dato debería ir en log content, no en label.
+La regla: cada etiqueta debería tener **menos de 100 valores distintos** en producción. Si tiene más, el dato va en
+el contenido del log, no en una etiqueta.
 
-### 4.2 Mitigación en Zenith
+1. **En el registro de métricas:** `MetricRegistry.maxCardinality = 10_000`. Si una métrica lo pasa, lanza
+   `Error: exceeded max cardinality`; quien desarrolla lo ve enseguida.
+2. **En Loki:** `forbiddenLabelNames` impide etiquetas de alta cardinalidad. Por defecto,
+   `["userId", "requestId", "traceId", "spanId", "user_id", "request_id", "trace_id", "span_id"]`. Si alguien llama
+   a `lokiShipper.push({ userId: "x", ... }, "line")`, `userId` se descarta con un aviso, sin romper la app. Para
+   correlacionar un log con un usuario o una traza, el dato va dentro de la línea (`traceId=abc-123`).
+3. **En la documentación:** el trait `Observability` iba a exportar las métricas registradas a la OpenAPI
+   ([ADR 005](../adr/05-openapi-ast-generation.md)), para que cada etiqueta se viera en el contrato.
 
-**Defense in depth en 3 capas**:
+Los clientes oficiales de Prometheus (client_java, prom-client) no ponen límite: queda a cargo de quien instrumenta.
+Zenith pone uno explícito, configurable, de 10 000 series por métrica y 1000 streams en Loki, contra el caso de «se
+me olvidó una etiqueta `userId` y se quedó sin memoria».
 
-1. **Capa 1 — Registry**: `MetricRegistry.maxCardinality = 10_000`. Si una métrica excede, lanza `Error: exceeded max cardinality`. **Fail-loud** = el developer ve el error inmediatamente.
-
-2. **Capa 2 — Loki**: `forbiddenLabelNames` previene high-cardinality labels en streams. **Fail-silent + warning log** = no rompe la app, pero el developer ve el warning.
-
-3. **Capa 3 — Documentación**: el trait `Observability` exporta las métricas registradas a OpenAPI (ADR-005), haciendo visible cada label en el contrato de la API.
-
-### 4.3 Comparación con industry
-
-| Project | Cardinality limit | Default |
-|---|---|---|
-| **Prometheus client_java** | None (developer responsibility) | — |
-| **prom-client (Node)** | None (developer responsibility) | — |
-| **Datadog** | 1000 series/metric (custom metrics billing) | — |
-| **New Relic** | 10,000 events/min/account | — |
-| **Grafana Cloud** | None (pay per active series) | — |
-| **Zenith** | **10,000 series/metric (configurable)** | **1000 streams (Loki)** |
-
-Zenith está en el medio: permite métricas custom pero con un techo explícito que previene el caso de "olvidé un userId label y ahora OOM".
-
----
-
-## 5. Retry y backoff: teoría y práctica
-
-### 5.1 Estrategia
+### Reintentos con backoff y jitter
 
 ```
 attempt 1: send batch → 503 Service Unavailable
@@ -379,9 +291,7 @@ attempt 4: send batch → 200 OK
   → success
 ```
 
-### 5.2 Exponential backoff con jitter
-
-Sin jitter, todos los clientes reintentan al mismo tiempo → **thundering herd**:
+Sin jitter, todos los clientes reintentan a la vez y saturan al receptor:
 
 ```
 T=0:   1000 clientes envían batch
@@ -389,7 +299,7 @@ T=1s:  todos fallan, todos reintentan a T=2s
 T=2s:  1000 clientes envían de nuevo → DDoS al backend
 ```
 
-Con jitter aleatorio:
+Con jitter aleatorio, el receptor recibe un flujo repartido en lugar de un pico:
 
 ```
 T=0:   1000 clientes envían batch
@@ -400,213 +310,165 @@ T=2.7s: cliente 3 reintenta
 ... (distribución uniforme)
 ```
 
-El backend recibe un flujo constante en vez de un pico.
-
-**Implementación**:
-
 ```typescript
 function computeBackoff(attempt: number): number {
-  const base = Math.min(2 ** attempt * 1000, MAX_BACKOFF_MS);  // cap 60s
+  const base = Math.min(2 ** attempt * 1000, MAX_BACKOFF_MS); // cap 60s
   const jitter = Math.random() * Math.min(attempt * 1000, MAX_BACKOFF_MS);
   return Math.min(base + jitter, MAX_BACKOFF_MS);
 }
 ```
 
-**Reference**: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+Referencia: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
 
-### 5.3 Cuándo NO reintentar
+Cuándo no reintentar:
 
-| HTTP status | Retry? | Razón |
-|---|---|---|
-| 200, 201, 204 | N/A | Success |
-| 400 Bad Request | ❌ No | Config error, retry no ayuda |
-| 401 Unauthorized | ❌ No | Auth error, retry no ayuda |
-| 403 Forbidden | ❌ No | Perm error, retry no ayuda |
-| 404 Not Found | ❌ No | Endpoint wrong, retry no ayuda |
-| 408 Request Timeout | ✅ Sí (2x base) | Network transient |
-| 429 Too Many Requests | ✅ Sí (con backoff agresivo) | Backend saturado |
-| 500 Internal Server Error | ✅ Sí | Backend bug, puede recuperarse |
-| 502 Bad Gateway | ✅ Sí | Upstream issue |
-| 503 Service Unavailable | ✅ Sí (3x base) | Backend overload |
-| 504 Gateway Timeout | ✅ Sí (2x base) | Upstream slow |
-| Network error (DNS, connection refused) | ✅ Sí | Transient |
+| Estado HTTP                            | ¿Reintentar?              | Motivo                                      |
+| -------------------------------------- | ------------------------- | ------------------------------------------- |
+| 200, 201, 204                          | —                         | Éxito                                       |
+| 400 Bad Request                        | No                        | Error de configuración; reintentar no ayuda |
+| 401 Unauthorized                       | No                        | Error de credenciales                       |
+| 403 Forbidden                          | No                        | Error de permisos                           |
+| 404 Not Found                          | No                        | Endpoint equivocado                         |
+| 408 Request Timeout                    | Sí (2× la base)           | Fallo de red pasajero                       |
+| 429 Too Many Requests                  | Sí (con backoff agresivo) | Receptor saturado                           |
+| 500 Internal Server Error              | Sí                        | Fallo del receptor; puede recuperarse       |
+| 502 Bad Gateway                        | Sí                        | Fallo aguas arriba                          |
+| 503 Service Unavailable                | Sí (3× la base)           | Receptor sobrecargado                       |
+| 504 Gateway Timeout                    | Sí (2× la base)           | Aguas arriba lento                          |
+| Error de red (DNS, conexión rechazada) | Sí                        | Pasajero                                    |
 
-**Implementación en Zenith**:
+En el código:
 
 ```typescript
 err.retryable = res.status === 429 || res.status >= 500;
 ```
 
-Excluye 4xx (excepto 429) del retry. Esto previene loops infinitos cuando el config es incorrecto (ej. endpoint equivocado retorna 404).
+Los 4xx (salvo el 429) no se reintentan, para no entrar en bucle cuando la configuración está mal (un endpoint
+equivocado que devuelve 404).
 
----
-
-## 6. Buffer y backpressure: memoria vs reliability
-
-### 6.1 Trade-offs
-
-| Strategy | Memoria | Reliability | Caso de uso |
-|---|---|---|---|
-| **Drop on full** | O(1) | Low | Best-effort (logs) |
-| **Block on full** | O(∞) | High | Critical metrics (billing) |
-| **Disk spool** | O(1) RAM | High | Audit logs (compliance) |
-| **Compress in-memory** | O(n) compressed | Medium | Medium-throughput |
-
-### 6.2 Decisión Zenith
-
-**Default**: drop oldest, log warning.
+### El búfer: descartar lo más antiguo
 
 ```typescript
 if (this.buffer.length + series.length > this.config.maxBufferSize) {
   const dropCount = (this.buffer.length + series.length) - this.config.maxBufferSize;
-  this.buffer.splice(0, dropCount);  // drop oldest
+  this.buffer.splice(0, dropCount); // drop oldest
   this.config.logger.warn("buffer overflow, dropped oldest", { dropped: dropCount });
 }
 ```
 
-**Por qué drop oldest, no newest**:
+Descarto lo más antiguo y no lo más nuevo porque:
 
-- Las métricas más recientes son las más útiles para debugging "qué está pasando ahora".
-- Las métricas más viejas se agregan típicamente (counters) o se vuelven irrelevantes (gauges efímeros).
-- En un dashboard de Grafana, `rate(zenith_http_requests_total[5m])` usa los últimos 5 min, no los datos de 1h atrás.
+- Lo más reciente es lo más útil para entender qué está pasando ahora.
+- Lo antiguo suele estar agregado (contadores) o ya no importa (gauges efímeros).
+- En un panel de Grafana, `rate(zenith_http_requests_total[5m])` usa los últimos cinco minutos, no la última hora.
 
-**Por qué no bloquear**:
+No bloqueo porque bloquear en `push()` mete latencia en la petición HTTP: si Prometheus cae cinco minutos, todas las
+peticiones de Zenith se quedan colgadas. Mejor que la petición use el registro local, que siempre funciona, y que
+el envío se recupere cuando pueda.
 
-- Blocking en `push()` introduce latencia en el path de la request HTTP. Si Prometheus está down por 5 min, todas las requests de Zenith se cuelgan.
-- Mejor: dejar que el path de request use el registry local (que siempre funciona) y el push worker se recupere cuando pueda.
+No uso un spool en disco porque la E/S de disco en el camino caliente es prohibitiva. Quien necesite no perder nada,
+que use una cola (Kafka, NATS); queda fuera de Zenith.
 
-**Por qué no disk spool**:
+El búfer admite 10 000 series por defecto. Cada `TimeSeries` ocupa unos 200 bytes, así que son unos 2 MB. Con 10
+peticiones por segundo por instancia y unas 5 series por petición salen 50 series por segundo, y el búfer tarda
+unos tres minutos en llenarse: cinco veces de margen sobre la cadencia de envío. Por encima de 1000 peticiones por
+segundo, `maxBufferSize: 100_000` (unos 20 MB).
 
-- Disk I/O en el hot path es prohibitivo.
-- Si necesitas 100% reliability, usa un message queue (Kafka, NATS) — fuera del scope de Zenith v0.2.
+### Los logs: formato y datos personales
 
-### 6.3 Max buffer size
-
-**Default**: 10,000 series.
-
-**Cálculo**:
-
-- Cada `TimeSeries` object: ~200 bytes (labels + value + overhead).
-- 10,000 series = ~2 MB.
-- Flush cada 15s con 10K series = ~666 series/s promedio.
-
-Para un BaaS con 10 RPS por instancia y ~5 series por request, son 50 series/s → buffer se vacía en ~3 min. Holgura de 5x sobre la cadencia de flush. Aceptable.
-
-Para deployments de > 1000 RPS, ajustar `maxBufferSize: 100_000` (~20 MB RAM).
-
----
-
-## 7. Logging: estructura, retention, PII
-
-### 7.1 Formato de log line
-
-Decisión: **plain string** (no structured JSON en el line). Loki acepta ambos, pero plain string es más eficiente de compress (snappy/zstd funcionan mejor con repetitivos):
+La línea va en texto plano, no en JSON, porque ocupa menos y se comprime mejor (Snappy y zstd rinden más con
+texto repetitivo):
 
 ```typescript
-// ❌ JSON line: más bytes, menos compressible
+// JSON en la línea: más bytes, se comprime peor
 `{"ts":"2026-06-06T12:00:00Z","level":"info","msg":"Request completed","duration_ms":12}`
 
-// ✅ Plain string: menos bytes, mejor compresión
-`[2026-06-06T12:00:00Z] info  Request completed duration_ms=12 traceId=abc-123`
+  // Texto plano: menos bytes, mejor compresión
+  `[2026-06-06T12:00:00Z] info  Request completed duration_ms=12 traceId=abc-123`;
 ```
 
-Trade-off: el plain string requiere regex/Grok para query en Loki. El JSON es queryable directamente. Zenith recomienda ECS-like (Elastic Common Schema) format: https://www.elastic.co/guide/en/ecs/current/ecs-reference.html.
+A cambio, el texto plano necesita expresiones regulares o Grok para consultar en Loki, y el JSON se consulta
+directamente. Recomiendo un formato al estilo de ECS: https://www.elastic.co/guide/en/ecs/current/ecs-reference.html.
 
-### 7.2 Log level filtering
-
-Loki no tiene un mecanismo nativo de filter por level. Se hace con **LogQL**:
+Loki no filtra por nivel de forma nativa; se hace con LogQL:
 
 ```logql
 {service="zenith"} |= "level=error"
 ```
 
-Esto busca la substring en el line. Caro pero funcional. Para filter agresivo (ej. "ignorar info logs"), se puede usar una label separada:
+Eso busca la subcadena en la línea: funciona, pero es caro. Para filtrar mucho se puede poner una etiqueta aparte:
 
 ```typescript
 lokiShipper.push({ service: "zenith", level: "info", component: "auth" }, line);
 ```
 
-Pero esto multiplica series (1 por combinación level×component). Trade-off: cardinality vs queryability.
-
-**Decisión Zenith**: usar **logfmt format** en el line. Ej. `level=info component=auth msg="..."`. Loki puede parsear logfmt con `| logfmt`:
+Pero eso multiplica las series (una por cada combinación de nivel y componente). Me quedé con **logfmt** en la
+línea, por ejemplo `level=info component=auth msg="..."`, que Loki sabe leer con `| logfmt`:
 
 ```logql
 {service="zenith"} | logfmt | level="error"
 ```
 
-### 7.3 PII scrubbing
+Los datos personales, en tres capas:
 
-**Defense in depth**:
+1. **Etiquetas prohibidas** por defecto: `userId` y `requestId` no pueden ser etiquetas de stream.
+2. **Líneas truncadas** (4 KB por defecto), contra logs enormes con secretos dentro.
+3. **Sin registrar cuerpos por defecto**: Zenith no registra `req.body`; quien lo haga, que lo limpie.
 
-1. **Forbidden labels** (default list): previene `userId`/`requestId` como stream labels.
-2. **Line truncation** (default 4 KB): previene log bombs con secrets embebidos.
-3. **No payload logging por default**: Zenith no loguea `req.body` automáticamente. Si un developer lo hace, debe sanitizar.
-
-**Roadmap v3**: añadir scrubber configurable (regex-based) que reemplaza PII antes de push:
+Más adelante, un filtro configurable con expresiones regulares que sustituya los datos personales antes de enviar:
 
 ```typescript
-lokiShipper.addScrubber(/\b\d{16}\b/, "[REDACTED-CARD]");  // credit cards
-lokiShipper.addScrubber(/Bearer\s+[A-Za-z0-9-_]+/, "Bearer [REDACTED]");  // tokens
+lokiShipper.addScrubber(/\b\d{16}\b/, "[REDACTED-CARD]"); // credit cards
+lokiShipper.addScrubber(/Bearer\s+[A-Za-z0-9-_]+/, "Bearer [REDACTED]"); // tokens
 ```
 
----
+### Trazas, métricas y logs, correlacionados
 
-## 8. Integration con OpenTelemetry
-
-### 8.1 Estado actual
-
-El trait `Observability` ya usa OpenTelemetry SDK para **traces**:
-
-```typescript
-import { trace, SpanStatusCode } from "npm:@opentelemetry/api";
-import { BasicTracerProvider, BatchSpanProcessor } from "npm:@opentelemetry/sdk-trace-base";
-import { OTLPTraceExporter } from "npm:@opentelemetry/exporter-trace-otlp-http";
-```
-
-El exporter actual apunta a `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4318/v1/traces`).
-
-### 8.2 Decisión: ¿migrar todo a OTel?
-
-OpenTelemetry tiene exporters para Prometheus y Loki también:
-
-- `npm:@opentelemetry/exporter-prometheus` — expone `/metrics` en formato Prometheus text (pull).
-- `npm:@opentelemetry/exporter-prometheus-remote-write` — push a remote_write (protobuf).
-- Para Loki, no hay exporter oficial OTel, pero OTel collector tiene un exporter.
-
-**¿Por qué NO migrar todo a OTel?**
-
-1. **OTel Metrics API está en beta** (a 2026-06). Inestable, breaking changes frecuentes.
-2. **OTel Logs API está aún más inmaduro** (alpha en muchas implementaciones).
-3. **OTel pull-based Prometheus exporter contradice el objetivo** de Phase 1.G (queremos push).
-4. **OTel remote_write exporter no soporta JSON** (solo protobuf) — opuesto a nuestra decisión de diseño.
-
-**Decisión**: mantener la implementación custom para `remote_write` y Loki. Usar OTel solo para traces (que es su caso fuerte).
-
-### 8.3 Correlación traces + metrics + logs
-
-Para que un alert "p99 latency > 1s" sea investigable, se necesita correlacionar:
+Para investigar una alerta como «p99 por encima de 1 s» hay que unir:
 
 - **Trace ID** (OTel): `abc-123`
 - **Métrica** (Prometheus): `histogram_quantile(0.99, rate(zenith_http_request_duration_ms_bucket[5m]))`
 - **Log** (Loki): `{service="zenith"} |= "traceId=abc-123"`
 
-**Implementación**: el log line incluye `traceId` como field logfmt. La métrica `zenith_http_request_duration_ms` puede incluir `traceId` solo si el sampling rate es < 100% (ej. 1% de traces se "exemplar" con traceId):
+El log lleva `traceId` como campo logfmt. La métrica `zenith_http_request_duration_ms` solo puede llevar `traceId`
+si se muestrea (por ejemplo, un 1 % de las trazas como exemplars):
 
 ```promql
 zenith_http_request_duration_ms_bucket{le="1000", ...} exemplar{traceId="abc-123"} 1.2
 ```
 
-Esto requiere Prometheus 2.26+ con `--enable-feature=exemplar-storage`. Roadmap v2.
+Eso necesita Prometheus 2.26 o posterior con `--enable-feature=exemplar-storage`. Lo dejé para después.
 
----
+### Las decisiones, en una tabla
 
-## 9. Testing strategy
+| Decisión                                                 | Alternativa                      | Motivo                                                                       |
+| -------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
+| **Push por defecto**                                     | Pull                             | Serverless, HPA, sin configuración                                           |
+| **JSON como formato**                                    | Protobuf con Snappy              | Mantenimiento; creía que lo aceptaban casi todos (era falso; ver «Qué medí») |
+| **Búfer en memoria**                                     | Spool en disco, Kafka            | Sencillez, poca memoria                                                      |
+| **Descartar lo más antiguo**                             | Bloquear, descartar lo nuevo     | Latencia en el camino caliente; lo reciente es más útil                      |
+| **Límite de 10 000 series**                              | Sin límite                       | Equilibrio entre métricas propias y quedarse sin memoria                     |
+| **Etiquetas personales prohibidas**                      | Permitir y avisar                | Evitar facturas disparadas; seguro por defecto                               |
+| **Implementación propia, sin métricas de OpenTelemetry** | API de métricas de OpenTelemetry | En beta; exportador pull                                                     |
+| **Líneas truncadas a 4 KB**                              | Sin límite                       | Contra logs enormes                                                          |
+| **Reintentos exponenciales con jitter**                  | Lineales, sin jitter             | Evitar que todos reintenten a la vez                                         |
+| **HTTPS obligatorio**                                    | Permitir HTTP                    | CWE-319: texto plano en producción, no                                       |
 
-### 9.1 Unit tests (sin red)
+### Riesgos
 
-Los 46 tests nuevos mockean `globalThis.fetch` para validar el wire format sin hacer HTTP real.
+| Riesgo                                    | Probabilidad | Impacto                                 | Mitigación                                                                                 |
+| ----------------------------------------- | ------------ | --------------------------------------- | ------------------------------------------------------------------------------------------ |
+| El receptor cae durante horas             | Media        | El búfer se llena y se pierden métricas | Aviso al llenarse y alerta si `getConsecutiveFailures() > 10`                              |
+| Un fallo de cardinalidad en código propio | Alta         | El receptor se queda sin memoria        | El registro falla en alto, y la documentación                                              |
+| Datos personales en etiquetas             | Media        | Incumplir el RGPD                       | Etiquetas prohibidas por defecto y, más adelante, el filtro                                |
+| Formato incompatible con el receptor      | Baja         | Se pierde todo                          | Comprobar en `setup()` que el endpoint responde 200. Fue justo lo que pasó: ver «Qué medí» |
+| Carrera en el envío (varios hilos)        | Baja         | Envíos dobles o pérdidas                | Deno tiene un solo hilo; en Node.js haría falta un mutex                                   |
+| Coste de Loki en Grafana Cloud            | Media        | Factura disparada                       | Etiquetas prohibidas y como mucho 1000 streams                                             |
 
-**Crítico**: validar que el `body` JSON es lo que el backend espera, no que "el código corrió sin error".
+## Qué medí
+
+Las pruebas unitarias sustituían `globalThis.fetch` para comprobar el cuerpo enviado sin red. El problema es que
+comprobaban que el cuerpo era el JSON que yo esperaba, no que un receptor lo aceptara:
 
 ```typescript
 Deno.test("remote_write: send POSTs JSON to /api/v1/push", async () => {
@@ -632,9 +494,9 @@ Deno.test("remote_write: send POSTs JSON to /api/v1/push", async () => {
 });
 ```
 
-### 9.2 Integration tests (con backend real)
-
-**Plan**: docker-compose con Prometheus + Loki + Grafana en CI.
+Eran 46 pruebas nuevas, 163 en total en verde (sin contar una previa de `Deno.openKv` que necesita
+`--unstable-kv`). La prueba de integración que lo habría detectado, con Prometheus, Loki y Grafana en
+docker-compose en el CI, quedó como plan:
 
 ```yaml
 # docker-compose.test.yml
@@ -648,134 +510,50 @@ services:
     image: grafana/grafana:11.0.0
 ```
 
-**Test**:
+1. Levantar el stack.
+2. Arrancar Zenith con `PROMETHEUS_REMOTE_WRITE_URL=http://prometheus:9090`.
+3. Hacer 100 peticiones a `/health`.
+4. Comprobar que Prometheus tiene `zenith_http_requests_total > 100`.
+5. Comprobar que Loki tiene el log de arranque con `service=zenith`.
 
-1. Spin up stack.
-2. Boot Zenith con `PROMETHEUS_REMOTE_WRITE_URL=http://prometheus:9090`.
-3. Hacer 100 requests a `/health`.
-4. Verificar que Prometheus tiene `zenith_http_requests_total > 100`.
-5. Verificar que Loki tiene el log de startup con `service=zenith`.
+Tampoco hice la prueba de carga (un receptor que siempre responde 503, un millón de series en un minuto, comprobar
+que el búfer descarta, que avisa y que la memoria se queda por debajo de 100 MB).
 
-**Status**: NO implementado en Phase 1.G. Roadmap v2 (Phase 2.H).
+El 2026-12-01 conecté `remote_write` de verdad contra el receptor de Prometheus y el JSON no lo aceptaba. Además:
 
-### 9.3 Load tests (con many series)
+- `remote_write` no usa el formato de _framing_ de Snappy, sino el **formato de bloque**
+  (https://github.com/google/snappy/blob/main/format_description.txt).
+- El formato de bloque no obliga a comprimir: un flujo hecho solo de literales es válido y lo lee cualquier
+  decodificador. El codificador actual hace eso, en pocas líneas, y las cargas de métricas son pequeñas.
 
-**Objetivo**: validar que el buffer se comporta correctamente bajo presión.
+Así que los dos motivos para elegir JSON eran falsos, y hoy Zenith envía protobuf con Snappy.
 
-**Plan**:
+## Qué descarté
 
-1. Boot Zenith con endpoint de push mockeado que retorna 503 siempre.
-2. Push 1M series en 1 minuto.
-3. Verificar:
-   - Buffer overflows correctamente (drop oldest).
-   - Warning logs se emiten.
-   - RAM usage se mantiene < 100 MB.
-4. Restaurar endpoint, verificar que el sistema se recupera.
+- **Pull como único modelo**, por serverless y los pods efímeros.
+- **Bloquear o usar un spool en disco** cuando el búfer se llena.
+- **Pasar métricas y logs a OpenTelemetry** mientras sus APIs no fueran estables.
+- **Permitir etiquetas de alta cardinalidad con solo un aviso.**
 
-**Status**: NO implementado. Roadmap v2.
+Lo que dejé para después: configuración por variables de entorno (hoy `PROMETHEUS_REMOTE_WRITE_URL` y `LOKI_URL`
+se leen al arrancar), el filtro de datos personales, exponer el estado del envío en la ruta de salud, exemplars con
+`traceId`, compresión gzip, intervalo de envío adaptativo, OTLP hacia un OpenTelemetry Collector, conmutación entre
+regiones y pruebas de compatibilidad contra Prometheus, Cortex, Mimir, Thanos y VictoriaMetrics.
 
----
+## Lo que no he comprobado
 
-## 10. Decisiones de diseño (resumen)
+- El protobuf contra Mimir, Cortex, Thanos y VictoriaMetrics: solo lo probé contra el receptor de Prometheus.
+- Las cifras del búfer (200 bytes por serie, 2 MB, tres minutos) son un cálculo, no una medición.
+- Que el trait `Observability` exporte las métricas registradas a la OpenAPI.
 
-| Decisión | Alternativa | Razón |
-|---|---|---|
-| **Push by default** | Pull (status quo) | Serverless, HPA, zero-config |
-| **JSON wire format** | Protobuf+snappy | Mantenibilidad, 5/6 backends aceptan |
-| **In-memory buffer** | Disk spool / Kafka | BaaS simplicity, low RAM |
-| **Drop oldest on overflow** | Block / drop newest | Latency en hot path, métricas recientes más útiles |
-| **Cardinality limit 10K** | Unlimited / 100 (Datadog) | Balance entre custom metrics y OOM prevention |
-| **Forbid PII labels** | Allow + warn | Bill shock prevention, default-safe |
-| **Custom impl (no OTel Metrics)** | OTel Metrics API | OTel Metrics es beta, pull-only exporter |
-| **Line truncation 4KB** | No limit | Log bomb prevention |
-| **Retry con jitter exponencial** | Linear / no jitter | Thundering herd prevention |
-| **HTTPS obligatorio** | Allow HTTP | CWE-319, plaintext en producción = no-go |
-
----
-
-## 11. Riesgos y mitigaciones
-
-| Riesgo | Probabilidad | Impacto | Mitigación |
-|---|---|---|---|
-| Backend down por horas | Media | Buffer overflow, métricas perdidas | Buffer con warning + alert si `getConsecutiveFailures() > 10` |
-| Cardinality bug en código custom | Alta | OOM en backend | Registry fail-loud + docs |
-| PII leak en labels | Media | GDPR / compliance violation | Forbidden labels default + scrubber roadmap v3 |
-| Wire format incompatible con backend | Baja | 100% drop | JSON documentado, validar en setup() que endpoint responde 200 |
-| Race condition en flush (multi-thread) | Baja | Double-push / data loss | Deno es single-threaded, no race. En Node.js (futuro) → mutex. |
-| Snappy/block format bug (si se implementa v2) | Alta | Data corruption | Roadmap v2, JSON by default |
-| Costos de Loki (Grafana Cloud) | Media | Bill shock | Forbidden labels + max streams 1000 |
-
----
-
-## 12. Roadmap
-
-### v0.2.0 (Phase 1.G) — DONE
-
-- ✅ MetricRegistry cardinal-safe.
-- ✅ PrometheusRemoteWriter (JSON).
-- ✅ LokiShipper (JSON).
-- ✅ Integración en `Observability` trait.
-- ✅ 46 tests passing.
-
-### v0.3.0
-
-- Default config desde env vars (zero-config).
-- Scrubber configurable para PII.
-- Health check endpoint expone estado de remote export (`getConsecutiveFailures()`).
-- Prometheus exemplar support (traceId en métricas).
-
-### v0.4.0
-
-- `wireFormat: "protobuf-snappy"` opcional.
-- Compresión gzip en body (Cortex accepts).
-- Adaptive flush interval basado en traffic.
-
-### v0.5.0
-
-- OpenTelemetry Metrics API (cuando esté stable).
-- Push to OpenTelemetry Collector via OTLP (alternativa a remote_write + Loki).
-- Multi-region failover (push a primary, fallback a secondary).
-
-### v1.0.0
-
-- Backward-compat tests contra Prometheus/Cortex/Mimir/Thanos/VictoriaMetrics oficiales.
-- Chaos engineering tests (kill backend mid-push).
-
----
-
-## 13. Conclusiones
-
-Phase 1.G cierra **H-7** y eleva la postura de observability de Zenith de "demo local" a **production-ready Fortune 500**:
-
-- **Zero-config push** a cualquier backend CNCF-compliant.
-- **Failure-resilient**: retry, backpressure, drop con warning.
-- **Cost-aware**: PII labels bloqueados, cardinality limits.
-- **DX**: setup en 10 líneas, compatible con Grafana Cloud out-of-the-box.
-- **Open**: JSON wire format es portable y reversible (si necesitas migrar a OTel Collector más tarde, no pierdes el modelo mental).
-
-**Tests**: 163 passing, 0 failed (excluyendo el test preexistente de `Deno.openKv` que requiere `--unstable-kv`).
-
-**Próxima fase**: Phase 2 (H-8 — full test suite audit + remaining hardening).
-
----
-
-## Referencias
+## Fuentes
 
 - [Prometheus remote_write spec](https://prometheus.io/docs/concepts/remote_write_spec/)
-- [Prometheus protobuf schema (v2)](https://github.com/prometheus/prometheus/blob/main/prompb/remote.proto)
-- [Snappy framing format](https://github.com/google/snappy/blob/main/framing_format.txt)
-- [Grafana Loki API](https://grafana.com/docs/loki/latest/reference/api/)
-- [Grafana Loki best practices](https://grafana.com/docs/loki/latest/best-practices/)
+- [Esquema protobuf de Prometheus](https://github.com/prometheus/prometheus/blob/main/prompb/remote.proto)
+- [Formato de bloque de Snappy](https://github.com/google/snappy/blob/main/format_description.txt)
+- [API de Grafana Loki](https://grafana.com/docs/loki/latest/reference/api/)
+- [Buenas prácticas de Grafana Loki](https://grafana.com/docs/loki/latest/best-practices/)
 - [AWS Builders Library: Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)
-- [OpenTelemetry Metrics API status](https://opentelemetry.io/docs/specs/otel/metrics/)
+- [Estado de la API de métricas de OpenTelemetry](https://opentelemetry.io/docs/specs/otel/metrics/)
 - [Elastic Common Schema (ECS)](https://www.elastic.co/guide/en/ecs/current/ecs-reference.html)
-- [Datadog custom metrics pricing](https://www.datadoghq.com/pricing/)
 - [CWE-319: Cleartext Transmission of Sensitive Information](https://cwe.mitre.org/data/definitions/319.html)
-- ADR-002, ADR-003, ADR-004, ADR-005 (precedentes en Zenith)
-- H-7 en `06_security_microservices_audit.md`
-
----
-
-**Aprobado por**: @zuccadev
-**Fecha de merge**: 2026-06-06
-**Próxima revisión**: 2026-09-06 (3 meses, antes de v1.0)

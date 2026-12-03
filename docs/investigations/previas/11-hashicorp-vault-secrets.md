@@ -1,121 +1,106 @@
 ---
-description: "Investigación previa al código actual: Investigación 11: HashiCorp Vault como gestor de secretos (H-4)."
+description: "Investigación previa al código actual: por qué elegí HashiCorp Vault para los secretos y por qué hablo con su API HTTP en lugar de con su CLI o una librería."
 tipo: investigacion
 estado: histórica
+fecha: 2026-06-06
 ---
 
-# Investigación 11: HashiCorp Vault como gestor de secretos (H-4)
+# ¿Por qué HashiCorp Vault para los secretos?
 
 > **Nota del 2026-11-26.** La escribí antes del código actual: sus imports y rutas (`@zenith/core`, `src/cli/`…)
 > no son los de hoy. La dejo porque explica de dónde salen varias decisiones. Lo vigente está en
 > [Usar Zenith](../../users/README.md).
 
-**Autor**: Zenith Core Team
-**Fecha**: 2026-06-06
-**Status**: Cerrado
-**ADR relacionado**: [ADR-008](../adr/08-hashicorp-vault.md)
-**Auditoría**: [06_security_microservices_audit.md](./06-security-microservices-audit.md) → H-4
+Porque rota secretos sin redesplegar, registra quién lee qué, emite certificados de vida corta y cifra sin que yo
+toque las claves, sin atarme a una nube. Hablo con su API HTTP con un cliente propio, sin la CLI de Vault ni una
+librería de npm. Si Vault no está configurado, Zenith arranca igual. Cerraba el hallazgo H-4 de la
+[revisión de seguridad](./06-security-microservices-audit.md); la decisión quedó en el
+[ADR 008](../adr/08-hashicorp-vault.md).
 
----
+## Lo que me planteé
 
-## 1. Contexto y amenaza
+Zenith maneja secretos de siete orígenes:
 
-Zenith es un BaaS multi-tenant con 7 orígenes de secretos sensibles:
+| Categoría             | Secretos                                                                 |
+| --------------------- | ------------------------------------------------------------------------ |
+| Identidad             | Claves de firma JWT (RS256/EdDSA), tokens de refresco, cookies de sesión |
+| Base de datos         | Cadena de conexión de MongoDB, URL de Redis, PostgreSQL o Lux-DB         |
+| Almacenamiento        | Claves de AWS S3, cuenta de servicio de GCS, token de la API de Postal   |
+| mTLS                  | CA raíz, certificados de servidor y de cliente                           |
+| Autenticación externa | Secreto de cliente de Keycloak o Zitadel, `client_secret` de OAuth       |
+| Cifrado en reposo     | Claves de cifrado de datos (DEK) para campos con datos personales        |
+| Proveedores           | Stripe, Twilio, SendGrid, Mapbox…                                        |
 
-| Categoría | Secretos |
-|-----------|----------|
-| Identidad | JWT signing keys (RS256/EdDSA), tokens de refresh, session cookies |
-| Base de datos | MongoDB connection string, Redis URL, PostgreSQL/Lux-DB |
-| Storage | AWS S3 access keys, GCS service account, Postal API token |
-| mTLS | CA root, server certs, client certs (k8s) |
-| Auth externo | Keycloak/Zitadel client secret, OAuth client_secret |
-| Encryption at rest | data encryption keys (DEK) para campos PII |
-| Vendor | Stripe, Twilio, SendGrid, Mapbox, etc. |
+Todos vivían en variables de entorno o archivos de configuración, con cuatro problemas:
 
-Históricamente todos estos secretos estaban en variables de entorno o archivos de configuración. Eso tiene tres problemas:
+1. **Rotación manual:** cambiar una clave exige redesplegar y cortar el servicio.
+2. **Sin auditoría:** no se sabe quién leyó qué.
+3. **Sin cifrado en el CI:** los secretos están en claro en los secretos de GitHub Actions.
+4. **Sin PKI dinámica:** los certificados de mTLS tienen una vida fija.
 
-1. **Rotación manual**: cambiar una key requiere redeploy + downtime
-2. **Auditoría deficiente**: no se sabe quién leyó qué
-3. **Falta de cifrado-at-rest en CI**: secrets en plaintext en GitHub Actions secrets
-4. **Sin PKI dinámica**: certificados mTLS con TTL fijo
+## Qué comparé
 
-Vault resuelve los cuatro.
+Lo que me hacía falta de Vault:
 
-## 2. Por qué Vault
+- un registro de auditoría de cada acceso;
+- PKI dinámica, con certificados de vida corta (de 4 a 72 horas) y revocación;
+- el motor Transit, para cifrado de sobre sin manejar un HSM;
+- tokens con vida limitada y renovación automática, sin que los pods se enteren de las rotaciones;
+- replicación entre regiones;
+- políticas como código, en HCL;
+- autenticación con Kubernetes (tokens de ServiceAccount), AWS IAM, GCP IAM, LDAP u OIDC.
 
-Vault es el estándar de la industria para gestión de secretos (6+ años en producción, CNCF Graduated, usado por Adobe, Capital One, SocGen, BBVA, etc.). Razones técnicas:
+| Opción              | Por qué no o por qué sí                     |
+| ------------------- | ------------------------------------------- |
+| HashiCorp Vault     | La elegí                                    |
+| AWS Secrets Manager | Me ata a AWS y no tiene PKI dinámica        |
+| GCP Secret Manager  | Me ata a GCP                                |
+| Azure Key Vault     | Me ata a Azure                              |
+| Infisical           | Más joven, con una comunidad más pequeña    |
+| SOPS con KMS        | No lee los secretos al ejecutar ni los rota |
 
-- **Audit log append-only** con HMAC chained hashing (cualquier tampering detectable)
-- **PKI dinámica** con certificados TTL cortos (4-72h) y revocación automática
-- **Transit engine** para envelope encryption sin manejar HSMs directamente
-- **Token TTL** con auto-renewal (los pods no se enteran de las rotaciones)
-- **Multi-cloud / multi-region replication** (PR cluster disaster recovery)
-- **Policy as code** con HCL
-- **Auth federation**: Kubernetes (ServiceAccount tokens), AWS IAM, GCP IAM, LDAP/OIDC
+Y tres formas de hablar con Vault:
 
-Competidores evaluados:
+| Opción                                  | A favor                                                                                                     | En contra                                                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **API HTTP**                            | Sin dependencias nativas, en paralelo, fácil de simular en pruebas, control fino de TLS y de los reintentos | Hay que escribir la autenticación, la renovación y los reintentos                                                |
+| CLI `vault` como subproceso             | Probada, fácil de depurar                                                                                   | Lanzar un proceso cuesta (unos 50 ms), hay que leer su salida, gestionar procesos en Deno y choca con el sandbox |
+| Una librería de terceros (`node-vault`) | Ya hecha                                                                                                    | Una dependencia de npm, con problemas de tipos en Deno                                                           |
 
-| Solución | Veredicto |
-|----------|-----------|
-| HashiCorp Vault OSS | ✅ Adoptado |
-| AWS Secrets Manager | ❌ Lock-in a AWS, sin PKI dinámica |
-| GCP Secret Manager | ❌ Lock-in GCP |
-| Azure Key Vault | ❌ Lock-in Azure |
-| Infisical | ❌ Más joven, comunidad pequeña |
-| SOPS + KMS | ❌ Sin runtime fetching, sin rotación automática |
+## Qué decidí
 
-## 3. Decisión de arquitectura: HTTP API vs CLI
+Un cliente propio de la API HTTP, en `src/security/secrets/vault-client.ts`.
 
-Vault tiene dos formas de integrarse:
+### Lo que cubre
 
-### Opción A: HTTP API (nativo)
-- Pros: cero dependencias nativas, paralelizable, trivial de mockear, control fino sobre TLS, retry/backoff
-- Contras: hay que implementar autenticación, renovación, retries
-- **Veredicto**: ✅ Adoptado
+KV v2, para secretos genéricos (claves JWT, secretos de OAuth, tokens de proveedores):
 
-### Opción B: vault CLI subprocess
-- Pros: shell battle-tested, fácil de debuggear
-- Contras: spawn overhead (~50ms), stdout parsing, gestión de procesos en Deno, problemático con sandboxing
-- **Veredicto**: ❌ Descartado
-
-### Opción C: Cliente de terceros (node-vault)
-- Pros: listo
-- Contras: dep NPM, problemas de typings en Deno
-- **Veredicto: ❌ Descartado**
-
-**Resultado**: implementación custom de HTTP API client en `src/security/secrets/vault-client.ts` (442 LOC).
-
-## 4. Endpoints implementados
-
-### KV v2 (secretos genéricos)
 - `GET /v1/{mount}/data/{path}` → `kvGet(path, version?)`
 - `POST /v1/{mount}/data/{path}` → `kvPut(path, data)`
 - `DELETE /v1/{mount}/data/{path}` → `kvDelete(path, versions?)`
 - `LIST /v1/{mount}/metadata/{path}` → `kvList(path)`
 
-Casos de uso: JWT keys, OAuth client secrets, vendor tokens, config sensible.
+Autenticación:
 
-### Auth
 - `POST /v1/auth/approle/login` → `loginAppRole(roleId, secretId)`
 - `PUT /v1/auth/userpass/login/:user` → `loginUserpass(user, pass)`
-- `POST /v1/auth/kubernetes/login` → `loginKubernetes(role, jwt)` (futuro)
+- `POST /v1/auth/kubernetes/login` → `loginKubernetes(role, jwt)`
 - `GET /v1/token/self` → `lookupSelf()`
 - `POST /v1/token/renew-self` → `renewSelf()`
 
-### PKI
+PKI, para certificados de mTLS de vida corta (de 4 a 72 horas), con menos dependencia de cert-manager:
+
 - `POST /v1/pki/issue/{role}` → `pkiIssue(role, commonName, opts)`
 
-Caso de uso: certificados mTLS efímeros (4-72h) para pods k8s. Reduce dependencia de cert-manager.
+Transit, para cifrar datos personales en MongoDB sin manejar las claves de cifrado:
 
-### Transit (envelope encryption)
 - `POST /v1/transit/encrypt/{key}` → `transitEncrypt(key, plaintext)`
 - `POST /v1/transit/decrypt/{key}` → `transitDecrypt(key, ciphertext)`
 
-Caso de uso: cifrado de PII en MongoDB sin manejar KEK/DEK directamente.
+### Seguridad del cliente
 
-## 5. Seguridad del cliente
-
-### 5.1 TLS obligatorio
+**TLS obligatorio.** El constructor rechaza una dirección `http://`, para que una configuración insegura no abra la
+puerta a un ataque de intermediario:
 
 ```ts
 function validateHttpsUrl(url: string, field: string) {
@@ -125,11 +110,8 @@ function validateHttpsUrl(url: string, field: string) {
 }
 ```
 
-Bloquea `http://` desde el constructor. Previene MITM por configuración insegura.
-
-### 5.2 HTTPS con CA custom
-
-Para entornos on-prem, el cliente acepta una CA adicional:
+**Una CA propia** para instalaciones on-premises, con `Deno.createHttpClient({ caCertificates: [...] })` y pinning
+opcional por SPKI:
 
 ```ts
 new VaultClient({
@@ -139,13 +121,9 @@ new VaultClient({
 });
 ```
 
-Implementado vía `Deno.createHttpClient({ caCertificates: [...] })` con TLS pinning opcional por SPKI.
+**Sin tokens en los logs.** Solo se registra el _accessor_, un identificador opaco que no sirve para autenticarse.
 
-### 5.3 No log de tokens
-
-El logger solo emite eventos con el **accessor** (no el token). El accessor es un identificador opaco que no es usable para autenticarse.
-
-### 5.4 Retry con backoff exponencial
+**Reintentos con backoff exponencial**, solo para 429 y 5xx:
 
 ```ts
 async rawRequest(method, url, body, auth = true, attempt = 0) {
@@ -163,15 +141,12 @@ async rawRequest(method, url, body, auth = true, attempt = 0) {
 }
 ```
 
-No se reintenta en 4xx (excepto 429) porque son errores del cliente (path incorrecto, permisos, etc.) que no se arreglan con reintentos.
+Un 4xx (salvo el 429) es un error de quien llama (ruta equivocada, permisos) y reintentar no lo arregla.
 
-### 5.5 Idempotencia
+**Idempotencia.** `kvGet` y `lookupSelf` se pueden reintentar sin riesgo. `kvPut` y `kvDelete` no, si la red falla a
+mitad: quien llama deduplica con `metadata.version`. `pkiIssue` tampoco: reintentar emite certificados duplicados.
 
-- `kvGet`, `lookupSelf`: idempotentes, se reintentan seguros
-- `kvPut`, `kvDelete`: NO idempotentes si la red falla a mitad. Estrategia: el caller maneja deduplicación vía metadata.version
-- `pkiIssue`: NO idempotente, los reintentos generan certificados duplicados. Caller debe cuidar.
-
-## 6. Auto-activación y bootstrap
+### Arranque
 
 ```ts
 // src/mod.ts
@@ -193,35 +168,10 @@ if (VAULT_ADDR) {
 }
 ```
 
-El sistema es **fail-safe**: si Vault no está disponible, Zenith arranca igual con claves en MongoDB. Esto permite desarrollo local sin Vault (firma `VAULT_ADDR`).
+Si Vault no está, Zenith arranca con las claves en MongoDB, así que se puede desarrollar sin Vault. En producción
+pensaba exigir `VAULT_ADDR` desde `config-loader.ts`.
 
-En producción, **se exige `VAULT_ADDR` configurado** vía `config-loader.ts` (ya existente desde Phase 0.B).
-
-## 7. Tests
-
-| Test type | Cobertura | Cantidad |
-|-----------|-----------|----------|
-| Unit (mock fetch) | constructor, KV v2, auth, PKI, Transit, retry, headers, errores | 17 |
-| Integration (Vault real en Docker) | roundtrip, lookupSelf, kvList | 3 |
-| Ignored (sin VAULT_TEST_ADDR) | integration | 1 |
-
-**Total: 20 passing, 1 ignored**.
-
-### Cómo correr los integration tests
-
-```bash
-docker run -d --name zenith-vault-test -p 8200:8200 \
-  -e VAULT_DEV_ROOT_TOKEN_ID=root \
-  -e VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
-  hashicorp/vault:1.16
-
-VAULT_TEST_ADDR=https://localhost:8200 VAULT_TEST_TOKEN=root \
-  deno test --no-check --allow-all tests/unit/vault-client.test.ts
-```
-
-## 8. Operativa
-
-### Despliegue recomendado
+### Cómo desplegarlo
 
 ```
 ┌──────────────────┐
@@ -233,25 +183,26 @@ VAULT_TEST_ADDR=https://localhost:8200 VAULT_TEST_TOKEN=root \
 └──────────────────┘
 ```
 
-**Configuración mínima producción**:
-- 3 instancias Vault en HA (Raft storage)
-- S3 backend (o Azure Blob, GCS, Consul, etc.)
-- Auto-unseal con AWS KMS / Azure Key Vault / GCP CKMS
-- Network policies k8s: solo pods con label `app=zenith` pueden hablar a Vault
-- Audit log a Splunk/Datadog/Loki (Vault → filebeat → Loki)
-- 99.99% SLA con monitoring Prometheus + alerting
+Lo mínimo para producción:
 
-### Path conventions
+- tres instancias de Vault en alta disponibilidad (almacenamiento Raft);
+- un backend S3 (o Azure Blob, GCS, Consul…);
+- desellado automático con AWS KMS, Azure Key Vault o GCP KMS;
+- políticas de red de Kubernetes: solo los pods con `app=zenith` hablan con Vault;
+- el registro de auditoría hacia Splunk, Datadog o Loki;
+- monitorización con Prometheus y alertas.
+
+Las rutas que propuse:
 
 - `secret/zenith/jwt-keys` (KV v2, par RSA/EdDSA)
 - `secret/zenith/api-keys` (mapa de IDs)
 - `secret/zenith/vendor/{stripe,twilio,...}` (tokens)
-- `pki/zenith-mtls/` (CA + roles para mTLS)
-- `transit/zenith-encryption` (KEK para PII)
+- `pki/zenith-mtls/` (CA y roles para mTLS)
+- `transit/zenith-encryption` (KEK para datos personales)
 - `auth/approle/login` (AppRole)
-- `auth/kubernetes/login` (k8s, futuro)
+- `auth/kubernetes/login` (Kubernetes)
 
-### Rotación de JWT keys
+Y la rotación de las claves JWT:
 
 ```ts
 async function rotateJwtKeys(vault: VaultClient, newKeyPair: KeyPair) {
@@ -267,25 +218,51 @@ async function rotateJwtKeys(vault: VaultClient, newKeyPair: KeyPair) {
 }
 ```
 
-## 9. Trade-offs aceptados
+### Lo que acepté
 
-1. **Vault como dependencia crítica**: si Vault cae, los pods existentes siguen funcionando (no revalidan tokens en cada request). Los pods nuevos fallan al arrancar. **Mitigación**: HA cluster + monitoring.
-2. **Latencia adicional**: ~5-15ms por cada `kvGet` con caché fría. **Mitigación**: cache local con TTL de 5min.
-3. **Complejidad operacional**: cluster Vault + unseal + policies + audit. **Mitigación**: Terraform/Opentofu IaC (no incluido en este repo, recomendación).
+1. **Vault como dependencia crítica.** Si cae, los pods que ya corren siguen (no revalidan en cada petición); los
+   nuevos no arrancan. Contra eso, un clúster en alta disponibilidad y monitorización.
+2. **Latencia.** Estimé entre 5 y 15 ms por `kvGet` con la caché fría; contra eso, una caché local de cinco minutos.
+3. **Complejidad de operación:** clúster, desellado, políticas y auditoría. Lo razonable es describirlo con
+   Terraform u OpenTofu, que no está en este repositorio.
 
-## 10. Roadmap
+## Qué medí
 
-- **v2 (Q3 2026)**: K8s auth (ServiceAccount tokens), Transit engine para PII
-- **v3 (Q4 2026)**: Dynamic secrets para MongoDB (genera credenciales temporales con TTL de 1h)
-- **v4 (Q1 2027)**: Secret caching distribuido (Redis) para reducir latencia de Vault
-- **v5 (Q2 2027)**: Multi-region replication (PR cluster) para disaster recovery
+| Pruebas                            | Qué cubren                                                                      | Cuántas |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ------- |
+| Unitarias (con `fetch` simulado)   | Constructor, KV v2, autenticación, PKI, Transit, reintentos, cabeceras, errores | 17      |
+| Integración (Vault real en Docker) | Ida y vuelta, `lookupSelf`, `kvList`                                            | 3       |
+| Omitidas sin `VAULT_TEST_ADDR`     | Integración                                                                     | 1       |
 
-## 11. Conclusión
+En total, 20 en verde y una omitida. Las de integración se lanzan así:
 
-H-4 (Vault secrets) se cierra. La integración está:
-- **Completa**: 20 tests, cubre KV/PKI/Transit/Auth
-- **Segura**: HTTPS obligatorio, no log de tokens, retry con backoff, validación de CA
-- **Operable**: auto-activación por env, fallback a MongoDB para dev
-- **Documentada**: este informe + ADR-008
+```bash
+docker run -d --name zenith-vault-test -p 8200:8200 \
+  -e VAULT_DEV_ROOT_TOKEN_ID=root \
+  -e VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
+  hashicorp/vault:1.16
 
-Recomendado: desplegar Vault HA cluster antes de producción.
+VAULT_TEST_ADDR=https://localhost:8200 VAULT_TEST_TOKEN=root \
+  deno test --no-check --allow-all tests/unit/vault-client.test.ts
+```
+
+## Qué descarté
+
+- **Los gestores de cada nube** (AWS, GCP, Azure), por atarme a un proveedor.
+- **Infisical**, por madurez.
+- **SOPS con KMS**, porque no lee ni rota en tiempo de ejecución.
+- **La CLI de Vault** y **`node-vault`**, por lo dicho en la comparación.
+
+Lo que dejé para después: la autenticación con Kubernetes y Transit para datos personales, secretos dinámicos para
+MongoDB (credenciales temporales de una hora), una caché distribuida en Redis y la replicación entre regiones.
+
+## Lo que no he comprobado
+
+- Hoy `VaultConfig` (`zenith-backend/src/security/secrets/vault-client.ts`) no tiene la opción `caCert` del
+  ejemplo, ni pinning por SPKI.
+- El arranque de hoy no es el del ejemplo: el adaptador (`zenith-backend/src/adapters/vault.adapter.ts`) se activa
+  con `VAULT_ADDR` y usa `VAULT_TOKEN` y `VAULT_NAMESPACE`, sin AppRole.
+- Producción no exige `VAULT_ADDR`. Sin Vault, el `Zen-Internal-Token` está apagado salvo con
+  `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` (ver [acceso y API keys](../../users/04-acceso-y-api-keys.md)).
+- No he vuelto a contar las pruebas ni a ejecutar las de integración contra un Vault real.
+- Los 5-15 ms por `kvGet` y los 50 ms por lanzar la CLI son estimaciones de entonces.

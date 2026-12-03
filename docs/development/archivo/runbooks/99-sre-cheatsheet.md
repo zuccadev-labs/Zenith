@@ -1,24 +1,31 @@
-# SRE Cheat Sheet — Zenith
+---
+description: "Chuleta de SRE que preparé para el servicio alojado: endpoints, comandos de kubectl, MongoDB, Vault y PromQL, y pasos de un incidente."
+tipo: guia
+estado: histórica
+---
 
-> ⚠️ **Estado (2026-11-10): diseño aspiracional.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones, equipos de guardia) que no existe. No es una guía de uso; lo vigente está en [docs/index.md](../../../users/README.md).
+# Chuleta de SRE de Zenith
 
-> **Print and pin to your wall.** Updated quarterly.
+> **Nota del 2026-11-10.** Describe un servicio alojado (dominios `zenith.io`, regiones, planes, certificaciones,
+> equipos de guardia) que no existe. No es una guía de uso: lo vigente está en [Usar Zenith](../../../users/README.md).
+
+Estaba pensada para tenerla a mano durante una guardia y revisarla cada trimestre.
 
 ## Endpoints
 
-| Service          | URL                                    | Auth                |
-| ---------------- | -------------------------------------- | ------------------- |
-| Production API   | `https://api.zenith.io`                | API key + App ID    |
-| Staging API      | `https://staging-api.zenith.io`        | same                |
-| Admin dashboard  | `https://admin.zenith.io`              | OIDC                |
-| Status page      | `https://status.zenith.io`             | public              |
-| Grafana          | `https://grafana.zenith.io`            | OIDC                |
-| Prometheus       | `https://prometheus.zenith.internal`   | mTLS                |
-| Vault            | `https://vault.zenith.internal:8200`   | AppRole             |
-| PagerDuty        | `https://zenith.pagerduty.com`         | SSO                 |
-| Slack            | `#zenith-incidents`                    | Zenith bot          |
+| Servicio                | URL                                  | Autenticación    |
+| ----------------------- | ------------------------------------ | ---------------- |
+| API de producción       | `https://api.zenith.io`              | API key + App ID |
+| API de staging          | `https://staging-api.zenith.io`      | la misma         |
+| Panel de administración | `https://admin.zenith.io`            | OIDC             |
+| Página de estado        | `https://status.zenith.io`           | pública          |
+| Grafana                 | `https://grafana.zenith.io`          | OIDC             |
+| Prometheus              | `https://prometheus.zenith.internal` | mTLS             |
+| Vault                   | `https://vault.zenith.internal:8200` | AppRole          |
+| PagerDuty               | `https://zenith.pagerduty.com`       | SSO              |
+| Slack                   | `#zenith-incidents`                  | bot de Zenith    |
 
-## Common kubectl one-liners
+## Comandos de kubectl habituales
 
 ```bash
 # Get all zenith pods and their status
@@ -50,7 +57,7 @@ kubectl cordon <node-name>
 kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
 ```
 
-## MongoDB quick checks
+## Comprobaciones rápidas de MongoDB
 
 ```bash
 # Connect via Vault-issued dynamic creds
@@ -71,7 +78,7 @@ mongosh --eval 'db.system.profile.find({millis: {$gt: 100}}).sort({ts: -1}).limi
 mongosh --eval 'db.aggregate_info.aggregate([{$indexStats: {}}])'
 ```
 
-## Vault quick checks
+## Comprobaciones rápidas de Vault
 
 ```bash
 # Status
@@ -92,7 +99,7 @@ vault operator unseal <unseal-key-2>
 vault operator unseal <unseal-key-3>
 ```
 
-## Prometheus / Grafana quick checks
+## Comprobaciones rápidas de Prometheus y Grafana
 
 ```promql
 # Current availability SLO
@@ -115,29 +122,31 @@ topk(10,
 )
 ```
 
-## Incident response
+## Respuesta a incidentes
 
-| Step                | Command / URL                                     |
-| ------------------- | ------------------------------------------------- |
-| Acknowledge page    | PagerDuty mobile app                              |
-| Open war room       | Slack: `#zenith-incidents`                        |
-| Declare severity    | `!severity SEV-1 <summary>` in channel            |
-| Page IC             | `@oncall-ic` in channel                           |
-| Status page update  | `https://status.zenith.io/admin`                  |
-| Logs                | `kubectl -n zenith logs -l app=zenith -f`         |
-| Metrics             | `https://grafana.zenith.io/d/zenith-sre`          |
-| Traces              | `https://grafana.zenith.io/explore?datasource=...`|
-| Roll back           | `kubectl -n zenith rollout undo deployment/zenith`|
-| Page DBA            | `@dba-oncall` in channel                          |
-| Page Security       | `@security-oncall` in channel                     |
-| Page VP Eng         | `@vp-eng` in channel                              |
-| Post-mortem doc     | `https://zenith.atlassian.net/wiki/postmortem`    |
+| Paso                                | Comando o URL                                      |
+| ----------------------------------- | -------------------------------------------------- |
+| Confirmar el aviso                  | App móvil de PagerDuty                             |
+| Abrir la sala de crisis             | Slack: `#zenith-incidents`                         |
+| Declarar la severidad               | `!severity SEV-1 <summary>` en el canal            |
+| Avisar al responsable del incidente | `@oncall-ic` en el canal                           |
+| Actualizar la página de estado      | `https://status.zenith.io/admin`                   |
+| Logs                                | `kubectl -n zenith logs -l app=zenith -f`          |
+| Métricas                            | `https://grafana.zenith.io/d/zenith-sre`           |
+| Trazas                              | `https://grafana.zenith.io/explore?datasource=...` |
+| Rollback                            | `kubectl -n zenith rollout undo deployment/zenith` |
+| Avisar al DBA                       | `@dba-oncall` en el canal                          |
+| Avisar a seguridad                  | `@security-oncall` en el canal                     |
+| Avisar al VP de Ingeniería          | `@vp-eng` en el canal                              |
+| Documento de post-mortem            | `https://zenith.atlassian.net/wiki/postmortem`     |
 
-## Useful links
+## Enlaces útiles
+
+Ninguno de estos sitios llegó a existir.
 
 - Runbooks: <https://docs.zenith.io/runbooks/>
-- Architecture: <https://docs.zenith.io/architecture/01_c4_model.md>
-- ADR log: <https://docs.zenith.io/architecture-decisions/>
-- On-call schedule: <https://zenith.pagerduty.com/schedules>
-- Escalation: <https://zenith.pagerduty.com/escalation_policies>
-- Slack channel: <https://zenith.slack.com/archives/zenith-incidents>
+- Arquitectura: <https://docs.zenith.io/architecture/01_c4_model.md>
+- Registro de ADR: <https://docs.zenith.io/architecture-decisions/>
+- Calendario de guardias: <https://zenith.pagerduty.com/schedules>
+- Escalado: <https://zenith.pagerduty.com/escalation_policies>
+- Canal de Slack: <https://zenith.slack.com/archives/zenith-incidents>

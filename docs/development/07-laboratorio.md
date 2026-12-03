@@ -16,25 +16,25 @@ plantilla 901, que Packer construye con el `docker-compose.yml` y el `.env` dent
 Medidos el 2026-11-10 con todos los servicios recién arrancados y vacíos, en local y con tope de memoria por
 contenedor:
 
-| Grupo | Servicios | RAM medida en reposo |
-|---|---|---|
-| Bases de datos | MongoDB 9, PostgreSQL ×3, MariaDB, ScyllaDB (reserva fija 512 MB), SurrealDB, Qdrant | ~1,6 GB |
-| Mensajería e IoT | EMQX, RabbitMQ, LuxDB | ~0,4 GB |
-| IAM | Keycloak (~550 MB), Zitadel y su login | ~0,85 GB |
-| Notificaciones | Novu API, worker, ws, dashboard | ~0,8–1,2 GB |
-| Correo y resto | Postal web y worker, RustFS, OTel, CoreDNS | ~0,4 GB |
-| **Total** | | **~4 GB en reposo** |
+| Grupo            | Servicios                                                                            | RAM medida en reposo |
+| ---------------- | ------------------------------------------------------------------------------------ | -------------------- |
+| Bases de datos   | MongoDB 9, PostgreSQL ×3, MariaDB, ScyllaDB (reserva fija 512 MB), SurrealDB, Qdrant | ~1,6 GB              |
+| Mensajería e IoT | EMQX, RabbitMQ, LuxDB                                                                | ~0,4 GB              |
+| IAM              | Keycloak (~550 MB), Zitadel y su login                                               | ~0,85 GB             |
+| Notificaciones   | Novu API, worker, ws, dashboard                                                      | ~0,8–1,2 GB          |
+| Correo y resto   | Postal web y worker, RustFS, OTel, CoreDNS                                           | ~0,4 GB              |
+| **Total**        |                                                                                      | **~4 GB en reposo**  |
 
 Hay que sumar el backend de Zenith (~0,5 GB), el sistema y Docker (~1 GB) y el margen para carga: Keycloak, Novu
 y Scylla crecen claramente con uso.
 
 **Imágenes:** ~16 GB. Las tres de Novu ocupan casi 7.
 
-| | Mínimo (funciona) | Recomendado (lo que se aprovisiona) |
-|---|---|---|
-| vCPU | 4 | 6 |
-| RAM | 12 GB | 16 GB |
-| Disco | 60 GB (justo) | 100 GB |
+|       | Mínimo (funciona) | Recomendado (lo que se aprovisiona) |
+| ----- | ----------------- | ----------------------------------- |
+| vCPU  | 4                 | 6                                   |
+| RAM   | 12 GB             | 16 GB                               |
+| Disco | 60 GB (justo)     | 100 GB                              |
 
 Desde el 2026-12-01 el código aprovisiona lo recomendado: 6 vCPU y 16 GB en `lab-infra/pulumi/index.ts` (VM 902) y
 en la plantilla de Packer (`lab-infra/packer/zenith-lab.pkr.hcl`), y 100 GB de disco en Pulumi. El disco de la
@@ -47,7 +47,7 @@ antes de borrar las viejas, y los datos y logs crecen.
 
 ## Qué se probó y se corrigió antes de recrearlo
 
-Todos los servicios se levantaron en local, con volúmenes vacíos y las versiones nuevas, fase por fase:
+Levanté todos los servicios en local, con volúmenes vacíos y las versiones nuevas, fase por fase:
 
 - **MariaDB 12:** no incluye `mysqladmin`. El healthcheck fallaba, así que Postal no arrancaba y
   `zenith-lab-init` esperaba para siempre. Ahora se usan `healthcheck.sh` y `mariadb-admin`.
@@ -76,10 +76,10 @@ a 3.20.0.
 EMQX no acepta conexiones anónimas. Un dispositivo se conecta con su `deviceId` como usuario y su token de
 dispositivo como contraseña, y EMQX se lo pregunta a Zenith por HTTP:
 
-| Qué | Ruta de Zenith | Respuesta |
-|---|---|---|
+| Qué                                                        | Ruta de Zenith                                                                  | Respuesta                                                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Autenticación (`EMQX_AUTHENTICATION`, primer autenticador) | `POST <ZENITH_IOT_MQTT_URL>/iot/mqtt/auth` con `{username, password, clientid}` | `{"result": "allow"}` si el token es el del dispositivo, `deny` si no, `ignore` si el usuario no es un dispositivo |
-| Autorización de temas (`EMQX_AUTHORIZATION__SOURCES`) | `POST <ZENITH_IOT_MQTT_URL>/iot/mqtt/acl` con `{username, topic, action}` | `allow` solo para los temas del propio dispositivo, `deny` para el resto, `ignore` si no es un dispositivo |
+| Autorización de temas (`EMQX_AUTHORIZATION__SOURCES`)      | `POST <ZENITH_IOT_MQTT_URL>/iot/mqtt/acl` con `{username, topic, action}`       | `allow` solo para los temas del propio dispositivo, `deny` para el resto, `ignore` si no es un dispositivo         |
 
 - **El token.** `POST /iot/devices` lo devuelve una sola vez, en `deviceToken` (256 bits aleatorios); Zenith guarda
   solo su SHA-256 en `deviceTokenHash` y lo compara en tiempo constante. `POST /iot/devices/:deviceId/token` emite
@@ -126,12 +126,14 @@ VM del laboratorio con un ESP32.
 5. **Verificar:** `./qa-check.sh`.
 
 Si la VM sigue existiendo y solo se quieren vaciar sus datos, en la VM:
+
 ```bash
 cd /opt/zenith-lab && docker compose down -v
 sudo rm /opt/zenith-lab/.ansible-init-done
 docker compose --env-file .env up -d
 sudo systemctl start zenith-lab-init
 ```
+
 `down -v` borra **todos** los volúmenes del laboratorio, y no se puede deshacer.
 
 ## Lo que no he comprobado

@@ -1,35 +1,31 @@
 ---
-description: "Investigación previa al código actual: 08 — Plugin Manifest Signing: Defensa de Supply Chain con Ed25519 y Trust on First Use."
+description: "Investigación previa al código actual: por qué firmo los manifiestos de plugins con Ed25519, canonicalizo con JCS y confío en las claves la primera vez que las veo."
 tipo: investigacion
 estado: histórica
+fecha: 2026-06-06
 ---
 
-# 08 — Plugin Manifest Signing: Defensa de Supply Chain con Ed25519 y Trust on First Use
+# ¿Cómo sé quién escribió un plugin antes de cargarlo?
 
 > **Nota del 2026-11-26.** La escribí antes del código actual: sus imports y rutas (`@zenith/core`, `src/cli/`…)
 > no son los de hoy. La dejo porque explica de dónde salen varias decisiones. Lo vigente está en
 > [Usar Zenith](../../users/README.md).
+>
+> En esta, además: el comando se llama hoy `zen plugin` (`keygen`, `sign`, `verify`, `trust`, `revoke`, `list`),
+> no `zenith plugin`, y el código está en `zenith-backend/src/security/plugin-signing/`. La decisión quedó en el
+> [ADR 004](../adr/04-plugin-signing.md).
 
-> **Fase**: Sprint 2 — Phase 1.E (Enterprise Hardening)
-> **Autor**: Equipo Zenith — @zuccadev-labs
-> **Fecha**: 2026-06-06
-> **Estado**: Implementado v1.0 — 34/34 tests pasando
-> **Cierra**: H-5 (Plugin lockfile sin firma criptográfica)
-> **Prerrequisito**: [06_security_microservices_audit.md](./06-security-microservices-audit.md)
+Con una firma Ed25519 sobre un manifiesto que viaja junto al plugin, verificada al arrancar contra un almacén de
+claves de confianza. El lockfile con el SHA-256 de cada plugin detectaba que un archivo cambiara, pero no quién lo
+había escrito. Elegí Ed25519 por velocidad y determinismo, JCS para que el JSON firmado sea siempre el mismo byte a
+byte, y confianza en la primera clave que se ve (TOFU) en lugar de Sigstore, porque la amenaza es alguien de dentro
+y no quería depender de una infraestructura externa. Cerraba el hallazgo H-5 de la revisión de seguridad.
 
----
+## Lo que me planteé
 
-## 1. Resumen Ejecutivo
-
-### 1.1 El problema
-
-Antes de esta fase, el loader de plugins de Zenith (`src/mod.ts:427-477`) validaba
-que cada archivo `.ts`/`.js` en el directorio de plugins coincidiera con un SHA-256
-declarado en `plugins.lock.json`. Este mecanismo detecta modificaciones del
-archivo, pero **no la autoría**: cualquier persona con acceso de escritura al
-repositorio puede agregar un plugin malicioso con un SHA-256 válido.
-
-**Vector de ataque realista:**
+El loader de plugins (`src/mod.ts:427-477`) comprobaba que cada `.ts` o `.js` del directorio de plugins coincidiera
+con el SHA-256 declarado en `plugins.lock.json`. Eso detecta que un archivo cambie, pero **no quién lo escribió**:
+cualquiera con permiso de escritura en el repositorio puede añadir un plugin malicioso con un SHA-256 válido.
 
 ```
 1. Developer "comprometido" hace commit de crm.plugin.ts (backdoor)
@@ -38,18 +34,122 @@ repositorio puede agregar un plugin malicioso con un SHA-256 válido.
 4. Producción ejecuta código arbitrario del atacante
 ```
 
-**Variantes del mismo problema:**
+El mismo problema tiene variantes:
 
-- Insider con `git push` legítimo.
-- Cuenta de developer robada vía phishing.
-- MITM al remote de git (sin TLS enforced).
-- Lockfile desactualizado permite downgrade a versión vulnerable.
+- Alguien de dentro con permiso legítimo de `git push`.
+- Una cuenta de desarrollo robada con phishing.
+- Un ataque de intermediario contra el remoto de git (sin TLS obligatorio).
+- Un lockfile desactualizado que permite volver a una versión vulnerable.
 
-### 1.2 La solución
+La pregunta era cómo probar la autoría de cada plugin sin añadir fricción a quien empieza y sin depender de un
+servicio de terceros.
 
-Cadena de confianza criptográfica Ed25519 con política **TOFU (Trust On First
-Use)**, similar a la que usan `cargo`, `go modules`, y `npm signing` en
-ausencia de PKI global:
+## Qué comparé
+
+### Ed25519 frente a RSA y ECDSA P-256
+
+| Criterio                   | Ed25519                    | RSA-2048  | ECDSA P-256            |
+| -------------------------- | -------------------------- | --------- | ---------------------- |
+| Tamaño de la firma         | 64 bytes                   | 256 bytes | 64 bytes               |
+| Verificaciones por segundo | ~70k                       | ~2k       | ~10k                   |
+| Nivel de seguridad         | 128 bits                   | 112 bits  | 128 bits               |
+| Determinista               | Sí (RFC 8032 §5.1.6)       | No        | No (necesita RFC 6979) |
+| Curva                      | Twisted Edwards (completa) | —         | NIST P-256             |
+| WebCrypto                  | Sí (Deno 2.x, Node 18+)    | Sí        | Sí                     |
+| HSM                        | Limitado                   | Amplio    | Amplio                 |
+
+Me quedé con Ed25519 por cuatro motivos:
+
+1. **La velocidad importa:** la verificación corre en cada arranque. Con 50 plugins, calculé unos 25 ms con
+   RSA-2048 frente a unos 0,15 ms con Ed25519.
+2. **El determinismo:** sin RFC 6979, ECDSA P-256 da una firma distinta cada vez para la misma entrada (depende de
+   un `k` aleatorio). Eso rompe la reproducibilidad de las pruebas y complica el análisis forense.
+3. **La curva:** desconfío de las curvas NIST desde el caso Dual_EC_DRBG. Ed25519 (Bernstein, 2011) usa una curva
+   de Edwards completa, con una estructura de grupo sencilla.
+4. **El tamaño del manifiesto:** 64 bytes de firma frente a 256 de RSA dan archivos `.manifest.json` cuatro veces
+   más pequeños y diffs de git más legibles.
+
+Acepté el soporte limitado de HSM. Si un entorno lo exige, se puede añadir una capa que use PKCS#11 (mismo
+formato, otro backend); el formato de almacenamiento (SPKI/PKCS8 en base64) es compatible.
+
+### JCS (RFC 8785) frente a otras formas canónicas de JSON
+
+Si firmo un objeto JSON con las claves en otro orden, la firma cambia aunque el contenido sea el mismo:
+
+```json
+{"a": 1, "b": 2}  ← firma X
+{"b": 2, "a": 1}  ← firma Y (X ≠ Y)
+```
+
+Sin canonicalizar, quien firma y quien verifica no podrían comparar firmas de forma estable. JCS (RFC 8785) lo
+resuelve con reglas claras:
+
+1. Las claves de los objetos, ordenadas por unidades de código UTF-16.
+2. Sin espacios.
+3. Escapes JSON estándar (RFC 8259).
+4. Los números, en la forma más corta que se lee de vuelta igual.
+5. Los arrays conservan su orden (en el esquema, el orden **tiene** significado).
+
+Lo que descarté:
+
+- **Canonical XML (C14N):** no aplica; el esquema es JSON.
+- **JWT o JWS:** encapsulan, no canonicalizan. Habría que usar JCS encima igualmente.
+- **Normalización de JSON-LD:** excesiva; la semántica RDF no me sirve.
+- **Una solución propia:** reinventar la rueda y meter fallos. RFC 8785 es un estándar de la IETF que usan Sigstore
+  y TUF.
+
+### SPKI y PKCS8 frente a los 32 bytes en crudo
+
+WebCrypto distingue estos formatos de exportación:
+
+| Formato | Tipo                                      | Tamaño Ed25519 | Uso típico           |
+| ------- | ----------------------------------------- | -------------- | -------------------- |
+| `raw`   | Public: 32 bytes / Private: 32 bytes seed | 32             | Schnorr, libs custom |
+| `spki`  | Public key X.509                          | 44 bytes       | TLS, X.509 chains    |
+| `pkcs8` | Private key X.509                         | 48 bytes       | HSM, PKI corporate   |
+
+Elegí SPKI para la clave pública y PKCS8 para la privada. El motivo principal: si exporto en `raw` y vuelvo a
+importar con `crypto.subtle.importKey("raw", bytes, {name: "Ed25519"}, ...)`, WebCrypto **no distingue** una clave
+pública de la semilla de una privada (las dos son 32 bytes). Me pasó durante el desarrollo: `verify()` recibió por
+error una clave privada y falló con `Key is not a public key`.
+
+SPKI y PKCS8 llevan una cabecera que identifica el tipo, así que la ambigüedad desaparece, y son los formatos que
+entiende cualquier herramienta externa (OpenSSL, `age`, `cosign`, los HSM). Cuestan 60 caracteres en base64 frente
+a 44: nada que afecte al rendimiento ni al uso.
+
+### TOFU frente a Certificate Transparency y Sigstore
+
+**Certificate Transparency**, la de los certificados HTTPS, necesita:
+
+- registros públicos de solo añadir, operados por terceros;
+- monitores que vigilen esos registros;
+- un protocolo gossip entre réplicas;
+- auditar los SCT (Signed Certificate Timestamps).
+
+**Sigstore/cosign** necesita:
+
+- Fulcio: un proveedor OIDC que emite certificados efímeros ligados a una identidad;
+- Rekor: un registro de transparencia público;
+- metadatos TUF para las claves de Fulcio y Rekor.
+
+No los usé en la primera versión por tres motivos:
+
+1. **Un despliegue de un solo inquilino no necesita transparencia global.** Un clúster de Zenith no es un registro
+   de paquetes con millones de publicadores: tiene unas decenas de plugins internos. TOFU llega de sobra a cientos
+   de claves.
+2. **No quería atar Zenith a una infraestructura externa.** Fulcio y Rekor los opera la Linux Foundation; si se
+   caen, el clúster no debería quedarse sin arrancar.
+3. **Sigstore y CT son para la cadena de suministro pública.** Aquí la amenaza principal es alguien de dentro, no
+   un atacante que quiere colar código en un paquete popular. Contra el de dentro sirve la autenticación
+   criptográfica, no la transparencia.
+
+Si algún día hay una raíz de confianza oficial de Zenith, el almacén puede incluir claves firmadas por ella. Y si
+una organización quiere integrarse con Sigstore, el manifiesto es compatible: basta cambiar el campo `alg`.
+
+## Qué decidí
+
+Una cadena de confianza Ed25519 con política **TOFU** (Trust On First Use), como hacen `cargo`, los módulos de Go y
+la firma de npm cuando no hay una PKI global:
 
 ```
 Author (developer)
@@ -59,164 +159,25 @@ Author (developer)
                 └─ TrustStore: ~/.zenith/trusted-keys.json + <project>/.zenith/trusted-keys.json
 ```
 
-El manifest firmado viaja junto al plugin (`<plugin>.manifest.json`) y se
-commitea al repo. El backend rechaza el plugin si:
+El manifiesto firmado viaja junto al plugin (`<plugin>.manifest.json`) y se versiona en el repositorio. El backend
+rechaza el plugin si:
 
-- No hay manifest cuando hay trust store activo.
-- La firma no valida criptográficamente.
-- La key está revocada.
-- El SHA-256 del archivo real no coincide con el declarado en el manifest.
-- El nombre o tamaño no coinciden.
+- falta el manifiesto y hay un almacén de confianza activo;
+- la firma no se verifica;
+- la clave está revocada;
+- el SHA-256 del archivo no coincide con el del manifiesto;
+- el nombre o el tamaño no coinciden.
 
-### 1.3 Resultados de la fase
+### Dos almacenes de confianza: global y de proyecto
 
-| Métrica | Antes | Después |
-|---|---|---|
-| Detección de supply chain attack | ❌ No | ✅ Sí |
-| Detección de plugin backdoor | ❌ No | ✅ Sí (key revocada) |
-| Non-repudio (prueba de autoría) | ❌ No | ✅ Sí (Ed25519) |
-| Rotación de claves sin downtime | ❌ N/A | ✅ Sí (múltiples keys por author) |
-| Tiempo de verificación | <1ms (SHA-256) | ~3ms (Ed25519 verify) |
-| Tests | 0 plugin-signing | 34 plugin-signing |
-| Adopción | N/A | Cero-fricción (legacy fallback si no hay trust store) |
+Dos niveles, para dos públicos:
 
----
+| Nivel        | Ruta                                  | Quién lo escribe                      | Quién lo lee        |
+| ------------ | ------------------------------------- | ------------------------------------- | ------------------- |
+| **Global**   | `~/.zenith/trusted-keys.json`         | Quien desarrolla (sus propias claves) | Todos sus proyectos |
+| **Proyecto** | `<project>/.zenith/trusted-keys.json` | Quien opera el clúster (CI/CD)        | Solo ese proyecto   |
 
-## 2. Decisiones Arquitectónicas (ADR)
-
-### 2.1 Por qué Ed25519 y no RSA/ECDSA P-256
-
-| Criterio | Ed25519 | RSA-2048 | ECDSA P-256 |
-|---|---|---|---|
-| Tamaño firma | 64 bytes | 256 bytes | 64 bytes |
-| Velocidad verify | ~70k ops/s | ~2k ops/s | ~10k ops/s |
-| Security level | 128 bits | 112 bits | 128 bits |
-| Determinismo | ✅ (RFC 8032 §5.1.6) | ❌ | ❌ (necesita RFC 6979) |
-| Curva | Twisted Edwards (completa) | N/A | NIST P-256 |
-| Soporte WebCrypto | ✅ (Deno 2.x, Node 18+) | ✅ | ✅ |
-| Soporte HSM | Limitado (mejora 2024) | ✅ (amplio) | ✅ (amplio) |
-
-**Decisión:** Ed25519.
-
-**Justificación técnica:**
-
-1. **Velocidad importa:** el verify se ejecuta en cada boot, no es one-shot.
-   En un cluster con 50 plugins, RSA-2048 sumaría ~25ms al startup;
-   Ed25519 suma ~0.15ms.
-2. **Determinismo:** sin RFC 6979, ECDSA P-256 firma diferente cada vez con
-   la misma entrada (depende de `k` aleatorio). Esto rompe reproducibilidad
-   de tests y complica la auditoría forense.
-3. **Curva sin sospecha:** P-256 NIST manchado por el escándalo Dual_EC_DRBG
-   (NSA backdoor). Ed25519 (Bernstein 2011) es matemáticamente limpia
-   y la curva Edwards completa tiene una estructura de grupo simple.
-4. **Tamaño de manifest:** 64 bytes de firma vs 256 de RSA → archivos
-   `.manifest.json` 4x más pequeños, diffs de git más legibles.
-
-**Trade-off aceptado:** soporte HSM limitado. En un entorno corporativo que
-requiera HSM obligatorio, se puede agregar una capa de adaptación que use
-PKCS#11 (mismo formato, distinto backend). El formato de storage (SPKI/PKCS8
-base64) es compatible.
-
-### 2.2 Por qué JCS (RFC 8785) y no otro canonical JSON
-
-Si firmamos un objeto JSON con dos keys en diferente orden, las firmas
-serán diferentes aunque el contenido sea lógicamente idéntico:
-
-```json
-{"a": 1, "b": 2}  ← firma X
-{"b": 2, "a": 1}  ← firma Y (X ≠ Y)
-```
-
-Sin canonicalización, el firmware del cliente y el backend nunca podrían
-verificar firmas de forma estable. JCS (RFC 8785) resuelve esto con reglas
-claras:
-
-1. Object keys ordenadas lexicográficamente por Unicode code point.
-2. Sin whitespace.
-3. Escapes JSON estándar (RFC 8259).
-4. Numbers en su forma más corta que roundtrip.
-5. Arrays preservan orden (el orden **es** semántico en nuestro schema).
-
-**Por qué no otros:**
-
-- **Canonical XML (C14N):** no aplica, nuestro schema es JSON.
-- **JWT/JWS:** encapsulado, no canonicalización. Usaríamos JCS encima
-  igual.
-- **JSON-LD normalization:** overkill, semántica de RDF no nos interesa.
-- **Custom solution:** reinventar la rueda, propenso a bugs. RFC 8785
-  es IETF standard, implementado en Sigstore, TUF, y sigstore-go.
-
-### 2.3 Por qué SPKI/PKCS8 y no raw 32 bytes
-
-WebCrypto distingue entre formatos de export:
-
-| Formato | Tipo | Tamaño Ed25519 | Uso típico |
-|---|---|---|---|
-| `raw` | Public: 32 bytes / Private: 32 bytes seed | 32 | Schnorr, libs custom |
-| `spki` | Public key X.509 | 44 bytes | TLS, X.509 chains |
-| `pkcs8` | Private key X.509 | 48 bytes | HSM, PKI corporate |
-
-**Decisión:** SPKI para pública, PKCS8 para privada.
-
-**Razón principal:** cuando exportamos en `raw` y re-importamos con
-`crypto.subtle.importKey("raw", bytes, {name: "Ed25519"}, ...)`,
-WebCrypto **no puede distinguir** entre una clave pública y una semilla
-de clave privada (ambas son 32 bytes). Esto causó un bug sutil en el
-desarrollo donde `verify()` recibía por error una private key y fallaba
-con `Key is not a public key`.
-
-Con SPKI/PKCS8, el formato lleva embebido el header que identifica el
-tipo, eliminando la ambigüedad. Además, son los formatos estándar que
-cualquier tool externo (OpenSSL, `age`, `cosign`, HSMs) entiende.
-
-**Costo:** 60 chars base64 (SPKI) vs 44 (raw 32). Diferencia marginal,
-no afecta performance ni UX.
-
-### 2.4 Por qué TOFU y no Certificate Transparency / Sigstore
-
-**Certificate Transparency (CT)**, popularizado por Google para HTTPS,
-requiere:
-
-- Logs públicos append-only operados por terceros.
-- Monitores que vigilen los logs.
-- Gossip protocol entre mirrors.
-- Auditoría de SCTs (Signed Certificate Timestamps).
-
-**Sigstore/cosign** requiere:
-
-- Fulcio: OIDC provider que emite certs efímeras basadas en identidad.
-- Rekor: log de transparencia público.
-- TUF metadata para las keys de Fulcio/Rekor.
-
-**Por qué no en v1:**
-
-1. **Single-tenant no necesita transparencia global.** Un cluster de
-   Zenith no es un registry de paquetes con millones de publishers.
-   Tiene docenas de plugins internos. TOFU escala perfectamente hasta
-   cientos de claves.
-2. **No queremos acoplar Zenith a una infra externa.** Fulcio/Rekor
-   son operados por la Linux Foundation. Si bajan, ¿qué hace nuestro
-   cluster? La autosuficiencia es una propiedad deseable.
-3. **CT y Sigstore son para supply chain público.** Nuestra amenaza
-   principal es el insider, no un attacker externo que quiera meter
-   código en un package popular. El ataque del insider se previene
-   con autenticación criptográfica, no con transparencia.
-
-**Upgrade path:** cuando exista un "Zenith Trust Root" oficial, el
-trust store puede incluir claves firmadas por la root (key transparency
-opcional). Si la organización quiere integrar con Sigstore, el formato
-del manifest es compatible (basta cambiar el `alg` field).
-
-### 2.5 Por qué trust store dual (global + project)
-
-Dos niveles de confianza para diferentes audiencias:
-
-| Nivel | Path | Quién lo escribe | Quién lo lee |
-|---|---|---|---|
-| **Global** | `~/.zenith/trusted-keys.json` | El developer (sus propias keys) | Todos los proyectos del dev |
-| **Project** | `<project>/.zenith/trusted-keys.json` | El operator del cluster (CI/CD) | Solo este proyecto |
-
-**Caso de uso real:**
+Un caso real:
 
 ```
 Developer "alice" tiene sus propias keys en ~/.zenith/.
@@ -227,15 +188,10 @@ En CI, el backend lee el trust store merged (global + project).
 Project pisa a global si hay conflicto.
 ```
 
-Esto es análogo a:
+Es el mismo patrón que `~/.gitconfig` frente a `<repo>/.git/config`, `~/.npmrc` frente a `<project>/.npmrc` o
+`~/.ssh/known_hosts`. Se entiende sin explicarlo.
 
-- `~/.gitconfig` (global) + `<repo>/.git/config` (local).
-- `~/.npmrc` + `<project>/.npmrc`.
-- `~/.ssh/known_hosts` + `~/.ssh/config` overrides.
-
-Es un patrón probado y la gente lo entiende intuitivamente.
-
-### 2.6 Por qué política fail-open en dev y fail-closed en prod
+### Abierto en desarrollo, cerrado ante una firma mala
 
 ```typescript
 if (trust && trust.keys.length > 0) {
@@ -245,46 +201,29 @@ if (trust && trust.keys.length > 0) {
 }
 ```
 
-**En desarrollo** (sin `--mode=production`):
+**En desarrollo** (sin `--mode=production`), sin almacén de confianza el loader funciona como antes. Así quien
+empieza no tiene fricción.
 
-- Sin trust store → modo legacy, funciona como antes.
-- Esto permite a developers nuevos empezar sin fricción.
+**En producción** (`--mode=production`), quien opera el clúster debe configurar el almacén antes de desplegar. Si
+no lo hace, el loader vuelve al modo anterior, pero el lockfile ya es obligatorio, así que sigue protegido contra
+cambios accidentales. Para exigir firma en todos los plugins basta con crear un almacén con al menos una clave.
 
-**En producción** (`--mode=production`):
+Una firma con una clave revocada se rechaza **siempre**, también en desarrollo: indica que la clave está
+comprometida, no un despiste de quien desarrolla.
 
-- El operator DEBE configurar el trust store antes del deploy.
-- Si no, se cae al modo legacy, pero el lockfile ya está enforced
-  (Phase 0.A), así que sigue siendo seguro contra modificaciones
-  accidentales.
-- Cuando se quiera strict-by-default, basta con que el operator cree
-  un trust store con al menos 1 key → todos los plugins deben estar
-  firmados.
+### Canonicalizar al guardar
 
-**Fail-closed en el caso específico de firma inválida:**
-Si un plugin está firmado con una key revocada, **siempre** se rechaza
-(incluso en dev), porque eso indica compromiso de la clave, no error
-del developer.
+El almacén de confianza se guarda en forma canónica (JCS) por dos razones:
 
-### 2.7 Por qué canonicalizar en el SAVE, no en el LOAD
+1. **Diffs estables en git.** Sin canonicalizar, dos personas con el mismo almacén lógico podrían tener textos
+   distintos y generar diffs falsos en las PR.
+2. **Un rastro de auditoría reproducible.** A la pregunta «¿en qué claves confiábamos el día del incidente?» se
+   responde byte a byte.
 
-El trust store se persiste en formato canónico (JCS) por dos razones:
+Al cargar también se valida y se canonicaliza: si alguien edita el archivo a mano con otros espacios, la siguiente
+escritura lo normaliza.
 
-1. **Diffs en git estables.** Sin canonicalización, dos developers
-   podrían tener el mismo trust store lógico con representación textual
-   diferente, generando diffs falsos en PRs.
-2. **Audit trail determinístico.** Si el SOC pregunta "¿qué keys
-   confiaban el día del incidente?", la respuesta es reproducible:
-   byte por byte.
-
-El LOAD también valida y canonicaliza, así que si alguien edita el
-archivo a mano con whitespace no canónico, el SAVE lo normaliza
-automáticamente en la próxima escritura.
-
----
-
-## 3. Diseño Técnico
-
-### 3.1 Estructura de directorios
+### La estructura
 
 ```
 src/security/plugin-signing/
@@ -297,60 +236,55 @@ src/security/plugin-signing/
 └── verifier.ts         # End-to-end verify con 12 failure modes
 ```
 
-Cada archivo tiene una responsabilidad única (SRP). El barrel `mod.ts`
-re-exporta solo lo público, ocultando los helpers internos. Esto permite
-refactors internos sin breaking change del API público.
+Cada archivo tiene una sola responsabilidad. `mod.ts` exporta solo lo público, así que puedo cambiar lo interno sin
+romper la API.
 
-### 3.2 Schema del PluginManifest (v1.0)
+### El manifiesto (v1.0)
 
 ```typescript
 interface SignedPluginManifest {
-  manifestVersion: "1.0";      // constante, bump si cambia schema
+  manifestVersion: "1.0"; // constante, bump si cambia schema
   plugin: {
-    name: string;                // basename del archivo (ej. "crm.plugin.ts")
-    version: string;             // semver (1.2.3 o 1.2.3-rc.1)
-    sha256: string;              // 64 hex chars, SHA-256 del archivo
-    size: number;                // bytes, integer
+    name: string; // basename del archivo (ej. "crm.plugin.ts")
+    version: string; // semver (1.2.3 o 1.2.3-rc.1)
+    sha256: string; // 64 hex chars, SHA-256 del archivo
+    size: number; // bytes, integer
     permissions: PluginPermission[]; // subset de API key scopes
     author: {
-      id: string;                // "acme-corp", lowercase alphanumeric + hyphens
-      keyId: string;             // "acme-corp-ed25519-A11B3055"
-      contact?: string;          // email del autor (opcional, no validado)
+      id: string; // "acme-corp", lowercase alphanumeric + hyphens
+      keyId: string; // "acme-corp-ed25519-A11B3055"
+      contact?: string; // email del autor (opcional, no validado)
     };
   };
   signature: {
-    alg: "Ed25519";              // por ahora solo Ed25519
-    keyId: string;               // debe matchear plugin.author.keyId
-    value: string;               // 88 chars base64 = 64 raw bytes
-    signedAt: string;            // ISO-8601 timestamp (audit only)
+    alg: "Ed25519"; // por ahora solo Ed25519
+    keyId: string; // debe matchear plugin.author.keyId
+    value: string; // 88 chars base64 = 64 raw bytes
+    signedAt: string; // ISO-8601 timestamp (audit only)
   };
 }
 ```
 
-**Validaciones en `validateManifest`:**
+Lo que valida `validateManifest`:
 
-- `manifestVersion === "1.0"` → versiones futuras son breaking.
-- `plugin.name` matchea `^[a-zA-Z0-9._-]+$` → previene path traversal
-  (`../etc/passwd` no calza).
-- `plugin.version` matchea semver regex → versionado ordenado.
-- `plugin.sha256` son exactamente 64 hex chars.
-- `plugin.size` es integer ≥ 0.
-- `plugin.permissions` es array de strings (sin enum estricto para
-  permitir extensión sin breaking change).
-- `plugin.author.id` lowercase + hyphens.
+- `manifestVersion === "1.0"`: una versión futura es un cambio incompatible.
+- `plugin.name` cumple `^[a-zA-Z0-9._-]+$`, lo que impide un recorrido de rutas (`../etc/passwd` no pasa).
+- `plugin.version` es semver.
+- `plugin.sha256` tiene exactamente 64 caracteres hexadecimales.
+- `plugin.size` es un entero ≥ 0.
+- `plugin.permissions` es un array de strings, sin enum estricto, para poder ampliarlo sin romper nada.
+- `plugin.author.id` va en minúsculas con guiones.
 - `signature.alg === "Ed25519"`.
-- `signature.keyId === plugin.author.keyId` → previene firma
-  "fantasma" donde la key firmada es diferente de la declarada.
+- `signature.keyId === plugin.author.keyId`, para que no se firme con una clave distinta de la declarada.
 - `signature.signedAt` es ISO-8601.
 
-**Lo que NO validamos (y por qué):**
+Lo que no valido, a propósito:
 
-- `signedAt` no se valida contra clock skew. La firma no tiene
- 有效期 implícito; la validez es por revocación explícita de la key.
-- `version` no se valida contra un registry externo. No hay
-  "última versión" canónica. Es un BaaS, no un package manager.
+- `signedAt` frente al desfase de reloj. La firma no caduca: deja de valer cuando se revoca la clave.
+- `version` frente a un registro externo. No hay una «última versión» canónica; Zenith es un BaaS, no un gestor de
+  paquetes.
 
-### 3.3 Algoritmo del verifier
+### El verificador
 
 ```typescript
 async function verifyPlugin(opts: VerifyOptions): Promise<VerificationResult> {
@@ -389,27 +323,20 @@ async function verifyPlugin(opts: VerifyOptions): Promise<VerificationResult> {
 }
 ```
 
-**Por qué este orden:**
+El orden tiene motivo:
 
-1. **Manifest validation primero** → fail fast, no leemos disco si el
-   JSON está corrupto.
-2. **Name match antes de hash** → fail fast, ahorramos I/O de disco.
-3. **Key lookup antes de verify** → fail fast si la key no es confiable
-   (no hacemos crypto innecesario).
-4. **Revocación antes de verify** → fail fast en el caso común de "key
-   revocada, no me importa la firma".
-5. **Verify antes de re-hash** → si la firma es inválida, no leemos el
-   archivo (ataques DoS: plugin de 10GB con firma inválida).
-6. **SHA-256 antes de size** → re-hash es costoso, así que si ya
-   verificamos que coincide, medimos tamaño solo si el hash OK.
+1. **El manifiesto primero:** si el JSON está roto, no leo el disco.
+2. **El nombre antes del hash:** ahorra E/S.
+3. **La clave antes de la firma:** si la clave no es de confianza, no hago criptografía de más.
+4. **La revocación antes de la firma:** el caso habitual de «clave revocada» no necesita mirar la firma.
+5. **La firma antes de volver a calcular el hash:** con una firma inválida no leo el archivo (evita el ataque de un
+   plugin de 10 GB con firma falsa).
+6. **El SHA-256 antes del tamaño:** el tamaño solo se mide si el hash ya coincide.
 
-**Complejidad:**
+En el mejor caso son tres búsquedas en memoria, una verificación y una lectura pequeña. En el peor, leer y hashear
+un archivo grande; los pasos 1 a 4 evitan llegar ahí en los casos caros.
 
-- Mejor caso: 3 lookups en memoria + 1 verify (~70µs) + 1 read pequeño.
-- Peor caso: 1 read grande (plugin de GB) + 1 hash lento. Aún así
-  fail-fast en pasos 1-4 evita los casos caros.
-
-### 3.4 El JCS (RFC 8785) — implementación
+### JCS, la implementación
 
 ```typescript
 function canonicalize(value: Json): string {
@@ -430,24 +357,16 @@ function canonicalize(value: Json): string {
 }
 ```
 
-**Decisiones de implementación:**
+- **Sin librerías externas** como `canonicalize` de npm: no tener dependencias es una propiedad que quiero en
+  Zenith.
+- **El orden de claves es el de `Array.prototype.sort` por defecto.** JCS ordena por unidades de código UTF-16, que
+  es justo lo que compara ese `sort`. `localeCompare` o `Intl.Collator` no sirven: ordenan según el idioma.
+- **NaN e Infinity se rechazan.** No aparecen en el esquema (todo son strings, enteros o arrays de strings); es una
+  defensa temprana.
+- **Escapes JSON estándar (RFC 8259):** `\u` para los caracteres de control por debajo de 0x20 y pares sustitutos
+  para lo que queda fuera del BMP.
 
-- **No usamos `canonicalize` (npm) u otras libs externas.** Zero deps
-  es una propiedad arquitectónica de Zenith.
-- **Sort usa `Array.prototype.sort` default (lexicográfico por code
-  point en V8).** JCS requiere code point order, que es lo que V8 hace
-  por default para strings BMP. Para pares surrogate (emojis),
-  `String.prototype.localeCompare` o `Intl.Collator` con
-  `numeric: false` da el mismo orden, pero el sort default de V8 ya
-  es correcto.
-- **NaN/Infinity se rechazan.** No aparecen en nuestro schema (todos
-  los campos son string, integer, o array de strings), así que es
-  fail-fast defensivo.
-- **Strings con escape JSON estándar (RFC 8259).** Sufijo `\u` para
-  caracteres de control < 0x20. Surrogate pairs para caracteres fuera
-  del BMP (emojis, ideogramas CJK extendidos).
-
-### 3.5 Trust store merge — algoritmo
+### La mezcla de almacenes
 
 ```typescript
 async function loadMergedTrustStore(projectRoot: string): Promise<TrustStore> {
@@ -466,42 +385,33 @@ async function loadMergedTrustStore(projectRoot: string): Promise<TrustStore> {
 }
 ```
 
-**Por qué Map y no concat + filter:** Map preserva insertion order
-garantizado, así que cuando project sobreescribe global, el orden de
-keys en el array final es estable.
+Uso un `Map` porque conserva el orden de inserción: cuando el de proyecto pisa al global, el orden del resultado es
+estable. Y ordeno al final porque la salida canónica va a git: dos personas con las mismas claves obtienen los
+mismos bytes.
 
-**Por qué sort al final:** el output canónico se usa para diffs en git.
-Si dos developers tienen las mismas keys en el mismo trust store
-merged, los bytes del archivo son idénticos.
+### Los fallos, catalogados
 
-### 3.6 Failure modes catalogados
+Cada `VerificationFailure` tiene un código propio para alertas y logs:
 
-Cada `VerificationFailure` tiene un código único para alerting y logging:
+| Código                         | Cuándo                                     | Gravedad     | Acción                                       |
+| ------------------------------ | ------------------------------------------ | ------------ | -------------------------------------------- |
+| `manifest_version_unsupported` | `manifestVersion` ≠ "1.0"                  | ERROR        | Rechazar, registrar y abrir una incidencia   |
+| `manifest_malformed`           | JSON inválido o campos que faltan          | ERROR        | Rechazar y registrar                         |
+| `signature_alg_unsupported`    | `alg` ≠ "Ed25519"                          | ERROR        | Rechazar (más adelante, admitir otros)       |
+| `signature_missing`            | Falta el campo `signature`                 | ERROR        | Rechazar                                     |
+| `signature_value_malformed`    | Base64 inválido o longitud ≠ 88 caracteres | ERROR        | Rechazar                                     |
+| `signature_invalid`            | La verificación Ed25519 devuelve `false`   | **CRITICAL** | Rechazar y alertar (intento de manipulación) |
+| `keyid_mismatch`               | `sig.keyId` ≠ `plugin.author.keyId`        | **CRITICAL** | Rechazar (anomalía; registro forense)        |
+| `key_not_trusted`              | El `keyId` no está en el almacén           | ERROR        | Rechazar y sugerir `zenith plugin trust`     |
+| `key_revoked`                  | La clave tiene `revokedAt`                 | **CRITICAL** | Rechazar y alertar (clave comprometida)      |
+| `plugin_name_mismatch`         | basename ≠ `manifest.plugin.name`          | **CRITICAL** | Rechazar (manifiesto incorrecto)             |
+| `plugin_sha256_mismatch`       | El hash del archivo no es el declarado     | **CRITICAL** | Rechazar y alertar (manipulación)            |
+| `plugin_size_mismatch`         | El tamaño no es el declarado               | ERROR        | Rechazar (archivo truncado o ampliado)       |
 
-| Code | Cuándo | Severidad | Acción |
-|---|---|---|---|
-| `manifest_version_unsupported` | manifestVersion ≠ "1.0" | ERROR | Rechazar, logear, abrir ticket |
-| `manifest_malformed` | JSON inválido o campos faltantes | ERROR | Rechazar, logear |
-| `signature_alg_unsupported` | alg ≠ "Ed25519" | ERROR | Rechazar (futuro: soportar más) |
-| `signature_missing` | signature field ausente | ERROR | Rechazar |
-| `signature_value_malformed` | base64 inválido o tamaño ≠ 88 chars | ERROR | Rechazar |
-| `signature_invalid` | Ed25519 verify devuelve false | **CRITICAL** | Rechazar, alertar (intento de tampering) |
-| `keyid_mismatch` | sig.keyId ≠ plugin.author.keyId | **CRITICAL** | Rechazar (anomalía, log forense) |
-| `key_not_trusted` | keyId no en trust store | ERROR | Rechazar, sugerir `zenith plugin trust` |
-| `key_revoked` | key tiene `revokedAt` | **CRITICAL** | Rechazar, alertar (key comprometida) |
-| `plugin_name_mismatch` | basename ≠ manifest.plugin.name | **CRITICAL** | Rechazar (manifest incorrecto) |
-| `plugin_sha256_mismatch` | hash del archivo ≠ declarado | **CRITICAL** | Rechazar, alertar (tampering) |
-| `plugin_size_mismatch` | tamaño ≠ declarado | ERROR | Rechazar (truncated/extended file) |
+Los **CRITICAL** deberían disparar alertas en el equipo de seguridad. Los **ERROR** son fallos de configuración
+(alguien olvidó firmar o añadir la clave), no necesariamente ataques.
 
-Los marcados como **CRITICAL** deben triggear alertas en el SOC.
-Los **ERROR** son issues de configuración (developer olvidó firmar,
-operator olvidó trust), no necesariamente ataques.
-
----
-
-## 4. Integración con el resto de Zenith
-
-### 4.1 Pipeline del loader de plugins
+### Dentro del loader
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
@@ -518,13 +428,10 @@ operator olvidó trust), no necesariamente ataques.
 └────────────────────────────────────────────────────────────────┘
 ```
 
-**Backward compatibility:** si no hay trust store, se cae al modo
-legacy. Proyectos existentes siguen funcionando sin cambios.
+Si no hay almacén de confianza, el loader se comporta como antes y los proyectos existentes siguen funcionando.
+Para exigir firma, basta con crear un almacén con al menos una clave.
 
-**Forward compatibility:** cuando el operator quiera enforcement
-estricto, basta con crear un trust store con al menos 1 key.
-
-### 4.2 CLI — comandos añadidos
+### Los comandos
 
 ```bash
 zenith plugin keygen <author-id>
@@ -549,10 +456,9 @@ zenith plugin list
   # Lista todas las keys (merged global + project)
 ```
 
-**Decisión UX:** los subcomandos siguen la convención `git`,
-`npm`, y `cargo`. Developers los aprenden sin leer docs.
+Los subcomandos siguen la convención de `git`, `npm` y `cargo`, para que no haya que leer la documentación.
 
-### 4.3 Storage de claves privadas
+### Dónde viven las claves privadas
 
 ```
 ~/.zenith/keys/
@@ -561,31 +467,22 @@ zenith plugin list
 └── ...
 ```
 
-**En Unix:** `chmod 600` se aplica automáticamente.
+En Unix, el `chmod 600` se aplica solo. En Windows no: Deno no expone las ACL de NTFS, así que hay que proteger el
+directorio a mano. En producción doy por hecho que las claves están en un gestor de secretos (Vault, AWS Secrets
+Manager), no en disco.
 
-**En Windows:** NTFS permissions no se setean vía chmod (Deno
-no expone ACLs de Windows). El usuario debe asegurar el directorio
-manualmente. En producción, se asume que las claves viven en
-secret managers (Vault, AWS Secrets Manager), no en disco.
+No cifro las claves en reposo: una contraseña maestra obligaría a escribirla en cada `sign`. Doy por seguro el
+sistema de archivos de quien desarrolla. En el CI, la clave llega por la variable `ZENITH_PLUGIN_KEY` y no toca el
+disco.
 
-**Por qué no encriptamos en reposo:** agregar una passphrase maestra
-para descifrar las claves agrega fricción (developer tiene que
-ingresarla en cada `sign`). El threat model asume que el filesystem
-del developer es seguro. En CI/CD, las claves se inyectan vía
-`ZENITH_PLUGIN_KEY` env var (no tocan disco).
+Tampoco usé HSM ni YubiKey en esta versión: WebCrypto no expone todavía de forma portable una `CryptoKey`
+`extractable: false` respaldada por un HSM. El plan era una interfaz `KmsSigner` que use `@aws-sdk/client-kms` o
+similar sin cambiar la API pública de `signPlugin`.
 
-**Por qué no HSM/YubiKey en v1:** soporte WebCrypto para HSM es
-limitado (los browsers y Deno aún no exponen `CryptoKey` con
-`extractable: false` backed by HSM de forma portable). El roadmap
-es agregar una capa de `KmsSigner` interface que use
-`@aws-sdk/client-kms` o similar, manteniendo la misma API pública
-de `signPlugin`. Esto es trabajo para Fase 2.
+### Los permisos del plugin y las API keys
 
-### 4.4 Interacción con el sistema de API Keys (Phase 0.D)
-
-El campo `plugin.permissions` en el manifest es un subset de
-`ApiKeyScope` (Phase 0.D). Esto permite en el futuro enforcement
-de doble check:
+`plugin.permissions` es un subconjunto de `ApiKeyScope` (de las API keys). Eso permite, más adelante, una doble
+comprobación:
 
 ```
 Request llega con API key scope = "data:read"
@@ -594,114 +491,38 @@ Plugin cargado tiene permissions = ["data:read", "data:write"]
    que los que la API key otorga
 ```
 
-Esta validación cruzada es **Fase 2** (más trabajo de pipeline),
-pero el schema ya está preparado. Ver ADR-003 §7 para los scopes.
+Ese cruce lo dejé para después, pero el esquema ya lo admite. Los scopes están en el [ADR 003](../adr/03-api-keys.md).
 
----
+### Lo que esto no resuelve
 
-## 5. Decisiones de Testing
+| Limitación                                          | Mitigación posible                                      | Cuándo                            |
+| --------------------------------------------------- | ------------------------------------------------------- | --------------------------------- |
+| El backend que verifica está comprometido (rootkit) | Atestación en ejecución (Intel TDX, AMD SEV, AWS Nitro) | Más adelante                      |
+| El autor pierde su clave privada                    | Copia segura o KMS                                      | Es cosa de quien desarrolla       |
+| Se reutiliza un manifiesto antiguo válido           | Revocar versiones y fijar semver en el lockfile         | Más adelante (firma de versiones) |
+| Vulnerabilidades en el código del plugin            | Análisis de dependencias (Snyk, Dependabot)             | Fuera de Zenith                   |
+| La máquina del autor está comprometida (keylogger)  | HSM, FIDO2, TPM                                         | Más adelante                      |
 
-### 5.1 Cobertura (34 tests)
+Y lo que acepté:
 
-| Categoría | Tests | Qué cubre |
-|---|---|---|
-| **keys.ts** | 8 | keygen, fingerprint, sign/verify roundtrip, wrong-size keys, cross-key rejection |
-| **canonical.ts** | 4 | key ordering, whitespace removal, escape, array order |
-| **manifest.ts** | 5 | build validation, sign+verify roundtrip, keyId mismatch, parseManifest, validateManifest |
-| **trust-store.ts** | 5 | addKey, duplicate rejection, revoke, remove, save/load roundtrip |
-| **verifier.ts** | 8 | happy path + 7 failure modes (name mismatch, key_not_trusted, key_revoked, signature_invalid, sha256 mismatch, malformed, allowRevoked) |
-| **integration** | 1 | Full lifecycle: keygen → sign → trust → verify → revoke → reject |
+1. **El SHA-256 sigue haciendo falta.** No quito el lockfile: alguien puede borrar el manifiesto, y el hash lo
+   detecta. Son dos capas.
+2. **El almacén se confía a quien opera.** Un operador malicioso puede añadir cualquier clave pública. La
+   protección es contra una cuenta de desarrollo comprometida o alguien de dentro con acceso limitado, no contra
+   quien tiene root.
+3. **Ed25519 sin HSM.** En un entorno regulado (PCI-DSS, FIPS 140-2) puede no bastar; habría que ampliar la
+   interfaz de firma.
+4. **No hay transparencia de claves.** Si un atacante intercepta el primer `git pull` con un manifiesto firmado por
+   una clave que nadie vio antes, no hay forma de detectarlo. TOFU es lo más práctico sin CT ni Sigstore.
 
-### 5.2 Casos negativos cubiertos
+Los proyectos que ya existían siguen igual: el almacén es opcional. Los plugins de `src/plugins/`, sin firmar,
+funcionan en el modo anterior; para exigir firma hay que firmarlos y añadir la clave al almacén. El lockfile
+`plugins.lock.json` se queda como primera capa (SHA-256); el manifiesto firmado es la segunda (autoría). No pienso
+quitar el lockfile.
 
-Cada failure mode tiene al menos un test que lo reproduce:
+### Cómo se opera
 
-- `keys.ts: importing malformed public key throws`
-- `keys.ts: sign with key A does not verify with key B`
-- `verifier.ts: rejects plugin_name_mismatch`
-- `verifier.ts: rejects key_not_trusted`
-- `verifier.ts: rejects key_revoked by default`
-- `verifier.ts: rejects signature_invalid (wrong key in trust store)`
-- `verifier.ts: rejects plugin_sha256_mismatch (tampered file)`
-- `verifier.ts: rejects manifest_malformed`
-
-### 5.3 Tests de integración
-
-El test `integration: full lifecycle` simula el workflow completo:
-
-```
-1. Author genera claves
-2. Author crea plugin y lo firma
-3. Operator aprueba la key (TOFU workflow)
-4. Verificar — debe pasar
-5. Operator revoca la key (compromiso simulado)
-6. Verificar de nuevo — debe FALLAR con key_revoked
-```
-
-Esto verifica que todos los componentes interactúan correctamente,
-no solo en aislamiento.
-
-### 5.4 Tests ignorados
-
-- `keys.ts: importing wrong-size public key throws` se removió porque
-  con SPKI el formato valida el header DER automáticamente, y
-  el mensaje de error viene del runtime (cambia entre versiones
-  de Deno). En su lugar, `validatePublicKey()` da una respuesta
-  booleana determinística.
-
----
-
-## 6. Limitaciones Conocidas
-
-### 6.1 Lo que este ADR NO resuelve
-
-| Limitación | Mitigación posible | Cuándo |
-|---|---|---|
-| Compromiso del backend que verifica (rootkit) | Runtime attestation (Intel TDX, AMD SEV, AWS Nitro) | Post-Fase 2 |
-| Pérdida de la private key por el author | Backup seguro, o KMS | Operación del developer |
-| Replay de un manifest viejo válido | Revocación de versión + lockfile semver | Fase 2 (firma de versiones) |
-| Vulnerabilidades en el código del plugin | SCA (Snyk, Dependabot) | Externo a Zenith |
-| Compromiso de la máquina del author (keylogger) | HSM, FIDO2, TPM | Fase 2 |
-
-### 6.2 Trade-offs aceptados
-
-1. **SHA-256 sigue siendo necesario** (no removemos el lockfile). El
-   manifest puede ser eliminado maliciosamente, pero el SHA-256
-   detecta eso. Defense in depth.
-
-2. **Trust store se confía al operator.** Si el operator del cluster
-   es malicioso, puede agregar cualquier key pública. Pero la
-   protección es contra developer account compromise e insider con
-   acceso limitado, no contra el operator con root.
-
-3. **Ed25519 sin HSM.** En un entorno corporativo regulado
-   (PCI-DSS, FIPS 140-2), esto puede no ser aceptable. Hay que
-   extender el signer interface (Fase 2).
-
-4. **No hay key transparency.** Si un atacante MITM el primer `git
-   pull` con un manifest firmado por una key que el operator nunca
-   vio, no hay forma de detectarlo. TOFU es la mejor solución
-   práctica en ausencia de CT/Sigstore.
-
-### 6.3 Compatibilidad hacia atrás
-
-**Proyectos existentes (pre-1.E):** siguen funcionando idéntico.
-El trust store es opt-in.
-
-**Plugins existentes en `src/plugins/`:** no están firmados. En
-modo legacy (sin trust store), funcionan. Para mover a strict mode,
-hay que ejecutar `zenith plugin sign` en cada uno y agregarlos al
-trust store.
-
-**Lockfile `plugins.lock.json`:** se mantiene. Es la primera capa
-de defensa (SHA-256). El manifest firmado es la segunda capa
-(autoría criptográfica). El plan es nunca remover el lockfile.
-
----
-
-## 7. Operación
-
-### 7.1 Workflow del developer (one-time setup)
+Quien desarrolla, una vez:
 
 ```bash
 # Generar claves (una vez)
@@ -714,7 +535,7 @@ $ zenith plugin keygen acme-corp
 # Nunca compartir la privada
 ```
 
-### 7.2 Workflow del developer (por cada plugin)
+Por cada plugin:
 
 ```bash
 $ zenith plugin sign plugins/crm.plugin.ts \
@@ -726,7 +547,7 @@ $ zenith plugin sign plugins/crm.plugin.ts \
 # Commitea AMBOS archivos al repo
 ```
 
-### 7.3 Workflow del operator (one-time per author)
+Quien opera, una vez por autor:
 
 ```bash
 # Agregar la key del developer al trust store del proyecto
@@ -737,7 +558,7 @@ $ zenith plugin trust acme-corp-ed25519-A11B3055 <base64-pubkey> \
 # Commitea al repo (este archivo NO contiene secrets)
 ```
 
-### 7.4 Workflow de incident response (key compromise)
+Si se compromete una clave:
 
 ```bash
 # 1. Revocar inmediatamente
@@ -745,122 +566,142 @@ $ zenith plugin revoke acme-corp-ed25519-A11B3055 --reason="phishing 2024-Q1"
 
 # 2. Verificar el estado actual
 $ zenith plugin list
-   acme-corp-ed25519-A11B3055  [⛔ REVOCADA]  reason=phishing 2024-Q1
+   acme-corp-ed25519-A11B3055  [REVOCADA]  reason=phishing 2024-Q1
 
 # 3. Solicitar al author que genere un nuevo par
 # 4. Solicitar re-firma de TODOS los plugins firmados con la key vieja
 # 5. Update del trust store con la nueva key
 ```
 
-**Tiempo de rotación realista:** 5-15 minutos si los plugins están en
-el repo (solo re-firma y PR). Si los plugins están en un registry
-externo, depende del proceso de release.
+Con los plugins en el repositorio, rotar es volver a firmar y abrir una PR. Si están en un registro externo,
+depende de su proceso de publicación.
 
-### 7.5 Monitoreo
+Las métricas que propuse para vigilarlo:
 
-Métricas que el SOC debería graficar:
-
-- `zenith_plugin_verify_total{result="ok|rejected"}` — counter.
-- `zenith_plugin_verify_failure_total{reason="key_revoked|signature_invalid|..."}` —
-  counter por failure mode.
-- `zenith_truststore_keys_total{state="active|revoked"}` — gauge.
+- `zenith_plugin_verify_total{result="ok|rejected"}`, contador.
+- `zenith_plugin_verify_failure_total{reason="key_revoked|signature_invalid|..."}`, contador por modo de fallo.
+- `zenith_truststore_keys_total{state="active|revoked"}`, gauge.
 - Alertas:
-  - Cualquier `signature_invalid` → **CRITICAL** (intento de tampering).
-  - Cualquier `key_revoked` → **CRITICAL** (key previamente confiable
-    está siendo usada).
-  - `plugin_sha256_mismatch` → **CRITICAL** (archivo fue modificado
-    post-firma).
-  - Pico de `key_not_trusted` → **WARNING** (puede indicar nuevo
-    developer o ataque).
+  - cualquier `signature_invalid` → **CRITICAL** (intento de manipulación);
+  - cualquier `key_revoked` → **CRITICAL** (se está usando una clave que fue de confianza);
+  - `plugin_sha256_mismatch` → **CRITICAL** (el archivo cambió después de firmarse);
+  - un pico de `key_not_trusted` → **WARNING** (alguien nuevo o un ataque).
 
----
+## Qué medí
 
-## 8. Lecciones Aprendidas
+| Qué                                         | Antes           | Después                                        |
+| ------------------------------------------- | --------------- | ---------------------------------------------- |
+| Detecta un ataque a la cadena de suministro | No              | Sí                                             |
+| Detecta un plugin con puerta trasera        | No              | Sí (clave revocada)                            |
+| Prueba de autoría                           | No              | Sí (Ed25519)                                   |
+| Rotación de claves sin parar el servicio    | —               | Sí (varias claves por autor)                   |
+| Tiempo de verificación                      | <1 ms (SHA-256) | ~3 ms (verificación Ed25519)                   |
+| Pruebas de firma de plugins                 | 0               | 34                                             |
+| Adopción                                    | —               | Sin fricción (modo anterior si no hay almacén) |
 
-### 8.1 El bug del `raw` export
+Las 34 pruebas se repartían así:
 
-Inicialmente usamos `crypto.subtle.exportKey("raw", key)` para
-almacenar las claves en base64. Esto funcionaba para sign/verify
-inmediato, pero al re-importar con `importKey("raw", ...)` y
-`{name: "Ed25519"}`, el runtime **no distinguía** entre una clave
-pública (32 bytes del punto A) y una semilla privada (32 bytes del
-seed). El error era críptico: "Key is not a public key".
+| Archivo            | Pruebas | Qué cubren                                                                                                                               |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **keys.ts**        | 8       | Generación, huella, firma y verificación de ida y vuelta, claves de tamaño erróneo, rechazo con otra clave                               |
+| **canonical.ts**   | 4       | Orden de claves, sin espacios, escapes, orden de arrays                                                                                  |
+| **manifest.ts**    | 5       | Validación al construir, firma y verificación, `keyId` distinto, `parseManifest`, `validateManifest`                                     |
+| **trust-store.ts** | 5       | `addKey`, rechazo de duplicados, revocar, quitar, guardar y cargar                                                                       |
+| **verifier.ts**    | 8       | Caso normal y 7 modos de fallo (nombre, `key_not_trusted`, `key_revoked`, `signature_invalid`, SHA-256, manifiesto roto, `allowRevoked`) |
+| **integración**    | 1       | Ciclo completo: generar → firmar → confiar → verificar → revocar → rechazar                                                              |
 
-**Lección:** WebCrypto es poderoso pero sus formatos "raw" son
-ambiguos. Para serialización persistente, **siempre usar SPKI/PKCS8**
-(estándar X.509). Cuesta 12 bytes más y elimina ambigüedad.
+Cada modo de fallo tenía al menos una prueba que lo reproducía:
 
-### 8.2 El bug del path basename en Windows
+- `keys.ts: importing malformed public key throws`
+- `keys.ts: sign with key A does not verify with key B`
+- `verifier.ts: rejects plugin_name_mismatch`
+- `verifier.ts: rejects key_not_trusted`
+- `verifier.ts: rejects key_revoked by default`
+- `verifier.ts: rejects signature_invalid (wrong key in trust store)`
+- `verifier.ts: rejects plugin_sha256_mismatch (tampered file)`
+- `verifier.ts: rejects manifest_malformed`
 
-El `verifier.ts` inicial usaba:
+La de integración recorría el ciclo completo:
+
+```
+1. Author genera claves
+2. Author crea plugin y lo firma
+3. Operator aprueba la key (TOFU workflow)
+4. Verificar — debe pasar
+5. Operator revoca la key (compromiso simulado)
+6. Verificar de nuevo — debe FALLAR con key_revoked
+```
+
+Quité una prueba, `keys.ts: importing wrong-size public key throws`: con SPKI el formato valida la cabecera DER y
+el mensaje de error lo pone el runtime, que cambia entre versiones de Deno. En su lugar, `validatePublicKey()` da
+una respuesta booleana determinista.
+
+### Lo que aprendí por el camino
+
+**La exportación `raw`.** Al principio guardaba las claves con `crypto.subtle.exportKey("raw", key)`. Firmar y
+verificar en el momento funcionaba, pero al volver a importar con `importKey("raw", ...)` el runtime no distinguía
+la clave pública (32 bytes del punto A) de la semilla privada (32 bytes) y fallaba con «Key is not a public key».
+Para persistir, SPKI o PKCS8 siempre.
+
+**El basename en Windows.** El primer `verifier.ts` hacía:
+
 ```typescript
 const basename = path.split("/").pop() ?? path.split("\\").pop() ?? path;
 ```
 
-En Windows, los paths usan `\\` no `/`. El `split("/").pop()` retorna
-el path completo, y el `??` no ejecuta el fallback. Resultado: el
-verifier rechazaba TODOS los plugins en Windows con
-`plugin_name_mismatch`.
+En Windows el separador es `\`; `split("/").pop()` devuelve la ruta entera y el `??` no llega al segundo caso. El
+verificador rechazaba todos los plugins con `plugin_name_mismatch`. La lección: `std/path::basename`, sin
+reinventar el manejo de rutas.
 
-**Lección:** usar `std/path::basename` siempre. No reinventar
-path manipulation.
+**`saveTrustStore` y los subdirectorios.** Calculaba el directorio padre con:
 
-### 8.3 El bug del `saveTrustStore` con subdirectorios
-
-Al persistir, calculábamos el directorio padre con:
 ```typescript
 const dir = path.substring(0, path.lastIndexOf("/"));
 ```
 
-En Windows, el path usa `\\` → `lastIndexOf("/")` retorna -1 → `dir`
-es `""` → `Deno.mkdir("", { recursive: true })` falla con NotFound.
+En Windows, `lastIndexOf("/")` devuelve -1, `dir` queda vacío y `Deno.mkdir("", { recursive: true })` falla con
+NotFound. Hay que buscar los dos separadores:
 
-**Lección:** el código cross-platform debe buscar AMBOS separadores:
 ```typescript
 const lastSep = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
 ```
 
-### 8.4 El formato SPKI no es "raw"
+**SPKI no es «raw».** En la primera documentación llamé «raw» al formato, y alguien intentó cargar la clave pública
+con `openssl` esperando el formato de OpenSSH. El formato de almacenamiento es **SPKI en base64**; lo dejé dicho en
+el README y en el mensaje de error de `importPublicRaw`.
 
-En la documentación inicial, llamamos al formato "raw" por error.
-Esto confundió a un developer que intentó cargar la clave pública
-con `openssl ed25519 ... < base64-file` esperando formato OpenSSH.
+## Qué descarté
 
-**Lección:** el formato de storage es **SPKI base64**, no raw, no
-OpenSSH. Documentar esto explícitamente en el README y en el error
-message de `importPublicRaw`.
+- **RSA-2048 y ECDSA P-256**, por velocidad, tamaño y determinismo.
+- **Certificate Transparency y Sigstore** en la primera versión, por depender de terceros para una amenaza que es
+  interna.
+- **Claves en `raw`**, por la ambigüedad entre pública y privada.
+- **Cifrar las claves en reposo con contraseña**, por la fricción en cada firma.
+- **Quitar el lockfile**, porque el hash detecta que alguien borre el manifiesto.
 
----
+Lo que dejé para después: una interfaz `KmsSigner` (AWS KMS, GCP KMS, Vault Transit), el cruce de permisos con los
+scopes de las API keys, un `re-sign` automático cuando cambia el almacén y las métricas en Prometheus; más adelante,
+Sigstore como backend opcional, metadatos TUF si hubiera un registro central, claves en hardware (TPM, Secure
+Enclave) y listas de revocación distribuidas.
 
-## 9. Roadmap Post-1.E
+## Lo que no he comprobado
 
-### 9.1 Fase 2 (próximo sprint)
+- Las verificaciones por segundo de la tabla de algoritmos, los 25 ms frente a 0,15 ms con 50 plugins y los ~3 ms
+  por verificación son estimaciones de entonces; no guardé cómo las obtuve.
+- No he vuelto a contar las pruebas de firma de plugins contra las 34 de esta nota.
+- Las rutas `src/mod.ts:427-477` y `src/security/api-keys/types.ts:31-44` son de entonces; el loader está hoy en
+  `zenith-backend/src/security/plugin-signing/loader.ts`.
 
-- [ ] KmsSigner interface (AWS KMS, GCP KMS, Vault Transit).
-- [ ] Plugin permission enforcement cruzado con API key scopes.
-- [ ] Re-firma automática con un `zenith plugin re-sign` cuando el
-      trust store cambia.
-- [ ] Metric exposition (Prometheus) de los counters de verify.
+## Fuentes
 
-### 9.2 Fase 3 (largo plazo)
+Estándares:
 
-- [ ] Soporte para Sigstore/cosign como backend opcional.
-- [ ] Soporte para TUF metadata (cuando haya un registry central).
-- [ ] Hardware-backed keys (TPM, Secure Enclave) en el author side.
-- [ ] Plugin revocation lists distribuidas.
+- RFC 8032 — Edwards-Curve Digital Signature Algorithm (EdDSA): https://www.rfc-editor.org/rfc/rfc8032
+- RFC 8785 — JSON Canonicalization Scheme (JCS): https://www.rfc-editor.org/rfc/rfc8785
+- RFC 7468 — Textual Encodings of PKIX, PKCS, and CMS Structures: https://www.rfc-editor.org/rfc/rfc7468
+- W3C WebCrypto API, algoritmo Ed25519
 
----
-
-## 10. Referencias
-
-### Estándares
-
-- RFC 8032 — Edwards-Curve Digital Signature Algorithm (EdDSA)
-- RFC 8785 — JSON Canonicalization Scheme (JCS)
-- RFC 7468 — Textual Encodings of PKIX, PKCS, and CMS Structures
-- W3C WebCrypto API — Ed25519 algorithm definition
-
-### Patrones借鉴
+Proyectos en los que me fijé:
 
 - [Sigstore](https://www.sigstore.dev/) — keyless signing
 - [TUF (The Update Framework)](https://theupdateframework.io/) — roles separation
@@ -868,23 +709,13 @@ message de `importPublicRaw`.
 - [cargo](https://doc.rust-lang.org/cargo/reference/publishing.html) — registry signing
 - [go modules](https://go.dev/ref/mod#authenticating) — sumdb
 
-### Corporativas
+Recomendaciones:
 
 - [NIST SP 800-186](https://csrc.nist.gov/publications/detail/sp/800-186/final) — Recommendations for Discrete Logarithm-Based Cryptography
 - [OWASP Cryptographic Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
 - [SLSA v1.0](https://slsa.dev) — Supply-chain Levels for Software Artifacts (nivel 3 requiere firma)
 
-### Internas
+En Zenith:
 
-- [ADR-003 — API Keys](../adr/03-api-keys.md) — scopes compatibles con `plugin.permissions`
-- [ADR-002 — mTLS](../adr/02-mtls.md) — formato PEM similar
-- `src/mod.ts:427-477` — código del loader modificado
-- `src/security/api-keys/types.ts:31-44` — scopes reutilizables
-
----
-
-**Aprobado por:** Core Team
-**Implementado por:** @zuccadev-labs
-**Tests:** 34/34 pasando
-**LOC añadidos:** ~1300 (incluyendo tests)
-**LOC del CLI:** ~280
+- [ADR 003 — API keys](../adr/03-api-keys.md): los scopes compatibles con `plugin.permissions`.
+- [ADR 002 — mTLS](../adr/02-mtls.md): un formato PEM parecido.
