@@ -10,6 +10,7 @@ import {
   getSchema as codeSchemaFields,
   getSchemaOptions,
 } from "../../core/cloud-schema.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -22,6 +23,65 @@ const CLOSED_CLP = {
   addField: {},
   protectedFields: {},
 };
+
+const INDEX_NAME = /^[A-Za-z0-9_]{1,64}$/;
+const INDEX_FIELD = /^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z0-9_]{1,128}){0,7}$/;
+const INDEX_KINDS = new Set<unknown>([1, -1, "text", "2dsphere"]);
+
+const schemaError = (code: ZenithErrorCode, msg: string, status = 400) =>
+  new ZenithError(code, msg, status);
+
+/**
+ * Parse `indexes` (`{name: {field: 1 | -1 | "text" | "2dsphere"}}`), validated. A `{__op: "Delete"}` value (PUT)
+ * drops the index of that name. 105/102 for anything else.
+ */
+export function indexSpecs(
+  indexes: unknown,
+): Array<{ name: string; spec: Record<string, any> | null }> {
+  if (indexes === undefined || indexes === null) return [];
+  if (typeof indexes !== "object" || Array.isArray(indexes)) {
+    throw schemaError(ZenithErrorCode.INVALID_QUERY, "indexes must be an object.");
+  }
+  const out: Array<{ name: string; spec: Record<string, any> | null }> = [];
+  for (const [name, spec] of Object.entries(indexes as Record<string, any>)) {
+    if (!INDEX_NAME.test(name) || name === "_id_") {
+      throw schemaError(
+        ZenithErrorCode.INVALID_KEY_NAME,
+        `Invalid index name: ${JSON.stringify(name)}.`,
+      );
+    }
+    if (spec?.__op === "Delete") {
+      out.push({ name, spec: null });
+      continue;
+    }
+    const entries = spec && typeof spec === "object" && !Array.isArray(spec)
+      ? Object.entries(spec)
+      : [];
+    if (!entries.length || entries.length > 8) {
+      throw schemaError(ZenithErrorCode.INVALID_QUERY, `Index ${name} needs 1 to 8 fields.`);
+    }
+    for (const [field, kind] of entries) {
+      if (!INDEX_FIELD.test(field) || !INDEX_KINDS.has(kind)) {
+        throw schemaError(
+          ZenithErrorCode.INVALID_QUERY,
+          `Index ${name}: ${field} must be 1, -1, "text" or "2dsphere".`,
+        );
+      }
+    }
+    // objectId is stored as _id.
+    out.push({
+      name,
+      spec: Object.fromEntries(entries.map(([f, k]) => [f === "objectId" ? "_id" : f, k])),
+    });
+  }
+  return out;
+}
+
+/** A schema record as Parse answers it: `classLevelPermissions` (and `clp`, Zenith's older name, too). */
+export function parseSchema(schema: any): any {
+  if (!schema) return schema;
+  return { ...schema, classLevelPermissions: schema.clp ?? {} };
+}
 
 /** A class an engine trait defines with `defineTraitSchema`: its fields, options and owner. */
 interface TraitClass {
@@ -171,14 +231,80 @@ export const SchemaManagementTrait = createTraitDescriptor({
               addField: { "*": true },
               protectedFields: {},
             },
-          indexes: options.indexes || {},
+          indexes: {} as Record<string, any>,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
+        const specs = indexSpecs(options.indexes);
+        schemaRecord.indexes = Object.fromEntries(
+          specs.filter((s) => s.spec).map((s) => [s.name, s.spec]),
+        );
         traitApi.schemas.set(className, schemaRecord);
         await db.upsert("_SCHEMA", { className }, schemaRecord);
         loaded.delete(className);
+        await traitApi.applyIndexes(className, specs, schemaRecord.fields);
         return schemaRecord;
+      },
+
+      /**
+       * Creates (or drops) the declared indexes in the database, plus a `2dsphere` index on each GeoPoint field (the
+       * one `$nearSphere` needs). On a database adapter without indexes (ScyllaDB) they are only recorded.
+       */
+      applyIndexes: async (
+        className: string,
+        specs: Array<{ name: string; spec: Record<string, any> | null }>,
+        fields: Record<string, any> = {},
+      ) => {
+        if (typeof db.supports === "function" && !db.supports("createIndex")) return;
+        if (typeof db.createIndex !== "function") return;
+        for (const { name, spec } of specs) {
+          if (spec) await db.createIndex(className, spec, { name });
+          else await db.dropIndex(className, name).catch(() => {/* already gone */});
+        }
+        for (const [field, def] of Object.entries<any>(fields)) {
+          if (def?.type === "GeoPoint") await db.createIndex(className, { [field]: "2dsphere" });
+        }
+      },
+
+      /**
+       * Parse `DELETE /schemas/:className`: only an empty class (255 otherwise); removes its definition from _SCHEMA
+       * and drops its collection. System classes and classes defined in code cannot be deleted.
+       */
+      deleteClass: async (className: string) => {
+        if (traitApi.systemClasses.includes(className) || className.startsWith("_")) {
+          throw schemaError(
+            ZenithErrorCode.OPERATION_FORBIDDEN,
+            `Cannot delete system class ${className}.`,
+            403,
+          );
+        }
+        const stored = await db.findOne("_SCHEMA", { className });
+        if (!stored && codeSchema(className)) {
+          throw schemaError(
+            ZenithErrorCode.OPERATION_FORBIDDEN,
+            `${className} is defined in code; remove it there.`,
+            403,
+          );
+        }
+        const n = await db.count(className, {});
+        if (n > 0) {
+          throw schemaError(
+            ZenithErrorCode.CLASS_NOT_EMPTY,
+            `Class ${className} is not empty, contains ${n} objects, cannot drop schema.`,
+          );
+        }
+        if (stored) await db.delete("_SCHEMA", { className });
+        traitApi.schemas.delete(className);
+        loaded.delete(className);
+        if (typeof db.supports !== "function" || db.supports("dropClass")) {
+          await db.dropClass?.(className);
+          // The join collections of its Relations (Parse Server drops them too).
+          const all: string[] = await db.listClasses().catch(() => []);
+          for (const c of all) {
+            if (c.startsWith("_Join:") && c.endsWith(`:${className}`)) await db.dropClass?.(c);
+          }
+        }
+        return {};
       },
 
       addColumn: async (
@@ -339,120 +465,143 @@ export const SchemaManagementTrait = createTraitDescriptor({
       clp: { type: "Object" },
     });
 
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const classOf = (req: Request, ctx: any): string => {
+      const name = ctx?.params?.className ??
+        decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
+      if (typeof name !== "string" || !/^_?[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)) {
+        throw schemaError(ZenithErrorCode.INVALID_CLASS_NAME, `Invalid class name: ${name}.`);
+      }
+      return name;
+    };
+    const bodyOf = async (req: Request): Promise<Record<string, any>> => {
+      try {
+        const b = await req.json();
+        if (b && typeof b === "object" && !Array.isArray(b)) return b;
+      } catch (_e) { /* below */ }
+      throw schemaError(ZenithErrorCode.INVALID_JSON, "The body must be a JSON object.");
+    };
+    /** Parse's `classLevelPermissions`, or `clp` (Zenith's older name). */
+    const clpOf = (body: Record<string, any>) => body.classLevelPermissions ?? body.clp;
+    const classParam = [{
+      name: "className",
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    }];
+    const schemaBody = {
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: {
+              fields: { type: "object" },
+              classLevelPermissions: { type: "object" },
+              clp: { type: "object" },
+              indexes: { type: "object" },
+            },
+          },
+        },
+      },
+    };
+
     const schema_routes = [
       {
         method: "POST" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary: "Create or update a schema for a class",
-          parameters: [{
-            name: "className",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-          requestBody: {
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: { fields: { type: "object" }, clp: { type: "object" } },
-                },
-              },
-            },
-          },
+          summary:
+            "Create or replace the schema of a class (fields, classLevelPermissions, indexes)",
+          parameters: classParam,
+          requestBody: schemaBody,
         },
-        handler: async (req: Request) => {
-          const className = new URL(req.url).pathname.split("/")[2];
-          const body = await req.json() as { fields: Record<string, any>; clp?: any };
-          const schema = await traitApi.defineClass(className, body.fields, { clp: body.clp });
-          return new Response(JSON.stringify(schema), {
-            status: 200,
-            headers: { "content-type": "application/json" },
+        handler: async (req: Request, ctx: any) => {
+          const className = classOf(req, ctx);
+          const body = await bodyOf(req);
+          const schema = await traitApi.defineClass(className, body.fields ?? {}, {
+            clp: clpOf(body),
+            indexes: body.indexes,
           });
+          return json(parseSchema(schema));
         },
       },
       {
         method: "GET" as const,
         path: "/schemas/:className",
-        _openapi: {
-          summary: "Get the schema for a class",
-          parameters: [{
-            name: "className",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request) => {
-          const className = new URL(req.url).pathname.split("/")[2];
-          const schema = traitApi.getSchema(className);
+        _openapi: { summary: "Get the schema for a class", parameters: classParam },
+        handler: async (req: Request, ctx: any) => {
+          const className = classOf(req, ctx);
+          const schema = await traitApi.resolve(className);
           if (!schema) {
-            return new Response(JSON.stringify({ error: "schema not found" }), {
-              status: 404,
-              headers: { "content-type": "application/json" },
-            });
+            return json({
+              code: ZenithErrorCode.INVALID_CLASS_NAME,
+              error: `Class ${className} does not exist.`,
+            }, 404);
           }
-          return new Response(JSON.stringify(schema), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
+          return json(parseSchema(schema));
         },
       },
       {
         method: "GET" as const,
         path: "/schemas",
         _openapi: { summary: "List all registered schemas" },
-        handler: async () =>
-          new Response(JSON.stringify({ results: traitApi.listSchemas() }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
+        handler: async () => json({ results: traitApi.listSchemas().map(parseSchema) }),
       },
       {
         method: "PUT" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary: "Update a schema (add fields, modify CLP)",
-          parameters: [{
-            name: "className",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
+          summary:
+            'Update a schema: add fields (or remove them with {"__op": "Delete"}), classLevelPermissions, indexes',
+          parameters: classParam,
+          requestBody: schemaBody,
         },
-        handler: async (req: Request) => {
-          const className = new URL(req.url).pathname.split("/")[2];
-          const body = await req.json() as { fields?: Record<string, any>; clp?: any };
-          if (body.clp) await traitApi.setCLP(className, body.clp);
-          if (body.fields) {
-            for (const [fieldName, fieldDef] of Object.entries<any>(body.fields)) {
-              await traitApi.addColumn(className, fieldName, fieldDef.type, fieldDef);
-            }
+        handler: async (req: Request, ctx: any) => {
+          const className = classOf(req, ctx);
+          const body = await bodyOf(req);
+          await traitApi.resolve(className);
+          if (!traitApi.own(className)) {
+            return json({
+              code: ZenithErrorCode.INVALID_CLASS_NAME,
+              error: `Class ${className} does not exist.`,
+            }, 404);
           }
-          return new Response(JSON.stringify(traitApi.getSchema(className)), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
+          const specs = indexSpecs(body.indexes);
+          const clp = clpOf(body);
+          if (clp) await traitApi.setCLP(className, clp);
+          for (const [fieldName, fieldDef] of Object.entries<any>(body.fields ?? {})) {
+            if (fieldDef?.__op === "Delete") await traitApi.deleteColumn(className, fieldName);
+            else if (typeof fieldDef?.type !== "string") {
+              throw schemaError(ZenithErrorCode.INCORRECT_TYPE, `Field ${fieldName} needs a type.`);
+            } else await traitApi.addColumn(className, fieldName, fieldDef.type, fieldDef);
+          }
+          if (specs.length || body.fields) {
+            const schema = traitApi.own(className);
+            for (const { name, spec } of specs) {
+              if (spec) schema.indexes = { ...schema.indexes, [name]: spec };
+              else if (schema.indexes) delete schema.indexes[name];
+            }
+            schema.updatedAt = new Date().toISOString();
+            await db.upsert("_SCHEMA", { className }, schema);
+            loaded.delete(className);
+            await traitApi.applyIndexes(className, specs, body.fields ?? {});
+          }
+          return json(parseSchema(traitApi.getSchema(className)));
         },
       },
       {
         method: "DELETE" as const,
         path: "/schemas/:className",
         _openapi: {
-          summary: "Delete a schema definition (does not delete data)",
-          parameters: [{
-            name: "className",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
+          summary: "Delete an empty class: its schema and its collection (255 if it has objects)",
+          parameters: classParam,
         },
-        handler: async (req: Request) => {
-          const className = new URL(req.url).pathname.split("/")[2];
-          traitApi.schemas.delete(className);
-          return new Response(null, { status: 204 });
-        },
+        handler: async (req: Request, ctx: any) =>
+          json(await traitApi.deleteClass(classOf(req, ctx))),
       },
     ];
 

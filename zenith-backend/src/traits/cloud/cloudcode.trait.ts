@@ -68,7 +68,7 @@ export const CloudCodeTrait = createTraitDescriptor({
   summary:
     "Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).",
   // deno-lint-ignore no-explicit-any
-  create: (_deps: Record<string, any>) => {
+  create: (deps: Record<string, any>) => {
     const registeredFunctions = new Map<
       string,
       { fn: CloudFunctionHandler; validator?: CloudValidator }
@@ -282,6 +282,52 @@ export const CloudCodeTrait = createTraitDescriptor({
           addRoute("DELETE", path, handler, security),
       },
 
+      /**
+       * Starts the job `name` defined with `Zen.Cloud.job` (not a function: before, POST /jobs ran a function of
+       * that name). Like Parse Server, it records a `_JobStatus` (`running`, then `succeeded` or `failed`, with
+       * `message` from `request.message()`) and runs in the background. `null` when no job has that name.
+       */
+      startJob: async (
+        name: string,
+        params: Record<string, unknown> = {},
+      ): Promise<{ jobStatusId: string; done: Promise<void> } | null> => {
+        const handler = typeof name === "string" ? _cloudCodeRegistry.getJob(name) : undefined;
+        if (!handler) return null;
+        const db = deps.traits?.["db"];
+        const status = await db?.create?.("_JobStatus", {
+          jobName: name,
+          source: "api",
+          status: "running",
+          params,
+          startedAt: new Date().toISOString(),
+        });
+        const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
+        const record = (data: Record<string, unknown>) =>
+          status
+            ? db.update("_JobStatus", { objectId: jobStatusId }, data).catch(() => {})
+            : Promise.resolve();
+        const done = (async () => {
+          // Let the response go out first, as Parse does.
+          await new Promise((r) => setTimeout(r, 0));
+          try {
+            await handler({
+              params: params ?? {},
+              jobId: jobStatusId,
+              message: (msg: string) => void record({ message: String(msg) }),
+            });
+            await record({ status: "succeeded", finishedAt: new Date().toISOString() });
+          } catch (e) {
+            console.error(`[CloudCode] job ${name} failed:`, e);
+            await record({
+              status: "failed",
+              message: String((e as Error)?.message ?? e),
+              finishedAt: new Date().toISOString(),
+            });
+          }
+        })();
+        return { jobStatusId, done };
+      },
+
       listFunctions: () => {
         const traitFns = Array.from(registeredFunctions.keys());
         const globalFns = _cloudCodeRegistry.listFunctions();
@@ -484,8 +530,10 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/jobs/:jobName",
+        // Master key only (no `access`), as in Parse Server.
         _openapi: {
-          summary: "Enqueue a background job",
+          summary:
+            "Start a Cloud Code job (Zen.Cloud.job); its _JobStatus id comes in X-Parse-Job-Status-Id",
           parameters: [{ name: "jobName", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -493,24 +541,23 @@ export const CloudCodeTrait = createTraitDescriptor({
             },
           },
         },
-        handler: async (req: Request) => {
-          const jobName = new URL(req.url).pathname.split("/").pop();
-          const body = await req.json().catch(() => ({}));
-          if (!traitApi.listFunctions().includes(jobName!)) {
-            return new Response(JSON.stringify({ error: `job not found: ${jobName}` }), {
-              status: 404,
+        handler: async (req: Request, ctx: any) => {
+          const jobName = ctx?.params?.jobName ??
+            decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
+          const params = await req.json().catch(() => ({}));
+          const started = await traitApi.startJob(jobName, params);
+          if (!started) {
+            return new Response(JSON.stringify({ code: 141, error: "Invalid job." }), {
+              status: 400,
               headers: { "content-type": "application/json" },
             });
           }
-          const jobId = crypto.randomUUID();
-          setTimeout(async () => {
-            try {
-              await traitApi.run(jobName!, body, { master: true });
-            } catch { /* noop: background job */ }
-          }, 0);
-          return new Response(JSON.stringify({ jobId, status: "queued" }), {
-            status: 202,
-            headers: { "content-type": "application/json" },
+          return new Response(JSON.stringify({ jobStatusId: started.jobStatusId }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "X-Parse-Job-Status-Id": started.jobStatusId,
+            },
           });
         },
       },

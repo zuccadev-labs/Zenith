@@ -261,7 +261,7 @@ export type CloudAfterFindHandler = (
 
 /** Handler de un Background Job */
 export type CloudJobHandler = (
-  request: { params: Record<string, unknown>; message: (msg: string) => void },
+  request: { params: Record<string, unknown>; message: (msg: string) => void; jobId?: string },
 ) => Promise<void> | void;
 
 /** Validator para Cloud Functions y Triggers */
