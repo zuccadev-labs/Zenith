@@ -17,6 +17,12 @@ export interface FileUploadConfig {
   readonly allowedTypes?: readonly string[];
   /** Whether a request without a user, API key or master key may upload. Default `false`. */
   readonly allowAnonymous?: boolean;
+  /**
+   * Whether a new upload is public (`{"*": {r: true}}` besides its owner), as files are in Parse Server: whoever
+   * reads an object that points to it gets its URL. Default `false`: only the uploader (and whoever its ACL is later
+   * shared with, `PUT /zen/files/:name/acl`) gets a URL for it.
+   */
+  readonly publicRead?: boolean;
 }
 
 /** The limits once defaults are applied. */
@@ -24,6 +30,7 @@ export interface FileUploadPolicy {
   readonly maxBytes: number;
   readonly allowedTypes: ReadonlySet<string>;
   readonly allowAnonymous: boolean;
+  readonly publicRead: boolean;
 }
 
 export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -64,6 +71,7 @@ export function uploadPolicy(config: FileUploadConfig = {}): FileUploadPolicy {
     maxBytes,
     allowedTypes: new Set(types),
     allowAnonymous: config.allowAnonymous === true,
+    publicRead: config.publicRead === true,
   };
 }
 

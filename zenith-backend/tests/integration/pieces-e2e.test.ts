@@ -255,7 +255,7 @@ Deno.test({
       assertEquals(signed.status, 200, JSON.stringify(signed.body));
       // A signed URL is opened as is: no headers, the app id travels in the URL.
       const anon = async (path: string) => {
-        const req = new Request(`http://zenith.test${path}`);
+        const req = new Request(path.startsWith("http") ? path : `http://zenith.test${path}`);
         (req as any).__socketAddr = { hostname: "203.0.113.70" }; // anyone, from anywhere, no key
         return await app.handler!(req);
       };

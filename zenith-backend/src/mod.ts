@@ -528,10 +528,18 @@ export async function createZenithApp(
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
 
-    // Upload limits of POST /files/:filename. An invalid value stops the boot here.
-    const storage =
-      (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["storage"];
-    storage?.configure?.(config.files ?? {});
+    // Upload limits of POST /files/:filename and the public URL file links start with. An invalid value stops the
+    // boot here.
+    const storage = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, o?: { publicServerURL?: string }) => void }
+    >)["storage"];
+    storage?.configure?.(config.files ?? {}, { publicServerURL: config.publicServerURL });
+    if (storage && !config.publicServerURL && isProductionMode()) {
+      console.warn(
+        "[ZenithBoot] ⚠️ publicServerURL is not set: file URLs start with the origin each request arrived at (behind a TLS proxy that may be http://).",
+      );
+    }
 
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";

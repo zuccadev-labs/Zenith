@@ -5,7 +5,7 @@
  */
 import { assert, assertEquals, assertMatch, assertThrows } from "@std/assert";
 import { ZenithRouter } from "../../src/core/router.ts";
-import { FileStorageTrait } from "../../src/traits/storage/storage.trait.ts";
+import { FileStorageTrait, publicServerUrl } from "../../src/traits/storage/storage.trait.ts";
 import {
   contentRefusal,
   readLimited,
@@ -21,19 +21,23 @@ const USER = { appId: "app", auth: { userId: "u1" } } as any;
 const ANON = { appId: "app" } as any;
 const MASTER = { appId: "app", masterKey: true } as any;
 
-async function rig(files: Record<string, unknown> = {}) {
+async function rig(files: Record<string, unknown> = {}, opts: { publicServerURL?: string } = {}) {
   const dir = await Deno.makeTempDir({ prefix: "zenith-files-" });
   Deno.env.set("ZENITH_FILES_DIR", dir);
   const db = fakeDb();
   const caps = (FileStorageTrait as any).create({ traits: { db, acl: null, cloud: null } });
-  caps.storage.configure(files);
+  caps.storage.configure(files, opts);
   const router = new ZenithRouter();
   for (const r of caps["storage-routes"]) {
     router.on(r.method, r.path, r.handler, r.access ?? "master", r.scope);
   }
   const dispatch = router.dispatch();
   const call = (method: string, path: string, ctx: any, init: RequestInit = {}) =>
-    dispatch(new Request(`http://localhost${path}`, { method, ...init }), ctx);
+    dispatch(
+      // The URLs Zenith hands out are absolute; a path is relative to this test server.
+      new Request(path.startsWith("http") ? path : `http://localhost${path}`, { method, ...init }),
+      ctx,
+    );
   const cleanup = async () => {
     Deno.env.delete("ZENITH_FILES_DIR");
     await Deno.remove(dir, { recursive: true });
@@ -65,7 +69,10 @@ Deno.test("files - a signed-in user uploads: 201 with the Parse answer, a random
     const body = await res.json();
     assertMatch(body.name, /^[0-9a-f]{32}_my_photo\.png$/);
     // A signed URL the client opens without headers; GET /files/:filename by name is master-only.
-    assertMatch(body.url, /^\/files\/[^/]+\/[^?]+\?expires=\d+&sig=[0-9a-f]+&appId=app$/);
+    assertMatch(
+      body.url,
+      /^http:\/\/localhost\/files\/[^/]+\/[^?]+\?expires=\d+&sig=[0-9a-f]+&appId=app$/,
+    );
     assertEquals(res.headers.get("location"), body.url);
     const [rec] = db.rows["_File"];
     assertEquals(rec.name, body.name);
@@ -350,5 +357,65 @@ Deno.test("files - the owner shares a file through its ACL; the reader renews a 
     await keyOnlyRead.body?.cancel();
   } finally {
     await cleanup();
+  }
+});
+
+Deno.test("files - the upload URL is absolute (publicServerURL) and opens without headers", async () => {
+  const base = "https://api.example.test/parse";
+  const { call, cleanup } = await rig({}, { publicServerURL: `${base}/` });
+  try {
+    const res = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    const { url } = await res.json();
+    assertMatch(url, /^https:\/\/api\.example\.test\/parse\/files\/[^/]+\/[^?]+\?expires=\d+&/);
+    // What follows the public base is the route that serves it, to anyone, without headers.
+    const dl = await call("GET", url.slice(base.length), ANON);
+    assertEquals(dl.status, 200);
+    assertEquals(new Uint8Array(await dl.arrayBuffer()), PNG);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - without publicServerURL the URL starts with the request's origin and mount prefix", async () => {
+  const { call, cleanup } = await rig();
+  try {
+    const res = await call("POST", "/files/b.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png", "x-forwarded-prefix": "/parse" },
+    });
+    assertMatch((await res.json()).url, /^http:\/\/localhost\/parse\/files\//);
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - files.publicRead makes new uploads readable by anyone, besides their owner", async () => {
+  const { db, call, cleanup } = await rig({ publicRead: true });
+  try {
+    const res = await call("POST", "/files/a.png", USER, {
+      body: PNG,
+      headers: { "content-type": "image/png" },
+    });
+    assertEquals(res.status, 201);
+    assertEquals(db.rows["_File"][0].ACL, { "*": { r: true }, u1: { r: true, w: true } });
+  } finally {
+    await cleanup();
+  }
+});
+
+Deno.test("files - publicServerURL must be an http(s) URL without query or credentials", () => {
+  assertEquals(publicServerUrl(undefined), undefined);
+  assertEquals(publicServerUrl("https://x.test/parse/"), "https://x.test/parse");
+  for (const bad of ["/parse", "ftp://x.test", "https://x.test/?a=1", "https://u:p@x.test"]) {
+    let threw = false;
+    try {
+      publicServerUrl(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, bad);
   }
 });

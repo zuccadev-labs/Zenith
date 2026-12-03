@@ -27,6 +27,12 @@ export interface ZenithConfig {
   readonly clientKey?: string;
   /** Public URL of the server; used as the `servers` entry of the OpenAPI spec. */
   readonly serverURL: string;
+  /**
+   * The absolute URL clients reach this app at, mount path included (`https://api.example.com/parse`), as in Parse
+   * Server. File URLs start with it; without it they start with the origin each request arrived at. Set it in
+   * production behind a proxy that terminates TLS.
+   */
+  readonly publicServerURL?: string;
   /** HTTP port the server listens on (the default server uses 23614). */
   readonly port: number;
   /** Path of the cloud code module loaded at boot (`Zen.Cloud.define`, triggers, jobs). */

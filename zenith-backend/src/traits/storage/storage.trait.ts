@@ -60,6 +60,64 @@ export async function verifyFileSignature(
   return await timingSafeEqualString(await signFile(objectId, at), sig);
 }
 
+/** Life of the URLs Zenith hands out for files (upload answer and objects read back): one hour. */
+export const FILE_URL_SECONDS = 3600;
+/**
+ * Expiries are rounded up to this step, so reading the same object twice within it gives the same URL and a
+ * browser can cache the image. A URL then lives between FILE_URL_SECONDS and FILE_URL_SECONDS + this.
+ */
+export const FILE_URL_STEP_SECONDS = 900;
+
+/** When a URL handed out now expires: at least `seconds` from `nowMs`, rounded up to the step. */
+export function fileUrlExpiry(seconds = FILE_URL_SECONDS, nowMs = Date.now()): number {
+  const step = FILE_URL_STEP_SECONDS * 1000;
+  return Math.ceil((nowMs + seconds * 1000) / step) * step;
+}
+
+/**
+ * `publicServerURL` (Parse's name): the absolute URL clients reach this app at, mount path included
+ * (`https://api.example.com/parse`). Throws on anything else, so the app does not boot with it.
+ */
+export function publicServerUrl(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  let u: URL;
+  try {
+    u = new URL(String(raw));
+  } catch {
+    throw new Error(`publicServerURL: ${JSON.stringify(raw)} is not an absolute URL.`);
+  }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.search || u.hash || u.username) {
+    throw new Error(
+      "publicServerURL: an http(s) URL without query, fragment or credentials, such as https://api.example.com/parse.",
+    );
+  }
+  return u.href.replace(/\/+$/, "");
+}
+
+/** The mount prefix a trusted front sends (`X-Forwarded-Prefix`); only a plain path prefix is accepted. */
+function mountPrefix(req: Request): string {
+  const prefix = req.headers.get("x-forwarded-prefix") ?? "";
+  return /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
+}
+
+type Doc = Record<string, any>;
+
+/** The `{__type: "File"}` values inside `obj` (fields, arrays, nested and included objects), up to `depth`. */
+function fileRefs(obj: unknown, out: Doc[] = [], depth = 0): Doc[] {
+  if (depth > 8 || !obj || typeof obj !== "object") return out;
+  if (Array.isArray(obj)) {
+    for (const x of obj) fileRefs(x, out, depth + 1);
+    return out;
+  }
+  const o = obj as Doc;
+  if (o.__type === "File") {
+    out.push(o);
+    return out;
+  }
+  for (const v of Object.values(o)) fileRefs(v, out, depth + 1);
+  return out;
+}
+
 const fileError = (status: number, code: number, error: string) =>
   new Response(JSON.stringify({ code, error }), {
     status,
@@ -90,13 +148,73 @@ export const FileStorageTrait = createTraitDescriptor({
 
     // Upload limits (`files` in the app configuration): createZenithApp calls configure() at boot.
     let policy: FileUploadPolicy = uploadPolicy();
+    let publicBase: string | undefined;
+
+    /** `/files/<objectId>/<name>?expires=…&sig=…` for a `_File` record. */
+    const signedPath = async (file: Doc, expires: number) =>
+      `/files/${file.objectId}/${
+        encodeURIComponent(file.name)
+      }?expires=${expires}&sig=${await signFile(
+        file.objectId,
+        expires,
+      )}`;
+    /** The app id in the query: the pipeline requires it, and whoever opens a file URL sends no headers. */
+    const appQuery = (appId: unknown) =>
+      typeof appId === "string" && appId ? `&appId=${encodeURIComponent(appId)}` : "";
 
     const traitApi: any = {
       defaultBucket: "zenith-files",
 
-      /** Sets the upload limits; throws on an invalid configuration so the app does not boot with it. */
-      configure: (config: FileUploadConfig = {}) => {
+      /**
+       * Sets the upload limits and the public URL file links start with (`publicServerURL`); throws on an invalid
+       * configuration so the app does not boot with it.
+       */
+      configure: (config: FileUploadConfig = {}, opts: { publicServerURL?: string } = {}) => {
         policy = uploadPolicy(config);
+        publicBase = publicServerUrl(opts.publicServerURL);
+      },
+
+      /**
+       * Where the file URLs of a response start: `publicServerURL` when the app sets it; otherwise the origin the
+       * request arrived at plus its mount prefix (X-Forwarded-Prefix); without a request, a path from the root.
+       */
+      urlBase: (req?: Request): string => {
+        if (publicBase) return publicBase;
+        if (!req) return "";
+        return `${new URL(req.url).origin}${mountPrefix(req)}`;
+      },
+
+      /**
+       * Parse Server rewrites the `url` of every file it returns; Zenith does the same, with a signed URL that opens
+       * without headers (`<img src>`) for about an hour (fileUrlExpiry). Only for files whose `_File` ACL lets
+       * `caller` read them: any other file keeps its name and loses its `url`, so a client that writes someone
+       * else's file name into its own object gets nothing to download. The stored `url` is never trusted.
+       * Changes `objects` in place.
+       */
+      signFileFields: async (
+        objects: unknown[],
+        caller: { master: boolean; user: { objectId: string; roles: string[] } | null },
+        opts: { base?: string; appId?: string } = {},
+      ): Promise<void> => {
+        const refs = fileRefs(objects);
+        if (refs.length === 0) return;
+        const names = [
+          ...new Set(refs.map((r) => r.name).filter((n) => typeof n === "string" && n)),
+        ].slice(0, 1000) as string[];
+        const records: Doc[] = names.length
+          ? await db.find("_File", { name: { $in: names } }, { limit: names.length })
+          : [];
+        const byName = new Map(records.map((r) => [r.name as string, r]));
+        const expires = fileUrlExpiry();
+        const base = opts.base ?? publicBase ?? "";
+        for (const ref of refs) {
+          const record = byName.get(ref.name);
+          if (record && aclAllows(record.ACL, "r", caller)) {
+            ref.url = `${base}${await signedPath(record, expires)}${appQuery(opts.appId)}`;
+          } else {
+            delete ref.url;
+          }
+        }
       },
 
       /** The limits in force (maxBytes, allowedTypes, allowAnonymous). */
@@ -211,9 +329,7 @@ export const FileStorageTrait = createTraitDescriptor({
         const expires = Date.now() + Math.floor(expiresIn) * 1000;
         // HMAC-SHA256 truncated to 128 bits (core/crypto.ts). Before: sha256(data + key) with the key
         // "default" when FILE_SIGNING_KEY was missing, so anyone could sign a URL.
-        return `/files/${file.objectId}/${
-          encodeURIComponent(name)
-        }?expires=${expires}&sig=${await signFile(file.objectId, expires)}`;
+        return await signedPath(file, expires);
       },
 
       /** The file a signed URL points to, or null if the signature, expiry or name do not match. */
@@ -299,25 +415,24 @@ export const FileStorageTrait = createTraitDescriptor({
             contentType: type!,
             // Readable and writable by its owner only (and the master key): the ACL guards the _File
             // record. Contents are served by name to the master key or through a signed URL.
-            acl: owner ? { [owner]: { r: true, w: true } } : {},
+            // With files.publicRead, anyone may read it too (Parse's public files).
+            acl: {
+              ...(policy.publicRead ? { "*": { r: true } } : {}),
+              ...(owner ? { [owner]: { r: true, w: true } } : {}),
+            },
             metadata: {
               owner,
               originalName: raw.slice(0, 256),
               ...(ctx?.apiKey?.id ? { apiKeyId: ctx.apiKey.id } : {}),
             },
           });
-          // The Parse answer: name and URL, with the prefix the app is mounted under, as signed URLs.
-          // `url` opens without headers for an hour (a signed URL, like the ones /zen/files/:filename/url
-          // renews): GET /files/:filename by name stays master-only.
-          const prefix = req.headers.get("x-forwarded-prefix") ?? "";
-          const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
-          const signed = await traitApi.presignedUrl(file.name, 3600).catch(() => null);
-          const appQuery = typeof ctx?.appId === "string" && ctx.appId
-            ? `&appId=${encodeURIComponent(ctx.appId)}`
-            : "";
-          const url = signed
-            ? `${mount}${signed}${appQuery}`
-            : `${mount}/files/${encodeURIComponent(file.name)}`;
+          // The Parse answer: name and an absolute URL (publicServerURL, or the request's origin and mount
+          // prefix). `url` is signed and opens without headers for about an hour, so `file.url()` works in an
+          // <img>; reading an object back gives a fresh one (signFileFields). GET /files/:filename by name stays
+          // master-only.
+          const url = `${traitApi.urlBase(req)}${await signedPath(file, fileUrlExpiry())}${
+            appQuery(ctx?.appId)
+          }`;
           return new Response(JSON.stringify({ name: file.name, url }), {
             status: 201,
             headers: { "content-type": "application/json", location: url },
@@ -436,16 +551,12 @@ export const FileStorageTrait = createTraitDescriptor({
                 headers: { "content-type": "application/json" },
               });
             }
-            // Usable as is: with the prefix the app is mounted under (/parse in the multi-app server,
-            // which sends it as X-Forwarded-Prefix). Only a plain path prefix is accepted.
-            const prefix = req.headers.get("x-forwarded-prefix") ?? "";
-            const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
-            // The app id goes in the query: the pipeline requires it on every request, and whoever
-            // opens a signed URL sends no headers. Before, the URL answered 401.
-            const appId = typeof ctx?.appId === "string" && ctx.appId
-              ? `&appId=${encodeURIComponent(ctx.appId)}`
-              : "";
-            return new Response(JSON.stringify({ url: `${mount}${path}${appId}`, expiresIn }), {
+            // Usable as is: absolute, from publicServerURL or the request's origin with the prefix the app is
+            // mounted under (/parse in the multi-app server, which sends it as X-Forwarded-Prefix). The app id
+            // goes in the query: the pipeline requires it on every request, and whoever opens a signed URL sends
+            // no headers. Before, the URL answered 401.
+            const url = `${traitApi.urlBase(req)}${path}${appQuery(ctx?.appId)}`;
+            return new Response(JSON.stringify({ url, expiresIn }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
