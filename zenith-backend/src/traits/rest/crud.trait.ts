@@ -639,7 +639,7 @@ export const RestCrudTrait = createTraitDescriptor({
         let fields = extracted.data;
         await checkRelations(extracted.relations, caller);
         // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).
-        if (className === USER && !caller.master) fields = ownProfileWrite(fields);
+        if (className === USER && !caller.master) fields = ownProfileWrite(fields, existing);
         if (className === INSTALLATION && !caller.master) {
           fields = installationWrite(fields, caller, false);
           for (const k of ["installationId", "deviceType"]) {

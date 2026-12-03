@@ -43,9 +43,18 @@ export function isOwnProfile(obj: Doc | null, perm: "r" | "w", caller: Caller): 
   return obj.ACL === undefined || obj.ACL === null || aclAllows(obj.ACL, perm, caller);
 }
 
-/** The changes a user may make to its own profile; throws on any field it may not change. */
-export function ownProfileWrite(fields: Doc): Doc {
+/**
+ * The changes a user may make to its own profile; throws on any field it may not change. A protected field sent with
+ * the value it already has (an SDK that resends what it holds) is dropped, not refused: it changes nothing.
+ */
+export function ownProfileWrite(fields: Doc, existing: Doc = {}): Doc {
+  const out: Doc = { ...fields };
   for (const k of Object.keys(fields)) {
+    const guarded = ENGINE_AUTH_FIELDS.includes(k) || SERVER_USER_FIELDS.includes(k);
+    if (guarded && k in existing && JSON.stringify(fields[k]) === JSON.stringify(existing[k])) {
+      delete out[k];
+      continue;
+    }
     if (ENGINE_AUTH_FIELDS.includes(k)) {
       throw new ZenithError(
         ZenithErrorCode.COMMAND_UNAVAILABLE,
@@ -61,7 +70,7 @@ export function ownProfileWrite(fields: Doc): Doc {
       );
     }
   }
-  return fields;
+  return out;
 }
 
 /** A profile as a client sees it: no credentials, linked identities or internal (`_`) fields. */

@@ -197,6 +197,14 @@ Deno.test("own _User: credentials and server-owned fields are refused", async ()
   for (const body of [{ _rperm: ["*"] }, { "a.b": 1 }]) {
     assertEquals((await call(user("u1"), "PUT", "/users/u1", body)).status, 400);
   }
+  // An SDK that resends a protected field with the value it already has changes nothing: not refused.
+  const resent = await call(user("u1"), "PUT", "/users/u1", {
+    username: "ana",
+    emailVerified: false,
+    nickname: "b",
+  });
+  assertEquals(resent.status, 200, JSON.stringify(resent.body));
+  assertEquals(db.rows._User[0].nickname, "b");
   assertEquals(db.rows._User[0].emailVerified, false);
   assertEquals(db.rows._User[0].authData, { google: { id: "x" } });
 });
