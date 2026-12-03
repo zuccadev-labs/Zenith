@@ -179,3 +179,54 @@ Deno.test("email: anonymous callers and API keys without a session are refused",
   assertEquals((await call(anon, "GET", "/zen/email/threads")).status, 401);
   assertEquals((await call(keyOnly, "GET", "/zen/email/channels")).status, 403);
 });
+
+Deno.test("email: taking a shared channel back takes its threads and messages back, also for new mail", async () => {
+  const { call } = setup();
+  const ch = await mailbox(call, "u1", { ACL: { u2: { read: true, write: true } } });
+  const sent = await call(user("u1"), "POST", "/zen/email/send", {
+    channelId: ch.objectId,
+    to: ["c@example.test"],
+    subject: "Offer",
+    body: "secret",
+  });
+  assertEquals(sent.status, 201);
+  const thread = `/zen/email/threads/${sent.body.threadId}`;
+  assertEquals((await call(user("u2"), "GET", `${thread}/messages`)).status, 200);
+
+  const back = await call(user("u1"), "PUT", `/zen/email/channels/${ch.objectId}`, { ACL: {} });
+  assertEquals(back.status, 200);
+  assertEquals((await call(user("u2"), "GET", thread)).status, 404);
+  assertEquals((await call(user("u2"), "GET", `${thread}/messages`)).status, 404);
+  assertEquals((await call(user("u2"), "GET", "/zen/email/threads")).body.results, []);
+
+  // New mail with the same subject lands in the old thread, with the channel's current access.
+  await call(user("u1"), "POST", "/zen/email/send", {
+    channelId: ch.objectId,
+    to: ["c@example.test"],
+    subject: "Re: Offer",
+    body: "secret2",
+  });
+  assertEquals((await call(user("u2"), "GET", `${thread}/messages`)).status, 404);
+  const mine = await call(user("u1"), "GET", `${thread}/messages`);
+  assertEquals(mine.body.results.map((m: any) => m.bodyText), ["secret", "secret2"]);
+});
+
+Deno.test("email: a thread's messages are filtered by each message's own ACL", async () => {
+  const { call, db } = setup();
+  const ch = await mailbox(call, "u1", { ACL: { u2: { read: true } } });
+  const sent = await call(user("u1"), "POST", "/zen/email/send", {
+    channelId: ch.objectId,
+    to: ["c@example.test"],
+    subject: "Hello",
+    body: "visible",
+  });
+  await db.create("EmailMessage", {
+    threadId: sent.body.threadId,
+    channelId: ch.objectId,
+    bodyText: "private",
+    sentAt: new Date().toISOString(),
+    ACL: { u1: { read: true, write: true } },
+  });
+  const theirs = await call(user("u2"), "GET", `/zen/email/threads/${sent.body.threadId}/messages`);
+  assertEquals(theirs.body.results.map((m: any) => m.bodyText), ["visible"]);
+});

@@ -328,6 +328,25 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       ...(channel?.workspaceId ? { workspaceId: channel.workspaceId } : {}),
     });
 
+    /**
+     * Gives every thread and message of `channelId` the channel's ACL and workspace. Who may read a channel's mail
+     * is who may read the channel: before, sharing a channel and then taking it back left the threads and messages
+     * already written readable by the user it was taken from, and new mail kept landing in those threads.
+     */
+    async function propagateAccess(
+      channelId: string,
+      access: { ACL?: unknown; workspaceId?: unknown },
+    ) {
+      const patch: Record<string, unknown> = {};
+      if ("ACL" in access) patch.ACL = access.ACL;
+      if ("workspaceId" in access) patch.workspaceId = access.workspaceId ?? null;
+      if (!Object.keys(patch).length) return;
+      for (const cls of ["MessageThread", "EmailMessage"]) {
+        const rows: any[] = await db.find(cls, { channelId });
+        for (const row of rows) await db.update(cls, { objectId: row.objectId }, patch);
+      }
+    }
+
     /** The access of a channel's owner, for work the server does on its behalf (a sync, a send). */
     const ownerAccess = (channel: any) => {
       const ownerId = userIdOf(channel ?? {}, "createdBy");
@@ -365,7 +384,18 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       const channelId = channel.objectId;
       const baseSubject = subject.replace(/^(re:|fwd?:)\s*/i, "").trim();
       const existing = await db.find("MessageThread", { channelId, subject: baseSubject });
-      if (existing[0]) return existing[0];
+      if (existing[0]) {
+        // A thread written before the channel's access last changed takes the channel's current one.
+        const current = inherited(channel);
+        if (JSON.stringify(existing[0].ACL ?? null) !== JSON.stringify(current.ACL ?? null)) {
+          await db.update("MessageThread", { objectId: existing[0].objectId }, {
+            ACL: current.ACL ?? null,
+            workspaceId: current.workspaceId ?? null,
+          });
+          return { ...existing[0], ACL: current.ACL, workspaceId: current.workspaceId };
+        }
+        return existing[0];
+      }
       return db.create("MessageThread", {
         subject: baseSubject,
         channelId,
@@ -599,7 +629,15 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           checkWorkspace(a, workspaceId);
           patch.workspaceId = workspaceId;
         }
-        return db.update("EmailChannel", { objectId }, { ...patch, updatedAt: now() });
+        const updated = await db.update("EmailChannel", { objectId }, {
+          ...patch,
+          updatedAt: now(),
+        });
+        await propagateAccess(objectId, {
+          ...("ACL" in patch ? { ACL: patch.ACL } : {}),
+          ...("workspaceId" in patch ? { workspaceId: patch.workspaceId } : {}),
+        });
+        return updated;
       },
       async deleteChannel(objectId: string, ctx: any = { master: true }) {
         const a = await accessOf(db, ctx);
@@ -660,9 +698,11 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       // Messages
       async listMessages(threadId: string, q: Record<string, any>, ctx: any = { master: true }) {
-        await recordFor(db, "MessageThread", threadId, await accessOf(db, ctx));
+        const a = await accessOf(db, ctx);
+        await recordFor(db, "MessageThread", threadId, a);
         const { limit, skip } = parsePage(q);
-        const all = await db.find("EmailMessage", { threadId });
+        // Each message by its own ACL too: reading the thread is not enough.
+        const all = await db.find("EmailMessage", readQuery({ threadId }, a));
         return { results: sortResults(all, "sentAt").slice(skip, skip + limit), total: all.length };
       },
 
