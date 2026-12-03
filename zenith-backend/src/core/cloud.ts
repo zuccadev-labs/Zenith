@@ -21,6 +21,7 @@ import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
 import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
+import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
@@ -883,6 +884,11 @@ function liveQueryOf(
   return typeof app?.liveQuery?.publish === "function" ? app.liveQuery : null;
 }
 
+/** A Zen.DB write to `_Role` changes who holds which role: the cached role sets of this process are stale. */
+function rolesChanged(className: string): void {
+  if (className === "_Role") invalidateRoleCaches();
+}
+
 /** Tells LiveQuery about a Zen.DB write, as the CRUD does; a failure never fails the write. */
 function publishLiveQuery(
   options: { targetAppId?: string } | undefined,
@@ -944,16 +950,13 @@ export const ZenDB: ZenDBAPI = {
    * para garantizar que objetos con `_rperm: ["role:Admin"]` sean accesibles.
    */
   _getUserRoles: async (userId: string): Promise<string[]> => {
-    // Devuelve lista de role-strings (ej. ["role:Admin", "role:Editor"])
+    // Role strings (["role:Admin", "role:Editor"]): the same resolver as the HTTP pipeline (security/roles.ts),
+    // inherited roles included. Before, only the roles listing the user directly counted here.
     try {
-      const adapter = ZenDB.getAdapter();
-      // Los roles en _Role tienen un campo 'users' con Relation a _User
-      const roles = await adapter.find("_Role", {
-        where: { "users": { $elemMatch: { objectId: userId } } },
-      });
-      return (roles || []).map((r: any) => `role:${r.name}`);
+      const names = await roleResolverFor(ZenDB.getAdapter()).rolesOf(userId);
+      return names.map((n) => `role:${n}`);
     } catch (_e) {
-      return []; // Fail-safe: si no se pueden leer roles, no bloquear
+      return []; // Fewer roles only ever means fewer permissions (ACL and CLP are allow-lists).
     }
   },
 
@@ -1094,6 +1097,7 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
     const created = await adapter.insert(className, applySchema(className, document));
+    rolesChanged(className);
     publishLiveQuery(options, "create", className, created);
     return created;
   },
@@ -1125,6 +1129,7 @@ export const ZenDB: ZenDBAPI = {
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
     const updated = await adapter.update(className, id, document);
+    rolesChanged(className);
     publishLiveQuery(options, "update", className, updated, original);
     return updated;
   },
@@ -1159,6 +1164,7 @@ export const ZenDB: ZenDBAPI = {
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
     const updated = await adapter.updateIf(className, id, conditions, document);
+    rolesChanged(className);
     if (updated) publishLiveQuery(options, "update", className, updated, original);
     return updated;
   },
@@ -1186,6 +1192,7 @@ export const ZenDB: ZenDBAPI = {
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
     await adapter.delete(className, id);
+    rolesChanged(className);
     if (original) publishLiveQuery(options, "delete", className, original);
   },
 };

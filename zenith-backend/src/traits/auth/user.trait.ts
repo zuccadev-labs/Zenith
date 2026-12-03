@@ -9,6 +9,7 @@ import {
   type FacadeOptions,
   userRoutes,
 } from "./engine-auth.ts";
+import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -60,6 +61,12 @@ export const UserManagementTrait = createTraitDescriptor({
     const authentication = {
       /** Pipeline hook: identity for a session token or an access token, `null` if not proven. */
       verifySession: async (token: string) => (facade ? await facade.verifySession(token) : null),
+      /**
+       * Pipeline hook: the `_Role` names of a verified user, inherited ones included (security/roles.ts). They
+       * join `ctx.auth.roles`, so ACL `role:<name>`, CLP rules and Cloud Code validators see them.
+       */
+      resolveUserRoles: (userId: string) =>
+        roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
     };
 
     const routes = userRoutes(current).map((r) => ({

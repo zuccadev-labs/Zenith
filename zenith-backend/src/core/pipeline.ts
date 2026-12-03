@@ -10,7 +10,7 @@
  */
 
 import type { ZenithRequestContext } from "./types.ts";
-import { ZenithError, ZenithErrors } from "./errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import type { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { extractAndVerifyKey, PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
@@ -345,40 +345,52 @@ export function validateAppId(validAppId: string): PipelineStep {
 export function resolveAuthentication(authService: any): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     const token = extractSessionToken(req, ctx);
+    if (!token) return ctx;
 
-    if (token) {
-      try {
-        // `await`: verifySession is asynchronous (engine-auth sessions); a sync result passes through.
-        const payload = await authService?.verifySession?.(token);
-        if (payload && payload.sub) {
-          const userId = payload.sub as string;
-          // Resolver recursivamente los roles (Jerarquía de Roles de Fase 16)
-          let roles = payload.roles || [];
-          if (authService.resolveUserRoles) {
-            const inheritedRoles = await authService.resolveUserRoles(userId);
-            roles = Array.from(new Set([...roles, ...inheritedRoles]));
-          }
-
-          return {
-            ...ctx,
-            auth: {
-              userId,
-              roles,
-              groups: payload.groups ?? [],
-              scope: payload.scope,
-              clientId: payload.clientId,
-              sessionId: payload.sessionId,
-              actor: payload.actor,
-              via: payload.via,
-            },
-          };
-        }
-      } catch (_e) {
-        // Token inválido o expirado. Se ignora, quedando como 'anónimo'.
-        // Si el ACL exige auth, fallará luego.
-      }
+    let payload: any;
+    try {
+      // `await`: verifySession is asynchronous (engine-auth sessions); a sync result passes through.
+      payload = await authService?.verifySession?.(token);
+    } catch (_e) {
+      // Token inválido o expirado. Se ignora, quedando como 'anónimo'.
+      // Si el ACL exige auth, fallará luego.
+      return ctx;
     }
-    return ctx;
+    if (!payload || !payload.sub) return ctx;
+    const userId = payload.sub as string;
+
+    // The user's `_Role` roles, inherited ones included (security/roles.ts), once per request. A failure to read
+    // them fails the request (503) instead of going on without them: before, the hook existed but nothing
+    // implemented it, and a silent "no roles" would hide why a role-protected object went missing.
+    let roles: string[] = (payload.roles || []).map(String);
+    if (typeof authService?.resolveUserRoles === "function") {
+      let inherited: string[];
+      try {
+        inherited = await authService.resolveUserRoles(userId);
+      } catch (e) {
+        console.error("[pipeline] resolving the user's roles failed:", e);
+        throw new ZenithError(
+          ZenithErrorCode.CONNECTION_FAILED,
+          "The user's roles could not be read right now. Try again.",
+          503,
+        );
+      }
+      roles = Array.from(new Set([...roles, ...(inherited ?? []).map(String)]));
+    }
+
+    return {
+      ...ctx,
+      auth: {
+        userId,
+        roles,
+        groups: payload.groups ?? [],
+        scope: payload.scope,
+        clientId: payload.clientId,
+        sessionId: payload.sessionId,
+        actor: payload.actor,
+        via: payload.via,
+      },
+    };
   };
 }
 

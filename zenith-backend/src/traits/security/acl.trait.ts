@@ -2,6 +2,7 @@
  * Parse Server-compatible ACL (Access Control List) and CLP (Class-Level Permissions) enforcement. Role inheritance, public read/write, per-user grants, master key bypass.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { invalidateRoleCaches, RoleResolver } from "../../security/roles.ts";
 
 /**
  * @barrits-trait ZenithACL
@@ -22,9 +23,11 @@ export const ACLTrait = createTraitDescriptor({
     "Parse Server-compatible ACL (Access Control List) and CLP (Class-Level Permissions) enforcement. Role inheritance, public read/write, per-user grants, master key bypass.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const roles = new RoleResolver((where, limit) => db.find("_Role", where, { limit }));
 
     const traitApi: any = {
-      roleCache: new Map<string, Set<string>>(),
+      /** The per-user role cache (security/roles.ts). */
+      roleCache: roles,
 
       checkRead: (aclPolicy: any, user: any): boolean => {
         if (!aclPolicy) return true;
@@ -68,26 +71,11 @@ export const ACLTrait = createTraitDescriptor({
         return false;
       },
 
-      resolveRoles: async (userId: string): Promise<string[]> => {
-        if (traitApi.roleCache.has(userId)) return Array.from(traitApi.roleCache.get(userId)!);
-        const roles = await db.find("_Role", {
-          users: { __type: "Pointer", className: "_User", objectId: userId },
-        });
-        const roleNames: string[] = [];
-        for (const role of roles) {
-          roleNames.push(role.name);
-          if (role.roles) {
-            for (const sub of role.roles) roleNames.push(sub.name || sub);
-          }
-        }
-        traitApi.roleCache.set(userId, new Set(roleNames));
-        return roleNames;
-      },
+      /** The user's `_Role` names, inherited ones included: the same resolver as the pipeline (security/roles.ts). */
+      resolveRoles: (userId: string): Promise<string[]> => roles.rolesOf(userId),
 
-      clearCache: (userId?: string) => {
-        if (userId) traitApi.roleCache.delete(userId);
-        else traitApi.roleCache.clear();
-      },
+      /** Forgets cached role sets (every user: inheritance makes one user's change reach others). */
+      clearCache: (_userId?: string) => invalidateRoleCaches(),
 
       createRole: async (name: string, acl: any = { "*": { r: true } }, roles: string[] = []) => {
         const role = await db.create("_Role", {
@@ -108,7 +96,7 @@ export const ACLTrait = createTraitDescriptor({
           users.push({ __type: "Pointer", className: "_User", objectId: userId });
           await db.update("_Role", { objectId: role.objectId }, { users });
         }
-        traitApi.clearCache(userId);
+        traitApi.clearCache();
       },
     };
 

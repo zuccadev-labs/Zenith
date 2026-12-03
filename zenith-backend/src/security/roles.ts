@@ -1,0 +1,135 @@
+/**
+ * @module @zenith/security/roles
+ *
+ * Parse `_Role` membership: the role names a user holds, directly (`users` of a role) or by inheritance (a role
+ * listed in another role's `roles` passes that role on to its members, as in Parse Server). The HTTP pipeline
+ * resolves them once per request (`resolveUserRoles`, core/pipeline.ts), so ACL entries `role:<name>`, CLP rules and
+ * the Cloud Code validators (`requireAnyUserRoles`, `requireAllUserRoles`) see them; `Zen.DB` reads the same ones.
+ *
+ * Storage: `users` and `roles` are arrays of pointers (`{__type: "Pointer", className, objectId}`), which is what
+ * `PUT /roles/:id` with `{"users": {"__op": "AddUnique", "objects": [pointer]}}` writes.
+ *
+ * Limits, so a hostile or broken role graph cannot make every request expensive:
+ * - inheritance is followed {@link MAX_ROLE_DEPTH} levels up; cycles are cut by remembering the roles seen;
+ * - at most {@link MAX_ROLES} roles per user; past that the rest are dropped with a warning (fewer roles only ever
+ *   means fewer permissions: ACL and CLP are allow-lists);
+ * - results are cached {@link ROLE_CACHE_MS} per user in each process, at most {@link ROLE_CACHE_ENTRIES} users;
+ *   a write to `_Role` through Zenith clears every cache of the process ({@link invalidateRoleCaches}), and other
+ *   instances see it when their entry expires.
+ */
+
+type Doc = Record<string, unknown>;
+
+/** Reads `_Role` documents matching a Mongo-style `where`, at most `limit`. */
+export type RoleFinder = (where: Doc, limit: number) => Promise<Doc[]>;
+
+/** Levels of `roles` inheritance followed above the roles a user is directly in. */
+export const MAX_ROLE_DEPTH = 8;
+/** Roles one user may hold, inherited ones included. */
+export const MAX_ROLES = 500;
+/** How long a user's roles are reused in one process. Same order as the session cache (5 s). */
+export const ROLE_CACHE_MS = 5_000;
+/** Users whose roles one process remembers. */
+export const ROLE_CACHE_ENTRIES = 10_000;
+
+/** Bumped by every `_Role` write in this process: entries cached under an older generation are stale. */
+let generation = 0;
+
+/** Forgets every cached role set of this process. Called after any write to `_Role`. */
+export function invalidateRoleCaches(): void {
+  generation++;
+}
+
+const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+const idOf = (d: Doc) => (typeof d.objectId === "string" ? d.objectId : null);
+
+/** The role names `userId` holds, following `roles` inheritance with the limits above. Uncached. */
+export async function resolveRoleNames(
+  find: RoleFinder,
+  userId: string,
+  warn: (msg: string) => void = (m) => console.warn(`[roles] ${m}`),
+): Promise<string[]> {
+  if (typeof userId !== "string" || !userId) return [];
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  const take = (docs: Doc[]): string[] => {
+    const fresh: string[] = [];
+    for (const d of docs) {
+      const id = idOf(d);
+      if (!id || seen.has(id)) continue;
+      if (seen.size >= MAX_ROLES) {
+        warn(`user ${userId} holds more than ${MAX_ROLES} roles; the rest are ignored`);
+        break;
+      }
+      seen.add(id);
+      fresh.push(id);
+      if (typeof d.name === "string" && ROLE_NAME.test(d.name)) names.add(d.name);
+    }
+    return fresh;
+  };
+
+  let frontier = take(await find({ "users.objectId": userId }, MAX_ROLES + 1));
+  for (let depth = 0; frontier.length > 0 && seen.size < MAX_ROLES; depth++) {
+    if (depth >= MAX_ROLE_DEPTH) {
+      warn(`role inheritance of user ${userId} is deeper than ${MAX_ROLE_DEPTH} levels; cut there`);
+      break;
+    }
+    // Parents: the roles that list one of the frontier's roles in their `roles`.
+    frontier = take(await find({ "roles.objectId": { $in: frontier } }, MAX_ROLES + 1));
+  }
+  return [...names].sort();
+}
+
+/** {@link resolveRoleNames} behind a bounded, short-lived per-user cache. */
+export class RoleResolver {
+  readonly #find: RoleFinder;
+  readonly #ttl: number;
+  readonly #max: number;
+  readonly #cache = new Map<string, { roles: string[]; until: number; gen: number }>();
+
+  constructor(find: RoleFinder, opts: { ttlMs?: number; maxEntries?: number } = {}) {
+    this.#find = find;
+    this.#ttl = opts.ttlMs ?? ROLE_CACHE_MS;
+    this.#max = opts.maxEntries ?? ROLE_CACHE_ENTRIES;
+  }
+
+  /** The role names of `userId`. A database failure is thrown, never answered as "no roles". */
+  async rolesOf(userId: string): Promise<string[]> {
+    const hit = this.#cache.get(userId);
+    if (hit && hit.gen === generation && hit.until > Date.now()) return [...hit.roles];
+    this.#cache.delete(userId);
+    const gen = generation;
+    const roles = await resolveRoleNames(this.#find, userId);
+    // A _Role write while this was resolving makes the answer stale: use it for this request, do not keep it.
+    if (gen === generation) {
+      if (this.#cache.size >= this.#max) {
+        const oldest = this.#cache.keys().next().value;
+        if (oldest !== undefined) this.#cache.delete(oldest);
+      }
+      this.#cache.set(userId, { roles, until: Date.now() + this.#ttl, gen });
+    }
+    return [...roles];
+  }
+
+  /** Entries held now (tests). */
+  get size(): number {
+    return this.#cache.size;
+  }
+}
+
+/** The shape of `database-crud` the resolver reads through. */
+export interface RoleCrud {
+  find(collection: string, query: { where?: Doc; limit?: number }): Promise<Doc[]>;
+}
+
+const byCrud = new WeakMap<object, RoleResolver>();
+
+/** One resolver per database adapter, shared by the pipeline and `Zen.DB` so both see the same roles. */
+export function roleResolverFor(crud: RoleCrud): RoleResolver {
+  let r = byCrud.get(crud);
+  if (!r) {
+    r = new RoleResolver((where, limit) => crud.find("_Role", { where, limit }));
+    byCrud.set(crud, r);
+  }
+  return r;
+}
