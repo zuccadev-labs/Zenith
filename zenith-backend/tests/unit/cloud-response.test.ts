@@ -113,3 +113,26 @@ Deno.test("cloud response: success/error after the function returned are ignored
     console.error = original;
   }
 });
+
+Deno.test("cloud response: an unexpected error is logged, and the client gets a generic message", async () => {
+  const { cloud, call } = boot();
+  cloud.define("crash", () => {
+    throw new TypeError("connect ECONNREFUSED 10.0.0.12:27017 (secret detail)");
+  });
+  cloud.define("meant", () => {
+    throw new ZenithError(ZenithErrorCode.VALIDATION_ERROR, "Title is required", 400);
+  });
+  const logged: unknown[] = [];
+  const error = console.error;
+  console.error = (...a: unknown[]) => logged.push(a.map(String).join(" "));
+  try {
+    assertEquals(await call("crash"), {
+      status: 400,
+      body: { code: 141, error: "Cloud function failed." },
+    });
+  } finally {
+    console.error = error;
+  }
+  assertEquals(JSON.stringify(logged).includes("ECONNREFUSED"), true);
+  assertEquals((await call("meant")).body, { code: 142, error: "Title is required" });
+});

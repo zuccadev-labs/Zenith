@@ -22,7 +22,7 @@ import { accessOf, listQuery, readQuery, recordFor } from "../rest/owned-records
 import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
-import { defineTraitClasses } from "../../core/trait-utils.ts";
+import { defineTraitClasses, errRes } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
@@ -155,13 +155,8 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function errorResponse(err: any): Response {
-  const status = typeof err?.httpStatus === "number" ? err.httpStatus : 500;
-  return new Response(
-    JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
-    { status, headers: { "content-type": "application/json" } },
-  );
-}
+/** A ZenithError as its Parse error; anything else a generic 500, logged (core/trait-utils.ts). */
+const errorResponse = errRes;
 
 /** Creates with the class definition of ERP_SCHEMAS: its defaults, and its required fields (142). */
 function createWith(

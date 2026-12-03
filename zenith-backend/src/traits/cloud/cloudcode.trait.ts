@@ -20,6 +20,7 @@ import {
 } from "../../core/cloud.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
+import { ZenithError } from "../../core/errors.ts";
 import {
   checkValidator,
   CloudValidationError,
@@ -512,8 +513,16 @@ export const CloudCodeTrait = createTraitDescriptor({
             if (e instanceof CloudValidationError) {
               return json(400, { code: e.code, error: e.message });
             }
-            const code = Number.isInteger(err.code) ? err.code! : 141;
-            return json(400, { code, error: err.message ?? "Cloud function failed." });
+            // The message goes back only when the function meant it for the client: a ZenithError, or an error that
+            // carries a Parse code (Parse.Error, response.error, an unknown function). Anything else (a TypeError, a
+            // driver error) is logged and answered with a generic message: before, its text (queries, hosts, stack
+            // details) reached any caller.
+            if (e instanceof ZenithError || Number.isInteger(err.code)) {
+              const code = Number.isInteger(err.code) ? err.code! : 141;
+              return json(400, { code, error: err.message ?? "Cloud function failed." });
+            }
+            console.error(`[Cloud:${functionName}] failed:`, e);
+            return json(400, { code: 141, error: "Cloud function failed." });
           }
         },
       },

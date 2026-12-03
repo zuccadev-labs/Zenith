@@ -18,12 +18,22 @@ export function jsonRes(body: unknown, status = 200): Response {
   });
 }
 
-/** Error serializado estilo Parse-Server */
+/**
+ * An error as a Parse-style response. An error the code meant for the client (a ZenithError, or any error with a
+ * numeric `httpStatus`) goes back with its code and message. Anything else is logged and answered with a generic
+ * 500: before, the message of any failure (a driver error, a host, a stack detail) reached the client.
+ */
 export function errRes(err: any): Response {
-  const status = typeof err?.httpStatus === "number" ? err.httpStatus : 500;
+  if (typeof err?.httpStatus === "number") {
+    return new Response(
+      JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
+      { status: err.httpStatus, headers: { "content-type": "application/json" } },
+    );
+  }
+  console.error("[Zenith] request failed:", err);
   return new Response(
-    JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
-    { status, headers: { "content-type": "application/json" } },
+    JSON.stringify({ code: 1, error: "Internal server error." }),
+    { status: 500, headers: { "content-type": "application/json" } },
   );
 }
 

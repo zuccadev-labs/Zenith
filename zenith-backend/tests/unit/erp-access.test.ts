@@ -95,3 +95,18 @@ Deno.test("erp: writes, stock, fulfilment, invoicing and payroll stay with the m
   assertEquals((await call(anon, "GET", "/zen/erp/orders")).status, 401);
   assertEquals((await call(keyOnly, "GET", "/zen/erp/orders")).status, 403);
 });
+
+Deno.test("erp: an unexpected failure is a generic 500; the detail stays in the log", async () => {
+  const { call, db } = setup();
+  db.find = () =>
+    Promise.reject(new Error("connection to 10.0.0.12:27017 refused (secret detail)"));
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const r = await call(master, "GET", "/zen/erp/products");
+    assertEquals([r.status, r.body], [500, { code: 1, error: "Internal server error." }]);
+  } finally {
+    console.error = quiet;
+  }
+  assertEquals((await call(master, "GET", "/zen/erp/products/missing")).status, 404);
+});

@@ -146,7 +146,14 @@ Deno.test("cloud functions: access per function, Parse error codes, validators o
   });
   // response.error(141, …) and a thrown error: HTTP 400 with the Parse code (141 used to crash new Response).
   assertEquals(await call("fails", master), { status: 400, body: { code: 141, error: "nope" } });
-  assertEquals(await call("throws", {}), { status: 400, body: { code: 141, error: "boom" } });
+  // A plain Error is not meant for the client: logged, generic message (its text could be a driver detail).
+  const quiet = console.error;
+  console.error = () => {};
+  assertEquals(await call("throws", {}), {
+    status: 400,
+    body: { code: 141, error: "Cloud function failed." },
+  });
+  console.error = quiet;
 });
 
 Deno.test("cloud triggers: Zen.Cloud triggers run (with their validators); afterFind may replace results", async () => {
