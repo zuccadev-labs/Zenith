@@ -151,7 +151,13 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         const { tokenHash: _hash, ...safe } = invitation;
         return { ...safe, inviteUrl: `/zen/workspace/invitations/accept?token=${token}` };
       },
-      async acceptInvitation(token: string, userId: string) {
+      /**
+       * Accepts an invitation for `userId`. With `forUser` (a user accepting through the route), the user's email
+       * in `_User` must be the invited one, case aside: before, anyone holding the link (a forwarded email, a
+       * shared screen, a log) joined the workspace with the invited role. The master key and server code may name
+       * any user.
+       */
+      async acceptInvitation(token: string, userId: string, opts: { forUser?: boolean } = {}) {
         if (typeof token !== "string" || !token) {
           throw ZenithErrors.validationFailed("token es obligatorio.");
         }
@@ -167,6 +173,16 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (new Date(inv.expiresAt) < new Date()) {
           await db.update("WorkspaceInvitation", { objectId: inv.objectId }, { status: "expired" });
           throw ZenithErrors.invalidRequest("La invitación ha expirado.");
+        }
+        if (opts.forUser) {
+          const profile = await db.read("_User", userId).catch(() => null);
+          const email = typeof profile?.email === "string"
+            ? profile.email.trim().toLowerCase()
+            : "";
+          if (!email || email !== String(inv.email ?? "").trim().toLowerCase()) {
+            // The invitation stays pending: its rightful user may still accept it.
+            throw ZenithErrors.forbidden("This invitation was sent to another email address.");
+          }
         }
         // Already a member: the invitation is used up, the membership stays as it is (no second row).
         const [already] = await db.find("WorkspaceMember", {
@@ -362,7 +378,11 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           try {
             const b = await req.json();
-            return jsonRes(await api.acceptInvitation(b.token, invitedMember(b, ctx)));
+            return jsonRes(
+              await api.acceptInvitation(b.token, invitedMember(b, ctx), {
+                forUser: ctx?.master !== true,
+              }),
+            );
           } catch (e) {
             return errRes(e);
           }

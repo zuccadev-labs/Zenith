@@ -78,6 +78,7 @@ Deno.test("workspace: a user accepts only for themselves; the master key may nam
       ctx,
     ) as Promise<Response>;
   const ana = { user: { objectId: "u1" } };
+  (db.rows._User ??= []).push({ objectId: "u1", email: "Ana@Example.com" });
 
   const someoneElse = await post({ token: await tokenOf(), userId: "u2" }, ana);
   assertEquals(someoneElse.status, 403, "a token does not sign up someone else");
@@ -96,4 +97,28 @@ Deno.test("workspace: a user accepts only for themselves; the master key may nam
 
   const masterWithoutUser = await post({ token: await tokenOf() }, { master: true });
   assertEquals(masterWithoutUser.status, 400);
+});
+
+Deno.test("workspace: the invitation link is accepted only by the user with the invited email", async () => {
+  const { db, api, routes } = setup();
+  const accept = routes.find((r) => r.path === "/zen/workspace/invitations/accept") as any;
+  db.rows._User = [
+    { objectId: "u1", email: "ana@example.com" },
+    { objectId: "u2", email: "mallory@example.com" },
+    { objectId: "u3" },
+  ];
+  const inv = await api.invite("ws1", "ana@example.com", "admin", {});
+  const token = new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;
+  const post = (ctx: unknown) =>
+    accept.handler(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ token }) }),
+      ctx,
+    ) as Promise<Response>;
+
+  assertEquals((await post({ user: { objectId: "u2" } })).status, 403, "another address");
+  assertEquals((await post({ user: { objectId: "u3" } })).status, 403, "no address on record");
+  assertEquals(db.rows.WorkspaceMember ?? [], []);
+  const ok = await post({ user: { objectId: "u1" } });
+  assertEquals(ok.status, 200, "still pending after the refusals");
+  assertEquals((await ok.json()).role, "admin");
 });
