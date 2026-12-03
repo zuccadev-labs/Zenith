@@ -6,7 +6,10 @@
 import { assertEquals } from "@std/assert";
 import { ZenithRouter } from "../../src/core/router.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
-import { NotificationsTrait } from "../../src/traits/notifications/notifications.trait.ts";
+import {
+  MAX_STREAMS_PER_USER,
+  NotificationsTrait,
+} from "../../src/traits/notifications/notifications.trait.ts";
 import { FavoritesTagsTrait } from "../../src/traits/favtags/favtags.trait.ts";
 import { WorkspaceTrait } from "../../src/traits/workspace/workspace.trait.ts";
 
@@ -263,4 +266,29 @@ Deno.test("workspace: members read their workspace, admins change it, outsiders 
   assertEquals((await call(user("u2"), "DELETE", path)).status, 204);
   assertEquals((await call(anon, "GET", "/zen/workspace/ws1/members")).status, 401);
   assertEquals((await call(master, "GET", "/zen/workspace/ws1/members")).body.results.length, 2);
+});
+
+Deno.test("notifications: a user holds at most MAX_STREAMS_PER_USER streams; a closed one frees its place", async () => {
+  const n = (NotificationsTrait as any).create({ traits: { db: memDb() } });
+  const router = new ZenithRouter();
+  for (const r of n.notifications_routes) {
+    router.on(r.method, r.path, r.handler, r.access ?? "master");
+  }
+  const open = (ctx: ZenithRequestContext) =>
+    router.dispatch()(new Request("http://x/zen/notifications/stream"), ctx);
+  const streams: Response[] = [];
+  for (let i = 0; i < MAX_STREAMS_PER_USER; i++) {
+    const r = await open(user("cap1"));
+    assertEquals(r.status, 200);
+    streams.push(r);
+  }
+  const over = await open(user("cap1"));
+  assertEquals(over.status, 429);
+  const other = await open(user("cap2"));
+  assertEquals(other.status, 200, "another user is not affected");
+  await other.body!.cancel();
+  await streams[0].body!.cancel();
+  const again = await open(user("cap1"));
+  assertEquals(again.status, 200);
+  for (const r of [...streams.slice(1), again]) await r.body!.cancel();
 });

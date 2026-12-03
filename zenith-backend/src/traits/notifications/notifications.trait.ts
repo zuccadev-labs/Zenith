@@ -41,6 +41,20 @@ const NOTIFICATION_SCHEMA = {
 /** Canal SSE por userId — Map<userId, ReadableStreamDefaultController[]> */
 const SSE_CLIENTS = new Map<string, ReadableStreamDefaultController<string>[]>();
 
+/**
+ * Open notification streams one user may hold in this process (tabs, devices). Each one is a socket and a stream
+ * the server keeps until the client leaves: without a cap, one session could open them until the process ran out.
+ */
+export const MAX_STREAMS_PER_USER = 5;
+/** Open notification streams in this process, all users together. */
+export const MAX_STREAMS_TOTAL = 10_000;
+
+const openStreams = () => {
+  let n = 0;
+  for (const list of SSE_CLIENTS.values()) n += list.length;
+  return n;
+};
+
 /** Emite un evento SSE a todos los canales del usuario */
 function pushSSE(userId: string, payload: unknown): void {
   const controllers = SSE_CLIENTS.get(userId) ?? [];
@@ -220,6 +234,11 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       /** Crea un SSE stream para un usuario. El cliente hace GET /zen/notifications/stream */
       createStream(userId: string): Response {
+        // Over the cap, a 429 (code 155): the client closes a stream it no longer uses, or retries later.
+        if ((SSE_CLIENTS.get(userId)?.length ?? 0) >= MAX_STREAMS_PER_USER) {
+          throw ZenithErrors.rateLimited();
+        }
+        if (openStreams() >= MAX_STREAMS_TOTAL) throw ZenithErrors.rateLimited();
         let controller: ReadableStreamDefaultController<string>;
         const stream = new ReadableStream<string>({
           start(ctrl) {
@@ -231,8 +250,9 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
             ctrl.enqueue(`: heartbeat\n\n`);
           },
           cancel() {
-            const list = SSE_CLIENTS.get(userId) ?? [];
-            SSE_CLIENTS.set(userId, list.filter((c) => c !== controller));
+            const list = (SSE_CLIENTS.get(userId) ?? []).filter((c) => c !== controller);
+            if (list.length) SSE_CLIENTS.set(userId, list);
+            else SSE_CLIENTS.delete(userId);
           },
         });
         return new Response(stream.pipeThrough(new TextEncoderStream()), {
