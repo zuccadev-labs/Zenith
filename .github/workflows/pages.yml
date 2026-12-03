@@ -14,7 +14,8 @@ name: pages
 
 on:
   push:
-    branches: [main]
+    # TEMPORARY: publish from the PR branch until it is merged; remove before merging.
+    branches: [main, work/docs-zudocs]
     # Solo cuando cambia algo que el sitio muestra: la documentación, su configuración o la referencia de la API.
     paths:
       - "docs/**"
