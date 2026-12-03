@@ -466,8 +466,9 @@ function braces(s: string): string[] {
   return out;
 }
 
-/** A table cell: no pipes or line breaks. */
-const cell = (s: string): string => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+/** A table cell: backslashes and pipes escaped, no line breaks. */
+const cell = (s: string): string =>
+  s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 
 /** A Markdown table padded the way `deno fmt` leaves it. */
 function table(head: string[], rows: string[][]): string[] {
