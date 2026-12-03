@@ -5,7 +5,7 @@ locals {
 
 module "s3_uploads" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~> 4.0"
+  version = "~> 5.18"
 
   bucket = "zenith-${var.environment}-uploads"
 
@@ -40,7 +40,7 @@ module "s3_uploads" {
 
 module "s3_uploads_replica" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~> 4.0"
+  version = "~> 5.18"
   count   = local.replicate_uploads ? 1 : 0
   providers = {
     aws = aws.replica
@@ -109,7 +109,7 @@ resource "aws_s3_bucket_replication_configuration" "uploads" {
 
 module "s3_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~> 4.0"
+  version = "~> 5.18"
 
   bucket = "zenith-${var.environment}-logs"
 

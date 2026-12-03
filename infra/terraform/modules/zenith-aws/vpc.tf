@@ -1,6 +1,6 @@
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.5"
+  version = "~> 6.9"
 
   name = "zenith-${var.environment}"
   cidr = var.vpc_cidr

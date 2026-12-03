@@ -21,7 +21,7 @@ resource "aws_route53_record" "api" {
 
 module "acm" {
   source  = "terraform-aws-modules/acm/aws"
-  version = "~> 5.0"
+  version = "~> 6.3"
 
   domain_name = var.domain_name
   zone_id     = aws_route53_zone.main.zone_id
@@ -35,7 +35,7 @@ module "acm" {
 # (target type ip), registered by the AWS Load Balancer Controller through a TargetGroupBinding.
 module "alb" {
   source  = "terraform-aws-modules/alb/aws"
-  version = "~> 9.0"
+  version = "~> 10.5"
 
   name               = "zenith-${var.environment}-alb"
   load_balancer_type = "application"

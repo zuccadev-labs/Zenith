@@ -4,11 +4,11 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.30"
+      version = "~> 6.74"
     }
     random = {
       source  = "hashicorp/random"
-      version = "~> 3.6"
+      version = "~> 3.9"
     }
   }
 
@@ -58,7 +58,7 @@ module "zenith" {
   environment = "prod"
 
   cluster_name            = "zenith-prod"
-  kubernetes_version      = "1.29"
+  kubernetes_version      = "1.37"
   node_instance_types     = ["c6i.2xlarge", "c6i.4xlarge", "c7i.2xlarge"]
   node_group_min_size     = 12
   node_group_max_size     = 100

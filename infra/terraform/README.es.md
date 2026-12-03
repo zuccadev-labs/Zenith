@@ -14,6 +14,14 @@ contra una cuenta real de AWS.
 `validate` se ejecuta sobre `envs/prod`, no sobre el módulo solo: el módulo pide un segundo proveedor de AWS
 (`aws.replica`, la región de la réplica de los uploads) que solo configura un módulo raíz.
 
+## Versiones
+
+Proveedor `hashicorp/aws` `~> 6.74` y `random` `~> 3.9` (el lock fija 6.74.0 y 3.9.1, con hashes para Linux y
+macOS, amd64 y arm64). Módulos de terraform-aws-modules: `vpc` 6.9, `acm` 6.3, `alb` 10.5, `s3-bucket` 5.18, `eks`
+21.30 e `iam` 6.12 (el rol IRSA del VPC CNI sale del submódulo `iam-role-for-service-accounts`). Desde la v21 de
+`eks`, los nodos usan AL2023 por defecto y el IMDS con un salto como máximo, y el VPC CNI se instala antes del grupo
+de nodos. La subida al proveedor 6 solo la he comprobado con `validate`, no con un `plan`.
+
 ## Arquitectura
 
 ```
@@ -47,7 +55,7 @@ contra una cuenta real de AWS.
 | Recurso            | Tipo               | Notas                                |
 | ------------------ | ------------------ | ------------------------------------ |
 | VPC                | 3 AZ               | Subredes públicas + privadas, NAT GW |
-| Clúster EKS        | Kubernetes 1.29    | 1 grupo de nodos gestionado          |
+| Clúster EKS        | Kubernetes 1.37    | 1 grupo de nodos gestionado          |
 | DocumentDB         | Compatible con MongoDB | 3 instancias, cifrado en reposo (recursos del proveedor: el módulo de RDS no admite DocumentDB) |
 | ElastiCache Redis  | Grupo de replicación | 1 primario + 2 réplicas, failover, TLS + token de autenticación |
 | Buckets S3         | uploads, logs      | Cifrados con KMS, ciclo de vida, CRR (prod) |
@@ -91,7 +99,7 @@ module "zenith" {
 
   environment        = "prod"
   cluster_name       = "zenith-prod"
-  kubernetes_version = "1.29"
+  kubernetes_version = "1.37"
 
   mongodb_instance_class = "db.r6g.2xlarge"
   redis_node_type        = "cache.r6g.xlarge"
@@ -100,9 +108,11 @@ module "zenith" {
 }
 ```
 
-El target group del ALB (output `alb_target_group_arn`) se une al Service de Zenith con un `TargetGroupBinding`
-del AWS Load Balancer Controller, que este módulo no instala. Las contraseñas de DocumentDB y Redis las genera
-Terraform y quedan en su estado (backend S3 cifrado); Zenith lee sus URI del Secret `zenith-secrets` del chart.
+El target group del ALB (output `alb_target_group_arn`) se une al Service de Zenith con un `TargetGroupBinding` del AWS
+Load Balancer Controller, que este módulo no instala. Con el módulo `eks` 21 los nodos limitan IMDS a un salto, así que
+el controlador no puede leer la VPC ni la región de los metadatos: hay que instalarlo con `--set vpcId=<vpc_id> --set
+region=us-east-1`. Las contraseñas de DocumentDB y Redis las genera Terraform y quedan en su estado (backend S3
+cifrado); Zenith lee sus URI del Secret `zenith-secrets` del chart.
 
 ## Despliegue
 
