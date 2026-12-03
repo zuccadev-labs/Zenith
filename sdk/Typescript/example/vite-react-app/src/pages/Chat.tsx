@@ -40,7 +40,6 @@ import {
   ListItemAvatar,
   ListItemText,
   Avatar,
-  Divider,
   Chip,
   Badge,
   Dialog,
@@ -59,7 +58,6 @@ import {
   Users,
   MessageSquare,
   Plus,
-  Search,
   Hash,
   X,
 } from "lucide-react";
@@ -69,6 +67,7 @@ import {
   useZenithFile,
 } from "@zuccadev-labs/zenith-client/react";
 import { ZenithQuery, ZenithObject, LiveQueryClient } from "@zuccadev-labs/zenith-client";
+import { errorCode, errorMessage } from "../domain/errors";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -119,7 +118,7 @@ function parseDate(val: unknown): Date | null {
   if (!val) return null;
   if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
   if (typeof val === "string") { const d = new Date(val); return isNaN(d.getTime()) ? null : d; }
-  if (typeof val === "object" && (val as any).iso) { const d = new Date((val as any).iso); return isNaN(d.getTime()) ? null : d; }
+  if (typeof val === "object" && "iso" in val && val.iso) { const d = new Date(val.iso as string | number | Date); return isNaN(d.getTime()) ? null : d; }
   return null;
 }
 
@@ -177,7 +176,7 @@ const MessageBubble = memo(function MessageBubble({
   msg,
   isMe,
 }: {
-  msg: any;
+  msg: ZenithObject;
   isMe: boolean;
 }) {
   const sender: string = msg.get("sender") ?? "Unknown";
@@ -316,7 +315,7 @@ const MessageList = memo(function MessageList({
   activeRoomLabel,
   logRef,
 }: {
-  messages: any[];
+  messages: ZenithObject[];
   isLoading: boolean;
   myId?: string;
   myUsername: string;
@@ -369,7 +368,7 @@ const MessageList = memo(function MessageList({
       sx={{ flex: 1, overflowY: "auto", py: 0.5 }}
     >
       <List disablePadding>
-        {messages.map((msg: any, idx: number) => {
+        {messages.map((msg, idx) => {
           const msgSenderId = msg.get("senderId");
           const msgSender   = msg.get("sender");
           // Primary: objectId match. Fallback: username match (for legacy messages)
@@ -577,18 +576,16 @@ const UserList = memo(function UserList({
   users,
   myId,
   activeRoomId,
-  dmRooms,
   onOpenDm,
   isLoading,
   error,
   onRefetch,
   onlineIds,
 }: {
-  users: any[];
+  users: ZenithObject[];
   myId?: string;
   activeRoomId: string;
-  dmRooms: Room[];
-  onOpenDm: (peer: any) => void;
+  onOpenDm: (peer: ZenithObject) => void;
   isLoading?: boolean;
   error?: Error | null;
   onRefetch?: () => void;
@@ -638,11 +635,12 @@ const UserList = memo(function UserList({
 
   return (
     <>
-      {users.map((peer: any) => {
+      {users.map((peer) => {
         const peerId   = peer.id ?? peer.objectId;
         const uname    = peer.get("username") ?? "user";
         const isMe     = peerId === myId;
-        const dmRid    = myId ? dmRoomId(myId, peerId) : "";
+        // Users fetched from the server always carry an objectId.
+        const dmRid    = myId ? dmRoomId(myId, peerId ?? "") : "";
         const isActive = activeRoomId === dmRid;
 
         return (
@@ -668,7 +666,7 @@ const UserList = memo(function UserList({
               variant="dot"
               color="success"
               overlap="circular"
-              invisible={!onlineIds?.has(peerId) && !isMe}
+              invisible={!(peerId !== undefined && onlineIds?.has(peerId)) && !isMe}
               anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
             >
               <Avatar
@@ -695,7 +693,7 @@ const UserList = memo(function UserList({
                     fontWeight: isActive ? 700 : 400,
                     color: "inherit",
                   },
-                } as any,
+                },
               }}
             />
           </ListItemButton>
@@ -748,7 +746,7 @@ const ChannelList = memo(function ChannelList({
                   fontWeight: activeRoomId === ch.id ? 700 : 400,
                   color: "inherit",
                 },
-              } as any,
+              },
             }}
           />
         </ListItemButton>
@@ -817,7 +815,7 @@ const DmList = memo(function DmList({
                     color: "inherit",
                     fontWeight: unread > 0 ? 700 : 400,
                   },
-                } as any,
+                },
               }}
             />
             {/* Unread bubble — WhatsApp / Telegram style */}
@@ -942,7 +940,7 @@ const Sidebar = memo(function Sidebar({
 }: {
   channels: Room[];
   dmRooms: Room[];
-  allUsers: any[];
+  allUsers: ZenithObject[];
   usersLoading?: boolean;
   usersError?: Error | null;
   onRefetchUsers?: () => void;
@@ -950,7 +948,7 @@ const Sidebar = memo(function Sidebar({
   myId?: string;
   myUsername: string;
   onSelectRoom: (r: Room) => void;
-  onOpenDm: (peer: any) => void;
+  onOpenDm: (peer: ZenithObject) => void;
   onCloseDm: (id: string) => void;
   onAddChannel: () => void;
   onlineIds: Set<string>;
@@ -1022,7 +1020,6 @@ const Sidebar = memo(function Sidebar({
             users={allUsers}
             myId={myId}
             activeRoomId={activeRoom.id}
-            dmRooms={dmRooms}
             onOpenDm={onOpenDm}
             isLoading={usersLoading}
             error={usersError}
@@ -1081,8 +1078,8 @@ const AddChannelDialog = memo(function AddChannelDialog({
       await onAdd(slug);
       setName("");
       onClose();
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to create channel");
+    } catch (e) {
+      setError(errorMessage(e) ?? "Failed to create channel");
     } finally {
       setLoading(false);
     }
@@ -1153,13 +1150,13 @@ export default function Chat() {
         .limit(200),
     [activeRoom.id]
   );
-  const { data: messages, isLoading, refetch } = useZenithQuery(messagesQuery, true);
+  const { data: messages, isLoading } = useZenithQuery(messagesQuery, true);
 
   // ── Users: fetch ONCE on mount, never re-fetch on re-renders ─────────────────────────
   // ROOT CAUSE of "users disappear in DM": useZenithQuery resets data=[]
   // whenever its internal query key changes, which happens on every Jotai
   // atom update (activeRoom, dmRooms). Fix: useRef guard — one execution only.
-  const [allUsers,     setAllUsers]     = useState<any[]>([]);
+  const [allUsers,     setAllUsers]     = useState<ZenithObject[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [usersError,   setUsersError]   = useState<Error | null>(null);
   const usersFetchedRef = useRef(false);
@@ -1168,7 +1165,7 @@ export default function Chat() {
     setUsersLoading(true);
     setUsersError(null);
     new ZenithQuery("_User").ascending("username").limit(200).find()
-      .then((r: any[]) => { setAllUsers(r); setUsersLoading(false); })
+      .then((r) => { setAllUsers(r); setUsersLoading(false); })
       .catch((e: Error)  => { setUsersError(e); setUsersLoading(false); });
   }, []);
 
@@ -1185,7 +1182,7 @@ export default function Chat() {
   useEffect(() => {
     if (!user) return;
     new ZenithQuery("Channel").ascending("createdAt").limit(100).find()
-      .then((res: any[]) => {
+      .then((res) => {
         const fetched: Room[] = res.map((c) => ({
           id: c.get("roomId"),
           label: c.get("name"),
@@ -1251,7 +1248,7 @@ export default function Chat() {
           .greaterThan("lastSeenAt", cutoffISO)
           .limit(200)
           .find();
-        setOnlineIds(new Set(results.map((p: any) => p.get("userId"))));
+        setOnlineIds(new Set(results.map((p) => p.get("userId"))));
       } catch { /* silent */ }
     };
     fetchOnline();
@@ -1281,8 +1278,8 @@ export default function Chat() {
       obj.set("senderId", user.id); // user.id → objectId via the getter
       try {
         await obj.save();
-      } catch (e: any) {
-        setSendError(`[${e?.code ?? "ERR"}] ${e?.message}`);
+      } catch (e) {
+        setSendError(`[${errorCode(e) ?? "ERR"}] ${errorMessage(e)}`);
         throw e; // ChatInput catches and restores text
       }
     },
@@ -1302,8 +1299,8 @@ export default function Chat() {
         obj.set("sender", myUsername);
         obj.set("senderId", user.id);
         await obj.save();
-      } catch (err: any) {
-        setSendError(`Upload failed: [${err?.code ?? "ERR"}] ${err?.message}`);
+      } catch (err) {
+        setSendError(`Upload failed: [${errorCode(err) ?? "ERR"}] ${errorMessage(err)}`);
       }
     },
     [user, upload, activeRoom.id, myUsername]
@@ -1325,11 +1322,12 @@ export default function Chat() {
   );
 
   const handleOpenDm = useCallback(
-    (peer: any) => {
+    (peer: ZenithObject) => {
       if (!user) return;
       const peerId = peer.id ?? peer.objectId;
       const uname  = peer.get("username") ?? peerId?.slice(0, 8) ?? "User";
-      const rid    = dmRoomId(user.id!, peerId);
+      // Users fetched from the server always carry an objectId.
+      const rid    = dmRoomId(user.id!, peerId ?? "");
       const room: Room = { id: rid, label: uname, type: "dm", peerId };
       setDmRooms((prev) => (prev.some((r) => r.id === rid) ? prev : [...prev, room]));
       setActiveRoom(room);
@@ -1365,7 +1363,7 @@ export default function Chat() {
     const globalQuery = new ZenithQuery("Message").limit(1);
     const sub = LiveQueryClient.subscribe(globalQuery);
 
-    sub.on("create", (msg: any) => {
+    sub.on("create", (msg: ZenithObject) => {
       const roomId   = msg.get("roomId");
       const senderId = msg.get("senderId");
       // Ignore own messages and messages for the room we’re currently in
@@ -1379,7 +1377,9 @@ export default function Chat() {
       }));
     });
 
-    return () => { try { LiveQueryClient.unsubscribe(sub); } catch {} };
+    return () => {
+      try { LiveQueryClient.unsubscribe(sub); } catch { /* socket already closed: nothing left to unsubscribe */ }
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.objectId]);
 

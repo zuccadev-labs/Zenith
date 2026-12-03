@@ -1,38 +1,55 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Button, Typography, Paper, TextField, Alert, CircularProgress, Divider, Chip, List, ListItem, ListItemText, IconButton } from '@mui/material';
+import { Box, Button, Typography, Paper, TextField, Alert, CircularProgress, Chip, List, ListItem, ListItemText, IconButton } from '@mui/material';
 import { useZenithUser } from '@zuccadev-labs/zenith-client/react';
 import { Send, CloudCog, Trash2, Edit2, X } from 'lucide-react';
-import { FrontendEngine } from '../domain/engine';
+import { FrontendEngine, type Form } from '../domain/engine';
+import { errorMessage } from '../domain/errors';
 import { ZenithObject } from '@zuccadev-labs/zenith-client';
+
+interface SubmitResult {
+  mode: string;
+  msg: string;
+}
+
+/** Cloud functions may return the Mongo `_id`; fall back to `objectId`. */
+function formId(form: Form): string {
+  return (typeof form._id === 'string' && form._id) || form.objectId;
+}
 
 export default function CloudForms() {
   const { user } = useZenithUser();
   const [loading, setLoading] = useState(false);
-  const [loadingList, setLoadingList] = useState(false);
+  // Starts true: the list is fetched as soon as the page renders with a user.
+  const [loadingList, setLoadingList] = useState(true);
   
-  const [forms, setForms] = useState<any[]>([]);
+  const [forms, setForms] = useState<Form[]>([]);
   
   // Form State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<SubmitResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Initial fetch once a user is present. State is only set in the promise
+  // callbacks, never synchronously in the effect body.
   useEffect(() => {
-    if (user) {
-      loadForms();
-    }
+    if (!user) return;
+    FrontendEngine.getForms()
+      .then(setForms)
+      .catch((err) => setError("Error loading forms: " + errorMessage(err)))
+      .finally(() => setLoadingList(false));
   }, [user]);
 
+  // Reload after a change made from an event handler.
   const loadForms = async () => {
     try {
       setLoadingList(true);
       const data = await FrontendEngine.getForms();
       setForms(data);
-    } catch (err: any) {
-      setError("Error loading forms: " + err.message);
+    } catch (err) {
+      setError("Error loading forms: " + errorMessage(err));
     } finally {
       setLoadingList(false);
     }
@@ -44,10 +61,10 @@ export default function CloudForms() {
     setDescription('');
   };
 
-  const handleEdit = (form: any) => {
-    setEditingId(form._id || form.objectId);
+  const handleEdit = (form: Form) => {
+    setEditingId(formId(form));
     setTitle(form.title);
-    setDescription(form.description);
+    setDescription(form.description ?? '');
   };
 
   const handleDelete = async (id: string) => {
@@ -57,8 +74,8 @@ export default function CloudForms() {
       await FrontendEngine.deleteForm(id);
       await loadForms();
       setResult({ mode: 'Cloud Function', msg: `Deleted ${id}` });
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errorMessage(err) ?? null);
     } finally {
       setLoadingList(false);
     }
@@ -78,8 +95,8 @@ export default function CloudForms() {
       setResult({ mode: 'REST POST', msg: `Created ID: ${saved.objectId}` });
       handleCancelEdit();
       loadForms();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errorMessage(err) ?? null);
     } finally {
       setLoading(false);
     }
@@ -101,8 +118,8 @@ export default function CloudForms() {
       }
       handleCancelEdit();
       loadForms();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errorMessage(err) ?? null);
     } finally {
       setLoading(false);
     }
@@ -188,11 +205,11 @@ export default function CloudForms() {
           <List>
             {forms.map(f => (
               <ListItem 
-                key={f._id || f.objectId} 
+                key={formId(f)} 
                 secondaryAction={
                   <Box>
                     <IconButton edge="end" onClick={() => handleEdit(f)} color="info"><Edit2 size={16} /></IconButton>
-                    <IconButton edge="end" onClick={() => handleDelete(f._id || f.objectId)} color="error"><Trash2 size={16} /></IconButton>
+                    <IconButton edge="end" onClick={() => handleDelete(formId(f))} color="error"><Trash2 size={16} /></IconButton>
                   </Box>
                 }
               >

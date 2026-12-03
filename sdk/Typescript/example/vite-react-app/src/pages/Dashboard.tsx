@@ -1,14 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Container, Typography, Grid, Card, CardContent, CardActionArea, Box, Avatar,
-  Chip, Alert, Button, Divider, LinearProgress, Paper, Tooltip
+  Container, Typography, Grid, Card, CardContent, Box, Avatar,
+  Chip, Alert, Button, Divider, LinearProgress, Paper
 } from '@mui/material';
 import {
   MessageSquare, CloudLightning, Database, Shield, Video, Key, Link2,
-  AlertCircle, CheckCircle, Globe, Zap
+  AlertCircle, CheckCircle, Zap
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useZenithUser } from '@zuccadev-labs/zenith-client/react';
+import { errorCode, errorMessage } from '../domain/errors';
 
 // ─── SDK Health Check ─────────────────────────────────────────────────────────
 
@@ -33,8 +34,8 @@ async function runSDKHealthCheck(): Promise<HealthItem[]> {
       status: res.ok ? 'ok' : 'error',
       detail: res.ok ? `HTTP ${res.status}` : `HTTP ${res.status}`
     });
-  } catch (e: any) {
-    results.push({ label: 'Backend Health', status: 'error', detail: e.message });
+  } catch (e) {
+    results.push({ label: 'Backend Health', status: 'error', detail: errorMessage(e) });
   }
 
   // 2. Object CRUD + Pointers
@@ -49,8 +50,8 @@ async function runSDKHealthCheck(): Promise<HealthItem[]> {
     if (!ptr.__type || ptr.__type !== 'Pointer') throw new Error('Pointer creation failed');
     await obj.destroy();
     results.push({ label: 'CRUD + Pointers', status: 'ok', detail: `objectId: ${ptr.objectId.substring(0, 8)}...` });
-  } catch (e: any) {
-    results.push({ label: 'CRUD + Pointers', status: 'error', detail: e.message });
+  } catch (e) {
+    results.push({ label: 'CRUD + Pointers', status: 'error', detail: errorMessage(e) });
   }
 
   // 3. ZenithQuery operators
@@ -61,8 +62,8 @@ async function runSDKHealthCheck(): Promise<HealthItem[]> {
       .limit(1);
     await q.find();
     results.push({ label: 'Query Engine', status: 'ok', detail: 'find + greaterThan + limit ✓' });
-  } catch (e: any) {
-    results.push({ label: 'Query Engine', status: 'error', detail: e.message });
+  } catch (e) {
+    results.push({ label: 'Query Engine', status: 'error', detail: errorMessage(e) });
   }
 
   // 4. LiveQuery connection test
@@ -83,8 +84,8 @@ async function runSDKHealthCheck(): Promise<HealthItem[]> {
       });
     });
     results.push({ label: 'LiveQuery WebSocket', status: 'ok', detail: 'Connected ✓' });
-  } catch (e: any) {
-    results.push({ label: 'LiveQuery WebSocket', status: 'error', detail: e.message });
+  } catch (e) {
+    results.push({ label: 'LiveQuery WebSocket', status: 'error', detail: errorMessage(e) });
   }
 
   return results;
@@ -207,8 +208,8 @@ export default function Dashboard() {
     try {
       const logs = await runPointerDemo();
       setPointerLogs(logs);
-    } catch (e: any) {
-      setPointerError(`Error ${e.code ?? ''}: ${e.message}`);
+    } catch (e) {
+      setPointerError(`Error ${errorCode(e) ?? ''}: ${errorMessage(e)}`);
     } finally {
       setPointerRunning(false);
     }

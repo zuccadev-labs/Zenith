@@ -21,6 +21,7 @@ import {
 import { Mic, MicOff, Video, VideoOff, PhoneOff, Shield, Copy, CheckCircle } from 'lucide-react';
 import { useZenithUser, useZenithMedia } from '@zuccadev-labs/zenith-client/react';
 import { useNavigate } from 'react-router-dom';
+import { errorCode, errorMessage } from '../domain/errors';
 
 // ─── VideoPlayer ─────────────────────────────────────────────────────────────
 
@@ -108,8 +109,8 @@ export default function MediaRoom({ mode }: { mode: 'strict_sframe' | 'hop_by_ho
     try {
       await join();
       setJoined(true);
-    } catch (e: any) {
-      setJoinError(`[${e?.code ?? 'ERR'}] ${e?.message ?? 'Failed to connect to media server.'}`);
+    } catch (e) {
+      setJoinError(`[${errorCode(e) ?? 'ERR'}] ${errorMessage(e) ?? 'Failed to connect to media server.'}`);
     }
   }, [join]);
 
@@ -239,7 +240,7 @@ export default function MediaRoom({ mode }: { mode: 'strict_sframe' | 'hop_by_ho
                 </Grid>
               )}
 
-              {remoteStreams.map(([peerId, meta]: [string, any]) => (
+              {remoteStreams.map(([peerId, meta]) => (
                 <Grid size={{ xs: 12, sm: 6, md: 4 }} key={peerId}>
                   <Box sx={{ height: 240, bgcolor: '#1e293b', borderRadius: 3, overflow: 'hidden' }}>
                     {mode === 'hop_by_hop' ? (
@@ -252,7 +253,6 @@ export default function MediaRoom({ mode }: { mode: 'strict_sframe' | 'hop_by_ho
                         <Typography color="white" variant="body2">
                           {meta.username || `Secure Peer ${peerId.substring(0, 6)}`}
                         </Typography>
-                        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                         <audio autoPlay ref={(el) => { if (el) el.srcObject = meta.stream; }} />
                       </Box>
                     )}

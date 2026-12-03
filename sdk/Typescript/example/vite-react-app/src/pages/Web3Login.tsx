@@ -6,6 +6,7 @@ import { WalletMultiButton } from '@solana/wallet-adapter-react-ui';
 import bs58 from 'bs58';
 import { useZenithUser } from '@zuccadev-labs/zenith-client/react';
 import { Zenith } from '@zuccadev-labs/zenith-client';
+import { errorMessage } from '../domain/errors';
 
 const NONCE_PREFIX = "Zenith Authentication Nonce: ";
 
@@ -47,8 +48,8 @@ export default function Web3Login() {
       const currentUser = await ZenithUser.currentAsync();
       setUser(currentUser);
 
-    } catch (err: any) {
-      setError(err.message || "Failed to authenticate via EVM.");
+    } catch (err) {
+      setError(errorMessage(err) || "Failed to authenticate via EVM.");
     } finally {
       setLoading(false);
     }
@@ -84,8 +85,8 @@ export default function Web3Login() {
       const currentUser = await ZenithUser.currentAsync();
       setUser(currentUser);
 
-    } catch (err: any) {
-      setError(err.message || "Failed to authenticate via Solana.");
+    } catch (err) {
+      setError(errorMessage(err) || "Failed to authenticate via Solana.");
     } finally {
       setLoading(false);
     }

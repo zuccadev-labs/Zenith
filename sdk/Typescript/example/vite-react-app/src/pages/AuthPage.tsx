@@ -6,6 +6,7 @@ import {
 import { useZenithUser } from '@zuccadev-labs/zenith-client/react';
 import { LogIn, UserPlus, Eye, EyeOff, CheckCircle, XCircle } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { errorCode, errorMessage } from '../domain/errors';
 
 // ─── Password strength indicator ─────────────────────────────────────────────
 
@@ -75,7 +76,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [apiError, setApiError] = useState<{ code?: number; message: string } | null>(null);
+  const [apiError, setApiError] = useState<{ code?: number | string; message: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const { setUser } = useZenithUser();
   const navigate = useNavigate();
@@ -95,7 +96,7 @@ export default function AuthPage() {
     setLoading(true);
     try {
       const { ZenithUser } = await import('@zuccadev-labs/zenith-client');
-      let u: any;
+      let u: InstanceType<typeof ZenithUser>;
       if (isLogin) {
         u = await ZenithUser.logIn(username.trim(), password);
       } else {
@@ -108,11 +109,13 @@ export default function AuthPage() {
       setUser(u);
       const from = location.state?.from || "/";
       navigate(from);
-    } catch (err: any) {
-      if (err.code !== undefined) {
-        setApiError({ code: err.code, message: err.message });
+    } catch (err) {
+      const code = errorCode(err);
+      const message = errorMessage(err);
+      if (code !== undefined) {
+        setApiError({ code, message: message ?? "" });
       } else {
-        setApiError({ message: err.message || "Authentication failed. Please try again." });
+        setApiError({ message: message || "Authentication failed. Please try again." });
       }
     } finally {
       setLoading(false);
