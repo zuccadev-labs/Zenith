@@ -33,7 +33,8 @@ permissions:
 
 env:
   # zuix v0.5.0 (etiqueta; zuccadev-labs/zuix#19): la primera versión cuyo build falla si el sitio lleva una ruta local.
-  ZUIX_REF: 32274f0a83183d441af1d02e28523406571ec3ac
+  # zuix PR #24 (configurable landing), not merged yet: move to its main commit once merged.
+  ZUIX_REF: 675f16aa3db29cf9cd09a076ea427af0b74f065d
 
 jobs:
   build:

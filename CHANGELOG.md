@@ -79,6 +79,8 @@
 
 ### Changed
 
+- Site landing in the style of parseplatform.org on zudocs' configurable home (zuix PR #24): subtitle, actions,
+  install command, stats, features, a get-started section with code, package links and footer columns.
 - `zen generate docs` writes the API reference as a zudocs area (`--md-out`, default `./docs/referencia`): a README
   and one page per tag with front matter, each operation with its access, parameters and body fields as tables,
   responses, a curl example and a localhost note on master routes; stable anchors from method and path. With
