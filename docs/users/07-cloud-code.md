@@ -104,7 +104,7 @@ salvo con `validateMasterKey: true`.
 
 ### Errores
 
-Lanza un `ZenithError` con su código, o un `Error` normal:
+Lanza un `ZenithError` con su código, o llama a `response.error`:
 
 ```ts
 import { Zen, ZenithError, ZenithErrorCode } from "@zuccadev-labs/zenith";
@@ -114,7 +114,10 @@ Zen.Cloud.define("reserve", async () => {
 }, { requireUser: true });
 ```
 
-- Un error con `code` entero responde 400 con ese código; sin `code`, con 141 (`SCRIPT_FAILED`).
+- Un error con `code` entero, o un `ZenithError`, responde 400 con ese código y tu mensaje.
+- Cualquier otro error (un `Error` normal, un `TypeError`, un fallo de la base de datos) responde 400 con el código
+  141 y el mensaje `Cloud function failed.`; el detalle queda en el log del servidor. Parse Server devuelve el
+  mensaje de cualquier error; Zenith no, porque puede llevar datos internos (una consulta, una dirección).
 - El segundo argumento de la función es el `response` de Parse Server 2: `response.error(código, mensaje)` o
   `response.error(mensaje)` lanzan el error, y `response.success(valor)` fija el resultado, que gana a lo que
   devuelva la función. También se llama como función: `response(código, mensaje)`.

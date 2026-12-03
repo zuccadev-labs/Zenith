@@ -195,10 +195,29 @@ La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La
 `zen init` (`ZENITH_MASTER_KEY`).
 
 - **Solo vale desde la máquina del servidor** (`127.0.0.1` o `::1`). Desde fuera se rechaza y el log lo avisa.
-- **Una IP reenviada nunca cuenta como local.** `X-Forwarded-For` no sirve para hacerse pasar por localhost.
+- **Una petición que pasó por un proxy nunca es local.** Si trae `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+  `CF-Connecting-IP` o `True-Client-IP`, no cuenta como local aunque la conexión venga de `127.0.0.1`: un proxy
+  inverso en la misma máquina (Nginx, Caddy, el sidecar de una malla) conecta desde ahí por cualquier cliente de
+  Internet.
+- **Se puede apagar del todo.** `masterKeyOverHttp: false` en la configuración, o `ZENITH_MASTER_KEY_HTTP=off`,
+  hace que la API no la acepte nunca, tampoco desde la propia máquina. Queda encendida por defecto porque
+  `zen api-keys` la usa para crear la primera key. En producción el arranque avisa mientras está encendida.
 - **No va nunca en una app.** El SDK de cliente solo la manda si la configuras y pides `useMasterKey: true`.
 
 Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).
+
+### Detrás de un proxy
+
+Si delante de Zenith hay un proxy inverso o un balanceador, pon su dirección en `trustedProxies`:
+
+```ts title="zen.config.ts"
+trustedProxies: ["10.0.0.2"],
+```
+
+Solo entonces se lee la IP del cliente de `X-Forwarded-For` (el salto más a la derecha que no es uno de tus
+proxies). Sin ella, la IP de cada petición es la del proxy: todos los clientes comparten el límite por IP y la lista
+de IP de una API key ve el proxy. En producción, el arranque avisa si `trustedProxies` está vacío. En la imagen del
+servidor multi-app, `ZENITH_TRUSTED_PROXIES` lleva la lista separada por comas.
 
 :::note[Diferente de Parse]
 En Parse Server la master key vale desde cualquier sitio. En Zenith, una master key robada no sirve fuera del
@@ -222,6 +241,10 @@ zen api-keys revoke --id <keyId> --reason "filtrada"
 
 La key completa se muestra una sola vez, al crearla. Ninguna API key puede crear, rotar ni revocar otra
 ([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
+
+El servidor guarda el SHA-256 del secreto, ligado al id de la key, y lo compara en tiempo constante. El secreto son
+32 caracteres aleatorios (unos 190 bits), así que un hash lento no protege más y sí costaba: una key de las de antes
+guardada con Argon2id sigue valiendo y pasa a SHA-256 la primera vez que se usa bien. No hay _pepper_ que configurar.
 
 Para usarla desde el SDK de cliente, pásala al inicializar:
 
@@ -313,12 +336,22 @@ await fetch("https://api.example.com/schemas", {
 llamada o por lote corto, no lo guardes. El servidor lo acepta si:
 
 - la cabecera del JWT dice `alg: "RS256"` (cualquier otro algoritmo se rechaza sin mirar la firma);
-- la firma vale con la clave pública de la app;
+- la firma vale con la clave pública de la app, o con la anterior mientras se rota (la elige por el `kid` de la
+  cabecera; sin `kid`, solo la actual);
 - lleva `sub` (quién llama), `iat` y `exp`, con una vida de 5 minutos como máximo (30 s de margen de reloj);
-- su `aud`, si viene, es el Application ID.
+- su `aud` es el Application ID y su `iss` es `zenith-internal`.
 
-Un token que no cumple responde 401. Cada token, aceptado o no, queda en la auditoría y en la métrica
-`zenith_internal_token_total`.
+`signInternalToken` pide `appId` y pone `aud`, `iss`, `kid` y un `jti` aleatorio. Un token que no cumple responde
+401. Cada token, aceptado o no, queda en la auditoría y en la métrica `zenith_internal_token_total`.
+
+Con `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`, cada token vale una sola vez: el servidor recuerda su `jti` hasta que
+caduca. La memoria es de cada proceso, así que con varias réplicas un token podría usarse una vez en cada una.
+
+### Rotar la clave
+
+Para cambiar el par de claves, guarda el nuevo como `privateKey` y `publicKey` y deja la clave pública anterior en
+`previousPublicKey`, en el mismo secreto de Vault o en el mismo documento de `_GlobalConfig`. Los tokens firmados
+con la anterior siguen valiendo por su `kid`. Pasados 5 minutos ya no queda ninguno vivo y puedes borrarla.
 
 ### Dónde vive la clave
 
@@ -341,6 +374,9 @@ tres casos aplica.
 | Por IP, en `/login` y `POST /users`       | 10 por minuto            | 429, código 155 |
 | Por IP, en el resto de rutas, sin API key | 100 por minuto           | 429, código 155 |
 | Por API key                               | El de su tipo, o `--rpm` | 429, código 155 |
+| Por IP, API keys que no valen             | 20 por minuto            | 429, código 155 |
+| Cuerpo de una petición                    | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
+| Flujos de `/zen/notifications/stream`     | 5 por usuario            | 429, código 155 |
 
 La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
 key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
@@ -348,6 +384,13 @@ levante la protección contra fuerza bruta.
 
 Los contadores usan ventanas fijas de un minuto, así que justo en el cambio de minuto pueden pasar hasta el doble.
 Las respuestas no llevan cabeceras `X-RateLimit-*`.
+
+Una IP que manda 20 API keys que no valen en un minuto recibe 429 en cada petición con key hasta que acaba el
+minuto, sin que se compruebe ninguna: así un barrido de keys no cuesta trabajo al servidor.
+
+El cuerpo se lee hasta el límite antes de que la ruta lo vea; un `Content-Length` mayor se rechaza sin leerlo.
+`maxBodyBytes` en la configuración o `ZENITH_MAX_BODY_BYTES` lo cambian. Las subidas a `POST /files/:filename`
+tienen su propio límite (`files.maxBytes`, [Archivos](./06-archivos.md)) y la importación de CSV, 10 MiB.
 
 ### Dónde se cuenta
 
@@ -365,7 +408,24 @@ es el configurado por el número de réplicas. Si MongoDB no responde en un segu
 y el log lo avisa: un limitador caído no tumba la API.
 
 Con la master key, `GET` y `DELETE /ratelimit/:key` leen y reinician la cuenta del minuto de una clave: `api:<ip>`,
-`auth:<ip>` o `key:<id>`.
+`auth:<ip>`, `keyfail:<ip>` o `key:<id>`.
+
+## Cabeceras de seguridad
+
+Cada respuesta de la API lleva estas cabeceras, salvo las que la ruta ya pone:
+
+| Cabecera                    | Valor                                                                  |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `X-Content-Type-Options`    | `nosniff`                                                              |
+| `Referrer-Policy`           | `no-referrer`                                                          |
+| `X-Frame-Options`           | `DENY`                                                                 |
+| `Content-Security-Policy`   | `default-src 'none'; frame-ancestors 'none'; sandbox`                  |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, solo en peticiones por `https:` |
+
+La política de contenido hace que un HTML o un SVG que alguien subió no corra con el origen de la API. `/swagger`
+pone la suya, que deja cargar Swagger UI. Si TLS termina en un proxy que ya pone HSTS, `hsts: false` o
+`ZENITH_HSTS=off` lo quitan aquí. Un archivo de `GET /files/:filename` que no es PNG, JPEG, GIF, WebP o AVIF se
+sirve además con `Content-Disposition: attachment`.
 
 ## Errores
 
@@ -374,6 +434,7 @@ Con la master key, `GET` y `DELETE /ratelimit/:key` leen y reinician la cuenta d
 | 401       | Falta la credencial, o no vale: caducada, revocada, fuera de su lista de IP o mal firmada |
 | 403       | La credencial vale pero no alcanza: sin el scope, una `pk_` que escribe, el CLP lo impide |
 | 404       | El objeto no existe o su ACL no te deja verlo                                             |
+| 413       | El cuerpo de la petición pasa de `maxBodyBytes`                                           |
 | 429       | Pasaste un límite de peticiones                                                           |
 
 El código de cada caso está en [Errores](./18-errores.md).

@@ -14,6 +14,42 @@
 - `/classes` reads open to anonymous callers (see Changed) only return objects whose ACL grants `*` read, never
   objects without an ACL, and anonymous writes need a CLP that grants `*` on purpose: the default CLP of
   `POST /schemas` does not.
+- Master key: a request from a loopback socket that carries `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+  `CF-Connecting-IP` or `True-Client-IP` is never local (a reverse proxy on the same host made every client local
+  when `trustedProxies` was empty). `masterKeyOverHttp: false` / `ZENITH_MASTER_KEY_HTTP=off` turns the static master
+  key off over HTTP (default on, so `zen api-keys` keeps working). Production warns at boot while it is on and when
+  `trustedProxies` is empty.
+- API keys are stored as SHA-256 of the secret bound to the key id, compared in constant time; Argon2id hashes of
+  existing keys still verify (at most two at a time) and are rewritten on their first good use. Failed key attempts
+  count per address (`keyfail:<ip>`); past 20 a minute, requests with a key get 429 before any verification.
+- Every request body is read up to a limit before the route runs: `maxBodyBytes` / `ZENITH_MAX_BODY_BYTES`, default
+  1 MiB, 413 with code 116. CSV import allows 10 MiB; file uploads keep `files.maxBytes`.
+- LiveQuery `$regex` accepts only literal text, optionally anchored with `^`/`$` (what `startsWith`, `endsWith` and
+  `contains` send), with `$options: "i"`, and matches it without a regex engine; fields over 1000 characters never
+  match. Other patterns are refused at subscribe time (102).
+- GraphQL counts root fields, depth and selected fields with fragments expanded (`... on Query { … }` ran any number
+  of CRUD calls), measuring each fragment once; at most 2000 fields per request (`MAX_FIELDS`).
+- Email: changing a channel's ACL or workspace now applies to all its threads and messages, a reused thread takes
+  the channel's current access, and a thread's messages are filtered by their own ACL. IMAP/SMTP hosts a user wrote
+  are resolved and checked again before each connection; adapters get the checked addresses in
+  `channel.resolvedHosts`. A failed fetch leaves the channel in `error`.
+- Calendar iCalendar feeds escape every value per RFC 5545 and fold lines; event writes refuse CR/LF in single-line
+  fields, an invalid `recurrence` (RRULE), a non-http(s) `meetingUrl` and attendees without a valid email.
+- A workspace invitation is accepted through the route only by the user whose `_User` email is the invited one.
+- `Zen-Internal-Token` requires `aud` (the Application ID) and `iss` (`zenith-internal`); `signInternalToken`
+  requires `appId` and adds `iss`, `jti` and `kid`. The server accepts the current key and, while rotating,
+  `previousPublicKey`, chosen by `kid`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on` makes each token single-use per process.
+- Unexpected errors no longer reach the client: `POST /functions/:name` answers 141 `Cloud function failed.` for an
+  error without a Parse code (a plain `Error` included), and the trait routes answer 500 code 1; the detail is
+  logged.
+- Every API response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox` and, over
+  HTTPS, HSTS (`hsts: false` / `ZENITH_HSTS=off`). `GET /files/:filename` serves anything but common images as an
+  attachment.
+- `/zen/notifications/stream` allows 5 streams per user and 10 000 per process (429 past them).
+- Helm chart: `networkPolicy.enabled` defaults to `true`; HTTP from the ingress controller and the namespace
+  (`allowSameNamespace`), gRPC only between Zenith pods, `extraIngress`, MongoDB by label as the default egress, and
+  the internet egress excludes `169.254.0.0/16`, `127.0.0.0/8` and `100.64.0.0/10`.
 
 - `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) in the engine and CLI lockfiles and in the vite-react example; the example also
   updates `terser` and drops the vulnerable `stream-json`.

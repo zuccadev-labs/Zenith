@@ -43,6 +43,8 @@ El binario de `zen compile` arranca en modo producción. Fuera de él, lo activa
 | RustFS sin credenciales      | Usa `admin`/`admin`, con un aviso         | Sin credenciales: el almacenamiento falla al usarse |
 | Límites de peticiones        | En memoria (`rateLimit.store: "memory"`)  | En MongoDB (`"mongo"`)                              |
 | Fan-out de LiveQuery         | Local (`liveQuery.fanout: "local"`)       | MongoDB (`"mongo"`)                                 |
+| `trustedProxies` vacío       | Nada                                      | Aviso al arrancar                                   |
+| Master key por HTTP          | Encendida, solo desde la máquina          | Encendida, con un aviso al arrancar                 |
 
 Cambiar `cloud/` o un plugin exige compilar otra vez: el binario no lee la carpeta `plugins/` que tenga al lado.
 
@@ -89,6 +91,18 @@ simulado. Los detalles están en
 
 :::
 
+## Antes de abrirlo a Internet
+
+- **El proxy.** Si hay un proxy inverso o un balanceador delante, su dirección va en `trustedProxies`; si no,
+  todos los clientes comparten su límite por IP ([Seguridad](./05-seguridad.md#detrás-de-un-proxy)).
+- **La master key.** Cuando ya tengas tus API keys, `ZENITH_MASTER_KEY_HTTP=off` (o `masterKeyOverHttp: false`)
+  hace que la API no la acepte nunca; el acceso master queda en `Zen-Internal-Token` y en las keys con scope `*`.
+- **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
+- **HSTS.** El motor lo pone en las peticiones `https:`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
+- **La red.** El chart de Helm trae la `NetworkPolicy` encendida: la API solo recibe del controlador de ingress y
+  de su namespace, gRPC solo de las otras réplicas, y la salida a Internet nunca llega a `169.254.169.254` ni a las
+  redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o por CIDR).
+
 ## Varias réplicas
 
 Para correr varias copias del servidor detrás de un balanceador, revisa esta lista:
@@ -130,6 +144,10 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 | ---------------------------------------------- | ------------------------------------------------------------- | ------------------------------- |
 | `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`             | `rateLimit.store`               |
 | `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault | Apagado en producción sin Vault |
+| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)    | Vale hasta que caduca           |
+| `ZENITH_MASTER_KEY_HTTP`                       | `off`: la API no acepta la master key; manda sobre la config  | `masterKeyOverHttp`, encendida  |
+| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`          | `maxBodyBytes`, 1 MiB           |
+| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`   | `hsts`, encendido               |
 | `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`    | Sin Vault                       |
 
 ### Integraciones
