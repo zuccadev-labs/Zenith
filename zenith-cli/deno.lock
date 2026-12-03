@@ -13,29 +13,21 @@
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/streams@^1.2.0": "1.2.0",
     "jsr:@zuccadev-labs/barrits@~0.3.1": "0.3.1",
-    "jsr:@zuccadev-labs/zenith@0.2": "0.2.0",
     "jsr:@zuccadev-labs/zutool-ffi@0.1": "0.1.0",
-    "npm:@anthropic-ai/sdk@^1.10.0": "1.14.0",
-    "npm:@anthropic-ai/sdk@^1.14.0": "1.14.0",
-    "npm:@aws-sdk/client-s3@^3.1171.0": "3.1179.0",
-    "npm:@aws-sdk/client-s3@^3.1179.0": "3.1179.0",
-    "npm:@aws-sdk/s3-request-presigner@^3.1171.0": "3.1179.0",
-    "npm:@aws-sdk/s3-request-presigner@^3.1179.0": "3.1179.0",
+    "npm:@anthropic-ai/sdk@^1.16.0": "1.16.0",
+    "npm:@aws-sdk/client-s3@^3.1183.0": "3.1183.0",
+    "npm:@aws-sdk/s3-request-presigner@^3.1183.0": "3.1183.0",
     "npm:@grpc/grpc-js@^1.14.7": "1.14.7",
     "npm:@grpc/proto-loader@~0.8.1": "0.8.1",
     "npm:@node-rs/argon2@^2.2.2": "2.2.2",
     "npm:bs58@6": "6.0.0",
     "npm:cassandra-driver@^4.10.0": "4.10.0",
     "npm:graphql@^17.1.0": "17.1.0",
-    "npm:mongodb@^7.9.0": "7.9.1",
     "npm:mongodb@^7.9.1": "7.9.1",
-    "npm:openai@^7.60.0": "7.65.0_ws@8.23.1",
-    "npm:openai@^7.65.0": "7.65.0_ws@8.23.1",
+    "npm:openai@^7.68.0": "7.68.0_ws@8.23.1",
     "npm:standardwebhooks@1.3.0": "1.3.0",
-    "npm:stripe@^23.1.0": "23.2.0",
     "npm:tweetnacl@^1.0.3": "1.0.3",
     "npm:typescript@^6.0.3": "6.0.3",
-    "npm:viem@^2.58.0": "2.58.8_typescript@6.0.3",
     "npm:viem@^2.58.8": "2.58.8_typescript@6.0.3"
   },
   "jsr": {
@@ -89,26 +81,6 @@
         "npm:typescript"
       ]
     },
-    "@zuccadev-labs/zenith@0.2.0": {
-      "integrity": "3a90d40f6a782d8675227430e8d1c5f336ca7d87109a52a0b9a09bc9fabc8466",
-      "dependencies": [
-        "jsr:@std/encoding",
-        "jsr:@std/path@^1.1.6",
-        "jsr:@zuccadev-labs/barrits",
-        "jsr:@zuccadev-labs/zutool-ffi",
-        "npm:@anthropic-ai/sdk@^1.10.0",
-        "npm:@aws-sdk/client-s3@^3.1171.0",
-        "npm:@aws-sdk/s3-request-presigner@^3.1171.0",
-        "npm:@grpc/grpc-js",
-        "npm:@node-rs/argon2",
-        "npm:cassandra-driver",
-        "npm:graphql",
-        "npm:mongodb@^7.9.0",
-        "npm:openai@^7.60.0",
-        "npm:stripe",
-        "npm:viem@^2.58.0"
-      ]
-    },
     "@zuccadev-labs/zutool-ffi@0.1.0": {
       "integrity": "8b934007ff956239d2f66dc0937c2bb3543d61329346249e754909370cc93341"
     }
@@ -117,8 +89,8 @@
     "@adraffy/ens-normalize@1.11.1": {
       "integrity": "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="
     },
-    "@anthropic-ai/sdk@1.14.0": {
-      "integrity": "sha512-nADYXUd5fn9Zgw2nHi1iKyt/kb1UUt1cN3RbdxEI6XjTDTxbx4LLG4GnMrxWyS9GgXQllFOyAKSiFM3joDNK9A==",
+    "@anthropic-ai/sdk@1.16.0": {
+      "integrity": "sha512-cznGnPGLEixzaTsH7h06/k2Bq3ZwE8KqP5j/bZrQ4fYv13SQUqu/dAEuGaK233sW1JPIzmWLr7zE51U0WNhIHQ==",
       "dependencies": [
         "@opentelemetry/api",
         "json-schema-to-ts",
@@ -136,8 +108,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/client-s3@3.1179.0": {
-      "integrity": "sha512-xuau+xfDwAuMntQh26IZSf+L2hcgYeuSMRKACCENR3GNGSx+/dyy7AA/7N3lxNgu646XroAXt5hxyPGqTrjelw==",
+    "@aws-sdk/client-s3@3.1183.0": {
+      "integrity": "sha512-xKt74HAAMmqsQxLZVkQTwH55+ctLWsrpoKp05SPM2ZEBK5s3splXrUUQlwBpM+KMlxk1JktPdMy3e4N2rGz49A==",
       "dependencies": [
         "@aws-sdk/checksums",
         "@aws-sdk/core",
@@ -175,8 +147,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-http@3.972.88": {
-      "integrity": "sha512-92dpM3lwCyDjcDI3R+olUI2IG8R+qfUdnMQgxWZB4XM37P+N+oBaRd5xGc7uOH7FqMQY03XsrVKQeuWbPfIrKg==",
+    "@aws-sdk/credential-provider-http@3.972.89": {
+      "integrity": "sha512-vxYNKrLdpHz7PF6grBBAC9QIC5bK7sP7/SFdx0PewJwbQbjpjiR/JuNDzXQQr+ix9Pb5ABRm6HcO68Vu401JuQ==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/types",
@@ -187,8 +159,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-ini@3.973.32": {
-      "integrity": "sha512-MdIAf70d701Hj04Yo7AKqI1RfjTW5dFf+tEvUirYFMbs3NRHWiwqQj/C9wGFptZtmX+z/c57H3gQfzTt5Bsn8A==",
+    "@aws-sdk/credential-provider-ini@3.973.33": {
+      "integrity": "sha512-5h3d9kIhkUBWgzOMcmDSpnPxOKVWivwrdJe2K4E7D7n5sSJsYuBFkK6D5m2/KBnPpfcqYc/HIYfeRpQDFGVnOg==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/credential-provider-env",
@@ -216,8 +188,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-node@3.972.99": {
-      "integrity": "sha512-AgS2qV8P9XmT4M44LfGcFtKbbt/yLgBydETKxPvqN9y7gMnKYv8GY+QfH7JsNvu6eQgDl600uAjvzC6K7ilkJQ==",
+    "@aws-sdk/credential-provider-node@3.972.100": {
+      "integrity": "sha512-7VCE4tJSre4xuC1M77AleZv0MPwQh/KfvozgYEbfqKAbfMhUYATRv011NZgqVn4Mf+4NeVZJ0NC3Ci8OagwHrg==",
       "dependencies": [
         "@aws-sdk/credential-provider-env",
         "@aws-sdk/credential-provider-http",
@@ -289,8 +261,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/s3-request-presigner@3.1179.0": {
-      "integrity": "sha512-OUqvPvN8TqllEhMuvglfxvTm9hgIR2WQX17aZsZUVZCwgt6xkZP2WsnYHrGB737+k5DDAZ/nPXJtT5Rt8chBjg==",
+    "@aws-sdk/s3-request-presigner@3.1183.0": {
+      "integrity": "sha512-iIoHPtiIVrwcKhUV5DxFWPclNLLj1t+mJYM8NKGQIwJm/kLEz0eAgwfVdiFfpdN0frHAdYiIqBYZyXs/1LjJXw==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/signature-v4-multi-region",
@@ -696,8 +668,8 @@
         "mongodb-connection-string-url"
       ]
     },
-    "openai@7.65.0_ws@8.23.1": {
-      "integrity": "sha512-n7tmWKiUptMIugQMGAEDsfeu8MsPLR4uHPFWRcUjy7Mn2w968TuAUMGOlvnh/AghLF1iz4zYop2RoxfHZFKaEw==",
+    "openai@7.68.0_ws@8.23.1": {
+      "integrity": "sha512-39mz1phfi3O0VplxCnHXHnW7BE+yhcveF7RsLEn9s5zEXdhoknrxd56xErTNVj7NbBsuzPIM1YYCUY6zj+a8OQ==",
       "dependencies": [
         "ws"
       ],
@@ -771,9 +743,6 @@
       "dependencies": [
         "ansi-regex"
       ]
-    },
-    "stripe@23.2.0": {
-      "integrity": "sha512-0W0J4yA9qFO2rnF61v8Y62OiO2SmAR+Cv04VJaFUMpCxiq8lG5bxEYbeSMSpMDR9ofFZGd+Z/iUIgSFbOolmUw=="
     },
     "tr46@6.0.0": {
       "integrity": "sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==",
@@ -874,9 +843,9 @@
           "jsr:@std/path@^1.1.6",
           "jsr:@zuccadev-labs/barrits@~0.3.1",
           "jsr:@zuccadev-labs/zutool-ffi@0.1",
-          "npm:@anthropic-ai/sdk@^1.14.0",
-          "npm:@aws-sdk/client-s3@^3.1179.0",
-          "npm:@aws-sdk/s3-request-presigner@^3.1179.0",
+          "npm:@anthropic-ai/sdk@^1.16.0",
+          "npm:@aws-sdk/client-s3@^3.1183.0",
+          "npm:@aws-sdk/s3-request-presigner@^3.1183.0",
           "npm:@grpc/grpc-js@^1.14.7",
           "npm:@grpc/proto-loader@~0.8.1",
           "npm:@node-rs/argon2@^2.2.2",
@@ -884,7 +853,7 @@
           "npm:cassandra-driver@^4.10.0",
           "npm:graphql@^17.1.0",
           "npm:mongodb@^7.9.1",
-          "npm:openai@^7.65.0",
+          "npm:openai@^7.68.0",
           "npm:standardwebhooks@1.3.0",
           "npm:tweetnacl@^1.0.3",
           "npm:viem@^2.58.8"
