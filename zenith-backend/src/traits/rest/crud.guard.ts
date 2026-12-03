@@ -74,14 +74,29 @@ const FIELD_OPS = new Set([
 ]);
 const GEO_OPS = new Set([
   "$nearSphere",
+  "$maxDistance",
   "$maxDistanceInMiles",
   "$maxDistanceInKilometers",
   "$maxDistanceInRadians",
   "$within",
+  "$geoWithin",
 ]);
 const LOGIC_OPS = new Set(["$or", "$and", "$nor"]);
 /** Parse subqueries on a Pointer field: `{ field: { $inQuery: { className, where } } }`. */
 export const SUBQUERY_OPS = new Set(["$inQuery", "$notInQuery"]);
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/** A Parse Date (`{__type: "Date", iso}`) must carry an ISO 8601 date with time and zone: otherwise 111. */
+function checkTyped(v: Doc): void {
+  if (v.__type !== "Date") return;
+  if (typeof v.iso !== "string" || !ISO_DATE.test(v.iso) || Number.isNaN(Date.parse(v.iso))) {
+    throw fail(
+      ZenithErrorCode.INCORRECT_TYPE,
+      'A Date is {"__type": "Date", "iso": "<ISO 8601 date and time with zone>"}.',
+    );
+  }
+}
 
 function checkValue(v: unknown, depth: number): void {
   if (depth > MAX_DEPTH) throw fail(ZenithErrorCode.INVALID_QUERY, "Query nested too deeply.");
@@ -91,6 +106,7 @@ function checkValue(v: unknown, depth: number): void {
     }
     for (const x of v) checkValue(x, depth + 1);
   } else if (v && typeof v === "object") {
+    checkTyped(v as Doc);
     for (const [k, x] of Object.entries(v)) {
       if (k.startsWith("$")) {
         throw fail(ZenithErrorCode.INVALID_QUERY, `Operator ${k} is not allowed here.`);
@@ -109,7 +125,24 @@ function checkCondition(field: string, cond: unknown, depth: number): void {
   if (!keys.some((k) => k.startsWith("$"))) return checkValue(cond, depth); // equality with an object (Pointer)
   for (const [op, v] of Object.entries(cond as Doc)) {
     if (GEO_OPS.has(op)) {
-      checkValue(op === "$within" ? { box: (v as Doc)?.$box } : v, depth + 1);
+      const g = (v ?? {}) as Doc;
+      const allowed = op === "$within"
+        ? ["$box"]
+        : op === "$geoWithin"
+        ? ["$polygon", "$centerSphere"]
+        : null;
+      if (allowed) {
+        if (
+          typeof g !== "object" || Array.isArray(g) ||
+          Object.keys(g).some((k) => !allowed.includes(k))
+        ) {
+          throw fail(ZenithErrorCode.INVALID_QUERY, `${op} takes ${allowed.join(" or ")}.`);
+        }
+        checkValue(
+          Object.fromEntries(Object.entries(g).map(([k, x]) => [k.slice(1), x])),
+          depth + 1,
+        );
+      } else checkValue(v, depth + 1);
       continue;
     }
     if (SUBQUERY_OPS.has(op)) {
@@ -155,6 +188,8 @@ export function clientWhere(where: unknown, depth = 0): Doc {
         throw fail(ZenithErrorCode.INVALID_QUERY, `${k} takes 1 to 50 subqueries.`);
       }
       out[k] = v.map((sub) => clientWhere(sub, depth + 1));
+    } else if (k === "$relatedTo") {
+      out[k] = relatedTo(v);
     } else if (k.startsWith("$")) {
       throw fail(ZenithErrorCode.INVALID_QUERY, `Operator ${k} is not allowed.`);
     } else {
@@ -163,6 +198,43 @@ export function clientWhere(where: unknown, depth = 0): Doc {
     }
   }
   return out;
+}
+
+const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A Parse Pointer `{__type: "Pointer", className, objectId}` with valid names, or 106. */
+export function pointerOf(v: unknown): { className: string; objectId: string } {
+  const p = v as Doc;
+  if (
+    !p || typeof p !== "object" || Array.isArray(p) ||
+    (p.__type !== "Pointer" && p.__type !== "Object") || typeof p.objectId !== "string" ||
+    !OBJECT_ID.test(p.objectId) || typeof p.className !== "string" || !CLASS_NAME.test(p.className)
+  ) {
+    throw fail(
+      ZenithErrorCode.INVALID_POINTER,
+      "Expected a Pointer {__type, className, objectId}.",
+    );
+  }
+  return { className: p.className, objectId: p.objectId };
+}
+
+/**
+ * Parse `$relatedTo`: `{object: <Pointer to the owner>, key: <its Relation field>}`. The CRUD resolves it into the
+ * objectIds of the relation, after checking that the caller may read the owner (crud.trait.ts).
+ */
+export function relatedTo(v: unknown): { object: Doc; key: string } {
+  const r = v as Doc;
+  if (!r || typeof r !== "object" || Array.isArray(r)) {
+    throw fail(ZenithErrorCode.INVALID_QUERY, "$relatedTo takes { object, key }.");
+  }
+  if (Object.keys(r).some((k) => k !== "object" && k !== "key")) {
+    throw fail(ZenithErrorCode.INVALID_QUERY, "$relatedTo takes only object and key.");
+  }
+  if (typeof r.key !== "string" || !FIELD_NAME.test(r.key)) {
+    throw fail(ZenithErrorCode.INVALID_KEY_NAME, "$relatedTo.key must be a field name.");
+  }
+  const { className, objectId } = pointerOf(r.object);
+  return { object: { __type: "Pointer", className, objectId }, key: r.key };
 }
 
 /** `order` as Parse sends it (`"-score,name"`), validated. */
@@ -208,6 +280,32 @@ export function fieldList(v: unknown): string[] {
     }
   }
   return names;
+}
+
+/** Paths one `include` may name. */
+export const MAX_INCLUDES = 20;
+
+/**
+ * `include` as Parse sends it: comma-separated paths, dotted for pointers inside included objects (`post.author`).
+ * A path brings its parents (`post.author` includes `post`, as in Parse). Sorted so parents come first.
+ */
+export function includeList(v: unknown): string[] {
+  if (v === undefined || v === "") return [];
+  if (typeof v !== "string") {
+    throw fail(ZenithErrorCode.INVALID_QUERY, "include must be a comma-separated list of paths.");
+  }
+  const paths = new Set<string>();
+  for (const raw of v.split(",").map((s) => s.trim()).filter(Boolean)) {
+    if (!FIELD_PATH.test(raw) || raw.split(".").some((p) => !FIELD_NAME.test(p))) {
+      throw fail(ZenithErrorCode.INVALID_KEY_NAME, `Invalid include: ${JSON.stringify(raw)}.`);
+    }
+    const parts = raw.split(".");
+    for (let i = 1; i <= parts.length; i++) paths.add(parts.slice(0, i).join("."));
+  }
+  if (paths.size > MAX_INCLUDES) {
+    throw fail(ZenithErrorCode.INVALID_QUERY, `At most ${MAX_INCLUDES} include paths.`);
+  }
+  return [...paths].sort((a, b) => a.split(".").length - b.split(".").length);
 }
 
 // ─── ACL ─────────────────────────────────────────────────────────────────────
@@ -305,6 +403,7 @@ function checkStored(v: unknown, depth: number): void {
   if (depth > 32) throw fail(ZenithErrorCode.INVALID_NESTED_KEY, "Object nested too deeply.");
   if (Array.isArray(v)) { for (const x of v) checkStored(x, depth + 1); }
   else if (v && typeof v === "object") {
+    checkTyped(v as Doc);
     for (const [k, x] of Object.entries(v)) {
       if (k.startsWith("$") || k.includes(".")) {
         throw fail(ZenithErrorCode.INVALID_NESTED_KEY, `Invalid nested key: ${JSON.stringify(k)}.`);
@@ -436,4 +535,118 @@ export function triggerChanges(given: Doc, after: Doc): Doc {
 export function opsOnCreate(data: Doc): Doc {
   const { result } = applyOps({}, data);
   return Object.fromEntries(Object.entries(result).filter(([, v]) => v !== undefined));
+}
+
+// ─── Relations ───────────────────────────────────────────────────────────────
+
+/** Objects one AddRelation/RemoveRelation may name. */
+export const MAX_RELATION_OBJECTS = 100;
+const RELATION_OPS = new Set(["AddRelation", "RemoveRelation"]);
+
+/** What a write does to one Relation field: objectIds added and removed, all of class `className`. */
+export interface RelationChange {
+  key: string;
+  className: string;
+  add: string[];
+  remove: string[];
+}
+
+/** The collection that keeps the Relation `key` of `className` (Parse Server's `_Join:<key>:<className>`). */
+export const joinClass = (key: string, className: string) => `_Join:${key}:${className}`;
+
+const incorrectType = (msg: string) => fail(ZenithErrorCode.INCORRECT_TYPE, msg);
+
+/**
+ * Takes the Parse Relation operations (`AddRelation`, `RemoveRelation`, or a `Batch` of both) out of a write. Each
+ * field is left as its marker `{__type: "Relation", className}`, which the object keeps so reads show the field
+ * (Parse shows it from the schema). `current(key)` is the field's class so far, if any: the objects must be of it
+ * (111 otherwise, as in Parse).
+ */
+export function relationOps(
+  data: Doc,
+  current: (key: string) => string | undefined = () => undefined,
+): { data: Doc; relations: RelationChange[] } {
+  const out: Doc = {};
+  const relations: RelationChange[] = [];
+  for (const [k, v] of Object.entries(data)) {
+    const op = isOp(v) ? v.__op : undefined;
+    if (op !== "Batch" && !RELATION_OPS.has(op ?? "")) {
+      out[k] = v;
+      continue;
+    }
+    const ops: unknown[] = op === "Batch" ? (Array.isArray(v.ops) ? v.ops : []) : [v];
+    if (!ops.length || ops.length > 2 || ops.some((o) => !isOp(o) || !RELATION_OPS.has(o.__op))) {
+      throw fail(
+        ZenithErrorCode.INVALID_JSON,
+        `Batch on ${k} takes AddRelation and RemoveRelation.`,
+      );
+    }
+    const change: RelationChange = { key: k, className: current(k) ?? "", add: [], remove: [] };
+    for (const o of ops as Doc[]) {
+      if (
+        !Array.isArray(o.objects) || !o.objects.length || o.objects.length > MAX_RELATION_OBJECTS
+      ) {
+        throw fail(
+          ZenithErrorCode.INVALID_JSON,
+          `${o.__op} needs 1 to ${MAX_RELATION_OBJECTS} Pointers in objects.`,
+        );
+      }
+      for (const p of o.objects) {
+        const { className, objectId } = pointerOf(p);
+        if (!change.className) change.className = className;
+        if (className !== change.className) {
+          throw incorrectType(
+            `Related object must be of class ${change.className}, but ${className} was passed in.`,
+          );
+        }
+        (o.__op === "AddRelation" ? change.add : change.remove).push(objectId);
+      }
+    }
+    relations.push(change);
+    out[k] = { __type: "Relation", className: change.className };
+  }
+  return { data: out, relations };
+}
+
+/** The class a Relation field already has: its marker on the object, else its schema definition. 111 if not a Relation. */
+export function relationClassOf(
+  obj: Doc | null | undefined,
+  schemaDef: Doc | null | undefined,
+  key: string,
+): string | undefined {
+  const marker = obj?.[key];
+  if (marker && typeof marker === "object" && marker.__type === "Relation") {
+    return typeof marker.className === "string" ? marker.className : undefined;
+  }
+  if (marker !== undefined && marker !== null) throw incorrectType(`${key} is not a Relation.`);
+  const f = schemaDef?.fields?.[key];
+  if (f && f.type !== "Relation") throw incorrectType(`${key} is not a Relation.`);
+  return typeof f?.targetClass === "string" ? f.targetClass : undefined;
+}
+
+// ─── Responses ───────────────────────────────────────────────────────────────
+
+/** A value as a client gets it: a `Date` becomes `{__type: "Date", iso}`; the rest is walked. */
+function encodeValue(v: unknown): unknown {
+  if (v instanceof Date) return { __type: "Date", iso: v.toISOString() };
+  if (Array.isArray(v)) return v.map(encodeValue);
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    const out: Doc = {};
+    for (const [k, x] of Object.entries(v)) out[k] = encodeValue(x);
+    return out;
+  }
+  return v;
+}
+
+/**
+ * An object as Parse answers it: `createdAt`/`updatedAt` as ISO strings, every other date as
+ * `{__type: "Date", iso}` (nested ones too).
+ */
+export function forClient<T extends Doc | null>(obj: T): T {
+  if (!obj) return obj;
+  const out: Doc = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = SERVER_FIELDS.has(k) && v instanceof Date ? v.toISOString() : encodeValue(v);
+  }
+  return out as T;
 }

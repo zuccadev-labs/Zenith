@@ -34,9 +34,15 @@ import {
   defaultAcl,
   type Doc,
   fieldList,
+  forClient,
+  includeList,
   isServerClass,
+  joinClass,
   MAX_BATCH,
   opsOnCreate,
+  type RelationChange,
+  relationClassOf,
+  relationOps,
   triggerChanges,
   withReadAcl,
 } from "./crud.guard.ts";
@@ -61,6 +67,16 @@ export function callerOf(ctx: any): Caller {
 export const MAX_SUBQUERIES = 5;
 /** Objects one subquery may match. */
 export const MAX_SUBQUERY_RESULTS = 1000;
+/** Members of one Relation a `$relatedTo` may resolve to. */
+export const MAX_RELATED = 10_000;
+/** Objects one request's `include` may bring, over all its paths (distinct pointers per path). */
+export const MAX_INCLUDED_OBJECTS = 2000;
+/** Stages of one `/aggregate` pipeline. */
+export const MAX_AGGREGATE_STAGES = 20;
+
+const isPointer = (p: unknown): p is { className: string; objectId: string } =>
+  !!p && typeof p === "object" && typeof (p as Doc).className === "string" &&
+  typeof (p as Doc).objectId === "string" && (p as Doc).__type !== "Relation";
 
 const forbidden = (msg: string) => new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 403);
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -136,23 +152,143 @@ export const RestCrudTrait = createTraitDescriptor({
       return def;
     };
 
-    /** Expands `include`d pointers the caller may read; the others stay pointers. */
-    const expand = async (obj: Doc, includes: string[], caller: Caller) => {
-      for (const inc of includes) {
-        const p = obj[inc];
-        if (
-          !p || typeof p !== "object" || typeof p.className !== "string" ||
-          typeof p.objectId !== "string"
-        ) continue;
-        try {
-          await classFor(p.className, "get", caller);
-          const target = await db.read(p.className, p.objectId);
-          if (target && aclAllows(target.ACL, "r", caller)) {
-            obj[inc] = { ...target, __type: "Object", className: p.className };
+    /**
+     * Expands the `include`d pointers of `objs` that the caller may read; the others stay pointers. `includes` comes
+     * from includeList: dotted paths (`post.author`) after their parents, so each level expands inside the objects
+     * the previous one brought. A field may hold a pointer or an array of pointers. Each class passes its CLP `get`
+     * once, its objects are read in one query per path and class with the caller's read ACL, and each object is
+     * checked against its ACL again before it replaces its pointer.
+     */
+    const expandAll = async (objs: Doc[], includes: string[], caller: Caller) => {
+      let budget = MAX_INCLUDED_OBJECTS;
+      for (const path of includes) {
+        const parts = path.split(".");
+        const last = parts.pop()!;
+        // The objects that hold the field at this level: the results, or the objects earlier paths expanded.
+        let holders: Doc[] = objs;
+        for (const part of parts) {
+          holders = holders.flatMap((h) => {
+            const v = h?.[part];
+            return (Array.isArray(v) ? v : [v]).filter((x) => x?.__type === "Object");
+          });
+        }
+        const wanted = new Map<string, Set<string>>();
+        for (const h of holders) {
+          const v = h?.[last];
+          for (const p of Array.isArray(v) ? v : [v]) {
+            if (isPointer(p) && (p as Doc).__type !== "Object") {
+              if (!wanted.has(p.className)) wanted.set(p.className, new Set());
+              wanted.get(p.className)!.add(p.objectId);
+            }
           }
-        } catch (_e) { /* not readable: leave the pointer */ }
+        }
+        for (const ids of wanted.values()) budget -= ids.size;
+        if (budget < 0) {
+          throw ZenithErrors.invalidQuery(
+            `include would read more than ${MAX_INCLUDED_OBJECTS} objects; lower the limit or the include paths.`,
+          );
+        }
+        const found = new Map<string, Doc>();
+        for (const [className, ids] of wanted) {
+          try {
+            await classFor(className, "get", caller);
+          } catch (_e) {
+            continue; // not readable: its pointers stay
+          }
+          const rows: Doc[] = await db.find(
+            className,
+            withReadAcl({ objectId: { $in: [...ids] } }, caller),
+            { limit: ids.size },
+          );
+          for (const r of rows) {
+            if (aclAllows(r.ACL, "r", caller)) {
+              found.set(`${className}$${r.objectId}`, { ...r, __type: "Object", className });
+            }
+          }
+        }
+        const swap = (p: unknown) =>
+          isPointer(p) && (p as Doc).__type !== "Object"
+            ? structuredClone(found.get(`${p.className}$${p.objectId}`)) ?? p
+            : p;
+        for (const h of holders) {
+          if (!h || !(last in h)) continue;
+          h[last] = Array.isArray(h[last]) ? h[last].map(swap) : swap(h[last]);
+        }
       }
-      return obj;
+      return objs;
+    };
+
+    /** The objectIds in the Relation `key` of `owner`, if the caller may read the owner (101 otherwise). */
+    const relatedIds = async (
+      owner: { className: string; objectId: string },
+      key: string,
+      caller: Caller,
+    ): Promise<string[]> => {
+      await classFor(owner.className, "get", caller);
+      await readFor(owner.className, owner.objectId, "r", caller);
+      const rows: Doc[] = await db.find(joinClass(key, owner.className), {
+        owningId: owner.objectId,
+      }, { limit: MAX_RELATED + 1 });
+      if (rows.length > MAX_RELATED) {
+        throw ZenithErrors.invalidQuery(
+          `The relation ${key} has more than ${MAX_RELATED} objects; query its class with a narrower where.`,
+        );
+      }
+      return rows.map((r) => String(r.relatedId));
+    };
+
+    /** Join collections whose unique index this process has already ensured. */
+    const indexedJoins = new Set<string>();
+
+    /**
+     * Checks a write's Relation changes before it is stored: every object added must exist and be readable by the
+     * caller (CLP `get` and read ACL; 101 otherwise, so a write cannot probe hidden objects).
+     */
+    const checkRelations = async (relations: RelationChange[], caller: Caller) => {
+      for (const r of relations) {
+        if (!r.add.length) continue;
+        clientClassName(r.className);
+        await classFor(r.className, "get", caller);
+        const ids = [...new Set(r.add)];
+        const rows: Doc[] = await db.find(
+          r.className,
+          withReadAcl({ objectId: { $in: ids } }, caller),
+          { limit: ids.length },
+        );
+        const readable = new Set(
+          rows.filter((x) => aclAllows(x.ACL, "r", caller)).map((x) => String(x.objectId)),
+        );
+        const missing = ids.find((id) => !readable.has(id));
+        if (missing) throw ZenithErrors.notFound(r.className, missing);
+      }
+    };
+
+    /** Applies checked Relation changes of `owner` (`className/objectId`) to its join collections. */
+    const applyRelations = async (
+      className: string,
+      objectId: string,
+      relations: RelationChange[],
+    ) => {
+      for (const r of relations) {
+        const join = joinClass(r.key, className);
+        if (!indexedJoins.has(join) && typeof db.createIndex === "function") {
+          if (typeof db.supports !== "function" || db.supports("createIndex")) {
+            await db.createIndex(join, { owningId: 1, relatedId: 1 }, { unique: true });
+          }
+          indexedJoins.add(join);
+        }
+        for (const relatedId of new Set(r.add)) {
+          if (await db.findOne(join, { owningId: objectId, relatedId })) continue;
+          try {
+            await db.insert(join, { owningId: objectId, relatedId });
+          } catch (e) {
+            if ((e as { code?: number }).code !== 11000) throw e; // added meanwhile
+          }
+        }
+        if (r.remove.length) {
+          await db.delete(join, { owningId: objectId, relatedId: { $in: [...new Set(r.remove)] } });
+        }
+      }
     };
 
     const project = (obj: Doc, keys: string[]) =>
@@ -212,6 +348,19 @@ export const RestCrudTrait = createTraitDescriptor({
           out[k] = subs;
           continue;
         }
+        if (k === "$relatedTo") {
+          // The objects in the owner's Relation: their objectIds, read once the caller may read the owner.
+          if (--budget.left < 0) {
+            throw ZenithErrors.invalidQuery(`At most ${MAX_SUBQUERIES} subqueries per query.`);
+          }
+          const r = v as Doc;
+          const owner = r?.object;
+          if (!isPointer(owner) || typeof r?.key !== "string") {
+            throw ZenithErrors.invalidQuery("$relatedTo takes { object, key }.");
+          }
+          extra.push({ objectId: { $in: await relatedIds(owner, r.key, caller) } });
+          continue;
+        }
         if (
           v && typeof v === "object" && !Array.isArray(v) &&
           ("$inQuery" in v || "$notInQuery" in v)
@@ -258,7 +407,12 @@ export const RestCrudTrait = createTraitDescriptor({
     };
 
     /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery, federation. */
-    const insert = async (className: string, data: Doc, caller: Caller) => {
+    const insert = async (
+      className: string,
+      data: Doc,
+      caller: Caller,
+      relations: RelationChange[] = [],
+    ) => {
       // The schema's defaultValue fills what the client leaves out (Parse Server), before it is validated.
       schema?.applyDefaults?.(className, data);
       validate(className, data);
@@ -266,7 +420,8 @@ export const RestCrudTrait = createTraitDescriptor({
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       validate(className, data);
-      const created = await db.create(className, data);
+      const created = forClient(await db.create(className, data));
+      if (relations.length) await applyRelations(className, created.objectId, relations);
       await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
       deps.traits["events"]?.emit?.(`${className}.created`, created);
       liveQuery("create", className, created);
@@ -289,7 +444,7 @@ export const RestCrudTrait = createTraitDescriptor({
         const where = caller.master ? (query.where ?? {}) : clientWhere(query.where);
         const order = clientOrder(query.order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
-        const includes = fieldList(query.include);
+        const includes = includeList(query.include);
         const keys = fieldList(query.keys ?? query.fields);
         await cloud.runBeforeFind(className, {
           query: { where, order, limit, skip },
@@ -301,14 +456,16 @@ export const RestCrudTrait = createTraitDescriptor({
           ? []
           : await db.find(className, filter, { limit, skip, order });
         results = results.filter((r) => aclAllows(r.ACL, "r", caller)); // defence in depth
-        for (const r of results) await expand(r, includes, caller);
-        results = results.map((r) => project(r, keys));
+        await expandAll(results, includes, caller);
+        results = results.map((r) => forClient(project(r, keys)));
 
         const response: Doc = { results };
         if (wantCount) {
-          response.count = (await db.find(className, filter)).filter((r: Doc) =>
-            aclAllows(r.ACL, "r", caller)
-          ).length;
+          // Counted by the database with the same read-ACL filter; without a count in the adapter, by reading.
+          response.count = typeof db.count === "function"
+            ? await db.count(className, filter)
+            : (await db.find(className, filter)).filter((r: Doc) => aclAllows(r.ACL, "r", caller))
+              .length;
         }
         await cloud.runAfterFind(className, { results, ...hooks(caller) });
         return response;
@@ -324,8 +481,9 @@ export const RestCrudTrait = createTraitDescriptor({
         const caller = callerOf(ctx);
         await classFor(className, "get", caller);
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
-        const obj = await readFor(className, objectId, "r", caller, ctx);
-        await expand(obj, fieldList(query.include), caller);
+        const read = await readFor(className, objectId, "r", caller, ctx);
+        await expandAll([read], includeList(query.include), caller);
+        const obj = forClient(read);
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
         return project(obj, fieldList(query.keys ?? query.fields));
       },
@@ -401,10 +559,16 @@ export const RestCrudTrait = createTraitDescriptor({
         if (className === INSTALLATION && !caller.master) {
           return (await traitApi.saveInstallation(body, ctx)).object;
         }
-        await classFor(className, "create", caller, true);
-        const data = opsOnCreate(clientFields(body));
+        const def = await classFor(className, "create", caller, true) ??
+          await schema.resolve?.(className);
+        const { data: fields, relations } = relationOps(
+          clientFields(body),
+          (k) => relationClassOf(null, def, k),
+        );
+        await checkRelations(relations, caller);
+        const data = opsOnCreate(fields);
         if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
-        return await insert(className, data, caller);
+        return await insert(className, data, caller, relations);
       },
 
       updateObject: async (
@@ -415,9 +579,12 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "write", className);
         const caller = callerOf(ctx);
-        await classFor(className, "update", caller);
+        const def = await classFor(className, "update", caller) ??
+          await schema.resolve?.(className);
         const existing = await readFor(className, objectId, "w", caller, ctx);
-        let fields = clientFields(body);
+        const extracted = relationOps(clientFields(body), (k) => relationClassOf(existing, def, k));
+        let fields = extracted.data;
+        await checkRelations(extracted.relations, caller);
         if (className === INSTALLATION && !caller.master) {
           fields = installationWrite(fields, caller, false);
           for (const k of ["installationId", "deviceType"]) {
@@ -438,14 +605,18 @@ export const RestCrudTrait = createTraitDescriptor({
         // What the trigger changed is saved too (Parse Server); before, only creates kept it.
         Object.assign(store, triggerChanges(given, merged));
         validate(className, merged);
-        const updated = await db.update(className, objectId, store);
+        const updated = forClient(await db.update(className, objectId, store));
+        if (extracted.relations.length) {
+          await applyRelations(className, objectId, extracted.relations);
+        }
+        const original = forClient(existing);
         await cloud.runAfterSave(className, {
           object: updated,
-          original: existing,
+          original,
           ...hooks(caller),
         });
         deps.traits["events"]?.emit?.(`${className}.updated`, updated);
-        liveQuery("update", className, updated, existing);
+        liveQuery("update", className, updated, original);
         deps.traits["federation"]?.replicate?.(className, "update", updated);
         return updated;
       },
@@ -454,7 +625,7 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "delete", className);
         const caller = callerOf(ctx);
         await classFor(className, "delete", caller);
-        const existing = await readFor(className, objectId, "w", caller);
+        const existing = forClient(await readFor(className, objectId, "w", caller));
         await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
         await db.delete(className, objectId);
         await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
@@ -462,6 +633,54 @@ export const RestCrudTrait = createTraitDescriptor({
         liveQuery("delete", className, existing);
         deps.traits["federation"]?.replicate?.(className, "delete", existing);
         return {};
+      },
+
+      /**
+       * Parse `GET /aggregate/:className`, master key only (as in Parse Server): `distinct=<field>` with an optional
+       * `where`, or `pipeline` (a JSON array of stages; `$match` takes a Parse where, `$group` names its key
+       * `objectId`). Stages that write (`$out`, `$merge`) are refused. The database stops it after its time limit.
+       */
+      aggregate: async (className: string, query: Record<string, any>, ctx: any) => {
+        if (!callerOf(ctx).master) throw forbidden("aggregate needs the master key.");
+        clientClassName(className);
+        const parse = (v: unknown, what: string) => {
+          if (typeof v !== "string") return v;
+          try {
+            return JSON.parse(v);
+          } catch (_e) {
+            throw ZenithErrors.invalidQuery(`${what} is not valid JSON.`);
+          }
+        };
+        if (query.distinct !== undefined) {
+          const field = fieldList(query.distinct);
+          if (field.length !== 1) throw ZenithErrors.invalidQuery("distinct takes one field.");
+          const where = parse(query.where, "where") ?? {};
+          return { results: await db.distinct(className, field[0], where) };
+        }
+        const raw = parse(query.pipeline, "pipeline");
+        const stages: Doc[] = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object"
+          ? Object.entries(raw).map(([k, v]) => ({ [k]: v }))
+          : [];
+        if (!stages.length || stages.length > MAX_AGGREGATE_STAGES) {
+          throw ZenithErrors.invalidQuery(
+            `pipeline takes 1 to ${MAX_AGGREGATE_STAGES} stages.`,
+          );
+        }
+        const pipeline = stages.map((s) => {
+          const entries = s && typeof s === "object" && !Array.isArray(s) ? Object.entries(s) : [];
+          if (entries.length !== 1) {
+            throw ZenithErrors.invalidQuery("Each pipeline stage has exactly one operator.");
+          }
+          const [k, v] = entries[0];
+          const op = k.startsWith("$") ? k : `$${k}`;
+          if (op === "$out" || op === "$merge") {
+            throw ZenithErrors.invalidQuery(`${op} is not allowed: aggregate only reads.`);
+          }
+          return { [op]: v };
+        });
+        return { results: forClient({ r: await db.aggregate(className, pipeline) }).r };
       },
 
       increment: async (
@@ -702,6 +921,24 @@ export const RestCrudTrait = createTraitDescriptor({
             ),
           );
         },
+      },
+      {
+        method: "GET" as const,
+        path: "/aggregate/:className",
+        // Master key only, as in Parse Server (no `access`).
+        _openapi: {
+          summary: "Aggregate or list distinct values of a class (master key)",
+          parameters: [
+            classParam,
+            ...["pipeline", "distinct", "where"].map((name) => ({
+              name,
+              in: "query",
+              schema: { type: "string" },
+            })),
+          ],
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(await traitApi.aggregate(p(ctx).className, queryOf(req), ctx)),
       },
       {
         method: "POST" as const,

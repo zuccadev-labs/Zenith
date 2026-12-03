@@ -70,6 +70,11 @@ export function queryDb(seed: Record<string, Doc[]> = {}) {
       structuredClone(t(c).find((r) => matches(r, where)) ?? null),
     read: async (c: string, id: string) =>
       structuredClone(t(c).find((r) => r.objectId === id) ?? null),
+    insert: async (c: string, data: Doc) => {
+      const row = { ...structuredClone(data), objectId: `x${++seq}` };
+      t(c).push(row);
+      return structuredClone(row);
+    },
     create: async (c: string, data: Doc) => {
       const row = {
         createdAt: new Date().toISOString(),
