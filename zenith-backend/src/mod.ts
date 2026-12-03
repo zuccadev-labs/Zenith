@@ -60,6 +60,7 @@ import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
+import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import "./adapters/lux-cache.adapter.ts";
@@ -833,6 +834,7 @@ if (import.meta.main) {
         .migrations;
     if (migrations) {
       migrations.register(initialSchemaMigration);
+      migrations.register(parseValuesAsBsonMigration);
       await migrations.migrate();
     }
   }

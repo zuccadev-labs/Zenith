@@ -1,95 +1,213 @@
 /**
  * MongoDB adapter for Zenith — Document database integration.
+ *
+ * Values are stored as Parse Server stores them (mongo-values.ts): `createdAt`/`updatedAt` and Parse Dates as BSON
+ * dates, GeoPoints as GeoJSON points that a `2dsphere` index serves. Reads give `createdAt`/`updatedAt` as ISO
+ * strings, other dates as `Date`, and GeoPoints as `{__type: "GeoPoint"}`.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type Db, ObjectId } from "mongodb";
+import {
+  fromStored,
+  fromStoredDoc,
+  GeoQueryError,
+  isMissingGeoIndex,
+  mongoFilter,
+  nearFields,
+  storedField,
+  TIMESTAMPS,
+  toId,
+  toStored,
+  toStoredDoc,
+} from "./mongo-values.ts";
+
+/** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
+export interface MongoExtras {
+  /** Objects of `collection` matching `where`, counted by the database. */
+  count(collection: string, where?: Record<string, unknown>): Promise<number>;
+  createIndex(
+    collection: string,
+    spec: Record<string, 1 | -1 | "text" | "2dsphere">,
+    options?: { name?: string; unique?: boolean },
+  ): Promise<string>;
+  dropIndex(collection: string, name: string): Promise<void>;
+  /** Drops the collection, if it exists. */
+  dropClass(collection: string): Promise<void>;
+  distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
+  aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
+  /** Migration 002: see normalizeStoredValues. */
+  normalizeStoredValues(): Promise<{ collections: number }>;
+}
+
+/** Default server-side time limit of a read, in ms. */
+export const DEFAULT_MONGO_MAX_TIME_MS = 15_000;
+
+/** `ZENITH_MONGO_MAX_TIME_MS` (a positive integer), else 15 s. */
+export function mongoMaxTimeMS(): number {
+  let raw: string | undefined;
+  try {
+    raw = Deno.env.get("ZENITH_MONGO_MAX_TIME_MS");
+  } catch (_e) { /* no env permission: the default */ }
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n > 0 ? n : DEFAULT_MONGO_MAX_TIME_MS;
+}
 
 /**
  * Creates a pure MongoDB adapter implementing the standard DatabaseAdapter interface.
- * Handles Parse-compatible queries, Geo queries, subqueries, atomic operators (Increment, AddUnique, Remove, Delete),
- * and pointer serialization — completely decoupled from Barrits or the Zenith pipeline.
+ * Handles Parse-compatible queries, geo queries, atomic operators (Increment, Add, AddUnique, Remove, Delete)
+ * and Parse value storage — decoupled from Barrits and the Zenith pipeline. Subqueries (`$inQuery`, `$relatedTo`)
+ * are resolved above it, by the CRUD, with the caller's permissions.
  *
  * @param db - Connected MongoDB Db instance
  * @returns DatabaseAdapter — standard CRUD interface consumed by the Zenith pipeline
  */
-export function createMongoAdapter(db: Db): DatabaseAdapter {
-  /**
-   * Transforma Punteros agnósticos en referencias nativas de Mongo.
-   */
-  const serializePointers = (data: any) => {
-    if (data && data.__type === "Pointer") {
-      if (data.databaseId && data.databaseId !== "mongo") {
-        return { _refId: data.objectId, _refDb: data.databaseId, _refClass: data.className };
+export function createMongoAdapter(
+  db: Db,
+  opts: { maxTimeMS?: number } = {},
+): DatabaseAdapter & MongoExtras {
+  // Every read (find, findOne, count, distinct, aggregate) stops on the server after this long.
+  const maxTimeMS = opts.maxTimeMS ?? mongoMaxTimeMS();
+  type RelationWrite = { key: string; className: string; add: string[]; remove: string[] };
+  /** Relation changes of an update, in `_Join:<key>:<collection>` (owningId, relatedId), as Parse Server keeps them. */
+  const writeRelations = async (
+    collection: string,
+    objectId: string,
+    relations: RelationWrite[],
+  ) => {
+    for (const r of relations) {
+      const join = db.collection(`_Join:${r.key}:${collection}`);
+      for (const relatedId of new Set(r.add)) {
+        await join.updateOne(
+          { owningId: objectId, relatedId },
+          { $setOnInsert: { owningId: objectId, relatedId } },
+          { upsert: true },
+        );
       }
-      return { _id: data.objectId }; // Asumiendo ObjectId nativo
+      if (r.remove.length) {
+        await join.deleteMany({ owningId: objectId, relatedId: { $in: [...new Set(r.remove)] } });
+      }
     }
-    return data;
   };
 
-  /**
-   * Transforma el documento nativo de Mongo al estándar Zenith/Parse
-   * convirtiendo _id a objectId.
-   */
-  const deserializeMongoDocument = (doc: any) => {
-    if (!doc) return null;
-    if (doc._id) {
-      doc.objectId = doc._id.toString();
-      delete doc._id;
-    }
-    return doc;
-  };
-
-  const buildUpdatePayload = (data: Partial<ZenithObject>) => {
-    const serialized = serializePointers(data);
-
+  const buildUpdatePayload = (data: Partial<ZenithObject>, relations?: RelationWrite[]) => {
     const $set: Record<string, any> = {};
     const $inc: Record<string, any> = {};
+    const $push: Record<string, any> = {};
     const $addToSet: Record<string, any> = {};
     const $pullAll: Record<string, any> = {};
     const $unset: Record<string, any> = {};
 
-    for (const key of Object.keys(serialized)) {
+    for (const key of Object.keys(data)) {
       if (
         key === "objectId" || key === "_id" || key === "createdAt" || key === "updatedAt" ||
         key === "className"
       ) continue;
 
-      const val = serialized[key];
+      const val = (data as Record<string, any>)[key];
       if (val && typeof val === "object" && val.__op) {
         switch (val.__op) {
           case "Increment":
             $inc[key] = val.amount;
             break;
+          case "Add":
+            $push[key] = { $each: toStored(val.objects) };
+            break;
           case "AddUnique":
-            $addToSet[key] = { $each: val.objects };
+            $addToSet[key] = { $each: toStored(val.objects) };
             break;
           case "Remove":
-            $pullAll[key] = val.objects;
+            $pullAll[key] = toStored(val.objects);
             break;
           case "Delete":
             $unset[key] = "";
             break;
+          case "AddRelation":
+          case "RemoveRelation":
+          case "Batch": {
+            // A trait writing through `db` (the CRUD checks and applies its own before this): the same storage.
+            const ops: any[] = val.__op === "Batch" ? (val.ops ?? []) : [val];
+            const change = { key, className: "", add: [] as string[], remove: [] as string[] };
+            for (const op of ops) {
+              for (const p of op?.objects ?? []) {
+                if (typeof p?.objectId !== "string") continue;
+                change.className ||= String(p.className ?? "");
+                (op.__op === "AddRelation" ? change.add : change.remove).push(p.objectId);
+              }
+            }
+            relations?.push(change);
+            $set[key] = { __type: "Relation", className: change.className };
+            break;
+          }
           default:
-            // Fallback if op not supported
-            $set[key] = val;
+            throw new Error(`MongoDB adapter: unsupported operation ${val.__op} on ${key}`);
         }
       } else {
-        $set[key] = val;
+        $set[key] = storedField(key, val);
       }
     }
 
-    const updatePayload: Record<string, any> = {};
-    if (Object.keys($set).length > 0) updatePayload.$set = $set;
+    // The adapter owns updatedAt: the time of this write, whatever the caller sent.
+    const updatePayload: Record<string, any> = { $set: { ...$set, updatedAt: new Date() } };
     if (Object.keys($inc).length > 0) updatePayload.$inc = $inc;
+    if (Object.keys($push).length > 0) updatePayload.$push = $push;
     if (Object.keys($addToSet).length > 0) updatePayload.$addToSet = $addToSet;
     if (Object.keys($pullAll).length > 0) updatePayload.$pullAll = $pullAll;
     if (Object.keys($unset).length > 0) updatePayload.$unset = $unset;
-
-    // Ensure updatedAt is set
-    if (!updatePayload.$set) updatePayload.$set = {};
-    updatePayload.$set.updatedAt = new Date();
     return updatePayload;
+  };
+
+  const sortOf = (order?: string) => {
+    if (!order) return undefined;
+    const sortObj: Record<string, 1 | -1> = {};
+    for (const f of order.split(",")) {
+      const name = f.replace(/^-/, "");
+      sortObj[name === "objectId" ? "_id" : name] = f.startsWith("-") ? -1 : 1;
+    }
+    return sortObj;
+  };
+
+  /** Runs `fn`; a `$nearSphere` without its `2dsphere` index creates the index and runs once more (Parse Server). */
+  const withGeoIndex = async <T>(
+    collection: string,
+    where: Record<string, unknown> | undefined,
+    fn: () => Promise<T>,
+  ) => {
+    try {
+      return await timed(fn);
+    } catch (e) {
+      const fields = nearFields(where);
+      if (!fields.length || !isMissingGeoIndex(e)) throw e;
+      for (const f of fields) await db.collection(collection).createIndex({ [f]: "2dsphere" });
+      return await timed(fn);
+    }
+  };
+
+  /** A read that ran past maxTimeMS answers 124 (Parse's TIMEOUT), not a 500. */
+  const timed = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      if ((e as { code?: number }).code === 50) {
+        throw new ZenithError(
+          ZenithErrorCode.TIMEOUT,
+          `The query ran longer than ${maxTimeMS} ms; narrow it or add an index.`,
+          504,
+        );
+      }
+      throw e;
+    }
+  };
+
+  /** The filter of a Parse `where`; a malformed geo condition is a 102. */
+  const filterOf = (where: Record<string, unknown> | undefined, count = false) => {
+    try {
+      return mongoFilter(where, { count });
+    } catch (e) {
+      if (e instanceof GeoQueryError) throw ZenithErrors.invalidQuery(e.message);
+      throw e;
+    }
   };
 
   return {
@@ -97,100 +215,36 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
     disconnect: async () => {/* Manejado por el inyector padre */},
 
     find: async (collection: string, query: ZenithQuery): Promise<ZenithObject[]> => {
-      const mongoWhere: Record<string, any> = {};
-
-      const transformId = (idStr: string) => {
-        try {
-          return new ObjectId(idStr);
-        } catch {
-          return idStr;
-        }
-      };
-
-      // Parse query operators
-      if (query.where) {
-        for (const [key, value] of Object.entries(query.where)) {
-          if (value && typeof value === "object") {
-            const v = value as any;
-            if (v.$nearSphere) {
-              mongoWhere[key] = {
-                $nearSphere: {
-                  $geometry: {
-                    type: "Point",
-                    coordinates: [v.$nearSphere.longitude, v.$nearSphere.latitude],
-                  },
-                  $maxDistance: v.$maxDistanceInMiles
-                    ? v.$maxDistanceInMiles * 1609.34
-                    : (v.$maxDistanceInKilometers
-                      ? v.$maxDistanceInKilometers * 1000
-                      : v.$maxDistanceInRadians * 6378100),
-                },
-              };
-            } else if (v.$within && v.$within.$box) {
-              mongoWhere[key] = {
-                $geoWithin: {
-                  $box: [
-                    [v.$within.$box[0].longitude, v.$within.$box[0].latitude],
-                    [v.$within.$box[1].longitude, v.$within.$box[1].latitude],
-                  ],
-                },
-              };
-            } else if (v.$inQuery || v.$notInQuery) {
-              // Subqueries are resolved above the adapter, by the CRUD, with the ACL and CLP of the
-              // caller (resolveSubqueries in traits/rest/crud.trait.ts). Running one here would read
-              // any collection with no checks, as this branch did before.
-              throw new Error(
-                "$inQuery/$notInQuery reach the database adapter unresolved: resolve them in the CRUD",
-              );
-            } else {
-              mongoWhere[key] = value;
-            }
-          } else if (key === "objectId") {
-            mongoWhere["_id"] = transformId(value as string);
-          } else {
-            mongoWhere[key] = value;
-          }
-        }
-      }
-
-      let cursor = db.collection(collection).find(mongoWhere);
-
-      if (query.limit) cursor = cursor.limit(query.limit);
-      if (query.skip) cursor = cursor.skip(query.skip);
-      if (query.order) {
-        const sortObj: Record<string, 1 | -1> = {};
-        const fields = query.order.split(",");
-        for (const f of fields) {
-          if (f.startsWith("-")) sortObj[f.substring(1)] = -1;
-          else sortObj[f] = 1;
-        }
-        cursor = cursor.sort(sortObj);
-      }
-
-      const docs = await cursor.toArray();
-      return docs.map(deserializeMongoDocument) as unknown as ZenithObject[];
+      const filter = filterOf(query.where);
+      return await withGeoIndex(collection, query.where, async () => {
+        let cursor = db.collection(collection).find(filter, { maxTimeMS });
+        if (query.limit) cursor = cursor.limit(query.limit);
+        if (query.skip) cursor = cursor.skip(query.skip);
+        const sort = sortOf(query.order);
+        if (sort) cursor = cursor.sort(sort);
+        const docs = await cursor.toArray();
+        return docs.map((d) => fromStoredDoc(d)) as unknown as ZenithObject[];
+      });
     },
 
     findOne: async (collection: string, query: ZenithQuery): Promise<ZenithObject | null> => {
-      const where = query.where ? { ...query.where } : {};
-      if (where.objectId) {
-        where._id = where.objectId;
-        delete where.objectId;
-        try {
-          where._id = new ObjectId(where._id as string);
-        } catch (_e) { /* invalid objectId, leave as string */ }
-      }
-      const doc = await db.collection(collection).findOne(where);
-      return deserializeMongoDocument(doc) as unknown as ZenithObject | null;
+      const filter = filterOf(query.where);
+      const doc = await timed(() => db.collection(collection).findOne(filter, { maxTimeMS }));
+      return fromStoredDoc(doc) as unknown as ZenithObject | null;
+    },
+
+    count: async (collection: string, where: Record<string, unknown> = {}): Promise<number> => {
+      const filter = filterOf(where, true);
+      return await timed(() => db.collection(collection).countDocuments(filter, { maxTimeMS }));
     },
 
     insert: async (collection: string, data: ZenithObject): Promise<ZenithObject> => {
       // A caller-chosen objectId (Parse `allowCustomObjectId`) becomes the primary key, so a
       // duplicate fails on the unique _id instead of creating a twin.
       const { objectId, ...rest } = data as ZenithObject & { objectId?: string };
-      const _id = objectId && /^[0-9a-f]{24}$/i.test(objectId) ? new ObjectId(objectId) : objectId;
-      const serialized = serializePointers(_id ? { _id, ...rest } : rest);
-      const result = await db.collection(collection).insertOne(serialized);
+      const stored = toStoredDoc(rest);
+      const doc = objectId ? { _id: toId(objectId), ...stored } : stored;
+      const result = await db.collection(collection).insertOne(doc as Record<string, unknown>);
       return { ...data, objectId: result.insertedId.toString() };
     },
 
@@ -199,18 +253,13 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
       objectId: string,
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject> => {
-      const updatePayload = buildUpdatePayload(data);
-
-      let queryId: any = objectId;
-      try {
-        queryId = new ObjectId(objectId);
-      } catch (_e) { /* not an ObjectId */ }
-
-      await db.collection(collection).updateOne({ _id: queryId }, updatePayload);
-
-      // We don't have the updated document here unless we fetch it.
-      // Parse actually returns the updated fields (like computed Increment values).
-      // For simplicity in this iteration, we just return the objectId and data.
+      const relations: RelationWrite[] = [];
+      const r = await db.collection(collection).updateOne(
+        { _id: toId(objectId) as ObjectId },
+        buildUpdatePayload(data, relations),
+      );
+      if (r.matchedCount) await writeRelations(collection, objectId, relations);
+      // Parse returns the updated fields; the db layer reads the object back when it needs it.
       return { objectId, ...data } as ZenithObject;
     },
 
@@ -220,16 +269,14 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
       conditions: Record<string, unknown>,
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject | null> => {
-      let queryId: any = objectId;
-      try {
-        queryId = new ObjectId(objectId);
-      } catch (_e) { /* not an ObjectId */ }
-
+      const relations: RelationWrite[] = [];
       const result = await db.collection(collection).updateOne(
-        { ...conditions, _id: queryId },
-        buildUpdatePayload(data),
+        { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
+        buildUpdatePayload(data, relations),
       );
-      return result.matchedCount === 0 ? null : { objectId, ...data } as ZenithObject;
+      if (result.matchedCount === 0) return null;
+      await writeRelations(collection, objectId, relations);
+      return { objectId, ...data } as ZenithObject;
     },
 
     ping: async (): Promise<void> => {
@@ -242,13 +289,129 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
       ).sort(),
 
     delete: async (collection: string, objectId: string): Promise<void> => {
-      let queryId: any = objectId;
-      try {
-        queryId = new ObjectId(objectId);
-      } catch (_e) { /* not an ObjectId */ }
-      await db.collection(collection).deleteOne({ _id: queryId });
+      await db.collection(collection).deleteOne({ _id: toId(objectId) as ObjectId });
     },
+
+    createIndex: async (collection, spec, options = {}) =>
+      await db.collection(collection).createIndex(spec, options),
+
+    dropIndex: async (collection, name) => {
+      await db.collection(collection).dropIndex(name);
+    },
+
+    dropClass: async (collection) => {
+      const exists = await db.listCollections({ name: collection }, { nameOnly: true }).hasNext();
+      if (exists) await db.collection(collection).drop();
+    },
+
+    distinct: async (collection, field, where = {}) => {
+      const filter = filterOf(where);
+      const values = await timed(() =>
+        db.collection(collection).distinct(field === "objectId" ? "_id" : field, filter, {
+          maxTimeMS,
+        })
+      );
+      return values.map((v) =>
+        v instanceof ObjectId
+          ? v.toString()
+          : v instanceof Date && TIMESTAMPS.has(field)
+          ? v.toISOString()
+          : fromStored(v)
+      );
+    },
+
+    // Parse stages: `$match` takes a Parse where, `$group` names its key `objectId` (stored as `_id`).
+    aggregate: async (collection, pipeline) => {
+      const stages = pipeline.map((stage) => {
+        const [[op, arg]] = Object.entries(stage);
+        if (op === "$match") return { $match: filterOf(arg as Record<string, unknown>) };
+        if (op === "$group" && arg && typeof arg === "object" && "objectId" in arg) {
+          const { objectId, ...rest } = arg as Record<string, unknown>;
+          return { $group: { _id: objectId, ...rest } };
+        }
+        if (op === "$sort" && arg && typeof arg === "object") {
+          return {
+            $sort: Object.fromEntries(
+              Object.entries(arg).map(([f, d]) => [f === "objectId" ? "_id" : f, d]),
+            ),
+          };
+        }
+        return { [op]: arg };
+      });
+      return (await timed(() =>
+        db.collection(collection).aggregate(stages, { maxTimeMS }).toArray()
+      )).map((d) => fromStoredDoc(d) as ZenithObject);
+    },
+
+    normalizeStoredValues: () => normalizeStoredValues(db),
   };
+}
+
+/**
+ * Migration 002 (`002_parse_values_as_bson`): in every collection, `createdAt`/`updatedAt` stored as ISO strings
+ * become dates, and top-level fields stored as `{__type: "Date"}` or `{__type: "GeoPoint"}` objects become dates and
+ * GeoJSON points (the storage of mongo-values.ts). A string that is not a date stays as it is. Idempotent.
+ */
+export async function normalizeStoredValues(db: Db): Promise<{ collections: number }> {
+  const names = (await db.listCollections({}, { nameOnly: true }).toArray())
+    .map((c) => c.name).filter((n) => !n.startsWith("system."));
+  for (const name of names) {
+    const col = db.collection(name);
+    for (const ts of TIMESTAMPS) {
+      await col.updateMany({ [ts]: { $type: "string" } }, [{
+        $set: { [ts]: { $convert: { input: `$${ts}`, to: "date", onError: `$${ts}` } } },
+      }]);
+    }
+    // Which top-level fields hold Parse Dates or GeoPoints as plain objects, read inside the database.
+    const typed = await col.aggregate([
+      { $project: { kv: { $objectToArray: "$$ROOT" } } },
+      { $unwind: "$kv" },
+      { $match: { "kv.v.__type": { $in: ["Date", "GeoPoint"] } } },
+      { $group: { _id: { k: "$kv.k", t: "$kv.v.__type" } } },
+    ]).toArray() as unknown as Array<{ _id: { k: string; t: string } }>;
+    for (const { _id: { k, t } } of typed) {
+      if (k.startsWith("$") || k.includes(".")) continue;
+      const value = t === "Date"
+        ? { $convert: { input: `$${k}.iso`, to: "date", onError: `$${k}` } }
+        : {
+          type: "Point",
+          coordinates: [{ $toDouble: `$${k}.longitude` }, { $toDouble: `$${k}.latitude` }],
+        };
+      // Through a temporary field: an object literal in $set would merge into the old object, not replace it.
+      const tmp = "__zenithMigration002";
+      await col.updateMany({ [`${k}.__type`]: t }, [
+        { $set: { [tmp]: value } },
+        { $set: { [k]: `$${tmp}` } },
+        { $unset: tmp },
+      ]);
+    }
+    // An AddRelation that a trait wrote through `db` before the adapter understood it (the CRM's Deal.contacts) was
+    // stored as the operation itself: its members go to the join collection, the field becomes the Relation.
+    const ops = await col.aggregate([
+      { $project: { kv: { $objectToArray: "$$ROOT" } } },
+      { $unwind: "$kv" },
+      { $match: { "kv.v.__op": "AddRelation" } },
+      { $project: { k: "$kv.k", objects: "$kv.v.objects" } },
+    ]).toArray();
+    for (const o of ops as Array<{ _id: unknown; k: string; objects?: any[] }>) {
+      if (o.k.startsWith("$") || o.k.includes(".")) continue;
+      const objects = Array.isArray(o.objects) ? o.objects : [];
+      const className = String(objects.find((p) => p?.className)?.className ?? "");
+      const owningId = String(o._id);
+      for (const p of objects) {
+        if (typeof p?.objectId !== "string") continue;
+        await db.collection(`_Join:${o.k}:${name}`).updateOne(
+          { owningId, relatedId: p.objectId },
+          { $setOnInsert: { owningId, relatedId: p.objectId } },
+          { upsert: true },
+        );
+      }
+      await col.updateOne({ _id: o._id as ObjectId }, {
+        $set: { [o.k]: { __type: "Relation", className } },
+      });
+    }
+  }
+  return { collections: names.length };
 }
 
 /**
@@ -269,12 +432,12 @@ export const DatabaseMongoTrait = createTraitDescriptor({
   state: ["mongo_plugin"],
   runtimes: ["deno"],
   create: (_deps: Record<string, unknown>) => {
-    let adapter: DatabaseAdapter | null = null;
+    let adapter: (DatabaseAdapter & Partial<MongoExtras>) | null = null;
     return {
       /**
        * El pipeline inyecta el adaptador puro previamente configurado
        */
-      injectMongoPlugin: (plugin: DatabaseAdapter) => {
+      injectMongoPlugin: (plugin: DatabaseAdapter & Partial<MongoExtras>) => {
         adapter = plugin;
         console.log("[MongoTrait] MongoDB Plugin Injected");
       },
@@ -295,6 +458,19 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         ) => adapter!.updateIf!(col, id, conditions, data),
         listClasses: () => adapter!.listClasses!(),
         ping: () => adapter!.ping!(),
+        count: (col: string, where?: Record<string, unknown>) => adapter!.count!(col, where),
+        createIndex: (
+          col: string,
+          spec: Record<string, 1 | -1 | "text" | "2dsphere">,
+          options?: { name?: string; unique?: boolean },
+        ) => adapter!.createIndex!(col, spec, options),
+        dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),
+        dropClass: (col: string) => adapter!.dropClass!(col),
+        distinct: (col: string, field: string, where?: Record<string, unknown>) =>
+          adapter!.distinct!(col, field, where),
+        aggregate: (col: string, pipeline: Record<string, unknown>[]) =>
+          adapter!.aggregate!(col, pipeline),
+        normalizeStoredValues: () => adapter!.normalizeStoredValues!(),
       },
     };
   },
