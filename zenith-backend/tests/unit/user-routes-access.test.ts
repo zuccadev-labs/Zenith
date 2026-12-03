@@ -189,8 +189,9 @@ Deno.test("favorites: each user its own; reorder only moves the caller's; tags r
 });
 
 Deno.test("workspace: members read their workspace, admins change it, outsiders get a 404", async () => {
-  const { call, workspace } = setup();
-  // ws1: u1 admin, u2 member. u3 is outside.
+  const { call, workspace, db } = setup();
+  // ws1: u1 admin, u2 member. u3 is outside, and its address is the one invited below.
+  (db.rows._User ??= []).push({ objectId: "u3", email: "x@example.com" });
   const inviteAndAccept = async (role: string, userId: string) => {
     const inv = await workspace.invite("ws1", `${userId}@example.com`, role, {});
     const token = new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;
