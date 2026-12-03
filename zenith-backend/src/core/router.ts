@@ -131,6 +131,8 @@ export class ZenithRouter {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
     }
+    // A streamed upload keeps its own limit however it is mounted (body-limit.ts).
+    const bodyLimit = declaredBodyLimit(method, path, maxBodyBytes);
     this.routes.push({
       method,
       pattern: new URLPattern({ pathname: path }),
@@ -138,7 +140,7 @@ export class ZenithRouter {
       access,
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
-      ...(maxBodyBytes !== undefined ? { maxBodyBytes } : {}),
+      ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
     });
     return this;
   }
@@ -294,7 +296,7 @@ export function buildDynamicRouter(
       route.access ?? "master",
       route.scope,
       features?.featureOf(provider),
-      declaredBodyLimit(route.method, route.path, route.maxBodyBytes),
+      route.maxBodyBytes as BodyLimit | undefined,
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }
