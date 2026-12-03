@@ -131,6 +131,38 @@ terraform fmt -check -recursive
 cd envs/prod && terraform init -backend=false -lockfile=readonly && terraform validate
 ```
 
+## DigitalOcean (`modules/zenith-do`)
+
+A second, smaller module that runs Zenith on DigitalOcean: a DOKS cluster, managed MongoDB and Valkey in the same
+VPC, and a project that groups everything so the control panel shows what to delete. It does not replace the AWS
+one; it is a deployment that can be brought up and torn down in an afternoon for a few cents.
+
+| Resource | Notes                                                                                    |
+| -------- | ---------------------------------------------------------------------------------------- |
+| VPC      | `10.20.0.0/20` by default; must not overlap another VPC of the account in the region       |
+| DOKS     | The newest version DOKS offers, or the minor pinned by `kubernetes_version_prefix`        |
+| MongoDB  | Private network; only the cluster's nodes pass its firewall; `zenith` database and user  |
+| Valkey   | Private network, TLS; same firewall. Zenith uses it where it used Redis                  |
+| Project  | Groups the cluster and both databases                                                    |
+
+Sensitive outputs: `mongodb_uri` and `valkey_uri` (private, for the chart's `zenith-secrets` Secret). DigitalOcean
+generates the passwords and they live in the Terraform state.
+
+`envs/do-test` applies it with the smallest sizes (one `s-2vcpu-4gb` node, single-node `db-s-1vcpu-1gb` databases)
+and local state, which `.gitignore` excludes because it holds the passwords. It is meant to try and destroy:
+
+```bash
+export DIGITALOCEAN_TOKEN=...   # a read-write token; never in a file of the repo
+cd infra/terraform/envs/do-test
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+terraform destroy
+```
+
+CI runs `fmt -check` and `validate` on it like on the AWS one. The default MongoDB (`8`) and Valkey (`8`) versions are
+what I believe DigitalOcean offers now; `doctl databases options versions` confirms them.
+
 ## Cost estimate (us-east-1, prod)
 
 | Resource              | Monthly cost (USD) |

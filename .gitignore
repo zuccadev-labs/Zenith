@@ -169,8 +169,11 @@ lighthouse-report/
 *.exe
 /zenith-backend/bin/
 
-# Terraform working directories
+# Terraform working directories, and the local state of throwaway envs (it holds database passwords)
 .terraform/
+*.tfstate
+*.tfstate.*
+tfplan
 
 # Local agent worktrees (Claude Code)
 /.claude/worktrees/

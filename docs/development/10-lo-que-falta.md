@@ -35,7 +35,8 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
   `helm template` y kubeconform pasan, y la sonda de disponibilidad usa `/ready`.
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
   `s3-bucket` 5, `acm` 6 e `iam` 6 y Kubernetes 1.37; nunca se ha hecho `plan` contra una cuenta de AWS, ni antes ni
-  después de esa migración.
+  después de esa migración. El módulo de DigitalOcean (`modules/zenith-do`, entorno `envs/do-test`) también pasa
+  `validate`, pero todavía no lo he aplicado contra una cuenta.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
 - **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox.

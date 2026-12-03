@@ -131,6 +131,38 @@ terraform fmt -check -recursive
 cd envs/prod && terraform init -backend=false -lockfile=readonly && terraform validate
 ```
 
+## DigitalOcean (`modules/zenith-do`)
+
+Un segundo módulo, más pequeño, para correr Zenith en DigitalOcean: un clúster DOKS, MongoDB y Valkey gestionados
+en la misma VPC, y un proyecto que agrupa todo para que en el panel se vea qué borrar. No sustituye al de AWS; lo
+escribí para tener un despliegue que se pueda levantar y tirar en una tarde por unos céntimos.
+
+| Recurso      | Notas                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------- |
+| VPC          | `10.20.0.0/20` por defecto; no puede solaparse con otra VPC de la cuenta en la región     |
+| DOKS         | La versión más nueva que ofrece DOKS, o la menor que fije `kubernetes_version_prefix`    |
+| MongoDB      | Red privada; solo los nodos del clúster pasan su firewall; base y usuario `zenith`      |
+| Valkey       | Red privada, TLS; mismo firewall. Zenith lo usa donde antes usaba Redis                 |
+| Proyecto     | Agrupa el clúster y las dos bases                                                       |
+
+Salidas sensibles: `mongodb_uri` y `valkey_uri` (privadas, para el Secret `zenith-secrets` del chart). Las
+contraseñas las genera DigitalOcean y quedan en el estado de Terraform.
+
+`envs/do-test` lo aplica con los tamaños mínimos (un nodo `s-2vcpu-4gb`, bases `db-s-1vcpu-1gb` de un nodo) y estado
+local, que `.gitignore` excluye porque lleva las contraseñas. Es para probar y destruir:
+
+```bash
+export DIGITALOCEAN_TOKEN=...   # un token de lectura y escritura; nunca en un archivo del repo
+cd infra/terraform/envs/do-test
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+terraform destroy
+```
+
+El CI le pasa `fmt -check` y `validate` igual que al de AWS. Las versiones por defecto de MongoDB (`8`) y Valkey
+(`8`) son las que creo que ofrece DigitalOcean ahora; las confirma `doctl databases options versions`.
+
 ## Coste estimado (us-east-1, prod)
 
 | Recurso               | Coste mensual (USD) |

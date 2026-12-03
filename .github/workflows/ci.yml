@@ -9,7 +9,7 @@
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
-# - terraform:   fmt -check and validate of the AWS module (through envs/prod), no credentials.
+# - terraform:   fmt -check and validate of the AWS (envs/prod) and DigitalOcean (envs/do-test) modules, no credentials.
 # - security:    gitleaks (whole history), Semgrep OSS, zizmor + actionlint, hadolint, Trivy config, Checkov and
 #                OSV-Scanner: open-source stand-ins for what GitHub sells for private repositories.
 name: CI
@@ -417,6 +417,8 @@ jobs:
           tf . fmt -check -recursive -diff
           tf envs/prod init -backend=false -input=false -lockfile=readonly
           tf envs/prod validate
+          tf envs/do-test init -backend=false -input=false -lockfile=readonly
+          tf envs/do-test validate
 
   security:
     name: secrets and static analysis

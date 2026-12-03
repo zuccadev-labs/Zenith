@@ -73,6 +73,9 @@
 - The cache uses Redis or LuxDB at `REDIS_URI` (`cacheURI`), with its own RESP client (`rediss://`, AUTH, SELECT).
 - Prometheus remote_write (protobuf + snappy) and Loki shipping, from `PROMETHEUS_REMOTE_WRITE_URL` and
   `LOKI_URL`; the multi-app server stops its background work and flushes on `SIGTERM`/`SIGINT`.
+- Terraform module for DigitalOcean (`infra/terraform/modules/zenith-do`): DOKS, managed MongoDB and Valkey on a
+  private VPC behind database firewalls; `envs/do-test` applies it at the smallest sizes with local state. CI
+  validates it next to the AWS one.
 
 ### Changed
 
