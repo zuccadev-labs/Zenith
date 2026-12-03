@@ -6,8 +6,9 @@ tipo: guia
 # Archivos
 
 Tus usuarios suben archivos con `ZenithFile` o con `POST /files/:filename`, como en Parse Server. Cada subida
-devuelve una URL firmada: un enlace que se abre sin cabeceras durante una hora y que su dueño renueva o comparte
-cuando quiera.
+devuelve una URL absoluta y firmada: un enlace que se abre sin cabeceras durante una hora, así que `file.url()`
+sirve en un `<img>`. Cada vez que lees un objeto que apunta al archivo, la respuesta trae una URL nueva, si puedes
+leer el archivo.
 
 ## Subir un archivo
 
@@ -29,18 +30,44 @@ curl -X POST http://localhost:1337/files/avatar.png \
 Responde 201, con la misma `url` en la cabecera `Location`:
 
 ```json
-{ "name": "3f9c…_avatar.png", "url": "/files/6750c3…/3f9c…_avatar.png?expires=…&sig=…&appId=miapp" }
+{
+  "name": "3f9c…_avatar.png",
+  "url": "https://api.example.com/parse/files/6750c3…/3f9c…_avatar.png?expires=…&sig=…&appId=miapp"
+}
 ```
 
 - **`name`** es el nombre guardado: 32 caracteres aleatorios, `_` y tu nombre limpio (letras, dígitos, `.`, `_` y `-`,
   hasta 128). Dos subidas de `avatar.png` no chocan, y nadie adivina el nombre de un archivo ajeno.
-- **`url`** es una ruta relativa al servidor y caduca en una hora. Detrás de un proxy que manda
-  `X-Forwarded-Prefix`, empieza por ese prefijo.
-
-Para enlazarlo desde un objeto, guarda `file.toJSON()` en un campo: `todo.set("attachment", file.toJSON())`.
+- **`url`** es absoluta y caduca en una hora o algo más: la caducidad se redondea al cuarto de hora siguiente,
+  para que dos lecturas seguidas den la misma URL y el navegador guarde la imagen en caché. Empieza por
+  `publicServerURL` si tu app lo fija (`"https://api.example.com/parse"`, con la ruta de montaje); si no, por el
+  origen al que llegó la petición y el prefijo de `X-Forwarded-Prefix`. En producción, detrás de un proxy que
+  termina TLS, fija `publicServerURL`: sin él la URL puede salir con `http://`, y el servidor lo avisa al arrancar.
 
 Sin credenciales, la subida responde 401 con el código 209. Si de verdad quieres subidas anónimas, pon
 `files.allowAnonymous: true`.
+
+## Enlazar un archivo desde un objeto
+
+Guarda `file.toJSON()` en un campo: `todo.set("attachment", file.toJSON())`. Al leer el objeto (`GET /classes`,
+`/batch`, `include`), Zenith cambia la `url` de cada campo `{"__type": "File"}`, como hace Parse Server:
+
+- **Si quien lee puede leer el archivo** por su ACL, recibe una URL firmada nueva.
+- **Si no**, el campo vuelve con su `name` y sin `url`. La `url` guardada en el objeto nunca se devuelve, así que
+  escribir en tu objeto el nombre de un archivo ajeno no da nada que descargar.
+
+Por defecto un archivo es solo de quien lo sube, así que los demás lectores de un objeto público no ven su URL.
+Para un archivo público, como el avatar de un perfil, compártelo con `*`
+([Compartir con otros usuarios](#compartir-con-otros-usuarios)), o pon `files.publicRead: true` para que todas las
+subidas nuevas sean públicas, como en Parse.
+
+### ¿Por qué URLs firmadas?
+
+Parse sirve cada archivo a quien conozca su URL, para siempre. Elegí URLs firmadas que caducan porque mantienen lo
+que necesita un SDK de Parse (una `url` que se abre sin cabeceras en un `<img>`) sin que una URL filtrada en un log,
+un correo o el historial del navegador abra el archivo para siempre. Renovarla al leer el objeto evita guardar URLs
+que caducan dentro de los datos, y comprobar el ACL del archivo en ese momento impide usar un objeto propio para
+conseguir la URL de un archivo ajeno.
 
 ## Límites de tamaño y tipo
 
@@ -51,6 +78,7 @@ files: {
   maxBytes: 20 * 1024 * 1024, // por defecto, 10 MiB
   allowedTypes: ["image/png", "image/jpeg", "application/pdf"], // sustituye a la lista por defecto
   allowAnonymous: false, // por defecto
+  publicRead: false, // por defecto; true hace públicas las subidas nuevas, como en Parse
 },
 ```
 
@@ -83,7 +111,10 @@ curl "http://localhost:1337/zen/files/3f9c…_avatar.png/url?expiresIn=86400" \
 ```
 
 ```json
-{ "url": "/files/6750c3…/3f9c…_avatar.png?expires=…&sig=…&appId=miapp", "expiresIn": 86400 }
+{
+  "url": "https://api.example.com/parse/files/6750c3…/3f9c…_avatar.png?expires=…&sig=…&appId=miapp",
+  "expiresIn": 86400
+}
 ```
 
 La URL lleva el Application ID en la query, así que un navegador la abre tal cual. Un `expiresIn` fuera de rango
@@ -123,7 +154,8 @@ Una API key necesita `files:read` para pedir una URL y `files:write` para subir 
 :::note[Diferente de Parse]
 
 En Parse, la URL de un archivo es pública para siempre. En Zenith, descargar por nombre es de la master key; el
-acceso público es siempre una URL firmada que caduca.
+acceso público es siempre una URL firmada que caduca, y un archivo es solo de quien lo sube salvo
+`files.publicRead: true` o un ACL que lo comparta.
 
 :::
 

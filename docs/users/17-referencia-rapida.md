@@ -14,30 +14,35 @@ descripción completa de cada ruta, con parámetros, respuestas y ejemplos, est�
 
 | Método y ruta                                | Acceso | Qué hace                             |
 | -------------------------------------------- | ------ | ------------------------------------ |
-| `POST /classes/<Clase>`                      | user   | Crea un objeto                       |
-| `GET /classes/<Clase>/<objectId>`            | user   | Lee un objeto                        |
-| `PUT /classes/<Clase>/<objectId>`            | user   | Actualiza un objeto                  |
-| `DELETE /classes/<Clase>/<objectId>`         | user   | Borra un objeto                      |
-| `GET /classes/<Clase>`                       | user   | Consulta objetos                     |
-| `POST /classes/<Clase>/<objectId>/Increment` | user   | Suma a un campo numérico             |
-| `POST /batch`                                | user   | Hasta 50 operaciones en una petición |
+| `POST /classes/<Clase>`                      | public | Crea un objeto                       |
+| `GET /classes/<Clase>/<objectId>`            | public | Lee un objeto                        |
+| `PUT /classes/<Clase>/<objectId>`            | public | Actualiza un objeto                  |
+| `DELETE /classes/<Clase>/<objectId>`         | public | Borra un objeto                      |
+| `GET /classes/<Clase>`                       | public | Consulta objetos                     |
+| `POST /classes/<Clase>/<objectId>/Increment` | public | Suma a un campo numérico             |
+| `POST /batch`                                | public | Hasta 50 operaciones en una petición |
 | `GET /aggregate/<Clase>`                     | master | Agrega o lista valores distintos     |
 
-Guía: [Objetos](./02-objetos.md) y [Consultas](./03-consultas.md).
+Son públicas como en Parse: sin sesión, deciden el CLP de la clase y el ACL de cada objeto
+([Lecturas sin sesión](./05-seguridad.md#lecturas-sin-sesión)). Guía: [Objetos](./02-objetos.md) y
+[Consultas](./03-consultas.md).
 
 ## Usuarios y sesiones
 
-| Método y ruta                    | Acceso | Qué hace                               |
-| -------------------------------- | ------ | -------------------------------------- |
-| `POST /users`                    | public | Registra un usuario                    |
-| `POST /login`                    | public | Inicia sesión                          |
-| `POST /logout`                   | public | Cierra la sesión que manda la petición |
-| `GET /users/me`                  | public | El usuario de la sesión                |
-| `GET /sessions/me`               | public | La sesión actual                       |
-| `POST /requestPasswordReset`     | public | Responde 501 por ahora                 |
-| `POST /verificationEmailRequest` | public | Responde 501 por ahora                 |
+| Método y ruta                    | Acceso | Qué hace                                |
+| -------------------------------- | ------ | --------------------------------------- |
+| `POST /users`                    | public | Registra un usuario                     |
+| `POST /login`                    | public | Inicia sesión                           |
+| `POST /logout`                   | public | Cierra la sesión que manda la petición  |
+| `GET /users/me`                  | public | El usuario de la sesión                 |
+| `GET /sessions/me`               | public | La sesión actual                        |
+| `GET /users/<objectId>`          | public | El perfil propio (la master key, todos) |
+| `PUT /users/<objectId>`          | public | Cambia el perfil propio                 |
+| `POST /requestPasswordReset`     | public | Responde 501 por ahora                  |
+| `POST /verificationEmailRequest` | public | Responde 501 por ahora                  |
 
-`/logout`, `/users/me` y `/sessions/me` son públicas para el router y piden la sesión dentro. Guía:
+`/logout`, `/users/me`, `/sessions/me` y `/users/<objectId>` son públicas para el router y piden la sesión
+dentro. Guía:
 [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
 
 ## Esquemas
@@ -118,7 +123,7 @@ exactamente las rutas que ha montado, con las piezas que tienes encendidas, y a�
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
 Con las piezas por defecto, un servidor monta 262 rutas.
-De ellas, 114 son `master`, 127 son `user` y 21 son públicas.
+De ellas, 114 son `master`, 120 son `user` y 28 son públicas.
 La especificación de este sitio describe 309 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).

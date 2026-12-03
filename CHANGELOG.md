@@ -9,6 +9,12 @@
 
 ### Security
 
+- LiveQuery: a `leave` caused by an ACL change no longer carries the object after the write (it leaked the fields
+  that made it private); it names the object only. The session recheck also refreshes the subscriber's roles.
+- `/classes` reads open to anonymous callers (see Changed) only return objects whose ACL grants `*` read, never
+  objects without an ACL, and anonymous writes need a CLP that grants `*` on purpose: the default CLP of
+  `POST /schemas` does not.
+
 - `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) in the engine and CLI lockfiles and in the vite-react example; the example also
   updates `terser` and drops the vulnerable `stream-json`.
 
@@ -30,6 +36,15 @@
   `PUT` removes fields with `{"__op": "Delete"}`.
 - Every MongoDB read has a server-side time limit (`ZENITH_MONGO_MAX_TIME_MS`, default 15 s); past it, 504 with
   code 124.
+- `_Role` membership counts for ACL `role:<name>` entries, CLP rules and the `requireAnyUserRoles` /
+  `requireAllUserRoles` validators, as in Parse: direct members (`users`) and inherited roles (`roles`), up to 8
+  levels and 500 roles, cached 5 s per user and cleared by any `_Role` write. A failure to read them answers 503.
+- `GET` and `PUT /users/:id` for the signed-in user's own profile. `password`, `username` and `email` answer 501
+  (they live in engine-auth); `emailVerified`, `authData`, `ACL`, `roles` and session fields answer 403.
+- `publicServerURL` in the app configuration (Parse's name): file URLs start with it.
+- `files.publicRead`: new uploads readable by anyone, as files are in Parse.
+- Reads through `/classes`, `/batch` and `include` give every `{"__type": "File"}` value a fresh signed URL when
+  the caller may read the file, and drop the stored `url` otherwise.
 - Server image (`zenith-backend/apps.config.ts`): engine-auth from the environment (`ENGINE_AUTH_ISSUER`,
   `ENGINE_AUTH_URL`, `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE`, `ENGINE_AUTH_SESSION_KEY`,
   `ENGINE_AUTH_PROVIDER`, optionally per app with the `APP1_`/`APP2_` prefix). Without `ENGINE_AUTH_ISSUER` it stays
@@ -99,6 +114,12 @@
   install command, stats, features, a get-started section with code, package links and footer columns.
 - `POST /jobs/:jobName` answers 200 `{jobStatusId}` (was 202 `{jobId, status}`); `DELETE /schemas/:className`
   answers 200 `{}` (was 204); `GET /schemas/:className` for an unknown class answers code 103.
+- `/classes/:className` (list, get, create, update, delete, `Increment`) and `/batch` are `public` routes, as in
+  Parse: a request with only the app id reaches the CRUD as an anonymous caller and the CLP and ACL decide. A
+  session token that does not verify answers 401 with code 209 instead of being treated as anonymous.
+- File URLs (`POST /files/:filename`, `GET /zen/files/:filename/url`) are absolute: `publicServerURL`, or the
+  request's origin and mount prefix. Their expiry is rounded up to the next quarter hour so images cache.
+- The `_User` system schema no longer requires `username` and `password`: the profile holds no password.
 - `zen generate docs` writes the API reference as a zudocs area (`--md-out`, default `./docs/referencia`): a README
   and one page per tag with front matter, each operation with its access, parameters and body fields as tables,
   responses, a curl example and a localhost note on master routes; stable anchors from method and path. With

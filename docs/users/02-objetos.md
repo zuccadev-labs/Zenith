@@ -67,6 +67,10 @@ curl http://localhost:1337/classes/Todo/6750c0ffee0000000000abcd \
 Si el objeto no existe, o existe pero no puedes leerlo, responde 404 con el código 101. Las dos respuestas son
 iguales a propósito: así nadie averigua qué objetos existen.
 
+Sin sesión también se lee, como en Parse: solo los objetos cuyo ACL dice `*` lectura y si el CLP de la clase lo
+deja ([Lecturas sin sesión](./05-seguridad.md#lecturas-sin-sesión)). Los campos de tipo archivo vuelven con una URL
+firmada nueva si puedes leer el archivo ([Archivos](./06-archivos.md#enlazar-un-archivo-desde-un-objeto)).
+
 Si ya tienes el objeto en memoria, `todo.fetch()` lo vuelve a leer del servidor.
 
 ## Actualizar un objeto

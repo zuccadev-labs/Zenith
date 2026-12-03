@@ -12,20 +12,20 @@ Zenith decide quién hace qué en tres capas: cada ruta dice quién puede llamar
 
 Cada ruta del servidor declara uno de tres accesos:
 
-| Acceso   | Quién entra                                                         | Ejemplos                               |
-| -------- | ------------------------------------------------------------------- | -------------------------------------- |
-| `public` | Cualquiera, sin credenciales                                        | `/health`, `/login`, `POST /users`     |
-| `user`   | Una sesión de usuario, o una API key con el scope de la ruta        | `/classes`, `/batch`, subir a `/files` |
-| `master` | La master key desde la máquina del servidor, o `Zen-Internal-Token` | `/schemas`, `/hooks`, `/zen/api-keys`  |
+| Acceso   | Quién entra                                                         | Ejemplos                              |
+| -------- | ------------------------------------------------------------------- | ------------------------------------- |
+| `public` | Cualquiera, sin credenciales                                        | `/health`, `/login`, `/classes`       |
+| `user`   | Una sesión de usuario, o una API key con el scope de la ruta        | `/zen/files/<nombre>/url`             |
+| `master` | La master key desde la máquina del servidor, o `Zen-Internal-Token` | `/schemas`, `/hooks`, `/zen/api-keys` |
 
 Una ruta que no declara nada es `master`. La lista completa, con el acceso de cada ruta, está en la
 [referencia rápida](./17-referencia-rapida.md); lo que cada pieza del motor abre a tus usuarios, en
 [Acceso por pieza](../development/11-acceso-por-pieza.md).
 
-:::note[Diferente de Parse]
-`/classes` pide una sesión o una API key incluso para leer objetos públicos. Sin credenciales responde 401 con el
-código 209.
-:::
+`/classes` y `/batch` son públicas, como en Parse: una petición que solo lleva el Application ID llega como
+**anónima** y deciden el CLP de la clase y el ACL de cada objeto ([Lecturas sin sesión](#lecturas-sin-sesión)). Una
+petición que manda un token de sesión que no vale (caducado, revocado) no se trata como anónima: responde 401 con
+el código 209, para que el SDK cierre la sesión.
 
 ### ¿Por qué?
 
@@ -81,7 +81,8 @@ await todo.save();
 - **Con una API key y sin sesión** no hay creador: manda tú el ACL o la petición responde 400 con el código 123.
 - **Un objeto que no puedes leer** no existe para ti: una lectura responde 404 y una consulta no lo devuelve.
 - **Cambiar o borrar** necesita `write`. Sin él, la respuesta es también 404.
-- **La master key** se salta los ACL. Un objeto que ella guarda sin ACL es público, como en Parse.
+- **La master key** se salta los ACL. Un objeto que ella guarda sin ACL lo leen todos los usuarios con sesión y
+  las API keys, como en Parse, pero no las peticiones anónimas.
 
 Al guardar, el ACL se normaliza a las claves cortas `r` y `w`, y así vuelve en las respuestas. Un ACL mal formado
 (una entrada que no es `*`, un id o `role:<nombre>`, o un permiso que no es booleano) responde 400 con el código
@@ -123,8 +124,9 @@ Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": t
 sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta. Si el CLP no te
 deja, la respuesta es 403 con el código 119.
 
-- Una clase creada con `POST /schemas` sin `clp` empieza con todas las operaciones abiertas (`*`); el ACL de cada
-  objeto sigue mandando.
+- Una clase creada con `POST /schemas` sin `clp` empieza con todas las operaciones a `*`; el ACL de cada objeto
+  sigue mandando. Ese CLP por defecto abre las lecturas también a las peticiones anónimas, pero no las escrituras
+  ([abajo](#lecturas-sin-sesión)).
 - Una clase declarada en Cloud Code con `Zen.Cloud.defineSchema` sin `clp` es solo de la master key
   ([Cloud Code](./07-cloud-code.md)).
 - `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
@@ -134,16 +136,57 @@ El campo se llama `clp`. Un esquema que manda `classLevelPermissions`, como hace
 cambia los permisos.
 :::
 
+### Lecturas sin sesión
+
+Una petición sin sesión, sin API key y sin master key es anónima. Lo que puede hacer:
+
+| Operación                          | Cuándo se permite                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Consultar, contar y leer un objeto | El CLP de la operación no exige sesión ni nombra solo usuarios o roles, y el ACL del objeto dice `*` lectura |
+| Crear, cambiar y borrar            | El CLP de la operación dice `"*": true` a propósito; cambiar y borrar piden además `*` escritura en el ACL   |
+| Clases que empiezan por `_`        | Nunca, salvo registrar la instalación del dispositivo                                                        |
+
+- **Un objeto sin ACL no es público para una petición anónima.** Esos objetos solo los guardan la master key y
+  `Zen.DB.insert`; abrirlos a cualquiera en internet tiene que ser una decisión, así que hace falta el ACL `*`.
+- **El CLP por defecto no abre escrituras anónimas.** El que guarda `POST /schemas` sin `clp` (todas las
+  operaciones a `*`, `addField` incluido) significaba «cualquier usuario con sesión» cuando `/classes` pedía una
+  sesión, y lo sigue significando para escribir. Para dejar crear a peticiones anónimas, como un libro de visitas,
+  fija un CLP distinto de ese con `create: {"*": true}`, por ejemplo con `addField: {}`. Al crear sin sesión hay
+  que mandar el ACL.
+- Cuentan los mismos límites por dirección IP que para cualquier petición sin API key
+  ([Límites de peticiones](#límites-de-peticiones)).
+
 ## Roles
 
-Una entrada `role:<nombre>` en un ACL, en un CLP o en un validador de Cloud Code se cumple para los usuarios que
-pertenecen a ese grupo en engine-auth, el servidor de identidad (por ejemplo, un grupo de LDAP o FreeIPA). La
-master key los cumple todos.
+Una entrada `role:<nombre>` en un ACL, en un CLP o en un validador de Cloud Code (`requireAnyUserRoles`,
+`requireAllUserRoles`) se cumple para los usuarios que pertenecen a ese rol en `_Role` o a ese grupo en
+engine-auth, el servidor de identidad (por ejemplo, un grupo de LDAP o FreeIPA). La master key los cumple todos.
 
-:::caution
-La clase `_Role` de Parse (`/roles`) existe, solo para la master key, pero quién pertenece a un rol ahí no cuenta
-en las peticiones HTTP: ni en los ACL, ni en los CLP, ni en los validadores. Solo `Zen.DB`, dentro de Cloud Code, la
-consulta al leer. Gestiona los roles como grupos en engine-auth.
+Los roles de `_Role` se gestionan con la master key en `/roles`, como en Parse. Sus miembros van en `users` y los
+roles que heredan sus permisos, en `roles`:
+
+```bash title="curl"
+curl -X POST http://localhost:1337/roles \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" -d '{
+    "name": "staff",
+    "ACL": { "*": { "read": true } },
+    "roles": [{ "__type": "Pointer", "className": "_Role", "objectId": "<id del rol editors>" }]
+  }'
+```
+
+Con eso, los usuarios de `editors` cumplen también `role:staff`. Para añadir un miembro:
+`PUT /roles/<id>` con `{"users": {"__op": "AddUnique", "objects": [{"__type": "Pointer", "className": "_User",
+"objectId": "<id>"}]}}`.
+
+- Los roles se resuelven una vez por petición y se recuerdan 5 segundos por usuario en cada instancia. Un cambio en
+  `_Role` hecho por esa instancia se ve en la petición siguiente; las demás instancias lo ven en 5 segundos como
+  mucho. LiveQuery vuelve a leerlos al revisar las sesiones abiertas, cada 5 minutos.
+- La herencia se sigue hasta 8 niveles y hasta 500 roles por usuario; un ciclo se corta solo.
+- Si la base de datos no responde al leer los roles, la petición responde 503 en vez de seguir sin ellos.
+
+:::note[Diferente de Parse]
+`users` y `roles` son listas de punteros, no relaciones: `AddRelation` todavía no existe en `/classes`.
 :::
 
 ## Master key

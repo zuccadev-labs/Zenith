@@ -81,8 +81,10 @@ engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` 
 
 :::note[Diferente de Parse]
 
-El email es obligatorio, porque engine-auth identifica las cuentas por él. Tampoco hay usuarios anónimos ni registro
-con `authData` (Facebook, Apple…).
+El email es obligatorio, porque engine-auth identifica las cuentas por él: su `POST /api/signup` lo pide (lo
+comprobé con engine-auth 0.1.1, que responde «Enter a valid e-mail address.» sin él). Registrar solo con usuario y
+contraseña, como Parse, necesita ese cambio en engine-auth antes que en Zenith. Tampoco hay usuarios anónimos ni
+registro con `authData` (Facebook, Apple…).
 
 :::
 
@@ -166,6 +168,35 @@ Zen.Cloud.beforeLogin((req) => {
 `beforeLogin` corre con las credenciales ya comprobadas y antes de crear la sesión. Si lanza un error, el login se
 rechaza y lo que engine-auth ya había emitido se revoca. El logout, en cambio, no se puede bloquear.
 
+## Leer y cambiar el propio perfil
+
+`_User` es el perfil Parse del usuario. Con su sesión, cada usuario lee y guarda el suyo, como en Parse:
+
+```ts title="SDK"
+const me = ZenithUser.current()!;
+me.set("nickname", "Ali");
+await me.save(); // PUT /users/<su objectId>
+```
+
+```bash title="curl"
+curl -X PUT http://localhost:1337/users/$USER_ID \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  -H "Content-Type: application/json" -d '{"nickname": "Ali"}'
+```
+
+| Petición                                                            | Respuesta                              |
+| ------------------------------------------------------------------- | -------------------------------------- |
+| `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso |
+| El perfil de otro usuario, también con `include`                    | 404, código 101                        |
+| `password`, `username` o `email`                                    | 501, código 108                        |
+| `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                        |
+| Listar `/users`, borrar o crear con `/classes/_User`                | Solo la master key                     |
+| Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                        |
+
+Cambiar la contraseña, el nombre de usuario o el email no se hace en el perfil: son los datos con los que
+engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. engine-auth
+todavía no ofrece ese cambio por HTTP, así que la petición responde 501 en lugar de hacerlo a medias.
+
 ## Límites
 
 | Qué                                                                      | Qué pasa                     |
@@ -175,18 +206,13 @@ rechaza y lo que engine-auth ya había emitido se revoca. El logout, en cambio, 
 | MFA                                                                      | No existe                    |
 | `ZenithUser.verifyEmail` y `ZenithUser.linkWith`                         | Fallan en el cliente con 108 |
 | Usuarios anónimos, `authData`, OAuth                                     | No existen                   |
-| Que un usuario cambie su propio `_User`                                  | Solo con la master key       |
+| Cambiar `password`, `username` o `email` con `PUT /users/<id>`           | 501                          |
 
 engine-auth todavía no ofrece recuperación de contraseña ni verificación de email, así que esas dos rutas responden
 501 en lugar de funcionar a medias. `verifyEmail` y `linkWith` siguen en el SDK, marcados como obsoletos, para que el
 código que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición.
 
-`PUT /users/:id` se trata como `PUT /classes/_User/:id`, y las clases que empiezan por `_` son solo de la master key.
-Si tus usuarios necesitan editar su perfil, guárdalo en una clase tuya (`Profile`, con un puntero a `_User` y un ACL
-del propio usuario) o expón una función de Cloud Code con `requireUser: true` que haga el cambio.
-
-Los roles, y por qué `role:Nombre` todavía no se rellena desde `_Role`, están en
-[Seguridad](./05-seguridad.md#roles).
+Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-seguridad.md#roles).
 
 ## Problemas frecuentes
 

@@ -22,6 +22,10 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
   registra y avisa una vez en el log; correrá cuando exista el reseteo. `ZenithUser.verifyEmail` y
   `ZenithUser.linkWith` del SDK están marcados como obsoletos y rechazan al momento con el código 108.
 - **MFA** (TOTP y passkeys).
+- **Registrar solo con usuario y contraseña.** `POST /api/signup` de engine-auth exige `email` (con engine-auth
+  0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
+- **Cambiar la contraseña, el nombre de usuario o el email** desde la app: engine-auth no tiene esa ruta por HTTP,
+  así que `PUT /users/:id` con esos campos responde 501 (`traits/rest/users-self.ts`).
 
 ## Probar contra servicios reales
 
@@ -68,18 +72,13 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 Lo que la guía de uso dice al lector como límite ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#lo-que-falta)),
 con lo que hay detrás en el código:
 
-- **Roles de `_Role`.** `engine-auth.ts` devuelve `roles: []` en las dos identidades (sesión y token de acceso) y
-  nadie implementa `resolveUserRoles`, el gancho que `pipeline.ts` llamaría. Las entradas `role:<nombre>` solo se
-  cumplen con los grupos de engine-auth (`callerFields` en `router.ts` une roles y grupos). `Zen.DB` sí consulta
-  `_Role.users` al leer (`_getUserRoles` en `core/cloud.ts`), así que Cloud Code y HTTP no ven los mismos roles.
-- **Un usuario no cambia su propio `_User`.** El router reescribe `PUT /users/:id` a `/classes/_User/:id`, y las
-  clases con `_` son solo de la master key.
 - **Fechas, GeoPoints y relaciones en ScyllaDB.** La conversión a fechas BSON y a GeoJSON vive en el adaptador de
   MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
   consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
 - **Sin `/config`, `/serverInfo`, `/purge` ni listar `/sessions`.** Tampoco `/batch` con rutas de `/users` o
   `/roles`: solo `/classes`.
-- **Registro.** El email es obligatorio; `authData`, usuarios anónimos y OAuth no existen.
+- **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
+  `authData`, usuarios anónimos y OAuth no existen.
 - **`/schemas`** solo valida `required` y los tipos `Number` y `Boolean`.
 - **El ACL vuelve con `r`/`w`** (`normalizeAcl`), no con `read`/`write` como en Parse.
 - **`Zen.DB.insert`** escribe directamente en el adaptador: sin ACL por defecto, sin CLP, sin triggers y sin
@@ -143,6 +142,26 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Roles de `_Role`, el propio `_User`, lecturas sin sesión y URLs de archivos (2026-12-03)
+
+- **Roles de `_Role`.** `engine-auth.ts` devolvía `roles: []` y nadie implementaba `resolveUserRoles`, así que
+  `role:<nombre>` solo se cumplía con los grupos de engine-auth, y `Zen.DB` leía `_Role.users` por su cuenta, sin
+  herencia. Ahora `security/roles.ts` resuelve los roles directos y heredados (`roles`), con 8 niveles y 500 roles
+  como máximo, ciclos cortados y una caché de 5 s por usuario que borra cualquier escritura en `_Role`; la pieza de
+  usuarios lo expone como `resolveUserRoles`, y `Zen.DB`, el ACL y LiveQuery (al revisar las sesiones) usan el
+  mismo. Si no se pueden leer, la petición responde 503.
+- **El propio `_User`.** `GET` y `PUT /users/:id` dejan a un usuario leer y guardar su perfil
+  (`traits/rest/users-self.ts`). `password`, `username` y `email` responden 501 (son de engine-auth);
+  `emailVerified`, `authData`, `ACL`, `roles` y los campos de sesión, 403. El esquema de sistema de `_User` ya no
+  exige `username` ni `password`: con él, ningún perfil se podía guardar.
+- **Lecturas sin sesión.** `/classes` y `/batch` son públicas: una petición anónima lee lo que tiene `*` en el ACL
+  (nunca un objeto sin ACL) y escribe solo donde el CLP pone `*` a propósito; el CLP por defecto de `POST /schemas`
+  no abre escrituras anónimas (`isImplicitDefaultClp`). Un token que no vale responde 209.
+- **URLs de archivos.** Son absolutas (`publicServerURL`, o el origen de la petición) y se firman de nuevo al leer
+  cada objeto, solo para quien puede leer el archivo; `files.publicRead` hace públicas las subidas nuevas.
+- **LiveQuery filtraba campos en `leave`.** Cuando un cambio de ACL dejaba a un suscriptor sin lectura, el `leave`
+  llevaba el objeto nuevo con sus campos privados. Ahora solo lo nombra.
 
 ### La guía de uso, al estilo de la documentación de Parse (2026-12-03)
 

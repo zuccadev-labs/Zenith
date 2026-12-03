@@ -41,10 +41,16 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | Crear y actualizar responden con unos pocos campos  | Responden con el objeto entero                         |
 | El ACL vuelve con `read` y `write`                  | Vuelve con `r` y `w`                                   |
 | Un hook `after*` que falla puede romper la petición | Se registra en el log y no deshace nada                |
+| Sin sesión se lee un objeto sin ACL                 | Sin sesión solo se lee lo que tiene `*` en el ACL      |
+| El CLP por defecto deja escribir sin sesión         | Escribir sin sesión pide un CLP `*` puesto a propósito |
+| La URL de un archivo vale para siempre              | Es firmada, caduca en una hora y se renueva al leer    |
+| Un archivo lo lee quien tenga su URL                | Solo quien sube, salvo `files.publicRead` o su ACL     |
+| Cambiar la contraseña con `PUT /users/<id>`         | Responde 501: la contraseña está en engine-auth        |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
-los CLP y las API keys; [Objetos](./02-objetos.md) para las respuestas; [Cloud Code](./07-cloud-code.md) para las
-funciones; [Usuarios y sesiones](./04-usuarios-y-sesiones.md) para las cuentas.
+los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) para las respuestas;
+[Cloud Code](./07-cloud-code.md) para las funciones; [Usuarios y sesiones](./04-usuarios-y-sesiones.md) para las
+cuentas y el perfil; [Archivos](./06-archivos.md) para las URL.
 
 ### ¿Por qué?
 
@@ -56,20 +62,17 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                       | Qué pasa hoy                                                            |
-| --------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Pertenencia a roles en `_Role`                            | No cuenta en ACL, CLP ni validadores ([Roles](./05-seguridad.md#roles)) |
-| Que un usuario cambie su propio `_User`                   | `PUT /users/<id>` es solo de la master key                              |
-| Recuperar la contraseña y verificar el correo             | Responden 501                                                           |
-| Registro sin email, usuarios anónimos, `authData` y OAuth | No existen: el registro pide email                                      |
-| `$select` y `$dontSelect`                                 | No existen                                                              |
-| Fechas, GeoPoints y relaciones con ScyllaDB               | Solo con MongoDB                                                        |
-| Lotes de más de 50 operaciones, o fuera de `/classes`     | Responden 400; un lote no es una transacción                            |
-| Leer objetos públicos sin credenciales                    | `/classes` pide una sesión o una API key                                |
-| Descargar un archivo por su nombre                        | Solo la master key; las apps usan una URL firmada                       |
-| `/config`, `/serverInfo`, `/purge`, listar `/sessions`    | No existen                                                              |
-| Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico                              |
-| Copiar los datos de una base de Parse                     | No hay herramienta                                                      |
+| Qué                                                        | Qué pasa hoy                                       |
+| ---------------------------------------------------------- | -------------------------------------------------- |
+| Recuperar la contraseña y verificar el correo              | Responden 501                                      |
+| Registro sin email, usuarios anónimos, `authData` y OAuth  | No existen: engine-auth pide el email al registrar |
+| Cambiar contraseña, nombre de usuario o email desde la app | Responde 501 hasta que engine-auth lo ofrezca      |
+| `$select` y `$dontSelect`                                  | No existen                                         |
+| Fechas, GeoPoints y relaciones con ScyllaDB                | Solo con MongoDB                                   |
+| Lotes de más de 50 operaciones, o fuera de `/classes`      | Responden 400; un lote no es una transacción       |
+| `/config`, `/serverInfo`, `/purge`, listar `/sessions`     | No existen                                         |
+| Esquema GraphQL de Parse                                   | `/graphql` existe, con un esquema genérico         |
+| Copiar los datos de una base de Parse                      | No hay herramienta                                 |
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las
 instalaciones que eligen `channels` y `where`. LiveQuery pide una sesión para suscribirse y solo ve los cambios que
@@ -124,8 +127,13 @@ sigue siendo texto aunque parezca una fecha.
    o a un `Zen-Internal-Token`.
 5. **Mueve las cuentas a engine-auth.** Las contraseñas pasan a engine-auth y el `objectId` de cada `_User` pasa a
    ser su `sub` de engine-auth ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
-6. **Revisa los roles.** Pasa la pertenencia a grupos de engine-auth ([Roles](./05-seguridad.md#roles)).
-7. **Compara los códigos de error** que tu app trata a mano con [Errores](./18-errores.md#diferencias-con-parse-server).
+6. **Revisa los roles.** `_Role` cuenta como en Parse, con `users` y `roles` como listas de punteros; los grupos
+   de engine-auth cuentan también ([Roles](./05-seguridad.md#roles)).
+7. **Revisa lo que se lee sin sesión.** Lo que deba verse sin sesión necesita `*` en su ACL, y escribir sin sesión,
+   un CLP que lo diga ([Lecturas sin sesión](./05-seguridad.md#lecturas-sin-sesión)).
+8. **Fija `publicServerURL`** para que las URL de los archivos salgan con la dirección pública
+   ([Archivos](./06-archivos.md)).
+9. **Compara los códigos de error** que tu app trata a mano con [Errores](./18-errores.md#diferencias-con-parse-server).
 
 :::caution
 Servir con Zenith una base MongoDB creada por Parse Server no está probado.
