@@ -76,7 +76,7 @@ La lista completa de opciones está en `values.yaml`. Los valores que más se so
 | `autoscaling.maxReplicas` | máximo del HPA                  | `50`                   |
 | `resources.limits.cpu` | límite de CPU                      | `2000m`                 |
 | `resources.limits.memory` | límite de memoria              | `1Gi`                   |
-| `networkPolicy.enabled` | activa la microsegmentación      | `false`                 |
+| `networkPolicy.enabled` | activa la microsegmentación (declara tu base de datos en `networkPolicy.egress`) | `true` |
 | `serviceMonitor.enabled` | scraping de Prometheus          | `false`                 |
 | `prometheusRule.enabled` | reglas de alerta               | `false`                 |
 | `terminationGracePeriodSeconds` | periodo de gracia del pod | `60`                    |

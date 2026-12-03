@@ -75,7 +75,7 @@ See `values.yaml` for the full list of options. Common overrides:
 | `autoscaling.maxReplicas` | HPA max                         | `50`                   |
 | `resources.limits.cpu` | CPU limit                          | `2000m`                 |
 | `resources.limits.memory` | Memory limit                   | `1Gi`                   |
-| `networkPolicy.enabled` | enable microsegmentation         | `false`                 |
+| `networkPolicy.enabled` | enable microsegmentation (declare your database in `networkPolicy.egress`) | `true` |
 | `serviceMonitor.enabled` | Prometheus scraping             | `false`                 |
 | `prometheusRule.enabled` | alert rules                    | `false`                 |
 | `terminationGracePeriodSeconds` | pod grace period        | `60`                    |

@@ -14,18 +14,29 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Allow ingress controller.
+    # The HTTP API: from the ingress controller, and from pods of this namespace (another service of the release).
+    # Before, any pod of the namespace reached every port, gRPC and metrics included, and the ingress controller
+    # reached gRPC too.
     - from:
         - namespaceSelector:
             matchLabels:
               # Set by Kubernetes on every namespace (a plain `name` label is not).
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace | default "ingress-nginx" }}
+        {{- if (dig "allowSameNamespace" true .Values.networkPolicy) }}
+        - podSelector: {}
+        {{- end }}
       ports:
         - port: {{ .Values.zenith.port }}
           protocol: TCP
+    # gRPC between Zenith replicas only.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "zenith.selectorLabels" . | nindent 14 }}
+      ports:
         - port: {{ .Values.service.grpcPort }}
           protocol: TCP
-    # Allow Prometheus scraping from monitoring namespace.
+    # Prometheus scraping from the monitoring namespace.
     - from:
         - namespaceSelector:
             matchLabels:
@@ -33,9 +44,10 @@ spec:
       ports:
         - port: {{ .Values.service.metricsPort | default 9090 }}
           protocol: TCP
-    # Allow pod-to-pod communication within the same namespace.
-    - from:
-        - podSelector: {}
+    # Anything else (a mesh gateway, another namespace calling the API): raw ingress rules.
+    {{- with .Values.networkPolicy.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   egress:
     # DNS.
     - to:
@@ -80,12 +92,16 @@ spec:
         - port: {{ .port | default 8200 }}
           protocol: TCP
     {{- end }}
-    # S3 / GCS (HTTPS).
+    # S3 / GCS (HTTPS) on the internet. Never the cloud metadata service (169.254.169.254), loopback, CGNAT or the
+    # private ranges: a webhook or hook URL pointed there must not get through.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
               - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
       ports:

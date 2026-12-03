@@ -288,10 +288,25 @@ preStopSleepSeconds: 10
 topologySpreadConstraints: []
 extraConfig: []
 networkPolicy:
-  enabled: false
-  # Egress when enabled: DNS and HTTPS to the internet are always allowed. Declare the databases:
-  #   mongodb.hosts: [{ labels: { app: mongodb }, namespace: databases, port: 27017 }] or [{ cidr: 10.0.20.0/24 }]
-  #   extra: raw NetworkPolicy egress rules (ScyllaDB, Redis, engine-auth…)
-  egress: {}
+  # On by default: the pods accept the HTTP API from the ingress controller and this namespace, gRPC from the
+  # other Zenith replicas and metrics from the monitoring namespace, and reach DNS, HTTPS on the internet and the
+  # databases declared below. A database that is not declared is unreachable: declare yours.
+  enabled: true
+  ingressNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+  # false: only the ingress controller reaches the HTTP API (other pods of the namespace do not).
+  allowSameNamespace: true
+  # Raw NetworkPolicy ingress rules added to the ones above.
+  extraIngress: []
+  egress:
+    # MongoDB: pods by label (optionally in another namespace) or a CIDR for a managed database:
+    #   [{ labels: { app: mongodb }, namespace: databases, port: 27017 }] or [{ cidr: 10.0.20.0/24, port: 27017 }]
+    mongodb:
+      hosts:
+        - labels:
+            app: mongodb
+          port: 27017
+    # extra: raw NetworkPolicy egress rules (ScyllaDB, Redis, engine-auth, an SMTP relay…)
+    extra: []
 vault:
   enabled: false
