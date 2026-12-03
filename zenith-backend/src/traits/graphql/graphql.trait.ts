@@ -12,7 +12,8 @@
  * same shape as the REST API. Introspection is allowed.
  *
  * Limits per request: the query text (MAX_QUERY_LENGTH), the operations it runs (MAX_ROOT_FIELDS root fields,
- * each one a CRUD call, like `/batch`) and the selection depth (MAX_DEPTH, which bounds introspection queries).
+ * each one a CRUD call, like `/batch`), the selection depth (MAX_DEPTH, which bounds introspection queries) and the
+ * fields selected (MAX_FIELDS), all counted with fragments expanded.
  * `GET /graphql` runs queries only; mutations go by POST.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -25,6 +26,11 @@ export const MAX_QUERY_LENGTH = 32 * 1024;
 export const MAX_ROOT_FIELDS = MAX_BATCH;
 /** Deepest selection accepted (introspection of the generic schema needs about 10). */
 export const MAX_DEPTH = 15;
+/**
+ * Fields selected per request, counting each alias and each use of a fragment (the full introspection query
+ * selects about 200).
+ */
+export const MAX_FIELDS = 2_000;
 
 /** The generic schema: objects of any class as JSON, through the CRUD. */
 export const GENERIC_TYPE_DEFS = /* GraphQL */ `
@@ -115,37 +121,47 @@ export const GraphQLTrait = createTraitDescriptor({
       },
     };
 
-    /** Deepest selection in `doc`'s operations, following fragments (each counted once per path). */
-    const depthOf = (doc: any): number => {
+    /**
+     * The size of operation `op` once its fragments are expanded: its root fields (each one a CRUD call), every field
+     * it selects, and its deepest selection. A fragment is measured once and reused (validation has already refused
+     * fragment cycles), so a document that spreads fragments into each other costs its own size to measure, not the
+     * size of its expansion. Before, root fields were counted on the operation's own selection set, so
+     * `{ ... on Query { f1: find … f500: find … } }` ran 500 CRUD calls past the 50 allowed.
+     */
+    const measure = (doc: any, op: any): { roots: number; fields: number; depth: number } => {
       const fragments = new Map<string, any>();
       for (const d of doc.definitions) {
         if (d.kind === "FragmentDefinition") fragments.set(d.name.value, d);
       }
-      const walk = (set: any, depth: number, seen: Set<string>): number => {
-        let max = depth;
+      type Size = { roots: number; fields: number; depth: number };
+      const memo = new Map<string, Size>();
+      const walk = (set: any): Size => {
+        const size: Size = { roots: 0, fields: 0, depth: 0 };
+        const add = (inner: Size) => {
+          size.roots += inner.roots;
+          size.fields += inner.fields;
+          size.depth = Math.max(size.depth, inner.depth);
+        };
         for (const sel of set?.selections ?? []) {
           if (sel.kind === "Field") {
-            max = Math.max(
-              max,
-              sel.selectionSet ? walk(sel.selectionSet, depth + 1, seen) : depth + 1,
-            );
+            const inner = sel.selectionSet ? walk(sel.selectionSet) : { fields: 0, depth: 0 };
+            size.roots += 1;
+            size.fields += 1 + inner.fields;
+            size.depth = Math.max(size.depth, 1 + inner.depth);
           } else if (sel.kind === "InlineFragment") {
-            max = Math.max(max, walk(sel.selectionSet, depth, seen));
-          } else if (sel.kind === "FragmentSpread" && !seen.has(sel.name.value)) {
-            const f = fragments.get(sel.name.value);
-            if (f) {
-              max = Math.max(max, walk(f.selectionSet, depth, new Set([...seen, sel.name.value])));
+            add(walk(sel.selectionSet));
+          } else if (sel.kind === "FragmentSpread") {
+            const name = sel.name.value;
+            if (!memo.has(name)) {
+              memo.set(name, { roots: 0, fields: 0, depth: 0 }); // a cycle (refused by validation) counts nothing
+              memo.set(name, walk(fragments.get(name)?.selectionSet));
             }
+            add(memo.get(name)!);
           }
         }
-        return max;
+        return size;
       };
-      return Math.max(
-        0,
-        ...doc.definitions
-          .filter((d: any) => d.kind === "OperationDefinition")
-          .map((d: any) => walk(d.selectionSet, 0, new Set())),
-      );
+      return walk(op.selectionSet);
     };
 
     const traitApi: any = {
@@ -204,11 +220,15 @@ export const GraphQLTrait = createTraitDescriptor({
             errors: [{ message: "GET /graphql runs queries only; send mutations by POST." }],
           };
         }
-        if ((op.selectionSet?.selections?.length ?? 0) > MAX_ROOT_FIELDS) {
+        const size = measure(doc, op);
+        if (size.roots > MAX_ROOT_FIELDS) {
           return { errors: [{ message: `At most ${MAX_ROOT_FIELDS} operations per request.` }] };
         }
-        if (depthOf(doc) > MAX_DEPTH) {
+        if (size.depth > MAX_DEPTH) {
           return { errors: [{ message: `The query is nested deeper than ${MAX_DEPTH} levels.` }] };
+        }
+        if (size.fields > MAX_FIELDS) {
+          return { errors: [{ message: `The query selects more than ${MAX_FIELDS} fields.` }] };
         }
 
         const result: any = await graphql.execute({

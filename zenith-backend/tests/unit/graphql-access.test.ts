@@ -5,7 +5,11 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
-import { GraphQLTrait, MAX_ROOT_FIELDS } from "../../src/traits/graphql/graphql.trait.ts";
+import {
+  GraphQLTrait,
+  MAX_FIELDS,
+  MAX_ROOT_FIELDS,
+} from "../../src/traits/graphql/graphql.trait.ts";
 import { anon, keyOnly, master, routerFor, user } from "./_route_harness.ts";
 import { CLOSED, cloudStub, queryDb, schemaOf } from "./_query_db.ts";
 
@@ -116,4 +120,46 @@ Deno.test("graphql: GET runs queries only; limits on operations, depth and size"
 
   const big = `{ health ${" ".repeat(40 * 1024)} }`;
   assert((await gql(user("u1"), big)).body.errors[0].message.includes("longer"));
+});
+
+Deno.test("graphql: root fields are counted with fragments expanded (inline and named)", async () => {
+  let calls = 0;
+  const crud = {
+    listClass: async () => {
+      calls++;
+      return { results: [] };
+    },
+  };
+  const g = (GraphQLTrait as any).create({ traits: { crud } });
+  const fields = Array.from(
+    { length: MAX_ROOT_FIELDS + 1 },
+    (_, i) => `f${i}: find(className: "Note") { results }`,
+  ).join(" ");
+  const inline = await g.graphql.execute(`query { ... on Query { ${fields} } }`, {}, user("u1"));
+  assert(inline.errors[0].message.includes("operations"), JSON.stringify(inline.errors));
+  const named = await g.graphql.execute(
+    `query { ...Many } fragment Many on Query { ${fields} }`,
+    {},
+    user("u1"),
+  );
+  assert(named.errors[0].message.includes("operations"), JSON.stringify(named.errors));
+  assertEquals(calls, 0);
+});
+
+Deno.test("graphql: a fragment bomb is measured in linear time and refused by its field count", async () => {
+  const { gql } = setup();
+  // Each fragment spreads the next one 10 times with different aliases: 10^6 fields once expanded.
+  const levels = 6;
+  const defs: string[] = [];
+  for (let i = 0; i < levels; i++) {
+    const body = i === levels - 1
+      ? "name"
+      : Array.from({ length: 10 }, (_, k) => `a${k}: ofType { ...F${i + 1} }`).join(" ");
+    defs.push(`fragment F${i} on __Type { ${body} }`);
+  }
+  const t0 = performance.now();
+  const r = await gql(user("u1"), `{ __type(name: "Query") { ...F0 } } ${defs.join(" ")}`);
+  assert(r.body.errors[0].message.includes("fields"), JSON.stringify(r.body.errors));
+  assert(performance.now() - t0 < 2_000);
+  assert(MAX_FIELDS < 10 ** 6);
 });
