@@ -13,6 +13,8 @@ import {
 } from "./mod.ts";
 import { hstsEnabled, productionMode, staticMasterKeyEnabled } from "./pipeline.ts";
 import { resolveMaxBodyBytes } from "./body-limit.ts";
+import { fromParseJsBody } from "./parse-js-body.ts";
+import { errRes } from "./trait-utils.ts";
 import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
@@ -132,15 +134,14 @@ export const ServerTrait = createTraitDescriptor({
         }
         const apiKeyManager = apiKeys.manager;
         // The API key routes go before Cloud Code's own routes (Zen.API.defineRoute), which come last.
+        const maxBodyBytes = resolveMaxBodyBytes(
+          config.maxBodyBytes,
+          Deno.env.get("ZENITH_MAX_BODY_BYTES"),
+        );
         const router = buildDynamicRouter(
           deps,
           apiKeyRoutes(config.appId, apiKeys.manager, apiKeys.store),
-          {
-            maxBodyBytes: resolveMaxBodyBytes(
-              config.maxBodyBytes,
-              Deno.env.get("ZENITH_MAX_BODY_BYTES"),
-            ),
-          },
+          { maxBodyBytes },
         );
 
         // 2. Bootstrap: si la app no tiene keys, crear una sk_live (solo dev)
@@ -222,7 +223,7 @@ export const ServerTrait = createTraitDescriptor({
         // and 429 the pipeline answers count too. Before, the middleware existed but nothing called it: the
         // availability SLO, the latency panels and the error alerts had no data.
         const httpMetrics = caps["observability"]?.middleware;
-        return httpMetrics
+        const served = httpMetrics
           ? (req: Request) =>
             httpMetrics(
               req,
@@ -232,6 +233,17 @@ export const ServerTrait = createTraitDescriptor({
               Response
             >
           : handler;
+        // The Parse JS SDK sends its credentials and method in the body (parse-js-body.ts): it becomes the request
+        // the other SDKs send before anything else reads it.
+        return async (req: Request) => {
+          let parsed: Request;
+          try {
+            parsed = await fromParseJsBody(req, maxBodyBytes);
+          } catch (e) {
+            return errRes(e);
+          }
+          return await served(parsed);
+        };
       },
     };
   },

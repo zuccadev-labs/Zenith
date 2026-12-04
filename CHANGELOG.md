@@ -247,6 +247,11 @@
 
 ### Fixed
 
+- The Parse JavaScript SDK works: it sends every request as a `text/plain` `POST` with the credentials and the real
+  method in the body (`_ApplicationId`, `_SessionToken`, `_MasterKey`, `_InstallationId`, `_method`…), and Zenith
+  answered "Invalid Application ID" to all of them. `core/parse-js-body.ts` turns such a request into the
+  header-based one before the pipeline reads it (same master-key rules; a `GET`'s fields become its query). Checked
+  with `parse` 8.7.0.
 - Responses write ACLs as Parse does, `{"<who>": {"read": true, "write": true}}`, instead of the stored short keys
   (`r`/`w`), which Parse SDKs reject when they build a `Parse.ACL`. Every REST, GraphQL, Cloud Code, file and
   LiveQuery answer goes through the same serializer (`wireJson`); storage and query filters keep `r`/`w`.

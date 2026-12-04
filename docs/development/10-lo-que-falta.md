@@ -94,6 +94,9 @@ con lo que hay detrás en el código:
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
+- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno (registro, guardar y leer con `Parse.ACL`,
+  consultas, `Parse.Config`, `Parse.Schema.purge`); no la subida de archivos (`Parse.File` manda el contenido en
+  base64 dentro del JSON), ni LiveQuery, ni el SDK en un navegador.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
   conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
@@ -148,7 +151,14 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
-### El ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
+### El SDK de Parse para JS, el ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
+
+- **El SDK de Parse para JS no llegaba a hablar con Zenith.** No manda cabeceras `X-Parse-*`: cada petición es
+  un `POST` con `Content-Type: text/plain` y un cuerpo JSON con `_ApplicationId`, `_SessionToken`, `_MasterKey`,
+  `_InstallationId` y el método real en `_method`. Zenith respondía «Invalid Application ID» a todo. Lo encontré al
+  probar esta rama con `parse` 8.7.0. Ahora `core/parse-js-body.ts` convierte esa petición en la que mandan los
+  demás SDK antes de que nada la lea: las credenciales pasan a sus cabeceras (y a las mismas comprobaciones, así que
+  la master key sigue valiendo solo desde loopback) y, en un `GET`, el resto del cuerpo pasa a la query.
 
 - **El ACL en las respuestas.** Salía como se guarda, con `r` y `w`. El SDK de Parse para JS rechaza esas claves al
   construir un `Parse.ACL`, y el propio SDK de Zenith (`CRMAcl`) ya esperaba `read` y `write`. Ahora todas las
