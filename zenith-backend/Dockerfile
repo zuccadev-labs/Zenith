@@ -7,7 +7,7 @@
 # `engineAuth.libDir` (or ZUTOOL_LIB_DIR) at them.
 
 # 1. Build — Debian (glibc), the same libc as the runtime image.
-FROM denoland/deno:2.9.8 AS builder
+FROM denoland/deno:2.9.8@sha256:a0d88a7fcbd44f062cba2748e19df67d30290ad12aa203c7c1e0b12462c483f0 AS builder
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ COPY deno.json deno.lock ./
 RUN deno install --frozen
 
 COPY src/ src/
-COPY apps.config.ts config-loader.ts zen.config.ts ./
+COPY apps.config.ts config-loader.ts ./
 
 # mod.ts loads apps.config.ts and config-loader.ts with a computed import(), which `deno compile`
 # cannot follow: --include embeds them (without it the binary failed at startup: "Module not found").
@@ -29,7 +29,7 @@ RUN deno compile --unstable-kv --allow-net --allow-read --allow-env --allow-writ
 
 # 2. Runtime — Debian slim, not distroless: @node-rs/argon2 picks its glibc build by reading
 # /usr/bin/ldd, which distroless lacks, and then fails loading the musl one.
-FROM debian:13-slim
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Debian security updates on top of the base image (Trivy fails the CI on fixed CRITICAL/HIGH).
 RUN apt-get update \

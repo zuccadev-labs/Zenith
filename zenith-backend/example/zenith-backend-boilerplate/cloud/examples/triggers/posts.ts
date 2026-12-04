@@ -19,10 +19,11 @@ Zen.Cloud.beforeSave("Post", async (request) => {
     // Force some default fields
     obj.viewCount = 0;
 
-    // Sanitize content (Enterprise security feature)
+    // Store the content as text: every HTML special character is escaped, so no markup (a <script>, an onerror
+    // attribute, a <svg>) survives to be rendered. Filtering tags with a regular expression always misses some.
     if (typeof obj.content === "string") {
-      // Basic sanitization: replace <script> tags
-      obj.content = obj.content.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "[Sanitized Content]");
+      const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+      obj.content = obj.content.replace(/[&<>"']/g, (c: string) => entities[c]);
     }
   }
 });

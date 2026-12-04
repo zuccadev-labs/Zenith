@@ -16,14 +16,6 @@
  *
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
- *
- * @barrits-trait
- * @barrits-summary ZenithAutomation
- * @barrits-provides automation_routes, automation
- * @barrits-consumes db
- * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -407,6 +399,14 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
  * `update_record`, `send_notification`, `send_email`, `send_webhook`, `run_agent`, tags,
  * `assign_record`, `create_note`, `wait`, `run_sequence`) or project-registered ones.
  * Consumes `db`; uses `adkAgents`, `events`, `emailSync` and `notifications` when present.
+ *
+ * @barrits-trait ZenithAutomation
+ * @barrits-summary ZenithAutomation
+ * @barrits-provides automation_routes, automation
+ * @barrits-consumes db
+ * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithAutomation",
@@ -613,7 +613,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules",
-        _openapi: { summary: "Listar reglas de automatización", tags: ["Automation"] },
+        _openapi: { summary: "Lista las reglas de automatización", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             return jsonRes(await api.list(queryParams(new URL(r.url))));
@@ -625,7 +625,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules/:objectId",
-        _openapi: { summary: "Obtener regla", tags: ["Automation"] },
+        _openapi: { summary: "Lee una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId", r.url)!;
@@ -638,7 +638,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/automation/rules",
-        _openapi: { summary: "Crear regla IF-THEN", tags: ["Automation"] },
+        _openapi: { summary: "Crea una regla IF-THEN", tags: ["Automation"] },
         handler: async (r: Request, c: any) => {
           try {
             return jsonRes(await api.create(await r.json(), c), 201);
@@ -650,7 +650,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/automation/rules/:objectId",
-        _openapi: { summary: "Actualizar regla", tags: ["Automation"] },
+        _openapi: { summary: "Actualiza una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId", r.url)!;
@@ -663,7 +663,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/automation/rules/:objectId/toggle",
-        _openapi: { summary: "Activar / desactivar regla", tags: ["Automation"] },
+        _openapi: { summary: "Activa o desactiva una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/toggle", r.url)!;
@@ -676,7 +676,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/automation/rules/:objectId/test",
-        _openapi: { summary: "Probar regla con datos de muestra", tags: ["Automation"] },
+        _openapi: { summary: "Prueba una regla con datos de muestra", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/test", r.url)!;
@@ -689,7 +689,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/rules/:objectId/logs",
-        _openapi: { summary: "Historial de ejecuciones de la regla", tags: ["Automation"] },
+        _openapi: { summary: "Historial de ejecuciones de una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/logs", r.url)!;
@@ -702,7 +702,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/zen/automation/rules/:objectId",
-        _openapi: { summary: "Eliminar regla", tags: ["Automation"] },
+        _openapi: { summary: "Borra una regla", tags: ["Automation"] },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId", r.url)!;
@@ -716,7 +716,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/automation/actions",
-        _openapi: { summary: "Listar acciones disponibles", tags: ["Automation"] },
+        _openapi: { summary: "Lista las acciones disponibles", tags: ["Automation"] },
         handler: async (_r: Request, _c: any) => jsonRes(api.listActions()),
       },
     ];

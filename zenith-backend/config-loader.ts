@@ -91,6 +91,33 @@ export function requireEnv(
 }
 
 /**
+ * A service URI (database, object storage…) from the environment, never from a fixed address.
+ *
+ * - `required` (default): in production a missing variable stops the boot with a message naming it; in
+ *   development it falls back to `devDefault`, a local address.
+ * - `required: false`: the service is optional, and a missing variable gives `undefined` (the service is
+ *   off) in every mode.
+ */
+export function serviceURI(name: string, devDefault: string): string;
+export function serviceURI(name: string, devDefault: undefined, options: { required: false }): string | undefined;
+export function serviceURI(
+  name: string,
+  devDefault: string | undefined,
+  options: { required?: boolean } = {},
+): string | undefined {
+  const value = Deno.env.get(name);
+  if (value) return value;
+  if (options.required === false) return undefined;
+  if (_isProductionMode()) {
+    throw new Error(
+      `[Zenith] Environment variable ${name} is missing and the server is running in PRODUCTION mode. ` +
+        `Production takes every service URI from the environment; set ${name}.`,
+    );
+  }
+  return devDefault;
+}
+
+/**
  * Resuelve el modo de operación actual.
  * Usado por el resto del runtime para ajustar comportamiento.
  */

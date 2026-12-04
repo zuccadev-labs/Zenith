@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Code runner: sandboxed Deno worker pool for executing user-submitted scripts, custom logic functions, and cloud functions. Memory/CPU limits, timeout enforcement.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithRunner
  * @barrits-summary ZenithRunner
  * @barrits-provides runner-routes, runner, codeRunner
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const RunnerTrait = createTraitDescriptor({
   name: "ZenithRunner",
   provides: ["runner-routes", "runner", "codeRunner"],
@@ -89,7 +90,7 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/runner/execute",
-        _openapi: { summary: "Execute a script in a sandbox" },
+        _openapi: { summary: "Ejecuta un script en un sandbox" },
         handler: async (req: Request) => {
           const body = await req.json() as { code: string; timeout?: number };
           const result = await traitApi.runScript(body.code, { timeout: body.timeout });
@@ -102,7 +103,7 @@ export const RunnerTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/runner/active",
-        _openapi: { summary: "List active script runs" },
+        _openapi: { summary: "Lista los scripts en ejecución" },
         handler: async () =>
           new Response(JSON.stringify({ activeRuns: traitApi.listActive() }), {
             status: 200,

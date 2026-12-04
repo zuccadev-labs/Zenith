@@ -1,13 +1,6 @@
 /**
  * The `db` capability the feature traits are written against, on top of whichever adapter provides
  * `database-crud` (MongoDB, ScyllaDB, SurrealDB).
- *
- * @barrits-trait
- * @barrits-summary ZenithDb
- * @barrits-provides db
- * @barrits-consumes database-crud
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -30,7 +23,25 @@ export interface Crud {
   ): Promise<Doc | null>;
   delete(collection: string, objectId: string): Promise<void>;
   listClasses?(): Promise<string[]>;
+  /** A cheap round trip to the database (readiness). */
+  ping?(): Promise<void>;
+  /** The objects matching `where`, counted by the database (MongoDB). */
+  count?(collection: string, where?: Where): Promise<number>;
+  createIndex?(
+    collection: string,
+    spec: Record<string, 1 | -1 | "text" | "2dsphere">,
+    options?: { name?: string; unique?: boolean },
+  ): Promise<string>;
+  dropIndex?(collection: string, name: string): Promise<void>;
+  dropClass?(collection: string): Promise<void>;
+  distinct?(collection: string, field: string, where?: Where): Promise<unknown[]>;
+  aggregate?(collection: string, pipeline: Doc[]): Promise<Doc[]>;
+  normalizeStoredValues?(): Promise<{ collections: number }>;
 }
+
+/** The adapter does not do `what`: callers that can live without it check `db.supports(what)` first. */
+const unsupported = (what: string) =>
+  new Error(`db.${what}: this database adapter does not support it`);
 
 /** `{objectId}` alone addresses one object; anything else is a filter. */
 const byId = (f: Where): string | null =>
@@ -44,6 +55,11 @@ const byId = (f: Where): string | null =>
  * - `update(class, {objectId} | where, data)` → the updated object (the first one for a filter)
  * - `delete(class, {objectId} | where)`
  * - `upsert(class, where, data)`, `updateIf(class, id, conditions, data)`, `listClasses()`
+ * - `count(class, where)`; with MongoDB also `createIndex`, `dropIndex`, `dropClass`, `distinct`, `aggregate`
+ *   (`supports(name)` tells)
+ *
+ * With MongoDB, `createdAt`/`updatedAt` are stored as dates and read back as ISO strings; a Parse Date
+ * (`{__type: "Date", iso}`) is stored as a date and read back as `Date` (adapters/database/mongo-values.ts).
  *
  * Updates and deletes by filter touch each match separately: they are not atomic as a group.
  */
@@ -105,10 +121,59 @@ export function createDb(crud: () => Crud) {
       }
       return await x.listClasses();
     },
+    /** Whether the adapter has `name` (count, createIndex, dropIndex, dropClass, distinct, aggregate…). */
+    supports: (name: keyof Crud) => typeof (c() as any)[name] === "function",
+    /** Counted by the database when the adapter can; otherwise by reading every match. */
+    count: async (cls: string, where: Where = {}) => {
+      const x = c();
+      return x.count ? await x.count(cls, where) : (await x.find(cls, { where })).length;
+    },
+    createIndex: (
+      cls: string,
+      spec: Record<string, 1 | -1 | "text" | "2dsphere">,
+      options: { name?: string; unique?: boolean } = {},
+    ) => {
+      const x = c();
+      if (!x.createIndex) throw unsupported("createIndex");
+      return x.createIndex(cls, spec, options);
+    },
+    dropIndex: (cls: string, name: string) => {
+      const x = c();
+      if (!x.dropIndex) throw unsupported("dropIndex");
+      return x.dropIndex(cls, name);
+    },
+    dropClass: (cls: string) => {
+      const x = c();
+      if (!x.dropClass) throw unsupported("dropClass");
+      return x.dropClass(cls);
+    },
+    distinct: (cls: string, field: string, where: Where = {}) => {
+      const x = c();
+      if (!x.distinct) throw unsupported("distinct");
+      return x.distinct(cls, field, where);
+    },
+    aggregate: (cls: string, pipeline: Doc[]) => {
+      const x = c();
+      if (!x.aggregate) throw unsupported("aggregate");
+      return x.aggregate(cls, pipeline);
+    },
+    /** Migration 002 on adapters that store Parse values natively (MongoDB); a no-op elsewhere. */
+    normalizeStoredValues: async () => {
+      const x = c();
+      return x.normalizeStoredValues ? await x.normalizeStoredValues() : { collections: 0 };
+    },
   };
   return api;
 }
 
+/**
+ * @barrits-trait ZenithDb
+ * @barrits-summary ZenithDb
+ * @barrits-provides db
+ * @barrits-consumes database-crud
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const DbTrait = createTraitDescriptor({
   name: "ZenithDb",
   provides: ["db"],

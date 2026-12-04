@@ -1,14 +1,6 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Multi-tenant management: tenant registry, RLS (row-level security) enforcement, isolation strategies (shared/schema/db-per-tenant), per-tenant feature flags, tenant-scoped API keys.
- *
- * @barrits-trait
- * @barrits-summary ZenithTenant
- * @barrits-provides tenant-routes, tenant, tenantManager
- * @barrits-consumes db
- * @barrits-state tenants
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -39,6 +31,14 @@ export interface TenantConfig {
  * queries to a tenant by adding `_tenantId`) and `tenant-routes` (`POST /tenants`,
  * `GET /tenants`, `GET /tenants/:tenantId`). The registry is kept in memory and new tenants are
  * also written to the `_Tenant` class.
+ *
+ * @barrits-trait ZenithTenant
+ * @barrits-summary ZenithTenant
+ * @barrits-provides tenant-routes, tenant, tenantManager
+ * @barrits-consumes db
+ * @barrits-state tenants
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const TenantTrait = createTraitDescriptor({
   name: "ZenithTenant",
@@ -96,7 +96,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/tenants",
-        _openapi: { summary: "Create a new tenant" },
+        _openapi: { summary: "Crea un tenant" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             tenantId: string;
@@ -118,7 +118,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/tenants",
-        _openapi: { summary: "List all tenants" },
+        _openapi: { summary: "Lista los tenants" },
         handler: async () =>
           new Response(JSON.stringify({ tenants: traitApi.listTenants() }), {
             status: 200,
@@ -129,7 +129,7 @@ export const TenantTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/tenants/:tenantId",
         _openapi: {
-          summary: "Get a specific tenant",
+          summary: "Lee un tenant",
           parameters: [{
             name: "tenantId",
             in: "path",

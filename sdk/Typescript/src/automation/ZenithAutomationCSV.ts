@@ -6,6 +6,7 @@
  * Import (File upload / raw text) + Export (download)
  */
 import type { Zenith } from "../core/Zenith.ts";
+import { RESTController } from "../rest/RESTController.js";
 
 // ── Automation Types ──────────────────────────────────────────────────────────
 
@@ -43,16 +44,16 @@ export interface AutomationLog {
 }
 
 export class ZenithAutomation {
-  private readonly base: string;
   private readonly h: () => Record<string, string>;
 
-  constructor(z: typeof Zenith) {
-    this.base = (z as any)._serverURL;
-    this.h    = () => ({
-      "content-type": "application/json",
-      "x-parse-application-id": (z as any)._applicationId,
-      "x-parse-session-token":  (z as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly z: typeof Zenith) {
+    this.h = () => RESTController.headers();
+  }
+
+  private get base(): string {
+    return this.z.getConfig().serverURL;
   }
 
   async listRules(opts?: { isActive?: boolean; limit?: number; skip?: number }): Promise<{ results: AutomationRule[]; total: number }> {
@@ -118,15 +119,20 @@ export interface CSVImportResult {
 }
 
 export class ZenithCSV {
-  private readonly base: string;
   private readonly h: () => Record<string, string>;
 
-  constructor(z: typeof Zenith) {
-    this.base = (z as any)._serverURL;
-    this.h    = () => ({
-      "x-parse-application-id": (z as any)._applicationId,
-      "x-parse-session-token":  (z as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly z: typeof Zenith) {
+    this.h = () => {
+      // Multipart and CSV bodies set their own Content-Type.
+      const { "Content-Type": _json, ...rest } = RESTController.headers();
+      return rest;
+    };
+  }
+
+  private get base(): string {
+    return this.z.getConfig().serverURL;
   }
 
   /** Esquema de clases y campos disponibles para Import/Export */

@@ -1,45 +1,66 @@
 # Zenith
 
-Backend como servicio (BaaS) para Deno, compatible con los SDK de Parse Server y construido sobre
-[barrits](https://jsr.io/@zuccadev-labs/barrits): cada capacidad del motor es un trait que se compone
-según la configuración del proyecto.
+**English** | [Español](./README.es.md)
 
-> **Estado (2026-11-10):** ningún paquete está publicado todavía. Todo se usa desde este monorepo;
-> los nombres y comandos de abajo son los definitivos y ya pasan la publicación simulada.
+Backend as a service (BaaS) for Deno, compatible with the Parse Server SDKs and built on
+[barrits](https://jsr.io/@zuccadev-labs/barrits): every capability of the engine is a trait that is switched on or
+off in the project configuration.
 
-## Dos SDK distintos: servidor y cliente
+The packages have been published since 2026-11-19: the engine and the CLI on JSR, and the client SDK and
+`create-zenith` on npm. The versions are in [Publicación](docs/package/README.md). The documentation is written in
+Spanish, published at https://zuccadev-labs.github.io/Zenith/ with its source in `docs/`; this file and the package
+READMEs are in English, each with a Spanish version next to it (`README.es.md`).
 
-| | SDK de servidor | SDK de cliente |
-|---|---|---|
-| Para qué | Construir y ejecutar **tu** backend Zenith | Que una app (web, móvil, IoT) hable con un Zenith en marcha |
-| Paquetes | `@zuccadev-labs/zenith` (el motor, JSR) y `@zuccadev-labs/zenith-cli` (el comando `zen`, JSR) | `@zuccadev-labs/zenith-client` (TypeScript/JavaScript, npm) |
-| Dónde corre | Deno 2.4 o posterior | Navegador, Node, Deno, React |
-| Crea un proyecto | Sí: `zen init` | No, nunca |
-| Código | `zenith-backend/`, `zenith-cli/`, `create-zenith/` | `sdk/Typescript/` (las demás carpetas de `sdk/` están vacías) |
+## Two different SDKs: server and client
 
-### Servidor: crear un proyecto
+|                  | Server SDK                                                                                       | Client SDK                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| What for         | Building and running your backend                                                                | Letting an app (web, mobile, IoT) talk to a running Zenith |
+| Packages         | `@zuccadev-labs/zenith` (the engine) and `@zuccadev-labs/zenith-cli` (the `zen` command), on JSR | `@zuccadev-labs/zenith-client`, on npm                     |
+| Where it runs    | Deno 2.4 or later                                                                                | Browser, Node, Deno and React                              |
+| Creates projects | Yes, with `zen init`                                                                             | No                                                         |
+| Code             | `zenith-backend/`, `zenith-cli/`, `create-zenith/`                                               | `sdk/Typescript/`                                          |
+
+`sdk/arduino/` also holds an MQTT library for Arduino and ESP32 (`ZenithIoT.h`, `ZenithIoT.cpp`) and an ESP32
+example, meant for the `iot` feature (`features.iot`); I have not tested them against it. The other folders in `sdk/` are empty.
+
+### Server
+
+With `zen` installed:
 
 ```bash
-deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen   # o: npm create @zuccadev-labs/zenith miapp
+deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
 zen init miapp
 cd miapp && zen dev                                                          # http://localhost:1337
 ```
 
-`zen init` crea la estructura del proyecto; el motor queda como dependencia y no se edita:
+Or from npm (Node 20 or later), which checks for Deno and runs `zen init` for you; it does not need repeating
+afterwards:
+
+```bash
+npm create @zuccadev-labs/zenith miapp
+cd miapp && zen dev                                                          # with zen installed, as above
+```
+
+`zen init` creates the project; the engine stays a dependency and is not edited:
 
 ```
 miapp/
-├── zen.config.ts   configuración de la app (lee .env)
-├── cloud/main.ts   cloud code: Zen.Cloud.define(...), triggers
-├── plugins/        plugins propios (verificados contra plugins.lock.json)
-├── .env            secretos: master key aleatoria, URI de MongoDB (no se sube a git)
-└── deno.json       @zuccadev-labs/zenith → el motor
+├── zen.config.ts   app configuration (reads .env)
+├── cloud/main.ts   Cloud Code: Zen.Cloud.define(...), triggers
+├── plugins/        your own plugins
+├── .env            secrets: random master key, MongoDB URI (not committed to git)
+├── .gitignore      .env, .zenith/, node_modules/ and the binary
+└── deno.json       @zuccadev-labs/zenith → the engine
 ```
 
-Hasta que se publique, desde este repositorio: `deno run -A --config zenith-cli/deno.json zenith-cli/zen.ts init miapp`
-(el proyecto enlaza el motor de `zenith-backend/`).
+From a clone of this repository, `zen init` also copies the engine's `deno.lock`.
 
-### Cliente: usar un servidor
+In development, a plugin that is not listed in `plugins.lock.json` loads anyway. In production (the `zen compile`
+binary) only the ones listed with their hash load, and the file is required as soon as `plugins/` has any `.ts` or
+`.js`; it is generated with `zen plugins-lock`.
+
+### Client
 
 ```ts
 import { Zenith, ZenithObject, ZenithQuery } from "@zuccadev-labs/zenith-client";
@@ -47,19 +68,36 @@ import { Zenith, ZenithObject, ZenithQuery } from "@zuccadev-labs/zenith-client"
 Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
 ```
 
-Guía completa, con lo que exige el servidor antes (clases, usuarios, keys): [docs/tutorials/01_quickstart.md](docs/tutorials/01_quickstart.md).
+The full walkthrough, with what the server requires first (classes, users, keys), is in
+[Primeros pasos](docs/users/01-primeros-pasos.mdx).
 
-## Repositorio
+## Before using it for real
 
-| Carpeta | Contenido |
-|---|---|
-| `zenith-backend/` | El motor: traits, pipeline de seguridad, adaptadores. [README](zenith-backend/README.md) |
-| `zenith-cli/` | `zen` / `zenith`: init, dev, compile, generate, api-keys… [README](zenith-cli/README.md) |
-| `create-zenith/` | `npm create @zuccadev-labs/zenith`: comprueba Deno y llama a `zen init` |
-| `sdk/Typescript/` | SDK de cliente y un ejemplo con Vite y React. [README](sdk/Typescript/README.md) |
-| `docs/` | Documentación. Empieza por [docs/index.md](docs/index.md): indica qué documentos están vigentes |
-| `lab-infra/` | Laboratorio con todos los servicios (Proxmox y Docker). [Recrearlo](lab-infra/docs/recrear-desde-cero.md) |
+- The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and the
+  routes that run the server (`/schemas`, features, webhooks, automation, the ERP catalog…) are for it alone. With
+  the default features, 113 of the 261 routes are `master`; which ones are open to users, and why, is in
+  [Acceso y API keys](docs/users/05-seguridad.md).
+- Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
+- LiveQuery (`/livequery`) reaches the clients of every replica only with `liveQuery.fanout: "mongo"`, the default
+  in production ([LiveQuery](docs/users/08-livequery.md)). The client SDK's media room (`/media/:roomId`) lives in
+  one process: with several replicas, two participants only meet if they are connected to the same one. What is
+  missing is in [Lo que falta](docs/development/10-lo-que-falta.md).
 
-## Licencia
+## Repository
 
-MIT. Ver [LICENSE](LICENSE).
+| Folder                             | Contents                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zenith-backend/`                  | The engine: traits, security pipeline and adapters. [README](zenith-backend/README.md)                                                                                                                                                                                      |
+| `zenith-cli/`                      | `zen`: init, dev, compile, generate, api-keys… [README](zenith-cli/README.md)                                                                                                                                                                                               |
+| `create-zenith/`                   | `npm create @zuccadev-labs/zenith`: checks for Deno and calls `zen init`                                                                                                                                                                                                    |
+| `sdk/Typescript/`                  | Client SDK and an example with Vite and React. [README](sdk/Typescript/README.md)                                                                                                                                                                                           |
+| `docs/`                            | Documentation, published at https://zuccadev-labs.github.io/Zenith/. By area: [usage](docs/users/README.md), [development](docs/development/README.md), [research](docs/investigations/README.md), [publishing](docs/package/README.md) and [agents](docs/agents/README.md) |
+| `site/`                            | Configuration of the documentation site and the generated API reference. It is built by zudocs, which lives in the public [zuix](https://github.com/zuccadev-labs/zuix) repository: `.github/workflows/pages.yml` fetches it at a pinned commit                             |
+| `lab-infra/`                       | Lab with every service (Proxmox and Docker). [Recreating it](docs/development/07-laboratorio.md)                                                                                                                                                                            |
+| `k8s/`, `infra/`, `observability/` | Helm chart, image registry, Terraform and dashboards                                                                                                                                                                                                                        |
+
+For AI agents: `AGENTS.md`. Security: `SECURITY.md`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

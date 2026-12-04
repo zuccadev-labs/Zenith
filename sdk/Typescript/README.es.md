@@ -1,0 +1,97 @@
+# @zuccadev-labs/zenith-client
+
+[English](./README.md) | **Español**
+
+El **SDK de cliente** de Zenith para JavaScript y TypeScript (navegador, Node, Deno, React). Habla con un
+servidor de Zenith en marcha; no crea ni ejecuta ninguno. Para el lado del servidor (el motor y el CLI `zen`)
+está [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
+
+```bash
+npm install @zuccadev-labs/zenith-client
+```
+
+Publicado en npm como `@zuccadev-labs/zenith-client` (0.2.0). Desde un clon del monorepo, `npm run build` en esta
+carpeta y `npm install <path>/sdk/Typescript` instalan en su lugar la build local.
+
+## Uso
+
+```ts
+import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
+
+Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1337" });
+
+await ZenithUser.logIn("alice", "s3cret");                  // POST /login; la sesión se conserva
+
+const todo = new ZenithObject("Todo");
+todo.set({ title: "Buy milk", done: false });
+await todo.save();                                          // POST /classes/Todo
+
+const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find();
+```
+
+React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
+
+## Lo que el servidor tiene que permitir antes
+
+- **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
+  que la app active `allowClientClassCreation` (ADR-014).
+- **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
+  (`engineAuth`); sin él responden 503. El restablecimiento de contraseña y la verificación de correo responden
+  501 por ahora. `ZenithUser.linkWith` y `ZenithUser.verifyEmail` están obsoletos: el servidor no los admite, así
+  que fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no mandan nada.
+- **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
+- **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
+  (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con
+  `functions:invoke`; un requisito de roles (`requireAnyUserRoles`, `requireAllUserRoles`) la abre a los usuarios
+  con esos roles, nunca a una API key sola; `{ public: true }` la abre a cualquiera.
+- **Archivos:** un usuario con sesión sube con `ZenithFile.save()`, dentro de los límites de tamaño y tipo de la
+  app; la respuesta trae una URL firmada que se abre sin cabeceras durante una hora. Quien lo subió la renueva
+  (`GET /zen/files/:filename/url`) y lo comparte cambiando su ACL (`PUT /zen/files/:filename/acl`); los usuarios a
+  los que da lectura renuevan su propia URL.
+- **LiveQuery y la sala de medios:** abiertas a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
+  eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `ZenithMediaRoom` pide sesión
+  para entrar en una sala.
+- **Módulos de negocio:** abiertos a usuarios con sesión donde el servidor sabe de quién es cada dato: el CRM
+  (`ZenithCRM`: contactos, leads y deals tuyos o compartidos con tu workspace), el ERP para leer tus órdenes y
+  facturas, notificaciones, favoritos, etiquetas, workspace, vistas, notas y comentarios, blog y foro, la
+  sincronización de calendario y correo, la búsqueda, la exportación CSV y GraphQL (con el mismo ACL y CLP que
+  `/classes`). Lo demás (escribir en el ERP, automatizaciones, infraestructura) sigue siendo de master, así que
+  desde un navegador falla. La tabla del servidor, pieza por pieza, está en `docs/users/05-seguridad.md`.
+- **API keys** (`restApiKey`): una key `sk_` va en backends de confianza, nunca en un navegador. Una key solo
+  hace lo que permiten sus scopes. Creada sin `--scopes`, recibe los de su tipo por defecto: una key `pk_`
+  entonces lee y sus escrituras responden 403; con scopes explícitos hace lo que estos dicen.
+- **Cómo envía el SDK `restApiKey`:** como `X-Parse-REST-API-Key` y `Zen-Api-Key`, solo cuando no hay ni
+  `javascriptKey` ni `clientKey` (y nunca en llamadas con master key). Con una sesión envía además
+  `Authorization: Bearer <sessionToken>`; el servidor toma un Bearer como API key solo cuando empieza por `sk_`,
+  `pk_` o `rk_`, así que sigue comprobando la key de la otra cabecera, y los scopes de la key limitan lo que el
+  usuario con sesión puede hacer en las rutas abiertas a usuarios.
+
+## Claves de cifrado de extremo a extremo
+
+`ZenithE2EE` trabaja con el directorio de claves públicas del servidor (`/e2ee/keys`, la pieza `e2eeMedia`). Cada
+dispositivo genera su par de claves con WebCrypto; la privada no es extraíble y nunca sale del dispositivo, solo se
+sube la pública (SPKI). En un navegador la `CryptoKey` privada se guarda en IndexedDB; en otro entorno queda en
+memoria, o pasa `store: null` y guarda tú la clave que te devuelve (o tu propio `E2EEKeyStore`).
+
+```ts
+import { ZenithE2EE } from "@zuccadev-labs/zenith-client";
+
+const e2ee = new ZenithE2EE();
+const mine = await e2ee.ensureDeviceKey({ deviceId: "laptop" });   // ECDH-P256 por defecto; POST /e2ee/keys
+const [peer] = await e2ee.getPeerKeys(bobId);                       // GET /e2ee/keys/:userId, importadas
+const shared = await ZenithE2EE.deriveSharedKey(mine.privateKey, peer.key, mine.algorithm, { info: roomId });
+// shared: AES-GCM 256 (ECDH/X25519 + HKDF-SHA-256); los dos lados derivan la misma clave.
+
+await e2ee.rotateDeviceKey({ deviceId: "laptop" });                 // una clave nueva jubila la anterior del dispositivo
+await e2ee.revokeKey(lostKeyId);                                     // DELETE /e2ee/keys/:keyId
+```
+
+Algoritmos: `ECDH-P256`, `ECDH-P384`, `X25519` (acuerdo de claves) y `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
+(firmas). `ZenithMediaRoom` todavía no cifra las tramas, así que no usa estas claves: para cifrar los medios,
+deriva una clave por participante (o envuelve una clave de sala con la clave compartida de cada uno) e instálala en
+tu propia transformación SFrame o de Insertable Streams, con `extractable: true` si esa transformación necesita la
+clave en bruto.
+
+## Licencia
+
+MIT

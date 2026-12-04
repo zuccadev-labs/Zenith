@@ -271,6 +271,17 @@ groups:
         annotations:
           summary: "Master key is being used — should be rare"
 
+      # Zen-Internal-Token (pipeline.ts): a rejected one is a caller with a wrong or stolen key, a clock off
+      # by minutes, or someone probing for master access. Each one also leaves an ECS audit line.
+      - alert: ZenithInternalTokenRejected
+        expr: sum(rate(zenith_internal_token_total{outcome="rejected"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Zen-Internal-Token rejected — check the internal_token.rejected audit lines"
+
       # A plugin whose signature does not verify aborts the boot (mod.ts, [SecOps H-05]): the process never
       # serves /metrics, so a counter could not be scraped. It shows as a pod that cannot start.
       - alert: ZenithCrashLooping

@@ -1,0 +1,7 @@
+{
+  "fmt": {
+    "lineWidth": 120,
+    "proseWrap": "preserve",
+    "include": ["docs/", "AGENTS.md", "README.md", "README.es.md", "CHANGELOG.md"]
+  }
+}

@@ -5,27 +5,36 @@ import type { ZenithConfig } from "../../src/core/types.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "./_engine_auth_lab.ts";
 
 /**
- * Needs the whole lab (MongoDB, ScyllaDB, RustFS, Redis) and its master key: ZENITH_MASTER_KEY and MONGO_URI
- * (plus SCYLLA_URI, RUSTFS_URI, REDIS_URI). Without them every test here is skipped, like the other
- * integration tests without their service; it used to throw while loading and fail the whole run.
+ * Needs the whole lab (MongoDB, ScyllaDB, RustFS, Redis) and its master key, all from the environment:
+ * ZENITH_MASTER_KEY, MONGO_URI, SCYLLA_URI, RUSTFS_URI, REDIS_URI, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY.
+ * There are no address defaults: without any of them every test here is skipped, like the other integration
+ * tests without their service.
  */
+const LAB_ENV = [
+  "ZENITH_MASTER_KEY",
+  "MONGO_URI",
+  "SCYLLA_URI",
+  "RUSTFS_URI",
+  "REDIS_URI",
+  "RUSTFS_ACCESS_KEY",
+  "RUSTFS_SECRET_KEY",
+];
+const env = (name: string) => Deno.env.get(name) ?? "";
 // Users and sessions go through engine-auth (ADR-012): its binary and FFI library are needed too.
-const LAB = !!Deno.env.get("ZENITH_MASTER_KEY") && !!Deno.env.get("MONGO_URI") && !!BIN &&
-  !!LIB_DIR;
+const LAB = LAB_ENV.every((name) => !!Deno.env.get(name)) && !!BIN && !!LIB_DIR;
 
 const TEST_CONFIG: ZenithConfig = {
   appId: Deno.env.get("ZENITH_APP_ID") || "zenith-dev",
-  masterKey: Deno.env.get("ZENITH_MASTER_KEY") ?? "",
+  masterKey: env("ZENITH_MASTER_KEY"),
   serverURL: "http://localhost:1337/parse",
   port: 1337,
   allowClientClassCreation: true,
   enableAnonymousUsers: false,
   cloudCodePath: `file://${Deno.cwd()}/example/zenith-backend-boilerplate/cloud/main.ts`,
-  databaseURI: Deno.env.get("MONGO_URI") ||
-    "mongodb://192.168.14.50:53017/zenith_dev?directConnection=true",
-  authDatabaseURI: Deno.env.get("SCYLLA_URI") || "192.168.14.50:53042",
-  mediaStorageURI: Deno.env.get("RUSTFS_URI") || "http://192.168.14.50:8614",
-  cacheURI: Deno.env.get("REDIS_URI") || "redis://192.168.14.50:53079",
+  databaseURI: env("MONGO_URI"),
+  authDatabaseURI: env("SCYLLA_URI"),
+  mediaStorageURI: env("RUSTFS_URI"),
+  cacheURI: env("REDIS_URI"),
   topology: ["http", "runner", "ai", "graphql", "zeromq"],
   features: {
     saas: true,
@@ -51,15 +60,7 @@ Deno.test({
   ignore: !LAB,
   name: "01. Boot Zenith Engine & Connect to Lab Infra",
   async fn() {
-    console.log("Starting engine with Lab IP...");
     abortController = new AbortController();
-
-    if (!Deno.env.get("RUSTFS_ACCESS_KEY")) {
-      throw new Error("RUSTFS_ACCESS_KEY env variable missing");
-    }
-    if (!Deno.env.get("RUSTFS_SECRET_KEY")) {
-      throw new Error("RUSTFS_SECRET_KEY env variable missing");
-    }
 
     engineAuth = await EngineAuth.start();
     const { engine, handler } = await createZenithApp({

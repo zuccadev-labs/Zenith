@@ -20,7 +20,8 @@
   "minimumDependencyAge": {
     "age": "1440",
     "exclude": [
-      "jsr:@zuccadev-labs/barrits"
+      "jsr:@zuccadev-labs/barrits",
+      "jsr:@zuccadev-labs/zutool-ffi"
     ]
   },
   "tasks": {

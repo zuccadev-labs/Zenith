@@ -1,13 +1,15 @@
 # Zenith CI: the same gates that pass locally, so a red CI means a real regression.
 #
 # - engine:      format, lint, typecheck and unit tests of zenith-backend with deno.lock frozen; JSR dry-run.
-# - integration: integration tests against MongoDB 9.0.4 (standalone, and a one-node replica set for
-#                change streams), SurrealDB 4 and Vault 2 (TLS). The ones that also need engine-auth
-#                (boot, pieces-e2e) need its binary and are run locally: see zenith-backend/docs/testing.md.
-# - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run.
+# - integration: integration tests against MongoDB 9.0.8 (standalone, and a one-node replica set for
+#                change streams), SurrealDB 4 and Vault 2 (TLS).
+# - e2e-engine-auth: the tests that also need engine-auth (boot, pieces-e2e…), only with ZUTOOL_E2E=true:
+#                see docs/development/02-pruebas.md.
+# - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
 # - chart:       Helm lint/render, kubeconform, promtool on the alert rules, and the rules copy in sync.
+# - terraform:   fmt -check and validate of the AWS (envs/prod) and DigitalOcean (envs/do-test) modules, no credentials.
 # - security:    gitleaks (whole history), Semgrep OSS, zizmor + actionlint, hadolint, Trivy config, Checkov and
 #                OSV-Scanner: open-source stand-ins for what GitHub sells for private repositories.
 name: CI
@@ -29,6 +31,9 @@ concurrency:
 env:
   DENO_VERSION: "2.9.8"
   NODE_VERSION: "26"
+  # devzucca/zutool at a fixed commit, so the e2e is reproducible: a new commit there does not change this CI.
+  # To move to a newer engine-auth, replace it with the commit you want and let the e2e job run.
+  ZUTOOL_REF: ae447daeee000cac509a1649defbfc773b5088bd
 
 jobs:
   engine:
@@ -46,6 +51,10 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Format
         run: deno fmt --check src/ tests/
+      # Markdown at the repo root and in docs/: 120 columns, prose wrapping preserved (deno.docs.json).
+      - name: Format (docs)
+        working-directory: .
+        run: deno fmt --check --config deno.docs.json
       - name: Lint
         run: deno lint src/
       - name: Typecheck
@@ -74,8 +83,8 @@ jobs:
       - name: Start MongoDB (standalone and replica set)
         working-directory: .
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8
-          docker run -d --name mongors -p 127.0.0.1:28000:27017 mongo:9.0.8 --replSet rs0 --bind_ip_all
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+          docker run -d --name mongors -p 127.0.0.1:28000:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b --replSet rs0 --bind_ip_all
           for c in mongo mongors; do
             until docker exec $c mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
           done
@@ -84,9 +93,9 @@ jobs:
       - name: Start SurrealDB and Vault (TLS)
         working-directory: .
         run: |
-          docker run -d --name surreal -p 127.0.0.1:28800:8000 surrealdb/surrealdb:v4.0.1 start --user root --pass root memory
+          docker run -d --name surreal -p 127.0.0.1:28800:8000 surrealdb/surrealdb:v4.0.1@sha256:408eb8e5c9436670525e2bc2634b1e50ba74ce1b447eaf0094c35f73b67f9cb6 start --user root --pass root memory
           docker run -d --name vault -p 127.0.0.1:28200:8200 --cap-add IPC_LOCK -e VAULT_DEV_ROOT_TOKEN_ID=root \
-            hashicorp/vault:2.2.2 server -dev -dev-tls -dev-listen-address=0.0.0.0:8200 -dev-tls-san=127.0.0.1
+            hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6 server -dev -dev-tls -dev-listen-address=0.0.0.0:8200 -dev-tls-san=127.0.0.1
           until curl -sf http://127.0.0.1:28800/health; do sleep 1; done
           until docker exec vault sh -c 'ls /tmp/vault-tls*/vault-ca.pem' >/dev/null 2>&1; do sleep 1; done
           docker exec vault sh -c 'cat /tmp/vault-tls*/vault-ca.pem' > "$RUNNER_TEMP/vault-ca.pem"
@@ -107,8 +116,11 @@ jobs:
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 
   # End to end with the real engine-auth: it builds engine-auth and libzutool_auth from devzucca/zutool
-  # (private, another account). Enabled with the repository variable ZUTOOL_E2E=true and the secret
-  # ZUTOOL_DEPLOY_KEY: a read-only deploy key of devzucca/zutool (only that repository, cannot write).
+  # (private, another account) at ZUTOOL_REF. Enabled with the repository variable ZUTOOL_E2E=true and two
+  # read-only deploy keys, each valid for one repository and unable to write:
+  # - ZUTOOL_DEPLOY_KEY, of devzucca/zutool, for the checkout;
+  # - ENGINES_DEPLOY_KEY, of zuccadev-labs/engines, for cargo: zutool takes zutool-core, engine-kit and
+  #   zutool-capture from there as a git dependency at a tag.
   e2e-engine-auth:
     name: e2e (engine-auth, MongoDB)
     runs-on: ubuntu-24.04
@@ -122,8 +134,27 @@ jobs:
         with:
           persist-credentials: false
           repository: devzucca/zutool
+          ref: ${{ env.ZUTOOL_REF }}
           ssh-key: ${{ secrets.ZUTOOL_DEPLOY_KEY }}
           path: zutool
+      # cargo fetches with the git CLI (zutool's .cargo/config.toml sets git-fetch-with-cli). Only the URL of
+      # zuccadev-labs/engines is rewritten to SSH, with its own key and GitHub's published host key: no other
+      # fetch sees the key, and a host that is not GitHub is refused.
+      - name: Read access to zuccadev-labs/engines
+        env:
+          ENGINES_DEPLOY_KEY: ${{ secrets.ENGINES_DEPLOY_KEY }}
+        run: |
+          if [ -z "${ENGINES_DEPLOY_KEY:-}" ]; then
+            echo "::error title=ENGINES_DEPLOY_KEY::Missing secret: cargo cannot fetch the private git dependency github.com/zuccadev-labs/engines. Add a read-only deploy key to that repository and its private half as this secret."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/engines_deploy_key"
+          hosts="$RUNNER_TEMP/github_known_hosts"
+          ( umask 077; printf '%s\n' "$ENGINES_DEPLOY_KEY" > "$key" )
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
+          git config --global url."ssh://git@github.com/zuccadev-labs/engines".insteadOf "https://github.com/zuccadev-labs/engines"
+          git config --global core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -136,7 +167,7 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Start MongoDB
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
       - name: End-to-end tests
         working-directory: zenith-backend
@@ -146,7 +177,8 @@ jobs:
           ZUTOOL_LIB_DIR: ${{ github.workspace }}/zutool/target/debug
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
-            tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts
+            tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
+            tests/integration/realtime-e2e.test.ts
 
   cli:
     name: cli
@@ -169,7 +201,7 @@ jobs:
         run: deno audit --lock=deno.lock
       - name: Start MongoDB (zen init + zen dev end to end)
         run: |
-          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8
+          docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
       - name: Tests
         env:
@@ -177,6 +209,9 @@ jobs:
         run: deno test --allow-all --no-check --unstable-kv --frozen
       - name: JSR package (dry run)
         run: deno publish --dry-run --allow-dirty
+      - name: Documentation covers the code (routes, commands, pieces, errors, versions, links)
+        working-directory: .
+        run: deno run -A --unstable-kv --frozen --config zenith-backend/deno.json tools/docs-coverage.ts
 
   sdk:
     name: client SDK
@@ -188,7 +223,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -196,6 +231,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Typecheck
         run: npx tsc --noEmit -p .
+      - name: Tests (build, then node --test)
+        run: npm test
 
   image:
     name: Docker image and Trivy scan
@@ -206,7 +243,7 @@ jobs:
       id-token: write # keyless Sigstore signature and GitHub attestations (the workflow's OIDC identity)
       attestations: write
     env:
-      # Optional: with this secret the SBOM and the image ID are signed (docs/architecture/supply-chain.md).
+      # Optional: with this secret the SBOM and the image ID are signed (docs/development/05-cadena-de-suministro.md).
       COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
       COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
       # Optional: the registry the image is published to from main (repository variable).
@@ -216,7 +253,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: docker build -t zenith-backend:${{ github.sha }} zenith-backend/
+        env:
+          SHA: ${{ github.sha }}
+        run: docker build -t "zenith-backend:$SHA" zenith-backend/
       - name: Trivy (CRITICAL/HIGH with a fix available)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -227,18 +266,20 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
       - name: SBOM (CycloneDX) of the image
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: zenith-backend:${{ github.sha }}
           format: cyclonedx-json
           output-file: zenith-backend.cdx.json
           upload-artifact: false
       - name: Image ID (what the signature covers)
-        run: docker image inspect zenith-backend:${{ github.sha }} --format '{{.Id}}' > zenith-backend.image-id
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        env:
+          SHA: ${{ github.sha }}
+        run: docker image inspect "zenith-backend:$SHA" --format '{{.Id}}' > zenith-backend.image-id
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: env.COSIGN_PRIVATE_KEY != ''
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       - name: Sign SBOM and image ID, attest SLSA provenance (cosign, own key, no public transparency log)
         if: env.COSIGN_PRIVATE_KEY != ''
         run: |
@@ -256,7 +297,7 @@ jobs:
             --bundle zenith-backend.image-id.provenance.sigstore.json zenith-backend.image-id
           cosign verify-blob-attestation --key zenith-backend/cosign.pub --insecure-ignore-tlog=true \
             --type slsaprovenance1 --bundle zenith-backend.image-id.provenance.sigstore.json zenith-backend.image-id
-      # Our own registry (Zot, open source; docs/architecture/registry.md): the image is pushed from main, and its
+      # Our own registry (Zot, open source; docs/development/06-registro-de-imagenes.md): the image is pushed from main, and its
       # signature, SLSA provenance and SBOM are attached to its digest (OCI referrers).
       - name: Publish, sign and attest the image in the registry
         id: publish
@@ -332,7 +373,7 @@ jobs:
       - name: Lint and render (default and production values)
         run: |
           mkdir -p "$RUNNER_TEMP/chart"
-          helm() { docker run --rm -u "$(id -u)" -v "$PWD/k8s/helm:/c:ro" -w /c alpine/helm:4.3.2 "$@"; }
+          helm() { docker run --rm -u "$(id -u)" -v "$PWD/k8s/helm:/c:ro" -w /c alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67 "$@"; }
           for v in values values-prod; do
             helm lint zenith -f "zenith/$v.yaml"
             helm template zenith zenith -n zenith -f "zenith/$v.yaml" --set prometheusRule.enabled=true \
@@ -345,20 +386,39 @@ jobs:
       - name: Kubernetes manifests (kubeconform)
         run: |
           # CRDs (ServiceMonitor, PrometheusRule, ExternalSecret…) validate against the datree catalog.
-          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
+          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             /m/values.yaml /m/values-prod.yaml
       - name: Kubernetes policies (Checkov on the rendered manifests; reviewed skips in .checkov.yaml)
         run: |
           cp .checkov.yaml "$RUNNER_TEMP/chart/"
-          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.5 \
+          docker run --rm -v "$RUNNER_TEMP/chart:/m:ro" bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 \
             --config-file /m/.checkov.yaml -d /m --framework kubernetes --quiet --compact
       - name: Alert rules (promtool)
         run: |
           docker run --rm -v "$PWD/observability/prometheus:/r:ro" -v "$RUNNER_TEMP/chart:/m:ro" \
-            --entrypoint promtool prom/prometheus:v3.16.0 check rules \
+            --entrypoint promtool prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 check rules \
             /r/zenith-alerts.yaml /m/values.rules.yaml /m/values-prod.rules.yaml
+
+  # The AWS module is formatted and valid (providers and community modules resolved, no AWS credentials):
+  # validated through envs/prod, the root module that configures its providers.
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fmt and validate
+        run: |
+          tf() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/infra/terraform:/w" -w "/w/$1" \
+            hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f "${@:2}"; }
+          tf . fmt -check -recursive -diff
+          tf envs/prod init -backend=false -input=false -lockfile=readonly
+          tf envs/prod validate
+          tf envs/do-test init -backend=false -input=false -lockfile=readonly
+          tf envs/do-test validate
 
   security:
     name: secrets and static analysis
@@ -370,28 +430,30 @@ jobs:
           fetch-depth: 0 # the whole history: a secret removed later is still leaked
       - name: Secrets (gitleaks, whole history)
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo \
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo \
             --no-banner --redact --gitleaks-ignore-path /repo/.gitleaksignore
       - name: Static analysis (Semgrep OSS, p/default; WARNING and above fail)
         run: |
-          docker run --rm -v "$PWD:/src" semgrep/semgrep:1.186.0 semgrep scan --config p/default \
+          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8 semgrep scan --config p/default \
             --metrics=off --severity WARNING --severity ERROR --error \
             /src/zenith-backend/src /src/zenith-cli /src/sdk/Typescript/src
-      # Free and open source, in place of what GitHub sells for private repositories (supply-chain.md).
+      # Free and open source, in place of what GitHub sells for private repositories (docs/development/05-cadena-de-suministro.md).
       - name: Workflows (zizmor and actionlint)
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/zizmorcore/zizmor:1.32.0 \
+          docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
             --offline --min-severity medium .github/workflows
-          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color=false
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color=false
+      - name: Container images pinned by digest (Dockerfile and docker run; the latter are bumped by hand)
+        run: tools/supply-chain/image-pins.sh
       - name: Dockerfile (hadolint)
-        run: docker run --rm -i hadolint/hadolint:v2.15.1 < zenith-backend/Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d < zenith-backend/Dockerfile
       - name: Infrastructure as code (Trivy config; reviewed exceptions in .trivyignore.yaml)
         run: |
-          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.76.2 config --quiet --severity HIGH,CRITICAL \
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 config --quiet --severity HIGH,CRITICAL \
             --ignorefile /src/.trivyignore.yaml --exit-code 1 /src
       - name: Dockerfile and workflows (Checkov)
         run: |
-          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.5 --config-file /src/.checkov.yaml \
+          docker run --rm -v "$PWD:/src:ro" bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 --config-file /src/.checkov.yaml \
             -d /src --framework dockerfile github_actions --quiet --compact
       - name: npm dependencies (OSV-Scanner; per-directory osv-scanner.toml for reviewed exceptions)
-        run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1 scan source -r /src
+        run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde scan source -r /src

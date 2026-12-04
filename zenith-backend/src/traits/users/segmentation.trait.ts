@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * GDPR/LGPD-compliant user segmentation: dynamic segments based on rules, consent-aware exports, data subject access request (DSAR) fulfillment, right-to-be-forgotten.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithSegmentation
  * @barrits-summary ZenithSegmentation
  * @barrits-provides segmentation-routes, segmentation, audienceManager
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const SegmentationTrait = createTraitDescriptor({
   name: "ZenithSegmentation",
   provides: ["segmentation-routes", "segmentation", "audienceManager"],
@@ -134,7 +135,7 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/segments",
         _openapi: {
-          summary: "Define or update a segment",
+          summary: "Define o actualiza un segmento",
           requestBody: {
             content: {
               "application/json": {
@@ -166,7 +167,8 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/segments/:name/evaluate",
         _openapi: {
-          summary: "Evaluate a segment and return matching user IDs",
+          summary: "Evalúa un segmento",
+          description: "Devuelve los ids de los usuarios que cumplen.",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -182,7 +184,7 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/gdpr/export/:userId",
         _openapi: {
-          summary: "Export all user data (DSAR)",
+          summary: "Exporta todos los datos de un usuario (DSAR)",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -198,7 +200,8 @@ export const SegmentationTrait = createTraitDescriptor({
         method: "DELETE" as const,
         path: "/gdpr/user/:userId",
         _openapi: {
-          summary: "Delete all user data (right to be forgotten)",
+          summary: "Borra todos los datos de un usuario",
+          description: "Derecho al olvido.",
           parameters: [{ name: "userId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

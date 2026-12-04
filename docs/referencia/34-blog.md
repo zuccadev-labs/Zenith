@@ -1,0 +1,231 @@
+---
+title: "Blog (API)"
+sidebar_label: "Blog"
+description: "Posts, votos y acceso premium."
+tipo: referencia
+sidebar_position: 34
+generado: zen generate docs
+---
+
+# Blog
+
+Posts, votos y acceso premium.
+
+| Operación                                                                        | Ruta                                       | Acceso  |
+| -------------------------------------------------------------------------------- | ------------------------------------------ | ------- |
+| [Lista los posts del blog](#get-zen-blog-posts)                                  | `GET /zen/blog/posts`                      | Usuario |
+| [Crea un post del blog](#post-zen-blog-posts)                                    | `POST /zen/blog/posts`                     | Usuario |
+| [Actualiza un post del blog](#put-zen-blog-posts-objectid)                       | `PUT /zen/blog/posts/{objectId}`           | Usuario |
+| [Borra un post del blog](#delete-zen-blog-posts-objectid)                        | `DELETE /zen/blog/posts/{objectId}`        | Usuario |
+| [Lee un post por su slug](#get-zen-blog-posts-slug)                              | `GET /zen/blog/posts/{slug}`               | Usuario |
+| [Lista los accesos premium concedidos](#get-zen-blog-premium-grants)             | `GET /zen/blog/premium/grants`             | Master  |
+| [Concede acceso premium a un usuario](#put-zen-blog-premium-grants-userid)       | `PUT /zen/blog/premium/grants/{userId}`    | Master  |
+| [Revoca el acceso premium de un usuario](#delete-zen-blog-premium-grants-userid) | `DELETE /zen/blog/premium/grants/{userId}` | Master  |
+| [Vota un contenido](#post-zen-content-vote)                                      | `POST /zen/content/vote`                   | Usuario |
+
+## Lista los posts del blog {#get-zen-blog-posts}
+
+`GET /zen/blog/posts`
+
+**Acceso:** usuario con sesión.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/blog/posts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un post del blog {#post-zen-blog-posts}
+
+`POST /zen/blog/posts`
+
+**Acceso:** usuario con sesión.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/blog/posts" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Actualiza un post del blog {#put-zen-blog-posts-objectid}
+
+`PUT /zen/blog/posts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un post del blog {#delete-zen-blog-posts-objectid}
+
+`DELETE /zen/blog/posts/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un post por su slug {#get-zen-blog-posts-slug}
+
+`GET /zen/blog/posts/{slug}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `slug` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/blog/posts/<slug>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los accesos premium concedidos {#get-zen-blog-premium-grants}
+
+`GET /zen/blog/premium/grants`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/blog/premium/grants" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Concede acceso premium a un usuario {#put-zen-blog-premium-grants-userid}
+
+`PUT /zen/blog/premium/grants/{userId}`
+
+**Acceso:** master key.
+
+Concede acceso premium a un usuario (expiresAt y note opcionales)
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Revoca el acceso premium de un usuario {#delete-zen-blog-premium-grants-userid}
+
+`DELETE /zen/blog/premium/grants/{userId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Vota un contenido {#post-zen-content-vote}
+
+`POST /zen/content/vote`
+
+**Acceso:** usuario con sesión.
+
+Vota un contenido (post del blog, hilo del foro o respuesta)
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/content/vote" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```

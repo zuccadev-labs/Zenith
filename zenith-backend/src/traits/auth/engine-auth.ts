@@ -92,6 +92,8 @@ export interface Identity {
 
 /** Parse Server error: `{code, error}` with an HTTP status. */
 export class ParseError extends Error {
+  /** engine-auth's own error code (`invalid_grant`, …) when the error came from it. */
+  engineError?: string;
   constructor(readonly code: number, message: string, readonly status = 400) {
     super(message);
     this.name = "ParseError";
@@ -104,6 +106,7 @@ export const P = {
   INTERNAL_SERVER_ERROR: 1,
   CONNECTION_FAILED: 100,
   OBJECT_NOT_FOUND: 101,
+  INVALID_KEY_NAME: 105,
   INVALID_JSON: 107,
   VALIDATION_ERROR: 142,
   INVALID_EMAIL_ADDRESS: 125,
@@ -233,6 +236,7 @@ export class EngineAuthFacade {
   readonly #rawKey: Uint8Array;
   #jwks: { keys: unknown[] } | null = null;
   #jwksAt = 0;
+  #jwksFailedAt = 0;
   readonly #cache = new Map<string, { id: Identity; until: number }>();
 
   constructor(cfg: EngineAuthConfig, db: AuthCrud, opts: FacadeOptions = {}) {
@@ -282,6 +286,11 @@ export class EngineAuthFacade {
         "An email is required (engine-auth accounts are reached by email).",
       );
     }
+    // Internal fields (`_rperm`, `_wperm`, any `_…`) and keys Mongo cannot store (`$`, `.`) are refused
+    // before engine-auth creates the account: before, `_rperm` went into _User, and a `$` key made the
+    // insert fail after the account existed.
+    const bad = Object.keys(body).find((k) => !RESERVED.has(k) && /^_|[$.]/.test(k));
+    if (bad) throw new ParseError(P.INVALID_KEY_NAME, `Invalid field name: ${bad}.`, 400);
     const tokens = await this.#engine<Tokens>("/api/signup", {
       clientId: this.#cfg.clientId,
       email,
@@ -507,8 +516,10 @@ export class EngineAuthFacade {
         refresh_token: refresh,
       });
     } catch (e) {
-      if (e instanceof ParseError && e.status === 400) {
+      if (e instanceof ParseError && e.engineError === "invalid_grant") {
         // invalid_grant: the session ended in engine-auth (logout elsewhere, disabled account, reuse).
+        // Only then: before, any 4xx (a proxy's 403, a misrouted 404, invalid_client) deleted it, so a
+        // transient misconfiguration logged out everyone who refreshed during it.
         await this.#db.delete(SESSIONS, doc.objectId);
       } else {
         // engine-auth unreachable: deny this request, keep the session for when it is back.
@@ -589,12 +600,31 @@ export class EngineAuthFacade {
   /** Identity, or the refusal code. */
   #check(token: string): Identity | string {
     if (!this.#jwks) return "no_jwks";
-    const c = this.#ffi.call<Record<string, unknown>>("auth.verify", {
-      token,
-      jwks: this.#jwks,
-      issuer: this.#cfg.issuer,
-      audience: this.#cfg.audience,
-    });
+    let c: Record<string, unknown>;
+    try {
+      c = this.#ffi.call<Record<string, unknown>>("auth.verify", {
+        token,
+        jwks: this.#jwks,
+        issuer: this.#cfg.issuer,
+        audience: this.#cfg.audience,
+      });
+    } catch (e) {
+      // auth.verify answers a bad token with `refused` (malformed, expired, bad signature…). It throws
+      // (ZutoolError) only when the verifier itself cannot run: arguments it rejects (a JWKS it cannot
+      // parse, no issuer) or an internal failure. That is the server's fault, not the caller's: 503,
+      // never an escaped 500.
+      const code = (e as { code?: unknown })?.code;
+      this.#log(
+        `auth.verify failed${typeof code === "string" ? ` (${code})` : ""}: ${
+          (e as Error)?.message ?? e
+        }`,
+      );
+      throw new ParseError(
+        P.CONNECTION_FAILED,
+        "Token verification is unavailable right now.",
+        503,
+      );
+    }
     const refused = c.refused as { code?: string } | undefined;
     if (refused) return refused.code ?? "refused";
     const act = c.act as { sub?: string } | undefined;
@@ -623,6 +653,9 @@ export class EngineAuthFacade {
   async #loadJwks(force: boolean): Promise<boolean> {
     const age = Date.now() - this.#jwksAt;
     if (this.#jwks && (force ? age < JWKS_MIN_REFETCH_MS : age < JWKS_TTL_MS)) return false;
+    // Without a set yet, a failed fetch still waits 30 s: before, while engine-auth was down every bearer
+    // that looked like a JWT triggered a fetch that could hang for 10 s.
+    if (!this.#jwks && Date.now() - this.#jwksFailedAt < JWKS_MIN_REFETCH_MS) return false;
     try {
       const r = await this.#fetch(`${this.#cfg.url}/.well-known/jwks.json`, {
         redirect: "error",
@@ -637,6 +670,7 @@ export class EngineAuthFacade {
     } catch (e) {
       this.#log(`JWKS fetch failed: ${(e as Error).message}`);
       this.#jwksAt = Date.now() - JWKS_TTL_MS + JWKS_MIN_REFETCH_MS; // retry in 30 s, keep the old set
+      this.#jwksFailedAt = Date.now();
       return false;
     }
   }
@@ -690,7 +724,12 @@ export class EngineAuthFacade {
     try {
       body = text ? JSON.parse(text) : {};
     } catch { /* non-JSON error page */ }
-    if (!r.ok) throw fromEngine(r.status, body as { error?: string; error_description?: string });
+    if (!r.ok) {
+      const engineBody = body as { error?: string; error_description?: string };
+      const err = fromEngine(r.status, engineBody);
+      if (typeof engineBody.error === "string") err.engineError = engineBody.error;
+      throw err;
+    }
     return body;
   }
 
@@ -815,7 +854,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "POST" as const,
       path: "/users",
       _openapi: {
-        summary: "Sign up (engine-auth account + Parse profile)",
+        summary: "Registra un usuario",
+        description: "Crea la cuenta de engine-auth y el perfil de Parse.",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
@@ -830,7 +870,11 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "POST" as const,
       path: "/login",
-      _openapi: { summary: "Log in (username or email, password)", tags: ["User Management"] },
+      _openapi: {
+        summary: "Inicia sesión",
+        description: "Con username o email y password.",
+        tags: ["User Management"],
+      },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().logIn(await readJson(req), ip(ctx), ctx.installationId));
@@ -845,7 +889,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "GET" as const,
       path: "/login",
       _openapi: {
-        summary: "Refused: send the credentials with POST /login",
+        summary: "Rechazado",
+        description: "Las credenciales van con POST /login.",
         tags: ["User Management"],
       },
       handler: async () =>
@@ -859,7 +904,8 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       method: "POST" as const,
       path: "/logout",
       _openapi: {
-        summary: "Log out (ends the engine-auth session too)",
+        summary: "Cierra la sesión",
+        description: "Cierra también la sesión de engine-auth.",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
@@ -875,7 +921,7 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "GET" as const,
       path: "/users/me",
-      _openapi: { summary: "Current user", tags: ["User Management"] },
+      _openapi: { summary: "Usuario actual", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().me(tokenOf(req, ctx)));
@@ -888,7 +934,7 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "GET" as const,
       path: "/sessions/me",
-      _openapi: { summary: "Current session (Parse Server)", tags: ["User Management"] },
+      _openapi: { summary: "Sesión actual (Parse Server)", tags: ["User Management"] },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           return json(await facade().currentSession(tokenOf(req, ctx)));
@@ -901,14 +947,22 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       access: "public" as const,
       method: "POST" as const,
       path: "/requestPasswordReset",
-      _openapi: { summary: "Not available yet (501)" },
+      _openapi: {
+        summary: "Pide el correo para restablecer la contraseña",
+        description: "Aún no disponible: responde 501.",
+      },
+      // When engine-auth offers the reset, run Zen.Cloud.beforePasswordResetRequest here first (key `_User`,
+      // runRegistryTrigger), as beforeLogin runs above: a trigger that throws refuses the request.
       handler: notYet("Password reset"),
     },
     {
       access: "public" as const,
       method: "POST" as const,
       path: "/verificationEmailRequest",
-      _openapi: { summary: "Not available yet (501)" },
+      _openapi: {
+        summary: "Pide de nuevo el correo de verificación",
+        description: "Aún no disponible: responde 501.",
+      },
       handler: notYet("E-mail verification"),
     },
   ];

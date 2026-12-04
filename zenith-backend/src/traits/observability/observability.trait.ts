@@ -1,16 +1,12 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * OpenTelemetry traces, structured JSON logs, Prometheus-compatible metrics (with remote_write and Loki shipper for Phase 1.G). Telemetry middleware for inbound HTTP/WS/gRPC.
- *
- * @barrits-trait
- * @barrits-summary ZenithObservability
- * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry
- * @barrits-consumes
- * @barrits-state tracer, logger, metrics
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
+import { ZENITH_VERSION } from "../../version.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithErrors } from "../../core/errors.ts";
+import { LogBuffer, type LogLevel, logStream, parseLogQuery } from "./log-buffer.ts";
+import { configureShipping, type Shipping } from "../../observability/shipping.ts";
 
 /** Request duration buckets (seconds): Prometheus' defaults. */
 export const HTTP_DURATION_BUCKETS = [
@@ -47,6 +43,64 @@ export function routeLabel(pathname: string): string {
   return out.length > 7 ? `${out.slice(0, 6).join("/")}/…` : out.join("/");
 }
 
+/** Time each readiness check may take before it counts as failed. */
+export const READY_CHECK_TIMEOUT_MS = 1500;
+
+export type ReadyCheck = { status: "ok" | "fail"; latencyMs: number; error?: "timeout" | "error" };
+
+/**
+ * Runs readiness checks in parallel, each with its own timeout. The report says which component
+ * failed and whether by timeout or error, never the error text: `/ready` is public. Errors go to `log`.
+ */
+export async function runReadyChecks(
+  checks: Record<string, () => Promise<unknown>>,
+  options: { timeoutMs?: number; log?: (component: string, e: unknown) => void } = {},
+): Promise<{ status: "ready" | "unavailable"; checks: Record<string, ReadyCheck> }> {
+  const timeoutMs = options.timeoutMs ?? READY_CHECK_TIMEOUT_MS;
+  const entries = await Promise.all(
+    Object.entries(checks).map(async ([name, check]): Promise<[string, ReadyCheck]> => {
+      const start = performance.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      });
+      try {
+        const r = await Promise.race([check().then(() => "ok" as const), timeout]);
+        const latencyMs = Math.round(performance.now() - start);
+        if (r === "timeout") {
+          options.log?.(name, new Error(`no answer within ${timeoutMs} ms`));
+          return [name, { status: "fail", latencyMs, error: "timeout" }];
+        }
+        return [name, { status: "ok", latencyMs }];
+      } catch (e) {
+        options.log?.(name, e);
+        return [name, {
+          status: "fail",
+          latencyMs: Math.round(performance.now() - start),
+          error: "error",
+        }];
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+  const report = Object.fromEntries(entries);
+  return {
+    status: entries.every(([, c]) => c.status === "ok") ? "ready" : "unavailable",
+    checks: report,
+  };
+}
+
+/**
+ * @barrits-trait ZenithObservability
+ * @barrits-summary ZenithObservability
+ * @barrits-provides observability-routes, observability, tracer, logger, metric-registry, telemetry, log-buffer
+ * @barrits-consumes
+ * @barrits-tags uses:database-crud, uses:cache
+ * @barrits-state tracer, logger, metrics
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const ObservabilityTrait = createTraitDescriptor({
   name: "ZenithObservability",
   provides: [
@@ -56,8 +110,10 @@ export const ObservabilityTrait = createTraitDescriptor({
     "logger",
     "metric-registry",
     "telemetry",
+    "log-buffer",
   ],
   consumes: [],
+  tags: ["uses:database-crud", "uses:cache"],
   state: ["tracer", "logger", "metrics"],
   runtimes: ["deno"],
   summary:
@@ -125,27 +181,37 @@ export const ObservabilityTrait = createTraitDescriptor({
       semconv: { VERSION_1_27_0: "1.27.0" },
     };
 
-    const logger = {
-      info: (msg: string, ...args: any[]) =>
-        console.log(
-          JSON.stringify({ level: "info", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      warn: (msg: string, ...args: any[]) =>
-        console.warn(
-          JSON.stringify({ level: "warn", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      error: (msg: string, ...args: any[]) =>
-        console.error(
-          JSON.stringify({ level: "error", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      debug: (msg: string, ...args: any[]) =>
-        console.debug(
-          JSON.stringify({ level: "debug", timestamp: new Date().toISOString(), msg, args }),
-        ),
-      child: (_bindings: Record<string, any>) => logger,
-      log: (msg: string) =>
-        console.log(JSON.stringify({ level: "info", timestamp: new Date().toISOString(), msg })),
+    // What the logger writes also goes to a bounded in-memory buffer: GET /zen/logs and its stream
+    // (`zen logs`) read it. stdout stays the source for the log platform.
+    const logBuffer = new LogBuffer();
+    const writers: Record<LogLevel, (line: string) => void> = {
+      debug: (l) => console.debug(l),
+      info: (l) => console.log(l),
+      warn: (l) => console.warn(l),
+      error: (l) => console.error(l),
     };
+    const emit = (level: LogLevel, msg: unknown, args: unknown[], service?: string) => {
+      const entry = logBuffer.push(level, msg, args, service);
+      writers[level](
+        JSON.stringify({
+          level,
+          timestamp: entry.timestamp,
+          msg,
+          ...(service ? { service } : {}),
+          ...(args.length ? { args } : {}),
+        }),
+      );
+    };
+    const makeLogger = (service?: string): any => ({
+      info: (msg: string, ...args: any[]) => emit("info", msg, args, service),
+      warn: (msg: string, ...args: any[]) => emit("warn", msg, args, service),
+      error: (msg: string, ...args: any[]) => emit("error", msg, args, service),
+      debug: (msg: string, ...args: any[]) => emit("debug", msg, args, service),
+      child: (bindings: Record<string, any>) =>
+        makeLogger(typeof bindings?.service === "string" ? bindings.service : service),
+      log: (msg: string) => emit("info", msg, [], service),
+    });
+    const logger = makeLogger();
 
     // Prometheus text exposition (0.0.4): one TYPE line per metric, one series per label set. Before,
     // labels were dropped (series of the same metric came out as duplicated lines, which Prometheus
@@ -283,8 +349,21 @@ export const ObservabilityTrait = createTraitDescriptor({
       withSpan: async <T>(_name: string, fn: () => Promise<T>) => await fn(),
     };
 
+    // remote_write and Loki (ADR-006): configured at boot from the environment, started with the
+    // background work, stopped with a last flush.
+    let shipping: Shipping | null = null;
+
     const traitApi: any = {
       otel,
+
+      /** Reads PROMETHEUS_REMOTE_WRITE_URL and LOKI_URL (observability/shipping.ts); throws on a bad value. */
+      configureShipping: async (options: { appId: string; production: boolean }) => {
+        await shipping?.stop();
+        shipping = await configureShipping({ ...options, metrics, logs: logBuffer });
+        return shipping.targets;
+      },
+      startBackground: () => shipping?.start(),
+      stopBackground: async () => await shipping?.stop(),
       logger,
       metrics,
       tracer,
@@ -357,22 +436,28 @@ export const ObservabilityTrait = createTraitDescriptor({
         };
       },
 
+      // Readiness: a real round trip to each dependency the app was composed with. The in-memory
+      // cache has nothing to reach, so only an external cache adapter (Redis, LuxDB) is checked.
       ready: async () => {
-        const checks: Record<string, string> = {};
-        try {
-          checks.database = "ok";
-        } catch (_e) {
-          checks.database = "fail";
+        const checks: Record<string, () => Promise<unknown>> = {};
+        const crud = deps.traits?.["database-crud"];
+        if (crud) {
+          checks.database = () =>
+            typeof crud.ping === "function"
+              ? crud.ping()
+              : crud.find("_SCHEMA", { where: {}, limit: 1 });
         }
-        try {
-          checks.cache = "ok";
-        } catch (_e) {
-          checks.cache = "fail";
+        const cache = deps.traits?.["cache"];
+        if (cache?.adapter) {
+          checks.cache = () =>
+            typeof cache.adapter.ping === "function"
+              ? cache.adapter.ping()
+              : cache.adapter.get("__zenith_ready__");
         }
-        return {
-          status: Object.values(checks).every((v) => v === "ok") ? "ready" : "degraded",
-          checks,
-        };
+        return await runReadyChecks(checks, {
+          log: (component, e) =>
+            logger.warn(`[ready] ${component} check failed: ${(e as Error)?.message ?? e}`),
+        });
       },
     };
 
@@ -381,7 +466,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/health",
-        _openapi: { summary: "Liveness probe" },
+        _openapi: { summary: "Sonda de vida (liveness)" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.health()), {
             status: 200,
@@ -392,7 +477,7 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/ready",
-        _openapi: { summary: "Readiness probe" },
+        _openapi: { summary: "Sonda de disponibilidad (readiness)" },
         handler: async () => {
           const r = await traitApi.ready();
           return new Response(JSON.stringify(r), {
@@ -404,7 +489,7 @@ export const ObservabilityTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/metrics",
-        _openapi: { summary: "Prometheus metrics scrape endpoint" },
+        _openapi: { summary: "Métricas para Prometheus" },
         handler: async () =>
           new Response(metrics.toPrometheus(), {
             status: 200,
@@ -415,17 +500,72 @@ export const ObservabilityTrait = createTraitDescriptor({
         method: "GET" as const,
         access: "public" as const,
         path: "/version",
-        _openapi: { summary: "Service version info" },
+        _openapi: { summary: "Versión del servicio" },
         handler: async () =>
           new Response(
-            JSON.stringify({ name: "zenith-backend", version: "1.0.0", deno: Deno.version.deno }),
+            // The published version; the runtime's version is not disclosed. Before: a fixed "1.0.0".
+            JSON.stringify({ name: "zenith-backend", version: ZENITH_VERSION }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
+      },
+      {
+        method: "GET" as const,
+        path: "/zen/logs",
+        _openapi: {
+          tag: "Observability",
+          summary: "Últimas entradas del log del motor",
+          description: "El log estructurado de este proceso, en memoria.",
+          parameters: [
+            {
+              name: "level",
+              in: "query",
+              schema: { type: "string", enum: ["debug", "info", "warn", "error"] },
+            },
+            { name: "service", in: "query", schema: { type: "string" } },
+            { name: "since", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 1000 } },
+          ],
+        },
+        handler: (req: Request) => {
+          const q = parseLogQuery(new URL(req.url));
+          if (typeof q === "string") {
+            throw ZenithErrors.invalidQuery(q);
+          }
+          const results = logBuffer.query(q);
+          return Response.json({ results, count: results.length });
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/zen/logs/stream",
+        _openapi: {
+          tag: "Observability",
+          summary: "Log del motor en directo (SSE)",
+          description:
+            "Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.",
+          parameters: [
+            {
+              name: "level",
+              in: "query",
+              schema: { type: "string", enum: ["debug", "info", "warn", "error"] },
+            },
+            { name: "service", in: "query", schema: { type: "string" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 1000 } },
+          ],
+        },
+        handler: (req: Request) => {
+          const q = parseLogQuery(new URL(req.url));
+          if (typeof q === "string") {
+            throw ZenithErrors.invalidQuery(q);
+          }
+          return logStream(logBuffer, q, req.signal);
+        },
       },
     ];
 
     return {
       "observability-routes": observability_routes,
+      "log-buffer": logBuffer,
       "observability": traitApi,
       "tracer": tracer,
       "logger": logger,

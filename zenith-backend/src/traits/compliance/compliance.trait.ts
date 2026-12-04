@@ -1,14 +1,5 @@
 /**
  * Compliance engine: immutable audit trail (append-only, signed), PII registry with field-level encryption, GDPR/SOC2/HIPAA support, data retention policies, breach notification hooks.
- *
- * @barrits-trait
- * @barrits-summary ZenithCompliance
- * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
- * @barrits-consumes db
- * @barrits-tags uses:vault
- * @barrits-state auditLog, piiFields
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey } from "../../core/crypto.ts";
@@ -61,6 +52,16 @@ export type DataClassification =
   | "pii"
   | "phi";
 
+/**
+ * @barrits-trait ZenithCompliance
+ * @barrits-summary ZenithCompliance
+ * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
+ * @barrits-consumes db
+ * @barrits-tags uses:vault
+ * @barrits-state auditLog, piiFields
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const ComplianceTrait = createTraitDescriptor({
   name: "ZenithCompliance",
   provides: ["compliance-routes", "compliance", "auditLogger", "piiRegistry"],
@@ -160,7 +161,7 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/compliance/audit",
-        _openapi: { summary: "Query audit log" },
+        _openapi: { summary: "Consulta el registro de auditoría" },
         handler: async (req: Request) => {
           const url = new URL(req.url);
           const filter: any = {};
@@ -178,7 +179,7 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/compliance/pii",
-        _openapi: { summary: "Register a PII field" },
+        _openapi: { summary: "Registra un campo con datos personales (PII)" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             className: string;

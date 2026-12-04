@@ -1,4 +1,3 @@
-// deno-lint-ignore-file no-unused-vars
 /**
  * Calendar Sync Trait — Sincronización con Google Calendar / CalDAV / iCal.
  *
@@ -16,21 +15,31 @@
  *   - Booking de slots (appointment scheduling)
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
- *
- * @barrits-trait
- * @barrits-summary ZenithCalendarSync
- * @barrits-provides calendar_routes, calendarSync
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { checkEventFields, generateICS, validEmail } from "./ics.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
 import {
+  type Access,
+  accessOf,
+  accessOfUser,
+  checkWorkspace,
+  isOwner,
+  readQuery,
+  recordAcl,
+  recordFor,
+} from "../rest/owned-records.ts";
+import {
+  aclBackfillMigration,
+  aclFor,
+  userIdOf,
+  viaChannel,
+} from "../rest/owned-records-migration.ts";
+import {
+  defineTraitClasses,
   errRes,
   jsonRes,
-  NO_CONTENT,
   now,
   parsePage,
   pathParams,
@@ -188,17 +197,90 @@ const CALENDAR_SCHEMA = {
   },
 };
 
+const ID = { type: "string", max: 64 } as const;
+const OPT_TEXT = (max: number) => ({ type: "string", max, nullable: true }) as const;
+
+/** What a user may write on a channel. `createdBy`, `status`, `lastSyncAt` and the ACL the owner keeps are the server's. */
+export const CHANNEL_RULES: FieldRules = {
+  name: { type: "string", max: 200 },
+  email: { type: "string", max: 320 },
+  provider: { type: "enum", values: ["google", "outlook", "caldav", "ical", "custom"] },
+  timezone: { type: "string", max: 64 },
+  syncInterval: { type: "number", min: 60, max: 86_400, integer: true },
+  calendarId: OPT_TEXT(256),
+  /** The provider's tokens, for the adapter. Written, never returned. */
+  credentials: { type: "json", maxBytes: 16 * 1024 },
+  workspaceId: OPT_TEXT(64),
+  ACL: { type: "json", maxBytes: 16 * 1024 },
+};
+const MASTER_CHANNEL_RULES: FieldRules = { ...CHANNEL_RULES, ownerId: OPT_TEXT(64) };
+
+/** What a user may write on an event. `externalId`, `conflicts`, the ACL and the channel's fields are the server's. */
+export const EVENT_RULES: FieldRules = {
+  title: { type: "string", max: 500 },
+  description: OPT_TEXT(10_000),
+  location: OPT_TEXT(500),
+  startAt: { type: "date" },
+  endAt: { type: "date" },
+  isAllDay: { type: "boolean" },
+  status: { type: "enum", values: ["confirmed", "tentative", "cancelled"] },
+  attendees: { type: "json", maxBytes: 64 * 1024 },
+  targetClassName: { type: "enum", values: ["Contact", "Lead", "Deal", "Account"] },
+  targetId: OPT_TEXT(64),
+  recurrence: OPT_TEXT(500),
+  meetingUrl: OPT_TEXT(2000),
+  reminders: { type: "json", maxBytes: 8 * 1024 },
+};
+/** The master key links an event to a record of any class. */
+const MASTER_EVENT_RULES: FieldRules = { ...EVENT_RULES, targetClassName: OPT_TEXT(64) };
+
+const SLOT_RULES: FieldRules = {
+  startAt: { type: "date" },
+  endAt: { type: "date" },
+  duration: { type: "number", min: 1, max: 1440, integer: true },
+  title: { type: "string", max: 200 },
+  bufferMins: { type: "number", min: 0, max: 1440, integer: true },
+};
+
+/** A file name for `content-disposition`: letters, digits, `_` and `-` only. */
+const icsName = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 200);
+
+/**
+ * Old channels get an ACL from their `createdBy`; their events and slots, the one of their channel. A channel
+ * without a creator (and what hangs off it) stays the master key's.
+ */
+export const calendarOwnerAclMigration = aclBackfillMigration(
+  "calendar_001_owner_acl",
+  "Calendar",
+  () => {
+    const fromChannel = viaChannel("CalendarChannel");
+    return [
+      { className: "CalendarChannel", aclOf: (doc) => aclFor([userIdOf(doc, "createdBy")]) },
+      { className: "CalendarEvent", aclOf: fromChannel },
+      { className: "CalendarSlot", aclOf: fromChannel },
+    ];
+  },
+);
+
 /**
  * Calendar sync trait: connects calendar channels through pluggable provider adapters, links
  * synced events to CRM records by attendee email, manages bookable slots, detects conflicts and
  * serves iCal feeds. Provides the `calendarSync` API and the `/zen/calendar/*` routes; consumes
  * `cloud` and `db`.
+ *
+ * @barrits-trait ZenithCalendarSync
+ * @barrits-summary ZenithCalendarSync
+ * @barrits-provides calendar_routes, calendarSync
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:schema, uses:migrations
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCalendarSync",
   provides: ["calendar_routes", "calendarSync"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -208,25 +290,30 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [n, f] of Object.entries(CALENDAR_SCHEMA)) {
-        deps.traits["cloud"].defineSchema(n, f as any, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA);
+    // Channels, events and slots written before the routes were open to users get the ACL of their owner.
+    deps.traits["migrations"]?.register?.(calendarOwnerAclMigration);
 
     // ── Match attendees → CRM records ────────────────────────────────────────
 
+    /**
+     * Attendee emails → CRM records. With `owner` (the channel's creator), only records that user may read: a
+     * sync must not reveal another user's contacts through the links it writes.
+     */
     async function matchAttendeesToCRM(
       attendeeEmails: string[],
+      owner: Access | null,
     ): Promise<Array<{ email: string; className: string; objectId: string }>> {
+      const scope = (where: Record<string, any>) => owner ? readQuery(where, owner) : where;
       const results: Array<{ email: string; className: string; objectId: string }> = [];
       for (const email of attendeeEmails) {
-        const contacts = await db.find("Contact", { email }).catch(() => []);
+        const contacts = await db.find("Contact", scope({ email })).catch(() => []);
         if (contacts[0]) {
           results.push({ email, className: "Contact", objectId: contacts[0].objectId });
           continue;
         }
-        const leads = await db.find("Lead", { email }).catch(() => []);
+        const leads = await db.find("Lead", scope({ email })).catch(() => []);
         if (leads[0]) results.push({ email, className: "Lead", objectId: leads[0].objectId });
       }
       return results;
@@ -251,44 +338,34 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
-    // ── Generador iCal ────────────────────────────────────────────────────────
+    // ── Generador iCal: ics.ts (every value escaped for its type, lines folded) ──
 
-    function generateICS(eventsArr: CalendarEvent[], calName: string): string {
-      const esc = (s: string) => s.replace(/[,;\\]/g, "\\$&").replace(/\n/g, "\\n");
-      const dt = (iso: string, allDay = false) =>
-        allDay
-          ? iso.slice(0, 10).replace(/-/g, "")
-          : iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "") + (iso.endsWith("Z") ? "" : "Z");
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // Routes are open to signed-in users (access user, no scope: an API key is a service, not an owner). A user
+    // connects its own calendar: the channel's `createdBy` is the session user and its ACL lets that user read and
+    // write it. The owner may share it with users, roles or a workspace where it may write (`owned-records.ts`).
+    // Events and slots carry the ACL and workspace of their channel, also when a sync writes them. `credentials`
+    // (the provider's tokens) are written by the client and never returned. Only the owner deletes a channel.
+    // Booking a slot for someone else stays with the master key.
 
-      const vevents = eventsArr.map((ev) =>
-        [
-          "BEGIN:VEVENT",
-          `UID:${ev.externalId || ev.objectId}@zenith`,
-          `DTSTAMP:${dt(now())}`,
-          `DTSTART${ev.isAllDay ? ";VALUE=DATE" : ""}:${dt(ev.startAt, ev.isAllDay)}`,
-          `DTEND${ev.isAllDay ? ";VALUE=DATE" : ""}:${dt(ev.endAt, ev.isAllDay)}`,
-          `SUMMARY:${esc(ev.title)}`,
-          ev.description ? `DESCRIPTION:${esc(ev.description)}` : "",
-          ev.location ? `LOCATION:${esc(ev.location)}` : "",
-          ev.meetingUrl ? `URL:${ev.meetingUrl}` : "",
-          ev.recurrence ? `RRULE:${ev.recurrence}` : "",
-          `STATUS:${ev.status.toUpperCase()}`,
-          ...(ev.attendees ?? []).map((a) => `ATTENDEE;CN=${a.name ?? a.email}:mailto:${a.email}`),
-          "END:VEVENT",
-        ].filter(Boolean).join("\r\n")
-      ).join("\r\n");
+    /** A channel as the routes return it: never its credentials. */
+    const publicChannel = (c: any) => {
+      if (!c || typeof c !== "object") return c;
+      const { credentials: _hidden, ...rest } = c;
+      return rest;
+    };
 
-      return [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Zenith BaaS//Calendar//EN",
-        `X-WR-CALNAME:${esc(calName)}`,
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-        vevents,
-        "END:VCALENDAR",
-      ].join("\r\n");
-    }
+    /** What a channel's records inherit: its ACL and workspace. */
+    const inherited = (channel: any) => ({
+      ...(channel?.ACL ? { ACL: channel.ACL } : {}),
+      ...(channel?.workspaceId ? { workspaceId: channel.workspaceId } : {}),
+    });
+
+    /** The access of a channel's owner, for work the server does on its behalf (a sync). */
+    const ownerAccess = (channel: any) => {
+      const ownerId = userIdOf(channel ?? {}, "createdBy");
+      return ownerId ? accessOfUser(db, ownerId) : Promise.resolve(null);
+    };
 
     // ── Sync job ──────────────────────────────────────────────────────────────
 
@@ -321,13 +398,15 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         return [];
       });
 
+      const owner = await ownerAccess(channel);
       let created = 0, updated = 0;
       for (const ev of remote) {
         if (!ev.externalId || !ev.startAt || !ev.endAt) continue;
 
-        // Match attendees → CRM records
+        // Match attendees → CRM records the channel's owner may read
         const crmMatches = await matchAttendeesToCRM(
           (ev.attendees ?? []).map((a: any) => a.email).filter(Boolean),
+          owner,
         );
         const primaryTarget = crmMatches[0];
 
@@ -348,6 +427,7 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           reminders: ev.reminders,
           targetClassName: primaryTarget?.className ?? null,
           targetId: primaryTarget?.objectId ?? null,
+          ...inherited(channel),
           updatedAt: now(),
         };
 
@@ -369,6 +449,49 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       return { synced: remote.length, created, updated };
     }
 
+    /** Creates an event in `channel` (and on the provider), with the channel's ACL and workspace. */
+    async function insertEvent(channel: any, data: Record<string, any>, createdBy: string | null) {
+      if (new Date(data.startAt) >= new Date(data.endAt)) {
+        throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
+      }
+      const conflicts = await detectConflicts(channel.objectId, data.startAt, data.endAt);
+      let externalId = `zenith_${crypto.randomUUID()}`;
+      let meetingUrl: string | undefined;
+      const adapter = CALENDAR_ADAPTERS.get(channel.provider);
+      if (adapter) {
+        const res = await adapter.createEvent(channel, data).catch((): {
+          externalId: string;
+          meetingUrl?: string;
+        } => ({ externalId }));
+        externalId = res.externalId ?? externalId;
+        meetingUrl = res.meetingUrl;
+      }
+      const created = await db.create("CalendarEvent", {
+        ...data,
+        channelId: channel.objectId,
+        externalId,
+        meetingUrl: meetingUrl ?? data.meetingUrl,
+        isAllDay: data.isAllDay ?? false,
+        status: data.status ?? "confirmed",
+        attendees: data.attendees ?? [],
+        conflicts: conflicts.length,
+        createdBy: createdBy ? ptr("_User", createdBy) : null,
+        ...inherited(channel),
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      if (events) events.emit("Calendar.eventCreated", created);
+      return { ...created, conflictsDetected: conflicts.length > 0, conflicts: conflicts.length };
+    }
+
+    /** A user links an event only to a CRM record it may read; the master key to any record. */
+    const checkTarget = async (data: Record<string, any>, a: Access) => {
+      if (a.caller.master || !data.targetClassName || !data.targetId) return;
+      await recordFor(db, data.targetClassName, data.targetId, a, "r");
+    };
+
+    const eventRules = (a: Access) => a.caller.master ? MASTER_EVENT_RULES : EVENT_RULES;
+
     const api = {
       registerAdapter: (def: CalendarAdapterDef) => {
         CALENDAR_ADAPTERS.set(def.provider, def);
@@ -377,40 +500,58 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       syncChannel,
 
       // ── Channels ───────────────────────────────────────────────────────────
-      async listChannels() {
-        return { results: await db.find("CalendarChannel", {}) };
+      async listChannels(ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        return { results: await db.find("CalendarChannel", readQuery({}, a)) };
       },
-      async createChannel(data: Record<string, any>, ctx: any) {
-        if (!data.email || !data.provider) {
-          throw ZenithErrors.validationFailed("email y provider son obligatorios.");
-        }
+      async createChannel(body: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const data = pickFields(
+          body,
+          a.caller.master ? MASTER_CHANNEL_RULES : CHANNEL_RULES,
+          ["email", "provider"],
+        );
+        const { ACL: requested, workspaceId, ownerId, ...rest } = data;
+        const owner = a.caller.master
+          ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
+          : a.caller.user!.objectId;
+        checkWorkspace(a, workspaceId);
         return db.create("CalendarChannel", {
-          ...data,
+          ...rest,
           status: "active",
-          timezone: data.timezone ?? "UTC",
-          syncInterval: data.syncInterval ?? 300,
-          createdBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
+          timezone: rest.timezone ?? "UTC",
+          syncInterval: rest.syncInterval ?? 300,
+          createdBy: owner ? ptr("_User", owner) : null,
+          ACL: recordAcl(a, owner, requested),
+          ...(workspaceId ? { workspaceId } : {}),
           createdAt: now(),
           updatedAt: now(),
         });
       },
-      async deleteChannel(objectId: string) {
-        if (!await db.read("CalendarChannel", objectId)) {
-          throw ZenithErrors.notFound("CalendarChannel", objectId);
+      async deleteChannel(objectId: string, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const channel = await recordFor(db, "CalendarChannel", objectId, a, "w");
+        if (!isOwner(channel, a, "createdBy")) {
+          throw ZenithErrors.forbidden("Only the owner of a channel may delete it.");
         }
         await db.delete("CalendarChannel", { objectId });
         return { success: true };
       },
+      async syncChannelFor(objectId: string, ctx: any) {
+        const a = await accessOf(db, ctx);
+        await recordFor(db, "CalendarChannel", objectId, a, "w");
+        return syncChannel(objectId);
+      },
 
       // ── Events ─────────────────────────────────────────────────────────────
-      async listEvents(q: Record<string, any>) {
+      async listEvents(q: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
         const where: Record<string, any> = {};
-        if (q.channelId) where.channelId = q.channelId;
-        if (q.targetClassName) where.targetClassName = q.targetClassName;
-        if (q.targetId) where.targetId = q.targetId;
-        if (q.status) where.status = q.status;
+        for (const k of ["channelId", "targetClassName", "targetId", "status"]) {
+          if (typeof q[k] === "string" && q[k]) where[k] = q[k];
+        }
         const { limit, skip } = parsePage(q);
-        const all = await db.find("CalendarEvent", where);
+        const all = await db.find("CalendarEvent", readQuery(where, a));
         // Filtrar por rango de fechas si se especifica
         let filtered = all;
         if (q.from) filtered = filtered.filter((e: any) => new Date(e.endAt) >= new Date(q.from));
@@ -421,59 +562,31 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         };
       },
 
-      async getEvent(objectId: string) {
-        const ev = await db.read("CalendarEvent", objectId);
-        if (!ev) throw ZenithErrors.notFound("CalendarEvent", objectId);
-        return ev;
+      async getEvent(objectId: string, ctx: any = { master: true }) {
+        return recordFor(db, "CalendarEvent", objectId, await accessOf(db, ctx));
       },
 
-      async createEvent(data: Record<string, any>, ctx: any) {
-        if (!data.channelId || !data.title || !data.startAt || !data.endAt) {
-          throw ZenithErrors.validationFailed(
-            "channelId, title, startAt y endAt son obligatorios.",
-          );
-        }
-        if (new Date(data.startAt) >= new Date(data.endAt)) {
-          throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
-        }
-
-        const conflicts = await detectConflicts(data.channelId, data.startAt, data.endAt);
-        const channel = await db.read("CalendarChannel", data.channelId);
-        let externalId = `zenith_${crypto.randomUUID()}`;
-        let meetingUrl: string | undefined;
-
-        if (channel) {
-          const adapter = CALENDAR_ADAPTERS.get(channel.provider);
-          if (adapter) {
-            const res = await adapter.createEvent(channel, data).catch((): {
-              externalId: string;
-              meetingUrl?: string;
-            } => ({ externalId }));
-            externalId = res.externalId ?? externalId;
-            meetingUrl = res.meetingUrl;
-          }
-        }
-
-        const created = await db.create("CalendarEvent", {
-          ...data,
-          externalId,
-          meetingUrl: meetingUrl ?? data.meetingUrl,
-          isAllDay: data.isAllDay ?? false,
-          status: data.status ?? "confirmed",
-          attendees: data.attendees ?? [],
-          conflicts: conflicts.length,
-          createdBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
-          createdAt: now(),
-          updatedAt: now(),
-        });
-
-        if (events) events.emit("Calendar.eventCreated", created);
-        return { ...created, conflictsDetected: conflicts.length > 0, conflicts: conflicts.length };
+      async createEvent(body: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const data = pickFields(body, { ...eventRules(a), channelId: ID }, [
+          "channelId",
+          "title",
+          "startAt",
+          "endAt",
+        ]);
+        checkEventFields(data);
+        const channel = await recordFor(db, "CalendarChannel", data.channelId, a, "w");
+        await checkTarget(data, a);
+        const { channelId: _c, ...fields } = data;
+        return insertEvent(channel, fields, a.caller.user?.objectId ?? null);
       },
 
-      async updateEvent(objectId: string, data: Record<string, any>, ctx: any) {
-        const ev = await db.read("CalendarEvent", objectId);
-        if (!ev) throw ZenithErrors.notFound("CalendarEvent", objectId);
+      async updateEvent(objectId: string, body: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const ev = await recordFor(db, "CalendarEvent", objectId, a, "w");
+        const data = pickFields(body, eventRules(a));
+        checkEventFields(data);
+        await checkTarget(data, a);
 
         const startAt = data.startAt ?? ev.startAt;
         const endAt = data.endAt ?? ev.endAt;
@@ -497,9 +610,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         return updated;
       },
 
-      async deleteEvent(objectId: string) {
-        const ev = await db.read("CalendarEvent", objectId);
-        if (!ev) throw ZenithErrors.notFound("CalendarEvent", objectId);
+      async deleteEvent(objectId: string, ctx: any = { master: true }) {
+        const ev = await recordFor(db, "CalendarEvent", objectId, await accessOf(db, ctx), "w");
         const channel = await db.read("CalendarChannel", ev.channelId);
         if (channel) {
           const adapter = CALENDAR_ADAPTERS.get(channel.provider);
@@ -510,51 +622,70 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { success: true };
       },
 
-      async checkConflicts(channelId: string, startAt: string, endAt: string) {
+      async checkConflicts(
+        channelId: string,
+        startAt: string,
+        endAt: string,
+        ctx: any = { master: true },
+      ) {
+        await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx), "r");
         const conflicts = await detectConflicts(channelId, startAt, endAt);
         return { hasConflicts: conflicts.length > 0, conflicts };
       },
 
       // ── Booking Slots ──────────────────────────────────────────────────────
-      async listSlots(channelId: string) {
+      async listSlots(channelId: string, ctx: any = { master: true }) {
+        await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx), "r");
         const slots = await db.find("CalendarSlot", { channelId, isBooked: false });
         const future = slots.filter((s: any) => new Date(s.startAt) > new Date());
         return { results: sortResults(future, "startAt") };
       },
 
-      async createSlot(data: Record<string, any>, ctx: any) {
-        if (!data.channelId || !data.startAt || !data.endAt) {
-          throw ZenithErrors.validationFailed("channelId, startAt y endAt son obligatorios.");
+      async createSlot(channelId: string, body: Record<string, any>, ctx: any = { master: true }) {
+        const a = await accessOf(db, ctx);
+        const channel = await recordFor(db, "CalendarChannel", channelId, a, "w");
+        const data = pickFields(body, SLOT_RULES, ["startAt", "endAt"]);
+        if (new Date(data.startAt) >= new Date(data.endAt)) {
+          throw ZenithErrors.validationFailed("startAt debe ser anterior a endAt.");
         }
         return db.create("CalendarSlot", {
           ...data,
+          channelId,
           isBooked: false,
           duration: data.duration ?? 30,
           bufferMins: data.bufferMins ?? 0,
           title: data.title ?? "Meeting",
+          ...inherited(channel),
           createdAt: now(),
           updatedAt: now(),
         });
       },
 
       async bookSlot(objectId: string, bookerEmail: string, bookerName?: string) {
+        if (!validEmail(bookerEmail)) {
+          throw ZenithErrors.validationFailed("email must be an email address.");
+        }
+        if (bookerName !== undefined && bookerName !== null) {
+          checkEventFields({ attendees: [{ email: bookerEmail, name: bookerName }] });
+        }
         const slot = await db.read("CalendarSlot", objectId);
         if (!slot) throw ZenithErrors.notFound("CalendarSlot", objectId);
         if (slot.isBooked) throw ZenithErrors.validationFailed("Este slot ya fue reservado.");
         if (new Date(slot.startAt) <= new Date()) {
           throw ZenithErrors.validationFailed("El slot ya expiró.");
         }
+        const channel = await db.read("CalendarChannel", slot.channelId);
+        if (!channel) throw ZenithErrors.notFound("CalendarChannel", slot.channelId);
 
         // Crear evento de calendario confirmado
-        const event = await api.createEvent({
-          channelId: slot.channelId,
+        const event = await insertEvent(channel, {
           title: slot.title,
           startAt: slot.startAt,
           endAt: slot.endAt,
           isAllDay: false,
           status: "confirmed",
           attendees: [{ email: bookerEmail, name: bookerName, status: "accepted" }],
-        }, { user: null });
+        }, null);
 
         await db.update("CalendarSlot", { objectId }, {
           isBooked: true,
@@ -574,236 +705,171 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       // ── iCal feed ─────────────────────────────────────────────────────────
-      async icsForRecord(targetClassName: string, targetId: string): Promise<Response> {
-        const evArr = await db.find("CalendarEvent", { targetClassName, targetId });
+      async icsForRecord(
+        targetClassName: string,
+        targetId: string,
+        ctx: any = { master: true },
+      ): Promise<Response> {
+        const a = await accessOf(db, ctx);
+        const evArr = await db.find("CalendarEvent", readQuery({ targetClassName, targetId }, a));
         const confirmed = evArr.filter((e: any) => e.status !== "cancelled");
         const ics = generateICS(confirmed, `${targetClassName} — ${targetId}`);
         return new Response(ics, {
           headers: {
             "content-type": "text/calendar; charset=utf-8",
-            "content-disposition": `attachment; filename="${targetClassName}_${targetId}.ics"`,
+            "content-disposition": `attachment; filename="${
+              icsName(`${targetClassName}_${targetId}`)
+            }.ics"`,
           },
         });
       },
 
-      async icsForChannel(channelId: string): Promise<Response> {
-        const channel = await db.read("CalendarChannel", channelId);
-        if (!channel) throw ZenithErrors.notFound("CalendarChannel", channelId);
+      async icsForChannel(channelId: string, ctx: any = { master: true }): Promise<Response> {
+        const channel = await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx));
         const evArr = await db.find("CalendarEvent", { channelId });
         const ics = generateICS(evArr.filter((e: any) => e.status !== "cancelled"), channel.name);
         return new Response(ics, {
           headers: {
             "content-type": "text/calendar; charset=utf-8",
-            "content-disposition": `attachment; filename="channel_${channelId}.ics"`,
+            "content-disposition": `attachment; filename="${icsName(`channel_${channelId}`)}.ics"`,
           },
         });
       },
     };
 
+    /** The handler of a route: `fn` with the path params, errors as Parse errors. */
+    const route = (
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      path: string,
+      summary: string,
+      fn: (req: Request, ctx: any, p: Record<string, string>) => Promise<Response>,
+      access: "user" | "master" = "user",
+    ) => ({
+      access,
+      method,
+      path,
+      _openapi: { summary, tags: ["Calendar"] },
+      handler: async (req: Request, ctx: any) => {
+        try {
+          return await fn(req, ctx, pathParams(path, req.url) ?? {});
+        } catch (e) {
+          return errRes(e);
+        }
+      },
+    });
+
     const calendar_routes = [
       // Channels
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/channels",
-        _openapi: { summary: "Listar canales de calendario", tags: ["Calendar"] },
-        handler: async (_r: Request, _c: any) => {
-          try {
-            return jsonRes(await api.listChannels());
-          } catch (e) {
-            return errRes(e);
-          }
+      route(
+        "GET",
+        "/zen/calendar/channels",
+        "Lista los canales de calendario",
+        async (_r, c) => {
+          const { results } = await api.listChannels(c);
+          return jsonRes({ results: results.map(publicChannel) });
         },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/channels",
-        _openapi: { summary: "Crear canal de calendario", tags: ["Calendar"] },
-        handler: async (r: Request, c: any) => {
-          try {
-            return jsonRes(await api.createChannel(await r.json(), c), 201);
-          } catch (e) {
-            return errRes(e);
-          }
+      ),
+      route(
+        "POST",
+        "/zen/calendar/channels",
+        "Crea un canal de calendario",
+        async (r, c) => jsonRes(publicChannel(await api.createChannel(await r.json(), c)), 201),
+      ),
+      route(
+        "DELETE",
+        "/zen/calendar/channels/:objectId",
+        "Borra un canal de calendario",
+        async (_r, c, p) => {
+          await api.deleteChannel(p.objectId, c);
+          return new Response(null, { status: 204 });
         },
-      },
-      {
-        method: "DELETE" as const,
-        path: "/zen/calendar/channels/:objectId",
-        _openapi: { summary: "Eliminar canal", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/channels/:objectId", r.url)!;
-            await api.deleteChannel(p.objectId);
-            return NO_CONTENT;
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/channels/:objectId/sync",
-        _openapi: { summary: "Forzar sync de canal", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/channels/:objectId/sync", r.url)!;
-            return jsonRes(await api.syncChannel(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      ),
+      route(
+        "POST",
+        "/zen/calendar/channels/:objectId/sync",
+        "Sincroniza ya un canal de calendario",
+        async (_r, c, p) => jsonRes(await api.syncChannelFor(p.objectId, c)),
+      ),
       // Events
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/events",
-        _openapi: {
-          summary: "Listar eventos (filtros: from, to, targetId, status)",
-          tags: ["Calendar"],
+      route(
+        "GET",
+        "/zen/calendar/events",
+        "Lista los eventos (filtros: from, to, targetId, status)",
+        async (r, c) => jsonRes(await api.listEvents(queryParams(new URL(r.url)), c)),
+      ),
+      route(
+        "GET",
+        "/zen/calendar/events/:objectId",
+        "Lee un evento",
+        async (_r, c, p) => jsonRes(await api.getEvent(p.objectId, c)),
+      ),
+      route(
+        "POST",
+        "/zen/calendar/events",
+        "Crea un evento y lo envía al proveedor",
+        async (r, c) => jsonRes(await api.createEvent(await r.json(), c), 201),
+      ),
+      route(
+        "PUT",
+        "/zen/calendar/events/:objectId",
+        "Actualiza un evento",
+        async (r, c, p) => jsonRes(await api.updateEvent(p.objectId, await r.json(), c)),
+      ),
+      route(
+        "DELETE",
+        "/zen/calendar/events/:objectId",
+        "Cancela un evento",
+        async (_r, c, p) => jsonRes(await api.deleteEvent(p.objectId, c)),
+      ),
+      route(
+        "POST",
+        "/zen/calendar/conflicts",
+        "Detecta conflictos de horario",
+        async (r, c) => {
+          const b = pickFields(await r.json(), {
+            channelId: ID,
+            startAt: { type: "date" },
+            endAt: { type: "date" },
+          }, ["channelId", "startAt", "endAt"]);
+          return jsonRes(await api.checkConflicts(b.channelId, b.startAt, b.endAt, c));
         },
-        handler: async (r: Request, _c: any) => {
-          try {
-            return jsonRes(await api.listEvents(queryParams(new URL(r.url))));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/events/:objectId",
-        _openapi: { summary: "Obtener evento", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/events/:objectId", r.url)!;
-            return jsonRes(await api.getEvent(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/events",
-        _openapi: { summary: "Crear evento (+ push al proveedor)", tags: ["Calendar"] },
-        handler: async (r: Request, c: any) => {
-          try {
-            return jsonRes(await api.createEvent(await r.json(), c), 201);
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "PUT" as const,
-        path: "/zen/calendar/events/:objectId",
-        _openapi: { summary: "Actualizar evento", tags: ["Calendar"] },
-        handler: async (r: Request, c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/events/:objectId", r.url)!;
-            return jsonRes(await api.updateEvent(p.objectId, await r.json(), c));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "DELETE" as const,
-        path: "/zen/calendar/events/:objectId",
-        _openapi: { summary: "Cancelar evento", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/events/:objectId", r.url)!;
-            return jsonRes(await api.deleteEvent(p.objectId));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/conflicts",
-        _openapi: { summary: "Detectar conflictos de horario", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const b = await r.json();
-            return jsonRes(await api.checkConflicts(b.channelId, b.startAt, b.endAt));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      ),
       // Slots / Booking
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/channels/:channelId/slots",
-        _openapi: { summary: "Listar slots disponibles", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/channels/:channelId/slots", r.url)!;
-            return jsonRes(await api.listSlots(p.channelId));
-          } catch (e) {
-            return errRes(e);
-          }
+      route(
+        "GET",
+        "/zen/calendar/channels/:channelId/slots",
+        "Lista los huecos disponibles",
+        async (_r, c, p) => jsonRes(await api.listSlots(p.channelId, c)),
+      ),
+      route(
+        "POST",
+        "/zen/calendar/channels/:channelId/slots",
+        "Crea un hueco de disponibilidad",
+        async (r, c, p) => jsonRes(await api.createSlot(p.channelId, await r.json(), c), 201),
+      ),
+      route(
+        "POST",
+        "/zen/calendar/slots/:objectId/book",
+        "Reserva un hueco",
+        async (r, _c, p) => {
+          const b = await r.json();
+          return jsonRes(await api.bookSlot(p.objectId, b.email, b.name));
         },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/channels/:channelId/slots",
-        _openapi: { summary: "Crear slot de disponibilidad", tags: ["Calendar"] },
-        handler: async (r: Request, c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/channels/:channelId/slots", r.url)!;
-            return jsonRes(
-              await api.createSlot({ ...await r.json(), channelId: p.channelId }, c),
-              201,
-            );
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "POST" as const,
-        path: "/zen/calendar/slots/:objectId/book",
-        _openapi: { summary: "Reservar slot (appointment booking)", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/slots/:objectId/book", r.url)!;
-            const b = await r.json();
-            return jsonRes(await api.bookSlot(p.objectId, b.email, b.name));
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+        "master",
+      ),
       // iCal feeds
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/ics/record/:targetClassName/:targetId",
-        _openapi: { summary: "Feed iCal por record CRM (.ics)", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/ics/record/:targetClassName/:targetId", r.url)!;
-            return await api.icsForRecord(p.targetClassName, p.targetId);
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
-      {
-        method: "GET" as const,
-        path: "/zen/calendar/ics/channel/:channelId",
-        _openapi: { summary: "Feed iCal completo del canal (.ics)", tags: ["Calendar"] },
-        handler: async (r: Request, _c: any) => {
-          try {
-            const p = pathParams("/zen/calendar/ics/channel/:channelId", r.url)!;
-            return await api.icsForChannel(p.channelId);
-          } catch (e) {
-            return errRes(e);
-          }
-        },
-      },
+      route(
+        "GET",
+        "/zen/calendar/ics/record/:targetClassName/:targetId",
+        "Feed iCal de un registro del CRM (.ics)",
+        (_r, c, p) => api.icsForRecord(p.targetClassName, p.targetId, c),
+      ),
+      route(
+        "GET",
+        "/zen/calendar/ics/channel/:channelId",
+        "Feed iCal de un canal (.ics)",
+        (_r, c, p) => api.icsForChannel(p.channelId, c),
+      ),
     ];
 
     return { calendar_routes, calendarSync: api };

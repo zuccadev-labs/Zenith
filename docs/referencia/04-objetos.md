@@ -1,0 +1,314 @@
+---
+title: "Objetos (API)"
+sidebar_label: "Objetos"
+description: "Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos."
+tipo: referencia
+sidebar_position: 4
+generado: zen generate docs
+---
+
+# Objetos
+
+Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos.
+
+| Operación                                                                                   | Ruta                                             | Acceso  |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------- |
+| [Agrega los objetos de una clase](#get-aggregate-classname)                                 | `GET /aggregate/{className}`                     | Master  |
+| [Hasta 50 operaciones en una petición](#post-batch)                                         | `POST /batch`                                    | Pública |
+| [Registra la instalación de este dispositivo](#post-classes-installation)                   | `POST /classes/_Installation`                    | Pública |
+| [Lee la instalación de este dispositivo](#get-classes-installation-objectid)                | `GET /classes/_Installation/{objectId}`          | Pública |
+| [Actualiza la instalación de este dispositivo](#put-classes-installation-objectid)          | `PUT /classes/_Installation/{objectId}`          | Pública |
+| [Lista los objetos de una clase](#get-classes-classname)                                    | `GET /classes/{className}`                       | Pública |
+| [Crea un objeto](#post-classes-classname)                                                   | `POST /classes/{className}`                      | Pública |
+| [Lee un objeto](#get-classes-classname-objectid)                                            | `GET /classes/{className}/{objectId}`            | Pública |
+| [Actualiza un objeto](#put-classes-classname-objectid)                                      | `PUT /classes/{className}/{objectId}`            | Pública |
+| [Borra un objeto](#delete-classes-classname-objectid)                                       | `DELETE /classes/{className}/{objectId}`         | Pública |
+| [Incrementa un campo numérico de forma atómica](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Pública |
+
+## Agrega los objetos de una clase {#get-aggregate-classname}
+
+`GET /aggregate/{className}`
+
+**Acceso:** master key.
+
+Pipeline de agregación o valores distintos de un campo. Solo con la master key.
+
+**Parámetros**
+
+| Nombre      | En       | Tipo     | Requerido |
+| ----------- | -------- | -------- | --------- |
+| `className` | ruta     | `string` | Sí        |
+| `pipeline`  | consulta | `string` | No        |
+| `distinct`  | consulta | `string` | No        |
+| `where`     | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/aggregate/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Hasta 50 operaciones en una petición {#post-batch}
+
+`POST /batch`
+
+**Acceso:** pública, sin credenciales.
+
+No es una transacción: cada operación se aplica por su cuenta.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/batch" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Registra la instalación de este dispositivo {#post-classes-installation}
+
+`POST /classes/_Installation`
+
+**Acceso:** pública, sin credenciales.
+
+Si ya existe, la actualiza.
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/classes/_Installation" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Lee la instalación de este dispositivo {#get-classes-installation-objectid}
+
+`GET /classes/_Installation/{objectId}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/classes/_Installation/<objectId>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Actualiza la instalación de este dispositivo {#put-classes-installation-objectid}
+
+`PUT /classes/_Installation/{objectId}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `objectId` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Lista los objetos de una clase {#get-classes-classname}
+
+`GET /classes/{className}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En       | Tipo     | Requerido |
+| ----------- | -------- | -------- | --------- |
+| `className` | ruta     | `string` | Sí        |
+| `where`     | consulta | `string` | No        |
+| `limit`     | consulta | `string` | No        |
+| `skip`      | consulta | `string` | No        |
+| `order`     | consulta | `string` | No        |
+| `include`   | consulta | `string` | No        |
+| `keys`      | consulta | `string` | No        |
+| `count`     | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/classes/<className>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Crea un objeto {#post-classes-classname}
+
+`POST /classes/{className}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/classes/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Lee un objeto {#get-classes-classname-objectid}
+
+`GET /classes/{className}/{objectId}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En       | Tipo     | Requerido |
+| ----------- | -------- | -------- | --------- |
+| `className` | ruta     | `string` | Sí        |
+| `objectId`  | ruta     | `string` | Sí        |
+| `include`   | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/classes/<className>/<objectId>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Actualiza un objeto {#put-classes-classname-objectid}
+
+`PUT /classes/{className}/{objectId}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+| `objectId`  | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Borra un objeto {#delete-classes-classname-objectid}
+
+`DELETE /classes/{className}/{objectId}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+| `objectId`  | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/classes/<className>/<objectId>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Incrementa un campo numérico de forma atómica {#post-classes-classname-objectid-increment}
+
+`POST /classes/{className}/{objectId}/Increment`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+| `objectId`  | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/classes/<className>/<objectId>/Increment" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```

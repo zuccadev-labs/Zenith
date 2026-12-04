@@ -119,15 +119,6 @@ const ZENITH_SCHEMAS: Record<string, unknown> = {
       variables: { type: "object" },
     },
   },
-  MediaStreamResult: {
-    type: "object",
-    properties: {
-      streamId: { type: "string" },
-      status: { type: "string", enum: ["live", "stopped", "connected"] },
-      protocol: { type: "string", enum: ["webrtc", "hls", "srt"] },
-      signaling: { type: "object" },
-    },
-  },
 };
 
 // ─── Path Template Converter (Barrits → OpenAPI) ─────────────────────────────
@@ -537,83 +528,6 @@ function routeSpec(method: string, path: string): RouteSpec {
     };
   }
 
-  // ── Media ────────────────────────────────────────────────────────
-  if (m === "POST" && path === "/media/publish") {
-    return {
-      summary: "Publish Media Stream (WHIP)",
-      description:
-        "Initiates a new media stream. Supports WebRTC (WHIP protocol). Runs `beforePublish` Cloud Code trigger.",
-      tags: ["Media Streaming"],
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                protocol: { type: "string", enum: ["webrtc", "hls"] },
-                record: { type: "boolean" },
-                streamId: { type: "string" },
-              },
-            },
-          },
-        },
-      },
-      responses: {
-        "201": {
-          description: "Stream created",
-          content: {
-            "application/json": { schema: { "$ref": "#/components/schemas/MediaStreamResult" } },
-          },
-        },
-      },
-    };
-  }
-
-  if (m === "POST" && path === "/media/watch/:streamId") {
-    return {
-      summary: "Watch Stream (WHEP)",
-      description:
-        "Subscribes to an active stream. Returns WebRTC signaling info. Runs `beforeWatch` trigger.",
-      tags: ["Media Streaming"],
-      responses: {
-        "200": {
-          description: "Stream info",
-          content: {
-            "application/json": { schema: { "$ref": "#/components/schemas/MediaStreamResult" } },
-          },
-        },
-      },
-    };
-  }
-
-  if (m === "GET" && path === "/media/streams") {
-    return {
-      summary: "List Active Streams",
-      description: "Returns all currently active media streams. Useful for admin dashboards.",
-      tags: ["Media Streaming"],
-      responses: {
-        "200": {
-          description: "Active streams",
-          content: {
-            "application/json": {
-              schema: { type: "object", properties: { results: { type: "array" } } },
-            },
-          },
-        },
-      },
-    };
-  }
-
-  if (m === "POST" && path === "/media/stop/:streamId") {
-    return {
-      summary: "Stop Stream",
-      description: "Stops an active media stream. Only the publisher can stop their own stream.",
-      tags: ["Media Streaming"],
-      responses: { "200": { description: "Stream stopped" } },
-    };
-  }
-
   // ── GraphQL ──────────────────────────────────────────────────────
   if (path === "/graphql") {
     return {
@@ -675,7 +589,7 @@ function routeSpec(method: string, path: string): RouteSpec {
   // ── OpenAPI itself ───────────────────────────────────────────────
   if (path === "/openapi.json") {
     return {
-      summary: "OpenAPI Spec",
+      summary: "Especificación OpenAPI",
       description: "Returns this OpenAPI v3.1 specification as JSON.",
       tags: ["Meta"],
       responses: { "200": { description: "OpenAPI spec JSON" } },
@@ -685,7 +599,7 @@ function routeSpec(method: string, path: string): RouteSpec {
   if (path === "/swagger") {
     return {
       summary: "Swagger UI",
-      description: "Interactive Swagger UI for this Zenith API.",
+      description: "Swagger UI interactivo de esta API de Zenith.",
       tags: ["Meta"],
       responses: { "200": { description: "Swagger HTML page" } },
     };
@@ -743,15 +657,15 @@ export function generateOpenApiSchema(
   // 2. Override de info con datos de Zenith (incluye contact)
   (spec.info as Record<string, unknown>).contact = {
     name: "Zenith Platform",
-    url: "https://github.com/zuccadev-labs/zenith",
+    url: "https://github.com/zuccadev-labs/Zenith",
   };
 
   // 3. Agregar las meta routes /openapi.json y /swagger
   spec.paths["/openapi.json"] = {
     get: {
       operationId: "get_openapi_json",
-      summary: "OpenAPI Spec (JSON)",
-      description: "Returns the full OpenAPI v3.1 spec for this Zenith instance.",
+      summary: "Especificación OpenAPI (JSON)",
+      description: "La especificación OpenAPI 3.1 completa de esta instancia de Zenith.",
       tags: ["Meta"],
       parameters: [],
       responses: { "200": { description: "OpenAPI JSON spec" } },
@@ -762,7 +676,7 @@ export function generateOpenApiSchema(
     get: {
       operationId: "get_swagger_ui",
       summary: "Swagger UI",
-      description: "Interactive Swagger documentation UI.",
+      description: "Documentación interactiva con Swagger UI.",
       tags: ["Meta"],
       parameters: [],
       responses: { "200": { description: "HTML Swagger UI" } },
@@ -804,7 +718,7 @@ const BUILTIN_ZENITH_TAGS: Record<string, string> = {
   "REST CRUD": "Object CRUD con triggers, ACL, realtime broadcasting",
   "Cloud Code": "Cloud Functions (Zen.Cloud.define) y Background Jobs",
   "File Storage": "File upload/download vía RustFS/S3 adapter",
-  "Media Streaming": "WebRTC WHIP/WHEP live streaming con SFrame E2EE",
+  "Media Streaming": "Media rooms (WebRTC signalling over WebSocket) and HLS streams",
   GraphQL: "Auto-generated dynamic GraphQL API",
   "Schema Management": "Class schema definition and introspection",
   "Real-time": "LiveQuery WebSocket subscriptions",
@@ -813,6 +727,6 @@ const BUILTIN_ZENITH_TAGS: Record<string, string> = {
   "REST\u00a0CRUD": "Object CRUD con triggers, ACL, realtime broadcasting",
   "Cloud\u00a0Code": "Cloud Functions (Zen.Cloud.define) y Background Jobs",
   "File\u00a0Storage": "File upload/download vía RustFS/S3 adapter",
-  "Media\u00a0Streaming": "WebRTC WHIP/WHEP live streaming con SFrame E2EE",
+  "Media\u00a0Streaming": "Media rooms (WebRTC signalling over WebSocket) and HLS streams",
   "Schema\u00a0Management": "Class schema definition and introspection",
 };

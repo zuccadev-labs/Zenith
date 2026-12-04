@@ -10,10 +10,17 @@
  */
 
 import type { ZenithRequestContext } from "./types.ts";
-import { ZenithError, ZenithErrors } from "./errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import type { ApiKeyManager } from "../security/api-keys/manager.ts";
-import { extractAndVerifyKey, PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
+import {
+  extractAndVerifyKey,
+  PerKeyRateLimiter,
+  presentsApiKey,
+} from "../security/api-keys/middleware.ts";
 import { timingSafeEqualString } from "./crypto.ts";
+import { type InternalTokenReplayCache, verifyInternalToken } from "../security/internal-token.ts";
+import { audit } from "../security/api-keys/audit.ts";
+import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
 
@@ -44,7 +51,10 @@ export type RouteHandler = (
  */
 export interface ExtractContextOpts {
   configMasterKey: string;
-  publicKeyStr?: string;
+  /** The app's public key for Zen-Internal-Token, or its keys: the current one first, then any being rotated out. */
+  publicKeyStr?: string | readonly string[];
+  /** With it, each Zen-Internal-Token works once (`jti`, security/internal-token.ts). */
+  internalTokenReplay?: InternalTokenReplayCache;
   trustedProxies?: string[];
   /** Manager de API keys. Si no se provee, se cae directamente a master key. */
   apiKeyManager?: ApiKeyManager;
@@ -64,6 +74,112 @@ export interface ExtractContextOpts {
   onMasterKey?: () => void;
   /** Called for each request authenticated by an API key, with the key's environment (live/test). */
   onApiKey?: (env: string) => void;
+  /** Called for each `Zen-Internal-Token` seen (`zenith_internal_token_total{outcome}`). */
+  onInternalToken?: (outcome: "accepted" | "rejected") => void;
+  /**
+   * Whether the static master key is accepted at all over HTTP (default `true`, and then only from a loopback
+   * socket without proxy headers). `false` leaves Zen-Internal-Token and API keys as the only master access:
+   * see {@link staticMasterKeyEnabled}.
+   */
+  staticMasterKey?: boolean;
+  /**
+   * Where failed API key attempts count per client address (`keyfail:<ip>`, one-minute window). An address over
+   * {@link MAX_KEY_FAILURES_PER_MINUTE} gets 429 before any key is verified. Without it, failures are not counted.
+   */
+  failureStore?: () => RateLimitStore | undefined;
+}
+
+/**
+ * Headers a reverse proxy adds to say who the client is. A request that carries any of them came through a proxy,
+ * so its socket address is the proxy's, not the client's.
+ */
+export const PROXY_HEADERS = [
+  "x-forwarded-for",
+  "forwarded",
+  "x-real-ip",
+  "cf-connecting-ip",
+  "true-client-ip",
+] as const;
+
+/** Failed API key attempts allowed per client address and minute before keys are no longer verified (429). */
+export const MAX_KEY_FAILURES_PER_MINUTE = 20;
+
+/** Production mode, the boot's rule: `--mode=production` or ZENITH_MODE=production. */
+export function productionMode(): boolean {
+  return Deno.args.includes("--mode=production") || Deno.env.get("ZENITH_MODE") === "production";
+}
+
+/**
+ * Whether the static master key is accepted over HTTP (always from the server's own machine only):
+ * `ZENITH_MASTER_KEY_HTTP` (`on`/`off`) wins over the `masterKeyOverHttp` setting. Without either, it is on in
+ * development and off in production: a production server answers master access only to Zen-Internal-Token or an
+ * API key with scope `*`, and the static key is a break-glass switch the operator turns on for a moment (the
+ * first API key) and off again. Off, the master key is never accepted by the HTTP API.
+ */
+export function staticMasterKeyEnabled(
+  configured: boolean | undefined,
+  env?: string,
+  production = false,
+): boolean {
+  const v = env?.trim().toLowerCase();
+  if (v === "off" || v === "false" || v === "0") return false;
+  if (v === "on" || v === "true" || v === "1") return true;
+  return configured ?? !production;
+}
+
+/**
+ * Boot warnings about how the server reads client addresses. In production with `trustedProxies` empty, a reverse
+ * proxy in front makes every client share the proxy's address: the per-IP limits count them all together and the
+ * API key IP lists see the proxy. The static master key is never at stake (a proxy header is never local).
+ */
+export function proxyBootWarnings(
+  config: { trustedProxies?: string[]; masterKeyOverHttp?: boolean },
+  production: boolean,
+  env: string | undefined = Deno.env.get("ZENITH_MASTER_KEY_HTTP"),
+): string[] {
+  if (!production) return [];
+  const out: string[] = [];
+  if (!config.trustedProxies?.length) {
+    out.push(
+      "[ZenithBoot] trustedProxies is empty: client addresses come from the socket. Behind a reverse proxy, list " +
+        "its address in trustedProxies, or every client shares the proxy's per-IP rate limit and API key IP lists " +
+        "see the proxy.",
+    );
+  }
+  if (staticMasterKeyEnabled(config.masterKeyOverHttp, env, true)) {
+    out.push(
+      "[ZenithBoot] The static master key is turned on over HTTP from this machine (ZENITH_MASTER_KEY_HTTP / " +
+        "masterKeyOverHttp). Turn it off again once your API keys exist, and use Zen-Internal-Token or an API key.",
+    );
+  }
+  return out;
+}
+
+/** One ECS line per `Zen-Internal-Token` seen, accepted or not: master access over the network is audited. */
+function auditInternalToken(
+  result: { ok: true; claims: { sub: string; exp: number } } | { ok: false; reason: string },
+  clientIp: string,
+  enabled: boolean,
+): void {
+  if (!enabled) return;
+  const line = JSON.stringify({
+    "@timestamp": new Date().toISOString(),
+    "log.level": result.ok ? "info" : "warn",
+    "event.kind": "event",
+    "event.category": "authentication",
+    "event.action": result.ok ? "internal_token.accepted" : "internal_token.rejected",
+    "event.dataset": "zenith.internal_token",
+    "event.outcome": result.ok ? "success" : "failure",
+    "client.ip": clientIp,
+    ...(result.ok
+      ? { "actor.id": result.claims.sub, "token.expires": result.claims.exp }
+      : { "reason": result.reason }),
+    "message": result.ok
+      ? `Zen-Internal-Token accepted for ${result.claims.sub}`
+      : `Zen-Internal-Token rejected: ${result.reason}`,
+  });
+  if (result.ok) console.log(line);
+  else console.warn(line);
 }
 
 // ─── Pasos Estándar del Pipeline ──────────────────────────────────────────────
@@ -75,8 +191,9 @@ export interface ExtractContextOpts {
  * que es inyectado por el handler de Deno.serve. X-Forwarded-For solo se confía
  * si la petición proviene de una IP en `trustedProxies`.
  *
- * [SecOps H-03] JWT `Zen-Internal-Token` valida firma RSA-SHA256 Y claims
- * (exp, iat, sub) para prevenir tokens eternos o de futuro.
+ * [SecOps H-03] `Zen-Internal-Token`: JWT RS256 con alg fijo, `sub`, `iat`, `exp`, `aud` (el appId) e `iss`
+ * obligatorios, vida máxima de 5 minutos, `kid` entre las claves aceptadas y, opcionalmente, `jti` de un solo uso
+ * (src/security/internal-token.ts). Uno inválido es 401.
  *
  * [SecOps H-2/H-3 mitigado] API keys estilo Stripe son el método de auth
  * preferido. Si se provee `apiKeyManager` y la request trae una key válida,
@@ -85,21 +202,27 @@ export interface ExtractContextOpts {
  */
 export function extractContext(
   optsOrConfigMasterKey: string | ExtractContextOpts,
-  publicKeyStr?: string,
-  trustedProxies: string[] = [],
+  legacyPublicKey?: string,
+  legacyTrustedProxies: string[] = [],
 ): PipelineStep {
   // Compat: aceptar signature vieja (string, string, string[]) o nueva (objeto)
   const opts: ExtractContextOpts = typeof optsOrConfigMasterKey === "string"
-    ? { configMasterKey: optsOrConfigMasterKey, publicKeyStr, trustedProxies }
+    ? {
+      configMasterKey: optsOrConfigMasterKey,
+      publicKeyStr: legacyPublicKey,
+      trustedProxies: legacyTrustedProxies,
+    }
     : optsOrConfigMasterKey;
   const {
     configMasterKey,
-    publicKeyStr: _pubKey,
+    publicKeyStr,
     trustedProxies: proxies = [],
     apiKeyManager,
     rateLimiter,
     audit: doAudit = true,
     appId: expectedAppId,
+    staticMasterKey = true,
+    failureStore,
   } = opts;
   const rateLimiterInstance = rateLimiter ?? new PerKeyRateLimiter();
 
@@ -119,69 +242,61 @@ export function extractContext(
     const socketIp: string = (req as any).__socketAddr?.hostname ?? "unknown";
     let resolvedClientIp = socketIp;
 
+    let forwardedAddress = false;
     if (proxies.length > 0 && proxies.includes(socketIp)) {
-      // Solo confiamos en el header si viene de un proxy autorizado
-      const forwarded = headers.get("X-Forwarded-For") || headers.get("CF-Connecting-IP");
-      if (forwarded) {
-        // X-Forwarded-For puede ser una lista "client, proxy1, proxy2" — tomamos el primero
-        resolvedClientIp = forwarded.split(",")[0].trim();
+      // Only behind a trusted proxy. X-Forwarded-For is "client-supplied…, hop, hop": proxies append, so
+      // the leftmost entries are whatever the client sent. Walk from the right and take the first address
+      // that is not one of our proxies. Before, the leftmost entry won, so `X-Forwarded-For: 127.0.0.1`
+      // through an appending proxy made the client local.
+      const hops = (headers.get("X-Forwarded-For") ?? "").split(",").map((h) => h.trim())
+        .filter(Boolean);
+      let client: string | undefined;
+      for (let i = hops.length - 1; i >= 0; i--) {
+        client = hops[i];
+        if (!proxies.includes(hops[i])) break;
+      }
+      client ??= headers.get("CF-Connecting-IP")?.trim() || undefined;
+      if (client) {
+        resolvedClientIp = client;
+        forwardedAddress = true;
       }
     }
 
-    const isLocalhost = resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
-      resolvedClientIp === "::ffff:127.0.0.1";
+    // Local means the socket itself is loopback and nothing says the request was relayed. A forwarded address
+    // never counts as local, and neither does a loopback socket carrying a proxy header: a reverse proxy on the
+    // same host (Nginx, Caddy, a service-mesh sidecar) connects from 127.0.0.1 for every client of the Internet.
+    // Before, with `trustedProxies` empty, such a request counted as local and the master key worked from anywhere.
+    const viaProxy = PROXY_HEADERS.some((h) => headers.has(h));
+    const isLocalhost = !forwardedAddress && !viaProxy &&
+      (resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
+        resolvedClientIp === "::ffff:127.0.0.1");
 
     let isMasterKeyValid = false;
     let apiKeyCtx: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
 
-    // ── Zero-Trust JWT MasterKey Authentication (H-03 mejorado) ───────────────
+    // ── Zen-Internal-Token: master access over the network (src/security/internal-token.ts) ────────
+    // A token that is present and does not verify is a 401, never a silent fall back to anonymous: the
+    // caller meant to be master and must learn it is not. Before, the options form dropped the public key
+    // (it was destructured as `_pubKey` and the legacy positional parameter was read), so no token was ever
+    // accepted.
     const internalToken = headers.get("Zen-Internal-Token");
-    if (internalToken && publicKeyStr) {
-      try {
-        const nodeCrypto = await import("node:crypto");
-        const parts = internalToken.split(".");
-        if (parts.length === 3) {
-          // Verificar firma RSA-SHA256
-          const verify = nodeCrypto.createVerify("RSA-SHA256");
-          verify.update(`${parts[0]}.${parts[1]}`);
-          verify.end();
-          const signature = parts[2].replace(/-/g, "+").replace(/_/g, "/");
-          const isSignatureValid = verify.verify(publicKeyStr, signature, "base64");
-
-          if (isSignatureValid) {
-            // [H-03] Decodificar y validar claims del payload
-            const payloadJson = Buffer.from(
-              parts[1].replace(/-/g, "+").replace(/_/g, "/"),
-              "base64",
-            ).toString("utf-8");
-            const payload = JSON.parse(payloadJson);
-
-            const nowSeconds = Math.floor(Date.now() / 1000);
-            const clockSkewSeconds = 30; // Tolerancia de reloj de 30 segundos
-
-            // Verificar expiración (exp)
-            if (payload.exp && nowSeconds > payload.exp + clockSkewSeconds) {
-              console.warn(
-                `[SecOps] JWT rechazado: token expirado (exp=${payload.exp}, now=${nowSeconds})`,
-              );
-            } // Verificar issued-at no es del futuro (iat)
-            else if (payload.iat && payload.iat > nowSeconds + clockSkewSeconds) {
-              console.warn(
-                `[SecOps] JWT rechazado: token emitido en el futuro (iat=${payload.iat}, now=${nowSeconds})`,
-              );
-            } // Verificar sub está presente (identidad del nodo)
-            else if (!payload.sub) {
-              console.warn(
-                `[SecOps] JWT rechazado: falta el claim 'sub' (identidad del nodo emisor)`,
-              );
-            } else {
-              isMasterKeyValid = true;
-            }
-          }
-        }
-      } catch (_e) {
-        // Fallo silencioso — no conceder acceso
+    if (internalToken) {
+      const result = publicKeyStr && publicKeyStr.length
+        ? verifyInternalToken(internalToken, publicKeyStr, {
+          appId: expectedAppId,
+          replay: opts.internalTokenReplay,
+        })
+        : { ok: false as const, reason: "disabled" as const };
+      auditInternalToken(result, resolvedClientIp, doAudit);
+      opts.onInternalToken?.(result.ok ? "accepted" : "rejected");
+      if (!result.ok) {
+        throw ZenithErrors.unauthorized(
+          result.reason === "disabled"
+            ? "Zen-Internal-Token is not enabled on this server."
+            : "Invalid Zen-Internal-Token.",
+        );
       }
+      isMasterKeyValid = true;
     }
 
     // ── API Key Authentication (Stripe-style) — método preferido ────────────
@@ -189,6 +304,15 @@ export function extractContext(
     // autenticar primero con API key. Si es válida, setea ctx.apiKey y
     // concede acceso. NO se requiere master key.
     if (apiKeyManager) {
+      // Failed key attempts count per address. Over the limit, no key from that address is verified until the
+      // minute ends: a key-shaped value costs a store lookup (and an Argon2id verification for a key issued before
+      // SHA-256), so a flood of guesses must stop before that work. A store that fails never refuses requests.
+      const failures = presentsApiKey(headers) ? failureStore?.() : undefined;
+      const failureKey = `keyfail:${resolvedClientIp}`;
+      if (failures) {
+        const seen = await failures.peek(failureKey, 60_000).catch(() => 0);
+        if (seen >= MAX_KEY_FAILURES_PER_MINUTE) throw ZenithErrors.rateLimited();
+      }
       apiKeyCtx = await extractAndVerifyKey(
         headers,
         apiKeyManager,
@@ -200,6 +324,19 @@ export function extractContext(
         apiKeyCtx.record.appId !== expectedAppId
       ) {
         apiKeyCtx = { ...apiKeyCtx, reason: "wrong_app" };
+        if (doAudit) await audit.rejected("wrong_app", apiKeyCtx.record!.id, resolvedClientIp);
+      }
+      // A valid key over its per-minute quota is a 429, like the per-IP limit. Before, the request went on as
+      // anonymous and a `user` route answered as if the credential were missing.
+      if (apiKeyCtx?.reason === "rate_limited") throw ZenithErrors.rateLimited();
+      // A Zenith API key that does not verify (unknown, wrong secret, revoked, expired, outside its IP list, of
+      // another app) is a 401, like a broken Zen-Internal-Token: the caller meant to use it and must learn it
+      // failed. Before, it was dropped and the request went on as the session's user, or anonymous. The refusal
+      // is audited (key.rejected) by extractAndVerifyKey. A value that is not shaped like our keys (the REST API
+      // key a Parse SDK sends in X-Parse-REST-API-Key) is not a credential of ours and is ignored.
+      if (apiKeyCtx?.reason && apiKeyCtx.presented) {
+        await failures?.hit(failureKey, 60_000).catch(() => 0);
+        throw ZenithErrors.apiKeyInvalid();
       }
     }
 
@@ -211,7 +348,11 @@ export function extractContext(
     const authenticatedByApiKey = !!(apiKeyCtx?.record && !apiKeyCtx.reason);
     if (authenticatedByApiKey) opts.onApiKey?.(String(apiKeyCtx!.record!.env ?? "unknown"));
     if (!isMasterKeyValid && !authenticatedByApiKey && providedMasterKey) {
-      if (!isLocalhost) {
+      if (!staticMasterKey) {
+        console.warn(
+          `[SecOps] Static master key refused from ${resolvedClientIp}: it is off over HTTP on this server (ZENITH_MASTER_KEY_HTTP / masterKeyOverHttp). Use Zen-Internal-Token or an API key.`,
+        );
+      } else if (!isLocalhost) {
         console.warn(
           `[SecOps] 🛡️ Bloqueado uso de MasterKey estática desde IP externa: ${resolvedClientIp}. Usa Zen-Internal-Token (JWT RSA) para acceso de red.`,
         );
@@ -313,40 +454,64 @@ export function validateAppId(validAppId: string): PipelineStep {
 export function resolveAuthentication(authService: any): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     const token = extractSessionToken(req, ctx);
+    if (!token) return ctx;
 
-    if (token) {
-      try {
-        // `await`: verifySession is asynchronous (engine-auth sessions); a sync result passes through.
-        const payload = await authService?.verifySession?.(token);
-        if (payload && payload.sub) {
-          const userId = payload.sub as string;
-          // Resolver recursivamente los roles (Jerarquía de Roles de Fase 16)
-          let roles = payload.roles || [];
-          if (authService.resolveUserRoles) {
-            const inheritedRoles = await authService.resolveUserRoles(userId);
-            roles = Array.from(new Set([...roles, ...inheritedRoles]));
-          }
-
-          return {
-            ...ctx,
-            auth: {
-              userId,
-              roles,
-              groups: payload.groups ?? [],
-              scope: payload.scope,
-              clientId: payload.clientId,
-              sessionId: payload.sessionId,
-              actor: payload.actor,
-              via: payload.via,
-            },
-          };
-        }
-      } catch (_e) {
-        // Token inválido o expirado. Se ignora, quedando como 'anónimo'.
-        // Si el ACL exige auth, fallará luego.
-      }
+    let payload: any;
+    try {
+      // `await`: verifySession is asynchronous (engine-auth sessions); a sync result passes through.
+      payload = await authService?.verifySession?.(token);
+    } catch (_e) {
+      // Token inválido o expirado. Se ignora, quedando como 'anónimo'.
+      // Si el ACL exige auth, fallará luego.
+      return ctx;
     }
-    return ctx;
+    if (!payload || !payload.sub) return ctx;
+    const userId = payload.sub as string;
+
+    // The user's `_Role` roles, inherited ones included (security/roles.ts), once per request. A failure to read
+    // them fails the request (503) instead of going on without them: before, the hook existed but nothing
+    // implemented it, and a silent "no roles" would hide why a role-protected object went missing.
+    let roles: string[] = (payload.roles || []).map(String);
+    if (typeof authService?.resolveUserRoles === "function") {
+      let inherited: string[];
+      try {
+        inherited = await authService.resolveUserRoles(userId);
+      } catch (e) {
+        console.error("[pipeline] resolving the user's roles failed:", e);
+        throw new ZenithError(
+          ZenithErrorCode.CONNECTION_FAILED,
+          "The user's roles could not be read right now. Try again.",
+          503,
+        );
+      }
+      roles = Array.from(new Set([...roles, ...(inherited ?? []).map(String)]));
+    }
+
+    return {
+      ...ctx,
+      auth: {
+        userId,
+        roles,
+        groups: payload.groups ?? [],
+        scope: payload.scope,
+        clientId: payload.clientId,
+        sessionId: payload.sessionId,
+        actor: payload.actor,
+        via: payload.via,
+      },
+    };
+  };
+}
+
+/** What the per-IP limit needs from the ratelimit trait (traits/security/ratelimit.trait.ts). */
+export interface IpRateLimiter {
+  limit(key: string, max: number, windowMs: number): Promise<{ allowed: boolean }>;
+}
+
+/** A store as an {@link IpRateLimiter}: for tests and callers without the trait. */
+export function storeLimiter(store: RateLimitStore): IpRateLimiter {
+  return {
+    limit: async (key, max, windowMs) => ({ allowed: (await store.hit(key, windowMs)) <= max }),
   };
 }
 
@@ -355,8 +520,19 @@ export function resolveAuthentication(authService: any): PipelineStep {
  * Verifica que el cliente (IP) no haya excedido la cuota de peticiones.
  * Esto es infraestructura pura del core — el usuario nunca lo ve.
  * Endpoints sensibles como /login y /users tienen cuotas más estrictas.
+ *
+ * A request authenticated by an API key is governed by that key's own limit (checked in extractContext), not by
+ * the per-IP one: before, a key allowed more than 100 a minute could not pass 100 from one address. The count
+ * lives where the ratelimit trait keeps it (memory, or MongoDB shared by every replica).
  */
-export function applyRateLimit(rateLimiter: any): PipelineStep {
+/** The request carries the IoT trait's shared MQTT secret (`Zen-MQTT-Secret`, `ZENITH_IOT_MQTT_SECRET`). */
+async function isMqttBroker(req: Request): Promise<boolean> {
+  const secret = Deno.env.get("ZENITH_IOT_MQTT_SECRET");
+  const given = req.headers.get("zen-mqtt-secret");
+  return !!secret && !!given && await timingSafeEqualString(given, secret);
+}
+
+export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
   // Defaults: 100 req/min global, 10 req/min para auth endpoints
   const GLOBAL_MAX = 100;
   const AUTH_MAX = 10;
@@ -365,7 +541,7 @@ export function applyRateLimit(rateLimiter: any): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     // Master Key bypasses rate limiting
     if (ctx.masterKey) return ctx;
-    if (!rateLimiter?.consume) throw ZenithErrors.internal("rate limiter unavailable");
+    if (!rateLimiter?.limit) throw ZenithErrors.internal("rate limiter unavailable");
 
     const url = new URL(req.url);
     // [H-02] The address resolved by extractContext (socket, or X-Forwarded-For only behind a
@@ -375,16 +551,80 @@ export function applyRateLimit(rateLimiter: any): PipelineStep {
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
     const isSensitive = url.pathname === "/login" ||
       (url.pathname === "/users" && req.method === "POST");
+    // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
+    // client, so it must not lift the per-address limit against brute force.
+    if (ctx.apiKey && !isSensitive) return ctx;
+    // EMQX calls /iot/mqtt/* from one address for every device of the fleet: with the shared secret, the per-device
+    // failure limit of the IoT trait governs those calls, not the per-IP one (a fleet reconnecting would get 429).
+    if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;
     const limit = isSensitive ? AUTH_MAX : GLOBAL_MAX;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 
-    const r = await rateLimiter.consume(bucket, 1, {
-      max: limit,
-      refillPerSecond: limit / (WINDOW_MS / 1000),
-    });
+    const r = await rateLimiter.limit(bucket, limit, WINDOW_MS);
     if (!r.allowed) throw ZenithErrors.rateLimited();
     return ctx;
   };
+}
+
+// ─── Security headers ─────────────────────────────────────────────────────────
+
+/**
+ * The policy every API response carries unless the route sets its own: nothing loads, nothing frames it, and a
+ * document opened from it (an HTML or SVG file someone uploaded) runs in a sandbox, without the API's origin.
+ */
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
+
+/** Types a browser shows inline from `GET /files/:filename`; anything else is served as a download. */
+const INLINE_FILE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+]);
+
+export interface SecurityHeaderOpts {
+  /**
+   * `Strict-Transport-Security` on responses to HTTPS requests: on by default (one year, subdomains included);
+   * `false` leaves it to the proxy in front. `ZENITH_HSTS=off` turns it off.
+   */
+  hsts?: boolean;
+}
+
+/** Whether HSTS is on: `ZENITH_HSTS` (`on`/`off`) wins over the setting, which defaults to on. */
+export function hstsEnabled(configured: boolean | undefined, env?: string): boolean {
+  const v = env?.trim().toLowerCase();
+  if (v === "off" || v === "false" || v === "0") return false;
+  if (v === "on" || v === "true" || v === "1") return true;
+  return configured !== false;
+}
+
+/**
+ * Adds the security headers to `headers` (those a route already set are kept): `X-Content-Type-Options: nosniff`,
+ * `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, {@link API_CSP}, HSTS over HTTPS, and
+ * `Content-Disposition: attachment` for a file from `GET /files/:filename` that is not an image.
+ */
+export function applySecurityHeaders(
+  req: Request,
+  headers: Headers,
+  opts: SecurityHeaderOpts = {},
+): void {
+  const setDefault = (k: string, v: string) => {
+    if (!headers.has(k)) headers.set(k, v);
+  };
+  setDefault("X-Content-Type-Options", "nosniff");
+  setDefault("Referrer-Policy", "no-referrer");
+  setDefault("X-Frame-Options", "DENY");
+  setDefault("Content-Security-Policy", API_CSP);
+  if (opts.hsts !== false && new URL(req.url).protocol === "https:") {
+    setDefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  // The master-only download (storage.trait.ts) serves the stored type: a file a browser would render (HTML, SVG,
+  // XML) is a download, never a page of the API's origin.
+  if (req.method === "GET" && /(^|\/)files\/[^/]+$/.test(new URL(req.url).pathname)) {
+    const type = (headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!INLINE_FILE_TYPES.has(type)) setDefault("Content-Disposition", "attachment");
+  }
 }
 
 // ─── Motor del Pipeline ────────────────────────────────────────────────────────
@@ -413,11 +653,26 @@ export function createRequestHandler(
   pipeline: PipelineStep[],
   router: RouteHandler,
   corsOrigin = "*",
+  security: SecurityHeaderOpts = {},
 ): (req: Request) => Promise<Response> {
   const corsHeaders = getCORSHeaders(corsOrigin);
   const emptyCtx: ZenithRequestContext = { appId: "" };
 
   return async (req: Request): Promise<Response> => {
+    const response = await handle(req);
+    if (response.status === 101) return response; // WebSocket: the upgrade response must not be rebuilt
+    try {
+      applySecurityHeaders(req, response.headers, security);
+      return response;
+    } catch {
+      // Immutable headers (a response passed through from fetch): copy them.
+      const headers = new Headers(response.headers);
+      applySecurityHeaders(req, headers, security);
+      return new Response(response.body, { status: response.status, headers });
+    }
+  };
+
+  async function handle(req: Request): Promise<Response> {
     // Preflight CORS
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
@@ -472,5 +727,5 @@ export function createRequestHandler(
         headers: internalHeaders,
       });
     }
-  };
+  }
 }

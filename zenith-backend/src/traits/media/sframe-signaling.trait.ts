@@ -1,7 +1,10 @@
 /**
  * WebRTC SFrame selective-encryption signaling: per-participant key distribution for selective forward secrecy, room-based key rotation, sender/receiver scope negotiation.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithSFrameSignaling
  * @barrits-summary ZenithSFrameSignaling
  * @barrits-provides sframe-signaling-routes, sframe-signaling, signaling
  * @barrits-consumes db
@@ -9,8 +12,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const SFrameSignalingTrait = createTraitDescriptor({
   name: "ZenithSFrameSignaling",
   provides: ["sframe-signaling-routes", "sframe-signaling", "signaling"],
@@ -88,7 +89,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/sframe/rooms",
-        _openapi: { summary: "Create an SFrame room for selective encryption" },
+        _openapi: { summary: "Crea una sala SFrame con cifrado selectivo" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             roomId: string;
@@ -106,7 +107,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/sframe/rooms/:roomId/join",
         _openapi: {
-          summary: "Join an SFrame room",
+          summary: "Entra en una sala SFrame",
           parameters: [{ name: "roomId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
@@ -123,7 +124,7 @@ export const SFrameSignalingTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/sframe/rooms/:roomId/rotate",
         _openapi: {
-          summary: "Rotate all keys in an SFrame room",
+          summary: "Rota todas las claves de una sala SFrame",
           parameters: [{ name: "roomId", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

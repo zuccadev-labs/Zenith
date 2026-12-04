@@ -1,138 +1,87 @@
-// deno-lint-ignore-file no-unused-vars
 /**
- * Token-bucket rate limiter with per-key quotas, burst support, sliding window, distributed (Redis-backed optional), adaptive limits per API key/role.
- *
- * @barrits-trait
+ * Request limits counted in fixed windows, in this process's memory or in MongoDB shared by every replica
+ * (security/rate-limit-store.ts). The pipeline's per-IP limit and the per-key limit of the API keys count here.
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { memoryRateLimitStore, type RateLimitStore } from "../../security/rate-limit-store.ts";
+
+/** The window the admin routes look at: the pipeline's limits are per minute. */
+const ADMIN_WINDOW_MS = 60_000;
+
+/**
+ * @barrits-trait ZenithRateLimit
  * @barrits-summary ZenithRateLimit
  * @barrits-provides ratelimit-routes, ratelimit, rateLimiter
  * @barrits-consumes telemetry
- * @barrits-state buckets
+ * @barrits-state rateLimitStore
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const RateLimitTrait = createTraitDescriptor({
   name: "ZenithRateLimit",
   provides: ["ratelimit-routes", "ratelimit", "rateLimiter"],
   consumes: ["telemetry"],
-  state: ["buckets"],
+  state: ["rateLimitStore"],
   runtimes: ["deno"],
   summary:
-    "Token-bucket rate limiter with per-key quotas, burst support, sliding window, distributed (Redis-backed optional), adaptive limits per API key/role.",
-  create: (deps: Record<string, any>) => {
-    const telemetry = deps.traits["telemetry"];
+    "Request limits counted in fixed windows, in memory or in MongoDB shared by every replica.",
+  create: (_deps: Record<string, unknown>) => {
+    let store: RateLimitStore = memoryRateLimitStore();
 
-    const traitApi: any = {
-      buckets: new Map<
-        string,
-        { tokens: number; lastRefill: number; maxTokens: number; refillRate: number }
-      >(),
+    const traitApi = {
+      /** Where the counts live. The boot sets it (mod.ts: `rateLimit.store`); memory until then. */
+      get store(): RateLimitStore {
+        return store;
+      },
+      useStore(next: RateLimitStore) {
+        store = next;
+      },
 
-      consume: async (
+      /** Counts one request of `key`; `allowed` is false past `max` in the current window of `windowMs`. */
+      limit: async (
         key: string,
-        cost: number = 1,
-        options: { max?: number; refillPerSecond?: number } = {},
+        max: number,
+        windowMs: number,
       ): Promise<{ allowed: boolean; remaining: number; resetMs: number }> => {
-        const maxTokens = options.max ?? 60;
-        const refillRate = options.refillPerSecond ?? 1;
         const now = Date.now();
-        let bucket = traitApi.buckets.get(key);
-        if (!bucket) {
-          bucket = { tokens: maxTokens, lastRefill: now, maxTokens, refillRate };
-          traitApi.buckets.set(key, bucket);
-        }
-        const elapsedSec = (now - bucket.lastRefill) / 1000;
-        const refilled = Math.min(bucket.maxTokens, bucket.tokens + elapsedSec * bucket.refillRate);
-        bucket.tokens = refilled;
-        bucket.lastRefill = now;
-        if (bucket.tokens >= cost) {
-          bucket.tokens -= cost;
-          return {
-            allowed: true,
-            remaining: Math.floor(bucket.tokens),
-            resetMs: Math.ceil((bucket.maxTokens - bucket.tokens) / bucket.refillRate * 1000),
-          };
-        }
+        const n = await store.hit(key, windowMs, now);
         return {
-          allowed: false,
-          remaining: 0,
-          resetMs: Math.ceil((cost - bucket.tokens) / bucket.refillRate * 1000),
+          allowed: n <= max,
+          remaining: Math.max(0, max - n),
+          resetMs: windowMs - (now % windowMs),
         };
       },
 
-      reset: (key: string) => {
-        traitApi.buckets.delete(key);
-      },
+      reset: (key: string) => store.reset(key),
 
-      peek: (key: string): { tokens: number; lastRefill: number } | null => {
-        const b = traitApi.buckets.get(key);
-        return b ? { tokens: b.tokens, lastRefill: b.lastRefill } : null;
-      },
-
-      middleware: (
-        options: {
-          getKey?: (req: Request) => string;
-          cost?: number;
-          max?: number;
-          refillPerSecond?: number;
-        } = {},
-      ) => {
-        return async (req: Request, next: () => Promise<Response>): Promise<Response> => {
-          const getKey = options.getKey ||
-            ((r: Request) =>
-              r.headers.get("x-parse-session-token") || r.headers.get("x-api-key") || "anonymous");
-          const key = getKey(req);
-          const result = await traitApi.consume(key, options.cost ?? 1, {
-            max: options.max,
-            refillPerSecond: options.refillPerSecond,
-          });
-          if (!result.allowed) {
-            return new Response(
-              JSON.stringify({ error: "rate limit exceeded", retryAfterMs: result.resetMs }),
-              {
-                status: 429,
-                headers: {
-                  "content-type": "application/json",
-                  "retry-after": String(Math.ceil(result.resetMs / 1000)),
-                },
-              },
-            );
-          }
-          const response = await next();
-          response.headers.set("x-ratelimit-remaining", String(result.remaining));
-          return response;
-        };
-      },
+      peek: async (key: string): Promise<{ count: number; windowMs: number }> => ({
+        count: await store.peek(key, ADMIN_WINDOW_MS),
+        windowMs: ADMIN_WINDOW_MS,
+      }),
     };
+
+    const keyOf = (req: Request) => decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
 
     const ratelimit_routes = [
       {
         method: "GET" as const,
         path: "/ratelimit/:key",
         _openapi: {
-          summary: "Check rate-limit bucket state for a key",
+          summary: "Peticiones contadas para una clave en el minuto actual",
+          description: "Claves: `api:<ip>`, `auth:<ip>`, `key:<id>`.",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
-        handler: async (req: Request) => {
-          const key = new URL(req.url).pathname.split("/")[2];
-          const state = traitApi.peek(key);
-          return new Response(JSON.stringify(state || { tokens: 0, lastRefill: 0 }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        },
+        handler: async (req: Request) => Response.json(await traitApi.peek(keyOf(req))),
       },
       {
         method: "DELETE" as const,
         path: "/ratelimit/:key",
         _openapi: {
-          summary: "Reset rate-limit bucket for a key",
+          summary: "Pone a cero la cuenta de una clave",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {
-          const key = new URL(req.url).pathname.split("/")[2];
-          traitApi.reset(key);
+          await traitApi.reset(keyOf(req));
           return new Response(null, { status: 204 });
         },
       },

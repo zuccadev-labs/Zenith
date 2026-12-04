@@ -3,7 +3,7 @@
  *
  * Cubre:
  *   - Formato de key (parse + build, malformed, prefixos, envs)
- *   - Generación (id único, secret aleatorio, hash Argon2id)
+ *   - Generación (id único, secret aleatorio, hash SHA-256)
  *   - Verificación (success, wrong_secret, not_found, revoked, expired, rotated)
  *   - Rotación (nueva key + grace period)
  *   - Scopes (jerarquía, normalización, hasScope)
@@ -111,9 +111,7 @@ Deno.test("api-keys - create produces a unique id and a PHC hash", async () => {
   });
 
   assertNotEquals(a.record.id, b.record.id); // ids únicos
-  assertStringIncludes(a.hash, "$argon2id$"); // Argon2id PHC
-  assertStringIncludes(a.hash, "$v=19$"); // versión 0x13
-  assertStringIncludes(a.hash, "$m=65536,t=3,p=4$"); // parámetros OWASP
+  assertStringIncludes(a.hash, "sha256$v1$"); // SHA-256 ligado al id (manager.ts)
   assertEquals(a.record.hash, undefined); // hash omitido en el record público
   assertEquals(a.plaintext.includes(a.record.id), true); // id presente en plaintext
 });

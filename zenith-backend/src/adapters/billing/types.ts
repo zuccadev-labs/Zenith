@@ -1,42 +1,48 @@
 /**
  * @module @zenith/adapters/billing/types
- * Estándar Corporativo para Adaptadores de Facturación (Pagos) en Zenith.
- *
- * Permite inyectar proveedores como Stripe, PayPal o Web3 en el BillingTrait.
+ * Contract of the billing (payments) adapters that BillingTrait uses. Stripe is the one implemented
+ * (`stripe.adapter.ts`).
  */
 
+/** An invoice, reduced to what Zenith shows. Amounts in the currency's minor unit. */
+export interface BillingInvoice {
+  id: string;
+  status: string | null;
+  currency: string;
+  amountDue: number;
+  amountPaid: number;
+  created: number;
+  hostedInvoiceUrl?: string | null;
+}
+
 export interface BillingAdapter {
-  /**
-   * Inicializa la conexión con el proveedor de pagos (ej. inicializar SDK de Stripe).
-   */
-  init(config: Record<string, any>): Promise<void>;
+  /** Kept for adapters that need a late setup; Stripe receives its key at creation. */
+  init(config: Record<string, unknown>): Promise<void>;
 
   /**
-   * Crea un cliente/customer en el proveedor de pagos y devuelve su ID externo.
-   * @param userId El objectId del usuario en Zenith
-   * @param data Datos adicionales (email, nombre)
-   * @returns El ID del cliente en el proveedor (ej. stripe_cus_123)
+   * Creates a customer at the provider and returns its id.
+   * @param userId The Zenith user's objectId (stored in the customer's metadata)
    */
-  createCustomer(userId: string, data: { email?: string; name?: string }): Promise<string>;
+  createCustomer(
+    userId: string,
+    data: { email?: string; name?: string; metadata?: Record<string, string> },
+  ): Promise<string>;
 
   /**
-   * Suscribe a un cliente a un plan específico.
-   * @param customerId ID del cliente en el proveedor
-   * @param planId ID del plan/producto en el proveedor
-   * @returns Datos de la suscripción creada
+   * Subscribes a customer to a price.
+   * @param customerId Customer id at the provider
+   * @param planId Price (plan) id at the provider
    */
   createSubscription(
     customerId: string,
     planId: string,
-  ): Promise<{ subscriptionId: string; status: string; currentPeriodEnd: Date }>;
+    options?: { trialDays?: number },
+  ): Promise<{ subscriptionId: string; status: string; currentPeriodEnd: Date | null }>;
 
   /**
-   * Procesa un cobro único a una tarjeta o fuente de fondos guardada.
-   * @param customerId ID del cliente en el proveedor
-   * @param amount Cantidad a cobrar (en centavos o unidad mínima del proveedor)
-   * @param currency Moneda (ej. "usd")
-   * @param description Descripción del cargo (aparece en el estado de cuenta)
-   * @returns El ID de la transacción
+   * One-off charge to the customer's saved default payment method.
+   * @param amount In the currency's minor unit (cents)
+   * @returns The transaction (PaymentIntent) id
    */
   charge(
     customerId: string,
@@ -46,19 +52,22 @@ export interface BillingAdapter {
   ): Promise<string>;
 
   /**
-   * Reporta uso de una métrica para facturación por consumo (Metered Billing).
-   * Fundamental para SaaS (ej. cobrar por tokens de IA).
-   * @param subscriptionId ID de la suscripción (o customerId según el proveedor)
-   * @param metricName Nombre de la métrica a cobrar (ej. "ai_input_tokens")
-   * @param quantity Cantidad consumida
+   * Reports usage of a metered metric. With Stripe it is a billing meter event: `customerId` is the
+   * customer and `metricName` the meter's event name.
    */
-  reportUsage(subscriptionId: string, metricName: string, quantity: number): Promise<void>;
+  reportUsage(
+    customerId: string,
+    metricName: string,
+    quantity: number,
+    options?: { timestamp?: number; identifier?: string },
+  ): Promise<void>;
+
+  /** The customer's invoices, newest first. */
+  listInvoices(customerId: string, options?: { limit?: number }): Promise<BillingInvoice[]>;
 
   /**
-   * Verifica la firma de un Webhook entrante para evitar fraudes.
-   * @param payload El cuerpo de la petición (JSON en texto crudo)
-   * @param signature La firma criptográfica recibida en los headers
-   * @returns true si el webhook es legítimo
+   * Whether `signature` (the provider's signature header) signs `payload`, the raw request body.
+   * Fails closed: any doubt is `false`.
    */
-  verifyWebhookSignature(payload: string, signature: string): boolean;
+  verifyWebhookSignature(payload: string, signature: string): Promise<boolean>;
 }

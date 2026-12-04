@@ -1,0 +1,449 @@
+---
+description: "Quién puede hacer qué en Zenith: acceso por ruta, ACL, permisos de clase, roles, master key, API keys, Zen-Internal-Token y límites de peticiones."
+tipo: referencia
+---
+
+# Seguridad
+
+Zenith decide quién hace qué en tres capas: cada ruta dice quién puede llamarla, cada clase tiene sus permisos
+(CLP) y cada objeto, su lista de acceso (ACL). Todo empieza cerrado y lo vas abriendo tú.
+
+## Quién puede llamar a cada ruta
+
+Cada ruta del servidor declara uno de tres accesos:
+
+| Acceso   | Quién entra                                                         | Ejemplos                              |
+| -------- | ------------------------------------------------------------------- | ------------------------------------- |
+| `public` | Cualquiera, sin credenciales                                        | `/health`, `/login`, `/classes`       |
+| `user`   | Una sesión de usuario, o una API key con el scope de la ruta        | `/zen/files/<nombre>/url`             |
+| `master` | La master key desde la máquina del servidor, o `Zen-Internal-Token` | `/schemas`, `/hooks`, `/zen/api-keys` |
+
+Una ruta que no declara nada es `master`. La lista completa, con el acceso de cada ruta, está en la
+[referencia rápida](./17-referencia-rapida.md); lo que cada pieza del motor abre a tus usuarios, en
+[Acceso por pieza](../development/11-acceso-por-pieza.md).
+
+`/classes` y `/batch` son públicas, como en Parse: una petición que solo lleva el Application ID llega como
+**anónima** y deciden el CLP de la clase y el ACL de cada objeto ([Lecturas sin sesión](#lecturas-sin-sesión)). Una
+petición que manda un token de sesión que no vale (caducado, revocado) no se trata como anónima: responde 401 con
+el código 209, para que el SDK cierre la sesión.
+
+### ¿Por qué?
+
+Denegar por defecto hace que olvidar una regla cierre algo en vez de abrirlo. Lo decidí en
+[ADR-013](../investigations/adr/13-composition-and-access.md).
+
+## Credenciales
+
+| Cabecera                                            | Qué lleva                                                                     |
+| --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `X-Parse-Application-Id` (o `Zen-Application-Id`)   | El Application ID de tu app. Siempre                                          |
+| `X-Parse-Session-Token` (o `Zen-Session-Token`)     | Un token de sesión `r:…`                                                      |
+| `Authorization: Bearer <valor>`                     | Un token de sesión, un token de engine-auth o una API key                     |
+| `X-API-Key`, `Zen-API-Key` o `X-Parse-REST-API-Key` | Una API key (`sk_…`, `pk_…` o `rk_…`)                                         |
+| `X-Parse-Master-Key` (o `Zen-Master-Key`)           | La master key                                                                 |
+| `Zen-Internal-Token`                                | Un token firmado para acceso master por red ([abajo](#acceso-master-por-red)) |
+
+El SDK de cliente manda las cabeceras por ti: la sesión después de `logIn` o `signUp`, y la API key si la pasas
+como `restApiKey` en `Zenith.initialize`.
+
+Una API key que llega y no vale (desconocida, revocada, caducada, fuera de su lista de IP) responde 401 con el
+código 212, aunque la petición traiga también una sesión válida. Si una petición trae una API key válida, la master
+key que la acompañe no cuenta.
+
+:::note[Diferente de Parse]
+La REST API key de Parse no es una credencial en Zenith: un valor en `X-Parse-REST-API-Key` que no tiene la forma
+`sk_…`, `pk_…` o `rk_…` se ignora.
+:::
+
+## ACL
+
+El **ACL** (lista de control de acceso) de un objeto dice quién puede leerlo y quién cambiarlo o borrarlo. Cada
+entrada es un usuario (su `objectId`), un rol (`role:<nombre>`) o todo el mundo (`*`):
+
+```ts title="SDK"
+const todo = new ZenithObject("Todo");
+todo.set({
+  title: "Comprar leche",
+  done: false,
+  ACL: {
+    [alice.id!]: { read: true, write: true },
+    [bob.id!]: { read: true },
+  },
+});
+await todo.save();
+```
+
+```json title="JSON"
+{ "ACL": { "<id de alice>": { "read": true, "write": true }, "*": { "read": true } } }
+```
+
+- **Sin ACL, el objeto es solo de quien lo crea.** El servidor le pone `{ "<su id>": { "r": true, "w": true } }`.
+- **Con una API key y sin sesión** no hay creador: manda tú el ACL o la petición responde 400 con el código 123.
+- **Un objeto que no puedes leer** no existe para ti: una lectura responde 404 y una consulta no lo devuelve.
+- **Cambiar o borrar** necesita `write`. Sin él, la respuesta es también 404.
+- **La master key** se salta los ACL. Un objeto que ella guarda sin ACL lo leen todos los usuarios con sesión y
+  las API keys, como en Parse, pero no las peticiones anónimas.
+
+Al guardar, el ACL se normaliza a las claves cortas `r` y `w`, y así vuelve en las respuestas. Un ACL mal formado
+(una entrada que no es `*`, un id o `role:<nombre>`, o un permiso que no es booleano) responde 400 con el código
+123.
+
+:::note[Diferente de Parse]
+En Parse Server un objeto que llega sin ACL es público. En Zenith es privado de su creador: olvidar el ACL nunca
+publica nada. Además, las respuestas traen el ACL con `r` y `w` en vez de `read` y `write`.
+:::
+
+## Permisos de clase (CLP)
+
+Los **permisos de clase** (CLP, _class-level permissions_) dicen quién puede hacer cada operación sobre una clase
+entera, antes de mirar el ACL de cada objeto. Se fijan con la master key, en el campo `clp` del esquema:
+
+```bash title="curl"
+curl -X PUT http://localhost:1337/schemas/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" -d '{
+    "clp": {
+      "find": { "requiresAuthentication": true },
+      "count": { "requiresAuthentication": true },
+      "get": { "requiresAuthentication": true },
+      "create": { "requiresAuthentication": true },
+      "update": { "requiresAuthentication": true },
+      "delete": { "requiresAuthentication": true }
+    }
+  }'
+```
+
+| Operación                    | Cuándo se comprueba                                |
+| ---------------------------- | -------------------------------------------------- |
+| `find`                       | Consultas (`GET /classes/Todo`), también LiveQuery |
+| `count`                      | Consultas con `count=1`                            |
+| `get`                        | Leer un objeto por su `objectId`, e `include`      |
+| `create`, `update`, `delete` | Crear, cambiar y borrar                            |
+
+Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": true}` (cualquier usuario con
+sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta. Si el CLP no te
+deja, la respuesta es 403 con el código 119.
+
+- Una clase creada con `POST /schemas` sin `clp` empieza con todas las operaciones a `*`; el ACL de cada objeto
+  sigue mandando. Ese CLP por defecto abre las lecturas también a las peticiones anónimas, pero no las escrituras
+  ([abajo](#lecturas-sin-sesión)).
+- Una clase declarada en Cloud Code con `Zen.Cloud.defineSchema` sin `clp` es solo de la master key
+  ([Cloud Code](./07-cloud-code.md)).
+- `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
+
+:::note[Diferente de Parse]
+Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissions`, el nombre de Parse, así que
+las herramientas de Parse cambian los permisos igual.
+:::
+
+### Lecturas sin sesión
+
+Una petición sin sesión, sin API key y sin master key es anónima. Lo que puede hacer:
+
+| Operación                          | Cuándo se permite                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Consultar, contar y leer un objeto | El CLP de la operación no exige sesión ni nombra solo usuarios o roles, y el ACL del objeto dice `*` lectura |
+| Crear, cambiar y borrar            | El CLP de la operación dice `"*": true` a propósito; cambiar y borrar piden además `*` escritura en el ACL   |
+| Clases que empiezan por `_`        | Nunca, salvo registrar la instalación del dispositivo                                                        |
+
+- **Un objeto sin ACL no es público para una petición anónima.** Esos objetos solo los guardan la master key y
+  `Zen.DB.insert`; abrirlos a cualquiera en internet tiene que ser una decisión, así que hace falta el ACL `*`.
+- **El CLP por defecto no abre escrituras anónimas.** El que guarda `POST /schemas` sin `clp` (todas las
+  operaciones a `*`, `addField` incluido) significaba «cualquier usuario con sesión» cuando `/classes` pedía una
+  sesión, y lo sigue significando para escribir. Para dejar crear a peticiones anónimas, como un libro de visitas,
+  fija un CLP distinto de ese con `create: {"*": true}`, por ejemplo con `addField: {}`. Al crear sin sesión hay
+  que mandar el ACL.
+- Cuentan los mismos límites por dirección IP que para cualquier petición sin API key
+  ([Límites de peticiones](#límites-de-peticiones)).
+
+## Roles
+
+Una entrada `role:<nombre>` en un ACL, en un CLP o en un validador de Cloud Code (`requireAnyUserRoles`,
+`requireAllUserRoles`) se cumple para los usuarios que pertenecen a ese rol en `_Role` o a ese grupo en
+engine-auth, el servidor de identidad (por ejemplo, un grupo de LDAP o FreeIPA). La master key los cumple todos.
+
+Los roles de `_Role` se gestionan con la master key en `/roles`, como en Parse. Sus miembros van en `users` y los
+roles que heredan sus permisos, en `roles`:
+
+```bash title="curl"
+curl -X POST http://localhost:1337/roles \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" -d '{
+    "name": "staff",
+    "ACL": { "*": { "read": true } },
+    "roles": [{ "__type": "Pointer", "className": "_Role", "objectId": "<id del rol editors>" }]
+  }'
+```
+
+Con eso, los usuarios de `editors` cumplen también `role:staff`. Para añadir un miembro:
+`PUT /roles/<id>` con `{"users": {"__op": "AddUnique", "objects": [{"__type": "Pointer", "className": "_User",
+"objectId": "<id>"}]}}`.
+
+- Los roles se resuelven una vez por petición y se recuerdan 5 segundos por usuario en cada instancia. Un cambio en
+  `_Role` hecho por esa instancia se ve en la petición siguiente; las demás instancias lo ven en 5 segundos como
+  mucho. LiveQuery vuelve a leerlos al revisar las sesiones abiertas, cada 5 minutos.
+- La herencia se sigue hasta 8 niveles y hasta 500 roles por usuario; un ciclo se corta solo.
+- Si la base de datos no responde al leer los roles, la petición responde 503 en vez de seguir sin ellos.
+
+:::note[Diferente de Parse]
+Valen las dos formas de guardar `users` y `roles`: las relaciones que escriben los SDK de Parse
+(`role.getUsers().add(user)`, que envía `AddRelation`) y las listas de punteros (`AddUnique`).
+:::
+
+## Master key
+
+La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La tienes en el `.env` que crea
+`zen init` (`ZENITH_MASTER_KEY`).
+
+- **Solo vale desde la máquina del servidor** (`127.0.0.1` o `::1`). Desde fuera se rechaza y el log lo avisa.
+- **Una petición que pasó por un proxy nunca es local.** Si trae `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+  `CF-Connecting-IP` o `True-Client-IP`, no cuenta como local aunque la conexión venga de `127.0.0.1`: un proxy
+  inverso en la misma máquina (Nginx, Caddy, el sidecar de una malla) conecta desde ahí por cualquier cliente de
+  Internet.
+- **En producción viene apagada.** La API no la acepta, tampoco desde la propia máquina; el acceso master es
+  `Zen-Internal-Token` o una API key con scope `*`. En desarrollo viene encendida. `ZENITH_MASTER_KEY_HTTP=on|off`
+  (o `masterKeyOverHttp`) lo cambia; mientras esté encendida en producción, el arranque lo avisa.
+- **No va nunca en una app.** El SDK de cliente solo la manda si la configuras y pides `useMasterKey: true`.
+
+Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).
+
+### Detrás de un proxy
+
+Si delante de Zenith hay un proxy inverso o un balanceador, pon su dirección en `trustedProxies`:
+
+```ts title="zen.config.ts"
+trustedProxies: ["10.0.0.2"],
+```
+
+Solo entonces se lee la IP del cliente de `X-Forwarded-For` (el salto más a la derecha que no es uno de tus
+proxies). Sin ella, la IP de cada petición es la del proxy: todos los clientes comparten el límite por IP y la lista
+de IP de una API key ve el proxy. En producción, el arranque avisa si `trustedProxies` está vacío. En la imagen del
+servidor multi-app, `ZENITH_TRUSTED_PROXIES` lleva la lista separada por comas.
+
+:::note[Diferente de Parse]
+En Parse Server la master key vale desde cualquier sitio. En Zenith, una master key robada no sirve fuera del
+servidor ([ADR-013](../investigations/adr/13-composition-and-access.md)).
+:::
+
+## API keys
+
+Una **API key** identifica a un servicio, no a un usuario: un backend tuyo, un job, una integración. Tiene sus
+propios permisos (_scopes_), una lista de IP desde las que vale y un límite de peticiones.
+
+Se gestionan solo con la master key, con `zen api-keys` o con `/zen/api-keys`:
+
+```bash
+zen api-keys create --name ci --env test --allowed-ips 203.0.113.10
+zen api-keys create --name lectura --prefix pk --scopes "data:read"
+zen api-keys list
+zen api-keys rotate --id <keyId> --grace 24h
+zen api-keys revoke --id <keyId> --reason "filtrada"
+```
+
+La key completa se muestra una sola vez, al crearla. Ninguna API key puede crear, rotar ni revocar otra
+([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
+
+El servidor guarda el SHA-256 del secreto, ligado al id de la key, y lo compara en tiempo constante. El secreto son
+32 caracteres aleatorios (unos 190 bits), así que un hash lento no protege más y sí costaba: una key de las de antes
+guardada con Argon2id sigue valiendo y pasa a SHA-256 la primera vez que se usa bien. No hay _pepper_ que configurar.
+
+Para usarla desde el SDK de cliente, pásala al inicializar:
+
+```ts title="SDK"
+Zenith.initialize({ appId: "miapp", serverURL: "https://api.example.com", restApiKey: Deno.env.get("ZENITH_API_KEY") });
+```
+
+:::tip[La key de arranque]
+Fuera del modo producción, si la app no tiene ninguna key activa, el servidor crea una al arrancar y la imprime una
+sola vez: `sk_live_…`, con scope `*`, válida 24 horas y solo desde `127.0.0.1` y `::1`. Sirve para empezar; después
+crea una key propia y revoca esta.
+:::
+
+### Tipos
+
+| Prefijo | Para                  | Scopes por defecto                                        | Peticiones por minuto |
+| ------- | --------------------- | --------------------------------------------------------- | --------------------- |
+| `sk_`   | Backends de confianza | Leer, crear, cambiar y borrar datos, archivos y más       | 1000                  |
+| `pk_`   | Clientes públicos     | `data:read`, `users:read`, `files:read`, `analytics:read` | 6000                  |
+| `rk_`   | Un uso concreto       | `analytics:read`                                          | 60                    |
+
+Los scopes por defecto de una `sk_` son `data:read`, `data:write`, `data:create`, `data:delete`, `users:read`,
+`users:write`, `files:read`, `files:write`, `files:delete`, `functions:invoke`, `functions:deploy`, `push:send` y
+`analytics:read`. `--scopes` sustituye los del tipo, y `--rpm` cambia el límite (0 es sin límite). `--env live|test`
+queda en el propio prefijo (`sk_test_…`).
+
+### Scopes
+
+Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las acciones de un recurso, y `*`, todo.
+
+| Operación                              | Scope que pide     |
+| -------------------------------------- | ------------------ |
+| Leer objetos                           | `data:read`        |
+| Crear objetos                          | `data:create`      |
+| Cambiar objetos e incrementar          | `data:write`       |
+| Borrar objetos                         | `data:delete`      |
+| Subir archivos                         | `files:write`      |
+| Llamar a una función con `requireUser` | `functions:invoke` |
+
+- `/batch` comprueba el scope de cada operación del lote.
+- Una ruta `user` que no declara scope no acepta API keys: responde 403.
+- Una función de Cloud Code que pide roles no acepta nunca una API key sin sesión.
+- `users:read` y `users:write` no abren nada hoy: las clases que empiezan por `_`, `_User` incluida, son solo de la
+  master key.
+
+### Lista de IP
+
+`--allowed-ips` admite hasta 100 direcciones IPv4 o IPv6, o rangos CIDR. Fuera de la lista, la key responde 401 y
+el intento queda en la auditoría. La IP es la de la conexión; `X-Forwarded-For` solo cuenta si la conexión viene de
+un proxy declarado en `trustedProxies`.
+
+### Keys con scope `*`
+
+Una key `*` equivale a la master key, así que tiene sus mismas reglas:
+
+- solo puede ser `sk_`;
+- `--allowed-ips` es obligatoria y no admite `0.0.0.0/0` ni `::/0`;
+- caduca en 90 días como máximo, y se renueva rotándola.
+
+Un despliegue sin IP fija (autoescalado, _serverless_) usa keys con scopes concretos.
+
+### Rotación
+
+`zen api-keys rotate` crea una key nueva con los mismos scopes, la misma lista de IP y la misma duración. La
+anterior sigue valiendo durante el periodo de gracia: 24 h por defecto, 30 días como máximo.
+
+Con MongoDB, las keys se guardan en la base y las comparten todas las instancias. Con otra base de datos viven en
+la memoria del proceso y se pierden al reiniciar; el log lo avisa.
+
+## Acceso master por red
+
+La master key solo vale en la máquina del servidor. Un servicio tuyo que llama desde otra máquina (otro nodo, un
+job, un hook de despliegue) entra con `Zen-Internal-Token`: un JWT de vida corta firmado con la clave de la app.
+
+```ts title="Desde tu servidor"
+const token = engine.mintInternalToken!({ sub: "billing-job", ttlSec: 60 });
+```
+
+```ts title="Desde otro servicio"
+import { signInternalToken } from "@zuccadev-labs/zenith";
+
+const token = signInternalToken(privateKeyPem, { sub: "billing-job", appId: "miapp", ttlSec: 60 });
+await fetch("https://api.example.com/schemas", {
+  headers: { "X-Parse-Application-Id": "miapp", "Zen-Internal-Token": token },
+});
+```
+
+`engine` es lo que devuelve `createZenithApp`. `ttlSec` vale 60 por defecto y como mucho 300: firma un token por
+llamada o por lote corto, no lo guardes. El servidor lo acepta si:
+
+- la cabecera del JWT dice `alg: "RS256"` (cualquier otro algoritmo se rechaza sin mirar la firma);
+- la firma vale con la clave pública de la app, o con la anterior mientras se rota (la elige por el `kid` de la
+  cabecera; sin `kid`, solo la actual);
+- lleva `sub` (quién llama), `iat` y `exp`, con una vida de 5 minutos como máximo (30 s de margen de reloj);
+- su `aud` es el Application ID y su `iss` es `zenith-internal`.
+
+`signInternalToken` pide `appId` y pone `aud`, `iss`, `kid` y un `jti` aleatorio. Un token que no cumple responde
+401. Cada token, aceptado o no, queda en la auditoría y en la métrica `zenith_internal_token_total`.
+
+Con `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`, cada token vale una sola vez: el servidor recuerda su `jti` hasta que
+caduca. La memoria es de cada proceso, así que con varias réplicas un token podría usarse una vez en cada una.
+
+### Rotar la clave
+
+Para cambiar el par de claves, guarda el nuevo como `privateKey` y `publicKey` y deja la clave pública anterior en
+`previousPublicKey`, en el mismo secreto de Vault o en el mismo documento de `_GlobalConfig`. Los tokens firmados
+con la anterior siguen valiendo por su `kid`. Pasados 5 minutos ya no queda ninguno vivo y puedes borrarla.
+
+### Dónde vive la clave
+
+El servidor genera el par de claves RSA la primera vez que arranca:
+
+| Entorno               | Dónde                               | `Zen-Internal-Token`                                        |
+| --------------------- | ----------------------------------- | ----------------------------------------------------------- |
+| Con `VAULT_ADDR`      | Vault, en `zenith/<appId>/jwt-keys` | Activo                                                      |
+| Desarrollo, sin Vault | MongoDB, en `_GlobalConfig`         | Activo                                                      |
+| Producción, sin Vault | MongoDB                             | Apagado; `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo` lo enciende |
+
+En producción sin Vault viene apagado porque la clave privada estaría junto a los datos: quien pudiera leer la base
+(una copia de seguridad, una réplica de lectura) podría firmar tokens master. El log del arranque dice cuál de los
+tres casos aplica.
+
+## Límites de peticiones
+
+| Límite                                    | Cuánto                   | Al pasarlo      |
+| ----------------------------------------- | ------------------------ | --------------- |
+| Por IP, en `/login` y `POST /users`       | 10 por minuto            | 429, código 155 |
+| Por IP, en el resto de rutas, sin API key | 100 por minuto           | 429, código 155 |
+| Por API key                               | El de su tipo, o `--rpm` | 429, código 155 |
+| Por IP, API keys que no valen             | 20 por minuto            | 429, código 155 |
+| Cuerpo de una petición                    | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
+| Flujos de `/zen/notifications/stream`     | 5 por usuario            | 429, código 155 |
+
+La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
+key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
+levante la protección contra fuerza bruta.
+
+Los contadores usan ventanas fijas de un minuto, así que justo en el cambio de minuto pueden pasar hasta el doble.
+Las respuestas no llevan cabeceras `X-RateLimit-*`.
+
+Una IP que manda 20 API keys que no valen en un minuto recibe 429 en cada petición con key hasta que acaba el
+minuto, sin que se compruebe ninguna: así un barrido de keys no cuesta trabajo al servidor.
+
+El cuerpo se lee hasta el límite antes de que la ruta lo vea; un `Content-Length` mayor se rechaza sin leerlo.
+`maxBodyBytes` en la configuración o `ZENITH_MAX_BODY_BYTES` lo cambian. Las subidas a `POST /files/:filename`
+tienen su propio límite (`files.maxBytes`, [Archivos](./06-archivos.md)) y la importación de CSV, 10 MiB.
+
+### Dónde se cuenta
+
+| `rateLimit.store` | Dónde                                  | Por defecto                                   |
+| ----------------- | -------------------------------------- | --------------------------------------------- |
+| `memory`          | En la memoria de cada proceso          | Fuera del modo producción                     |
+| `mongo`           | En la colección `_RateLimit` de la app | En modo producción; lo comparten las réplicas |
+
+```ts title="zen.config.ts"
+rateLimit: { store: "mongo" },
+```
+
+`ZENITH_RATE_LIMIT_STORE=memory|mongo` manda sobre la configuración. Con `memory` y varias réplicas, el límite real
+es el configurado por el número de réplicas. Si MongoDB no responde en un segundo, la petición se cuenta en memoria
+y el log lo avisa: un limitador caído no tumba la API.
+
+Con la master key, `GET` y `DELETE /ratelimit/:key` leen y reinician la cuenta del minuto de una clave: `api:<ip>`,
+`auth:<ip>`, `keyfail:<ip>` o `key:<id>`.
+
+## Cabeceras de seguridad
+
+Cada respuesta de la API lleva estas cabeceras, salvo las que la ruta ya pone:
+
+| Cabecera                    | Valor                                                                  |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `X-Content-Type-Options`    | `nosniff`                                                              |
+| `Referrer-Policy`           | `no-referrer`                                                          |
+| `X-Frame-Options`           | `DENY`                                                                 |
+| `Content-Security-Policy`   | `default-src 'none'; frame-ancestors 'none'; sandbox`                  |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, solo en peticiones por `https:` |
+
+La política de contenido hace que un HTML o un SVG que alguien subió no corra con el origen de la API. `/swagger`
+pone la suya, que deja cargar Swagger UI. Si TLS termina en un proxy que ya pone HSTS, `hsts: false` o
+`ZENITH_HSTS=off` lo quitan aquí. Un archivo de `GET /files/:filename` que no es PNG, JPEG, GIF, WebP o AVIF se
+sirve además con `Content-Disposition: attachment`.
+
+## Errores
+
+| Respuesta | Cuándo                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------- |
+| 401       | Falta la credencial, o no vale: caducada, revocada, fuera de su lista de IP o mal firmada |
+| 403       | La credencial vale pero no alcanza: sin el scope, una `pk_` que escribe, el CLP lo impide |
+| 404       | El objeto no existe o su ACL no te deja verlo                                             |
+| 413       | El cuerpo de la petición pasa de `maxBodyBytes`                                           |
+| 429       | Pasaste un límite de peticiones                                                           |
+
+El código de cada caso está en [Errores](./18-errores.md).
+
+## Relacionado
+
+- [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
+- [Acceso por pieza](../development/11-acceso-por-pieza.md): qué abre a los usuarios cada pieza del motor.
+- [ADR-013](../investigations/adr/13-composition-and-access.md), [ADR-015](../investigations/adr/15-api-key-access-policy.md)
+  y [ADR-016](../investigations/adr/16-shared-crypto-and-single-api-keys.md): las decisiones.
+- Código: `zenith-backend/src/traits/rest/crud.guard.ts` y `zenith-backend/src/security/api-keys/`.

@@ -3,6 +3,7 @@
  * SSE real-time stream + CRUD mark-read/delete.
  */
 import type { Zenith } from "../core/Zenith.ts";
+import { RESTController } from "../rest/RESTController.js";
 
 export interface ZenithNotification {
   objectId:  string;
@@ -18,16 +19,16 @@ export interface ZenithNotification {
 }
 
 export class ZenithNotifications {
-  private readonly base: string;
   private readonly headers: () => Record<string, string>;
 
-  constructor(zenith: typeof Zenith) {
-    this.base    = (zenith as any)._serverURL;
-    this.headers = () => ({
-      "content-type": "application/json",
-      "x-parse-application-id": (zenith as any)._applicationId,
-      "x-parse-session-token":  (zenith as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly zenith: typeof Zenith) {
+    this.headers = () => RESTController.headers();
+  }
+
+  private get base(): string {
+    return this.zenith.getConfig().serverURL;
   }
 
   /** Listar todas las notificaciones del usuario */
@@ -42,8 +43,9 @@ export class ZenithNotifications {
 
   /** Marcar una notificación como leída */
   async markRead(objectId: string): Promise<ZenithNotification> {
+    // The engine declares this route as PUT (notifications.trait.ts); POST answered 404.
     const res = await fetch(`${this.base}/zen/notifications/${objectId}/read`, {
-      method: "POST", headers: this.headers(),
+      method: "PUT", headers: this.headers(),
     });
     return res.json();
   }

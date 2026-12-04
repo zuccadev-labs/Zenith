@@ -3,22 +3,23 @@
  * Channel management + threads + send
  */
 import type { Zenith } from "../core/Zenith.ts";
+import { RESTController } from "../rest/RESTController.js";
 
 export interface EmailChannel  { objectId: string; name: string; email: string; provider: string; status: string; syncInterval: number; lastSyncAt?: string; }
 export interface MessageThread { objectId: string; subject: string; channelId: string; targetClassName: string; targetId: string; participants: string[]; messageCount: number; status: string; isRead: boolean; lastMessageAt: string; assignedTo?: any; }
 export interface EmailMessage  { objectId: string; threadId: string; from: string; to: string[]; subject: string; bodyText: string; bodyHtml?: string; direction: "inbound" | "outbound"; sentAt: string; isRead: boolean; attachments: any[]; }
 
 export class ZenithEmail {
-  private readonly base: string;
   private readonly h: () => Record<string, string>;
 
-  constructor(z: typeof Zenith) {
-    this.base = (z as any)._serverURL;
-    this.h    = () => ({
-      "content-type": "application/json",
-      "x-parse-application-id": (z as any)._applicationId,
-      "x-parse-session-token":  (z as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly z: typeof Zenith) {
+    this.h = () => RESTController.headers();
+  }
+
+  private get base(): string {
+    return this.z.getConfig().serverURL;
   }
 
   // ── Channels ───────────────────────────────────────────────────────────────
@@ -86,16 +87,16 @@ export interface CalendarEvent   { objectId: string; channelId: string; external
 export interface CalendarSlot    { objectId: string; channelId: string; startAt: string; endAt: string; duration: number; title: string; isBooked: boolean; bookedBy?: string; }
 
 export class ZenithCalendar {
-  private readonly base: string;
   private readonly h: () => Record<string, string>;
 
-  constructor(z: typeof Zenith) {
-    this.base = (z as any)._serverURL;
-    this.h    = () => ({
-      "content-type": "application/json",
-      "x-parse-application-id": (z as any)._applicationId,
-      "x-parse-session-token":  (z as any).User?.current()?.getSessionToken() ?? "",
-    });
+  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
+  // can be built before initialize() and keeps working after a login or logout.
+  constructor(private readonly z: typeof Zenith) {
+    this.h = () => RESTController.headers();
+  }
+
+  private get base(): string {
+    return this.z.getConfig().serverURL;
   }
 
   // ── Channels ───────────────────────────────────────────────────────────────

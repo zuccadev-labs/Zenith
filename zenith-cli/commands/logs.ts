@@ -6,6 +6,9 @@
  *   zen logs --follow           → stream en tiempo real (SSE)
  *   zen logs --level error      → filtrar por nivel
  *   zen logs --service crm      → filtrar por servicio
+ *
+ * Lee el búfer en memoria del proceso (las últimas 1000 entradas del logger estructurado del motor):
+ * con varias réplicas, cada una tiene el suyo. Para el histórico completo, la plataforma de logs.
  *   zen logs --tail 50          → últimas N líneas
  */
 import { parseArgs } from "@std/cli/parse-args";
@@ -29,16 +32,27 @@ function formatLog(entry: any): string {
   return `${color}${ts} ${level.toUpperCase().padEnd(5)} ${service}${msg}${RESET}`;
 }
 
+/** The server keeps (and serves) at most this many entries: `LOG_BUFFER_CAPACITY` in log-buffer.ts. */
+export const MAX_TAIL = 1000;
+
+/**
+ * `--tail N`, checked here because @std/cli has no number options. The bound is the server's: a
+ * larger value used to pass here and come back as a 400 from /zen/logs.
+ */
+export function parseTail(raw: string | undefined): number {
+  const tail = raw === undefined ? 100 : Number(raw);
+  if (!Number.isInteger(tail) || tail < 1 || tail > MAX_TAIL) {
+    throw new Error(`--tail: un entero de 1 a ${MAX_TAIL}.`);
+  }
+  return tail;
+}
+
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
     string: ["level", "service", "tail"],
     boolean: ["follow", "json"],
   });
-  // @std/cli has no number options: --tail is read as text and checked here.
-  const tail = parsed.tail === undefined ? 100 : Number(parsed.tail);
-  if (!Number.isInteger(tail) || tail < 1 || tail > 10_000) {
-    throw new Error("--tail: un entero de 1 a 10000.");
-  }
+  const tail = parseTail(parsed.tail);
 
   const cfg = await loadZenConfig();
   const q = new URLSearchParams();
@@ -65,8 +79,11 @@ export async function run(args: string[]): Promise<void> {
         signal: ctl.signal,
       });
 
-      if (!res.body) {
-        console.error("❌ El servidor no soporta log streaming.");
+      if (!res.ok || !res.body) {
+        console.error(
+          `❌ /zen/logs/stream respondió ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        );
+        Deno.exitCode = 1;
         return;
       }
 
@@ -107,10 +124,8 @@ export async function run(args: string[]): Promise<void> {
   });
 
   if (!res.ok) {
-    // Si el endpoint de logs no existe aún, mostrar instrucción para ver logs del proceso
-    console.log("ℹ️  Endpoint /zen/logs no disponible en este servidor.");
-    console.log("   Para ver logs en desarrollo: zen dev (muestra stdout del proceso)");
-    console.log("   Para logs de Kubernetes: kubectl logs -l app=zenith -n zenith --follow");
+    console.error(`❌ /zen/logs respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    Deno.exitCode = 1;
     return;
   }
 
@@ -133,13 +148,14 @@ export async function run(args: string[]): Promise<void> {
  * Uso:
  *   zen migrate run          → ejecuta migraciones pendientes
  *   zen migrate status       → muestra estado de migraciones
- *   zen migrate rollback     → revierte la última migración
+ *   zen migrate rollback [--steps N] → revierte las N últimas migraciones (1 por defecto)
  *   zen migrate create <name> → crea un nuevo archivo de migración
  */
 export async function runMigrate(args: string[]): Promise<void> {
-  const parsed = parseArgs(args);
+  const parsed = parseArgs(args, { string: ["steps"] });
   const sub = String(parsed._[0] ?? "run");
   const migName = String(parsed._[1] ?? "");
+  if (sub === "create") return createMigration(migName);
   const cfg = await loadZenConfig();
 
   switch (sub) {
@@ -155,17 +171,18 @@ export async function runMigrate(args: string[]): Promise<void> {
       });
       if (!res.ok) {
         const text = await res.text();
-        console.log(
-          "ℹ️  Migraciones no disponibles en este servidor.\n   Estado HTTP:",
-          res.status,
-          text.slice(0, 200),
-        );
+        console.error(`❌ Las migraciones fallaron (HTTP ${res.status}): ${text.slice(0, 200)}`);
+        Deno.exitCode = 1;
         return;
       }
       const data = await res.json();
       console.log(`✅ ${data.applied ?? 0} migración(es) aplicada(s).`);
-      if (data.migrations?.length) {
-        for (const m of data.migrations) console.log(`   • ${m.name} — ${m.status}`);
+      for (const m of data.migrations ?? []) {
+        console.log(
+          `   • ${m.name} — ${m.status}${
+            m.durationMs !== undefined ? ` (${m.durationMs} ms)` : ""
+          }`,
+        );
       }
       break;
     }
@@ -177,61 +194,51 @@ export async function runMigrate(args: string[]): Promise<void> {
         },
       });
       if (!res.ok) {
-        console.log("ℹ️  Endpoint de migraciones no disponible.");
+        console.error(
+          `❌ No se pudo leer el estado (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`,
+        );
+        Deno.exitCode = 1;
         return;
       }
       const data = await res.json();
-      console.log(`\n📊 Estado de migraciones (${data.total ?? 0} total):`);
+      console.log(
+        `\n📊 Estado de migraciones (${data.total ?? 0} en total, ${
+          data.pending ?? 0
+        } pendientes):`,
+      );
       for (const m of data.migrations ?? []) {
         const icon = m.status === "applied" ? "✅" : "⏳";
+        const where = m.registered === false ? " (aplicada, ya no está en migrations/)" : "";
         console.log(
-          `  ${icon} [${m.version}] ${m.name} — ${m.status} ${
-            m.appliedAt ? "@ " + m.appliedAt : ""
-          }`,
+          `  ${icon} ${m.name} — ${m.status}${m.appliedAt ? " @ " + m.appliedAt : ""}${where}`,
         );
       }
       break;
     }
     case "rollback": {
       console.log("⚠️  Revirtiendo última migración...");
+      const steps = parsed.steps === undefined ? 1 : Number(parsed.steps);
+      if (!Number.isInteger(steps) || steps < 1 || steps > 100) {
+        throw new Error("--steps: un entero de 1 a 100.");
+      }
       const res = await fetch(`${cfg.serverURL}/zen/migrations/rollback`, {
         method: "POST",
+        body: JSON.stringify({ steps }),
         headers: {
+          "content-type": "application/json",
           "x-parse-application-id": cfg.appId,
           "x-parse-master-key": cfg.masterKey,
         },
       });
       if (res.ok) {
         const data = await res.json();
-        console.log(`✅ Revertida: ${data.rolled_back?.name ?? "última migración"}`);
+        if (!data.reverted) console.log("ℹ️  No había ninguna migración aplicada que revertir.");
+        for (const m of data.migrations ?? []) console.log(`✅ Revertida: ${m.name}`);
       } else {
-        console.error("❌ Rollback fallido. Verifica el estado del servidor.");
+        const text = await res.text();
+        console.error(`❌ Rollback fallido (HTTP ${res.status}): ${text.slice(0, 200)}`);
+        Deno.exitCode = 1;
       }
-      break;
-    }
-    case "create": {
-      if (!migName) {
-        console.error("❌ Proporciona un nombre para la migración");
-        Deno.exit(1);
-      }
-      const ts = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
-      const filename = `${ts}_${migName.toLowerCase().replace(/\s+/g, "_")}.ts`;
-      const content = `/**
- * Migration: ${migName}
- * Created: ${new Date().toISOString()}
- */
-export async function up(db: any): Promise<void> {
-  // Aplica los cambios aquí
-  // await db.create("NuevaClase", { campo: "valor" });
-}
-
-export async function down(db: any): Promise<void> {
-  // Revierte los cambios aquí
-}
-`;
-      await Deno.mkdir("migrations", { recursive: true });
-      await Deno.writeTextFile(`migrations/${filename}`, content);
-      console.log(`✅ Migración creada: migrations/${filename}`);
       break;
     }
     default:
@@ -241,10 +248,45 @@ zen migrate — Gestión de migraciones de base de datos
 Uso:
   zen migrate run            → ejecuta migraciones pendientes
   zen migrate status         → muestra estado de todas las migraciones
-  zen migrate rollback       → revierte la última migración aplicada
+  zen migrate rollback [--steps N] → revierte las N últimas migraciones aplicadas (1)
   zen migrate create <name>  → crea un nuevo archivo de migración
       `);
   }
+}
+
+/**
+ * `zen migrate create <name>`: migrations/<YYYYMMDDhhmmss>_<name>.ts with `up` and `down`. The
+ * timestamp prefix orders them: the server applies pending migrations in name order. `zen dev` and
+ * `zen compile` register every file in migrations/ with the engine.
+ */
+async function createMigration(migName: string): Promise<void> {
+  const slug = migName.toLowerCase().trim().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+  if (!slug) {
+    console.error("❌ Proporciona un nombre para la migración (letras, números y _).");
+    Deno.exit(1);
+  }
+  const ts = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
+  const filename = `${ts}_${slug}.ts`;
+  const content = `/**
+ * Migración: ${slug}
+ * Creada: ${new Date().toISOString()}
+ *
+ * \`zen migrate run\` la aplica (up) y \`zen migrate rollback\` la revierte (down). Reciben la base
+ * de datos del motor y el servicio de esquemas.
+ */
+// deno-lint-ignore no-explicit-any
+export async function up(db: any, schema: any): Promise<void> {
+  // await schema.addColumn("Producto", "sku", "String");
+}
+
+// deno-lint-ignore no-explicit-any
+export async function down(db: any, schema: any): Promise<void> {
+  // await schema.deleteColumn("Producto", "sku");
+}
+`;
+  await Deno.mkdir("migrations", { recursive: true });
+  await Deno.writeTextFile(`migrations/${filename}`, content);
+  console.log(`✅ Migración creada: migrations/${filename}`);
 }
 
 /**

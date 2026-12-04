@@ -27,16 +27,38 @@ export interface ZenithConfig {
   readonly clientKey?: string;
   /** Public URL of the server; used as the `servers` entry of the OpenAPI spec. */
   readonly serverURL: string;
+  /**
+   * The absolute URL clients reach this app at, mount path included (`https://api.example.com/parse`), as in Parse
+   * Server. File URLs start with it; without it they start with the origin each request arrived at. Set it in
+   * production behind a proxy that terminates TLS.
+   */
+  readonly publicServerURL?: string;
   /** HTTP port the server listens on (the default server uses 23614). */
   readonly port: number;
   /** Path of the cloud code module loaded at boot (`Zen.Cloud.define`, triggers, jobs). */
   readonly cloudCodePath?: string;
   /** Directory of signed plugins verified and loaded at boot. */
   readonly pluginsPath?: string;
+  /**
+   * Plugins linked into a `zen compile` binary (`.zenith/manifest.ts`). When present they are the only plugins
+   * that run and `pluginsPath` is not read: `zen compile` checked them against `plugins.lock.json` and the
+   * trust store before linking.
+   */
+  readonly linkedPlugins?: readonly {
+    readonly name: string;
+    readonly sha256: string;
+    readonly load: () => Promise<unknown>;
+  }[];
   /** Commands the shell trait may run (default `git`, `vault`, `kubectl`, `lux-db`). */
   readonly allowedShellCommands?: string[];
   /** Whether clients may create classes by writing to them; false unless explicitly `true`. */
   readonly allowClientClassCreation?: boolean;
+  /**
+   * Uploads to `POST /files/:filename`: largest size (`maxBytes`, default 10 MiB), accepted types
+   * (`allowedTypes`, default images, PDF, plain text and common audio and video) and whether a request without
+   * a user may upload (`allowAnonymous`, default `false`).
+   */
+  readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
@@ -51,9 +73,32 @@ export interface ZenithConfig {
   /**
    * IPs of trusted reverse proxies (Nginx, Cloudflare, AWS ALB). X-Forwarded-For is only trusted
    * to find the real client IP when the request comes from one of them; when empty, the TCP socket
-   * address is used. Prevents bypassing IP restrictions with forged headers.
+   * address is used. The client is the rightmost X-Forwarded-For hop that is not one of these proxies,
+   * and a forwarded address never counts as localhost. Prevents bypassing IP restrictions with forged
+   * headers. Behind a proxy that is not listed, every client shares the proxy's address in the per-IP limits;
+   * production warns at boot when the list is empty.
    */
   readonly trustedProxies?: string[];
+
+  /**
+   * Whether the static master key is accepted by the HTTP API (default `true`, and then only from the server's
+   * own machine, without proxy headers). `false` leaves Zen-Internal-Token and API keys with scope `*` as the only
+   * master access. `ZENITH_MASTER_KEY_HTTP=on|off` overrides it.
+   */
+  readonly masterKeyOverHttp?: boolean;
+
+  /**
+   * Largest request body a route reads, in bytes (default 1 MiB, core/body-limit.ts): past it the request is a 413
+   * (code 116) before the handler runs. File uploads keep their own `files.maxBytes`. `ZENITH_MAX_BODY_BYTES`
+   * overrides it.
+   */
+  readonly maxBodyBytes?: number;
+
+  /**
+   * `Strict-Transport-Security` on responses to HTTPS requests (default `true`: one year, subdomains included).
+   * `false` leaves it to the proxy in front. `ZENITH_HSTS=on|off` overrides it.
+   */
+  readonly hsts?: boolean;
 
   /**
    * engine-auth: users, sessions and token verification (Parse `/users`, `/login`, `/logout`,
@@ -85,7 +130,24 @@ export interface ZenithConfig {
 
   /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   readonly liveQuery?: {
-    readonly classNames: string[];
+    readonly classNames?: string[];
+    /**
+     * How writes reach the sockets of the other replicas (traits/realtime/fanout.ts): `local` keeps them in the
+     * process; `mongo` carries them through a capped collection of the app's database. By default `mongo` in
+     * production mode (`--mode=production` or `ZENITH_MODE=production`) and `local` otherwise; `ZENITH_LIVEQUERY_FANOUT` overrides both.
+     */
+    readonly fanout?: "local" | "mongo";
+  };
+
+  /** Request limits (per IP and per API key). */
+  readonly rateLimit?: {
+    /**
+     * Where they count (security/rate-limit-store.ts): `memory` in this process, so with N replicas the real limit
+     * is N times; `mongo` in a `_RateLimit` collection of the app's database shared by every replica, counting in
+     * memory while MongoDB fails. By default `mongo` in production mode and `memory` otherwise;
+     * `ZENITH_RATE_LIMIT_STORE` overrides both.
+     */
+    readonly store?: "memory" | "mongo";
   };
 
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */
@@ -119,6 +181,11 @@ export interface ZenithConfig {
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
   /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
   readonly databaseURI?: string;
+  /**
+   * Redis or LuxDB for the cache piece (`redis://[user:pass@]host:port[/db]`, `rediss://` for TLS). Without
+   * it the cache is in memory, per process. Unreachable at boot: production stops, development warns.
+   */
+  readonly cacheURI?: string;
 
   /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
   readonly aiConfig?: {
@@ -146,7 +213,6 @@ export interface ZenithConfig {
     readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
     readonly web3?: boolean; // Activa Web3Trait (Logins Crypto e IPFS)
     readonly federation?: boolean; // Activa FederationTrait (Replicación Activo-Activo CRDT)
-    readonly graph?: boolean; // Activa GraphAdapter (Neo4j para relaciones complejas)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
@@ -318,6 +384,8 @@ export interface DatabaseAdapter {
     conditions: Record<string, unknown>,
     data: Partial<ZenithObject>,
   ): Promise<ZenithObject | null>;
+  /** A cheap round trip to the database, for readiness probes. Throws if it does not answer. */
+  ping?(): Promise<void>;
   /** Lists the names of the existing classes (collections), when the engine supports it. */
   listClasses?(): Promise<string[]>;
   /** Deletes the object `objectId` from `collection`. */
@@ -363,20 +431,31 @@ export interface MailAdapter {
   }): Promise<void>;
 }
 
+/** Who searches, as the CRUD sees it (crud.guard.ts `Caller`). */
+export interface SearchCaller {
+  master: boolean;
+  user: { objectId: string; roles: string[] } | null;
+}
+
 export interface SearchAdapter {
   connect(uri: string): Promise<void>;
+  /** Indexes a document; an ACL-aware adapter also stores who may read it (from `document.ACL`). */
   indexDocument(index: string, id: string, document: any): Promise<void>;
+  /** With `options.caller` (not the master key), only the documents the caller may read. */
   search(
     index: string,
     query: Record<string, any>,
-    options?: { limit?: number; skip?: number },
+    options?: { limit?: number; skip?: number; caller?: SearchCaller },
   ): Promise<any[]>;
   vectorSearch(
     index: string,
     vectorField: string,
     vector: number[],
     limit?: number,
+    caller?: SearchCaller,
   ): Promise<any[]>;
+  /** Declares the field the read-ACL filter uses (OpenSearch: `_readers` as `keyword`). */
+  ensureAclMapping?(index: string): Promise<void>;
   deleteDocument(index: string, id: string): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -385,12 +464,6 @@ export interface EventBusAdapter {
   connect(brokers: string[]): Promise<void>;
   publish(topic: string, event: { type: string; payload: any; timestamp: Date }): Promise<void>;
   subscribe(topic: string, handler: (event: any) => Promise<void>): Promise<void>;
-  disconnect(): Promise<void>;
-}
-
-export interface GraphAdapter {
-  connect(uri: string, user: string, pass: string): Promise<void>;
-  runCypher(query: string, params?: Record<string, any>): Promise<any[]>;
   disconnect(): Promise<void>;
 }
 

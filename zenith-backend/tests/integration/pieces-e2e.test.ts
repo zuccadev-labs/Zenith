@@ -249,12 +249,13 @@ Deno.test({
         ),
       );
       assertEquals(up.status, 201, await up.clone().text());
-      const signed = await api("GET", "/zen/files/informe.txt/url?expiresIn=600");
+      // Stored under a random prefix, as Parse does: the answer names it.
+      const stored = encodeURIComponent((await up.json()).name);
+      const signed = await api("GET", `/zen/files/${stored}/url?expiresIn=600`);
       assertEquals(signed.status, 200, JSON.stringify(signed.body));
+      // A signed URL is opened as is: no headers, the app id travels in the URL.
       const anon = async (path: string) => {
-        const req = new Request(`http://zenith.test${path}`, {
-          headers: { "X-Parse-Application-Id": appId },
-        });
+        const req = new Request(path.startsWith("http") ? path : `http://zenith.test${path}`);
         (req as any).__socketAddr = { hostname: "203.0.113.70" }; // anyone, from anywhere, no key
         return await app.handler!(req);
       };
@@ -273,12 +274,12 @@ Deno.test({
         "expired",
       );
       assertEquals(
-        (await anon("/files/informe.txt")).status,
+        (await anon(`/files/${stored}?appId=${appId}`)).status,
         401,
         "without a signature the file is master-only",
       );
       assertEquals(
-        (await api("GET", "/zen/files/informe.txt/url?expiresIn=99999999")).status,
+        (await api("GET", `/zen/files/${stored}/url?expiresIn=99999999`)).status,
         400,
         "at most 7 days",
       );

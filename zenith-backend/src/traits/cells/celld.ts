@@ -398,6 +398,37 @@ export interface CelldClientOptions {
   timeoutMs?: number;
 }
 
+/** Whether `host` (a URL hostname) is this machine: `localhost`, `*.localhost`, 127.0.0.0/8 or ::1. */
+function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h.endsWith(".localhost") || h === "::1" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/**
+ * Checks the celld URL: `https`, or plain `http` only to loopback, since every call carries the bearer
+ * token. Returns it without trailing slashes.
+ */
+export function checkCelldUrl(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new CellError("bad_request", `cells.celld.url is not a URL: ${url}`);
+  }
+  if (u.protocol === "http:" && !isLoopbackHost(u.hostname)) {
+    throw new CellError(
+      "bad_request",
+      `cells.celld.url must use https: the token would travel in clear text to ${u.hostname} ` +
+        "(plain http is accepted only for localhost and loopback addresses)",
+    );
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw new CellError("bad_request", `cells.celld.url must be https, not ${u.protocol}`);
+  }
+  return url.replace(/\/+$/, "");
+}
+
 /** The HTTP client of the cells deployed to celld. */
 export class CelldCellsClient {
   readonly #o: Required<CelldClientOptions>;
@@ -406,30 +437,49 @@ export class CelldCellsClient {
     if (!options.url || !options.token) {
       throw new CellError("bad_request", "the celld client needs url and token");
     }
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new CellError("bad_request", "cells.celld.timeoutMs must be a positive number of ms");
+    }
     this.#o = {
       fetch: globalThis.fetch.bind(globalThis),
-      timeoutMs: 30_000,
       ...options,
-      url: options.url.replace(/\/+$/, ""),
+      timeoutMs,
+      url: checkCelldUrl(options.url),
     };
   }
 
-  #call(path: string, init: RequestInit = {}): Promise<Response> {
+  /**
+   * One request to the Worker. Not reaching celld is a gateway failure (502 `remote`, 504 `timeout`), not
+   * a bad request: before, fetch's TypeError reached the routes as 400 `bad_request`.
+   */
+  async #call(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${this.#o.token}`);
-    return this.#o.fetch(`${this.#o.url}/__zenith/cells/${path}`, {
-      ...init,
-      headers,
-      signal: init.signal ?? AbortSignal.timeout(this.#o.timeoutMs),
-    });
+    try {
+      return await this.#o.fetch(`${this.#o.url}/__zenith/cells/${path}`, {
+        ...init,
+        headers,
+        signal: init.signal ?? AbortSignal.timeout(this.#o.timeoutMs),
+      });
+    } catch (e) {
+      const name = (e as Error)?.name;
+      if (name === "TimeoutError") {
+        throw new CellError("timeout", `celld did not answer within ${this.#o.timeoutMs} ms`);
+      }
+      if (name === "AbortError") throw e;
+      throw new CellError("remote", `celld is unreachable: ${(e as Error)?.message ?? e}`);
+    }
   }
 
   async #json(path: string, init?: RequestInit): Promise<any> {
     const r = await this.#call(path, init);
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
+      // A 401 or 503 from the Worker means Zenith's token or celld's setup is wrong: a server-side failure
+      // (502), not the caller's (it used to be 400). A missing binding or cell keeps its 404.
       throw new CellError(
-        r.status === 401 ? "bad_request" : "remote",
+        r.status === 404 ? "not_found" : "remote",
         `celld ${r.status}: ${body.error ?? "error"}`,
       );
     }

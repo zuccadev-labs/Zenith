@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * AI agent layer: multi-provider LLM access (Anthropic, OpenAI, Ollama), tool-calling registry, ReAct loop, conversation memory, prompt templates, cost tracking.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithAI
  * @barrits-summary ZenithAI
  * @barrits-provides ai-routes, ai, aiProvider
  * @barrits-consumes db
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const AITrait = createTraitDescriptor({
   name: "ZenithAI",
   provides: ["ai-routes", "ai", "aiProvider"],
@@ -130,7 +131,7 @@ export const AITrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/ai/chat",
-        _openapi: { summary: "Send a chat completion request" },
+        _openapi: { summary: "Envía una petición de chat a un modelo" },
         handler: async (req: Request) => {
           const body = await req.json() as { provider: string; messages: any[]; options?: any };
           const result = await traitApi.chat(body.provider, body.messages, body.options);
@@ -143,7 +144,7 @@ export const AITrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/ai/rag",
-        _openapi: { summary: "Retrieval-Augmented Generation" },
+        _openapi: { summary: "Responde con generación aumentada por recuperación (RAG)" },
         handler: async (req: Request) => {
           const body = await req.json() as { provider: string; query: string; collection?: string };
           const result = await traitApi.rag(body.provider, body.query, {

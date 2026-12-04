@@ -1,7 +1,10 @@
 /**
  * Secrets facade over HashiCorp Vault (with KV/PKI/Transit), with in-memory TTL cache, automatic rotation hooks, audit trail integration.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithSecrets
  * @barrits-summary ZenithSecrets
  * @barrits-provides secrets-routes, secrets, secretStore
  * @barrits-consumes
@@ -10,8 +13,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const SecretsTrait = createTraitDescriptor({
   name: "ZenithSecrets",
   provides: ["secrets-routes", "secrets", "secretStore"],

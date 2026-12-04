@@ -1,4 +1,3 @@
-// deno-lint-ignore-file no-unused-vars
 /**
  * Enterprise CRM Trait — CRUD completo para los módulos de negocio CRM.
  *
@@ -10,17 +9,30 @@
  *   - Contact, Lead, Deal, Account, Pipeline, Campaign → MongoDB (documentos)
  *   - Activity                                         → ScyllaDB (stream de eventos)
  *   - CRM_Insight                                      → VectorDB (embeddings IA / RAG)
- *
- * @barrits-trait
- * @barrits-summary ZenithCRMTrait
- * @barrits-provides crm_routes, crm
- * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { applyFields } from "../../core/cloud-schema.ts";
+import { type FieldRules, pickFields } from "../../core/fields.ts";
+import {
+  defineTraitClasses,
+  errRes,
+  jsonRes,
+  pathParams,
+  queryParams,
+} from "../../core/trait-utils.ts";
+import {
+  type Access,
+  accessOf,
+  canWrite,
+  checkWorkspace,
+  isOwner,
+  listQuery,
+  readQuery,
+  recordAcl,
+  recordFor,
+} from "../rest/owned-records.ts";
+import { aclBackfillMigration, aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 // ─── Schemas CRM (fuente de verdad única, registrados al crear el Trait) ───────
 
@@ -112,6 +124,7 @@ const CRM_SCHEMAS = {
       lead: { type: "Pointer", targetClass: "Lead" },
       deal: { type: "Pointer", targetClass: "Deal" },
       owner: { type: "Pointer", targetClass: "_User" },
+      date: { type: "Date" }, // when it happened (the system activities set it)
       dueAt: { type: "Date" },
       completedAt: { type: "Date" },
       notes: { type: "String", defaultValue: "" },
@@ -132,40 +145,109 @@ const CRM_SCHEMAS = {
   },
 } as const;
 
-// ─── Helper: parsear querystring con soporte `where` JSON ─────────────────────
-function parseQueryParams(url: URL): Record<string, any> {
-  const query: Record<string, any> = {};
-  url.searchParams.forEach((v, k) => {
-    try {
-      query[k] = k === "where" ? JSON.parse(v) : v;
-    } catch {
-      query[k] = v;
-    }
-  });
-  return query;
-}
+// ─── Who may write what ───────────────────────────────────────────────────────
 
-// ─── Helper: extraer pathParams de una URL con patrón ─────────────────────────
-function matchPath(pattern: string, url: string): Record<string, string> | null {
-  const result = new URLPattern({ pathname: pattern }).exec(url);
-  return result ? (result.pathname.groups as Record<string, string>) : null;
-}
+const ACL_FIELD = { type: "json", maxBytes: 16 * 1024 } as const;
+const WORKSPACE_FIELD = { type: "string", max: 64, nullable: true } as const;
+const ID_FIELD = { type: "string", max: 64, nullable: true } as const;
+const MONEY = { type: "number", min: 0 } as const;
+const CURRENCY = { type: "string", max: 8 } as const;
 
-// ─── Helper: respuesta JSON estandarizada (Parse Server compat) ───────────────
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
+/**
+ * The fields a user may write on each CRM class. The server sets `owner` (the session user), the `ACL` the owner
+ * always keeps, `score` (lead scoring), `wonAt`/`lostAt` and the timestamps.
+ */
+export const CRM_RULES: Record<CrmClass, FieldRules> = {
+  Contact: {
+    name: { type: "string", max: 200 },
+    email: { type: "string", max: 320 },
+    phone: { type: "string", max: 64, nullable: true },
+    company: { type: "string", max: 200, nullable: true },
+    title: { type: "string", max: 200, nullable: true },
+    tags: { type: "strings", max: 50, maxLength: 100 },
+    source: { type: "enum", values: ["manual", "web", "import", "referral", "campaign"] },
+    notes: { type: "string", max: 10_000, nullable: true },
+    workspaceId: WORKSPACE_FIELD,
+    ACL: ACL_FIELD,
+  },
+  Lead: {
+    contactId: { type: "string", max: 64 },
+    stage: {
+      type: "enum",
+      values: ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"],
+    },
+    value: MONEY,
+    currency: CURRENCY,
+    probability: { type: "number", min: 0, max: 100 },
+    closeDate: { type: "date", nullable: true },
+    lostReason: { type: "string", max: 1000, nullable: true },
+    workspaceId: WORKSPACE_FIELD,
+    ACL: ACL_FIELD,
+  },
+  Deal: {
+    title: { type: "string", max: 200 },
+    stage: { type: "string", max: 64 },
+    pipeline: { type: "string", max: 64 },
+    amount: MONEY,
+    currency: CURRENCY,
+    closeDate: { type: "date", nullable: true },
+    workspaceId: WORKSPACE_FIELD,
+    ACL: ACL_FIELD,
+  },
+};
 
-function errorResponse(err: any): Response {
-  const status = typeof err?.httpStatus === "number" ? err.httpStatus : 500;
-  return new Response(
-    JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
-    { status, headers: { "content-type": "application/json" } },
-  );
-}
+/** The master key may also name the owner and write the derived fields. */
+const CRM_MASTER_RULES: Record<CrmClass, FieldRules> = {
+  Contact: { ...CRM_RULES.Contact, ownerId: ID_FIELD, score: { type: "number" } },
+  Lead: { ...CRM_RULES.Lead, ownerId: ID_FIELD, score: { type: "number" } },
+  Deal: {
+    ...CRM_RULES.Deal,
+    ownerId: ID_FIELD,
+    wonAt: { type: "date", nullable: true },
+    lostAt: { type: "date", nullable: true },
+  },
+};
+
+const CRM_REQUIRED: Record<CrmClass, string[]> = {
+  Contact: ["name", "email"],
+  Lead: ["contactId"],
+  Deal: ["title", "stage"],
+};
+
+/** What a user may send to convert a lead. */
+const CONVERT_RULES: FieldRules = {
+  dealTitle: { type: "string", max: 200 },
+  amount: MONEY,
+  pipeline: { type: "string", max: 64 },
+  stage: { type: "string", max: 64 },
+  closeDate: { type: "date", nullable: true },
+};
+
+type CrmClass = "Contact" | "Lead" | "Deal";
+
+/**
+ * Old CRM records get an ACL from their `owner` (read and write); a record without an owner stays the master
+ * key's. Registered when the migration trait is composed.
+ */
+export const crmOwnerAclMigration = aclBackfillMigration(
+  "crm_001_owner_acl",
+  "CRM",
+  () =>
+    ["Contact", "Lead", "Deal", "Account", "Activity"].map((className) => ({
+      className,
+      aclOf: (doc: Record<string, any>) => aclFor([userIdOf(doc, "owner")]),
+    })),
+);
+
+const LEAD_STAGE_SCORE: Record<string, number> = {
+  new: 10,
+  contacted: 25,
+  qualified: 50,
+  proposal: 70,
+  negotiation: 85,
+  won: 100,
+  lost: 0,
+};
 
 // ─── Trait Principal ──────────────────────────────────────────────────────────
 
@@ -173,12 +255,20 @@ function errorResponse(err: any): Response {
  * CRM trait: contacts, leads, deals, accounts, pipelines and campaigns, with lead qualification
  * and conversion, under `/zen/crm/*`. Documents go to the main database and activities to the
  * event store.
+ *
+ * @barrits-trait ZenithCRMTrait
+ * @barrits-summary ZenithCRMTrait
+ * @barrits-provides crm_routes, crm
+ * @barrits-consumes acl, cloud, db, telemetry
+ * @barrits-tags uses:events, uses:schema, uses:migrations
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCRMTrait",
   provides: ["crm_routes", "crm"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events"],
+  tags: ["uses:events", "uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
 
@@ -187,143 +277,280 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
-    const acl = deps.traits["acl"];
+    /** Creates with the class definition of CRM_SCHEMAS: its defaults, and its required fields (142). */
+    const createDoc = (className: keyof typeof CRM_SCHEMAS, doc: Record<string, any>) =>
+      Promise.resolve().then(() =>
+        db.create(className, applyFields(className, CRM_SCHEMAS[className].fields as any, doc))
+      );
     const cloud = deps.traits["cloud"];
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
-    // 1. Registrar schemas al inicializar el Trait (fuente de verdad única)
-    if (cloud?.defineSchema) {
-      for (const [className, def] of Object.entries(CRM_SCHEMAS)) {
-        cloud.defineSchema(className, (def as any).fields, (def as any).options);
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithCRMTrait", CRM_SCHEMAS);
+    // Records written before the routes were open to users get an ACL from their owner.
+    deps.traits["migrations"]?.register?.(crmOwnerAclMigration);
+
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // Routes are open to signed-in users (access user, no scope: an API key is a service, not an owner). Each
+    // Contact, Lead and Deal carries an ACL the server writes: its owner (the session user) reads and writes it,
+    // and the owner may add users and roles, or share it to a workspace where it is an active member that can
+    // write (admin or member). Members of that workspace read it; admins and members change it. Only the owner
+    // (or the master key) changes the ACL, the workspace or the owner. A record without an ACL is the master
+    // key's. A record the caller may not read is a 404.
+
+    const ownerPtr = (id: string) => ({ __type: "Pointer", className: "_User", objectId: id });
+    const ownerIdOf = (doc: any): string | null => userIdOf(doc ?? {}, "owner") ?? null;
+
+    /** The client fields of a write to `cls`, checked against its allowlist. */
+    const fieldsOf = (cls: CrmClass, body: unknown, a: Access, creating: boolean) =>
+      pickFields(
+        body,
+        a.caller.master ? CRM_MASTER_RULES[cls] : CRM_RULES[cls],
+        creating ? CRM_REQUIRED[cls] : [],
+      );
+
+    /** The contact a lead points at: one the caller may read (the master key: any id). */
+    const contactPtr = async (contactId: string, a: Access) => {
+      if (!a.caller.master) await recordFor(db, "Contact", contactId, a, "r");
+      return { __type: "Pointer", className: "Contact", objectId: contactId };
+    };
+
+    /** `owner`, `ACL` and `workspaceId` of a new record. */
+    const ownership = (cls: CrmClass, data: Record<string, any>, a: Access, ctx: any) => {
+      const { ACL: requested, workspaceId, ownerId, ...rest } = data;
+      const owner = a.caller.master
+        ? (ownerId ?? (ctx?.user?.objectId ? String(ctx.user.objectId) : null))
+        : a.caller.user!.objectId;
+      if (!owner && cls !== "Contact") {
+        throw ZenithErrors.validationFailed(`owner is required in a ${cls}.`);
       }
-      obs?.log?.(
-        "[CRMTrait] ✅ Schemas CRM registrados (Contact, Lead, Deal, Account, Pipeline, Campaign, Activity, CRM_Insight).",
+      checkWorkspace(a, workspaceId);
+      return {
+        rest,
+        set: {
+          ...(owner ? { owner: ownerPtr(owner) } : {}),
+          ACL: recordAcl(a, owner, requested),
+          ...(workspaceId ? { workspaceId } : {}),
+        },
+      };
+    };
+
+    /** The changes of an update to `existing`; sharing fields only from its owner. */
+    const changes = (data: Record<string, any>, existing: any, a: Access) => {
+      const { ACL: requested, workspaceId, ownerId, ...rest } = data;
+      const sharing = requested !== undefined || workspaceId !== undefined ||
+        ownerId !== undefined;
+      if (sharing && !isOwner(existing, a)) {
+        throw ZenithErrors.forbidden("Only the owner may change who sees this record.");
+      }
+      const patch: Record<string, any> = { ...rest };
+      const owner = ownerId !== undefined ? ownerId : ownerIdOf(existing);
+      if (ownerId !== undefined) patch.owner = ownerId ? ownerPtr(ownerId) : null;
+      if (requested !== undefined) {
+        patch.ACL = recordAcl(a, owner, requested);
+      } else if (ownerId) {
+        patch.ACL = { ...(existing.ACL ?? {}), [ownerId]: { r: true, w: true } };
+      }
+      if (workspaceId !== undefined) {
+        checkWorkspace(a, workspaceId);
+        patch.workspaceId = workspaceId;
+      }
+      return patch;
+    };
+
+    const hookCtx = (ctx: any) => ({ user: ctx?.user, master: !!ctx?.master });
+
+    /** A list of `cls` the caller may read, filtered and paged in the query. */
+    const list = async (cls: CrmClass, query: Record<string, any>, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      await cloud?.runBeforeFind?.(cls, { query, ...hookCtx(ctx) });
+      const { where, order, limit, skip } = listQuery(query);
+      const filtered = readQuery(where, a);
+      const results = await db.find(cls, filtered, { limit, skip, order });
+      await cloud?.runAfterFind?.(cls, { results, ...hookCtx(ctx) });
+      const resp: Record<string, any> = { results };
+      if (query.count === "1" || query.count === 1) {
+        resp.count = (await db.find(cls, filtered)).length;
+      }
+      return resp;
+    };
+
+    const getOne = async (cls: CrmClass, objectId: string, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      await cloud?.runBeforeFind?.(cls, { objectId, ...hookCtx(ctx) });
+      const obj = await recordFor(db, cls, objectId, a);
+      await cloud?.runAfterFind?.(cls, { object: obj, ...hookCtx(ctx) });
+      return obj;
+    };
+
+    const createOne = async (cls: CrmClass, body: unknown, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const data = fieldsOf(cls, body, a, true);
+      const { rest, set } = ownership(cls, data, a, ctx);
+      const object: Record<string, any> = { ...rest, ...set };
+      if (cls === "Lead") {
+        object.contact = await contactPtr(rest.contactId, a);
+        delete object.contactId;
+        object.stage ??= "new";
+      }
+      await cloud?.runBeforeSave?.(cls, { object, ...hookCtx(ctx) });
+      const created = await createDoc(cls, {
+        ...object,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      await cloud?.runAfterSave?.(cls, { object: created, ...hookCtx(ctx) });
+      if (events) events.emit(`CRM.${cls.toLowerCase()}Created`, created);
+      return created;
+    };
+
+    const updateOne = async (cls: CrmClass, objectId: string, body: unknown, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const existing = await recordFor(db, cls, objectId, a, "w");
+      const patch = changes(fieldsOf(cls, body, a, false), existing, a);
+      if (cls === "Lead" && patch.contactId !== undefined) {
+        patch.contact = await contactPtr(patch.contactId, a);
+        delete patch.contactId;
+      }
+      await cloud?.runBeforeSave?.(cls, {
+        object: { ...existing, ...patch },
+        original: existing,
+        ...hookCtx(ctx),
+      });
+      const updated = await db.update(cls, { objectId }, {
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      });
+      await cloud?.runAfterSave?.(cls, { object: updated, original: existing, ...hookCtx(ctx) });
+      if (events) {
+        events.emit(
+          `CRM.${cls.toLowerCase()}Updated`,
+          cls === "Deal" ? { objectId, changes: patch } : updated,
+        );
+      }
+      return updated;
+    };
+
+    const deleteOne = async (cls: CrmClass, objectId: string, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const existing = await recordFor(db, cls, objectId, a, "w");
+      await cloud?.runBeforeDelete?.(cls, { object: existing, ...hookCtx(ctx) });
+      await db.delete(cls, { objectId });
+      await cloud?.runAfterDelete?.(cls, { object: existing, ...hookCtx(ctx) });
+      if (events) events.emit(`CRM.${cls.toLowerCase()}Deleted`, { objectId });
+      return { success: true };
+    };
+
+    /**
+     * Lead scoring: (activityScore * 0.4) + (valueScore * 0.4) + (stageScore * 0.2). The score is derived, so a
+     * user who may change the lead may recompute it; the contact gets it only if that user may change the contact.
+     */
+    const qualifyLead = async (leadId: string, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const lead = await recordFor(db, "Lead", leadId, a, "w");
+      const activities = await db.find("Activity", { "lead.objectId": leadId });
+      const activityScore = Math.min(activities.length * 10, 100);
+      const valueScore = Math.min(((lead.value ?? 0) / 100_000) * 100, 100);
+      const stageScore = LEAD_STAGE_SCORE[lead.stage] ?? 0;
+      const finalScore = Math.round(activityScore * 0.4 + valueScore * 0.4 + stageScore * 0.2);
+      await db.update("Lead", { objectId: leadId }, {
+        score: finalScore,
+        updatedAt: new Date().toISOString(),
+      });
+      const contactId = lead.contact?.objectId;
+      if (contactId && canWrite(await db.read("Contact", contactId), a)) {
+        await db.update("Contact", { objectId: contactId }, { score: finalScore });
+      }
+      return { leadId, score: finalScore, breakdown: { activityScore, valueScore, stageScore } };
+    };
+
+    /**
+     * Converts a lead into a deal: the deal gets the lead's owner, ACL and workspace, and the lead moves to `won`
+     * only once the deal exists.
+     */
+    const convertLead = async (leadId: string, body: unknown, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const p = pickFields(body ?? {}, CONVERT_RULES);
+      const lead = await recordFor(db, "Lead", leadId, a, "w");
+      if (lead.stage === "won" || lead.stage === "lost") {
+        throw ZenithErrors.invalidRequest(`Lead ${leadId} is already '${lead.stage}'.`);
+      }
+      const deal = await createDoc("Deal", {
+        title: p.dealTitle ?? `Deal de Lead ${leadId}`,
+        owner: lead.owner,
+        pipeline: p.pipeline ?? "default",
+        stage: p.stage ?? "proposal",
+        amount: p.amount ?? lead.value,
+        currency: lead.currency ?? "USD",
+        closeDate: p.closeDate ?? lead.closeDate,
+        ...(lead.ACL ? { ACL: lead.ACL } : {}),
+        ...(lead.workspaceId ? { workspaceId: lead.workspaceId } : {}),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      if (lead.contact?.objectId) {
+        await db.update("Deal", { objectId: deal.objectId }, {
+          contacts: { __op: "AddRelation", objects: [lead.contact] },
+        });
+      }
+      await db.update("Lead", { objectId: leadId }, {
+        stage: "won",
+        updatedAt: new Date().toISOString(),
+      });
+      if (events) events.emit("CRM.leadConverted", { leadId, dealId: deal.objectId });
+      return { deal, leadId, converted: true };
+    };
+
+    /** Deals the caller may read, grouped by stage with their totals. */
+    const pipelineSummary = async (pipelineId: unknown, ctx: any) => {
+      const a = await accessOf(db, ctx);
+      const where: Record<string, any> = {};
+      if (typeof pipelineId === "string" && pipelineId) where.pipeline = pipelineId;
+      const deals = await db.find("Deal", readQuery(where, a));
+      const summary: Record<string, { count: number; totalAmount: number; deals: any[] }> = {};
+      for (const deal of deals) {
+        if (!summary[deal.stage]) summary[deal.stage] = { count: 0, totalAmount: 0, deals: [] };
+        summary[deal.stage].count++;
+        summary[deal.stage].totalAmount += deal.amount ?? 0;
+        summary[deal.stage].deals.push({
+          objectId: deal.objectId,
+          title: deal.title,
+          amount: deal.amount,
+        });
+      }
+      const stages = Object.entries(summary).map(([stage, data]) => ({
+        stage,
+        count: data.count,
+        totalAmount: parseFloat(data.totalAmount.toFixed(2)),
+        deals: data.deals,
+      }));
+      const grandTotal = stages.reduce((s, st) => s + st.totalAmount, 0);
+      return { stages, totalDeals: deals.length, grandTotal: parseFloat(grandTotal.toFixed(2)) };
+    };
+
+    // Cloud functions: master only through /functions (no validator), as before.
+    if (cloud?.define) {
+      cloud.define(
+        "crm_qualifyLead",
+        (request: any) => qualifyLead(request.params?.leadId, { master: true }),
+      );
+      cloud.define(
+        "crm_convertLeadToDeal",
+        (request: any) => {
+          const { leadId, ...rest } = request.params ?? {};
+          return convertLead(leadId, rest, { master: true });
+        },
+      );
+      cloud.define(
+        "crm_pipelineSummary",
+        (request: any) => pipelineSummary(request.params?.pipelineId, { master: true }),
       );
     }
 
-    // 2. Registrar Cloud Functions de negocio
-    if (cloud?.define) {
-      /**
-       * Lead Scoring: calcula score basado en actividades, valor y stage.
-       * Fórmula corporativa: (activityScore * 0.4) + (valueScore * 0.4) + (stageScore * 0.2)
-       */
-      cloud.define("crm_qualifyLead", async (request: any) => {
-        const { leadId } = request.params;
-        const lead = await db.read("Lead", leadId);
-        if (!lead) throw ZenithErrors.notFound("Lead", leadId);
-
-        const activities = await db.find("Activity", { "lead.objectId": leadId });
-        const activityScore = Math.min(activities.length * 10, 100);
-        const valueScore = Math.min(((lead.value ?? 0) / 100_000) * 100, 100);
-        const stageMap: Record<string, number> = {
-          new: 10,
-          contacted: 25,
-          qualified: 50,
-          proposal: 70,
-          negotiation: 85,
-          won: 100,
-          lost: 0,
-        };
-        const stageScore = stageMap[lead.stage] ?? 0;
-        const finalScore = Math.round(activityScore * 0.4 + valueScore * 0.4 + stageScore * 0.2);
-
-        await db.update("Lead", { objectId: leadId }, {
-          score: finalScore,
-          updatedAt: new Date().toISOString(),
-        });
-        if (lead.contact?.objectId) {
-          await db.update("Contact", { objectId: lead.contact.objectId }, { score: finalScore });
-        }
-        return { leadId, score: finalScore, breakdown: { activityScore, valueScore, stageScore } };
-      });
-
-      /**
-       * Convierte un Lead cualificado en un Deal.
-       * Atomicidad: si falla el insert del Deal, el Lead no cambia de stage.
-       */
-      cloud.define("crm_convertLeadToDeal", async (request: any) => {
-        const { leadId, dealTitle, amount, pipeline, stage, closeDate } = request.params;
-        const lead = await db.read("Lead", leadId);
-        if (!lead) throw ZenithErrors.notFound("Lead", leadId);
-        if (lead.stage === "won" || lead.stage === "lost") {
-          throw ZenithErrors.invalidRequest(`Lead ${leadId} ya está en estado '${lead.stage}'.`);
-        }
-
-        const deal = await db.create("Deal", {
-          title: dealTitle ?? `Deal de Lead ${leadId}`,
-          owner: lead.owner,
-          pipeline: pipeline ?? "default",
-          stage: stage ?? "proposal",
-          amount: amount ?? lead.value,
-          currency: lead.currency ?? "USD",
-          closeDate: closeDate ?? lead.closeDate,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-
-        // Relacionar el contacto del Lead al Deal (Parse Relation)
-        if (lead.contact?.objectId) {
-          await db.update("Deal", { objectId: deal.objectId }, {
-            contacts: { __op: "AddRelation", objects: [lead.contact] },
-          });
-        }
-
-        // Marcar Lead como ganado solo si el Deal se creó exitosamente
-        await db.update("Lead", { objectId: leadId }, {
-          stage: "won",
-          updatedAt: new Date().toISOString(),
-        });
-
-        if (events) events.emit("CRM.leadConverted", { leadId, dealId: deal.objectId });
-        return { deal, leadId, converted: true };
-      });
-
-      /**
-       * Pipeline Summary: deals agrupados por stage con totales financieros.
-       */
-      cloud.define("crm_pipelineSummary", async (request: any) => {
-        const { pipelineId } = request.params;
-        const where: Record<string, any> = {};
-        if (pipelineId) where.pipeline = pipelineId;
-
-        const deals = await db.find("Deal", where);
-        const summary: Record<string, { count: number; totalAmount: number; deals: any[] }> = {};
-        for (const deal of deals) {
-          if (!summary[deal.stage]) summary[deal.stage] = { count: 0, totalAmount: 0, deals: [] };
-          summary[deal.stage].count++;
-          summary[deal.stage].totalAmount += deal.amount ?? 0;
-          summary[deal.stage].deals.push({
-            objectId: deal.objectId,
-            title: deal.title,
-            amount: deal.amount,
-          });
-        }
-        const stages = Object.entries(summary).map(([stage, data]) => ({
-          stage,
-          count: data.count,
-          totalAmount: parseFloat(data.totalAmount.toFixed(2)),
-          deals: data.deals,
-        }));
-        const grandTotal = stages.reduce((s, st) => s + st.totalAmount, 0);
-        return { stages, totalDeals: deals.length, grandTotal: parseFloat(grandTotal.toFixed(2)) };
-      });
-    }
-
-    // 3. Registrar Cloud Triggers
+    // Cloud triggers
     if (cloud?.beforeSave) {
-      // Zero Trust: auto-asignar owner si viene de sesión autenticada
-      cloud.beforeSave("Contact", async (request: any) => {
-        if (!request.master && !request.object.owner && request.user?.objectId) {
-          request.object.owner = {
-            __type: "Pointer",
-            className: "_User",
-            objectId: request.user.objectId,
-          };
-        }
-      });
-
-      // AI Embeddings: generar insights vectoriales para RAG tras crear/actualizar Lead
+      // AI embeddings: insights for RAG after a Lead is saved
       cloud.afterSave("Lead", (request: any) => {
         const lead = request.object;
         // Fire-and-forget: no bloquea la respuesta HTTP
@@ -334,7 +561,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
             }`;
             const vector = cloud.getEmbeddings ? await cloud.getEmbeddings(text) : [0.1, 0.2, -0.1]; // mock dev fallback
 
-            await db.create("CRM_Insight", {
+            await createDoc("CRM_Insight", {
               entityId: lead.objectId,
               entityType: "Lead",
               vector_data: vector,
@@ -349,693 +576,249 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
-    // ─── 4. traitApi interno (patrón RestCrudTrait) ────────────────────────────
-    //
-    // Toda lógica de negocio vive aquí. Las rutas HTTP son thin wrappers
-    // que parsean la request, llaman a traitApi, y serialzan la respuesta.
-    // Esto permite reutilizar la lógica desde Cloud Functions, batch ops, etc.
-
     const traitApi = {
-      // ── Contact ──────────────────────────────────────────────────────────────
-
-      listContacts: async (query: Record<string, any>, ctx: any) => {
-        await cloud?.runBeforeFind?.("Contact", { query, user: ctx.user, master: ctx.master });
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        let results = await db.find("Contact", where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        const count = query.count === "1" ? results.length : undefined;
-        results = results.slice(skip, skip + limit);
-        await cloud?.runAfterFind?.("Contact", { results, user: ctx.user, master: ctx.master });
-        const resp: any = { results };
-        if (count !== undefined) resp.count = count;
-        return resp;
-      },
-
-      getContact: async (objectId: string, ctx: any) => {
-        await cloud?.runBeforeFind?.("Contact", { objectId, user: ctx.user, master: ctx.master });
-        const obj = await db.read("Contact", objectId);
-        if (!obj) throw ZenithErrors.notFound("Contact", objectId);
-        if (!ctx.master && obj.ACL && !acl?.checkRead(obj.ACL, ctx.user)) {
-          throw ZenithErrors.forbidden();
-        }
-        await cloud?.runAfterFind?.("Contact", { object: obj, user: ctx.user, master: ctx.master });
-        return obj;
-      },
-
+      listContacts: (query: Record<string, any>, ctx: any) => list("Contact", query, ctx),
+      getContact: (objectId: string, ctx: any) => getOne("Contact", objectId, ctx),
       createContact: async (data: Record<string, any>, ctx: any) => {
-        if (!data.name || !data.email) {
-          throw ZenithErrors.validationFailed("name y email son obligatorios.");
-        }
-        // Autocleanup: assignar owner si viene de sesión
-        if (!data.owner && ctx.user?.objectId) {
-          data.owner = { __type: "Pointer", className: "_User", objectId: ctx.user.objectId };
-        }
-        await cloud?.runBeforeSave?.("Contact", {
-          object: data,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        const created = await db.create("Contact", {
-          ...data,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-        // Registrar activity en ScyllaDB (fire-and-forget)
-        db.create("Activity", {
+        const created = await createOne("Contact", data, ctx);
+        // The activity stream entry is seen like the contact (fire-and-forget).
+        createDoc("Activity", {
           type: "system",
           subject: `Contacto creado: ${created.name}`,
           contact: { __type: "Pointer", className: "Contact", objectId: created.objectId },
           date: new Date().toISOString(),
+          ...(created.owner ? { owner: created.owner } : {}),
+          ...(created.ACL ? { ACL: created.ACL } : {}),
+          ...(created.workspaceId ? { workspaceId: created.workspaceId } : {}),
         }).catch((e: Error) => obs?.warn?.(`[CRMTrait] Activity stream failed: ${e.message}`));
-        await cloud?.runAfterSave?.("Contact", {
-          object: created,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.contactCreated", created);
         return created;
       },
+      updateContact: (objectId: string, data: Record<string, any>, ctx: any) =>
+        updateOne("Contact", objectId, data, ctx),
+      deleteContact: (objectId: string, ctx: any) => deleteOne("Contact", objectId, ctx),
 
-      updateContact: async (objectId: string, data: Record<string, any>, ctx: any) => {
-        const existing = await db.read("Contact", objectId);
-        if (!existing) throw ZenithErrors.notFound("Contact", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        await cloud?.runBeforeSave?.("Contact", {
-          object: { ...existing, ...data },
-          original: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        const updated = await db.update("Contact", { objectId }, {
-          ...data,
-          updatedAt: new Date().toISOString(),
-        });
-        await cloud?.runAfterSave?.("Contact", {
-          object: updated,
-          original: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.contactUpdated", updated);
-        return updated;
-      },
+      listLeads: (query: Record<string, any>, ctx: any) => list("Lead", query, ctx),
+      getLead: (objectId: string, ctx: any) => getOne("Lead", objectId, ctx),
+      createLead: (data: Record<string, any>, ctx: any) => createOne("Lead", data, ctx),
+      updateLead: (objectId: string, data: Record<string, any>, ctx: any) =>
+        updateOne("Lead", objectId, data, ctx),
+      deleteLead: (objectId: string, ctx: any) => deleteOne("Lead", objectId, ctx),
+      qualifyLead,
+      convertLead,
 
-      deleteContact: async (objectId: string, ctx: any) => {
-        const existing = await db.read("Contact", objectId);
-        if (!existing) throw ZenithErrors.notFound("Contact", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        await cloud?.runBeforeDelete?.("Contact", {
-          object: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        await db.delete("Contact", { objectId });
-        await cloud?.runAfterDelete?.("Contact", {
-          object: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.contactDeleted", { objectId });
-        return { success: true };
-      },
-
-      // ── Lead ─────────────────────────────────────────────────────────────────
-
-      listLeads: async (query: Record<string, any>, ctx: any) => {
-        await cloud?.runBeforeFind?.("Lead", { query, user: ctx.user, master: ctx.master });
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        let results = await db.find("Lead", where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        results = results.slice(skip, skip + limit);
-        await cloud?.runAfterFind?.("Lead", { results, user: ctx.user, master: ctx.master });
-        return { results };
-      },
-
-      getLead: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Lead", objectId);
-        if (!obj) throw ZenithErrors.notFound("Lead", objectId);
-        if (!ctx.master && obj.ACL && !acl?.checkRead(obj.ACL, ctx.user)) {
-          throw ZenithErrors.forbidden();
-        }
-        return obj;
-      },
-
-      createLead: async (data: Record<string, any>, ctx: any) => {
-        if (!data.contactId && !data.contact) {
-          throw ZenithErrors.validationFailed("contactId es obligatorio para crear un Lead.");
-        }
-        // Normalizar Pointer
-        const contact = data.contact ??
-          { __type: "Pointer", className: "Contact", objectId: data.contactId };
-        const owner = data.owner ??
-          (ctx.user
-            ? { __type: "Pointer", className: "_User", objectId: ctx.user.objectId }
-            : undefined);
-        if (!owner) throw ZenithErrors.validationFailed("owner es obligatorio en un Lead.");
-        delete data.contactId; // no persistir campo auxiliar
-        await cloud?.runBeforeSave?.("Lead", {
-          object: { ...data, contact, owner },
-          user: ctx.user,
-          master: ctx.master,
-        });
-        const created = await db.create("Lead", {
-          ...data,
-          contact,
-          owner,
-          stage: data.stage ?? "new",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-        await cloud?.runAfterSave?.("Lead", {
-          object: created,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.leadCreated", created);
-        return created;
-      },
-
-      updateLead: async (objectId: string, data: Record<string, any>, ctx: any) => {
-        const existing = await db.read("Lead", objectId);
-        if (!existing) throw ZenithErrors.notFound("Lead", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        await cloud?.runBeforeSave?.("Lead", {
-          object: { ...existing, ...data },
-          original: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        const updated = await db.update("Lead", { objectId }, {
-          ...data,
-          updatedAt: new Date().toISOString(),
-        });
-        await cloud?.runAfterSave?.("Lead", {
-          object: updated,
-          original: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.leadUpdated", updated);
-        return updated;
-      },
-
-      deleteLead: async (objectId: string, ctx: any) => {
-        const existing = await db.read("Lead", objectId);
-        if (!existing) throw ZenithErrors.notFound("Lead", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        await cloud?.runBeforeDelete?.("Lead", {
-          object: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        await db.delete("Lead", { objectId });
-        await cloud?.runAfterDelete?.("Lead", {
-          object: existing,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.leadDeleted", { objectId });
-        return { success: true };
-      },
-
-      // ── Deal ─────────────────────────────────────────────────────────────────
-
-      listDeals: async (query: Record<string, any>, ctx: any) => {
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        let results = await db.find("Deal", where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        results = results.slice(skip, skip + limit);
-        return { results };
-      },
-
-      getDeal: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Deal", objectId);
-        if (!obj) throw ZenithErrors.notFound("Deal", objectId);
-        return obj;
-      },
-
-      createDeal: async (data: Record<string, any>, ctx: any) => {
-        if (!data.title || !data.stage) {
-          throw ZenithErrors.validationFailed("title y stage son obligatorios para crear un Deal.");
-        }
-        const owner = data.owner ??
-          (ctx.user
-            ? { __type: "Pointer", className: "_User", objectId: ctx.user.objectId }
-            : undefined);
-        if (!owner) throw ZenithErrors.validationFailed("owner es obligatorio en un Deal.");
-        await cloud?.runBeforeSave?.("Deal", {
-          object: { ...data, owner },
-          user: ctx.user,
-          master: ctx.master,
-        });
-        const created = await db.create("Deal", {
-          ...data,
-          owner,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-        await cloud?.runAfterSave?.("Deal", {
-          object: created,
-          user: ctx.user,
-          master: ctx.master,
-        });
-        if (events) events.emit("CRM.dealCreated", created);
-        return created;
-      },
-
-      updateDeal: async (objectId: string, data: Record<string, any>, ctx: any) => {
-        const existing = await db.read("Deal", objectId);
-        if (!existing) throw ZenithErrors.notFound("Deal", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        const updated = await db.update("Deal", { objectId }, {
-          ...data,
-          updatedAt: new Date().toISOString(),
-        });
-        if (events) events.emit("CRM.dealUpdated", { objectId, changes: data });
-        return updated;
-      },
-
-      deleteDeal: async (objectId: string, ctx: any) => {
-        const existing = await db.read("Deal", objectId);
-        if (!existing) throw ZenithErrors.notFound("Deal", objectId);
-        if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
-        await db.delete("Deal", { objectId });
-        if (events) events.emit("CRM.dealDeleted", { objectId });
-        return { success: true };
-      },
+      listDeals: (query: Record<string, any>, ctx: any) => list("Deal", query, ctx),
+      getDeal: (objectId: string, ctx: any) => getOne("Deal", objectId, ctx),
+      createDeal: (data: Record<string, any>, ctx: any) => createOne("Deal", data, ctx),
+      updateDeal: (objectId: string, data: Record<string, any>, ctx: any) =>
+        updateOne("Deal", objectId, data, ctx),
+      deleteDeal: (objectId: string, ctx: any) => deleteOne("Deal", objectId, ctx),
+      pipelineSummary,
     };
 
-    // ─── 5. Rutas HTTP (thin wrappers sobre traitApi) ──────────────────────────
-    //   Descubiertas automáticamente por buildDynamicRouter ya que la key
-    //   termina en "_routes" y es un Array con { method, path, handler }.
+    // ─── HTTP routes (thin wrappers over traitApi) ─────────────────────────────
+
+    const idParam = (name: string) => [{
+      name,
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    }];
+    const LIST_PARAMS = [
+      { name: "limit", in: "query", schema: { type: "integer", default: 100 } },
+      { name: "skip", in: "query", schema: { type: "integer", default: 0 } },
+      { name: "order", in: "query", schema: { type: "string" } },
+      { name: "where", in: "query", schema: { type: "string", description: "JSON de filtros" } },
+      { name: "count", in: "query", schema: { type: "string", enum: ["1"] } },
+    ];
+
+    /** The five CRUD routes of one class under `/zen/crm/<plural>`. */
+    const crud = (
+      cls: CrmClass,
+      plural: string,
+      label: { one: string; all: string },
+      requestSchema: any,
+    ) => {
+      const base = `/zen/crm/${plural}`;
+      const one = `${base}/:objectId`;
+      const id = (req: Request) => pathParams(one, req.url)!.objectId;
+      return [
+        {
+          access: "user" as const,
+          method: "GET" as const,
+          path: base,
+          _openapi: {
+            summary: `Lista ${label.all}`,
+            description:
+              "Los que el usuario puede leer. Soporta: limit, skip, order, where (JSON), count=1.",
+            tags: ["CRM"],
+            parameters: LIST_PARAMS,
+          },
+          handler: async (req: Request, ctx: any) => {
+            try {
+              return jsonRes(await list(cls, queryParams(new URL(req.url)), ctx));
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+        {
+          access: "user" as const,
+          method: "GET" as const,
+          path: one,
+          _openapi: {
+            summary: `Lee ${label.one}`,
+            tags: ["CRM"],
+            parameters: idParam("objectId"),
+          },
+          handler: async (req: Request, ctx: any) => {
+            try {
+              return jsonRes(await getOne(cls, id(req), ctx));
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+        {
+          access: "user" as const,
+          method: "POST" as const,
+          path: base,
+          _openapi: {
+            summary: `Crea ${label.one}`,
+            tags: ["CRM"],
+            requestBody: {
+              required: true,
+              content: { "application/json": { schema: requestSchema } },
+            },
+          },
+          handler: async (req: Request, ctx: any) => {
+            try {
+              const body = await req.json();
+              const created = cls === "Contact"
+                ? await traitApi.createContact(body, ctx)
+                : await createOne(cls, body, ctx);
+              return jsonRes(created, 201);
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+        {
+          access: "user" as const,
+          method: "PUT" as const,
+          path: one,
+          _openapi: {
+            summary: `Actualiza ${label.one}`,
+            tags: ["CRM"],
+            parameters: idParam("objectId"),
+            requestBody: { content: { "application/json": { schema: requestSchema } } },
+          },
+          handler: async (req: Request, ctx: any) => {
+            try {
+              return jsonRes(await updateOne(cls, id(req), await req.json(), ctx));
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+        {
+          access: "user" as const,
+          method: "DELETE" as const,
+          path: one,
+          _openapi: {
+            summary: `Borra ${label.one}`,
+            tags: ["CRM"],
+            parameters: idParam("objectId"),
+          },
+          handler: async (req: Request, ctx: any) => {
+            try {
+              await deleteOne(cls, id(req), ctx);
+              return new Response(null, { status: 204 });
+            } catch (e) {
+              return errRes(e);
+            }
+          },
+        },
+      ];
+    };
+
+    const sharing = {
+      workspaceId: { type: "string", nullable: true },
+      ACL: { type: "object", additionalProperties: true },
+    };
 
     const crm_routes = [
-      // ── Contacts ────────────────────────────────────────────────────────────
-
+      ...crud("Contact", "contacts", { one: "un contacto", all: "los contactos" }, {
+        type: "object",
+        required: ["name", "email"],
+        additionalProperties: false,
+        properties: {
+          name: { type: "string" },
+          email: { type: "string" },
+          phone: { type: "string" },
+          company: { type: "string" },
+          title: { type: "string" },
+          tags: { type: "array", items: { type: "string" } },
+          source: { type: "string" },
+          notes: { type: "string" },
+          ...sharing,
+        },
+      }),
+      ...crud("Lead", "leads", { one: "un lead", all: "los leads" }, {
+        type: "object",
+        required: ["contactId"],
+        additionalProperties: false,
+        properties: {
+          contactId: { type: "string" },
+          stage: { type: "string" },
+          value: { type: "number" },
+          currency: { type: "string" },
+          probability: { type: "number" },
+          closeDate: { type: "string", format: "date-time" },
+          lostReason: { type: "string" },
+          ...sharing,
+        },
+      }),
       {
-        method: "GET" as const,
-        path: "/zen/crm/contacts",
-        _openapi: {
-          summary: "Listar Contactos CRM",
-          description:
-            "Retorna todos los contactos. Soporta: limit, skip, order, where (JSON), count=1.",
-          tags: ["CRM"],
-          parameters: [
-            { name: "limit", in: "query", schema: { type: "integer", default: 100 } },
-            { name: "skip", in: "query", schema: { type: "integer", default: 0 } },
-            { name: "order", in: "query", schema: { type: "string" } },
-            {
-              name: "where",
-              in: "query",
-              schema: { type: "string", description: "JSON de filtros" },
-            },
-            { name: "count", in: "query", schema: { type: "string", enum: ["1"] } },
-          ],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const result = await traitApi.listContacts(parseQueryParams(new URL(req.url)), ctx);
-            return jsonResponse(result);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "GET" as const,
-        path: "/zen/crm/contacts/:objectId",
-        _openapi: {
-          summary: "Obtener Contacto por ID",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/contacts/:objectId", req.url);
-            if (!params?.objectId) {
-              return errorResponse(ZenithErrors.invalidRequest("objectId requerido."));
-            }
-            const result = await traitApi.getContact(params.objectId, ctx);
-            return jsonResponse(result);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "POST" as const,
-        path: "/zen/crm/contacts",
-        _openapi: {
-          summary: "Crear Contacto CRM",
-          description: "Crea un contacto. Requiere: name, email.",
-          tags: ["CRM"],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["name", "email"],
-                  properties: {
-                    name: { type: "string" },
-                    email: { type: "string" },
-                    phone: { type: "string" },
-                    company: { type: "string" },
-                  },
-                },
-              },
-            },
-          },
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const body = await req.json();
-            const created = await traitApi.createContact(body, ctx);
-            return jsonResponse(created, 201);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "PUT" as const,
-        path: "/zen/crm/contacts/:objectId",
-        _openapi: {
-          summary: "Actualizar Contacto CRM",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-          requestBody: {
-            content: {
-              "application/json": { schema: { type: "object", additionalProperties: true } },
-            },
-          },
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/contacts/:objectId", req.url);
-            if (!params?.objectId) {
-              return errorResponse(ZenithErrors.invalidRequest("objectId requerido."));
-            }
-            const body = await req.json();
-            const updated = await traitApi.updateContact(params.objectId, body, ctx);
-            return jsonResponse(updated);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "DELETE" as const,
-        path: "/zen/crm/contacts/:objectId",
-        _openapi: {
-          summary: "Eliminar Contacto CRM",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/contacts/:objectId", req.url);
-            if (!params?.objectId) {
-              return errorResponse(ZenithErrors.invalidRequest("objectId requerido."));
-            }
-            await traitApi.deleteContact(params.objectId, ctx);
-            return new Response(null, { status: 204 });
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      // ── Leads ────────────────────────────────────────────────────────────────
-
-      {
-        method: "GET" as const,
-        path: "/zen/crm/leads",
-        _openapi: { summary: "Listar Leads CRM", tags: ["CRM"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            return jsonResponse(await traitApi.listLeads(parseQueryParams(new URL(req.url)), ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "GET" as const,
-        path: "/zen/crm/leads/:objectId",
-        _openapi: {
-          summary: "Obtener Lead por ID",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/leads/:objectId", req.url);
-            return jsonResponse(await traitApi.getLead(params!.objectId, ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "POST" as const,
-        path: "/zen/crm/leads",
-        _openapi: {
-          summary: "Crear Lead CRM",
-          description: "Requiere: contactId, owner (o sesión activa).",
-          tags: ["CRM"],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["contactId"],
-                  properties: {
-                    contactId: { type: "string" },
-                    value: { type: "number" },
-                    stage: { type: "string" },
-                  },
-                },
-              },
-            },
-          },
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const body = await req.json();
-            return jsonResponse(await traitApi.createLead(body, ctx), 201);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "PUT" as const,
-        path: "/zen/crm/leads/:objectId",
-        _openapi: {
-          summary: "Actualizar Lead CRM",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/leads/:objectId", req.url);
-            const body = await req.json();
-            return jsonResponse(await traitApi.updateLead(params!.objectId, body, ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "DELETE" as const,
-        path: "/zen/crm/leads/:objectId",
-        _openapi: {
-          summary: "Eliminar Lead CRM",
-          tags: ["CRM"],
-          parameters: [{
-            name: "objectId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          }],
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/leads/:objectId", req.url);
-            await traitApi.deleteLead(params!.objectId, ctx);
-            return new Response(null, { status: 204 });
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      // ── Lead Actions ─────────────────────────────────────────────────────────
-
-      {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/crm/leads/:leadId/qualify",
         _openapi: {
-          summary: "Calificar Lead (Lead Scoring)",
+          summary: "Califica un lead",
+          description: "Recalcula la puntuación; pide poder cambiar el lead.",
           tags: ["CRM"],
-          parameters: [{ name: "leadId", in: "path", required: true, schema: { type: "string" } }],
+          parameters: idParam("leadId"),
         },
         handler: async (req: Request, ctx: any) => {
           try {
-            const params = matchPath("/zen/crm/leads/:leadId/qualify", req.url);
-            const result = await cloud?.run?.("crm_qualifyLead", { leadId: params!.leadId }, {
-              master: ctx.master,
-              user: ctx.user,
-            });
-            return jsonResponse(result);
+            const p = pathParams("/zen/crm/leads/:leadId/qualify", req.url)!;
+            return jsonRes(await qualifyLead(p.leadId, ctx));
           } catch (e) {
-            return errorResponse(e);
+            return errRes(e);
           }
         },
       },
-
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/crm/leads/:leadId/convert",
         _openapi: {
-          summary: "Convertir Lead a Deal",
-          description: "Convierte un Lead cualificado en un Deal. El Lead pasa a stage 'won'.",
+          summary: "Convierte un lead en un deal",
+          description:
+            "Convierte un Lead en un Deal con el mismo dueño, ACL y workspace. El Lead pasa a stage 'won'.",
           tags: ["CRM"],
-          parameters: [{ name: "leadId", in: "path", required: true, schema: { type: "string" } }],
+          parameters: idParam("leadId"),
           requestBody: {
             content: {
               "application/json": {
                 schema: {
                   type: "object",
+                  additionalProperties: false,
                   properties: {
                     dealTitle: { type: "string" },
                     amount: { type: "number" },
                     pipeline: { type: "string" },
-                  },
-                },
-              },
-            },
-          },
-        },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/leads/:leadId/convert", req.url);
-            const body = await req.json();
-            const result = await cloud?.run?.("crm_convertLeadToDeal", {
-              leadId: params!.leadId,
-              ...body,
-            }, { master: true, user: ctx.user });
-            return jsonResponse(result);
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      // ── Deals ────────────────────────────────────────────────────────────────
-
-      {
-        method: "GET" as const,
-        path: "/zen/crm/deals",
-        _openapi: { summary: "Listar Deals CRM", tags: ["CRM"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            return jsonResponse(await traitApi.listDeals(parseQueryParams(new URL(req.url)), ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "GET" as const,
-        path: "/zen/crm/deals/:objectId",
-        _openapi: { summary: "Obtener Deal por ID", tags: ["CRM"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/deals/:objectId", req.url);
-            return jsonResponse(await traitApi.getDeal(params!.objectId, ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      {
-        method: "POST" as const,
-        path: "/zen/crm/deals",
-        _openapi: {
-          summary: "Crear Deal CRM",
-          tags: ["CRM"],
-          requestBody: {
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["title", "stage"],
-                  properties: {
-                    title: { type: "string" },
                     stage: { type: "string" },
-                    amount: { type: "number" },
+                    closeDate: { type: "string", format: "date-time" },
                   },
                 },
               },
@@ -1044,61 +827,44 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
         handler: async (req: Request, ctx: any) => {
           try {
-            return jsonResponse(await traitApi.createDeal(await req.json(), ctx), 201);
+            const p = pathParams("/zen/crm/leads/:leadId/convert", req.url)!;
+            const text = await req.text();
+            return jsonRes(await convertLead(p.leadId, text ? JSON.parse(text) : {}, ctx));
           } catch (e) {
-            return errorResponse(e);
+            return errRes(e);
           }
         },
       },
-
-      {
-        method: "PUT" as const,
-        path: "/zen/crm/deals/:objectId",
-        _openapi: { summary: "Actualizar Deal CRM", tags: ["CRM"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/deals/:objectId", req.url);
-            return jsonResponse(await traitApi.updateDeal(params!.objectId, await req.json(), ctx));
-          } catch (e) {
-            return errorResponse(e);
-          }
+      ...crud("Deal", "deals", { one: "un deal", all: "los deals" }, {
+        type: "object",
+        required: ["title", "stage"],
+        additionalProperties: false,
+        properties: {
+          title: { type: "string" },
+          stage: { type: "string" },
+          pipeline: { type: "string" },
+          amount: { type: "number" },
+          currency: { type: "string" },
+          closeDate: { type: "string", format: "date-time" },
+          ...sharing,
         },
-      },
-
+      }),
       {
-        method: "DELETE" as const,
-        path: "/zen/crm/deals/:objectId",
-        _openapi: { summary: "Eliminar Deal CRM", tags: ["CRM"] },
-        handler: async (req: Request, ctx: any) => {
-          try {
-            const params = matchPath("/zen/crm/deals/:objectId", req.url);
-            await traitApi.deleteDeal(params!.objectId, ctx);
-            return new Response(null, { status: 204 });
-          } catch (e) {
-            return errorResponse(e);
-          }
-        },
-      },
-
-      // ── Pipeline Analytics ───────────────────────────────────────────────────
-
-      {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/crm/pipeline/summary",
         _openapi: {
-          summary: "Resumen del Pipeline (Kanban)",
-          description: "Retorna deals agrupados por stage con totales financieros.",
+          summary: "Resumen del pipeline (Kanban)",
+          description: "Deals que el usuario puede leer, agrupados por stage con totales.",
           tags: ["CRM"],
+          parameters: [{ name: "pipelineId", in: "query", schema: { type: "string" } }],
         },
-        handler: async (_req: Request, ctx: any) => {
+        handler: async (req: Request, ctx: any) => {
           try {
-            const result = await cloud?.run?.("crm_pipelineSummary", {}, {
-              master: ctx.master,
-              user: ctx.user,
-            });
-            return jsonResponse(result);
+            const q = new URL(req.url).searchParams;
+            return jsonRes(await pipelineSummary(q.get("pipelineId"), ctx));
           } catch (e) {
-            return errorResponse(e);
+            return errRes(e);
           }
         },
       },

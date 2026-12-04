@@ -115,3 +115,41 @@ Deno.test("requireEnv — CWE-798 regression: attacker cannot guess master key v
     assertEquals(thrown, true, "CWE-798: Production must fail-closed when master key is missing");
   });
 });
+
+// ─── serviceURI: database and service URIs come from the environment ────────
+
+Deno.test("serviceURI — PROD mode: missing required URI throws, naming the variable", async () => {
+  await withEnv({ TEST_MONGO_URI: undefined }, "prod", async () => {
+    const { serviceURI } = await import("../../config-loader.ts?uri1");
+    assertThrows(
+      () => serviceURI("TEST_MONGO_URI", "mongodb://localhost:27017/db"),
+      Error,
+      "TEST_MONGO_URI",
+    );
+  });
+});
+
+Deno.test("serviceURI — DEV mode: missing required URI falls back to the local default", async () => {
+  await withEnv({ TEST_MONGO_URI: undefined }, "dev", async () => {
+    const { serviceURI } = await import("../../config-loader.ts?uri2");
+    assertEquals(
+      serviceURI("TEST_MONGO_URI", "mongodb://localhost:27017/db"),
+      "mongodb://localhost:27017/db",
+    );
+  });
+});
+
+Deno.test("serviceURI — the environment wins; an optional missing URI is undefined in every mode", async () => {
+  await withEnv(
+    { TEST_MONGO_URI: "mongodb://db.internal:27017/x", TEST_SCYLLA_URI: undefined },
+    "prod",
+    async () => {
+      const { serviceURI } = await import("../../config-loader.ts?uri3");
+      assertEquals(
+        serviceURI("TEST_MONGO_URI", "mongodb://localhost:27017/db"),
+        "mongodb://db.internal:27017/x",
+      );
+      assertEquals(serviceURI("TEST_SCYLLA_URI", undefined, { required: false }), undefined);
+    },
+  );
+});

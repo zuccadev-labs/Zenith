@@ -1,7 +1,11 @@
 /**
  * gRPC server with mTLS, SPKI pinning (per ADR-002), reflection support, and protocol-buffer codecs for cluster-internal RPC and external clients.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { Buffer } from "node:buffer";
+
+/**
+ * @barrits-trait ZenithgRPC
  * @barrits-summary ZenithgRPC
  * @barrits-provides grpc, grpc-server
  * @barrits-consumes telemetry
@@ -10,9 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { Buffer } from "node:buffer";
-
 export const gRPCTrait = createTraitDescriptor({
   name: "ZenithgRPC",
   provides: ["grpc", "grpc-server"],
@@ -46,8 +47,8 @@ export const gRPCTrait = createTraitDescriptor({
           server.addService(typedSvc.definition, typedSvc.implementation);
         }
 
-        if (mtls) {
-          const mtlsCreds = mtls.createServerCredentials();
+        if (mtls?.isConfigured?.()) {
+          const mtlsCreds = await mtls.createServerCredentials();
           await new Promise<void>((resolve, reject) => {
             server.bindAsync(`0.0.0.0:${port}`, mtlsCreds, (err: Error | null, _p: number) => {
               if (err) reject(err);
@@ -83,7 +84,9 @@ export const gRPCTrait = createTraitDescriptor({
         }
 
         throw new Error(
-          "mTLS dependency required for gRPC server (see ADR-002). For development, run with --mode=development.",
+          "[gRPC] mTLS is not configured, and outside development the server never listens without it (ADR-002). " +
+            "Set ZENITH_TLS_CA_PATH, ZENITH_TLS_CERT_PATH, ZENITH_TLS_KEY_PATH and ZENITH_PEER_SPKI_PINS " +
+            "(the boot loads them), or run with --mode=development.",
         );
       },
 
@@ -105,8 +108,8 @@ export const gRPCTrait = createTraitDescriptor({
         request: unknown,
       ) => {
         const grpcModule = await import("@grpc/grpc-js");
-        const creds = mtls
-          ? mtls.createClientCredentials(address)
+        const creds = mtls?.isConfigured?.()
+          ? await mtls.createClientCredentials(address)
           : isDevMode
           ? grpcModule.credentials.createInsecure()
           : grpcModule.credentials.createSsl();

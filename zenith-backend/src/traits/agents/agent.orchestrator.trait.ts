@@ -1,14 +1,5 @@
 /**
  * Agent orchestrator: define agents with system prompts and tools, execute ReAct loop (Thought → Action → Observation), persist conversation history, support multi-agent handoff.
- *
- * @barrits-trait
- * @barrits-summary ZenithAgentOrchestrator
- * @barrits-provides agent-orchestrator-routes, agent-orchestrator, agents
- * @barrits-consumes
- * @barrits-tags uses:ai
- * @barrits-state agents, agentTools
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -63,6 +54,16 @@ export interface AgentRunResult {
   durationMs: number;
 }
 
+/**
+ * @barrits-trait ZenithAgentOrchestrator
+ * @barrits-summary ZenithAgentOrchestrator
+ * @barrits-provides agent-orchestrator-routes, agent-orchestrator, agents
+ * @barrits-consumes
+ * @barrits-tags uses:ai
+ * @barrits-state agents, agentTools
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const AgentOrchestratorTrait = createTraitDescriptor({
   name: "ZenithAgentOrchestrator",
   provides: ["agent-orchestrator-routes", "agent-orchestrator", "agents"],
@@ -150,7 +151,7 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/agents",
-        _openapi: { summary: "Register a new agent" },
+        _openapi: { summary: "Registra un agente" },
         handler: async (req: Request) => {
           const body = await req.json() as AgentDefinition;
           traitApi.registerAgent(body);
@@ -164,7 +165,7 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/agents/:name/run",
         _openapi: {
-          summary: "Execute an agent run",
+          summary: "Ejecuta un agente",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -193,7 +194,7 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/agents",
-        _openapi: { summary: "List registered agents" },
+        _openapi: { summary: "Lista los agentes registrados" },
         handler: async () =>
           new Response(JSON.stringify({ agents: Array.from(traitApi.agents.keys()) }), {
             status: 200,

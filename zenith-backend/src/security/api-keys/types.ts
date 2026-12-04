@@ -7,7 +7,7 @@
  *   - prefix: sk (server), pk (publishable/client), rk (restricted)
  *   - env:    live, test
  *   - id:     8 chars alfanuméricos (público, aparece en logs)
- *   - secret: 32 chars alfanuméricos (secreto, hasheado con Argon2id)
+ *   - secret: 32 chars alfanuméricos (secreto; se guarda su SHA-256, manager.ts)
  *
  * Ejemplo: sk_live_aB3xY9zK_qR7vN2pT8mE4wK6hJ1cV0sZ9bF2dL5gX8n
  */
@@ -48,7 +48,7 @@ export type ApiKeyScope =
 
 /**
  * Registro completo de una API key (lo que se guarda en la DB).
- * El secreto NUNCA se almacena en claro — solo el hash Argon2id.
+ * El secreto NUNCA se almacena en claro — solo su hash.
  */
 export interface ApiKeyRecord {
   /** Identificador público (los 8 chars del medio de la key) */
@@ -59,7 +59,7 @@ export interface ApiKeyRecord {
   env: ApiKeyEnv;
   /** Aplicación a la que pertenece */
   appId: string;
-  /** Hash Argon2id en formato PHC (`$argon2id$v=19$m=...,t=...,p=...$salt$hash`) */
+  /** `sha256$v1$<hex>` (manager.ts); las keys anteriores, Argon2id en formato PHC (`$argon2id$…`). */
   hash: string;
   /** Scopes concedidos a esta key */
   scopes: ApiKeyScope[];
@@ -110,7 +110,8 @@ export type ApiKeyInvalidReason =
   | "expired" // expirada
   | "rotated_grace_over" // periodo de gracia de rotación terminado
   | "ip_not_allowed" // la IP del cliente está fuera de la política de la key
-  | "policy_missing"; // key con scope * sin lista de IP (dato antiguo): se rechaza
+  | "policy_missing" // key con scope * sin lista de IP (dato antiguo): se rechaza
+  | "wrong_app"; // key válida, pero de otra app (el store puede ser compartido)
 
 /**
  * Resultado de generar una key nueva. El `plaintext` solo se devuelve UNA VEZ.
@@ -120,7 +121,7 @@ export interface ApiKeyCreateResult {
   record: Omit<ApiKeyRecord, "hash">;
   /** La key completa en claro. MOSTRAR UNA SOLA VEZ al operador. */
   plaintext: string;
-  /** El hash Argon2id (para persistir) */
+  /** El hash del secreto (para persistir) */
   hash: string;
 }
 

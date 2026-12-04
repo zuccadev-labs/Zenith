@@ -28,13 +28,6 @@
  *   sustituía, porque vuelve a resolverse desde el registro global de Cloud Code.
  * - **Triggers after\*:** si el hook falla, se registra y no se deshace la operación ya hecha. Los
  *   before\* sí la detienen.
- *
- * @barrits-trait
- * @barrits-summary ZenithCloudHooks
- * @barrits-provides hooks_routes, cloudHooks
- * @barrits-consumes cloud, db
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -384,49 +377,49 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
         route(
           "GET",
           "/hooks/functions",
-          "List function hooks (Parse Server)",
+          "Lista los hooks de función (Parse Server)",
           async () => json(await api.listFunctions()),
         ),
         route(
           "POST",
           "/hooks/functions",
-          "Create a function hook: { functionName, url }",
+          "Crea un hook de función: { functionName, url }",
           async (req) => json(await api.createFunction(await bodyOf(req)), 201),
         ),
         route(
           "GET",
           "/hooks/functions/:functionName",
-          "Get a function hook",
+          "Lee un hook de función",
           async (_r, p) => json(await api.getFunction(p.functionName)),
         ),
         route(
           "PUT",
           "/hooks/functions/:functionName",
-          'Update its url, or delete it with { __op: "Delete" }',
+          'Actualiza un hook de función: cambia su url, o lo borra con { __op: "Delete" }',
           async (req, p) => json(await api.putFunction(p.functionName, await bodyOf(req))),
         ),
         route(
           "GET",
           "/hooks/triggers",
-          "List trigger hooks (Parse Server)",
+          "Lista los hooks de trigger (Parse Server)",
           async () => json(await api.listTriggers()),
         ),
         route(
           "POST",
           "/hooks/triggers",
-          "Create a trigger hook: { className, triggerName, url }",
+          "Crea un hook de trigger: { className, triggerName, url }",
           async (req) => json(await api.createTrigger(await bodyOf(req)), 201),
         ),
         route(
           "GET",
           "/hooks/triggers/:className/:triggerName",
-          "Get a trigger hook",
+          "Lee un hook de trigger",
           async (_r, p) => json(await api.getTrigger(p.className, p.triggerName)),
         ),
         route(
           "PUT",
           "/hooks/triggers/:className/:triggerName",
-          'Update its url, or delete it with { __op: "Delete" }',
+          'Actualiza un hook de trigger: cambia su url, o lo borra con { __op: "Delete" }',
           async (req, p) =>
             json(await api.putTrigger(p.className, p.triggerName, await bodyOf(req))),
         ),
@@ -437,4 +430,12 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
   });
 }
 
+/**
+ * @barrits-trait ZenithCloudHooks
+ * @barrits-summary ZenithCloudHooks
+ * @barrits-provides hooks_routes, cloudHooks
+ * @barrits-consumes cloud, db
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const CloudHooksTrait: AnyTraitDescriptor = createCloudHooksTrait();

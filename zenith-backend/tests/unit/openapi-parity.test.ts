@@ -55,6 +55,14 @@ function check(features: Record<string, boolean>) {
   // No route mounted twice: the router answers with the first one, so the second is dead code.
   const keys = mounted.map((r) => `${r.method} ${r.path}`);
   assertEquals(keys.filter((k, i) => keys.indexOf(k) !== i), [], "routes mounted twice");
+  // No route under a Parse alias: the router rewrites /roles, /installations and /users/… to their
+  // classes before matching, so such a route never runs (the acl trait's /roles routes did not).
+  const shadowed = mounted.filter((r) =>
+    /^\/(roles|installations)(\/|$)/.test(r.path) ||
+    (r.path.startsWith("/users") && r.path !== "/users/me" &&
+      !(r.path === "/users" && r.method === "POST"))
+  ).map((r) => `${r.method} ${r.path}`);
+  assertEquals(shadowed, [], "routes shadowed by the Parse aliases");
 
   const spec = generateOpenApiSchema(engine) as {
     paths: Record<string, Record<string, { security?: unknown[] }>>;

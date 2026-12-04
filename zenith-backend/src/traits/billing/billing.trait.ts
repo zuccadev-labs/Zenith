@@ -1,84 +1,240 @@
 /**
- * SaaS billing facade (Stripe adapter by default): subscriptions, customers, invoices, webhooks. Plan tier enforcement, metered usage, dunning.
+ * SaaS billing over a payments adapter (Stripe): customers, subscriptions, metered usage, invoices and the provider's webhook.
  *
- * @barrits-trait
+ * Subscriptions are mirrored in `_BillingSubscription` (one document per provider subscription: `userId`,
+ * `customerId`, `status`, `priceIds`, `currentPeriodEnd`), written when `createSubscription` succeeds and on every
+ * verified `customer.subscription.*` webhook event, so other pieces ask `hasActiveSubscription(userId)` without
+ * calling the provider. The user comes from `_BillingCustomer` (the customer created by `createCustomer`) or from
+ * the subscription's `metadata.userId`.
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import type { BillingAdapter } from "../../adapters/billing/types.ts";
+import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
+import { createMeter } from "./metering.ts";
+
+/** A verified provider event, as Stripe sends it. */
+export interface BillingEvent {
+  id: string;
+  type: string;
+  created?: number;
+  livemode?: boolean;
+  data?: { object?: Record<string, unknown> };
+  [key: string]: unknown;
+}
+
+export type BillingEventHandler = (event: BillingEvent) => void | Promise<void>;
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+const SUBSCRIPTIONS = "_BillingSubscription";
+/** Provider statuses that entitle the user (Stripe: `active` and `trialing`). */
+export const ENTITLING_STATUSES = ["active", "trialing"];
+
+/** A provider subscription object (Stripe's shape), reduced to what `_BillingSubscription` keeps. */
+export function subscriptionRecord(sub: Record<string, any>): {
+  subscriptionId: string;
+  customerId: string;
+  status: string;
+  priceIds: string[];
+  currentPeriodEnd: string | null;
+  metadataUserId: string | null;
+} | null {
+  if (typeof sub?.id !== "string") return null;
+  const customer = typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
+  if (typeof customer !== "string") return null;
+  const items: any[] = Array.isArray(sub.items?.data) ? sub.items.data : [];
+  // Since 2025-03-31 the billing period lives on each item, not on the subscription.
+  const end = items[0]?.current_period_end ?? sub.current_period_end;
+  return {
+    subscriptionId: sub.id,
+    customerId: customer,
+    status: String(sub.status ?? "unknown"),
+    priceIds: items.map((i) => i?.price?.id).filter((x) => typeof x === "string"),
+    currentPeriodEnd: typeof end === "number" ? new Date(end * 1000).toISOString() : null,
+    metadataUserId: typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null,
+  };
+}
+
+const notConfigured = () =>
+  json({
+    code: 109,
+    error: "Billing is not configured (STRIPE_API_KEY and STRIPE_WEBHOOK_SECRET).",
+  }, 503);
+
+/** A provider error as Zenith's answer: Stripe's message and code, with a status for our caller. */
+function providerError(e: unknown): Response {
+  if (e instanceof StripeError) {
+    return json({
+      code: 143,
+      error: e.message,
+      provider: { type: e.type, code: e.code, requestId: e.requestId },
+    }, e.httpStatus);
+  }
+  throw e;
+}
+
+/**
+ * @barrits-trait ZenithBilling
  * @barrits-summary ZenithBilling
- * @barrits-provides billing-routes, billing, billingManager
+ * @barrits-provides billing-routes, billing, billingManager, billing-metering
  * @barrits-consumes db
- * @barrits-tags uses:webhook
- * @barrits-state stripeAdapter
+ * @barrits-state billingAdapter
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const BillingTrait = createTraitDescriptor({
   name: "ZenithBilling",
-  provides: ["billing-routes", "billing", "billingManager"],
+  provides: ["billing-routes", "billing", "billingManager", "billing-metering"],
   consumes: ["db"],
-  tags: ["uses:webhook"],
-  state: ["stripeAdapter"],
+  state: ["billingAdapter"],
   runtimes: ["deno"],
   summary:
-    "SaaS billing facade (Stripe adapter by default): subscriptions, customers, invoices, webhooks. Plan tier enforcement, metered usage, dunning.",
+    "SaaS billing over a payments adapter (Stripe): customers, subscriptions, metered usage, invoices and the provider's webhook.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
-    const webhook = deps.traits["webhook"];
+    let adapter: BillingAdapter | null = null;
+    const handlers = new Map<string, BillingEventHandler[]>();
 
-    const traitApi: any = {
-      stripeAdapter: null as any,
+    // Usage of every signed-in request (core/server.trait.ts), counted in MongoDB and reported to Stripe
+    // (metering.ts). The piece is only composed with `features.saas`, so neither runs without it.
+    const meter = createMeter(db, () => adapter);
 
-      init: async (config: { stripeSecretKey: string; webhookSecret: string }) => {
-        const stripeModule = await import("stripe");
-        traitApi.stripeAdapter = new (stripeModule as any).default(config.stripeSecretKey, {
-          apiVersion: "2025-09-30.clover",
-        });
+    const need = (): BillingAdapter => {
+      if (!adapter) throw new Error("billing not initialized");
+      return adapter;
+    };
+
+    /** Stores (or updates) the mirror of one provider subscription. */
+    const saveSubscription = async (rec: NonNullable<ReturnType<typeof subscriptionRecord>>) => {
+      const customer = await db.findOne("_BillingCustomer", { stripeCustomerId: rec.customerId });
+      const userId = customer?.userId ?? rec.metadataUserId;
+      const { metadataUserId: _m, ...fields } = rec;
+      await db.upsert(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId }, {
+        ...fields,
+        ...(userId ? { userId: String(userId) } : {}),
+        syncedAt: new Date().toISOString(),
+      });
+    };
+
+    const traitApi = {
+      get adapter() {
+        return adapter;
+      },
+      /** Installs the payments adapter (the boot does it with Stripe when `features.saas` is on). */
+      useAdapter: (a: BillingAdapter | null) => {
+        adapter = a;
+      },
+      /** Same as `useAdapter(createStripeAdapter(…))`. */
+      init: async (config: { stripeSecretKey: string; webhookSecret: string | string[] }) => {
+        const secrets = Array.isArray(config.webhookSecret)
+          ? config.webhookSecret
+          : [config.webhookSecret];
+        adapter = createStripeAdapter(config.stripeSecretKey, { webhookSecrets: secrets });
         return { initialized: true };
       },
+      /** Window length, intervals and Stripe meters of the usage metering (metering.ts). */
+      configureMetering: meter.configure,
+      /** Installs the usage quota policy (metering.ts, QuotaPolicy); `null` removes it. */
+      setQuotaPolicy: meter.setQuotaPolicy,
+      /** Usage metering: counting, aggregation in MongoDB and reporting to Stripe. */
+      meter,
 
-      createCustomer: async (userId: string, email: string, metadata: Record<string, any> = {}) => {
-        if (!traitApi.stripeAdapter) throw new Error("billing not initialized");
-        const customer = await traitApi.stripeAdapter.customers.create({
-          email,
-          metadata: { ...metadata, zenithUserId: userId },
-        });
-        await db.create("_BillingCustomer", {
-          userId,
-          stripeCustomerId: customer.id,
-          email,
-          createdAt: new Date().toISOString(),
-        });
-        return customer;
+      /** Runs `handler` for every verified webhook event of `type` (`"*"` for all). */
+      onEvent: (type: string, handler: BillingEventHandler) => {
+        handlers.set(type, [...(handlers.get(type) ?? []), handler]);
       },
 
+      createCustomer: async (userId: string, email?: string, name?: string) => {
+        const customerId = await need().createCustomer(userId, { email, name });
+        await db.create("_BillingCustomer", { userId, stripeCustomerId: customerId, email });
+        return { customerId, userId };
+      },
+
+      /** Subscribes at the provider and mirrors the subscription in `_BillingSubscription`. */
       createSubscription: async (
         customerId: string,
         priceId: string,
         options: { trialDays?: number } = {},
       ) => {
-        if (!traitApi.stripeAdapter) throw new Error("billing not initialized");
-        return await traitApi.stripeAdapter.subscriptions.create({
-          customer: customerId,
-          items: [{ price: priceId }],
-          trial_period_days: options.trialDays,
+        const sub = await need().createSubscription(customerId, priceId, options);
+        await saveSubscription({
+          subscriptionId: sub.subscriptionId,
+          customerId,
+          status: sub.status,
+          priceIds: [priceId],
+          currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
+          metadataUserId: null,
         });
+        return sub;
       },
 
-      recordUsage: async (
-        subscriptionItemId: string,
-        quantity: number,
-        timestamp: number = Date.now(),
-      ) => {
-        if (!traitApi.stripeAdapter) throw new Error("billing not initialized");
-        return await traitApi.stripeAdapter.subscriptionItems.createUsageRecord(
-          subscriptionItemId,
-          { quantity, timestamp, action: "increment" },
+      /**
+       * Whether `userId` has a subscription in an entitling status (`active`, `trialing`) whose period has not
+       * ended, by the mirror in `_BillingSubscription`. `priceIds` narrows it to subscriptions to those prices.
+       */
+      hasActiveSubscription: async (
+        userId: string,
+        opts: { priceIds?: string[]; now?: Date } = {},
+      ): Promise<boolean> => {
+        if (typeof userId !== "string" || !userId) return false;
+        const at = (opts.now ?? new Date()).getTime();
+        const subs: any[] = await db.find(SUBSCRIPTIONS, { userId });
+        return subs.some((s) =>
+          ENTITLING_STATUSES.includes(s.status) &&
+          (!s.currentPeriodEnd || Date.parse(s.currentPeriodEnd) > at) &&
+          (!opts.priceIds?.length ||
+            (Array.isArray(s.priceIds) &&
+              s.priceIds.some((p: string) => opts.priceIds!.includes(p))))
         );
       },
 
-      listInvoices: async (customerId: string) => {
-        if (!traitApi.stripeAdapter) throw new Error("billing not initialized");
-        return await traitApi.stripeAdapter.invoices.list({ customer: customerId });
+      /** Usage of a metered price: one Stripe billing meter event (`eventName` is the meter's). */
+      recordUsage: (
+        customerId: string,
+        eventName: string,
+        quantity: number,
+        options: { timestamp?: number; identifier?: string } = {},
+      ) => need().reportUsage(customerId, eventName, quantity, options),
+
+      listInvoices: (customerId: string) => need().listInvoices(customerId),
+
+      /**
+       * Handles a webhook delivery. The signature is checked on the raw body before anything else.
+       * Each event runs its handlers once: a repeated `id` (Stripe retries) is acknowledged without
+       * running them again. A failing handler answers 500 and Stripe retries later.
+       */
+      handleWebhook: async (rawBody: string, signature: string | null): Promise<Response> => {
+        if (!adapter) return notConfigured();
+        if (!signature || !(await adapter.verifyWebhookSignature(rawBody, signature))) {
+          return json({ code: 143, error: "Invalid webhook signature." }, 400);
+        }
+        let event: BillingEvent;
+        try {
+          event = JSON.parse(rawBody);
+        } catch {
+          return json({ code: 107, error: "The webhook body is not JSON." }, 400);
+        }
+        if (typeof event?.id !== "string" || typeof event?.type !== "string") {
+          return json({ code: 107, error: "The webhook event has no id or type." }, 400);
+        }
+        if (await db.findOne("_BillingEvent", { eventId: event.id })) {
+          return json({ received: true, duplicate: true });
+        }
+        // The subscription mirror first, so the handlers already see the new status.
+        if (event.type.startsWith("customer.subscription.")) {
+          const rec = subscriptionRecord(event.data?.object ?? {});
+          if (rec) await saveSubscription(rec);
+        }
+        for (const h of [...(handlers.get(event.type) ?? []), ...(handlers.get("*") ?? [])]) {
+          await h(event);
+        }
+        await db.create("_BillingEvent", {
+          eventId: event.id,
+          type: event.type,
+          livemode: !!event.livemode,
+          eventCreated: event.created,
+        });
+        return json({ received: true });
       },
     };
 
@@ -86,56 +242,57 @@ export const BillingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/billing/customers",
-        _openapi: { summary: "Create a Stripe customer" },
+        _openapi: { summary: "Crea un cliente de Stripe para un usuario" },
         handler: async (req: Request) => {
-          const body = await req.json() as { userId: string; email: string };
-          const customer = await traitApi.createCustomer(body.userId, body.email);
-          return new Response(JSON.stringify(customer), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
+          if (!adapter) return notConfigured();
+          const body = await req.json().catch(() => ({})) as {
+            userId?: string;
+            email?: string;
+            name?: string;
+          };
+          if (!body.userId) return json({ code: 142, error: "userId is required." }, 400);
+          try {
+            return json(await traitApi.createCustomer(body.userId, body.email, body.name), 201);
+          } catch (e) {
+            return providerError(e);
+          }
         },
       },
       {
         method: "POST" as const,
         path: "/billing/subscriptions",
-        _openapi: { summary: "Create a subscription" },
+        _openapi: { summary: "Suscribe un cliente de Stripe a un precio" },
         handler: async (req: Request) => {
-          const body = await req.json() as {
-            customerId: string;
-            priceId: string;
+          if (!adapter) return notConfigured();
+          const body = await req.json().catch(() => ({})) as {
+            customerId?: string;
+            priceId?: string;
             trialDays?: number;
           };
-          const sub = await traitApi.createSubscription(body.customerId, body.priceId, {
-            trialDays: body.trialDays,
-          });
-          return new Response(JSON.stringify(sub), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
+          if (!body.customerId || !body.priceId) {
+            return json({ code: 142, error: "customerId and priceId are required." }, 400);
+          }
+          try {
+            const sub = await traitApi.createSubscription(body.customerId, body.priceId, {
+              trialDays: body.trialDays,
+            });
+            return json(sub, 201);
+          } catch (e) {
+            return providerError(e);
+          }
         },
       },
       {
         method: "POST" as const,
         path: "/billing/webhook",
-        _openapi: { summary: "Receive Stripe webhook events" },
-        handler: async (req: Request) => {
-          const body = await req.text();
-          if (webhook) {
-            const sig = req.headers.get("stripe-signature") || "";
-            const valid = await webhook.verify(sig, body);
-            if (!valid) {
-              return new Response(JSON.stringify({ error: "invalid signature" }), {
-                status: 401,
-                headers: { "content-type": "application/json" },
-              });
-            }
-          }
-          return new Response(JSON.stringify({ received: true }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
+        // Stripe calls it without Zenith credentials: the Stripe-Signature header is the authentication.
+        access: "public" as const,
+        _openapi: {
+          summary: "Recibe los eventos del webhook de Stripe",
+          description: "Comprueba la cabecera Stripe-Signature.",
         },
+        handler: async (req: Request) =>
+          await traitApi.handleWebhook(await req.text(), req.headers.get("stripe-signature")),
       },
     ];
 
@@ -143,6 +300,7 @@ export const BillingTrait = createTraitDescriptor({
       "billing-routes": billing_routes,
       "billing": traitApi,
       "billingManager": traitApi,
+      "billing-metering": meter,
     };
   },
 });

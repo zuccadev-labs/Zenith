@@ -1,10 +1,70 @@
 import type { ZenithConfig } from "./src/core/types.ts";
-import { requireEnv, type ZenithAppDefinition } from "./config-loader.ts";
+import { requireEnv, serviceURI, type ZenithAppDefinition } from "./config-loader.ts";
 
 export type { ZenithAppDefinition };
 
 /** The listening port: ZENITH_PORT (the Helm chart sets it from zenith.port), 1337 by default. */
 const PORT = Number(Deno.env.get("ZENITH_PORT") ?? 1337);
+
+/** `APPn_NAME` first, then `NAME`: one engine-auth for every app, or one per app. */
+const envFor = (app: string, name: string): string | undefined =>
+  Deno.env.get(`${app}_${name}`) || Deno.env.get(name) || undefined;
+
+/**
+ * engine-auth from the environment. Without ENGINE_AUTH_ISSUER the app boots without it (user routes
+ * answer 503); with the issuer, a missing client id, audience or session key stops the boot.
+ */
+function engineAuthFromEnv(app: string): ZenithConfig["engineAuth"] {
+  const issuer = envFor(app, "ENGINE_AUTH_ISSUER");
+  if (!issuer) return undefined;
+  const required = (name: string): string => {
+    const value = envFor(app, name);
+    if (!value) {
+      throw new Error(`[Zenith] ${app}: ENGINE_AUTH_ISSUER is set but ${name} is missing.`);
+    }
+    return value;
+  };
+  return {
+    issuer,
+    url: envFor(app, "ENGINE_AUTH_URL"),
+    clientId: required("ENGINE_AUTH_CLIENT_ID"),
+    audience: required("ENGINE_AUTH_AUDIENCE"),
+    sessionKey: required("ENGINE_AUTH_SESSION_KEY"),
+    provider: envFor(app, "ENGINE_AUTH_PROVIDER"),
+  };
+}
+
+/** Reverse proxies whose X-Forwarded-For is trusted (ZENITH_TRUSTED_PROXIES, comma-separated IPs). */
+const TRUSTED_PROXIES = (Deno.env.get("ZENITH_TRUSTED_PROXIES") ?? "").split(",").map((s) =>
+  s.trim()
+)
+  .filter(Boolean);
+
+/**
+/**
+ * Optional services, never a fixed address: without SCYLLA_URI no app connects to ScyllaDB; without RUSTFS_URI
+ * object storage points at a local RustFS (src/mod.ts).
+ */
+const SERVICE_URIS = {
+  authDatabaseURI: serviceURI("SCYLLA_URI", undefined, { required: false }),
+  mediaStorageURI: serviceURI("RUSTFS_URI", undefined, { required: false }),
+  cacheURI: serviceURI("REDIS_URI", undefined, { required: false }),
+};
+
+/**
+ * MongoDB URI of one app. `APPn_MONGO_URI` is used as given, database included. The shared `MONGO_URI` is a server
+ * for every app: its database path is dropped so each app keeps its own database, named after its appId. Since the
+ * engine uses the database named in the URI, two apps sharing a URI with a path would otherwise write into the same
+ * database. In production, without either variable the boot stops (serviceURI).
+ */
+function mongoUriFor(app: string): string {
+  const own = Deno.env.get(`${app}_MONGO_URI`);
+  if (own) return own;
+  return serviceURI("MONGO_URI", "mongodb://localhost:27017/").replace(
+    /^(mongodb(?:\+srv)?:\/\/[^/?]*)\/[^?]*/,
+    "$1/",
+  );
+}
 
 export const apps: ZenithAppDefinition[] = [
   {
@@ -17,12 +77,12 @@ export const apps: ZenithAppDefinition[] = [
       allowClientClassCreation: true,
       enableAnonymousUsers: false,
       cloudCodePath: "./cloud/main.ts",
-      
-      // DB Segmentada para la App 1
-      databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app1_db?directConnection=true",
-      authDatabaseURI: Deno.env.get("SCYLLA_URI") || "192.168.14.50:53042",
-      mediaStorageURI: Deno.env.get("RUSTFS_URI") || "http://192.168.14.50:8614",
-      cacheURI: Deno.env.get("REDIS_URI") || "redis://192.168.14.50:53079",
+      engineAuth: engineAuthFromEnv("APP1"),
+      trustedProxies: TRUSTED_PROXIES,
+
+      // One database per app: APP1_MONGO_URI, or the shared MONGO_URI with the appId as database.
+      databaseURI: mongoUriFor("APP1"),
+      ...SERVICE_URIS,
 
       // App 1: B2C E-Commerce & SaaS
       features: {
@@ -31,9 +91,9 @@ export const apps: ZenithAppDefinition[] = [
         ai: true,
         gdpr: true,
         e2ee_media: true,
-        e2ee_mode: "strict_sframe"
-      }
-    } as any
+        e2ee_mode: "strict_sframe",
+      },
+    } as any,
   },
   {
     mountPath: "/parse",
@@ -44,20 +104,20 @@ export const apps: ZenithAppDefinition[] = [
       port: PORT,
       allowClientClassCreation: false, // Prod app
       enableAnonymousUsers: false,
-      
-      // DB Segmentada para la App 2
-      databaseURI: Deno.env.get("MONGO_URI") || "mongodb://192.168.14.50:53017/app2_db?directConnection=true",
-      authDatabaseURI: Deno.env.get("SCYLLA_URI") || "192.168.14.50:53042",
-      mediaStorageURI: Deno.env.get("RUSTFS_URI") || "http://192.168.14.50:8614",
-      cacheURI: Deno.env.get("REDIS_URI") || "redis://192.168.14.50:53079",
+      engineAuth: engineAuthFromEnv("APP2"),
+      trustedProxies: TRUSTED_PROXIES,
+
+      // One database per app: APP2_MONGO_URI, or the shared MONGO_URI with the appId as database.
+      databaseURI: mongoUriFor("APP2"),
+      ...SERVICE_URIS,
 
       // App 2: Pura Infraestructura (Ataque Surface Reducida)
       features: {
         saas: false,
         ecommerce: false,
         ai: false,
-        gdpr: false
-      }
-    } as any
-  }
+        gdpr: false,
+      },
+    } as any,
+  },
 ];

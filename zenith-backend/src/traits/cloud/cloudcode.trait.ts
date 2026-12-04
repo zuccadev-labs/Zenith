@@ -1,25 +1,26 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
- *
- * @barrits-trait
- * @barrits-summary ZenithCloudCode
- * @barrits-provides cloudcode-routes, cloud, triggers, cloud-functions
- * @barrits-consumes acl, db, schema
- * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import type {
   CloudAfterFindHandler,
   CloudBeforeFindRequest,
+  CloudFunctionHandler,
   CloudFunctionRequest,
   CloudTriggerRequest,
 } from "../../core/cloud.ts";
 import type { CloudValidator } from "../../core/cloud.ts";
-import { _cloudCodeRegistry } from "../../core/cloud.ts";
+import {
+  _cloudCodeRegistry,
+  type CustomRouteConfig,
+  customRouteTable,
+  invokeCloudFunction,
+  ZenAPI,
+} from "../../core/cloud.ts";
+import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
+import { ZenithError } from "../../core/errors.ts";
 import {
   checkValidator,
   CloudValidationError,
@@ -28,9 +29,7 @@ import {
 } from "./validator.ts";
 import { runRegistryTrigger, type TriggerRequest, validateTrigger } from "./registry-triggers.ts";
 
-export interface CloudFunctionHandler {
-  (request: CloudFunctionRequest, status?: (code: number, message: string) => never): unknown;
-}
+export type { CloudFunctionHandler, CloudFunctionResponse } from "../../core/cloud.ts";
 
 export interface CloudTriggerHandler {
   (request: CloudTriggerRequest): Promise<void> | void;
@@ -40,6 +39,11 @@ export interface CloudBeforeFindHandler {
   (request: CloudBeforeFindRequest): Promise<void> | void;
 }
 
+/** The third argument of `express.get/post/put/delete`: the access rules of Zen.API.defineRoute. */
+export type ExpressRouteOptions =
+  & Pick<CustomRouteConfig, "access" | "scope" | "_openapi">
+  & NonNullable<CustomRouteConfig["security"]>;
+
 export interface FileTriggerSet {
   beforeWrite?: CloudTriggerHandler;
   afterWrite?: CloudTriggerHandler;
@@ -47,16 +51,25 @@ export interface FileTriggerSet {
   afterDelete?: CloudTriggerHandler;
 }
 
+/**
+ * @barrits-trait ZenithCloudCode
+ * @barrits-summary ZenithCloudCode
+ * @barrits-provides cloudcode-routes, custom-routes, cloud, triggers, cloud-functions
+ * @barrits-consumes acl, db, schema
+ * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
+ * @barrits-stability stable
+ * @barrits-runtime deno
+ */
 export const CloudCodeTrait = createTraitDescriptor({
   name: "ZenithCloudCode",
-  provides: ["cloudcode-routes", "cloud", "triggers", "cloud-functions"],
+  provides: ["cloudcode-routes", "custom-routes", "cloud", "triggers", "cloud-functions"],
   consumes: ["acl", "db", "schema"],
   state: ["registeredFunctions", "beforeFindTriggers", "afterFindTriggers"],
   runtimes: ["deno"],
   summary:
     "Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).",
   // deno-lint-ignore no-explicit-any
-  create: (_deps: Record<string, any>) => {
+  create: (deps: Record<string, any>) => {
     const registeredFunctions = new Map<
       string,
       { fn: CloudFunctionHandler; validator?: CloudValidator }
@@ -112,33 +125,52 @@ export const CloudCodeTrait = createTraitDescriptor({
     const beforeDeleteTriggers = new Map<string, CloudTriggerHandler[]>();
     const afterDeleteTriggers = new Map<string, CloudTriggerHandler[]>();
     const fileTriggers = new Map<string, FileTriggerSet>();
-    const customRoutes = new Map<
-      string,
-      {
-        method: string;
-        path: string;
-        handler: (req: Request, ctx: unknown) => Promise<Response>;
-        security?: unknown;
-      }
-    >();
-
-    type RouteHandler = (req: Request, ctx: unknown) => Promise<Response>;
-    type SimpleHandler = (
-      args: { params: Record<string, unknown>; query: Record<string, string> },
-    ) => unknown;
-    /** A plain handler gets { params, query } (params = JSON body on POST/PUT); its result, awaited, is the JSON reply. */
-    const addRoute = (method: string, path: string, handler: unknown, security?: unknown) => {
+    type SimpleHandler = (args: {
+      params: Record<string, unknown>;
+      query: Record<string, string>;
+      user?: { objectId: string; roles: string[] };
+      master: boolean;
+      request: Request;
+    }) => unknown;
+    /**
+     * `express.get/post/put/delete`: a shorthand of Zen.API.defineRoute, served by the router with its rules. The
+     * handler gets `{ params, query, user, master, request }` (params = JSON body on POST/PUT, plus the path
+     * parameters); a Response it returns goes out as is, anything else as JSON.
+     */
+    const addRoute = (
+      method: "GET" | "POST" | "PUT" | "DELETE",
+      path: string,
+      handler: unknown,
+      security: ExpressRouteOptions = {},
+    ) => {
       if (typeof handler !== "function") {
         throw new Error(`express.${method.toLowerCase()}(${path}): handler must be a function`);
       }
-      const wrapped: RouteHandler = async (req: Request) => {
-        const query = Object.fromEntries(new URL(req.url).searchParams);
-        const params = method === "POST" || method === "PUT"
-          ? await req.json().catch(() => ({}))
-          : {};
-        return Response.json(await (handler as SimpleHandler)({ params, query }));
-      };
-      return customRoutes.set(`${method} ${path}`, { method, path, handler: wrapped, security });
+      const { access, scope, _openapi, ...checks } = security ?? {};
+      ZenAPI.defineRoute({
+        method,
+        path,
+        access,
+        scope,
+        _openapi,
+        security: checks,
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
+          const query = Object.fromEntries(new URL(req.url).searchParams);
+          const body = method === "POST" || method === "PUT"
+            ? await req.json().catch(() => ({}))
+            : {};
+          const params = { ...(body && typeof body === "object" ? body : {}), ...ctx?.params };
+          const out = await (handler as SimpleHandler)({
+            params,
+            query,
+            user: ctx?.user,
+            master: ctx?.master === true,
+            request: req,
+          });
+          return out instanceof Response ? out : Response.json(out ?? null);
+        },
+      });
     };
 
     const traitApi = {
@@ -182,10 +214,9 @@ export const CloudCodeTrait = createTraitDescriptor({
             error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...args),
           },
         };
-        // response.error(code, message), Parse style: a Parse error code, not an HTTP status.
-        return await fn(request, (code: number, message: string) => {
-          throw Object.assign(new Error(message), { code });
-        });
+        // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
+        // `.success()`. The code is a Parse error code, not an HTTP status.
+        return await invokeCloudFunction(fn, request, name);
       },
 
       beforeSave: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
@@ -242,14 +273,60 @@ export const CloudCodeTrait = createTraitDescriptor({
       },
 
       express: {
-        get: (path: string, handler: unknown, security?: unknown) =>
+        get: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("GET", path, handler, security),
-        post: (path: string, handler: unknown, security?: unknown) =>
+        post: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("POST", path, handler, security),
-        put: (path: string, handler: unknown, security?: unknown) =>
+        put: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("PUT", path, handler, security),
-        delete: (path: string, handler: unknown, security?: unknown) =>
+        delete: (path: string, handler: unknown, security?: ExpressRouteOptions) =>
           addRoute("DELETE", path, handler, security),
+      },
+
+      /**
+       * Starts the job `name` defined with `Zen.Cloud.job` (not a function: before, POST /jobs ran a function of
+       * that name). Like Parse Server, it records a `_JobStatus` (`running`, then `succeeded` or `failed`, with
+       * `message` from `request.message()`) and runs in the background. `null` when no job has that name.
+       */
+      startJob: async (
+        name: string,
+        params: Record<string, unknown> = {},
+      ): Promise<{ jobStatusId: string; done: Promise<void> } | null> => {
+        const handler = typeof name === "string" ? _cloudCodeRegistry.getJob(name) : undefined;
+        if (!handler) return null;
+        const db = deps.traits?.["db"];
+        const status = await db?.create?.("_JobStatus", {
+          jobName: name,
+          source: "api",
+          status: "running",
+          params,
+          startedAt: new Date().toISOString(),
+        });
+        const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
+        const record = (data: Record<string, unknown>) =>
+          status
+            ? db.update("_JobStatus", { objectId: jobStatusId }, data).catch(() => {})
+            : Promise.resolve();
+        const done = (async () => {
+          // Let the response go out first, as Parse does.
+          await new Promise((r) => setTimeout(r, 0));
+          try {
+            await handler({
+              params: params ?? {},
+              jobId: jobStatusId,
+              message: (msg: string) => void record({ message: String(msg) }),
+            });
+            await record({ status: "succeeded", finishedAt: new Date().toISOString() });
+          } catch (e) {
+            console.error(`[CloudCode] job ${name} failed:`, e);
+            await record({
+              status: "failed",
+              message: String((e as Error)?.message ?? e),
+              finishedAt: new Date().toISOString(),
+            });
+          }
+        })();
+        return { jobStatusId, done };
       },
 
       listFunctions: () => {
@@ -386,7 +463,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/functions/:functionName",
         _openapi: {
-          summary: "Execute a registered Cloud Code function",
+          summary: "Ejecuta una función de Cloud Code",
           parameters: [{
             name: "functionName",
             in: "path",
@@ -436,15 +513,23 @@ export const CloudCodeTrait = createTraitDescriptor({
             if (e instanceof CloudValidationError) {
               return json(400, { code: e.code, error: e.message });
             }
-            const code = Number.isInteger(err.code) ? err.code! : 141;
-            return json(400, { code, error: err.message ?? "Cloud function failed." });
+            // The message goes back only when the function meant it for the client: a ZenithError, or an error that
+            // carries a Parse code (Parse.Error, response.error, an unknown function). Anything else (a TypeError, a
+            // driver error) is logged and answered with a generic message: before, its text (queries, hosts, stack
+            // details) reached any caller.
+            if (e instanceof ZenithError || Number.isInteger(err.code)) {
+              const code = Number.isInteger(err.code) ? err.code! : 141;
+              return json(400, { code, error: err.message ?? "Cloud function failed." });
+            }
+            console.error(`[Cloud:${functionName}] failed:`, e);
+            return json(400, { code: 141, error: "Cloud function failed." });
           }
         },
       },
       {
         method: "GET" as const,
         path: "/functions",
-        _openapi: { summary: "List all registered Cloud Code functions" },
+        _openapi: { summary: "Lista las funciones de Cloud Code registradas" },
         handler: async () =>
           new Response(JSON.stringify({ functions: traitApi.listFunctions() }), {
             status: 200,
@@ -454,8 +539,11 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/jobs/:jobName",
+        // Master key only (no `access`), as in Parse Server.
         _openapi: {
-          summary: "Enqueue a background job",
+          summary: "Lanza un job de Cloud Code",
+          description:
+            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id.",
           parameters: [{ name: "jobName", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -463,24 +551,23 @@ export const CloudCodeTrait = createTraitDescriptor({
             },
           },
         },
-        handler: async (req: Request) => {
-          const jobName = new URL(req.url).pathname.split("/").pop();
-          const body = await req.json().catch(() => ({}));
-          if (!traitApi.listFunctions().includes(jobName!)) {
-            return new Response(JSON.stringify({ error: `job not found: ${jobName}` }), {
-              status: 404,
+        handler: async (req: Request, ctx: any) => {
+          const jobName = ctx?.params?.jobName ??
+            decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
+          const params = await req.json().catch(() => ({}));
+          const started = await traitApi.startJob(jobName, params);
+          if (!started) {
+            return new Response(JSON.stringify({ code: 141, error: "Invalid job." }), {
+              status: 400,
               headers: { "content-type": "application/json" },
             });
           }
-          const jobId = crypto.randomUUID();
-          setTimeout(async () => {
-            try {
-              await traitApi.run(jobName!, body, { master: true });
-            } catch { /* noop: background job */ }
-          }, 0);
-          return new Response(JSON.stringify({ jobId, status: "queued" }), {
-            status: 202,
-            headers: { "content-type": "application/json" },
+          return new Response(JSON.stringify({ jobStatusId: started.jobStatusId }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "X-Parse-Job-Status-Id": started.jobStatusId,
+            },
           });
         },
       },
@@ -488,6 +575,8 @@ export const CloudCodeTrait = createTraitDescriptor({
 
     return {
       "cloudcode-routes": cloudcode_routes,
+      // Zen.API.defineRoute and express: one table for the process, mounted after every engine route.
+      [CUSTOM_ROUTES_CAPABILITY]: customRouteTable,
       "cloud": traitApi,
       "triggers": {
         runBeforeSave: traitApi.runBeforeSave,

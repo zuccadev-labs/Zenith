@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
-import { Box, Button, Typography, Paper, TextField, Alert, CircularProgress, Chip } from '@mui/material';
+import { Box, Button, Typography, Paper, TextField, Alert, CircularProgress } from '@mui/material';
 import { useZenithUser } from '@zuccadev-labs/zenith-client/react';
 import { ShieldAlert, Send } from 'lucide-react';
 import { ZenithObject } from '@zuccadev-labs/zenith-client';
+import { errorMessage } from '../domain/errors';
+
+interface TriggerResult {
+  objectId?: string;
+  contentSent: string;
+  contentStored: string;
+  ownerId?: string;
+  viewCount?: number;
+}
 
 export default function TriggersDemo() {
   const { user } = useZenithUser();
   const [loading, setLoading] = useState(false);
   const [content, setContent] = useState('<p>Hello World</p><script>alert("Hacked!");</script>');
   
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<TriggerResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
@@ -26,11 +35,9 @@ export default function TriggersDemo() {
       
       const saved = await post.save();
       
-      // Let's refetch it to show what the DB actually stored
-      const query = new ZenithObject("Post");
-      // ZenithObject doesn't have a static fetch by id method in standard Parse without Query,
-      // but the save() method returns the updated attributes if the backend returns them.
-      // We will show the raw response attributes.
+      // ZenithObject has no static fetch-by-id without a query, but save()
+      // returns the updated attributes when the backend sends them back.
+      // We show the raw response attributes.
       setResult({
         objectId: saved.objectId,
         contentSent: content,
@@ -39,8 +46,8 @@ export default function TriggersDemo() {
         viewCount: saved.attributes?.viewCount
       });
       
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errorMessage(err) ?? null);
     } finally {
       setLoading(false);
     }

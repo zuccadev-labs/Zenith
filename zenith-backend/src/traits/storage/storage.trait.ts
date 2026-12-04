@@ -1,17 +1,24 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Parse Server-compatible file storage: multipart upload, download, delete, with content-type detection, ACL, cloud triggers (beforeSaveFile/afterSaveFile), presigned URLs.
- *
- * @barrits-trait
- * @barrits-summary ZenithFileStorage
- * @barrits-provides storage-routes, storage, fileStore
- * @barrits-consumes acl, cloud, db
- * @barrits-state defaultBucket
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
+import { callerFields, denied } from "../../core/router.ts";
+import { aclAllows, normalizeAcl } from "../rest/crud.guard.ts";
+import { ZenithError } from "../../core/errors.ts";
+import {
+  contentRefusal,
+  declaredType,
+  type FileUploadConfig,
+  type FileUploadPolicy,
+  readLimited,
+  storedFileName,
+  TooLargeError,
+  uploadPolicy,
+} from "./upload-policy.ts";
+
+export type { FileUploadConfig } from "./upload-policy.ts";
 
 /** Longest life of a signed file URL (the limit of AWS SigV4 presigned URLs). */
 export const MAX_SIGNED_URL_SECONDS = 7 * 24 * 3600;
@@ -53,6 +60,79 @@ export async function verifyFileSignature(
   return await timingSafeEqualString(await signFile(objectId, at), sig);
 }
 
+/** Life of the URLs Zenith hands out for files (upload answer and objects read back): one hour. */
+export const FILE_URL_SECONDS = 3600;
+/**
+ * Expiries are rounded up to this step, so reading the same object twice within it gives the same URL and a
+ * browser can cache the image. A URL then lives between FILE_URL_SECONDS and FILE_URL_SECONDS + this.
+ */
+export const FILE_URL_STEP_SECONDS = 900;
+
+/** When a URL handed out now expires: at least `seconds` from `nowMs`, rounded up to the step. */
+export function fileUrlExpiry(seconds = FILE_URL_SECONDS, nowMs = Date.now()): number {
+  const step = FILE_URL_STEP_SECONDS * 1000;
+  return Math.ceil((nowMs + seconds * 1000) / step) * step;
+}
+
+/**
+ * `publicServerURL` (Parse's name): the absolute URL clients reach this app at, mount path included
+ * (`https://api.example.com/parse`). Throws on anything else, so the app does not boot with it.
+ */
+export function publicServerUrl(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  let u: URL;
+  try {
+    u = new URL(String(raw));
+  } catch {
+    throw new Error(`publicServerURL: ${JSON.stringify(raw)} is not an absolute URL.`);
+  }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.search || u.hash || u.username) {
+    throw new Error(
+      "publicServerURL: an http(s) URL without query, fragment or credentials, such as https://api.example.com/parse.",
+    );
+  }
+  return u.href.replace(/\/+$/, "");
+}
+
+/** The mount prefix a trusted front sends (`X-Forwarded-Prefix`); only a plain path prefix is accepted. */
+function mountPrefix(req: Request): string {
+  const prefix = req.headers.get("x-forwarded-prefix") ?? "";
+  return /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
+}
+
+type Doc = Record<string, any>;
+
+/** The `{__type: "File"}` values inside `obj` (fields, arrays, nested and included objects), up to `depth`. */
+function fileRefs(obj: unknown, out: Doc[] = [], depth = 0): Doc[] {
+  if (depth > 8 || !obj || typeof obj !== "object") return out;
+  if (Array.isArray(obj)) {
+    for (const x of obj) fileRefs(x, out, depth + 1);
+    return out;
+  }
+  const o = obj as Doc;
+  if (o.__type === "File") {
+    out.push(o);
+    return out;
+  }
+  for (const v of Object.values(o)) fileRefs(v, out, depth + 1);
+  return out;
+}
+
+const fileError = (status: number, code: number, error: string) =>
+  new Response(JSON.stringify({ code, error }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+/**
+ * @barrits-trait ZenithFileStorage
+ * @barrits-summary ZenithFileStorage
+ * @barrits-provides storage-routes, storage, fileStore
+ * @barrits-consumes acl, cloud, db
+ * @barrits-state defaultBucket
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const FileStorageTrait = createTraitDescriptor({
   name: "ZenithFileStorage",
   provides: ["storage-routes", "storage", "fileStore"],
@@ -66,8 +146,79 @@ export const FileStorageTrait = createTraitDescriptor({
     const acl = deps.traits["acl"];
     const cloud = deps.traits["cloud"];
 
+    // Upload limits (`files` in the app configuration): createZenithApp calls configure() at boot.
+    let policy: FileUploadPolicy = uploadPolicy();
+    let publicBase: string | undefined;
+
+    /** `/files/<objectId>/<name>?expires=…&sig=…` for a `_File` record. */
+    const signedPath = async (file: Doc, expires: number) =>
+      `/files/${file.objectId}/${
+        encodeURIComponent(file.name)
+      }?expires=${expires}&sig=${await signFile(
+        file.objectId,
+        expires,
+      )}`;
+    /** The app id in the query: the pipeline requires it, and whoever opens a file URL sends no headers. */
+    const appQuery = (appId: unknown) =>
+      typeof appId === "string" && appId ? `&appId=${encodeURIComponent(appId)}` : "";
+
     const traitApi: any = {
       defaultBucket: "zenith-files",
+
+      /**
+       * Sets the upload limits and the public URL file links start with (`publicServerURL`); throws on an invalid
+       * configuration so the app does not boot with it.
+       */
+      configure: (config: FileUploadConfig = {}, opts: { publicServerURL?: string } = {}) => {
+        policy = uploadPolicy(config);
+        publicBase = publicServerUrl(opts.publicServerURL);
+      },
+
+      /**
+       * Where the file URLs of a response start: `publicServerURL` when the app sets it; otherwise the origin the
+       * request arrived at plus its mount prefix (X-Forwarded-Prefix); without a request, a path from the root.
+       */
+      urlBase: (req?: Request): string => {
+        if (publicBase) return publicBase;
+        if (!req) return "";
+        return `${new URL(req.url).origin}${mountPrefix(req)}`;
+      },
+
+      /**
+       * Parse Server rewrites the `url` of every file it returns; Zenith does the same, with a signed URL that opens
+       * without headers (`<img src>`) for about an hour (fileUrlExpiry). Only for files whose `_File` ACL lets
+       * `caller` read them: any other file keeps its name and loses its `url`, so a client that writes someone
+       * else's file name into its own object gets nothing to download. The stored `url` is never trusted.
+       * Changes `objects` in place.
+       */
+      signFileFields: async (
+        objects: unknown[],
+        caller: { master: boolean; user: { objectId: string; roles: string[] } | null },
+        opts: { base?: string; appId?: string } = {},
+      ): Promise<void> => {
+        const refs = fileRefs(objects);
+        if (refs.length === 0) return;
+        const names = [
+          ...new Set(refs.map((r) => r.name).filter((n) => typeof n === "string" && n)),
+        ].slice(0, 1000) as string[];
+        const records: Doc[] = names.length
+          ? await db.find("_File", { name: { $in: names } }, { limit: names.length })
+          : [];
+        const byName = new Map(records.map((r) => [r.name as string, r]));
+        const expires = fileUrlExpiry();
+        const base = opts.base ?? publicBase ?? "";
+        for (const ref of refs) {
+          const record = byName.get(ref.name);
+          if (record && aclAllows(record.ACL, "r", caller)) {
+            ref.url = `${base}${await signedPath(record, expires)}${appQuery(opts.appId)}`;
+          } else {
+            delete ref.url;
+          }
+        }
+      },
+
+      /** The limits in force (maxBytes, allowedTypes, allowAnonymous). */
+      uploadPolicy: (): FileUploadPolicy => policy,
 
       detectContentType: (filename: string, bytes: Uint8Array): string => {
         const ext = filename.split(".").pop()?.toLowerCase();
@@ -178,9 +329,7 @@ export const FileStorageTrait = createTraitDescriptor({
         const expires = Date.now() + Math.floor(expiresIn) * 1000;
         // HMAC-SHA256 truncated to 128 bits (core/crypto.ts). Before: sha256(data + key) with the key
         // "default" when FILE_SIGNING_KEY was missing, so anyone could sign a URL.
-        return `/files/${file.objectId}/${
-          encodeURIComponent(name)
-        }?expires=${expires}&sig=${await signFile(file.objectId, expires)}`;
+        return await signedPath(file, expires);
       },
 
       /** The file a signed URL points to, or null if the signature, expiry or name do not match. */
@@ -209,8 +358,11 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/files/:filename",
+        access: "public" as const,
         _openapi: {
-          summary: "Upload a file",
+          summary: "Sube un archivo",
+          description:
+            "Lo puede subir un usuario con sesión, una API key con files:write o la master key (sin sesión, solo con files.allowAnonymous). Responde 413 si pasa de files.maxBytes y 415 si el tipo no está en files.allowedTypes o el contenido no coincide con él.",
           parameters: [{
             name: "filename",
             in: "path",
@@ -223,15 +375,68 @@ export const FileStorageTrait = createTraitDescriptor({
             },
           },
         },
-        handler: async (req: Request) => {
-          const filename = decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
-          const data = new Uint8Array(await req.arrayBuffer());
-          const file = await traitApi.upload(filename, data, {
-            contentType: req.headers.get("content-type") || undefined,
+        handler: async (req: Request, ctx: any) => {
+          // Who may upload: a signed-in user, an API key with files:write or the master key; without any of
+          // them only if the app sets files.allowAnonymous. The route is "public" so that switch can open it,
+          // and the same check as the router's "user" access runs here.
+          const userId: string | undefined = ctx?.auth?.userId;
+          if (!policy.allowAnonymous || userId || ctx?.apiKey || ctx?.masterKey) {
+            const refusal = denied("user", ctx ?? {}, "files:write");
+            if (refusal) return refusal;
+          }
+          let raw: string;
+          try {
+            raw = decodeURIComponent(
+              String(ctx?.params?.filename ?? new URL(req.url).pathname.split("/")[2]),
+            );
+          } catch {
+            raw = "";
+          }
+          const name = storedFileName(raw);
+          if (!name) return fileError(400, 122, "Invalid file name.");
+          // Content-Length only lets an honest oversized upload fail before any byte is read; the real
+          // limit is the count readLimited keeps while the body arrives.
+          const length = Number(req.headers.get("content-length") ?? NaN);
+          if (Number.isFinite(length) && length > policy.maxBytes) {
+            await req.body?.cancel().catch(() => {});
+            return fileError(413, 130, `The file is larger than ${policy.maxBytes} bytes.`);
+          }
+          let data: Uint8Array;
+          try {
+            data = await readLimited(req.body, policy.maxBytes);
+          } catch (e) {
+            if (e instanceof TooLargeError) return fileError(413, 130, e.message);
+            throw e;
+          }
+          const type = declaredType(req.headers.get("content-type"), raw);
+          const why = contentRefusal(type, data, policy);
+          if (why) return fileError(415, 130, why);
+          const owner = userId ?? null;
+          const file = await traitApi.upload(name, data, {
+            contentType: type!,
+            // Readable and writable by its owner only (and the master key): the ACL guards the _File
+            // record. Contents are served by name to the master key or through a signed URL.
+            // With files.publicRead, anyone may read it too (Parse's public files).
+            acl: {
+              ...(policy.publicRead ? { "*": { r: true } } : {}),
+              ...(owner ? { [owner]: { r: true, w: true } } : {}),
+            },
+            metadata: {
+              owner,
+              originalName: raw.slice(0, 256),
+              ...(ctx?.apiKey?.id ? { apiKeyId: ctx.apiKey.id } : {}),
+            },
           });
-          return new Response(JSON.stringify(file), {
+          // The Parse answer: name and an absolute URL (publicServerURL, or the request's origin and mount
+          // prefix). `url` is signed and opens without headers for about an hour, so `file.url()` works in an
+          // <img>; reading an object back gives a fresh one (signFileFields). GET /files/:filename by name stays
+          // master-only.
+          const url = `${traitApi.urlBase(req)}${await signedPath(file, fileUrlExpiry())}${
+            appQuery(ctx?.appId)
+          }`;
+          return new Response(JSON.stringify({ name: file.name, url }), {
             status: 201,
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", location: url },
           });
         },
       },
@@ -239,7 +444,7 @@ export const FileStorageTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/files/:filename",
         _openapi: {
-          summary: "Download a file by name",
+          summary: "Descarga un archivo por su nombre",
           parameters: [{
             name: "filename",
             in: "path",
@@ -270,8 +475,9 @@ export const FileStorageTrait = createTraitDescriptor({
         path: "/files/:objectId/:filename",
         access: "public" as const,
         _openapi: {
-          summary:
-            "Download a file through a signed URL (expires, sig); 403 if the signature is invalid or expired",
+          summary: "Descarga un archivo con una URL firmada",
+          description:
+            "La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado.",
           parameters: [
             { name: "expires", in: "query", required: true, schema: { type: "string" } },
             { name: "sig", in: "query", required: true, schema: { type: "string" } },
@@ -311,30 +517,49 @@ export const FileStorageTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/files/:filename/url",
-        access: "master" as const,
+        access: "user" as const,
+        scope: "files:read" as const,
         _openapi: {
-          summary: "Create a signed download URL (?expiresIn=seconds, default 3600, max 7 days)",
+          summary: "Crea una URL de descarga firmada",
+          description:
+            "?expiresIn en segundos: 3600 por defecto, 7 días como máximo. La master key, para cualquier archivo; un usuario, para los que su ACL le deja leer.",
           tags: ["Files"],
         },
         handler: async (req: Request, ctx: any) => {
           const raw = new URL(req.url).searchParams.get("expiresIn");
           const expiresIn = raw === null ? 3600 : Number(raw);
+          let filename: string;
           try {
-            const path = await traitApi.presignedUrl(
-              decodeURIComponent(String(ctx?.params?.filename ?? "")),
-              expiresIn,
-            );
+            filename = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          } catch {
+            filename = "";
+          }
+          // Without the master key, only a file the caller may read; a file they cannot read answers like
+          // a missing one, so the route does not reveal which names exist.
+          const caller = callerFields(ctx ?? {});
+          if (!caller.master) {
+            const [record] = filename ? await db.find("_File", { name: filename }) : [];
+            if (!record || !aclAllows(record.ACL, "r", { ...caller, user: caller.user ?? null })) {
+              return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
+                status: 404,
+                headers: { "content-type": "application/json" },
+              });
+            }
+          }
+          try {
+            const path = await traitApi.presignedUrl(filename, expiresIn);
             if (!path) {
               return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
                 status: 404,
                 headers: { "content-type": "application/json" },
               });
             }
-            // Usable as is: with the prefix the app is mounted under (/parse in the multi-app server,
-            // which sends it as X-Forwarded-Prefix). Only a plain path prefix is accepted.
-            const prefix = req.headers.get("x-forwarded-prefix") ?? "";
-            const mount = /^(\/[A-Za-z0-9._~-]+)+$/.test(prefix) ? prefix : "";
-            return new Response(JSON.stringify({ url: `${mount}${path}`, expiresIn }), {
+            // Usable as is: absolute, from publicServerURL or the request's origin with the prefix the app is
+            // mounted under (/parse in the multi-app server, which sends it as X-Forwarded-Prefix). The app id
+            // goes in the query: the pipeline requires it on every request, and whoever opens a signed URL sends
+            // no headers. Before, the URL answered 401.
+            const url = `${traitApi.urlBase(req)}${path}${appQuery(ctx?.appId)}`;
+            return new Response(JSON.stringify({ url, expiresIn }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
@@ -347,10 +572,67 @@ export const FileStorageTrait = createTraitDescriptor({
         },
       },
       {
+        method: "PUT" as const,
+        path: "/zen/files/:filename/acl",
+        access: "user" as const,
+        scope: "files:write" as const,
+        _openapi: {
+          summary: "Sustituye la ACL de un archivo",
+          description:
+            'Cuerpo {"ACL": {...}}, con la forma de Parse. Comparte el archivo quien puede escribirlo según la ACL actual (por defecto, quien lo subió); los lectores renuevan luego su propia URL firmada.',
+          tags: ["Files"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["ACL"],
+                  properties: { ACL: { type: "object", additionalProperties: true } },
+                },
+              },
+            },
+          },
+        },
+        handler: async (req: Request, ctx: any) => {
+          const json = (status: number, body: unknown) =>
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { "content-type": "application/json" },
+            });
+          let filename: string;
+          try {
+            filename = decodeURIComponent(String(ctx?.params?.filename ?? ""));
+          } catch {
+            filename = "";
+          }
+          const fields = callerFields(ctx ?? {});
+          const caller = { ...fields, user: fields.user ?? null };
+          const [record] = filename ? await db.find("_File", { name: filename }) : [];
+          // A file the caller cannot read answers like a missing one; readable but not writable is a 403.
+          if (!record || !aclAllows(record.ACL, "r", caller)) {
+            return json(404, { code: 101, error: "file not found" });
+          }
+          if (!aclAllows(record.ACL, "w", caller)) {
+            return json(403, { code: 119, error: "The file's ACL does not let you change it." });
+          }
+          let acl;
+          try {
+            const body = await req.json();
+            acl = normalizeAcl(body?.ACL);
+          } catch (e) {
+            if (e instanceof ZenithError) return json(400, { code: e.code, error: e.message });
+            return json(400, { code: 107, error: "The body must be JSON with an ACL object." });
+          }
+          await db.update("_File", { objectId: record.objectId }, { ACL: acl });
+          return json(200, { name: record.name, ACL: acl });
+        },
+      },
+      {
         method: "DELETE" as const,
         path: "/files/:filename",
         _openapi: {
-          summary: "Delete a file by name",
+          summary: "Borra un archivo por su nombre",
           parameters: [{
             name: "filename",
             in: "path",

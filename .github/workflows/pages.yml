@@ -1,0 +1,128 @@
+# Publica el sitio de documentación de Zenith (zudocs) en GitHub Pages: https://zuccadev-labs.github.io/Zenith/
+#
+# Requisito único, a mano y una sola vez: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# Mientras no esté hecho, el sitio se compila y se comprueba igual, el despliegue se omite y el resumen de la
+# ejecución lo avisa: un ajuste pendiente del repositorio no es un fallo del cambio que lanzó el workflow.
+# `url` y `baseUrl` salen de site/zudocs.config.json (https://zuccadev-labs.github.io y /Zenith/).
+#
+# zudocs no se publica en npm: vive en el repositorio de zuix. El workflow lo trae en un commit fijo (ZUIX_REF)
+# y compila desde allí con --config. Para subir de versión se cambia ZUIX_REF por el commit de la etiqueta nueva.
+#
+# Mismo endurecimiento que ci.yml: acciones fijadas por SHA completo, GITHUB_TOKEN de solo lectura salvo en
+# el trabajo que despliega, sin credenciales de git en disco y ninguna expresión `${{ }}` dentro de un `run:`.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    # Solo cuando cambia algo que el sitio muestra: la documentación, su configuración o la referencia de la API.
+    paths:
+      - "docs/**"
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+# Un despliegue a la vez; el que está en curso termina, para no dejar el sitio a medias.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # zuix main tras el PR #24 (portada configurable); desde la v0.5.0 el build falla si el sitio lleva una ruta local.
+  ZUIX_REF: d05d199d9885fb0590808712542e745989c119e0
+
+jobs:
+  build:
+    name: Compilar el sitio
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read # consultar si GitHub Pages está activado
+    outputs:
+      pages: ${{ steps.pages.outputs.enabled }}
+    steps:
+      # La API responde 404 mientras Pages no esté activado. Cualquier otro fallo de la consulta no decide nada:
+      # se intenta el despliegue.
+      - id: pages
+        name: Consultar si GitHub Pages está activado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          enabled=true
+          if ! answer="$(gh api "repos/$GITHUB_REPOSITORY/pages" 2>&1)"; then
+            if printf '%s' "$answer" | grep -q 'HTTP 404'; then
+              enabled=false
+            else
+              echo "::warning title=GitHub Pages::No se pudo consultar el estado de Pages; se intenta el despliegue."
+              printf '%s\n' "$answer"
+            fi
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+          if [ "$enabled" = false ]; then
+            echo "::warning title=GitHub Pages no está activado::El sitio se compila y se comprueba, pero no se publica."
+            {
+              echo "### El sitio no se ha publicado"
+              echo
+              echo "GitHub Pages no está activado en este repositorio. El sitio se ha compilado y comprobado; el despliegue se ha omitido."
+              echo
+              echo "Para activarlo: Settings → Pages → Build and deployment → Source: **GitHub Actions**. Después, vuelve a lanzar este workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zuccadev-labs/zuix
+          ref: ${{ env.ZUIX_REF }}
+          path: .zuix
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: .zuix/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+          cache: pnpm
+          cache-dependency-path: .zuix/pnpm-lock.yaml
+      # Lo que la plantilla importa al compilar: dependencias, tokens, iconos y los paquetes de la suite.
+      - name: Preparar zudocs
+        working-directory: .zuix
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tokens
+          pnpm icons
+          pnpm build
+          pnpm dist
+      # verify + llms.txt + build. --strict: un aviso (enlace sin resolver, título repetido) no llega a producción.
+      # El build falla también con enlaces rotos entre páginas o si el sitio lleva una ruta local.
+      - name: Compilar con zudocs
+        run: node .zuix/zudocs/bin/zudocs.mjs build --strict --config site/zudocs.config.json
+      # Con origen "GitHub Actions" el artefacto se publica tal cual: Jekyll no interviene.
+      - if: steps.pages.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/build
+
+  deploy:
+    name: Publicar en GitHub Pages
+    needs: build
+    # Sin Pages activado no hay dónde publicar: el trabajo se omite y la ejecución termina en verde, con el aviso.
+    if: needs.build.outputs.pages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Los dos permisos que pide actions/deploy-pages: escribir en Pages y un token OIDC que prueba el origen.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -8,4 +8,5 @@
 *.rej
 .DS_Store
 README.md
+README.es.md
 LICENSE

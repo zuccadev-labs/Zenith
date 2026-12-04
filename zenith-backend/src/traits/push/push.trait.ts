@@ -5,8 +5,27 @@
  * subscription per installation (owner `zenith:<app>:installation:<id>`, provider `fcm`/`apns`, the
  * device token as target) and `push/send` to it. Without engine-push, `send` records the delivery
  * (`_PushDelivery`) without sending, as before.
+ */
+import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/** At most this many engine-push deliveries at once: each one opens Unix-socket connections. */
+const PUSH_CONCURRENCY = 16;
+
+/** `fn` over `items`, `limit` at a time. */
+async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/**
+ * Push trait: device installations (stored in `_Installation`, created through `/classes/_Installation` or
+ * `registerInstallation`) and the Parse-compatible `/push` endpoint.
+ * Delivers through engine-push when it answers; otherwise only records the delivery.
  *
- * @barrits-trait
+ * @barrits-trait ZenithPush
  * @barrits-summary ZenithPush
  * @barrits-provides push-routes, push, pushManager
  * @barrits-consumes db
@@ -14,12 +33,6 @@
  * @barrits-state installations, pushChannels
  * @barrits-stability experimental
  * @barrits-runtime deno
- */
-import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-
-/**
- * Push trait: device installations (`/installations`) and the Parse-compatible `/push` endpoint.
- * Delivers through engine-push when it answers; otherwise only records the delivery.
  */
 export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithPush",
@@ -32,6 +45,59 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
     "Push notifications: device installation registry, channel-based subscriptions, FCM/APNs adapter, Parse Server-compatible /push endpoint, scheduled delivery.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+
+    type Installation = {
+      installationId: string;
+      deviceToken: string;
+      pushType: "fcm" | "apns";
+      channels: string[];
+    };
+    /** A stored `_Installation` row as a push target; rows without a token or provider are skipped. */
+    const toInstallation = (r: Record<string, any>): Installation | null => {
+      const installationId = r.installationId ?? r.objectId;
+      // Parse's Android SDK still writes `gcm` (FCM's former name) and the iOS one may leave it empty.
+      const declared = r.pushType === "gcm" ? "fcm" : r.pushType;
+      const pushType = declared ??
+        (r.deviceType === "ios" ? "apns" : r.deviceType === "android" ? "fcm" : undefined);
+      if (!installationId || !r.deviceToken || (pushType !== "fcm" && pushType !== "apns")) {
+        return null;
+      }
+      return {
+        installationId: String(installationId),
+        deviceToken: String(r.deviceToken),
+        pushType,
+        channels: Array.isArray(r.channels) ? r.channels : [],
+      };
+    };
+    const rememberInstallation = (inst: Installation) => {
+      traitApi.installations.set(inst.installationId, inst);
+      for (const ch of inst.channels) {
+        if (!traitApi.channels.has(ch)) traitApi.channels.set(ch, new Set());
+        traitApi.channels.get(ch)!.add(inst.installationId);
+      }
+    };
+    const loadInstallation = async (installationId: string): Promise<Installation | null> =>
+      toInstallation((await db.find("_Installation", { installationId }))[0] ?? {});
+    /** Parse semantics: `channels` (any of them) and/or a `where` over `_Installation`. */
+    const loadTargets = async (
+      data: { channels?: string[]; where?: Record<string, unknown> },
+    ): Promise<Installation[]> => {
+      const found = new Map<string, Installation>();
+      const add = (rows: Record<string, any>[]) => {
+        for (const r of rows) {
+          const inst = toInstallation(r);
+          if (inst) found.set(inst.installationId, inst);
+        }
+      };
+      if (data.channels?.length) {
+        for (const ch of data.channels) {
+          add(await db.find("_Installation", { ...(data.where ?? {}), channels: ch }));
+        }
+      } else if (data.where && typeof data.where === "object") {
+        add(await db.find("_Installation", data.where));
+      }
+      return [...found.values()];
+    };
 
     const traitApi: any = {
       installations: new Map<
@@ -65,36 +131,36 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       subscribe: async (installationId: string, channel: string) => {
-        const inst = traitApi.installations.get(installationId);
+        const inst = await loadInstallation(installationId);
         if (!inst) throw new Error("installation not found");
-        if (!inst.channels.includes(channel)) inst.channels.push(channel);
-        if (!traitApi.channels.has(channel)) traitApi.channels.set(channel, new Set());
-        traitApi.channels.get(channel)!.add(installationId);
-        await db.update("_Installation", { installationId }, { channels: inst.channels });
+        const channels = inst.channels.includes(channel)
+          ? inst.channels
+          : [...inst.channels, channel];
+        await db.update("_Installation", { installationId }, { channels });
+        rememberInstallation({ ...inst, channels });
         return { subscribed: true };
       },
 
       unsubscribe: async (installationId: string, channel: string) => {
-        const inst = traitApi.installations.get(installationId);
+        const inst = await loadInstallation(installationId);
         if (!inst) return { unsubscribed: false };
-        inst.channels = inst.channels.filter((c: string) => c !== channel);
+        const channels = inst.channels.filter((c: string) => c !== channel);
+        await db.update("_Installation", { installationId }, { channels });
+        rememberInstallation({ ...inst, channels });
         traitApi.channels.get(channel)?.delete(installationId);
-        await db.update("_Installation", { installationId }, { channels: inst.channels });
         return { unsubscribed: true };
       },
 
       send: async (data: { channels?: string[]; where?: any; data: Record<string, any> }) => {
-        const targets: string[] = [];
-        if (data.channels) {
-          for (const ch of data.channels) {
-            const subs = traitApi.channels.get(ch);
-            if (subs) targets.push(...Array.from(subs) as string[]);
-          }
-        }
+        // Targets come from `_Installation`, where Parse SDKs and registerInstallation store them. Before,
+        // only an in-memory map filled by an unreachable route was read, so /push always sent to nobody,
+        // and a restart or a second replica lost every target.
+        const installs = await loadTargets(data);
+        const targets = installs.map((i) => i.installationId);
+        const byId = new Map(installs.map((i) => [i.installationId, i]));
         const deliveryLog: any[] = [];
-        for (const instId of targets) {
-          const inst = traitApi.installations.get(instId);
-          if (!inst) continue;
+        for (const inst of installs) {
+          const instId = inst.installationId;
           deliveryLog.push({
             installationId: instId,
             pushType: inst.pushType,
@@ -117,8 +183,8 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
             collapseKey: payload.collapseKey,
             data: payload,
           });
-          await Promise.all(deliveryLog.map(async (entry) => {
-            const inst = traitApi.installations.get(entry.installationId)!;
+          await mapLimit(deliveryLog, PUSH_CONCURRENCY, async (entry) => {
+            const inst = byId.get(entry.installationId)!;
             try {
               const r = await enginePush.deliver(
                 await enginePush.installationOwner(inst.installationId),
@@ -134,7 +200,7 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
               entry.error = (e as Error).message;
             }
             if (entry.ok) delivered++;
-          }));
+          });
         }
         await db.create("_PushDelivery", {
           targetCount: targets.length,
@@ -155,31 +221,8 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
     const push_routes = [
       {
         method: "POST" as const,
-        path: "/installations",
-        _openapi: { summary: "Register a device installation" },
-        handler: async (req: Request) => {
-          const body = await req.json() as {
-            installationId: string;
-            deviceToken: string;
-            pushType: "fcm" | "apns";
-            channels?: string[];
-          };
-          const inst = await traitApi.registerInstallation(
-            body.installationId,
-            body.deviceToken,
-            body.pushType,
-            body.channels,
-          );
-          return new Response(JSON.stringify(inst), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
-        },
-      },
-      {
-        method: "POST" as const,
         path: "/push",
-        _openapi: { summary: "Send a push notification" },
+        _openapi: { summary: "Envía una notificación push" },
         handler: async (req: Request) => {
           const body = await req.json();
           const result = await traitApi.send(body);

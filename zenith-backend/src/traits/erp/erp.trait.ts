@@ -6,19 +6,23 @@
  * que encapsula toda la lógica transaccional, y las rutas HTTP son thin wrappers.
  *
  * Smart DB Routing:
- *   - Product, Warehouse, Inventory, Order, Invoice, Payment, Employee → MongoDB
+ *   - Product, Warehouse, Inventory, ErpOrder, Invoice, Payment, Employee → MongoDB
  *   - ERP_Audit                                                        → ScyllaDB (immutable audit log)
- *
- * @barrits-trait
- * @barrits-summary ZenithERPTrait
- * @barrits-provides erp_routes, erp
- * @barrits-consumes acl, cloud, db, telemetry
- * @barrits-tags uses:events
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { applyFields } from "../../core/cloud-schema.ts";
+import {
+  ERP_ORDER_CLASS,
+  erpCustomerAclMigration,
+  erpOrderClassMigration,
+} from "./erp-migrations.ts";
+import { normalizeAcl } from "../rest/crud.guard.ts";
+import { accessOf, listQuery, readQuery, recordFor } from "../rest/owned-records.ts";
+import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
+
+export { ERP_ORDER_CLASS };
+import { defineTraitClasses, errRes } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
@@ -58,7 +62,7 @@ const ERP_SCHEMAS = {
     options: {},
   },
   // ── Compras y Ventas (MongoDB) ─────────────────────────────────────────────
-  Order: {
+  ErpOrder: {
     fields: {
       type: { type: "String", required: true }, // purchase | sale
       status: { type: "String", defaultValue: "draft" }, // draft|approved|fulfilled|cancelled
@@ -151,11 +155,17 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function errorResponse(err: any): Response {
-  const status = typeof err?.httpStatus === "number" ? err.httpStatus : 500;
-  return new Response(
-    JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
-    { status, headers: { "content-type": "application/json" } },
+/** A ZenithError as its Parse error; anything else a generic 500, logged (core/trait-utils.ts). */
+const errorResponse = errRes;
+
+/** Creates with the class definition of ERP_SCHEMAS: its defaults, and its required fields (142). */
+function createWith(
+  db: any,
+  className: keyof typeof ERP_SCHEMAS,
+  doc: Record<string, any>,
+): Promise<any> {
+  return Promise.resolve().then(() =>
+    db.create(className, applyFields(className, ERP_SCHEMAS[className].fields as any, doc))
   );
 }
 
@@ -170,7 +180,7 @@ function auditLog(
   prev?: unknown,
   next?: unknown,
 ): void {
-  db.create("ERP_Audit", {
+  createWith(db, "ERP_Audit", {
     action,
     user: user ? { __type: "Pointer", className: "_User", objectId: user.objectId } : null,
     timestamp: new Date().toISOString(),
@@ -179,6 +189,19 @@ function auditLog(
     previous_state: prev ?? null,
     new_state: next ?? null,
   }).catch((e: Error) => obs?.warn?.(`[ERPTrait] Audit log failed: ${e.message}`));
+}
+
+/**
+ * The ACL of an order or invoice: the customer (and the supplier of an order) read it; nobody else but the master
+ * key. Without a customer or supplier it is the master key's only (an empty ACL).
+ */
+function partyAcl(doc: Record<string, any>) {
+  return aclFor([], [userIdOf(doc, "customer"), userIdOf(doc, "supplier")]) ?? {};
+}
+
+/** The ACL of a write: the master key's own (normalised), else the one of its parties. */
+function aclOfWrite(data: Record<string, any>, merged: Record<string, any>) {
+  return data.ACL !== undefined && data.ACL !== null ? normalizeAcl(data.ACL) : partyAcl(merged);
 }
 
 /** Recalcula totales de un Order o Invoice a partir de sus líneas */
@@ -204,17 +227,25 @@ function recalculateTotals(
 /**
  * ERP trait: products, warehouses, inventory, orders, invoices, payments and employees under
  * `/zen/erp/*`, with stock adjustments, order fulfilment and an immutable audit log.
+ *
+ * @barrits-trait ZenithERPTrait
+ * @barrits-summary ZenithERPTrait
+ * @barrits-provides erp_routes, erp
+ * @barrits-consumes acl, cloud, db, telemetry
+ * @barrits-tags uses:events, uses:schema, uses:migrations
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithERPTrait",
   provides: ["erp_routes", "erp"],
   consumes: ["acl", "cloud", "db", "telemetry"],
-  tags: ["uses:events"],
+  tags: ["uses:events", "uses:schema", "uses:migrations"],
   state: [],
   runtimes: ["deno"],
 
   summary:
-    "Enterprise ERP: CRUD completo (Product, Order, Invoice, Payment, Employee, Warehouse, Inventory), auditorías inmutables en ScyllaDB, lógica transaccional de inventario.",
+    "Enterprise ERP: CRUD completo (Product, ErpOrder, Invoice, Payment, Employee, Warehouse, Inventory), auditorías inmutables en ScyllaDB, lógica transaccional de inventario.",
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
@@ -223,13 +254,17 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
     const obs = deps.traits["telemetry"];
 
-    // 1. Registrar schemas
-    if (cloud?.defineSchema) {
-      for (const [className, def] of Object.entries(ERP_SCHEMAS)) {
-        cloud.defineSchema(className, (def as any).fields, (def as any).options);
-      }
-      obs?.log?.("[ERPTrait] ✅ Schemas ERP registrados.");
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS);
+    // Orders used to live in `Order`, shared with the e-commerce plugin: the migration moves them to ErpOrder.
+    deps.traits["migrations"]?.register?.(erpOrderClassMigration);
+    // Orders and invoices written before customers could read them get an ACL from their customer.
+    deps.traits["migrations"]?.register?.(erpCustomerAclMigration);
+
+    // ── Who may do what ───────────────────────────────────────────────────────
+    // Every write stays with the master key: catalog, stock, fulfilment, invoicing and payroll act with the
+    // company's authority. The customer of an order or invoice (and the supplier of an order) reads it: the
+    // server writes their ACL from those pointers. A user reads nothing else; another's order is a 404.
 
     // 2. Cloud Triggers
     if (cloud?.beforeSave) {
@@ -291,8 +326,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
        */
       cloud.define("erp_fulfillOrder", async (request: any) => {
         const { orderId } = request.params;
-        const order = await db.read("Order", orderId);
-        if (!order) throw ZenithErrors.notFound("Order", orderId);
+        const order = await db.read(ERP_ORDER_CLASS, orderId);
+        if (!order) throw ZenithErrors.notFound(ERP_ORDER_CLASS, orderId);
         if (order.status !== "approved") {
           throw ZenithErrors.invalidRequest(
             `La orden ${orderId} no está en estado 'approved'. Estado actual: '${order.status}'.`,
@@ -341,11 +376,11 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
 
         // ── Fase 3: Actualizar estado y auditar ───────────────────────────────
         const prev = { status: order.status };
-        await db.update("Order", { objectId: orderId }, {
+        await db.update(ERP_ORDER_CLASS, { objectId: orderId }, {
           status: "fulfilled",
           updatedAt: new Date().toISOString(),
         });
-        auditLog(db, obs, "ORDER_FULFILLED", orderId, "Order", request.user, prev, {
+        auditLog(db, obs, "ORDER_FULFILLED", orderId, ERP_ORDER_CLASS, request.user, prev, {
           status: "fulfilled",
         });
         if (events) events.emit("ERP.orderFulfilled", { orderId });
@@ -392,7 +427,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Product", {
+        const created = await createWith(db, "Product", {
           ...data,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -447,25 +482,15 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Order ─────────────────────────────────────────────────────────────────
 
       listOrders: async (query: Record<string, any>, ctx: any) => {
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        const results = await db.find("Order", where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        return { results: results.slice(skip, skip + limit) };
+        const a = await accessOf(db, ctx);
+        const { where, order, limit, skip } = listQuery(query);
+        return {
+          results: await db.find(ERP_ORDER_CLASS, readQuery(where, a), { limit, skip, order }),
+        };
       },
 
-      getOrder: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Order", objectId);
-        if (!obj) throw ZenithErrors.notFound("Order", objectId);
-        return obj;
-      },
+      getOrder: async (objectId: string, ctx: any) =>
+        recordFor(db, ERP_ORDER_CLASS, objectId, await accessOf(db, ctx)),
 
       createOrder: async (data: Record<string, any>, ctx: any) => {
         if (!data.type || !data.items?.length) {
@@ -474,20 +499,25 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           );
         }
         const totals = recalculateTotals(data.items);
-        await cloud?.runBeforeSave?.("Order", { object: data, user: ctx.user, master: ctx.master });
-        const created = await db.create("Order", {
+        await cloud?.runBeforeSave?.(ERP_ORDER_CLASS, {
+          object: data,
+          user: ctx.user,
+          master: ctx.master,
+        });
+        const created = await createWith(db, ERP_ORDER_CLASS, {
           ...data,
+          ACL: aclOfWrite(data, data),
           ...totals,
           status: "draft",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         });
-        await cloud?.runAfterSave?.("Order", {
+        await cloud?.runAfterSave?.(ERP_ORDER_CLASS, {
           object: created,
           user: ctx.user,
           master: ctx.master,
         });
-        auditLog(db, obs, "ORDER_CREATED", created.objectId, "Order", ctx.user, null, {
+        auditLog(db, obs, "ORDER_CREATED", created.objectId, ERP_ORDER_CLASS, ctx.user, null, {
           status: "draft",
         });
         if (events) events.emit("ERP.orderCreated", created);
@@ -495,8 +525,8 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       updateOrder: async (objectId: string, data: Record<string, any>, ctx: any) => {
-        const existing = await db.read("Order", objectId);
-        if (!existing) throw ZenithErrors.notFound("Order", objectId);
+        const existing = await db.read(ERP_ORDER_CLASS, objectId);
+        if (!existing) throw ZenithErrors.notFound(ERP_ORDER_CLASS, objectId);
         if (existing.status === "fulfilled" || existing.status === "cancelled") {
           throw ZenithErrors.invalidRequest(
             `No se puede modificar una orden en estado '${existing.status}'.`,
@@ -508,29 +538,27 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (data.items) {
           Object.assign(patch, recalculateTotals(data.items));
         }
-        const updated = await db.update("Order", { objectId }, {
+        if (data.ACL !== undefined || data.customer !== undefined || data.supplier !== undefined) {
+          patch.ACL = aclOfWrite(data, { ...existing, ...data });
+        }
+        const updated = await db.update(ERP_ORDER_CLASS, { objectId }, {
           ...patch,
           updatedAt: new Date().toISOString(),
         });
-        auditLog(db, obs, "ORDER_UPDATED", objectId, "Order", ctx.user, existing, patch);
+        auditLog(db, obs, "ORDER_UPDATED", objectId, ERP_ORDER_CLASS, ctx.user, existing, patch);
         return updated;
       },
 
       // ── Invoice ───────────────────────────────────────────────────────────────
 
-      listInvoices: async (query: Record<string, any>, _ctx: any) => {
-        const where = query.where ?? {};
-        const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
-        const results = (await db.find("Invoice", where)).slice(skip, skip + limit);
-        return { results };
+      listInvoices: async (query: Record<string, any>, ctx: any) => {
+        const a = await accessOf(db, ctx);
+        const { where, order, limit, skip } = listQuery(query);
+        return { results: await db.find("Invoice", readQuery(where, a), { limit, skip, order }) };
       },
 
-      getInvoice: async (objectId: string, ctx: any) => {
-        const obj = await db.read("Invoice", objectId);
-        if (!obj) throw ZenithErrors.notFound("Invoice", objectId);
-        return obj;
-      },
+      getInvoice: async (objectId: string, ctx: any) =>
+        recordFor(db, "Invoice", objectId, await accessOf(db, ctx)),
 
       createInvoice: async (data: Record<string, any>, ctx: any) => {
         if (!data.customer || !data.lines?.length) {
@@ -542,8 +570,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Invoice", {
+        const created = await createWith(db, "Invoice", {
           ...data,
+          ACL: aclOfWrite(data, data),
           status: "draft",
           createdAt: new Date().toISOString(),
         });
@@ -565,6 +594,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!ctx.master && !acl?.checkWrite(existing.ACL, ctx.user)) throw ZenithErrors.forbidden();
         const patch = { ...data };
         if (data.lines) Object.assign(patch, recalculateTotals(data.lines));
+        if (data.ACL !== undefined || data.customer !== undefined) {
+          patch.ACL = aclOfWrite(data, { ...existing, ...data });
+        }
         const updated = await db.update("Invoice", { objectId }, {
           ...patch,
           updatedAt: new Date().toISOString(),
@@ -595,7 +627,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           user: ctx.user,
           master: ctx.master,
         });
-        const created = await db.create("Employee", {
+        const created = await createWith(db, "Employee", {
           ...data,
           status: "active",
           createdAt: new Date().toISOString(),
@@ -621,7 +653,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products",
-        _openapi: { summary: "Listar Productos ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista los productos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -636,7 +668,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Obtener Producto por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -651,7 +683,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/products",
         _openapi: {
-          summary: "Crear Producto ERP",
+          summary: "Crea un producto",
           tags: ["ERP"],
           requestBody: {
             required: true,
@@ -683,7 +715,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Actualizar Producto ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -697,7 +729,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "DELETE" as const,
         path: "/zen/erp/products/:objectId",
-        _openapi: { summary: "Eliminar Producto ERP", tags: ["ERP"] },
+        _openapi: { summary: "Borra un producto", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/products/:objectId", req.url);
@@ -715,7 +747,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "GET" as const,
         path: "/zen/erp/inventory/:productId/stock",
         _openapi: {
-          summary: "Stock por Producto",
+          summary: "Stock de un producto",
           description:
             "Retorna stock global y desglose por almacén, incluyendo alerta de stock bajo.",
           tags: ["ERP", "Inventory"],
@@ -739,9 +771,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Orders ────────────────────────────────────────────────────────────────
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders",
-        _openapi: { summary: "Listar Órdenes ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista los pedidos", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(await traitApi.listOrders(parseQueryParams(new URL(req.url)), ctx));
@@ -752,9 +785,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/orders/:objectId",
-        _openapi: { summary: "Obtener Orden por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee un pedido", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/orders/:objectId", req.url);
@@ -769,7 +803,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/orders",
         _openapi: {
-          summary: "Crear Orden ERP",
+          summary: "Crea un pedido",
           tags: ["ERP"],
           requestBody: {
             content: {
@@ -798,7 +832,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/orders/:objectId",
-        _openapi: { summary: "Actualizar Orden ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza un pedido", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/orders/:objectId", req.url);
@@ -813,7 +847,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/orders/:orderId/fulfill",
         _openapi: {
-          summary: "Cumplir Orden ERP",
+          summary: "Completa un pedido",
           description:
             "Deduce inventario. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
           tags: ["ERP"],
@@ -836,9 +870,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Invoices ──────────────────────────────────────────────────────────────
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices",
-        _openapi: { summary: "Listar Facturas ERP", tags: ["ERP"] },
+        _openapi: { summary: "Lista las facturas", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -851,9 +886,10 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/erp/invoices/:objectId",
-        _openapi: { summary: "Obtener Factura por ID", tags: ["ERP"] },
+        _openapi: { summary: "Lee una factura", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/invoices/:objectId", req.url);
@@ -868,7 +904,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/invoices",
         _openapi: {
-          summary: "Crear Factura ERP",
+          summary: "Crea una factura",
           description:
             "El número se autogenera si no se provee. Los totales se calculan automáticamente.",
           tags: ["ERP"],
@@ -890,7 +926,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "PUT" as const,
         path: "/zen/erp/invoices/:objectId",
-        _openapi: { summary: "Actualizar Factura ERP", tags: ["ERP"] },
+        _openapi: { summary: "Actualiza una factura", tags: ["ERP"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = matchPath("/zen/erp/invoices/:objectId", req.url);
@@ -906,7 +942,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/zen/erp/employees",
-        _openapi: { summary: "Listar Empleados ERP", tags: ["ERP", "HR"] },
+        _openapi: { summary: "Lista los empleados", tags: ["ERP", "HR"] },
         handler: async (req: Request, ctx: any) => {
           try {
             return jsonResponse(
@@ -922,7 +958,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         method: "POST" as const,
         path: "/zen/erp/employees",
         _openapi: {
-          summary: "Registrar Empleado ERP",
+          summary: "Registra un empleado",
           tags: ["ERP", "HR"],
           requestBody: {
             content: {

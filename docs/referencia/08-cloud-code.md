@@ -1,0 +1,102 @@
+---
+title: "Cloud Code (API)"
+sidebar_label: "Cloud Code"
+description: "Ejecutar funciones de Cloud Code y encolar jobs."
+tipo: referencia
+sidebar_position: 8
+generado: zen generate docs
+---
+
+# Cloud Code
+
+Ejecutar funciones de Cloud Code y encolar jobs.
+
+| Operación                                                         | Ruta                             | Acceso  |
+| ----------------------------------------------------------------- | -------------------------------- | ------- |
+| [Lista las funciones de Cloud Code registradas](#get-functions)   | `GET /functions`                 | Master  |
+| [Ejecuta una función de Cloud Code](#post-functions-functionname) | `POST /functions/{functionName}` | Pública |
+| [Lanza un job de Cloud Code](#post-jobs-jobname)                  | `POST /jobs/{jobName}`           | Master  |
+
+## Lista las funciones de Cloud Code registradas {#get-functions}
+
+`GET /functions`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/functions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Ejecuta una función de Cloud Code {#post-functions-functionname}
+
+`POST /functions/{functionName}`
+
+**Acceso:** pública, sin credenciales.
+
+**Parámetros**
+
+| Nombre         | En   | Tipo     | Requerido |
+| -------------- | ---- | -------- | --------- |
+| `functionName` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/functions/<functionName>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+## Lanza un job de Cloud Code {#post-jobs-jobname}
+
+`POST /jobs/{jobName}`
+
+**Acceso:** master key.
+
+Un job de Zen.Cloud.job. El id de su \_JobStatus llega en la cabecera X-Parse-Job-Status-Id.
+
+**Parámetros**
+
+| Nombre    | En   | Tipo     | Requerido |
+| --------- | ---- | -------- | --------- |
+| `jobName` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+Un objeto JSON con los campos que quieras.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/jobs/<jobName>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

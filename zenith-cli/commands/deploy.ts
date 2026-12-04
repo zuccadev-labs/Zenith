@@ -70,6 +70,7 @@ export async function run(args: string[]): Promise<void> {
         stderr: "inherit",
       }).output();
       spin3.stop(pushResult.success);
+      if (!pushResult.success) throw new Error(`docker push de ${dockerImage} fallido.`);
     }
 
     console.log(`\n✅ Imagen lista: ${dockerImage}`);
@@ -98,8 +99,13 @@ spec:
       - name: zenith
         image: ${dockerImage}
         ports:
-        - containerPort: 3000
+        - containerPort: 1337
         env:
+        - name: ZENITH_PORT
+          value: "1337"
+        - name: ZENITH_APP_ID
+          valueFrom:
+            secretKeyRef: { name: zenith-secrets, key: app-id }
         - name: ZENITH_MASTER_KEY
           valueFrom:
             secretKeyRef: { name: zenith-secrets, key: master-key }
@@ -109,10 +115,16 @@ spec:
         resources:
           requests: { cpu: "500m", memory: "512Mi" }
           limits:   { cpu: "2",    memory: "2Gi"  }
+        # /healthz and /readyz answer without the Application-Id (.zenith/entry.ts); /readyz checks the database.
+        livenessProbe:
+          httpGet: { path: /healthz, port: 1337 }
+          initialDelaySeconds: 15
+          periodSeconds: 10
         readinessProbe:
-          httpGet: { path: /healthz, port: 3000 }
+          httpGet: { path: /readyz, port: 1337 }
           initialDelaySeconds: 10
           periodSeconds: 5
+          timeoutSeconds: 3
 ---
 apiVersion: v1
 kind: Service
@@ -123,7 +135,7 @@ spec:
   selector: { app: zenith }
   ports:
   - port: 80
-    targetPort: 3000
+    targetPort: 1337
   type: LoadBalancer
 `.trim();
 

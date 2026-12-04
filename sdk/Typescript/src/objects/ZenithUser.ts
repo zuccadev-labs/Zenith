@@ -1,6 +1,7 @@
 import { Zenith } from "../core/Zenith.js";
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
+import { ZenithError, ZenithErrorCode } from "../core/ZenithError.js";
 
 /**
  * @class ZenithUser
@@ -35,6 +36,9 @@ export class ZenithUser extends ZenithObject {
 
   public async signUp(): Promise<this> {
     const res = await RESTController.request("POST", "/users", this.toJSON());
+    // The password is sent once and never kept: before, it stayed in the attributes and was written in
+    // plain text to localStorage with the current user.
+    this._forget("password");
     this.set(res);
     await this._saveCurrentUser();
     return this;
@@ -65,7 +69,8 @@ export class ZenithUser extends ZenithObject {
       await Zenith.setSessionTokenAsync(this.sessionToken);
     }
     const { ZenithStorage } = await import('../core/StorageController.js');
-    await ZenithStorage.setItem(`Zenith/${Zenith.getConfig().appId}/currentUser`, JSON.stringify(this.toJSON()));
+    const { password: _password, ...stored } = this.toJSON();
+    await ZenithStorage.setItem(`Zenith/${Zenith.getConfig().appId}/currentUser`, JSON.stringify(stored));
   }
 
   /**
@@ -156,42 +161,40 @@ export class ZenithUser extends ZenithObject {
 
   /**
    * Asks the server to send the verification email again (`POST /verificationEmailRequest`).
-   * Today the server answers 501: email verification belongs to engine-auth (zenith-backend/docs/pending.md).
+   * Today the server answers 501: email verification belongs to engine-auth (docs/development/10-lo-que-falta.md).
    */
   public static async requestEmailVerification(email: string): Promise<void> {
     await RESTController.request("POST", "/verificationEmailRequest", { email });
   }
 
   /**
-   * @deprecated The server has no `/verifyEmail` route: this call always fails with 404. The link
-   * in the verification email is handled by engine-auth, not by the client. Kept so existing code
+   * @deprecated The Zenith server does not support it: there is no `/verifyEmail` route, and the
+   * link in the verification email belongs to engine-auth, not to the client. It rejects at once
+   * with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing. Kept so existing code
    * keeps compiling.
    */
-  public static async verifyEmail(token: string): Promise<void> {
-    await RESTController.request("POST", "/verifyEmail", { token });
+  public static async verifyEmail(_token: string): Promise<void> {
+    throw new ZenithError(
+      ZenithErrorCode.COMMAND_UNAVAILABLE,
+      "ZenithUser.verifyEmail is not supported by the Zenith server: email verification belongs to engine-auth.",
+    );
   }
 
   // ─── OAuth / Third-party Auth ─────────────────────────────────────────────
 
   /**
-   * Links (or signs up) a user via third-party OAuth authData.
-   * Compatible with Parse Server's authData format.
-   *
-   * @example
-   * await ZenithUser.linkWith("google", {
-   *   id: googleProfile.id,
-   *   access_token: googleProfile.token,
-   * });
+   * @deprecated The Zenith server does not support it: sign-up through engine-auth does not accept
+   * Parse `authData`, so the request would always fail (400, code 201). It rejects at once with
+   * `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing. Kept so existing code keeps
+   * compiling.
    */
   public static async linkWith(
     provider: string,
-    authData: Record<string, any>
+    _authData: Record<string, any>
   ): Promise<ZenithUser> {
-    const res = await RESTController.request("POST", "/users", {
-      authData: { [provider]: authData },
-    });
-    const user = new ZenithUser(res);
-    await user._saveCurrentUser();
-    return user;
+    throw new ZenithError(
+      ZenithErrorCode.COMMAND_UNAVAILABLE,
+      `ZenithUser.linkWith("${provider}") is not supported by the Zenith server: engine-auth sign-up does not accept authData.`,
+    );
   }
 }

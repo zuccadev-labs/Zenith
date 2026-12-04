@@ -1,0 +1,257 @@
+---
+title: "Automatizaciones (API)"
+sidebar_label: "Automatizaciones"
+description: "Reglas IF-THEN, sus acciones, sus pruebas y su historial."
+tipo: referencia
+sidebar_position: 41
+generado: zen generate docs
+---
+
+# Automatizaciones
+
+Reglas IF-THEN, sus acciones, sus pruebas y su historial.
+
+| Operación                                                                         | Ruta                                           | Acceso |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | ------ |
+| [Lista las acciones disponibles](#get-zen-automation-actions)                     | `GET /zen/automation/actions`                  | Master |
+| [Lista las reglas de automatización](#get-zen-automation-rules)                   | `GET /zen/automation/rules`                    | Master |
+| [Crea una regla IF-THEN](#post-zen-automation-rules)                              | `POST /zen/automation/rules`                   | Master |
+| [Lee una regla](#get-zen-automation-rules-objectid)                               | `GET /zen/automation/rules/{objectId}`         | Master |
+| [Actualiza una regla](#put-zen-automation-rules-objectid)                         | `PUT /zen/automation/rules/{objectId}`         | Master |
+| [Borra una regla](#delete-zen-automation-rules-objectid)                          | `DELETE /zen/automation/rules/{objectId}`      | Master |
+| [Historial de ejecuciones de una regla](#get-zen-automation-rules-objectid-logs)  | `GET /zen/automation/rules/{objectId}/logs`    | Master |
+| [Prueba una regla con datos de muestra](#post-zen-automation-rules-objectid-test) | `POST /zen/automation/rules/{objectId}/test`   | Master |
+| [Activa o desactiva una regla](#post-zen-automation-rules-objectid-toggle)        | `POST /zen/automation/rules/{objectId}/toggle` | Master |
+
+## Lista las acciones disponibles {#get-zen-automation-actions}
+
+`GET /zen/automation/actions`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/automation/actions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista las reglas de automatización {#get-zen-automation-rules}
+
+`GET /zen/automation/rules`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/automation/rules" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea una regla IF-THEN {#post-zen-automation-rules}
+
+`POST /zen/automation/rules`
+
+**Acceso:** master key.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/automation/rules" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee una regla {#get-zen-automation-rules-objectid}
+
+`GET /zen/automation/rules/{objectId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Actualiza una regla {#put-zen-automation-rules-objectid}
+
+`PUT /zen/automation/rules/{objectId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra una regla {#delete-zen-automation-rules-objectid}
+
+`DELETE /zen/automation/rules/{objectId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Historial de ejecuciones de una regla {#get-zen-automation-rules-objectid-logs}
+
+`GET /zen/automation/rules/{objectId}/logs`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX/logs" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Prueba una regla con datos de muestra {#post-zen-automation-rules-objectid-test}
+
+`POST /zen/automation/rules/{objectId}/test`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX/test" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Activa o desactiva una regla {#post-zen-automation-rules-objectid-toggle}
+
+`POST /zen/automation/rules/{objectId}/toggle`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/automation/rules/xWMyZ4YYGX/toggle" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

@@ -1,13 +1,5 @@
 /**
  * Postal mail server adapter for Zenith — Self-hosted email delivery.
- *
- * @barrits-trait
- * @barrits-summary ZenithEmailPostal
- * @barrits-provides injectPostalPlugin, sendMail, sendPasswordResetEmail, sendVerificationEmail
- * @barrits-consumes
- * @barrits-state plugin
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { EmailAdapter, EmailOptions } from "./types.ts";
@@ -89,6 +81,14 @@ export function createPostalAdapter(options: PostalAdapterOptions): EmailAdapter
 
 /**
  * Trait para inyectar el adaptador de Email en Zenith
+ *
+ * @barrits-trait ZenithEmailPostal
+ * @barrits-summary ZenithEmailPostal
+ * @barrits-provides injectPostalPlugin, sendMail, sendPasswordResetEmail, sendVerificationEmail
+ * @barrits-consumes
+ * @barrits-state plugin
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const EmailPostalTrait = createTraitDescriptor({
   name: "ZenithEmailPostal",

@@ -2,8 +2,18 @@ import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   type LoggerLike,
   PrometheusRemoteWriter,
-  serializeToJson,
 } from "../../src/observability/prometheus-remote-write.ts";
+import {
+  decodeWriteRequest,
+  encodeWriteRequest,
+  snappyDecode,
+  snappyEncode,
+} from "../../src/observability/remote-write-wire.ts";
+
+/** The body a writer sent, decoded: snappy, then the protobuf WriteRequest. */
+const sent = (body: unknown) => ({
+  timeseries: decodeWriteRequest(snappyDecode(body as Uint8Array)),
+});
 import type { TimeSeries } from "../../src/observability/metric-registry.ts";
 
 const silent: LoggerLike = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -49,24 +59,38 @@ Deno.test("remote_write: rejects both auth methods", () => {
   );
 });
 
-Deno.test("serializeToJson: basic format", () => {
-  const json = serializeToJson(
-    [makeTs("foo", 1, [{ name: "method", value: "GET" }])],
+Deno.test("wire: a WriteRequest carries sorted labels with the global ones merged, and the samples", () => {
+  const req = decodeWriteRequest(encodeWriteRequest(
+    [makeTs("foo", 1.5, [{ name: "method", value: "GET" }])],
     [{ name: "cluster", value: "prod" }],
-  );
-  const parsed = JSON.parse(json);
-  assertEquals(parsed.timeseries.length, 1);
-  assertEquals(parsed.timeseries[0].labels.find((l: any) => l.name === "__name__").value, "foo");
-  assertEquals(parsed.timeseries[0].samples.length, 1);
-  assertEquals(parsed.globalLabels[0].value, "prod");
+  ));
+  assertEquals(req.length, 1);
+  assertEquals(req[0].labels.map((l) => l.name), ["__name__", "cluster", "method"]);
+  assertEquals(req[0].labels.find((l) => l.name === "__name__")!.value, "foo");
+  assertEquals(req[0].samples.map((x) => x.value), [1.5]);
 });
 
-Deno.test("serializeToJson: timestamp is unix ms", () => {
-  const ts = makeTs("foo", 42);
-  ts.timestamp = 1700000000000;
-  const json = serializeToJson([ts]);
-  const parsed = JSON.parse(json);
-  assertEquals(parsed.timeseries[0].samples[0].timestamp, 1700000000000);
+Deno.test("wire: timestamps are unix ms (int64), and one label set groups its samples", () => {
+  const a = makeTs("foo", 1);
+  a.timestamp = 1700000000000;
+  const b = makeTs("foo", 2);
+  b.timestamp = 1700000001000;
+  const [ts] = decodeWriteRequest(encodeWriteRequest([b, a]));
+  assertEquals(ts.samples, [{ value: 1, timestamp: 1700000000000 }, {
+    value: 2,
+    timestamp: 1700000001000,
+  }]);
+});
+
+Deno.test("wire: snappy round-trips small and large payloads (literal chunks over 64 KiB)", () => {
+  for (const n of [0, 1, 59, 60, 300, 70_000, 200_000]) {
+    const data = crypto.getRandomValues(new Uint8Array(Math.min(n, 65_536)));
+    const big = new Uint8Array(n);
+    for (let i = 0; i < n; i += data.length || 1) {
+      big.set(data.subarray(0, Math.min(data.length, n - i)), i);
+    }
+    assertEquals(snappyDecode(snappyEncode(big)), big);
+  }
 });
 
 Deno.test("remote_write: push respects maxBufferSize", () => {
@@ -113,10 +137,11 @@ Deno.test("remote_write: send POSTs JSON to /api/v1/push", async () => {
     assertEquals(requests.length, 1);
     assertEquals(requests[0].url, "https://prom:9090/api/v1/push");
     const headers = requests[0].init.headers as Record<string, string>;
-    assertEquals(headers["Content-Type"], "application/json");
+    assertEquals(headers["Content-Type"], "application/x-protobuf");
+    assertEquals(headers["Content-Encoding"], "snappy");
     assertEquals(headers["Authorization"], "Bearer test-token");
     assertEquals(headers["X-Prometheus-Remote-Write-Version"], "0.1.0");
-    const body = JSON.parse(requests[0].init.body as string);
+    const body = sent(requests[0].init.body);
     assertEquals(body.timeseries[0].samples[0].value, 5);
     await w.stop();
   } finally {
@@ -125,7 +150,7 @@ Deno.test("remote_write: send POSTs JSON to /api/v1/push", async () => {
 });
 
 Deno.test("remote_write: basic auth header", async () => {
-  let capturedAuth: string | null = null;
+  let capturedAuth = null as string | null;
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (_url: any, init: any) => {
     capturedAuth = (init.headers as Record<string, string>).Authorization;
@@ -261,7 +286,7 @@ Deno.test("remote_write: stop() flushes remaining buffer", async () => {
   let received = 0;
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (_url: any, init: any) => {
-    const body = JSON.parse(init.body as string);
+    const body = sent(init.body);
     received += body.timeseries.length;
     return new Response("", { status: 200 });
   }) as typeof fetch;

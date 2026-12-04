@@ -1,13 +1,5 @@
 /**
  * Vector database for semantic search and RAG: pluggable embedders (Ollama, OpenAI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.
- *
- * @barrits-trait
- * @barrits-summary ZenithVectorDB
- * @barrits-provides vectordb-routes, vectordb, vectorStore
- * @barrits-consumes db
- * @barrits-state collections, embedder, vectorAdapter
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -73,6 +65,15 @@ function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
 }
 
+/**
+ * @barrits-trait ZenithVectorDB
+ * @barrits-summary ZenithVectorDB
+ * @barrits-provides vectordb-routes, vectordb, vectorStore
+ * @barrits-consumes db
+ * @barrits-state collections, embedder, vectorAdapter
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const VectorDBTrait = createTraitDescriptor({
   name: "ZenithVectorDB",
   provides: ["vectordb-routes", "vectordb", "vectorStore"],
@@ -183,7 +184,7 @@ export const VectorDBTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/vectordb/collections",
-        _openapi: { summary: "Create a vector collection" },
+        _openapi: { summary: "Crea una colección de vectores" },
         handler: async (req: Request) => {
           const body = await req.json() as {
             name: string;
@@ -203,7 +204,7 @@ export const VectorDBTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/vectordb/collections/:name/upsert",
         _openapi: {
-          summary: "Upsert a vector into a collection",
+          summary: "Inserta o actualiza un vector en una colección",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -235,7 +236,7 @@ export const VectorDBTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/vectordb/collections/:name/search",
         _openapi: {
-          summary: "Search a collection by text or vector",
+          summary: "Busca en una colección por texto o vector",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
           requestBody: searchBody,
         },

@@ -1,0 +1,267 @@
+---
+description: "Buscar objetos con ZenithQuery o GET /classes: restricciones, fechas, consultas geográficas, relaciones, orden, paginación, conteo, include, subconsultas y agregaciones."
+tipo: guia
+---
+
+# Consultas
+
+Una consulta busca los objetos de una clase que cumplen unas condiciones. Con el SDK de cliente la escribes con
+`ZenithQuery`; por HTTP, con `GET /classes/<Clase>` y un `where` en JSON, como en Parse Server. Solo recibes los
+objetos que puedes leer.
+
+## Tu primera consulta
+
+```ts title="SDK"
+import { ZenithQuery } from "@zuccadev-labs/zenith-client";
+
+const pending = await new ZenithQuery("Todo")
+  .equalTo("done", false)
+  .descending("priority")
+  .limit(20)
+  .find();
+```
+
+```bash title="curl"
+curl -G http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  --data-urlencode 'where={"done": false}' \
+  --data-urlencode 'order=-priority' \
+  --data-urlencode 'limit=20'
+```
+
+Responde `{"results": [ … ]}` con los objetos, en el orden pedido. `first()` devuelve solo el primero, o
+`undefined` si no hay ninguno.
+
+## Restricciones
+
+| SDK                                    | Operador en `where`   | Encuentra                               |
+| -------------------------------------- | --------------------- | --------------------------------------- |
+| `equalTo("done", false)`               | `{"done": false}`     | Igual a                                 |
+| `notEqualTo("done", true)`             | `$ne`                 | Distinto de                             |
+| `greaterThan("priority", 1)`           | `$gt`                 | Mayor que                               |
+| `greaterThanOrEqualTo("priority", 1)`  | `$gte`                | Mayor o igual                           |
+| `lessThan("priority", 3)`              | `$lt`                 | Menor que                               |
+| `lessThanOrEqualTo("priority", 3)`     | `$lte`                | Menor o igual                           |
+| `containedIn("tags", ["casa"])`        | `$in`                 | Alguno de los valores                   |
+| `notContainedIn("tags", ["trabajo"])`  | `$nin`                | Ninguno de los valores                  |
+| `containsAll("tags", ["casa", "hoy"])` | `$all`                | Una lista que los tiene todos           |
+| `exists("owner")`                      | `{"$exists": true}`   | El campo tiene valor                    |
+| `doesNotExist("owner")`                | `{"$exists": false}`  | El campo no está                        |
+| `startsWith("title", "Com")`           | `$regex` con `^`      | Empieza por (sin distinguir mayúsculas) |
+| `contains("title", "leche")`           | `$regex`              | Contiene (sin distinguir mayúsculas)    |
+| `matches("title", /^com/i)`            | `$regex` y `$options` | Expresión regular                       |
+
+Varias restricciones en la misma consulta se cumplen todas a la vez. Para «una u otra», combina consultas:
+
+```ts title="SDK"
+const urgent = new ZenithQuery("Todo").greaterThan("priority", 2);
+const home = new ZenithQuery("Todo").containedIn("tags", ["casa"]);
+const either = await ZenithQuery.or(urgent, home).find();
+```
+
+```json title="where"
+{ "$or": [{ "priority": { "$gt": 2 } }, { "tags": { "$in": ["casa"] } }] }
+```
+
+También existen `ZenithQuery.and` (`$and`) y, solo en JSON, `$nor`. Cada uno admite de 1 a 50 consultas.
+
+Para buscar dentro de un `Object`, usa la ruta con puntos: `{"meta.color": "azul"}`. Para buscar por un puntero,
+compáralo con el puntero entero:
+
+```ts title="SDK"
+new ZenithQuery("Todo").equalTo("owner", ZenithObject.pointer("_User", user.id!));
+```
+
+### Límites de `where`
+
+- Una lista (`$in`, `$nin`, `$all`) lleva hasta 1000 valores.
+- Una expresión regular tiene hasta 256 caracteres, y `$options` admite `i`, `m`, `x` y `s`.
+- Hasta 6 niveles de anidamiento.
+- No puedes filtrar por `ACL`.
+
+Cualquier otro operador responde 400 con el código 102. No existen `$select`, `$dontSelect`, `$text` ni `$where`.
+
+### Fechas
+
+Compara una fecha con otra en el formato de Parse, también `createdAt` y `updatedAt`:
+
+```json title="where"
+{ "due": { "$lt": { "__type": "Date", "iso": "2026-12-31T00:00:00.000Z" } } }
+```
+
+`$lt`, `$lte`, `$gt`, `$gte`, `$ne`, `$in` y `$nin` aceptan fechas. Para `createdAt` y `updatedAt` vale también el
+texto ISO 8601.
+
+### Consultas geográficas
+
+Sobre un campo `GeoPoint`, con MongoDB:
+
+| Operador en `where`                                                   | Encuentra                                          |
+| --------------------------------------------------------------------- | -------------------------------------------------- |
+| `{"$nearSphere": <GeoPoint>}`                                         | Todos, del más cercano al más lejano               |
+| Lo anterior más `$maxDistanceInKilometers`, `…InMiles` o `…InRadians` | Los que están a esa distancia como mucho           |
+| `{"$within": {"$box": [<suroeste>, <noreste>]}}`                      | Los que están dentro del rectángulo                |
+| `{"$geoWithin": {"$polygon": [<GeoPoint>, …]}}`                       | Los que están dentro del polígono (3 puntos o más) |
+| `{"$geoWithin": {"$centerSphere": [<GeoPoint>, <radianes>]}}`         | Los que están dentro del círculo                   |
+
+```json title="where"
+{
+  "location": {
+    "$nearSphere": { "__type": "GeoPoint", "latitude": 40.41, "longitude": -3.70 },
+    "$maxDistanceInKilometers": 10
+  }
+}
+```
+
+Un campo declarado `GeoPoint` en el esquema tiene su índice `2dsphere` desde que se declara; si falta, la primera
+consulta con `$nearSphere` lo crea, como Parse Server. Los lados de `$box` y `$polygon` son arcos sobre la esfera,
+no líneas rectas en el mapa: en distancias grandes, el borde no coincide con el de Parse. Con `count`, `$nearSphere`
+cuenta los objetos dentro de la distancia máxima. LiveQuery no admite estos operadores.
+
+### Objetos de una relación
+
+`$relatedTo` encuentra los objetos de una relación ([Objetos](./02-objetos.md#relaciones)):
+
+```json title="where"
+{
+  "$relatedTo": {
+    "object": { "__type": "Pointer", "className": "Post", "objectId": "6750c0ffee0000000000abcd" },
+    "key": "likes"
+  }
+}
+```
+
+Solo con objetos que puedes leer, dueño incluido: si no puedes leer el `Post`, o no existe, responde 404 con el
+código 101. Cuenta como una de las 5 subconsultas, y una relación de más de 10 000 objetos responde 400.
+
+## Orden
+
+```ts title="SDK"
+query.descending("priority").ascending("title");
+```
+
+```bash title="curl"
+--data-urlencode 'order=-priority,title'
+```
+
+Un `-` delante ordena de mayor a menor. Puedes ordenar por varios campos, separados por comas.
+
+## Paginación
+
+`limit` dice cuántos objetos quieres y `skip` cuántos te saltas:
+
+```ts title="SDK"
+const page3 = await new ZenithQuery("Todo").ascending("createdAt").skip(40).limit(20).find();
+```
+
+| Parámetro | Por defecto | Rango                                               |
+| --------- | ----------- | --------------------------------------------------- |
+| `limit`   | 100         | Un valor mayor que 1000 se queda en 1000            |
+| `skip`    | 0           | De 0 a 100 000; fuera de ahí, 400 con el código 118 |
+
+Un `limit` que no es un entero no negativo responde 400 con el código 117. Para recorrer muchos objetos,
+`query.each(callback)` pide páginas de 100 hasta acabar.
+
+## Elegir los campos
+
+`keys` (en el SDK, `select`) devuelve solo los campos que pides, más `objectId`, `createdAt` y `updatedAt`:
+
+```ts title="SDK"
+const titles = await new ZenithQuery("Todo").select(["title", "done"]).find();
+```
+
+```bash title="curl"
+--data-urlencode 'keys=title,done'
+```
+
+## Contar
+
+```ts title="SDK"
+const count = await new ZenithQuery("Todo").equalTo("done", false).count();
+```
+
+```bash title="curl"
+curl -G http://localhost:1337/classes/Todo \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
+  --data-urlencode 'where={"done": false}' --data-urlencode 'count=1' --data-urlencode 'limit=0'
+```
+
+Responde `{"results": [], "count": 7}`. El conteo solo incluye los objetos que puedes leer, y necesita que el
+permiso de clase `count` te deje ([Seguridad](./05-seguridad.md#permisos-de-clase-clp)). Con MongoDB lo cuenta la
+base de datos, sin traer los objetos.
+
+Toda lectura en MongoDB tiene un tiempo máximo en el servidor, 15 segundos por defecto
+(`ZENITH_MONGO_MAX_TIME_MS`). Una consulta que lo pasa responde 504 con el código 124: estréchala o añade un índice.
+
+## Incluir objetos relacionados
+
+`include` cambia un puntero por el objeto al que apunta, en la misma respuesta:
+
+```ts title="SDK"
+const todos = await new ZenithQuery("Todo").include("owner").find();
+todos[0].get("owner").username;
+```
+
+```bash title="curl"
+--data-urlencode 'include=owner'
+```
+
+Varios campos van separados por comas (`include=owner,project`). Si no puedes leer el objeto apuntado, el campo
+se queda como puntero. `GET /classes/Todo/<objectId>?include=owner` también lo acepta.
+
+- Un punto baja un nivel: `include=project.owner` trae el proyecto y, dentro, su dueño. Incluye también `project`,
+  como en Parse.
+- Un campo con una lista de punteros se incluye entero: cada puntero que puedes leer se cambia por su objeto.
+- Cada objeto incluido pasa por el permiso de clase `get` y por su ACL, igual que si lo leyeras solo.
+- Hasta 20 rutas por consulta y 2000 objetos incluidos por respuesta; más responde 400 con el código 102.
+
+## Agregar y valores distintos
+
+Con la master key, `GET /aggregate/<Clase>` agrega con MongoDB:
+
+```bash title="curl"
+curl -G http://localhost:1337/aggregate/Score -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER" \
+  --data-urlencode 'pipeline=[{"match": {"points": {"$gt": 1}}}, {"group": {"objectId": "$player", "total": {"$sum": "$points"}}}]'
+```
+
+Responde `{"results": [{"objectId": "a", "total": 2}, …]}`. Como en Parse, las etapas pueden ir sin `$`, `match`
+toma un `where` de Parse y la clave de `group` se llama `objectId`. Hasta 20 etapas; `$out` y `$merge` responden
+400, porque agregar solo lee. `distinct=<campo>` (con `where` opcional) devuelve los valores distintos de un campo.
+Sin la master key, la ruta responde 403: una agregación no pasa por las ACL.
+
+## Subconsultas
+
+`matchesQuery` encuentra los objetos cuyo puntero apunta a algo que cumple otra consulta:
+
+```ts title="SDK"
+const projects = new ZenithQuery("Project").equalTo("archived", false);
+const live = await new ZenithQuery("Todo").matchesQuery("project", projects).find();
+```
+
+```json title="where"
+{ "project": { "$inQuery": { "className": "Project", "where": { "archived": false } } } }
+```
+
+`doesNotMatchQuery` (`$notInQuery`) hace lo contrario. La subconsulta corre con tus permisos: solo cuenta los
+objetos de `Project` que puedes leer.
+
+- Hasta 5 subconsultas por consulta, contando las anidadas.
+- Una subconsulta puede encontrar hasta 1000 objetos. Si encuentra más, la consulta responde 400 en vez de cortar
+  la lista: estrecha su `where`.
+
+## Qué objetos ves
+
+Una consulta nunca devuelve un objeto que no puedes leer. El filtro se aplica en la base de datos, antes de
+paginar, así que `limit`, `skip` y `count` cuentan solo lo legible. Además:
+
+- la clase tiene que estar definida en el esquema;
+- su permiso de clase `find` te tiene que dejar consultar;
+- las clases que empiezan por `_` (`_User`, `_Session`…) son solo de la master key.
+
+Si algo de esto falla, la respuesta es 403 con el código 119. Más en [Seguridad](./05-seguridad.md).
+
+## Relacionado
+
+- [Objetos](./02-objetos.md): tipos de datos y punteros.
+- [LiveQuery](./08-livequery.md): recibir los cambios de una consulta en tiempo real.
+- [Errores](./18-errores.md).

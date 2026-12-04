@@ -17,26 +17,18 @@
  */
 
 import type { ZenithAuthContext, ZenithObject, ZenithPluginsRegistry } from "./types.ts";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
-import { applySchema, defineSchema, getSchema } from "./cloud-schema.ts";
+import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
+import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
+import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
+import type { RouteAccess, RouteScope } from "./route-collection.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
-/**
- * AsyncLocalStorage multi-tenant para el contexto de la request actual.
- * Se usa internamente para resolver el appId activo, la auth y el flag de master key.
- * Los desarrolladores NO deberían acceder a esto directamente; usan `Zen.DB`,
- * `Zen.Cloud`, etc. que lo resuelven automáticamente.
- *
- * @example
- * const ctx = zenithContext.getStore();
- * if (ctx) console.log(ctx.appId, ctx.auth?.userId);
- */
-export const zenithContext = new AsyncLocalStorage<
-  { appId: string; auth?: ZenithAuthContext; masterKey?: boolean }
->();
+/** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
+export { zenithContext } from "./context.ts";
+import { zenithContext } from "./context.ts";
 
 /**
  * Registro de Apps para Cross-Tenant Queries en la misma RAM.
@@ -125,8 +117,137 @@ export interface CloudBeforeFindRequest {
   readonly isGet?: boolean;
 }
 
-/** Handler de una Cloud Function */
-export type CloudFunctionHandler = (request: CloudFunctionRequest) => Promise<unknown> | unknown;
+/**
+ * The second argument of a Cloud Function: Parse Server's legacy `response` object, still callable as a function.
+ *
+ * - `response(code, message)`, `response.error(code, message)` and `response.error(message)` throw a
+ *   {@link ZenithError}: the client gets HTTP 400 with that Parse code (141 when only a message is given).
+ * - `response.success(value)` sets the result; it wins over what the handler returns.
+ *
+ * Both only count while the handler runs: the handler has to return (or await) its work. A `success` or `error`
+ * called later, from a callback the handler did not wait for, is logged and ignored.
+ */
+export interface CloudFunctionResponse {
+  (code: number, message: string): never;
+  error(
+    codeOrMessage: number | string | { code?: number; message?: string },
+    message?: string,
+  ): never;
+  success(value?: unknown): void;
+}
+
+/** Handler de una Cloud Function: `(request, response)`; declaring `response` is optional. */
+export type CloudFunctionHandler = (
+  request: CloudFunctionRequest,
+  response: CloudFunctionResponse,
+) => Promise<unknown> | unknown;
+
+/**
+ * Runs a Cloud Function handler with its {@link CloudFunctionResponse}. The result is the value given to
+ * `response.success()`, if it was called, else what the handler returned.
+ */
+export async function invokeCloudFunction(
+  handler: CloudFunctionHandler,
+  request: CloudFunctionRequest,
+  name = "function",
+): Promise<unknown> {
+  let running = true;
+  let succeeded = false;
+  let result: unknown;
+  const raise = (code: number, message: string): never => {
+    if (!running) {
+      console.error(`[Cloud:${name}] response.error() after the function returned:`, message);
+      return undefined as never;
+    }
+    throw new ZenithError(code as ZenithErrorCode, message);
+  };
+  const response =
+    ((code: number, message: string) => raise(code, message)) as CloudFunctionResponse;
+  response.error = (codeOrMessage, message) => {
+    if (typeof codeOrMessage === "number") return raise(codeOrMessage, message ?? "");
+    if (codeOrMessage && typeof codeOrMessage === "object") {
+      const code = Number.isInteger(codeOrMessage.code) ? codeOrMessage.code! : 141;
+      return raise(code, codeOrMessage.message ?? message ?? "Cloud function failed.");
+    }
+    return raise(141, String(codeOrMessage ?? message ?? "Cloud function failed."));
+  };
+  response.success = (value?: unknown) => {
+    if (!running) {
+      console.error(`[Cloud:${name}] response.success() after the function returned: ignored.`);
+      return;
+    }
+    succeeded = true;
+    result = value;
+  };
+  try {
+    const out = await handler(request, response);
+    return succeeded ? result : out;
+  } finally {
+    running = false;
+  }
+}
+
+/** What `Zen.Cloud.onLiveQueryEvent` receives (Parse Server's LiveQuery event handler request). */
+export interface CloudLiveQueryEventRequest {
+  readonly event:
+    | "ws_connect"
+    | "ws_disconnect"
+    | "connect"
+    | "subscribe"
+    | "unsubscribe"
+    | "connect_error"
+    | "subscribe_error";
+  /** Open sockets on this process, after the event. */
+  readonly clients: number;
+  /** Subscriptions on this process, after the event. */
+  readonly subscriptions: number;
+  readonly clientId?: string;
+  readonly sessionToken?: string;
+  readonly useMasterKey: boolean;
+  readonly installationId?: string;
+  readonly user?: { objectId: string; roles?: string[] };
+  /** `subscribe`, `unsubscribe` and `subscribe_error`: the subscription. */
+  readonly requestId?: number;
+  readonly className?: string;
+  /** `connect_error` and `subscribe_error`: what went wrong. */
+  readonly error?: { code: number; message: string };
+}
+
+export type CloudLiveQueryEventHandler = (
+  request: CloudLiveQueryEventRequest,
+) => Promise<void> | void;
+
+/** What `Zen.Cloud.beforePublish` receives: an offer or answer a media room member is about to send. */
+export interface CloudMediaPublishRequest {
+  readonly roomId: string;
+  /** The sender. */
+  readonly participantId: string;
+  /** The member the signal goes to. */
+  readonly target: string;
+  readonly type: "offer" | "answer";
+  /** The session description as the client sent it; replace it to change what the target receives. */
+  sdp: unknown;
+  readonly user?: { objectId: string; roles?: string[] };
+  readonly master: boolean;
+}
+
+export type CloudMediaPublishHandler = (request: CloudMediaPublishRequest) => Promise<void> | void;
+
+/** What `Zen.Cloud.onStreamEvent` receives: something that happened in a media room. */
+export interface CloudStreamEventRequest {
+  readonly event: "join" | "leave" | "publish";
+  readonly roomId: string;
+  readonly participantId: string;
+  /** Members of the room after the event. */
+  readonly participants: number;
+  /** `publish`: the member the offer or answer went to, and which one it was. */
+  readonly target?: string;
+  readonly type?: "offer" | "answer";
+  readonly user?: { objectId: string; roles?: string[] };
+  readonly master: boolean;
+}
+
+export type CloudStreamEventHandler = (request: CloudStreamEventRequest) => Promise<void> | void;
 
 /** Handler de un Trigger de ciclo de vida */
 export type CloudTriggerHandler = (request: CloudTriggerRequest) => Promise<void> | void;
@@ -141,7 +262,7 @@ export type CloudAfterFindHandler = (
 
 /** Handler de un Background Job */
 export type CloudJobHandler = (
-  request: { params: Record<string, unknown>; message: (msg: string) => void },
+  request: { params: Record<string, unknown>; message: (msg: string) => void; jobId?: string },
 ) => Promise<void> | void;
 
 /** Validator para Cloud Functions y Triggers */
@@ -187,6 +308,7 @@ type TriggerCategory =
   | "beforeConnect"
   | "beforeSubscribe"
   | "afterLiveQueryEvent"
+  | "onLiveQueryEvent"
   | "beforePublish"
   | "beforeWatch"
   | "onStreamEvent"
@@ -233,6 +355,7 @@ for (
     "beforeConnect",
     "beforeSubscribe",
     "afterLiveQueryEvent",
+    "onLiveQueryEvent",
     "beforePublish",
     "beforeWatch",
     "onStreamEvent",
@@ -299,10 +422,10 @@ export interface ZenCloudAPI {
     validator?: CloudValidator,
   ): void;
   afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  onLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  beforePublish(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void;
+  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void;
   beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  onStreamEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void;
+  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void;
   beforeSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   beforeDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
@@ -317,25 +440,20 @@ export interface ZenCloudAPI {
 }
 
 /**
- * Triggers Zenith registers but does not run yet (LiveQuery, media streams, password reset): no trait reads them.
- * Registering one warns once instead of failing silently. Pending in docs/pending.md.
+ * Triggers Zenith registers but does not run yet: `beforePasswordResetRequest`, because password reset answers 501
+ * until engine-auth supports it. Registering one warns once instead of failing silently. The LiveQuery ones run in
+ * traits/realtime/livequery.ts; `beforeWatch`, `beforePublish` and `onStreamEvent` in the media room
+ * (traits/media/media-room.ts).
  */
 const NOT_WIRED = new Set([
   "beforePasswordResetRequest",
-  "beforeConnect",
-  "beforeSubscribe",
-  "afterLiveQueryEvent",
-  "onLiveQueryEvent",
-  "beforePublish",
-  "beforeWatch",
-  "onStreamEvent",
 ]);
 const warned = new Set<string>();
 function warnNotWired(category: string): void {
   if (!NOT_WIRED.has(category) || warned.has(category)) return;
   warned.add(category);
   console.warn(
-    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet (see docs/pending.md).`,
+    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet: password reset answers 501 until engine-auth supports it.`,
   );
 }
 
@@ -353,8 +471,9 @@ export const ZenCloud: ZenCloudAPI = {
   },
 
   /**
-   * Registra los campos de una clase. `Zen.DB.insert()` aplica sus valores por defecto
-   * y exige los campos requeridos.
+   * Registra los campos de una clase (y, en `options`, su CLP). `Zen.DB.insert()` aplica sus valores por defecto
+   * y exige los campos requeridos; `Zen.DB.update()` no deja vaciar uno requerido. La clase aparece en `/schemas` y
+   * el CRUD la conoce, solo para la master key salvo que `options.clp` la abra.
    */
   defineSchema,
 
@@ -392,7 +511,7 @@ export const ZenCloud: ZenCloudAPI = {
 
     // Validation is usually done by CloudCodeTrait on HTTP, but if called programmatically we could do it too,
     // although for simplicity we will bypass it since it's an internal call (often master key).
-    return entry.handler(request);
+    return invokeCloudFunction(entry.handler, request, name);
   },
 
   /**
@@ -501,7 +620,6 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.beforeConnect()`.
    */
   beforeConnect(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforeConnect");
     // "LiveQuery" as a pseudo-class name for connection events
     _triggers.get("beforeConnect")!.set("LiveQuery", { handler, validator });
   },
@@ -515,7 +633,6 @@ export const ZenCloud: ZenCloudAPI = {
     handler: CloudTriggerHandler,
     validator?: CloudValidator,
   ): void {
-    warnNotWired("beforeSubscribe");
     _triggers.get("beforeSubscribe")!.set(className, { handler, validator });
   },
 
@@ -524,23 +641,32 @@ export const ZenCloud: ZenCloudAPI = {
    * Equivalente a `Parse.Cloud.afterLiveQueryEvent()`.
    */
   afterLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("afterLiveQueryEvent");
     _triggers.get("afterLiveQueryEvent")!.set("LiveQuery", { handler, validator });
   },
 
-  /** Alias para retrocompatibilidad con las primeras versiones de Zenith */
-  onLiveQueryEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("onLiveQueryEvent");
-    this.afterLiveQueryEvent(handler, validator);
+  /**
+   * LiveQuery server events, as `Parse.Cloud.onLiveQueryEvent()`: `ws_connect`, `ws_disconnect`, `connect`,
+   * `subscribe`, `unsubscribe` and the errors `connect_error`, `subscribe_error`, with the open `clients` and
+   * `subscriptions` of this process. It only observes: what it returns or throws changes nothing. Before, it was an
+   * alias of `afterLiveQueryEvent`; that one still sees each object event.
+   */
+  onLiveQueryEvent(handler: CloudLiveQueryEventHandler, validator?: CloudValidator): void {
+    _triggers.get("onLiveQueryEvent")!.set("LiveQuery", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
-   * Trigger antes de que un usuario publique un stream de medios.
-   * Permite validar ancho de banda, tokens o rechazar la creación del stream.
+   * Before a member of a media room sends an offer or an answer to another one (`Zen.Cloud.beforePublish`): what it
+   * describes is the media that member publishes to that peer. Throwing refuses that signal; changing `request.sdp`
+   * changes what the peer receives.
    */
-  beforePublish(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforePublish");
-    _triggers.get("beforePublish")!.set("MediaStream", { handler, validator });
+  beforePublish(handler: CloudMediaPublishHandler, validator?: CloudValidator): void {
+    _triggers.get("beforePublish")!.set("MediaStream", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
@@ -548,16 +674,18 @@ export const ZenCloud: ZenCloudAPI = {
    * Útil para paywalls o restricción por geolocalización.
    */
   beforeWatch(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("beforeWatch");
     _triggers.get("beforeWatch")!.set("MediaStream", { handler, validator });
   },
 
   /**
-   * Trigger genérico para eventos del ciclo de vida del stream (inicio, parada, bitrate).
+   * Media room events (`join`, `leave`, `publish`), after they happen. It only observes: what it returns or throws
+   * changes nothing.
    */
-  onStreamEvent(handler: CloudTriggerHandler, validator?: CloudValidator): void {
-    warnNotWired("onStreamEvent");
-    _triggers.get("onStreamEvent")!.set("MediaStream", { handler, validator });
+  onStreamEvent(handler: CloudStreamEventHandler, validator?: CloudValidator): void {
+    _triggers.get("onStreamEvent")!.set("MediaStream", {
+      handler: handler as unknown as CloudTriggerHandler,
+      validator,
+    });
   },
 
   /**
@@ -680,7 +808,7 @@ export interface ZenDBAPI {
   _enforceAclWrite(
     className: string,
     id: string,
-    options?: { useMasterKey?: boolean },
+    options?: { useMasterKey?: boolean; targetAppId?: string },
   ): Promise<void>;
   // deno-lint-ignore no-explicit-any
   find(
@@ -722,6 +850,75 @@ export interface ZenDBAPI {
   ): Promise<void>;
 }
 
+/**
+ * The Zen.DB caller in CRUD terms (rest/crud.guard.ts): the session user of the request Cloud Code runs in, with the
+ * roles and directory groups of its context plus `roles` (`role:Name` or `Name`).
+ */
+function zenCaller(roles: string[] = []): Caller {
+  const auth = zenithContext.getStore()?.auth as
+    | { userId?: string; roles?: string[]; groups?: string[] }
+    | undefined;
+  if (!auth?.userId) return { master: false, user: null };
+  const names = [...(auth.roles ?? []), ...(auth.groups ?? []), ...roles]
+    .map((r) => String(r).replace(/^role:/, ""));
+  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] } };
+}
+
+/** The read options with the user's `_Role` roles resolved, unless the master key bypasses the ACL. */
+async function readOptions(
+  options?: { useMasterKey?: boolean; userRoles?: string[] },
+): Promise<{ useMasterKey?: boolean; userRoles?: string[] }> {
+  const ctx = zenithContext.getStore();
+  if (options?.useMasterKey || ctx?.masterKey || options?.userRoles || !ctx?.auth?.userId) {
+    return options ?? {};
+  }
+  return { ...options, userRoles: await ZenDB._getUserRoles(ctx.auth.userId) };
+}
+
+/** The LiveQuery server of the app a Zen.DB call writes to, when the realtime piece is composed. */
+function liveQueryOf(
+  options?: { targetAppId?: string },
+): { publish?: (op: string, cls: string, obj: unknown, orig?: unknown) => Promise<void> } | null {
+  const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  return typeof app?.liveQuery?.publish === "function" ? app.liveQuery : null;
+}
+
+/** A Zen.DB write to `_Role` changes who holds which role: the cached role sets of this process are stale. */
+function rolesChanged(className: string): void {
+  if (className === "_Role") invalidateRoleCaches();
+}
+
+/** Tells LiveQuery about a Zen.DB write, as the CRUD does; a failure never fails the write. */
+function publishLiveQuery(
+  options: { targetAppId?: string } | undefined,
+  op: "create" | "update" | "delete",
+  className: string,
+  // deno-lint-ignore no-explicit-any
+  object: any,
+  // deno-lint-ignore no-explicit-any
+  original?: any,
+): void {
+  const lq = liveQueryOf(options);
+  if (!lq || !object) return;
+  void lq.publish!(op, className, object, original).catch((e: unknown) =>
+    console.error("[Zen.DB] LiveQuery publish failed:", e)
+  );
+}
+
+/** The object before a write, only when LiveQuery needs it for enter/leave/delete events. */
+// deno-lint-ignore no-explicit-any
+async function beforeWrite(
+  adapter: any,
+  className: string,
+  id: string,
+  options?: { targetAppId?: string },
+) {
+  if (!liveQueryOf(options)) return undefined;
+  return (await adapter.findOne(className, { where: { objectId: id } }).catch(() => null)) ??
+    undefined;
+}
+
 export const ZenDB: ZenDBAPI = {
   /**
    * Obtiene el adaptador de base de datos para el appId activo.
@@ -753,16 +950,13 @@ export const ZenDB: ZenDBAPI = {
    * para garantizar que objetos con `_rperm: ["role:Admin"]` sean accesibles.
    */
   _getUserRoles: async (userId: string): Promise<string[]> => {
-    // Devuelve lista de role-strings (ej. ["role:Admin", "role:Editor"])
+    // Role strings (["role:Admin", "role:Editor"]): the same resolver as the HTTP pipeline (security/roles.ts),
+    // inherited roles included. Before, only the roles listing the user directly counted here.
     try {
-      const adapter = ZenDB.getAdapter();
-      // Los roles en _Role tienen un campo 'users' con Relation a _User
-      const roles = await adapter.find("_Role", {
-        where: { "users": { $elemMatch: { objectId: userId } } },
-      });
-      return (roles || []).map((r: any) => `role:${r.name}`);
+      const names = await roleResolverFor(ZenDB.getAdapter()).rolesOf(userId);
+      return names.map((n) => `role:${n}`);
     } catch (_e) {
-      return []; // Fail-safe: si no se pueden leer roles, no bloquear
+      return []; // Fewer roles only ever means fewer permissions (ACL and CLP are allow-lists).
     }
   },
 
@@ -783,22 +977,8 @@ export const ZenDB: ZenDBAPI = {
     const ctx = zenithContext.getStore();
     const isMaster = options?.useMasterKey || ctx?.masterKey;
     if (isMaster) return query; // Bypass ACL con MasterKey
-
-    const userId = ctx?.auth?.userId;
-    const userRoles = options?.userRoles || []; // Roles ya resueltos
-
-    // Construir la lista de identidades permitidas: *, userId, y todos sus roles
-    const allowedIdentities = ["*", ...(userId ? [userId] : []), ...userRoles];
-
-    const readQuery = {
-      $or: [
-        { _rperm: { $exists: false } },
-        { _rperm: { $size: 0 } },
-        { _rperm: { $in: allowedIdentities } },
-      ],
-    };
-
-    return { $and: [query, readQuery] };
+    // The same rule as /classes: objects without an ACL, or whose ACL lets `*`, the user or one of their roles read.
+    return withReadAcl(query, zenCaller(options?.userRoles));
   },
 
   /**
@@ -815,21 +995,20 @@ export const ZenDB: ZenDBAPI = {
   async _enforceAclWrite(
     className: string,
     id: string,
-    options?: { useMasterKey?: boolean },
+    options?: { useMasterKey?: boolean; targetAppId?: string },
   ): Promise<void> {
     const ctx = zenithContext.getStore();
     const isMaster = options?.useMasterKey || ctx?.masterKey;
     if (isMaster) return;
 
-    const adapter = ZenDB.getAdapter();
-    const existing = await adapter.findOne(className, { where: { _id: id } });
+    const adapter = options?.targetAppId
+      ? ZenAppRegistry.get(options.targetAppId)?.db
+      : ZenDB.getAdapter();
+    const existing = await adapter.findOne(className, { where: { objectId: id } });
     if (!existing) return;
 
-    const wperms = existing._wperm || [];
-    if (wperms.length === 0 || wperms.includes("*")) return;
-
-    const userId = ctx?.auth?.userId;
-    if (!userId || !wperms.includes(userId)) {
+    const roles = ctx?.auth?.userId ? await ZenDB._getUserRoles(ctx.auth.userId) : [];
+    if (!aclAllows(existing.ACL, "w", zenCaller(roles))) {
       throw new Error(
         `Zen.DB Error: Access denied. You don't have write permissions for this object.`,
       );
@@ -858,10 +1037,11 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
-    // Inject ACL
-    if (query.where) {
-      query.where = ZenDB._enforceAclQuery(query.where, options);
-    }
+    // ACL: always, also without a `where` (before, a query without one skipped the filter).
+    query = {
+      ...query,
+      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+    };
 
     return adapter.find(className, query);
   },
@@ -887,10 +1067,11 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
-    // Inject ACL
-    if (query.where) {
-      query.where = ZenDB._enforceAclQuery(query.where, options);
-    }
+    // ACL: always, also without a `where` (before, a query without one skipped the filter).
+    query = {
+      ...query,
+      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+    };
 
     return adapter.findOne(className, query);
   },
@@ -915,7 +1096,10 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    return adapter.insert(className, applySchema(className, document));
+    const created = await adapter.insert(className, applySchema(className, document));
+    rolesChanged(className);
+    publishLiveQuery(options, "create", className, created);
+    return created;
   },
 
   /**
@@ -941,8 +1125,13 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    checkSchemaUpdate(className, document);
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.update(className, id, document);
+    const original = await beforeWrite(adapter, className, id, options);
+    const updated = await adapter.update(className, id, document);
+    rolesChanged(className);
+    publishLiveQuery(options, "update", className, updated, original);
+    return updated;
   },
 
   /**
@@ -971,8 +1160,13 @@ export const ZenDB: ZenDBAPI = {
       );
     }
 
+    checkSchemaUpdate(className, document);
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.updateIf(className, id, conditions, document);
+    const original = await beforeWrite(adapter, className, id, options);
+    const updated = await adapter.updateIf(className, id, conditions, document);
+    rolesChanged(className);
+    if (updated) publishLiveQuery(options, "update", className, updated, original);
+    return updated;
   },
 
   /**
@@ -996,7 +1190,10 @@ export const ZenDB: ZenDBAPI = {
     }
 
     await ZenDB._enforceAclWrite(className, id, options);
-    return adapter.delete(className, id);
+    const original = await beforeWrite(adapter, className, id, options);
+    await adapter.delete(className, id);
+    rolesChanged(className);
+    if (original) publishLiveQuery(options, "delete", className, original);
   },
 };
 
@@ -1250,22 +1447,116 @@ export class ZenGeoPoint {
 
 // ─── Custom API Builder (Fase 29) ───────────────────────────────────────────────
 
+/**
+ * A route of the app's own, from Cloud Code (`Zen.API.defineRoute`, or `express.get/post/put/delete` of the cloud
+ * trait). The router serves it with the same rules as the engine's routes (core/router.ts): `access` (deny by
+ * default: without it the route is `master`), `scope` for API keys on `user` routes, and then `security`.
+ */
 export interface CustomRouteConfig {
   method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
   path: string; // Ej: "/stripe/webhook"
-  security: {
-    requireApiKey?: string; // Nombre del Header esperado o valor directo
+  /** Who may call it; `master` when absent. */
+  access?: RouteAccess;
+  /** What an API key needs on a `user` route (without it, `user` routes refuse API keys). */
+  scope?: RouteScope;
+  /** Extra checks after `access`; the master key passes them. */
+  security?: {
+    /** The caller has to come with an API key (any value but `false`). */
+    requireApiKey?: boolean | string;
+    /** The user has to have one of these roles (names, with or without `role:`). */
     requireRoles?: string[];
   };
+  // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response> | Response;
+  /** OpenAPI metadata (`summary`, `description`, `tags`…), as trait routes have. */
+  _openapi?: Record<string, unknown>;
 }
 
 const _customRoutes: CustomRouteConfig[] = [];
 
+/**
+ * The routes of `Zen.API.defineRoute` as the router mounts them (capability `custom-routes` of the cloud trait).
+ * One table for the process, like `Zen.Cloud.define`: every app of the server serves them, after the engine's own
+ * routes, so they cannot shadow one. They are read when the handler is built: a route defined later is not served.
+ */
+export const customRouteTable: Array<{
+  method: string;
+  path: string;
+  access: RouteAccess;
+  scope?: RouteScope;
+  // deno-lint-ignore no-explicit-any
+  handler: (req: Request, ctx: any) => Promise<Response>;
+  _openapi: Record<string, unknown>;
+}> = [];
+
+const ROUTE_METHODS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH"]);
+const refused = (status: number, code: number, error: string) =>
+  new Response(JSON.stringify({ code, error }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** The `security` checks of a custom route, after the router applied `access`. */
+function guardCustomRoute(config: CustomRouteConfig) {
+  const roles = (config.security?.requireRoles ?? []).map((r) => String(r).replace(/^role:/, ""));
+  const needsKey = config.security?.requireApiKey !== undefined &&
+    config.security.requireApiKey !== false;
+  // deno-lint-ignore no-explicit-any
+  return async (req: Request, ctx: any): Promise<Response> => {
+    if (ctx?.master !== true) {
+      if (needsKey && !ctx?.apiKey) {
+        return refused(403, ZenithErrorCode.OPERATION_FORBIDDEN, "This route requires an API key.");
+      }
+      const mine: string[] = (ctx?.user?.roles ?? []).map(String);
+      if (roles.length && !roles.some((r) => mine.includes(r))) {
+        return refused(
+          ctx?.user ? 403 : 401,
+          ctx?.user ? ZenithErrorCode.OPERATION_FORBIDDEN : ZenithErrorCode.INVALID_SESSION_TOKEN,
+          ctx?.user ? "This route requires another role." : "Authentication required.",
+        );
+      }
+    }
+    return await config.handler(req, ctx);
+  };
+}
+
 export const ZenAPI = {
+  /**
+   * Serves a route of the app's own. Deny by default: without `access` it is `master`. Defining the same method and
+   * path again replaces it.
+   */
   defineRoute: (config: CustomRouteConfig): void => {
-    _customRoutes.push(config);
-    ZenLogger.info(`[Zen.API] Registered Custom Secure Route: ${config.method} ${config.path}`);
+    const method = String(config?.method ?? "").toUpperCase();
+    if (!ROUTE_METHODS.has(method)) {
+      throw new Error(`Zen.API.defineRoute: unknown method ${JSON.stringify(config?.method)}`);
+    }
+    if (typeof config.path !== "string" || !config.path.startsWith("/")) {
+      throw new Error(`Zen.API.defineRoute: the path must start with "/" (${config.path})`);
+    }
+    if (typeof config.handler !== "function") {
+      throw new Error(`Zen.API.defineRoute(${method} ${config.path}): handler must be a function`);
+    }
+    const access = config.access ?? "master";
+    if (!["public", "user", "master"].includes(access)) {
+      throw new Error(`Zen.API.defineRoute(${method} ${config.path}): unknown access ${access}`);
+    }
+    const route = {
+      method,
+      path: config.path,
+      access,
+      ...(config.scope ? { scope: config.scope } : {}),
+      handler: guardCustomRoute(config),
+      _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
+    };
+    const at = customRouteTable.findIndex((r) => r.method === method && r.path === config.path);
+    if (at >= 0) {
+      customRouteTable[at] = route;
+      _customRoutes[at] = { ...config, method: method as CustomRouteConfig["method"] };
+    } else {
+      customRouteTable.push(route);
+      _customRoutes.push({ ...config, method: method as CustomRouteConfig["method"] });
+    }
+    ZenLogger.info(`[Zen.API] Registered custom route: ${method} ${config.path} (${access})`);
   },
   getRoutes: (): CustomRouteConfig[] => _customRoutes,
 };

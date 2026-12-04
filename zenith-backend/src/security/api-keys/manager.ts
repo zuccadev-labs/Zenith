@@ -1,25 +1,26 @@
 /**
  * @module @zenith/security/api-keys/manager
  *
- * Generación, hash (Argon2id) y verificación de API keys.
+ * Generación, hash y verificación de API keys.
  *
- * Hash: Argon2id con parámetros OWASP 2026:
- *   - memoryCost: 64 MiB (m=65536)
- *   - timeCost:   3 iterations (t=3)
- *   - parallelism: 4 lanes (p=4)
- *   - hashLength: 32 bytes
- *   - saltLength: 16 bytes (generado por crypto.getRandomValues)
+ * Hash: SHA-256 del secreto, ligado al id de la key y con una etiqueta de dominio:
+ *   sha256$v1$<hex de SHA-256("zenith-api-key/v1\0" + id + "\0" + secret)>
  *
- * Formato del hash: PHC string
- *   $argon2id$v=19$m=65536,t=3,p=4$<base64-salt>$<base64-hash>
+ * El secreto son 32 caracteres aleatorios uniformes (~190 bits): ni un diccionario ni la fuerza bruta sirven
+ * contra su SHA-256, así que un hash lento no añade nada y sí cuesta. Antes era Argon2id (64 MiB, t=3), y como
+ * cualquier petición con un valor con forma de key lo verificaba antes del límite por IP, bastaba conocer el id
+ * público de una key para ocupar 64 MiB y varios núcleos por petición. Sin «pepper»: un secreto del servidor que,
+ * perdido o cambiado, invalidaría todas las keys, y que con 190 bits de entropía no protege nada más.
  *
- * Verificación: comparación en tiempo constante (Argon2.verify ya es
- * timing-safe por construcción).
+ * Las keys creadas con Argon2id (PHC `$argon2id$…`) siguen valiendo: la primera verificación correcta las pasa a
+ * SHA-256 (`upgradeHash`), con un máximo de {@link LEGACY_VERIFY_CONCURRENCY} verificaciones Argon2id a la vez.
+ *
+ * Verificación: comparación en tiempo constante (core/crypto.ts).
  */
 
 import { checkKeyPolicy, ipAllowed, isUnrestricted } from "./policy.ts";
-import { randomString } from "../../core/crypto.ts";
-import { hash as argon2Hash, verify as argon2Verify } from "@node-rs/argon2";
+import { randomString, sha256Hex, timingSafeEqualString } from "../../core/crypto.ts";
+import { verify as argon2Verify } from "@node-rs/argon2";
 import { DEFAULT_RATE_LIMITS } from "./scopes.ts";
 import type {
   ApiKeyCreateOptions,
@@ -29,20 +30,6 @@ import type {
   ApiKeyRecord,
   ApiKeyVerification,
 } from "./types.ts";
-
-// @node-rs/argon2 expone `Algorithm` como const enum, pero Deno con
-// isolatedModules no permite acceder a const enums de dependencias npm.
-// Usamos el valor numérico directamente: 2 = Argon2id (RFC 9106).
-const ARGON2ID = 2;
-
-const ARGON2_OPTS = {
-  algorithm: ARGON2ID as 0 | 1 | 2,
-  memoryCost: 65536, // 64 MiB
-  timeCost: 3,
-  parallelism: 4,
-  hashLength: 32,
-  saltLength: 16,
-} as const;
 
 // ─── Random generation ────────────────────────────────────────────────────────
 
@@ -122,20 +109,48 @@ export function parseKey(plaintext: string): {
 
 // ─── Hash + verify ───────────────────────────────────────────────────────────
 
-/**
- * Hashea un secreto con Argon2id. Retorna el PHC string.
- */
-export async function hashSecret(secret: string): Promise<string> {
-  return await argon2Hash(secret, ARGON2_OPTS);
-}
+const HASH_PREFIX = "sha256$v1$";
 
 /**
- * Verifica un secreto contra un PHC string.
- * Argon2.verify es timing-safe por construcción.
+ * The stored form of a key's secret: SHA-256 over a domain label, the key's id and the secret. Binding the id means
+ * a hash copied onto another record does not verify there.
  */
-export async function verifySecret(secret: string, phc: string): Promise<boolean> {
+export async function hashSecret(id: string, secret: string): Promise<string> {
+  return HASH_PREFIX + await sha256Hex(`zenith-api-key/v1\0${id}\0${secret}`);
+}
+
+/** Argon2id verifications running at once, for keys created before SHA-256; the rest wait their turn. */
+export const LEGACY_VERIFY_CONCURRENCY = 2;
+let legacyRunning = 0;
+const legacyQueue: Array<() => void> = [];
+
+async function withLegacySlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (legacyRunning >= LEGACY_VERIFY_CONCURRENCY) {
+    await new Promise<void>((resolve) => legacyQueue.push(resolve));
+  }
+  legacyRunning++;
   try {
-    return await argon2Verify(phc, secret);
+    return await fn();
+  } finally {
+    legacyRunning--;
+    legacyQueue.shift()?.();
+  }
+}
+
+/** Whether a stored hash is the Argon2id of a key created before SHA-256. */
+export const isLegacyHash = (stored: string): boolean => stored.startsWith("$argon2");
+
+/**
+ * Checks a secret against its stored hash, in constant time. An Argon2id hash (keys created before SHA-256) is
+ * verified with Argon2id, at most {@link LEGACY_VERIFY_CONCURRENCY} at a time.
+ */
+export async function verifySecret(id: string, secret: string, stored: string): Promise<boolean> {
+  try {
+    if (stored.startsWith(HASH_PREFIX)) {
+      return await timingSafeEqualString(await hashSecret(id, secret), stored);
+    }
+    if (isLegacyHash(stored)) return await withLegacySlot(() => argon2Verify(stored, secret));
+    return false;
   } catch {
     return false;
   }
@@ -154,6 +169,11 @@ export interface ApiKeyStore {
   update(id: string, patch: Partial<ApiKeyRecord>): Promise<void>;
   /** Elimina un registro (solo para revocación definitiva; preferir update con revokedAt). */
   delete(id: string): Promise<void>;
+  /**
+   * Replaces the stored hash of `id` if it is still `from` (a key created with Argon2id, moved to SHA-256 on its
+   * first good verification). `update` never touches the hash.
+   */
+  upgradeHash?(id: string, from: string, to: string): Promise<void>;
 }
 
 /**
@@ -178,7 +198,7 @@ export class ApiKeyManager {
     const id = generatePublicId();
     const secret = generateSecret();
     const plaintext = buildKey(opts.prefix, opts.env, id, secret);
-    const hash = await hashSecret(secret);
+    const hash = await hashSecret(id, secret);
 
     const record: ApiKeyRecord = {
       id,
@@ -215,8 +235,13 @@ export class ApiKeyManager {
     const record = await this.store.get(parsed.id);
     if (!record) return { valid: false, reason: "not_found", keyId: parsed.id };
 
-    const secretOk = await verifySecret(parsed.secret, record.hash);
+    const secretOk = await verifySecret(parsed.id, parsed.secret, record.hash);
     if (!secretOk) return { valid: false, reason: "wrong_secret", keyId: parsed.id };
+    if (isLegacyHash(record.hash) && this.store.upgradeHash) {
+      // Fire and forget, like lastUsedAt: a failed upgrade leaves the Argon2id hash, which still verifies.
+      const upgraded = await hashSecret(parsed.id, parsed.secret);
+      this.store.upgradeHash(parsed.id, record.hash, upgraded).catch(() => {});
+    }
 
     if (record.revokedAt) {
       // Si la key fue rotada, el periodo de gracia permite el uso temporal

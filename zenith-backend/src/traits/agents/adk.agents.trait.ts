@@ -18,14 +18,6 @@
  *   - marketing_writer  : Genera emails, posts, campañas desde contexto CRM
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
- *
- * @barrits-trait
- * @barrits-summary ZenithADKAgents
- * @barrits-provides adk_routes, adkAgents
- * @barrits-consumes db
- * @barrits-tags uses:ai, uses:events, uses:vectordb, uses:cells
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -63,6 +55,12 @@ export interface ADKAgentDef {
   maxTokens?: number;
   /** True for the agents shipped with Zenith (CRM assistant, lead scorer, etc.). */
   isBuiltin: boolean;
+  /**
+   * Signed-in users may hold their own sessions with this agent (`/zen/agents/:agentId/sessions…`). Only for
+   * agents whose tools check `ctx.user` themselves: a tool runs with the server's access to the database. The
+   * built-in agents read the whole CRM, so they stay master-only. Off by default.
+   */
+  userAccess?: boolean;
 }
 
 /** A tool an agent can invoke; registered globally with `adkAgents.registerTool()`. */
@@ -102,6 +100,14 @@ const TOOL_REGISTRY = new Map<string, ADKTool>();
  * built-in CRM/marketing agents: `crm_assistant`, `lead_scorer`, `marketing_writer`,
  * `segment_analyzer` and `support_agent`. Consumes `db`; uses `ai`, `events` and `vectordb`
  * when present (without `ai`, runs return a placeholder answer).
+ *
+ * @barrits-trait ZenithADKAgents
+ * @barrits-summary ZenithADKAgents
+ * @barrits-provides adk_routes, adkAgents
+ * @barrits-consumes db
+ * @barrits-tags uses:ai, uses:events, uses:vectordb, uses:cells
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithADKAgents",
@@ -414,6 +420,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       if (!ai) {
         return {
           agentId,
+          sessionId,
           finalAnswer: `[AI no configurado] Input recibido: ${input}`,
           iterations: [],
           durationMs: 0,
@@ -441,6 +448,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
 
       if (events) events.emit("ADK.agentCompleted", result);
       return result;
+    }
+
+    /** The caller's user id, if `agentId` is open to users; otherwise the refusal. */
+    function userOpen(agentId: string, ctx: any): string {
+      const userId = ctx?.user?.objectId;
+      if (!userId) throw ZenithErrors.unauthorized("Agent sessions need a signed-in user.");
+      const agent = AGENT_REGISTRY.get(agentId);
+      if (!agent) throw ZenithErrors.notFound("ADKAgent", agentId);
+      if (agent.userAccess !== true) {
+        throw ZenithErrors.forbidden("This agent is not open to users (userAccess).");
+      }
+      return userId;
     }
 
     const api = {
@@ -479,7 +498,22 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         return { sessionId, agentId, history: row?.messages ?? [] };
       },
 
+      /**
+       * Whether `ctx` may use session `sessionId` of `agentId`: the master always; a user only on an agent with
+       * `userAccess` and only on a session it created (`ADKSession.userId`). Someone else's session, or one of
+       * another agent, is a 404, so its existence does not leak.
+       */
+      async authorizeSession(agentId: string, sessionId: string, ctx: any) {
+        if (ctx?.master) return;
+        const userId = userOpen(agentId, ctx);
+        const row = await db.read?.("ADKSession", sessionId).catch(() => null);
+        if (!row || row.agentId !== agentId || row.userId?.objectId !== userId) {
+          throw ZenithErrors.notFound("ADKSession", sessionId);
+        }
+      },
+
       async createSession(agentId: string, ctx: any) {
+        if (!AGENT_REGISTRY.has(agentId)) throw ZenithErrors.notFound("ADKAgent", agentId);
         return db.create("ADKSession", {
           agentId,
           messages: [],
@@ -494,13 +528,13 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       {
         method: "GET" as const,
         path: "/zen/agents",
-        _openapi: { summary: "Listar Agentes ADK disponibles", tags: ["Agents"] },
+        _openapi: { summary: "Lista los agentes ADK", tags: ["Agents"] },
         handler: (_req: Request, _ctx: any) => jsonRes(api.listAgents()),
       },
       {
         method: "GET" as const,
         path: "/zen/agents/:agentId",
-        _openapi: { summary: "Obtener definición de un Agente", tags: ["Agents"] },
+        _openapi: { summary: "Lee la definición de un agente", tags: ["Agents"] },
         handler: (req: Request, _ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId", req.url)!;
@@ -513,7 +547,7 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
       {
         method: "POST" as const,
         path: "/zen/agents/:agentId/run",
-        _openapi: { summary: "Ejecutar Agente con un input", tags: ["Agents"] },
+        _openapi: { summary: "Ejecuta un agente con una entrada", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/run", req.url)!;
@@ -524,13 +558,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
           }
         },
       },
+      // Sessions: open to signed-in users on agents with `userAccess`, each user only on its own sessions
+      // (ADKSession.userId); the master on every agent and session. No API key scope: a key is a service,
+      // not the user who owns a session.
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions",
-        _openapi: { summary: "Crear sesión de conversación con Agente", tags: ["Agents"] },
+        _openapi: { summary: "Crea una sesión de conversación con un agente", tags: ["Agents"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions", req.url)!;
+            if (!ctx?.master) userOpen(p.agentId, ctx);
             return jsonRes(await api.createSession(p.agentId, ctx), 201);
           } catch (e) {
             return errRes(e);
@@ -538,12 +577,14 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         },
       },
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
         _openapi: { summary: "Historial de una sesión de conversación", tags: ["Agents"] },
-        handler: async (req: Request, _ctx: any) => {
+        handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions/:sessionId/messages", req.url)!;
+            await api.authorizeSession(p.agentId, p.sessionId, ctx);
             return jsonRes(await api.history(p.agentId, p.sessionId));
           } catch (e) {
             return errRes(e);
@@ -551,15 +592,18 @@ Si no tienes la respuesta, escala al equipo humano. Sé empático y claro.`,
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/agents/:agentId/sessions/:sessionId/messages",
         _openapi: {
-          summary: "Un turno de la sesión (uno a la vez por sesión, con su historial)",
+          summary: "Un turno de la sesión",
+          description: "Uno a la vez por sesión, con su historial.",
           tags: ["Agents"],
         },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/agents/:agentId/sessions/:sessionId/messages", req.url)!;
+            await api.authorizeSession(p.agentId, p.sessionId, ctx);
             const b = await req.json();
             return jsonRes(await api.run(p.agentId, b.input, ctx, p.sessionId));
           } catch (e) {

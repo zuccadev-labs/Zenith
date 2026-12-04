@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-unused-vars
 /**
  * Multi-region federation with CRDT (Yjs-style LWW-register) for conflict-free replication, gossip protocol over gRPC, vector clocks for causal ordering.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithFederation
  * @barrits-summary ZenithFederation
  * @barrits-provides federation, federation-routes
  * @barrits-consumes db, telemetry
@@ -11,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const FederationTrait = createTraitDescriptor({
   name: "ZenithFederation",
   provides: ["federation", "federation-routes"],
@@ -90,7 +91,7 @@ export const FederationTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/federation/peers",
-        _openapi: { summary: "List known federation peers" },
+        _openapi: { summary: "Lista los nodos conocidos de la federación" },
         handler: async () =>
           new Response(
             JSON.stringify({
@@ -104,7 +105,7 @@ export const FederationTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/federation/gossip",
-        _openapi: { summary: "Trigger a gossip round" },
+        _openapi: { summary: "Lanza una ronda de gossip" },
         handler: async () =>
           new Response(JSON.stringify(await traitApi.gossip()), {
             status: 200,

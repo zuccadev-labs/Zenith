@@ -75,6 +75,7 @@ export {
   importPublicRaw,
   isValidKeyId,
   type KeyPairRaw,
+  publicKeyFromPrivate,
   sign,
   verify,
 } from "./keys.ts";
@@ -107,3 +108,13 @@ export {
 } from "./trust-store.ts";
 
 export { validatePublicKey, verifyPlugin } from "./verifier.ts";
+
+export {
+  type CheckedPlugin,
+  checkPlugins,
+  type CheckPluginsOptions,
+  type LinkedPlugin,
+  loadPlugins,
+  type LoadPluginsOptions,
+  pluginFailurePolicy,
+} from "./loader.ts";

@@ -1,5 +1,6 @@
 # Dependabot: every manifest of the monorepo, weekly. Minor and patch updates come grouped in one PR per
 # ecosystem and directory; majors arrive one by one, because they need reading their changelog.
+# A version is proposed once it is at least a day old (cooldown), like the packages' own minimum age.
 # Each PR must pass the CI (lint, typecheck, tests with frozen locks, Trivy) before merging.
 version: 2
 
@@ -7,6 +8,7 @@ updates:
   - package-ecosystem: deno
     directories: ["/zenith-backend", "/zenith-cli"]
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 1 }
     open-pull-requests-limit: 10
     groups:
       deno-minor-patch: { update-types: [minor, patch] }
@@ -14,22 +16,29 @@ updates:
   - package-ecosystem: npm
     directories: ["/sdk/Typescript", "/sdk/Typescript/example/vite-react-app", "/create-zenith"]
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 1 }
     open-pull-requests-limit: 10
     groups:
       npm-minor-patch: { update-types: [minor, patch] }
 
+  # Base images of the Dockerfile, pinned as tag@sha256: Dependabot moves the tag and the digest together.
+  # The images of the workflows' `docker run` lines are not covered by any ecosystem: they are bumped by hand
+  # (tools/supply-chain/image-pins.sh --latest lists the ones whose tag moved).
   - package-ecosystem: docker
     directory: "/zenith-backend"
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 1 }
 
   - package-ecosystem: docker-compose
     directory: "/lab-infra/docker"
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 1 }
     groups:
       lab-images: { patterns: ["*"] }
 
   - package-ecosystem: github-actions
     directory: "/"
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 1 }
     groups:
       actions: { patterns: ["*"] }

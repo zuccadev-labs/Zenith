@@ -17,14 +17,6 @@
  *   para otra que sí lo tenga.
  * - **API HTTP** (solo master key): `POST /queue/enqueue`, `GET /queue/jobs?status=` y
  *   `POST /queue/jobs/:jobId/retry`.
- *
- * @barrits-trait
- * @barrits-summary ZenithJobQueue
- * @barrits-provides queue-routes, queue, jobQueue
- * @barrits-consumes db
- * @barrits-tags uses:metric-registry
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { claimDue, isLeased } from "../../core/outbox.ts";
@@ -297,8 +289,9 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           path: "/queue/enqueue",
           access: "master" as const,
           _openapi: {
-            summary:
-              "Enqueue a background job: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }",
+            summary: "Encola un trabajo en segundo plano",
+            description:
+              "Cuerpo: { type, data, priority?, maxAttempts?, delayMs?, idempotencyKey? }.",
             tags: ["Queue"],
           },
           handler: async (req: Request) => {
@@ -324,7 +317,8 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           path: "/queue/jobs",
           access: "master" as const,
           _openapi: {
-            summary: "List jobs (?status=pending|running|completed|failed)",
+            summary: "Lista los trabajos de la cola",
+            description: "Filtro opcional ?status=pending|running|completed|failed.",
             tags: ["Queue"],
           },
           handler: async (req: Request) => {
@@ -339,7 +333,11 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           method: "POST" as const,
           path: "/queue/jobs/:jobId/retry",
           access: "master" as const,
-          _openapi: { summary: "Requeue a failed job (dead-letter)", tags: ["Queue"] },
+          _openapi: {
+            summary: "Vuelve a encolar un trabajo fallido",
+            description: "Lo saca de la cola de fallidos (dead-letter).",
+            tags: ["Queue"],
+          },
           handler: async (_req: Request, ctx: any) =>
             json(await traitApi.retry(String(ctx?.params?.jobId ?? ""))),
         },
@@ -353,5 +351,13 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
 /**
  * Durable job queue trait: jobs are `_Job` records, so they survive restarts and are shared
  * between instances without duplication; workers register per job type (`/queue/*` routes).
+ *
+ * @barrits-trait ZenithJobQueue
+ * @barrits-summary ZenithJobQueue
+ * @barrits-provides queue-routes, queue, jobQueue
+ * @barrits-consumes db
+ * @barrits-tags uses:metric-registry
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const JobQueueTrait: AnyTraitDescriptor = createJobQueueTrait();

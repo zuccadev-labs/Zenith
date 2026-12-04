@@ -1,0 +1,251 @@
+---
+title: "Esquemas y migraciones (API)"
+sidebar_label: "Esquemas y migraciones"
+description: "Clases, campos y CLP de cada clase; aplicar y revertir migraciones."
+tipo: referencia
+sidebar_position: 5
+generado: zen generate docs
+---
+
+# Esquemas y migraciones
+
+Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
+
+| Operación                                                                   | Ruta                            | Acceso |
+| --------------------------------------------------------------------------- | ------------------------------- | ------ |
+| [Lista los esquemas](#get-schemas)                                          | `GET /schemas`                  | Master |
+| [Lee el esquema de una clase](#get-schemas-classname)                       | `GET /schemas/{className}`      | Master |
+| [Crea o sustituye el esquema de una clase](#post-schemas-classname)         | `POST /schemas/{className}`     | Master |
+| [Actualiza un esquema](#put-schemas-classname)                              | `PUT /schemas/{className}`      | Master |
+| [Borra una clase vacía](#delete-schemas-classname)                          | `DELETE /schemas/{className}`   | Master |
+| [Revierte las últimas migraciones aplicadas](#post-zen-migrations-rollback) | `POST /zen/migrations/rollback` | Master |
+| [Aplica las migraciones pendientes](#post-zen-migrations-run)               | `POST /zen/migrations/run`      | Master |
+| [Migraciones registradas y si están aplicadas](#get-zen-migrations-status)  | `GET /zen/migrations/status`    | Master |
+
+## Lista los esquemas {#get-schemas}
+
+`GET /schemas`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/schemas" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee el esquema de una clase {#get-schemas-classname}
+
+`GET /schemas/{className}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/schemas/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea o sustituye el esquema de una clase {#post-schemas-classname}
+
+`POST /schemas/{className}`
+
+**Acceso:** master key.
+
+Campos, classLevelPermissions e índices.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre                  | Tipo     | Requerido |
+| ----------------------- | -------- | --------- |
+| `fields`                | `object` | No        |
+| `classLevelPermissions` | `object` | No        |
+| `clp`                   | `object` | No        |
+| `indexes`               | `object` | No        |
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/schemas/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Actualiza un esquema {#put-schemas-classname}
+
+`PUT /schemas/{className}`
+
+**Acceso:** master key.
+
+Añade campos (o los quita con `{"__op": "Delete"}`), classLevelPermissions e índices.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Cuerpo** (`application/json`)
+
+| Nombre                  | Tipo     | Requerido |
+| ----------------------- | -------- | --------- |
+| `fields`                | `object` | No        |
+| `classLevelPermissions` | `object` | No        |
+| `clp`                   | `object` | No        |
+| `indexes`               | `object` | No        |
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/schemas/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra una clase vacía {#delete-schemas-classname}
+
+`DELETE /schemas/{className}`
+
+**Acceso:** master key.
+
+Borra su esquema y su colección. Responde 255 si tiene objetos.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/schemas/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Revierte las últimas migraciones aplicadas {#post-zen-migrations-rollback}
+
+`POST /zen/migrations/rollback`
+
+**Acceso:** master key.
+
+Cuerpo: `{ steps }`, 1 por defecto.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/migrations/rollback" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Aplica las migraciones pendientes {#post-zen-migrations-run}
+
+`POST /zen/migrations/run`
+
+**Acceso:** master key.
+
+Por orden de nombre.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/migrations/run" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Migraciones registradas y si están aplicadas {#get-zen-migrations-status}
+
+`GET /zen/migrations/status`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/migrations/status" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

@@ -8,7 +8,8 @@ Deno.test("observability mod: re-exports MetricRegistry", () => {
   assertEquals(typeof obs.MetricRegistry, "function");
   assertEquals(typeof obs.PrometheusRemoteWriter, "function");
   assertEquals(typeof obs.LokiShipper, "function");
-  assertEquals(typeof obs.serializeToJson, "function");
+  assertEquals(typeof obs.encodeWriteRequest, "function");
+  assertEquals(typeof obs.snappyEncode, "function");
   assertEquals(typeof obs.serializeToLokiJson, "function");
   assertEquals(typeof obs.labelKey, "function");
   assertEquals(typeof obs.validateLabelName, "function");

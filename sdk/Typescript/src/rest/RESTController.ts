@@ -4,18 +4,12 @@ import { ZenithError } from "../core/ZenithError.js";
 export class RESTController {
   
   /**
-   * EN: Executes an HTTP request to the Zenith backend, automatically handling
-   * authentication headers and dual-header compatibility (Parse / Zenith).
+   * EN: Authentication headers for a request (app id, key, session token), in both Parse and Zenith
+   * spellings. Shared by request() and by the clients that need raw fetch (SSE, CSV, uploads).
    */
-  public static async request(
-    method: string,
-    path: string,
-    data?: any,
-    options: { useMasterKey?: boolean, sessionToken?: string } = {}
-  ): Promise<any> {
+  public static headers(options: { useMasterKey?: boolean, sessionToken?: string } = {}): Record<string, string> {
     const config = Zenith.getConfig();
     const context = Zenith.getContext();
-    const url = `${config.serverURL}${path.startsWith("/") ? path : `/${path}`}`;
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -44,6 +38,22 @@ export class RESTController {
       // Modern standard:
       headers["Authorization"] = `Bearer ${token}`;
     }
+    return headers;
+  }
+
+  /**
+   * EN: Executes an HTTP request to the Zenith backend, automatically handling
+   * authentication headers and dual-header compatibility (Parse / Zenith).
+   */
+  public static async request(
+    method: string,
+    path: string,
+    data?: any,
+    options: { useMasterKey?: boolean, sessionToken?: string } = {}
+  ): Promise<any> {
+    const config = Zenith.getConfig();
+    const url = `${config.serverURL}${path.startsWith("/") ? path : `/${path}`}`;
+    const headers = RESTController.headers(options);
 
     const fetchOptions: RequestInit = {
       method,

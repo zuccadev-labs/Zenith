@@ -7,9 +7,6 @@
  *
  * Cloud Code developers do NOT use this directly.
  * They use the public `Zen.Cloud`, `Zen.DB`, etc. API defined in `cloud.ts`.
- *
- * @barrits-trait
- * @barrits-summary Engine API contracts — typed service interfaces
  */
 
 import type { ZenithConfig } from "./types.ts";
@@ -64,10 +61,19 @@ export interface TriggerService {
  * Exposed by BillingTrait under the `"billing-metering"` key.
  */
 export interface BillingMeteringService {
-  /** Injects the payments adapter (Stripe, etc.). */
-  injectAdapter: (adapter: unknown) => void;
-  /** Consumes `amount` units of a user's quota for the given metric. */
-  consumeQuota: (userId: string, metric: string, amount: number) => Promise<void>;
+  /** Counts `amount` units of `metric` for a user of the app `context.appId` (traits/billing/metering.ts). */
+  consumeQuota: (
+    userId: string,
+    metric: string,
+    amount: number,
+    context?: { appId?: string },
+  ) => Promise<void>;
+  /** Whether the user may use more of `metric` in the current window, by the installed quota policy. */
+  checkQuota?: (
+    appId: string,
+    userId: string,
+    metric: string,
+  ) => Promise<{ allowed: boolean; used: number; limit?: number }>;
 }
 
 /**
@@ -151,8 +157,11 @@ export interface AiService {
  * Exposed by CryptoTrait.
  */
 export interface CryptoService {
-  /** Injects the RSA key pair (PEM) used to sign and verify JWTs. */
-  initKeys: (privateKey: string, publicKey: string) => void;
+  /** Injects the RSA key pair (PEM) used to sign and verify JWTs. Empty keys turn Zen-Internal-Token off. */
+  /** The app's key pair for Zen-Internal-Token, and public keys being rotated out (still accepted by `kid`). */
+  initKeys: (privateKey: string, publicKey: string, previousPublicKeys?: string[]) => void;
+  /** Mints a `Zen-Internal-Token` for this app (RS256, `aud` = appId, `ttlSec` ≤ 300, default 60). */
+  mintInternalToken: (opts: { sub: string; ttlSec?: number }) => string;
 }
 
 /**
@@ -237,6 +246,8 @@ export interface EngineAPI {
   ai_init?: AiService["ai_init"];
   /** Injects the RSA keys used for JWTs. */
   initKeys?: CryptoService["initKeys"];
+  /** Mints a `Zen-Internal-Token` (master access over the network) for this app. */
+  mintInternalToken?: CryptoService["mintInternalToken"];
   /** Sets the E2EE mode. */
   setE2EEMode?: MediaService["setE2EEMode"];
   /** Takes over a media streaming WebSocket. */

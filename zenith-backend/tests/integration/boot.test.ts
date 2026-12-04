@@ -149,9 +149,9 @@ Deno.test({
       assertEquals((await call("GET", "/openapi.json")).status, 200);
       for (
         const [m, p] of [["POST", "/shell/exec"], ["POST", "/runner/execute"], [
-          "GET",
-          "/classes/Anything",
-        ], ["DELETE", "/ratelimit/198.51.100.30"]]
+          "DELETE",
+          "/ratelimit/198.51.100.30",
+        ]]
       ) {
         assertEquals(
           (await call(m, p, m === "GET" ? {} : { body: {} })).status,
@@ -159,6 +159,9 @@ Deno.test({
           `${m} ${p} needs authentication`,
         );
       }
+      // /classes reads are Parse's public reads: an anonymous caller reaches the CRUD, which refuses a class the
+      // schema does not define.
+      assertEquals((await call("GET", "/classes/Anything")).status, 403);
 
       // Parse users through engine-auth, inside the real server.
       const su = await call("POST", "/users", {
@@ -180,13 +183,14 @@ Deno.test({
         200,
       );
       assertEquals(
-        (await call("GET", "/classes/Anything", { master: true })).status,
+        (await call("DELETE", "/ratelimit/198.51.100.30", { master: true })).status,
         401,
         "master key from outside is ignored",
       );
       // A request whose client address is unknown is not local (it used to count as 0.0.0.0 = local).
       const blind = await handler!(
-        new Request("http://zenith.test/classes/Anything", {
+        new Request("http://zenith.test/ratelimit/198.51.100.30", {
+          method: "DELETE",
           headers: { "X-Parse-Application-Id": appId, "X-Parse-Master-Key": master },
         }),
       );
@@ -248,6 +252,54 @@ Deno.test({
       assertEquals(await db.read("Foo", ""), null);
     } finally {
       await mdb.dropDatabase();
+      await client.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "boot: the database named in databaseURI wins over the appId",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const { MongoClient } = await import("mongodb");
+    const appId = `bootdb${Date.now()}`;
+    const named = `${appId}_named`;
+    const master = crypto.randomUUID() + crypto.randomUUID();
+    const client = await new MongoClient(MONGO!).connect();
+    try {
+      const { handler } = await createZenithApp({
+        appId,
+        masterKey: master,
+        serverURL: "http://localhost:1/parse",
+        port: 1,
+        databaseURI: `${MONGO}/${named}?directConnection=true`,
+        features: {},
+      } as any);
+      const req = new Request("http://zenith.test/classes/Thing", {
+        method: "POST",
+        headers: {
+          "X-Parse-Application-Id": appId,
+          "X-Parse-Master-Key": master,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ n: 1 }),
+      });
+      (req as any).__socketAddr = { hostname: "127.0.0.1" };
+      const r = await handler!(req);
+      assertEquals(r.status, 201, await r.clone().text());
+      await r.body?.cancel();
+      assertEquals(await client.db(named).collection("Thing").countDocuments(), 1);
+      assertEquals(
+        (await client.db(named).listCollections({ name: "_GlobalConfig" }).toArray()).length,
+        1,
+        "the signing keys live in the named database",
+      );
+      assertEquals(await client.db(appId).collection("Thing").countDocuments(), 0);
+    } finally {
+      await client.db(named).dropDatabase();
+      await client.db(appId).dropDatabase();
       await client.close();
     }
   },

@@ -1,13 +1,5 @@
 /**
  * Users, sessions and request authentication, Parse Server-compatible, delegated to engine-auth.
- *
- * @barrits-trait
- * @barrits-summary ZenithUserManagement
- * @barrits-provides user-routes, user-manager, authentication
- * @barrits-consumes database-crud
- * @barrits-state engineAuth
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
@@ -17,6 +9,7 @@ import {
   type FacadeOptions,
   userRoutes,
 } from "./engine-auth.ts";
+import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -26,6 +19,14 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  * `user-manager.configure(config.engineAuth)` runs once after composition (the database adapter is
  * injected after composition too). Until then every route answers 503 and every token is
  * anonymous: nothing is accepted without engine-auth.
+ *
+ * @barrits-trait ZenithUserManagement
+ * @barrits-summary ZenithUserManagement
+ * @barrits-provides user-routes, user-manager, authentication
+ * @barrits-consumes database-crud
+ * @barrits-state engineAuth
+ * @barrits-stability experimental
+ * @barrits-runtime deno
  */
 export const UserManagementTrait = createTraitDescriptor({
   name: "ZenithUserManagement",
@@ -60,6 +61,12 @@ export const UserManagementTrait = createTraitDescriptor({
     const authentication = {
       /** Pipeline hook: identity for a session token or an access token, `null` if not proven. */
       verifySession: async (token: string) => (facade ? await facade.verifySession(token) : null),
+      /**
+       * Pipeline hook: the `_Role` names of a verified user, inherited ones included (security/roles.ts). They
+       * join `ctx.auth.roles`, so ACL `role:<name>`, CLP rules and Cloud Code validators see them.
+       */
+      resolveUserRoles: (userId: string) =>
+        roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
     };
 
     const routes = userRoutes(current).map((r) => ({

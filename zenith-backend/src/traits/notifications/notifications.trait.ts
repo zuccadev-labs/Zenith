@@ -9,21 +9,13 @@
  * Con `enginePush` (engine-push de zutool, por su socket) cada notificación llega además a los
  * dispositivos, Telegram, Slack o email que el usuario tenga suscritos (titular
  * `zenith:<app>:<userId>`), sin esperar. Si engine-push no contesta, queda solo in-app, como antes.
- *
- * @barrits-trait
- * @barrits-summary ZenithNotifications
- * @barrits-provides notifications_routes, notifications
- * @barrits-consumes cloud, db
- * @barrits-tags uses:events, uses:enginePush
- * @barrits-stability stable
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
+  defineTraitClasses,
   errRes,
   jsonRes,
-  NO_CONTENT,
   now,
   parsePage,
   pathParams,
@@ -49,6 +41,20 @@ const NOTIFICATION_SCHEMA = {
 /** Canal SSE por userId — Map<userId, ReadableStreamDefaultController[]> */
 const SSE_CLIENTS = new Map<string, ReadableStreamDefaultController<string>[]>();
 
+/**
+ * Open notification streams one user may hold in this process (tabs, devices). Each one is a socket and a stream
+ * the server keeps until the client leaves: without a cap, one session could open them until the process ran out.
+ */
+export const MAX_STREAMS_PER_USER = 5;
+/** Open notification streams in this process, all users together. */
+export const MAX_STREAMS_TOTAL = 10_000;
+
+const openStreams = () => {
+  let n = 0;
+  for (const list of SSE_CLIENTS.values()) n += list.length;
+  return n;
+};
+
 /** Emite un evento SSE a todos los canales del usuario */
 function pushSSE(userId: string, payload: unknown): void {
   const controllers = SSE_CLIENTS.get(userId) ?? [];
@@ -64,12 +70,20 @@ function pushSSE(userId: string, payload: unknown): void {
  * Notifications trait: in-app notifications with read state under `/zen/notifications`, streamed
  * live over Server-Sent Events at `/zen/notifications/stream`, and also delivered through
  * engine-push when `enginePush` is configured.
+ *
+ * @barrits-trait ZenithNotifications
+ * @barrits-summary ZenithNotifications
+ * @barrits-provides notifications_routes, notifications
+ * @barrits-consumes db
+ * @barrits-tags uses:events, uses:enginePush, uses:schema
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithNotifications",
   provides: ["notifications_routes", "notifications"],
-  consumes: ["cloud", "db"],
-  tags: ["uses:events", "uses:enginePush"],
+  consumes: ["db"],
+  tags: ["uses:events", "uses:enginePush", "uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -79,11 +93,8 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    if (deps.traits["cloud"]?.defineSchema) {
-      for (const [name, fields] of Object.entries(NOTIFICATION_SCHEMA)) {
-        deps.traits["cloud"].defineSchema(name, fields, {});
-      }
-    }
+    // The classes this trait keeps its data in: in /schemas, closed through /classes.
+    defineTraitClasses(deps, "ZenithNotifications", NOTIFICATION_SCHEMA);
 
     // Escuchar eventos del sistema y convertirlos en notificaciones
     if (events) {
@@ -182,10 +193,13 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { results, unreadCount, total: all.length };
       },
 
-      async markRead(objectId: string, userId: string) {
+      async markRead(objectId: string, userId: string, master = false) {
         const notif = await db.read("Notification", objectId);
         if (!notif) throw ZenithErrors.notFound("Notification", objectId);
-        if (notif.userId !== userId) throw ZenithErrors.forbidden();
+        // Someone else's notification does not exist for the caller (no 403 that confirms it does).
+        if (!master && notif.userId !== userId) {
+          throw ZenithErrors.notFound("Notification", objectId);
+        }
         return db.update("Notification", { objectId }, {
           isRead: true,
           readAt: now(),
@@ -207,16 +221,24 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { markedRead: unread.length };
       },
 
-      async delete(objectId: string, userId: string) {
+      async delete(objectId: string, userId: string, master = false) {
         const notif = await db.read("Notification", objectId);
         if (!notif) throw ZenithErrors.notFound("Notification", objectId);
-        if (notif.userId !== userId) throw ZenithErrors.forbidden();
+        // Someone else's notification does not exist for the caller (no 403 that confirms it does).
+        if (!master && notif.userId !== userId) {
+          throw ZenithErrors.notFound("Notification", objectId);
+        }
         await db.delete("Notification", { objectId });
         return { success: true };
       },
 
       /** Crea un SSE stream para un usuario. El cliente hace GET /zen/notifications/stream */
       createStream(userId: string): Response {
+        // Over the cap, a 429 (code 155): the client closes a stream it no longer uses, or retries later.
+        if ((SSE_CLIENTS.get(userId)?.length ?? 0) >= MAX_STREAMS_PER_USER) {
+          throw ZenithErrors.rateLimited();
+        }
+        if (openStreams() >= MAX_STREAMS_TOTAL) throw ZenithErrors.rateLimited();
         let controller: ReadableStreamDefaultController<string>;
         const stream = new ReadableStream<string>({
           start(ctrl) {
@@ -228,8 +250,9 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
             ctrl.enqueue(`: heartbeat\n\n`);
           },
           cancel() {
-            const list = SSE_CLIENTS.get(userId) ?? [];
-            SSE_CLIENTS.set(userId, list.filter((c) => c !== controller));
+            const list = (SSE_CLIENTS.get(userId) ?? []).filter((c) => c !== controller);
+            if (list.length) SSE_CLIENTS.set(userId, list);
+            else SSE_CLIENTS.delete(userId);
           },
         });
         return new Response(stream.pipeThrough(new TextEncoderStream()), {
@@ -243,58 +266,72 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
     };
 
+    /** The signed-in caller, or the refusal: these routes act on the caller's own notifications. */
+    const me = (ctx: any): string => {
+      const u = ctx?.user?.objectId;
+      if (!u) throw ZenithErrors.unauthorized("Notifications need a signed-in user.");
+      return String(u);
+    };
+
+    // Reading, marking and deleting are the caller's own notifications (access user; another user's is a 404).
+    // Creating one for somebody else stays master: a user could otherwise send anyone a notification that looks
+    // like the system's. API keys are not accepted: a key is a service, not the user the notifications are for.
     const notifications_routes = [
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications",
-        _openapi: { summary: "Listar notificaciones del usuario", tags: ["Notifications"] },
+        _openapi: { summary: "Lista las notificaciones del usuario", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
-            const u = ctx.user?.objectId;
-            if (!u) return errRes(ZenithErrors.unauthorized());
-            return jsonRes(await api.list(u, queryParams(new URL(req.url))));
+            return jsonRes(await api.list(me(ctx), queryParams(new URL(req.url))));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "PUT" as const,
         path: "/zen/notifications/:objectId/read",
-        _openapi: { summary: "Marcar notificación como leída", tags: ["Notifications"] },
+        _openapi: { summary: "Marca una notificación como leída", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId/read", req.url)!;
-            return jsonRes(await api.markRead(p.objectId, ctx.user?.objectId));
+            if (ctx?.master) return jsonRes(await api.markRead(p.objectId, "", true));
+            return jsonRes(await api.markRead(p.objectId, me(ctx)));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "POST" as const,
         path: "/zen/notifications/read-all",
         _openapi: {
-          summary: "Marcar todas las notificaciones como leídas",
+          summary: "Marca todas las notificaciones como leídas",
           tags: ["Notifications"],
         },
         handler: async (_req: Request, ctx: any) => {
           try {
-            return jsonRes(await api.markAllRead(ctx.user?.objectId));
+            return jsonRes(await api.markAllRead(me(ctx)));
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        access: "user" as const,
         method: "DELETE" as const,
         path: "/zen/notifications/:objectId",
-        _openapi: { summary: "Eliminar notificación", tags: ["Notifications"] },
+        _openapi: { summary: "Borra una notificación", tags: ["Notifications"] },
         handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/notifications/:objectId", req.url)!;
-            await api.delete(p.objectId, ctx.user?.objectId);
-            return NO_CONTENT;
+            if (ctx?.master) await api.delete(p.objectId, "", true);
+            else await api.delete(p.objectId, me(ctx));
+            return new Response(null, { status: 204 });
           } catch (e) {
             return errRes(e);
           }
@@ -303,7 +340,11 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/notifications",
-        _openapi: { summary: "Crear notificación (admin/agent)", tags: ["Notifications"] },
+        _openapi: {
+          summary: "Crea una notificación",
+          description: "Para administradores y agentes.",
+          tags: ["Notifications"],
+        },
         handler: async (req: Request, ctx: any) => {
           try {
             if (!ctx.master && !ctx.user) return errRes(ZenithErrors.unauthorized());
@@ -315,16 +356,22 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/notifications/stream",
         _openapi: {
-          summary: "SSE stream de notificaciones en tiempo real",
+          summary: "Notificaciones en tiempo real (SSE)",
           tags: ["Notifications"],
         },
         handler: async (req: Request, ctx: any) => {
-          const userId = ctx.user?.objectId ?? new URL(req.url).searchParams.get("userId");
-          if (!userId) return errRes(ZenithErrors.unauthorized());
-          return api.createStream(userId);
+          try {
+            // Only the master may name the user (`?userId=`); a user streams its own. Before, the query
+            // parameter worked for anyone, so it would have opened every user's stream.
+            const named = new URL(req.url).searchParams.get("userId");
+            return api.createStream(ctx?.master && named ? named : me(ctx));
+          } catch (e) {
+            return errRes(e);
+          }
         },
       },
     ];

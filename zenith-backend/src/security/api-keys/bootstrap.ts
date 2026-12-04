@@ -7,7 +7,7 @@
  *   - Dev: si no hay keys para la app, crea una `sk_live` con todos los scopes
  *     y la imprime en stdout con un banner loud (incluye "SAVE THIS NOW").
  *   - Prod: si no hay keys, NO crea nada — fuerza al operador a correr
- *     `zenith api-keys create` explícitamente. Solo loggea una advertencia.
+ *     `zen api-keys create` explícitamente. Solo loggea una advertencia.
  *
  * La key bootstrap se persiste (su HASH, no el plaintext) en el store, igual
  * que cualquier otra. El plaintext solo se muestra una vez en stdout.
@@ -86,7 +86,7 @@ export async function bootstrapApiKey(
   // 2. En producción, NO creamos automáticamente
   if (isProduction() && !opts.allowInProduction) {
     const msg =
-      `App '${opts.appId}' has no API keys. In production, keys must be created explicitly via 'zenith api-keys create'.`;
+      `App '${opts.appId}' has no API keys. In production, keys must be created explicitly via 'zen api-keys create'.`;
     console.warn(`[Zenith Bootstrap] ⚠️  ${msg}`);
     return {
       created: false,
@@ -157,6 +157,7 @@ export async function ensureApiKeyOrFail(
   throw new Error(
     `[Zenith FATAL] No API key available for app '${appId}'. ` +
       `In production, create one explicitly:\n` +
-      `  zenith api-keys create --app ${appId} --prefix sk --env live --scopes "*" --name "Production admin"`,
+      `  zen api-keys create --name "Production admin" --prefix sk --env live --scopes "*" ` +
+      `--allowed-ips <IP or CIDR> --expires 90d   (with ZENITH_APP_ID=${appId})`,
   );
 }

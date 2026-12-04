@@ -93,7 +93,7 @@ export async function findCountryRule(Zen: any, address: any): Promise<CountryRu
   });
   if (!rule) {
     throw ZenithErrors.invalidRequest(
-      `Store does not sell to '${country}': no active country rule.`,
+      `Store does not sell to '${country}': no active country rule (the operator loads one with store_setCountryRule).`,
     );
   }
   return rule;
@@ -116,4 +116,93 @@ export function computeTotals(
   const total = round(net + shipping + (rule.taxIncluded ? 0 : tax));
 
   return { subtotal: round(subtotal), discount: round(discount), shipping, tax, total };
+}
+
+// ─── Exchange rates ─────────────────────────────────────────────────────────
+
+/**
+ * A rate the operator loads with `store_setExchangeRate`: 1 `from` = `rate` `to`. There is no
+ * rates feed: the store converts only with rates someone set, and says so when one is missing.
+ */
+export interface ExchangeRate {
+  from: string;
+  to: string;
+  rate: number;
+  isActive?: boolean;
+  updatedAt?: string;
+}
+
+export const EXCHANGE_RATE_SCHEMA = {
+  from: { type: "String", required: true },
+  to: { type: "String", required: true },
+  rate: { type: "Number", required: true },
+  isActive: { type: "Boolean", defaultValue: true },
+};
+
+const CURRENCY = /^[A-Z]{3}$/;
+
+export function validateExchangeRate(params: any): ExchangeRate {
+  const from = String(params?.from ?? "").toUpperCase();
+  const to = String(params?.to ?? "").toUpperCase();
+  if (!CURRENCY.test(from) || !CURRENCY.test(to)) {
+    throw ZenithErrors.invalidRequest("from and to must be ISO 4217 codes, like USD.");
+  }
+  if (from === to) throw ZenithErrors.invalidRequest("from and to must be different currencies.");
+  const rate = params?.rate;
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+    throw ZenithErrors.invalidRequest("rate must be a positive number (1 from = rate to).");
+  }
+  return { from, to, rate, isActive: params.isActive !== false };
+}
+
+/** The active rate `from` → `to`, or `null` when no conversion is needed (same currency). */
+export async function findExchangeRate(
+  Zen: any,
+  from: string,
+  to: string,
+  countryCode: string,
+): Promise<ExchangeRate | null> {
+  if (from === to) return null;
+  const rate = await Zen.DB.findOne("StoreExchangeRate", {
+    where: { from, to, isActive: true },
+  });
+  if (!rate) {
+    throw ZenithErrors.invalidRequest(
+      `Cart is in ${from}, but '${countryCode}' sells in ${to}, and there is no active ${from}→${to} exchange rate (store_setExchangeRate).`,
+    );
+  }
+  return rate;
+}
+
+/**
+ * Rounds half up (away from zero for the non-negative amounts of a store) to `decimals`. The
+ * product is first cut to 15 significant digits, so binary noise does not decide the cent:
+ * 1.005 × 100 is 100.49999999999999 in floating point and must round to 1.01.
+ */
+export function roundHalfUp(value: number, decimals: number): number {
+  const f = 10 ** decimals;
+  return Math.round(Number((value * f).toPrecision(15))) / f;
+}
+
+/**
+ * The cart in the destination currency. Rule: each unit price is converted and rounded half up to
+ * the destination's decimals; a line is quantity × converted unit price; the subtotal is the sum of
+ * the lines; the discount is converted once, with the same rounding. Taxes and shipping are then
+ * computed on those amounts, in the destination currency.
+ */
+export function convertCart(
+  items: any[],
+  discount: number,
+  rate: number,
+  decimals: number,
+): { items: any[]; subtotal: number; discount: number } {
+  const converted = items.map((item) => {
+    const unitPrice = roundHalfUp(item.unitPrice * rate, decimals);
+    return { ...item, unitPrice, subtotal: roundHalfUp(item.qty * unitPrice, decimals) };
+  });
+  const subtotal = roundHalfUp(
+    converted.reduce((s: number, i: any) => s + i.subtotal, 0),
+    decimals,
+  );
+  return { items: converted, subtotal, discount: roundHalfUp(discount * rate, decimals) };
 }

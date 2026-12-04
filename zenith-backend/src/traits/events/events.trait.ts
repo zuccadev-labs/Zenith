@@ -3,8 +3,11 @@
  * últimos 10 000 en memoria para reproducirlos y expone `/events/emit` y `/events/replay`. Es opcional
  * (`features.events`). El bus, en cambio, es núcleo, así que los demás traits publican y se suscriben
  * aunque esta pieza esté apagada.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+
+/**
+ * @barrits-trait ZenithEventStreaming
  * @barrits-summary ZenithEventStreaming
  * @barrits-provides events-routes, eventStore
  * @barrits-consumes db, events
@@ -12,8 +15,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const EventStreamingTrait = createTraitDescriptor({
   name: "ZenithEventStreaming",
   provides: ["events-routes", "eventStore"],
@@ -55,7 +56,7 @@ export const EventStreamingTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/events/emit",
-        _openapi: { summary: "Emit a custom domain event" },
+        _openapi: { summary: "Emite un evento de dominio propio" },
         handler: async (req: Request) => {
           const body = await req.json() as { event: string; payload: any };
           await traitApi.emit(body.event, body.payload);
@@ -68,7 +69,7 @@ export const EventStreamingTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/events/replay",
-        _openapi: { summary: "Replay event log" },
+        _openapi: { summary: "Reproduce el registro de eventos" },
         handler: async (req: Request) => {
           const url = new URL(req.url);
           const filter: any = {};

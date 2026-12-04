@@ -1,0 +1,387 @@
+{
+  "$schema": "https://raw.githubusercontent.com/zuccadev-labs/zuix/main/zudocs/zudocs.schema.json",
+  "name": "Zenith",
+  "tagline": "Backend como servicio para Deno, compatible con los SDK de Parse Server y compuesto con traits de barrits.",
+  "brand": "zenith",
+  "defaultTheme": "dark",
+  "locale": "es",
+  "url": "https://zuccadev-labs.github.io",
+  "baseUrl": "/Zenith/",
+  "logo": {
+    "src": "img/logo.svg",
+    "alt": "Zenith"
+  },
+  "favicon": "img/logo.svg",
+  "image": "img/social-card.png",
+  "docs": {
+    "path": "../docs",
+    "areas": [
+      {
+        "id": "users",
+        "label": "Uso",
+        "icon": "book",
+        "description": "Crear un backend con zen y usarlo desde una app."
+      },
+      {
+        "id": "referencia",
+        "label": "Referencia de la API",
+        "icon": "code-bracket",
+        "description": "Cada ruta de la API: acceso, parámetros, cuerpo, respuestas y un ejemplo con curl. Generada con zen generate docs."
+      },
+      {
+        "id": "agents",
+        "label": "Agentes",
+        "icon": "sparkles",
+        "description": "Reglas, patrones y verificación para agentes de IA que trabajan en Zenith."
+      },
+      {
+        "id": "development",
+        "label": "Desarrollo",
+        "icon": "wrench-screwdriver",
+        "description": "Pruebas, CI, OpenAPI, métricas, cadena de suministro y laboratorio."
+      },
+      {
+        "id": "investigations",
+        "label": "Investigación",
+        "icon": "beaker",
+        "description": "Decisiones de arquitectura (ADR) y notas de investigación."
+      },
+      {
+        "id": "package",
+        "label": "Publicación",
+        "icon": "archive-box",
+        "description": "Versionado, publicación en JSR y npm, y contrato público."
+      }
+    ]
+  },
+  "home": {
+    "eyebrow": "Backend de código abierto para Deno",
+    "title": "Zenith.",
+    "emphasis": "Un backend que se compone.",
+    "subtitle": "Base de datos, usuarios, archivos, Cloud Code y tiempo real detrás de una API compatible con los SDK de Parse Server. Lo despliegas donde quieras y los datos son tuyos.",
+    "actions": [
+      {
+        "label": "Empezar",
+        "to": "/docs/users/primeros-pasos",
+        "variant": "primary"
+      },
+      {
+        "label": "Documentación",
+        "to": "/docs/users",
+        "variant": "secondary"
+      },
+      {
+        "label": "GitHub",
+        "href": "https://github.com/zuccadev-labs/Zenith",
+        "variant": "ghost",
+        "icon": "code-bracket"
+      }
+    ],
+    "install": "npm create @zuccadev-labs/zenith miapp",
+    "sections": [
+      {
+        "type": "stats",
+        "items": [
+          {
+            "value": "308",
+            "label": "rutas documentadas",
+            "icon": "server"
+          },
+          {
+            "value": "63",
+            "label": "piezas que enciendes o apagas",
+            "icon": "cpu-chip"
+          },
+          {
+            "value": "Parse",
+            "label": "compatible con sus SDK",
+            "icon": "bolt"
+          },
+          {
+            "value": "MIT",
+            "label": "licencia",
+            "icon": "code-bracket"
+          }
+        ]
+      },
+      {
+        "type": "features",
+        "id": "funciones",
+        "title": "Todo lo que necesita una app",
+        "subtitle": "Cada función es una pieza: activas solo las que usas en zen.config.ts.",
+        "items": [
+          {
+            "icon": "circle-stack",
+            "title": "Datos y archivos",
+            "text": "Clases con esquema, consultas al estilo de Parse y archivos con URL firmadas.",
+            "bullets": [
+              "MongoDB",
+              "Almacenamiento compatible con S3",
+              "Lotes y operaciones atómicas"
+            ],
+            "link": {
+              "label": "Objetos",
+              "to": "/docs/users/objetos"
+            }
+          },
+          {
+            "icon": "lock-closed",
+            "title": "Usuarios y seguridad",
+            "text": "Sesiones, API keys con permisos y ACL y CLP por objeto y por clase.",
+            "bullets": [
+              "ACL y CLP",
+              "API keys con scopes",
+              "Master key solo desde localhost"
+            ],
+            "link": {
+              "label": "Seguridad",
+              "to": "/docs/users/seguridad"
+            }
+          },
+          {
+            "icon": "code-bracket",
+            "title": "APIs",
+            "text": "REST compatible con Parse, GraphQL y una especificación OpenAPI generada del código.",
+            "bullets": [
+              "REST de Parse",
+              "GraphQL",
+              "OpenAPI 3.1"
+            ],
+            "link": {
+              "label": "Referencia de la API",
+              "to": "/docs/referencia"
+            }
+          },
+          {
+            "icon": "bolt",
+            "title": "Tiempo real",
+            "text": "LiveQuery para suscribirte a consultas y salas de medios para audio y vídeo.",
+            "bullets": [
+              "LiveQuery",
+              "Notificaciones push",
+              "Salas de medios"
+            ],
+            "link": {
+              "label": "LiveQuery",
+              "to": "/docs/users/livequery"
+            }
+          },
+          {
+            "icon": "command-line",
+            "title": "Cloud Code",
+            "text": "Funciones, triggers y validadores en TypeScript, con webhooks y hooks de Parse.",
+            "bullets": [
+              "Funciones y jobs",
+              "Triggers before y after",
+              "Webhooks firmados"
+            ],
+            "link": {
+              "label": "Cloud Code",
+              "to": "/docs/users/cloud-code"
+            }
+          },
+          {
+            "icon": "cloud",
+            "title": "Tu infraestructura",
+            "text": "Un proceso de Deno que corre en Docker, Kubernetes o tu propia máquina.",
+            "bullets": [
+              "Imagen firmada",
+              "Chart de Helm",
+              "Terraform para AWS y DigitalOcean"
+            ],
+            "link": {
+              "label": "Producción",
+              "to": "/docs/users/produccion"
+            }
+          }
+        ]
+      },
+      {
+        "type": "steps",
+        "id": "empezar",
+        "title": "Empieza en minutos",
+        "subtitle": "Instala zen, crea una app y guarda tu primer objeto.",
+        "items": [
+          {
+            "title": "Instala zen",
+            "text": "La CLI de Zenith, desde JSR. Necesitas Deno 2."
+          },
+          {
+            "title": "Crea la app",
+            "text": "zen init escribe la configuración y una master key; zen dev arranca el servidor."
+          },
+          {
+            "title": "Guarda y consulta",
+            "text": "Con el SDK de cliente o con curl, como en Parse."
+          }
+        ],
+        "code": [
+          {
+            "language": "bash",
+            "title": "Terminal",
+            "code": "deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen\nzen init miapp\ncd miapp && zen dev"
+          },
+          {
+            "language": "bash",
+            "title": "Tu primer objeto",
+            "code": "curl -X POST http://localhost:1337/classes/Todo \\\n  -H \"X-Parse-Application-Id: miapp\" \\\n  -H \"X-Parse-Master-Key: $ZENITH_MASTER_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"title\": \"Comprar leche\", \"done\": false}'\n\ncurl -G http://localhost:1337/classes/Todo \\\n  -H \"X-Parse-Application-Id: miapp\" \\\n  -H \"X-Parse-Master-Key: $ZENITH_MASTER_KEY\" \\\n  --data-urlencode 'where={\"done\": false}'"
+          }
+        ]
+      },
+      {
+        "type": "links",
+        "id": "paquetes",
+        "title": "Servidor y SDK",
+        "subtitle": "Los paquetes de Zenith y dónde leer sobre cada uno.",
+        "items": [
+          {
+            "icon": "server",
+            "title": "Motor",
+            "text": "El servidor, @zuccadev-labs/zenith en JSR.",
+            "links": [
+              {
+                "label": "Código",
+                "href": "https://github.com/zuccadev-labs/Zenith/tree/main/zenith-backend"
+              },
+              {
+                "label": "Guía",
+                "to": "/docs/users"
+              },
+              {
+                "label": "Referencia",
+                "to": "/docs/referencia"
+              }
+            ]
+          },
+          {
+            "icon": "command-line",
+            "title": "CLI zen",
+            "text": "Crear, arrancar, generar y desplegar.",
+            "links": [
+              {
+                "label": "Código",
+                "href": "https://github.com/zuccadev-labs/Zenith/tree/main/zenith-cli"
+              },
+              {
+                "label": "Guía",
+                "to": "/docs/users/cli-zen"
+              }
+            ]
+          },
+          {
+            "icon": "code-bracket",
+            "title": "SDK de TypeScript",
+            "text": "Para web, Node y Deno, en npm.",
+            "links": [
+              {
+                "label": "Código",
+                "href": "https://github.com/zuccadev-labs/Zenith/tree/main/sdk/Typescript"
+              },
+              {
+                "label": "Primeros pasos",
+                "to": "/docs/users/primeros-pasos"
+              }
+            ]
+          },
+          {
+            "icon": "cpu-chip",
+            "title": "Arduino y ESP32",
+            "text": "Librería MQTT para dispositivos.",
+            "links": [
+              {
+                "label": "Código",
+                "href": "https://github.com/zuccadev-labs/Zenith/tree/main/sdk/arduino"
+              }
+            ]
+          },
+          {
+            "icon": "bolt",
+            "title": "Migrar desde Parse",
+            "text": "Qué cambia y qué falta todavía.",
+            "links": [
+              {
+                "label": "Guía de migración",
+                "to": "/docs/users/migrar-desde-parse-server"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "markdown": {
+    "mermaid": true
+  },
+  "search": {
+    "enabled": true,
+    "languages": [
+      "es",
+      "en"
+    ]
+  },
+  "navbar": [
+    {
+      "label": "API",
+      "to": "/docs/referencia"
+    }
+  ],
+  "repository": "https://github.com/zuccadev-labs/Zenith",
+  "cta": {
+    "label": "Empezar",
+    "to": "/docs/users"
+  },
+  "footer": "Zenith · licencia MIT",
+  "footerColumns": [
+    {
+      "title": "Plataforma",
+      "links": [
+        {
+          "label": "Primeros pasos",
+          "to": "/docs/users/primeros-pasos"
+        },
+        {
+          "label": "Cloud Code",
+          "to": "/docs/users/cloud-code"
+        },
+        {
+          "label": "Referencia de la API",
+          "to": "/docs/referencia"
+        }
+      ]
+    },
+    {
+      "title": "Recursos",
+      "links": [
+        {
+          "label": "Documentación",
+          "to": "/docs/users"
+        },
+        {
+          "label": "Para agentes",
+          "to": "/docs/agents"
+        },
+        {
+          "label": "Investigación",
+          "to": "/docs/investigations"
+        }
+      ]
+    },
+    {
+      "title": "Proyecto",
+      "links": [
+        {
+          "label": "GitHub",
+          "href": "https://github.com/zuccadev-labs/Zenith"
+        },
+        {
+          "label": "Seguridad",
+          "href": "https://github.com/zuccadev-labs/Zenith/security/policy"
+        },
+        {
+          "label": "Licencia MIT",
+          "href": "https://github.com/zuccadev-labs/Zenith/blob/main/LICENSE"
+        }
+      ]
+    }
+  ]
+}

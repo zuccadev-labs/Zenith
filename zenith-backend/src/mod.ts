@@ -41,31 +41,41 @@ import { serveMetrics } from "./observability/metrics-server.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
-import { startBackground } from "./core/lifecycle.ts";
+import { startBackground, stopBackground } from "./core/lifecycle.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
-import {
-  loadMergedTrustStore,
-  parseManifest,
-  verifyPlugin,
-} from "./security/plugin-signing/mod.ts";
+import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
+import { mongoDatabaseName } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
 import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
+import { internalTokenPolicy } from "./security/internal-token.ts";
+import { proxyBootWarnings } from "./core/pipeline.ts";
+import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
+import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
-import { createNeo4jAdapter } from "./adapters/database/neo4j.adapter.ts";
-import { createStripeAdapter } from "./adapters/billing/stripe.adapter.ts";
+import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
+import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
+import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import "./adapters/lux-cache.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
-import type { BillingMeteringService, CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
-import { _cloudCodeRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
+import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
+import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
+import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
+import {
+  memoryRateLimitStore,
+  mongoRateLimitStore,
+  type RateLimitStore,
+  rateLimitStoreKind,
+  withMemoryFallback,
+} from "./security/rate-limit-store.ts";
 
 export { createSurrealAdapter, SurrealClient } from "./adapters/database/surreal.adapter.ts";
 export type { SurrealConfig } from "./adapters/database/surreal.adapter.ts";
@@ -82,11 +92,31 @@ export {
   createOpenAIEmbedProvider,
 } from "./traits/vectordb/vectordb.trait.ts";
 export type { EmbedFn } from "./traits/vectordb/vectordb.trait.ts";
+// Zen-Internal-Token: mint and check outside the engine (a service holding the key from Vault).
+export {
+  INTERNAL_TOKEN_MAX_LIFETIME_SEC,
+  signInternalToken,
+  verifyInternalToken,
+} from "./security/internal-token.ts";
+export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
+export type {
+  CloudFunctionHandler,
+  CloudFunctionRequest,
+  CloudFunctionResponse,
+  CloudLiveQueryEventRequest,
+  CloudMediaPublishRequest,
+  CloudStreamEventRequest,
+  CloudValidator,
+} from "./core/cloud.ts";
+// What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
+export { ZenithError, ZenithErrorCode } from "./core/errors.ts";
 export { installERPPlugin } from "./plugins/erp.plugin.ts";
 export { installCRMPlugin } from "./plugins/crm.plugin.ts";
 export { installEcommercePlugin } from "./plugins/ecommerce.plugin.ts";
+export { ecommerceOwnerIdMigration } from "./plugins/ecommerce-migrations.ts";
+export { erpOrderClassMigration } from "./traits/erp/erp-migrations.ts";
 export { CRMTrait } from "./traits/crm/crm.trait.ts";
 export { ERPTrait } from "./traits/erp/erp.trait.ts";
 export { CollaborationTrait } from "./traits/collaboration/collaboration.trait.ts";
@@ -255,6 +285,25 @@ export function selectTraits(config: ZenithConfig): unknown[] {
 }
 
 /**
+ * Production mode: `--mode=production` (what `zen compile`, `zen deploy` and the image bake in) or
+ * ZENITH_MODE=production. One rule everywhere: before, the plugin loader and Cloud Code looked only at the
+ * flag, while the bootstrap key and RustFS also honoured the variable.
+ */
+function isProductionMode(): boolean {
+  return Deno.args.includes("--mode=production") || Deno.env.get("ZENITH_MODE") === "production";
+}
+
+/** `ZENITH_LIVEQUERY_FANOUT`, else `liveQuery.fanout`, else `mongo` in production mode and `local` otherwise. */
+function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
+  const fromEnv = Deno.env.get("ZENITH_LIVEQUERY_FANOUT");
+  const kind = fromEnv ?? config.liveQuery?.fanout ?? (isProductionMode() ? "mongo" : "local");
+  if (kind !== "local" && kind !== "mongo") {
+    throw new Error(`LiveQuery fan-out must be "local" or "mongo", not "${kind}".`);
+  }
+  return kind;
+}
+
+/**
  * Composes and bootstraps a complete Zenith Engine instance for the given application configuration.
  *
  * Orchestrates the full startup sequence:
@@ -262,7 +311,7 @@ export function selectTraits(config: ZenithConfig): unknown[] {
  *   2. Composes traits with `composeZenith` (barrits, ordered by consumed capabilities)
  *   3. Generates OpenAPI v3.1 spec with live cloud code function discovery
  *   4. Initializes database adapters (MongoDB, ScyllaDB) and storage (RustFS/S3)
- *   5. Conditionally connects optional adapters (Kafka, IPFS, Neo4j, Stripe)
+ *   5. Conditionally connects optional adapters (Kafka, IPFS, Stripe)
  *   6. Loads JWT signing keys from Vault or MongoDB (with auto-generation)
  *   7. Verifies and loads plugins from the plugins directory with integrity checking
  *   8. Loads cloud code from the cloudCodePath
@@ -330,8 +379,17 @@ export async function createZenithApp(
         path: "/swagger",
         handler: (_req: Request, _ctx: unknown) =>
           new Response(
-            `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${config.appId} — Zenith API Docs</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css"/></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",presets:[SwaggerUIBundle.presets.apis,SwaggerUIBundle.SwaggerUIStandalonePreset],layout:"BaseLayout",deepLinking:true,persistAuthorization:true})</script></body></html>`,
-            { status: 200, headers: { "Content-Type": "text/html" } },
+            `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${config.appId} — Zenith API Docs</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous"/></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script><script>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",presets:[SwaggerUIBundle.presets.apis,SwaggerUIBundle.SwaggerUIStandalonePreset],layout:"BaseLayout",deepLinking:true,persistAuthorization:false})</script></body></html>`,
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "text/html",
+                // Its own policy instead of the API's sandbox: Swagger UI loads from unpkg (pinned by SRI) and runs
+                // one inline script.
+                "Content-Security-Policy":
+                  "default-src 'none'; script-src https://unpkg.com 'unsafe-inline'; style-src https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://unpkg.com; connect-src 'self'; frame-ancestors 'none'",
+              },
+            },
           ),
       },
     ];
@@ -361,7 +419,19 @@ export async function createZenithApp(
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
-    const mongoPlugin = createMongoAdapter(mongoClient.db(config.appId));
+    // The database named in the URI path wins; without one, the appId names it.
+    const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
+    const mongoPlugin = createMongoAdapter(appDb);
+    // One _Installation per device id: two first registrations racing would otherwise create twins.
+    await appDb.collection("_Installation").createIndex(
+      { installationId: 1 },
+      { unique: true, partialFilterExpression: { installationId: { $type: "string" } } },
+    ).catch((e: unknown) =>
+      console.warn(
+        "[ZenithBoot] _Installation.installationId is not unique yet (duplicate rows?); devices may register twice:",
+        (e as Error).message,
+      )
+    );
 
     // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
     // Scylla used to block every boot.
@@ -382,6 +452,41 @@ export async function createZenithApp(
 
     optionalCall(engine, "injectMongoPlugin", mongoPlugin);
 
+    // Zen.DB (Cloud Code) resolves this app's adapter and LiveQuery here.
+    const engineCaps = engine as unknown as Record<string, unknown>;
+    ZenAppRegistry.set(config.appId, {
+      db: engineCaps["database-crud"],
+      liveQuery: engineCaps["liveQuery"],
+    });
+
+    // LiveQuery across replicas: through a capped collection of this app's database, or only in this process.
+    const liveQueryServer = engineCaps["liveQuery"] as
+      | { useFanout?: (f: LiveQueryFanout) => Promise<void> }
+      | undefined;
+    if (liveQueryServer?.useFanout) {
+      const fanoutKind = liveQueryFanoutKind(config);
+      await liveQueryServer.useFanout(
+        fanoutKind === "mongo" ? mongoFanout(appDb) : localFanout(),
+      );
+      console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Request limits (per IP and per API key): in this process, or in this app's database for every replica. A
+    // MongoDB that fails or is slow never refuses requests: they count in memory meanwhile (fail open, logged).
+    const rateLimiter = engineCaps["ratelimit"] as
+      | { useStore?: (s: RateLimitStore) => void }
+      | undefined;
+    if (rateLimiter?.useStore) {
+      const kind = rateLimitStoreKind(config.rateLimit?.store, isProductionMode());
+      rateLimiter.useStore(
+        kind === "mongo"
+          ? withMemoryFallback(mongoRateLimitStore(mongoClient.db(config.appId)))
+          : memoryRateLimitStore(),
+      );
+      console.log(`[ZenithBoot] Rate limit store: ${kind}`);
+    }
+    for (const line of proxyBootWarnings(config, isProductionMode())) console.warn(line);
+
     // engine-auth: users, sessions and token verification. A bad configuration stops the boot
     // (fail closed); without one the user routes answer 503 and every request is anonymous.
     const userManager =
@@ -397,6 +502,14 @@ export async function createZenithApp(
       );
     }
 
+    // mTLS for the gRPC piece (ADR-002): production stops here without valid certificates and pins;
+    // development without any falls back to an insecure gRPC, with a warning.
+    const mtls = engineCaps["mtls"] as MTlsService | undefined;
+    if (mtls) {
+      const secure = await prepareMTls(mtls, { production: isProductionMode() });
+      if (secure) console.log("[ZenithBoot] 🔐 mTLS material loaded for gRPC.");
+    }
+
     // engine-push: notices to people by its socket; the owners carry this app's id.
     const enginePush =
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["enginePush"];
@@ -410,21 +523,62 @@ export async function createZenithApp(
     cells?.configure?.({ appId: config.appId, ...(config.cells ?? {}) });
     cells?.start?.();
 
+    // The cache piece on Redis/LuxDB when the app names one (cacheURI, REDIS_URI in apps.config.ts):
+    // unreachable, production stops here and development stays in memory with a warning.
+    const cache = engineCaps["cache"] as Parameters<typeof connectCache>[0] | undefined;
+    if (cache?.useAdapter) {
+      const kind = await connectCache(cache, config.cacheURI, {
+        appId: config.appId,
+        production: isProductionMode(),
+      });
+      console.log(`[ZenithBoot] Cache: ${kind === "external" ? "Redis/LuxDB" : "in memory"}`);
+    }
+
     // /classes for users: only schema-defined classes unless the app opts into client class creation.
     const crud =
       (engine as unknown as Record<string, { configure?: (c: unknown) => void }>)["crud"];
     crud?.configure?.({ allowClientClassCreation: config.allowClientClassCreation === true });
 
+    // Upload limits of POST /files/:filename and the public URL file links start with. An invalid value stops the
+    // boot here.
+    const storage = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, o?: { publicServerURL?: string }) => void }
+    >)["storage"];
+    storage?.configure?.(config.files ?? {}, { publicServerURL: config.publicServerURL });
+    if (storage && !config.publicServerURL && isProductionMode()) {
+      console.warn(
+        "[ZenithBoot] ⚠️ publicServerURL is not set: file URLs start with the origin each request arrived at (behind a TLS proxy that may be http://).",
+      );
+    }
+
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
+    // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never
+    // falls back to a known pair: the client gets no fixed credentials (the AWS SDK's default chain), so
+    // object storage fails when used instead of answering with admin/admin. Boot is not blocked, because
+    // objectStorage is a core piece and an app that never stores objects must still start.
+    const rustfsAccessKey = Deno.env.get("RUSTFS_ACCESS_KEY");
+    const rustfsSecretKey = Deno.env.get("RUSTFS_SECRET_KEY");
+    const productionMode = isProductionMode();
+    let s3Credentials: { accessKeyId: string; secretAccessKey: string } | undefined;
+    if (rustfsAccessKey && rustfsSecretKey) {
+      s3Credentials = { accessKeyId: rustfsAccessKey, secretAccessKey: rustfsSecretKey };
+    } else if (productionMode) {
+      console.warn(
+        "[Zenith] RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set: object storage has no credentials in production.",
+      );
+    } else {
+      console.warn(
+        "[Zenith] RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set: using admin/admin (development only).",
+      );
+      s3Credentials = { accessKeyId: "admin", secretAccessKey: "admin" };
+    }
     const s3Client = new S3Client({
       region: "us-east-1",
       endpoint: s3Uri,
       forcePathStyle: true,
-      credentials: {
-        accessKeyId: Deno.env.get("RUSTFS_ACCESS_KEY") || "admin",
-        secretAccessKey: Deno.env.get("RUSTFS_SECRET_KEY") || "admin",
-      },
+      ...(s3Credentials ? { credentials: s3Credentials } : {}),
     });
     const rustfsPlugin = createRustFSAdapter(s3Client, `${config.appId}-storage`);
     optionalCall(engine, "injectRustFSPlugin", rustfsPlugin);
@@ -440,23 +594,27 @@ export async function createZenithApp(
       optionalCall(engine, "injectIPFSPlugin", ipfsPlugin);
     }
 
-    if (config.features?.graph) {
-      const neo4jPlugin = createNeo4jAdapter();
-      const neo4jUri = Deno.env.get("NEO4J_URI") || "bolt://localhost:7687";
-      const neo4jUser = Deno.env.get("NEO4J_USER") || "neo4j";
-      const neo4jPassword = Deno.env.get("NEO4J_PASSWORD");
-      if (!neo4jPassword) {
-        console.warn(
-          "[ZenithBoot] Warning: NEO4J_PASSWORD is not set. Neo4j graph capabilities might fail to authenticate.",
+    if (config.features?.saas) {
+      // Production refuses to boot without the key and the webhook secret; development leaves billing off.
+      const stripe = resolveStripeConfig({
+        apiKey: Deno.env.get("STRIPE_API_KEY"),
+        webhookSecret: Deno.env.get("STRIPE_WEBHOOK_SECRET"),
+      }, productionMode);
+      const billing = engine["billing"] as
+        | {
+          useAdapter?: (a: unknown) => void;
+          configureMetering?: (o: { meterEvents: Record<string, string> }) => void;
+        }
+        | undefined;
+      if (stripe && billing?.useAdapter) {
+        billing.useAdapter(
+          createStripeAdapter(stripe.apiKey, { webhookSecrets: stripe.webhookSecrets }),
         );
       }
-      await neo4jPlugin.connect(neo4jUri, neo4jUser, neo4jPassword || "unsafe_default");
-    }
-
-    if (config.features?.saas) {
-      const stripePlugin = createStripeAdapter(Deno.env.get("STRIPE_API_KEY") || "sk_test_mock");
-      const billing = engine["billing-metering"] as BillingMeteringService | undefined;
-      if (billing?.injectAdapter) billing.injectAdapter(stripePlugin);
+      // Usage metrics with a Stripe meter (traits/billing/metering.ts): "api_requests=<event>,…".
+      billing?.configureMetering?.({
+        meterEvents: parseMeterEvents(Deno.env.get("STRIPE_METER_EVENTS")),
+      });
     }
 
     if (config.features?.e2ee_media) {
@@ -468,14 +626,30 @@ export async function createZenithApp(
       if (engine.setE2EEMode) engine.setE2EEMode(config.features.e2ee_mode || "strict_sframe");
     }
 
+    // Metrics to remote_write and logs to Loki when the environment names them (ADR-006). A bad URL
+    // stops the boot; they start with the rest of the background work.
+    const observability = engineCaps["observability"] as
+      | { configureShipping?: (o: { appId: string; production: boolean }) => Promise<string[]> }
+      | undefined;
+    if (observability?.configureShipping) {
+      const targets = await observability.configureShipping({
+        appId: config.appId,
+        production: productionMode,
+      });
+      if (targets.length) console.log(`[ZenithBoot] Telemetry shipping: ${targets.join(", ")}`);
+    }
+
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);
 
-    const globalConfigCol = mongoClient.db(config.appId).collection<
+    const globalConfigCol = appDb.collection<
       { _id: string; [k: string]: unknown }
     >("_GlobalConfig");
     let privateKeyStr: string;
     let publicKeyStr: string;
+    // A key pair being rotated: the old public key stays accepted (by its kid) next to the new pair, in the same
+    // secret or document, as `previousPublicKey`, while tokens it signed can still be alive (5 minutes).
+    let previousPublicKey: string | undefined;
 
     const vaultAddr = Deno.env.get("VAULT_ADDR");
     if (vaultAddr) {
@@ -490,7 +664,7 @@ export async function createZenithApp(
       const vaultClient = ZenPlugins.Vault.client() as {
         kvGet: (path: string) => Promise<
           {
-            data?: { privateKey?: string; publicKey?: string };
+            data?: { privateKey?: string; publicKey?: string; previousPublicKey?: string };
             metadata?: { version: number };
           } | null
         >;
@@ -499,6 +673,7 @@ export async function createZenithApp(
       if (secret?.data?.privateKey && secret?.data?.publicKey) {
         privateKeyStr = secret.data.privateKey;
         publicKeyStr = secret.data.publicKey;
+        previousPublicKey = secret.data.previousPublicKey;
         console.log(
           `[ZenithBoot] 🔑 Llaves RSA cargadas desde Vault (v${secret.metadata?.version ?? "?"}).`,
         );
@@ -542,10 +717,36 @@ export async function createZenithApp(
         console.log(`[ZenithBoot] 🔑 Llaves RSA cargadas desde base de datos.`);
         privateKeyStr = jwtKeys.privateKey as string;
         publicKeyStr = jwtKeys.publicKey as string;
+        previousPublicKey = typeof jwtKeys.previousPublicKey === "string"
+          ? jwtKeys.previousPublicKey
+          : undefined;
       }
     }
 
-    if (engine.initKeys) engine.initKeys(privateKeyStr, publicKeyStr);
+    // Zen-Internal-Token signs with this pair. In production without Vault it stays off unless the operator
+    // accepts the key living in MongoDB (internalTokenPolicy): whoever reads the database could mint master
+    // tokens.
+    const internalTokens = internalTokenPolicy({
+      vault: !!vaultAddr,
+      production: isProductionMode(),
+      keystore: Deno.env.get("ZENITH_INTERNAL_TOKEN_KEYSTORE"),
+    });
+    if (internalTokens.enabled) {
+      console.log(`[ZenithBoot] 🔑 Zen-Internal-Token on (${internalTokens.reason}).`);
+    } else {
+      console.warn(
+        `[ZenithBoot] Zen-Internal-Token off: ${internalTokens.reason}. The signing key would sit in MongoDB, ` +
+          "so anyone who can read the database could mint master tokens. Configure VAULT_ADDR, or set " +
+          "ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo to accept that.",
+      );
+    }
+    if (engine.initKeys) {
+      engine.initKeys(
+        internalTokens.enabled ? privateKeyStr : "",
+        internalTokens.enabled ? publicKeyStr : "",
+        internalTokens.enabled && previousPublicKey ? [previousPublicKey] : [],
+      );
+    }
 
     if (engine.schema_init) await engine.schema_init(config);
     if (engine.observability_init) engine.observability_init();
@@ -553,126 +754,27 @@ export async function createZenithApp(
     if (engine.ratelimit_init) await engine.ratelimit_init();
     if (engine.ai_init) engine.ai_init(config);
 
-    if (config.pluginsPath) {
-      console.log(`[ZenithBoot] 🔌 Loading plugins from ${config.pluginsPath}...`);
+    if (config.pluginsPath || config.linkedPlugins) {
+      console.log(
+        `[ZenithBoot] 🔌 Loading plugins from ${
+          config.linkedPlugins ? "the binary" : config.pluginsPath
+        }...`,
+      );
       try {
-        let lockfile: Record<string, string> = {};
-
-        const lockfilePath = `${Deno.cwd()}/plugins.lock.json`;
-        try {
-          const lockContent = await Deno.readTextFile(lockfilePath);
-          lockfile = JSON.parse(lockContent);
-          console.log(
-            `[SecOps] ✅ plugins.lock.json cargado desde raíz del proyecto (${lockfilePath})`,
-          );
-        } catch (_e) {
-          console.warn(`[SecOps] ⚠️ No se encontró plugins.lock.json en ${lockfilePath}.`);
-          if (Deno.args.includes("--mode=production")) {
-            throw new Error(
-              `[SecOps] ABORT: Missing plugins.lock.json at project root in Production Mode. ACE Prevention. Run 'zenith plugins:lock' to generate it.`,
-            );
-          }
-        }
-
-        let trust = null;
-        try {
-          trust = await loadMergedTrustStore();
-          if (trust.keys.length > 0) {
-            console.log(
-              `[SecOps H-05] ✅ Trust store cargado: ${trust.keys.length} clave(s) de autor confiable(s).`,
-            );
-          }
-        } catch (e) {
-          console.warn(`[SecOps H-05] ⚠️ No se pudo cargar trust store: ${(e as Error).message}`);
-        }
-
-        const crypto = await import("node:crypto");
-        const isProduction = Deno.args.includes("--mode=production");
-
-        for await (const entry of Deno.readDir(config.pluginsPath)) {
-          if (!entry.isFile) continue;
-          if (!entry.name.endsWith(".ts") && !entry.name.endsWith(".js")) continue;
-
-          try {
-            const absPath = await Deno.realPath(`${config.pluginsPath}/${entry.name}`);
-
-            const fileContent = await Deno.readFile(absPath);
-            const hash = crypto.createHash("sha256").update(fileContent).digest("hex");
-
-            if (lockfile[entry.name] && lockfile[entry.name] !== hash) {
-              throw new Error(
-                `[SecOps] ABORT: Plugin integrity check FAILED for '${entry.name}'. ` +
-                  `Expected ${lockfile[entry.name].substring(0, 16)}... but got ${
-                    hash.substring(0, 16)
-                  }...`,
-              );
-            }
-            if (!lockfile[entry.name] && isProduction) {
-              throw new Error(
-                `[SecOps] ABORT: Plugin '${entry.name}' not found in plugins.lock.json. ` +
-                  `Run 'zenith plugins:lock' to register it.`,
-              );
-            }
-
-            if (trust && trust.keys.length > 0) {
-              const manifestPath = `${absPath}.manifest.json`;
-              try {
-                const manifestRaw = await Deno.readTextFile(manifestPath);
-                const manifest = parseManifest(manifestRaw);
-                const result = await verifyPlugin({ pluginPath: absPath, manifest, trust });
-                if (!result.ok) {
-                  throw new Error(
-                    `[SecOps H-05] ABORT: Plugin signature verification FAILED for '${entry.name}': ${result.reason}${
-                      result.detail ? ` (${result.detail})` : ""
-                    }`,
-                  );
-                }
-                console.log(
-                  `  [H-05] ✅ ${entry.name} signed by ${result.author} (keyId: ${result.keyId})`,
-                );
-              } catch (e) {
-                if (e instanceof Deno.errors.NotFound) {
-                  throw new Error(
-                    `[SecOps H-05] ABORT: Plugin '${entry.name}' has no .manifest.json but trust store is configured. ` +
-                      `Run 'zenith plugin sign ${entry.name}' to sign it.`,
-                  );
-                }
-                throw e;
-              }
-            }
-
-            const pluginUrl = `file:///${absPath.replace(/\\/g, "/")}`;
-            console.log(
-              `  -> Loading plugin: ${entry.name} [SHA-256: ${hash.substring(0, 16)}...]`,
-            );
-            await import(pluginUrl);
-            console.log(`  ✅ Loaded plugin: ${entry.name}`);
-          } catch (err) {
-            const msg = `[PluginLoader] Failed to load '${entry.name}': ${(err as Error).message}`;
-            if (isProduction) {
-              console.error(msg);
-              throw err;
-            }
-            console.warn(
-              `${msg} — skipping. Set ZENITH_STRICT_PLUGINS=true to abort on plugin errors.`,
-            );
-            if (Deno.env.get("ZENITH_STRICT_PLUGINS") === "true") throw err;
-          }
-        }
+        await loadPlugins({
+          dir: config.pluginsPath,
+          linked: config.linkedPlugins,
+          production: isProductionMode(),
+          lockfilePath: `${Deno.cwd()}/plugins.lock.json`,
+        });
       } catch (err) {
-        if (err instanceof Deno.errors.NotFound) {
-          console.log(
-            `[ZenithBoot] 🔌 Plugin directory '${config.pluginsPath}' not found, skipping.`,
-          );
-        } else {
-          console.error(`[ZenithBoot] ❌ Error loading plugins:`, err);
-          throw err;
-        }
+        console.error(`[ZenithBoot] ❌ Error loading plugins:`, err);
+        throw err;
       }
     }
 
     if (config.cloudCodePath) {
-      const isProduction = Deno.args.includes("--mode=production");
+      const isProduction = isProductionMode();
       if (!isProduction) {
         const cloudFunctions = engine["cloud-functions"] as CloudFunctionService | undefined;
         if (cloudFunctions?.loadCloudCode) {
@@ -714,21 +816,21 @@ if (import.meta.main) {
     string,
     Map<string, {
       httpHandler: (req: Request) => Promise<Response>;
-      liveQueryWsHandler?: (
-        socket: WebSocket,
-        authPayload: { appId: string; sessionToken: string | undefined },
-      ) => void;
-      mediaWsHandler?: (
-        socket: WebSocket,
-        roomId: string,
-        authPayload: { appId: string; sessionToken: string | undefined },
-      ) => void;
     }>
   >();
 
   const metricsSources: Array<{ labels: Record<string, string>; text: () => string }> = [];
+  const engines: EngineAPI[] = [];
+  const readiness: Array<{ appId: string; ready: () => Promise<{ status?: string }> }> = [];
   for (const appDef of apps) {
     const { engine, handler } = await createZenithApp(appDef.config);
+    engines.push(engine);
+    const observability = engine["observability"] as
+      | { ready?: () => Promise<{ status?: string }> }
+      | undefined;
+    if (observability?.ready) {
+      readiness.push({ appId: appDef.config.appId, ready: observability.ready });
+    }
     const registry = engine["metric-registry"] as { toPrometheus?: () => string } | undefined;
     if (registry?.toPrometheus) {
       metricsSources.push({
@@ -741,16 +843,8 @@ if (import.meta.main) {
         mountedApps.set(appDef.mountPath, new Map());
       }
 
-      const realtimeApi = engine["realtime-pubsub"];
-      const liveQueryWsHandler = realtimeApi?.handleWebSocket;
-
-      const mediaWsHandler = engine.handleWebSocket;
-
-      mountedApps.get(appDef.mountPath)!.set(appDef.config.appId, {
-        httpHandler: handler,
-        liveQueryWsHandler,
-        mediaWsHandler,
-      });
+      // WebSockets (/livequery, /media/:roomId) go through the same handler: their routes upgrade the request.
+      mountedApps.get(appDef.mountPath)!.set(appDef.config.appId, { httpHandler: handler });
       console.log(`🔗 Mounted App ID '${appDef.config.appId}' at ${appDef.mountPath}`);
     } else {
       console.log(
@@ -760,8 +854,35 @@ if (import.meta.main) {
       );
     }
 
-    if (engine.runPendingMigrations) {
-      await engine.runPendingMigrations([initialSchemaMigration]);
+    // The engine's own schema migration, through the migration trait like a project's migrations/: it is
+    // recorded in _Migration and runs once. Without the trait (a piece list without it) nothing runs.
+    const migrations =
+      (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
+        .migrations;
+    if (migrations) {
+      migrations.register(initialSchemaMigration);
+      migrations.register(parseValuesAsBsonMigration);
+      await migrations.migrate();
+    }
+  }
+
+  // SIGTERM/SIGINT: stop every app's background work (queue, webhooks, the last flush to Loki and
+  // remote_write), then exit. Without it the process died mid-delivery.
+  let stopping = false;
+  const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[Zenith] ${signal}: stopping background work…`);
+    await Promise.all(
+      engines.map((e) => stopBackground(e as unknown as Record<string, unknown>)),
+    );
+    Deno.exit(0);
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    try {
+      Deno.addSignalListener(signal, () => void shutdown(signal));
+    } catch {
+      // Not every platform has every signal (Windows has no SIGTERM listener).
     }
   }
 
@@ -785,6 +906,18 @@ if (import.meta.main) {
       // and the chart's probes never passed.
       if ((url.pathname === "/health" || url.pathname === "/healthz") && req.method === "GET") {
         return Response.json({ status: "ok", apps: apps.length });
+      }
+      // Readiness for the Kubernetes readinessProbe: every app's database (and external cache)
+      // answers. 503 with each app's checks when one does not, so the pod leaves the Service.
+      if ((url.pathname === "/ready" || url.pathname === "/readyz") && req.method === "GET") {
+        const reports = await Promise.all(
+          readiness.map(async (r) => [r.appId, await r.ready()] as const),
+        );
+        const ready = reports.every(([, rep]) => rep.status === "ready");
+        return Response.json({
+          status: ready ? "ready" : "unavailable",
+          apps: Object.fromEntries(reports),
+        }, { status: ready ? 200 : 503 });
       }
       const appIdHeader = req.headers.get("Zen-Application-Id") ??
         req.headers.get("X-Parse-Application-Id") ?? url.searchParams.get("appId");
@@ -815,33 +948,6 @@ if (import.meta.main) {
           }
 
           if (appEntry) {
-            if (req.headers.get("upgrade") === "websocket") {
-              const sessionToken = req.headers.get("Zen-Session-Token") ??
-                req.headers.get("X-Parse-Session-Token") ??
-                url.searchParams.get("sessionToken") ??
-                undefined;
-
-              const authPayload = { appId: appIdHeader ?? "", sessionToken };
-
-              if (url.pathname.includes("/media/") && appEntry.mediaWsHandler) {
-                const { socket, response } = Deno.upgradeWebSocket(req);
-                const roomId = url.pathname.split("/media/")[1]?.split("?")[0] || "global";
-                appEntry.mediaWsHandler(socket, roomId, authPayload);
-                return response;
-              }
-
-              if (appEntry.liveQueryWsHandler) {
-                const { socket, response } = Deno.upgradeWebSocket(req);
-                appEntry.liveQueryWsHandler(socket, authPayload);
-                return response;
-              }
-
-              return new Response(
-                JSON.stringify({ code: 107, error: "WebSocket endpoint not found or disabled." }),
-                { status: 400, headers: { "Content-Type": "application/json" } },
-              );
-            }
-
             const newPathname = url.pathname.slice(mountPath.length) || "/";
             const newUrl = new URL(newPathname + url.search, url.origin);
             // The app sees paths without its mount: X-Forwarded-Prefix tells it (absolute URLs it
@@ -861,6 +967,10 @@ if (import.meta.main) {
             // rate limits per client). Without it every request looked local.
             (newReq as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info
               .remoteAddr as Deno.NetAddr;
+            // A WebSocket route upgrades the request the server received, not this rewritten copy (core/ws.ts).
+            if ((req.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
+              (newReq as unknown as { __upgradeSource: Request }).__upgradeSource = req;
+            }
             return await appEntry.httpHandler(newReq);
           } else {
             return new Response(

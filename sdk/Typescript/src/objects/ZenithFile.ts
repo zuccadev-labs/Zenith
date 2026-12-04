@@ -48,6 +48,7 @@ export class ZenithFile {
     if (sessionToken) {
       headers["Authorization"] = `Bearer ${sessionToken}`;
       headers["Zen-Session-Token"] = sessionToken;
+      headers["X-Parse-Session-Token"] = sessionToken;
     }
 
     const res = await fetch(`${config.serverURL}/files/${encodeURIComponent(this._name)}`, {

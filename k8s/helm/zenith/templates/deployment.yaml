@@ -123,8 +123,9 @@ spec:
           lifecycle:
             preStop:
               exec:
-                # Allow load balancer to drain before pod terminates.
-                command: ["/bin/sh", "-c", "sleep {{ .Values.terminationGracePeriodSeconds | default 30 }}"]
+                # Let the load balancer drain before SIGTERM. Before, this slept the whole grace period,
+                # so SIGTERM came with about 2 s left and Zenith never shut down gracefully.
+                command: ["/bin/sh", "-c", "sleep {{ .Values.preStopSleepSeconds | default 10 }}"]
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -129,6 +129,13 @@ export class ZenithObject {
     return this;
   }
 
+  /** Drops a value locally, with no pending operation: nothing is sent to the server for it. */
+  protected _forget(key: string): void {
+    delete this._attributes[key];
+    delete this._pendingOps[key];
+    this._dirty.delete(key);
+  }
+
   public has(key: string): boolean {
     return this._attributes[key] !== undefined && this._attributes[key] !== null;
   }

@@ -21,6 +21,7 @@ import {
   importPrivateRaw,
   importPublicRaw,
   isValidKeyId,
+  publicKeyFromPrivate,
   sign,
   verify,
 } from "../../src/security/plugin-signing/keys.ts";
@@ -158,4 +159,14 @@ Deno.test("isValidKeyId - rejects wrong format", () => {
 Deno.test("isValidKeyId - accepts well-formed keyId", () => {
   assertEquals(isValidKeyId("acme-ed25519-AB12CD34"), true);
   assertEquals(isValidKeyId("vendor-1-ed25519-00000000"), true);
+});
+
+Deno.test("keys - publicKeyFromPrivate derives the same public key keygen wrote", async () => {
+  const kp = await generateKeyPair();
+  assertEquals(await publicKeyFromPrivate(kp.privateKey), kp.publicKey);
+  assertEquals(
+    buildKeyId("acme", await publicKeyFromPrivate(kp.privateKey)),
+    buildKeyId("acme", kp.publicKey),
+  );
+  await assertRejects(() => publicKeyFromPrivate("bm90LWEta2V5"));
 });

@@ -1,7 +1,11 @@
 /**
  * iPaaS-style workflow engine: define trigger→action pipelines, schedule with cron, retry policies, conditional branching, error handling, persistent execution history.
- *
- * @barrits-trait
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { safeFetch } from "../../security/outbound-http.ts";
+
+/**
+ * @barrits-trait ZenithWorkflow
  * @barrits-summary ZenithWorkflow
  * @barrits-provides workflow-routes, workflow, workflowEngine
  * @barrits-consumes cloud, db
@@ -10,8 +14,6 @@
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
-import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-
 export const WorkflowTrait = createTraitDescriptor({
   name: "ZenithWorkflow",
   provides: ["workflow-routes", "workflow", "workflowEngine"],
@@ -98,11 +100,14 @@ export const WorkflowTrait = createTraitDescriptor({
               );
               execution.results.push({ action: action.type, result: r });
             } else if (action.type === "http") {
-              const r = await fetch(action.config.url, {
+              // Same outbound client as webhooks and automations: https only, no private or metadata
+              // destinations, no redirects, a timeout (security/outbound-http.ts). Before: a raw fetch.
+              const r = await safeFetch(String(action.config.url), {
                 method: action.config.method || "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify(action.config.body || context),
               });
+              await r.body?.cancel();
               execution.results.push({ action: action.type, status: r.status });
             } else if (action.type === "db-write") {
               const r = await db.create(action.config.className, action.config.data);
@@ -139,7 +144,7 @@ export const WorkflowTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/workflows",
-        _openapi: { summary: "Define a new workflow" },
+        _openapi: { summary: "Define un workflow" },
         handler: async (req: Request) => {
           const body = await req.json() as { name: string; trigger: any; actions: any[] };
           traitApi.defineWorkflow(body.name, { trigger: body.trigger, actions: body.actions });
@@ -153,7 +158,7 @@ export const WorkflowTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/workflows/:name/execute",
         _openapi: {
-          summary: "Manually trigger a workflow",
+          summary: "Lanza un workflow a mano",
           parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
         },
         handler: async (req: Request) => {

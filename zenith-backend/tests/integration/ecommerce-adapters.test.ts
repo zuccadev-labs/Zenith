@@ -4,6 +4,8 @@
  * Se ejecuta solo con las variables de entorno:
  *   ZENITH_TEST_MONGO_URI=mongodb://127.0.0.1:27017
  *   ZENITH_TEST_SURREAL_URL=http://127.0.0.1:8000
+ *
+ * Con MongoDB, además, la migración de ownerId y el checkout con conversión de moneda.
  */
 
 import { assertEquals, assertExists } from "@std/assert";
@@ -15,6 +17,8 @@ import {
 } from "../../src/adapters/database/surreal.adapter.ts";
 import type { DatabaseAdapter } from "../../src/core/types.ts";
 import { installEcommercePlugin } from "../../src/plugins/ecommerce.plugin.ts";
+import { backfillOwnerId, revertOwnerId } from "../../src/plugins/ecommerce-migrations.ts";
+import { createDb } from "../../src/traits/db/db.trait.ts";
 
 const RULE = {
   code: "XX",
@@ -167,3 +171,79 @@ suite("surreal", async (run) => {
   );
   await run(createSurrealAdapter(client));
 }, !surrealUrl);
+
+// ─── Solo MongoDB: migración de ownerId y conversión de moneda ───────────────
+
+async function withMongo(run: (adapter: DatabaseAdapter) => Promise<void>) {
+  const client = new MongoClient(mongoUri!);
+  await client.connect();
+  const db = client.db(`zenith_test_${crypto.randomUUID().slice(0, 8)}`);
+  try {
+    await run(createMongoAdapter(db as any));
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+}
+
+Deno.test({
+  name: "mongo - la migración de ownerId rellena, se repite sin efecto y se revierte",
+  ignore: !mongoUri,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () =>
+    withMongo(async (adapter) => {
+      const db = createDb(() => adapter as any);
+      const user = (id: string) => ({ __type: "Pointer", className: "_User", objectId: id });
+      const old = await adapter.insert("Cart", { user: user("u1"), status: "active" } as any);
+      const own = await adapter.insert("Cart", { user: user("u2"), ownerId: "u2" } as any);
+      const guest = await adapter.insert("Cart", { sessionId: "guest-session-0123456789" } as any);
+      const order = await adapter.insert("Order", { user: user("u1"), status: "paid" } as any);
+      const read = (cls: string, id: string) =>
+        adapter.findOne(cls, { where: { objectId: id } }) as Promise<any>;
+
+      assertEquals(await backfillOwnerId(db), { Cart: 1, Order: 1 });
+      assertEquals((await read("Cart", old.objectId!)).ownerId, "u1");
+      assertEquals((await read("Order", order.objectId!)).ownerId, "u1");
+      assertEquals((await read("Cart", guest.objectId!)).ownerId, undefined);
+      assertEquals(await backfillOwnerId(db), { Cart: 0, Order: 0 });
+
+      await revertOwnerId(db);
+      const reverted = await read("Cart", old.objectId!);
+      assertEquals([reverted.ownerId, reverted._ownerIdMigrated], [undefined, undefined]);
+      assertEquals((await read("Cart", own.objectId!)).ownerId, "u2");
+    }),
+});
+
+Deno.test({
+  name: "mongo - checkout en otra moneda con el tipo de cambio del operador",
+  ignore: !mongoUri,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () =>
+    withMongo(async (adapter) => {
+      const call = install(adapter);
+      await adapter.insert("StoreCountryRule", { ...RULE, currency: "EUR" } as any);
+      await adapter.insert("StoreExchangeRate", {
+        from: "USD",
+        to: "EUR",
+        rate: 0.9235,
+        isActive: true,
+      } as any);
+      const product = await adapter.insert(
+        "Product",
+        { name: "E", sku: "E", salePrice: 10, stockQty: 5 } as any,
+      );
+      const { cartId } = await call(
+        "store_addToCart",
+        { productId: product.objectId, qty: 3 },
+        "u1",
+      );
+      const { order } = await call("store_checkout", { cartId, ...CHECKOUT }, "u1");
+      assertEquals(
+        [order.currency, order.subtotal, order.tax, order.total],
+        ["EUR", 27.72, 2.77, 35.49],
+      );
+      assertEquals(order.exchange.rate, 0.9235);
+    }),
+});

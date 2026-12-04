@@ -18,12 +18,22 @@ export function jsonRes(body: unknown, status = 200): Response {
   });
 }
 
-/** Error serializado estilo Parse-Server */
+/**
+ * An error as a Parse-style response. An error the code meant for the client (a ZenithError, or any error with a
+ * numeric `httpStatus`) goes back with its code and message. Anything else is logged and answered with a generic
+ * 500: before, the message of any failure (a driver error, a host, a stack detail) reached the client.
+ */
 export function errRes(err: any): Response {
-  const status = typeof err?.httpStatus === "number" ? err.httpStatus : 500;
+  if (typeof err?.httpStatus === "number") {
+    return new Response(
+      JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
+      { status: err.httpStatus, headers: { "content-type": "application/json" } },
+    );
+  }
+  console.error("[Zenith] request failed:", err);
   return new Response(
-    JSON.stringify({ code: err?.code ?? 1, error: err?.message ?? "Internal Server Error" }),
-    { status, headers: { "content-type": "application/json" } },
+    JSON.stringify({ code: 1, error: "Internal server error." }),
+    { status: 500, headers: { "content-type": "application/json" } },
   );
 }
 
@@ -211,3 +221,32 @@ export function fireAudit(
 
 // ─── Now helper ───────────────────────────────────────────────────────────────
 export const now = (): string => new Date().toISOString();
+
+// ─── Trait classes ────────────────────────────────────────────────────────────
+
+/**
+ * Registers the classes a trait keeps its data in with the schema capability (`defineTraitSchema`,
+ * traits/schema/schema.trait.ts): they appear in `/schemas` as `trait:<trait>` and are closed through `/classes`
+ * unless their options open them. `classes` maps each class to its fields, or to `{ fields, options }`. A trait built
+ * alone (a unit test without the schema capability) registers nothing. A class another trait, Cloud Code or a plugin
+ * already defines throws, which stops the boot.
+ */
+export function defineTraitClasses(
+  deps: { traits?: Record<string, any> },
+  trait: string,
+  classes: Record<string, Record<string, any>>,
+): void {
+  const schema = deps.traits?.["schema"];
+  if (typeof schema?.defineTraitSchema !== "function") return;
+  for (const [className, def] of Object.entries(classes)) {
+    // `{ fields, options }`, unless "fields" is just a field of the class (it then has a `type`).
+    const wrapped = typeof def?.fields === "object" && def.fields !== null &&
+      typeof def.fields.type !== "string";
+    schema.defineTraitSchema(
+      trait,
+      className,
+      wrapped ? def.fields : def,
+      wrapped ? def.options ?? {} : {},
+    );
+  }
+}

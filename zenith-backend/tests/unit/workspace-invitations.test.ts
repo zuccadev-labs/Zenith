@@ -63,3 +63,62 @@ Deno.test("workspace: API keys are not served here (one system: /zen/api-keys, A
   assert(!routes.some((r) => r.path.startsWith("/zen/apikeys")));
   assertEquals(api.createApiKey, undefined);
 });
+
+Deno.test("workspace: a user accepts only for themselves; the master key may name the member", async () => {
+  const { db, api, routes } = setup();
+  const accept = routes.find((r) => r.path === "/zen/workspace/invitations/accept") as any;
+  assertEquals(accept.access, "user", "open to signed-in users");
+  const tokenOf = async () => {
+    const inv = await api.invite("ws1", "ana@example.com", "member", {});
+    return new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;
+  };
+  const post = (body: unknown, ctx: unknown) =>
+    accept.handler(
+      new Request("http://x", { method: "POST", body: JSON.stringify(body) }),
+      ctx,
+    ) as Promise<Response>;
+  const ana = { user: { objectId: "u1" } };
+  (db.rows._User ??= []).push({ objectId: "u1", email: "Ana@Example.com" });
+
+  const someoneElse = await post({ token: await tokenOf(), userId: "u2" }, ana);
+  assertEquals(someoneElse.status, 403, "a token does not sign up someone else");
+  assertEquals(db.rows.WorkspaceMember ?? [], []);
+
+  const noSession = await post({ token: await tokenOf() }, {});
+  assertEquals(noSession.status, 401);
+
+  const self = await post({ token: await tokenOf() }, ana);
+  assertEquals(self.status, 200);
+  assertEquals((await self.json()).user.objectId, "u1");
+
+  const byMaster = await post({ token: await tokenOf(), userId: "u3" }, { master: true });
+  assertEquals(byMaster.status, 200);
+  assertEquals((await byMaster.json()).user.objectId, "u3");
+
+  const masterWithoutUser = await post({ token: await tokenOf() }, { master: true });
+  assertEquals(masterWithoutUser.status, 400);
+});
+
+Deno.test("workspace: the invitation link is accepted only by the user with the invited email", async () => {
+  const { db, api, routes } = setup();
+  const accept = routes.find((r) => r.path === "/zen/workspace/invitations/accept") as any;
+  db.rows._User = [
+    { objectId: "u1", email: "ana@example.com" },
+    { objectId: "u2", email: "mallory@example.com" },
+    { objectId: "u3" },
+  ];
+  const inv = await api.invite("ws1", "ana@example.com", "admin", {});
+  const token = new URL(inv.inviteUrl, "http://x").searchParams.get("token")!;
+  const post = (ctx: unknown) =>
+    accept.handler(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ token }) }),
+      ctx,
+    ) as Promise<Response>;
+
+  assertEquals((await post({ user: { objectId: "u2" } })).status, 403, "another address");
+  assertEquals((await post({ user: { objectId: "u3" } })).status, 403, "no address on record");
+  assertEquals(db.rows.WorkspaceMember ?? [], []);
+  const ok = await post({ user: { objectId: "u1" } });
+  assertEquals(ok.status, 200, "still pending after the refusals");
+  assertEquals((await ok.json()).role, "admin");
+});

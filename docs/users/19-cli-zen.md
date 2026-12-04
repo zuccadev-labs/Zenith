@@ -1,0 +1,196 @@
+---
+description: "Referencia de los comandos de zen, el CLI de Zenith: desarrollo, operaciones, plugins, integraciones y seguridad."
+tipo: referencia
+---
+
+# El comando zen
+
+`zen` es el CLI de Zenith: crea proyectos, los arranca en desarrollo, los compila para producción y opera un
+servidor en marcha (API keys, webhooks, migraciones, logs). `zen --help` imprime la misma lista que esta página.
+
+## Instalar
+
+```bash
+deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
+zen --help
+zen <comando> --help
+zen --version          # también: zen version
+```
+
+Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <comando>`. El paquete es
+`@zuccadev-labs/zenith-cli`, en JSR.
+
+## Comandos
+
+| Comando                                                                                                            | Grupo         | Qué hace                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `init [nombre]`                                                                                                    | Desarrollo    | Crea un proyecto: `zen.config.ts`, `cloud/main.ts`, `plugins/`, `.env` con una master key aleatoria, `deno.json` y `.gitignore`. Nunca sobrescribe uno que exista |
+| `dev`                                                                                                              | Desarrollo    | Levanta el proyecto con recarga en caliente; carga `.env` y lee `zen.config.ts`, `cloud/` y `plugins/`                                                            |
+| `compile [--output <archivo>]`                                                                                     | Desarrollo    | Un binario único (por defecto `zenith-app`) con `zen.config.ts`, `cloud/` y `plugins/` enlazados, que arranca en modo producción                                  |
+| `test [--watch] [--coverage] [<suite>]`                                                                            | Desarrollo    | `deno test` sobre `tests/e2e/` (o `tests/e2e/<suite>.test.ts`) del proyecto                                                                                       |
+| `deploy [--target local\|docker\|k8s] [--dry-run]`                                                                 | Operaciones   | Compila el binario y, según el destino, construye una imagen o escribe un manifiesto. No despliega nada                                                           |
+| `logs [--follow] [--level] [--service] [--tail N] [--json]`                                                        | Operaciones   | Las últimas entradas del log estructurado del servidor, o en directo con `--follow`                                                                               |
+| `migrate run\|status\|rollback [--steps N]\|create <nombre>`                                                       | Operaciones   | Crea, aplica, revisa y revierte las migraciones de `migrations/`                                                                                                  |
+| `generate docs\|openapi\|schema\|sdk`                                                                              | Operaciones   | Especificación OpenAPI 3.1 y lo que sale de ella ([Referencia rápida](./17-referencia-rapida.md))                                                                 |
+| `plugin keygen\|sign\|verify\|trust\|revoke\|list`                                                                 | Plugins       | Firma de plugins con Ed25519 ([ADR-004](../investigations/adr/04-plugin-signing.md))                                                                              |
+| `plugins-lock [dir]`                                                                                               | Plugins       | `plugins.lock.json`, con el SHA-256 de cada plugin. Alias: `plugins:lock`                                                                                         |
+| `webhook list\|create\|verify\|delete\|pause\|resume\|test\|rotate-secret\|messages\|attempts\|redeliver\|recover` | Integraciones | Webhooks ([Webhooks y Cloud Code Hooks](./09-webhooks-y-hooks.md))                                                                                                |
+| `email channels\|threads\|send\|sync`                                                                              | Integraciones | Correo IMAP y SMTP                                                                                                                                                |
+| `calendar channels\|events\|slots\|conflicts\|ics\|sync`                                                           | Integraciones | Calendarios                                                                                                                                                       |
+| `automation list\|create\|get\|toggle\|test\|logs\|delete\|actions`                                                | Integraciones | Reglas de automatización (si pasa esto, haz aquello)                                                                                                              |
+| `api-keys list\|create\|revoke\|rotate`                                                                            | Seguridad     | API keys de la app ([Acceso y API keys](./05-seguridad.md))                                                                                                       |
+| `agent list\|get\|run\|chat`                                                                                       | Seguridad     | Agentes del backend                                                                                                                                               |
+| `mtls-gen-dev [--out] [--cn] [--days]`                                                                             | Seguridad     | CA y certificados mTLS de desarrollo ([ADR-002](../investigations/adr/02-mtls.md)). Alias: `mtls:gen-dev`                                                         |
+
+## Detalles
+
+### Variables de entorno
+
+| Variable            | Quién la lee                                                            | Por defecto                      |
+| ------------------- | ----------------------------------------------------------------------- | -------------------------------- |
+| `ZENITH_SERVER_URL` | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>` |
+| `ZENITH_PORT`       | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                           |
+| `ZENITH_APP_ID`     | Lo mismo                                                                | `my_app`                         |
+| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria                      |
+| `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`    |
+| `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`    |
+
+Los comandos que hablan con un servidor son `api-keys`, `webhook`, `email`, `calendar`, `automation`, `agent`,
+`logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
+Usan la master key, que solo vale desde localhost.
+
+### Desarrollo y binario
+
+- `zen init` escribe la dependencia `"@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^<versión>"`. Ejecutado
+  desde un clon del repositorio enlaza `zenith-backend/` en su lugar y copia su `deno.lock`. `ZENITH_ENGINE=jsr` o
+  `ZENITH_ENGINE=local` fuerzan uno u otro.
+- `zen dev` y `zen compile` lanzan Deno ellos mismos con `--unstable-kv`. La instalación de arriba lo lleva porque
+  `zen` importa el motor, que usa Deno KV.
+- `zen compile` genera `.zenith/entry.ts` y `.zenith/manifest.ts`, enlaza estáticamente `cloud/` y `plugins/` y
+  ejecuta `deno compile` con `--mode=production` dentro del binario. El binario no incluye `.env`: `zen.config.ts`
+  lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del entorno al arrancar.
+- `zen compile` comprueba los plugins con las reglas de producción antes de enlazarlos: el hash de
+  `plugins.lock.json` y, si hay trust store, la firma. Uno que no pasa detiene la compilación. El binario carga
+  los plugins que lleva dentro, una sola vez, y no lee la carpeta `plugins/` que haya junto a él: cambiar un
+  plugin exige compilar otra vez.
+- En modo producción, `plugins.lock.json` es obligatorio solo si la carpeta de plugins tiene archivos `.ts` o `.js`,
+  y solo se cargan los plugins que figuran en él con su hash. Se genera con `zen plugins-lock`.
+- `zen test` necesita una carpeta `tests/e2e/` en el proyecto; `zen init` no la crea.
+
+### `zen deploy`
+
+Los tres destinos compilan primero el binario en `./zenith-server`.
+
+- **`--target local`** (por defecto): deja el binario y termina.
+- **`--target docker`**: ejecuta `docker build` con el `./Dockerfile` del proyecto, que `zen init` no crea. La
+  imagen es `<registro>:<etiqueta>`: `--registry` (por defecto `registry.io/zenith`) y `--tag` (por defecto
+  `latest`). Solo la sube con `--push`; si la subida falla, el comando falla.
+- **`--target k8s`**: escribe `k8s/zenith-deploy.yaml` en el namespace `--namespace` (por defecto `zenith`) y no lo
+  aplica. El contenedor escucha en el 1337 (`ZENITH_PORT`). Las sondas son `GET /healthz` (vida) y `GET /readyz`
+  (disponibilidad: responde 503 si la base no contesta), las dos rutas de un proyecto `zen` que no piden el
+  Application-Id; las sirve `.zenith/entry.ts` y solo dicen si el proceso y su base responden. Lee `ZENITH_APP_ID`,
+  `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del secret `zenith-secrets` (claves `app-id`, `master-key` y
+  `database-uri`), que hay que crear antes.
+- **`--dry-run`**: imprime el plan sin compilar.
+
+### `zen logs` y `zen migrate`
+
+Las dos piden la master key, así que funcionan desde la máquina del servidor (o a través de un túnel a
+localhost).
+
+`zen logs` lee `GET /zen/logs`: las últimas entradas del logger estructurado del motor, de la más antigua a la más
+reciente. Con `--follow` abre `GET /zen/logs/stream`, que envía esas mismas entradas y después cada una nueva
+(server-sent events) hasta que pulsas Ctrl+C.
+
+| Opción      | Valor                                                                                |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `--level`   | Nivel mínimo: `debug`, `info`, `warn` o `error`. `warn` devuelve también los `error` |
+| `--service` | Solo las entradas de un logger hijo con ese `service`                                |
+| `--tail`    | Cuántas entradas, de 1 a 1000 (100 por defecto)                                      |
+| `--json`    | Una entrada JSON por línea en lugar del formato con colores                          |
+
+El servidor guarda en memoria las últimas 1000 entradas de cada proceso: se pierden al reiniciar y, con varias
+réplicas, cada una tiene las suyas. Lo que los traits escriben con `console.log` directamente no pasa por el
+logger y no aparece. Para el histórico, la plataforma de logs que lea la salida del proceso
+([ADR-006](../investigations/adr/06-prometheus-remote-write-loki.md)).
+
+`zen migrate create <nombre>` escribe `migrations/<fecha>_<nombre>.ts` con `up(db, schema)` y `down(db, schema)`.
+`zen dev` y `zen compile` registran en el motor cada archivo de `migrations/` al arrancar; uno nuevo necesita
+reiniciar `zen dev`. Después:
+
+| Comando                        | Ruta                            | Qué hace                                                                                       |
+| ------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `migrate status`               | `GET /zen/migrations/status`    | Cada migración, aplicada o pendiente, con la fecha en que se aplicó                            |
+| `migrate run`                  | `POST /zen/migrations/run`      | Aplica las pendientes en orden de nombre (la fecha del prefijo) y para en la primera que falla |
+| `migrate rollback [--steps N]` | `POST /zen/migrations/rollback` | Revierte las N últimas aplicadas (1 por defecto, hasta 100) con su `down`                      |
+
+Lo aplicado queda en la clase `_Migration`. Un intento fallido también deja su registro, con `status: "failed"`,
+pero no cuenta como aplicado: el siguiente `run` lo vuelve a intentar. Un `run` o un `rollback` mientras otro está en
+marcha en el mismo proceso responde 409. En un proyecto `zen` las migraciones no se aplican solas al arrancar: lo
+decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se configura con
+`apps.config.ts`) sí aplica al arrancar las que tiene registradas: la del esquema inicial y las de las piezas
+(`crm_001_owner_acl`, `erp_001_order_class`…).
+
+### `zen api-keys`
+
+| Opción          | Subcomando         | Valor                                                                                                                             |
+| --------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--name`        | `create`           | Obligatoria                                                                                                                       |
+| `--prefix`      | `create`           | `sk` (por defecto), `pk` o `rk`                                                                                                   |
+| `--env`         | `create`           | `live` (por defecto) o `test`                                                                                                     |
+| `--scopes`      | `create`           | Lista separada por comas. `*` solo para claves `sk`, y exige `--allowed-ips` sin `0.0.0.0/0` y `--expires` de 90 días como máximo |
+| `--expires`     | `create`           | Duración, como `90d`                                                                                                              |
+| `--rpm`         | `create`           | Peticiones por minuto                                                                                                             |
+| `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                         |
+| `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                       |
+| `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                      |
+| `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                         |
+| `--json`        | `list`             | Salida en JSON                                                                                                                    |
+
+### `zen plugin`
+
+- `zen plugin keygen <autor>` escribe `~/.zenith/keys/<autor>.pub` y `<autor>.priv`. El autor va en minúsculas,
+  números y guiones.
+- `zen plugin sign <archivo> --author=<autor>` escribe `<archivo>.manifest.json`. El archivo va primero y las
+  opciones solo en la forma `--opción=valor`: `--author` (obligatoria), `--version` (por defecto `0.0.0`),
+  `--permissions` (por defecto `data:read`), `--key` y `--contact`. La clave privada sale de `--key`, de
+  `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden. La pública, que da el `keyId`, se
+  deriva de la privada: no hace falta `~/.zenith/keys/<autor>.pub`.
+
+### `zen mtls-gen-dev`
+
+Necesita `openssl`. `--out` (por defecto `./.zenith-tls`), `--cn` (por defecto `zenith-dev-node`) y `--days` (por
+defecto `30`).
+
+### El nombre `zenith`
+
+El mismo CLI responde como `zenith` si se instala la entrada principal del paquete con ese nombre:
+
+```bash
+deno install -g -A --unstable-kv -n zenith jsr:@zuccadev-labs/zenith-cli
+```
+
+## Ejemplos
+
+```bash
+zen init my-app && cd my-app && zen dev
+zen generate docs --out ./docs
+zen api-keys create --name ci --env test --allowed-ips 203.0.113.10
+zen webhook create --url https://api.example.com/zenith --events "Todo.*,CRM.dealUpdated" --name crm
+zen plugin keygen acme
+zen plugin sign plugins/my-plugin.ts --author=acme
+zen plugins-lock
+zen compile --output my-app-server
+```
+
+:::caution
+
+`zen deploy --target docker` y `--target k8s` no están probados contra un registro y un clúster reales.
+
+:::
+
+## Relacionado
+
+- [Primeros pasos](./01-primeros-pasos.mdx) y [Producción](./13-produccion.md).
+- El README del paquete en JSR (`zenith-cli/README.md`).
+- Código: `zenith-cli/commands/registry.ts`.

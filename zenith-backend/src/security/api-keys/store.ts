@@ -64,6 +64,11 @@ export class InMemoryStore implements IApiKeyStore {
     this.byId.set(id, { ...existing, ...patch });
   }
 
+  async upgradeHash(id: string, from: string, to: string): Promise<void> {
+    const existing = this.byId.get(id);
+    if (existing && existing.hash === from) this.byId.set(id, { ...existing, hash: to });
+  }
+
   async delete(id: string): Promise<void> {
     const existing = this.byId.get(id);
     if (!existing) return;
@@ -154,7 +159,7 @@ const INDEX_NAME_ROTATION = "idx_rotationExpiresAt_ttl";
  *
  *   - La URI DEBE usar TLS en producción (`mongodb+srv://` o `?tls=true`).
  *   - Las passwords en la URI deben venir de secrets manager (NO hardcoded).
- *   - El `hash` Argon2id NUNCA se loguea. Se serializa como campo opaco.
+ *   - El `hash` (SHA-256, o Argon2id en keys antiguas) NUNCA se loguea. Se serializa como campo opaco.
  *
  * ## Failover
  *
@@ -330,6 +335,12 @@ export class MongoDBStore implements IApiKeyStore {
     if (result.matchedCount === 0) {
       throw new Error(`[api-keys] Key ${id} not found`);
     }
+  }
+
+  async upgradeHash(id: string, from: string, to: string): Promise<void> {
+    this.assertInitialized();
+    // Only while the stored hash is still the old one: two replicas upgrading at once write the same value.
+    await this.collection.updateOne({ id, hash: from }, { $set: { hash: to } });
   }
 
   async delete(id: string): Promise<void> {

@@ -2,22 +2,23 @@
 /**
  * CSV Import/Export Trait — Importación y exportación masiva de datos CRM/ERP.
  *
- * Import: multipart/form-data con archivo CSV → parseo robusto →
+ * Import (master key only): multipart/form-data con archivo CSV → parseo robusto →
  *         validación por clase → inserción por lotes (configurable).
- * Export: query + filtros → generación de CSV en streaming.
+ * Export (open to users): what the caller could read through `GET /classes/:className`, and nothing else. The rows
+ * come from the CRUD (`crud.listClass`) as the caller, page by page, so the class must be in the schema and pass
+ * its CLP `find`, the read ACL is in the database query, triggers and API key scopes apply, and server classes
+ * and the traits' closed collections are refused for users. The columns come from an allowlist (the class's
+ * export fields and its schema fields), never `ACL`; the export stops at MAX_EXPORT_ROWS; and the CSV is written
+ * as the pages arrive. A cell that starts with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`, so a spreadsheet
+ * does not run it as a formula.
  *
- * Clases soportadas: Contact, Lead, Deal, Account, Product, Employee, Invoice.
- * Patrón: el trait no tiene lógica de negocio — delega a db.create/db.find.
- *
- * @barrits-trait
- * @barrits-summary ZenithCSV
- * @barrits-provides csv_routes, csvManager
- * @barrits-consumes db
- * @barrits-stability stable
- * @barrits-runtime deno
+ * Import stays master: it writes rows straight with `db.create`, in bulk, without the CRUD's per-object checks
+ * (CLP create, default ACL, schema validation of typed values, beforeSave). A user who needs to load records
+ * uses `/batch`, which goes through the CRUD.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { clientClassName, fieldList, MAX_LIMIT } from "../rest/crud.guard.ts";
 import {
   applyFilter,
   errRes,
@@ -163,34 +164,59 @@ function parseCSV(text: string): Record<string, string>[] {
   });
 }
 
-/** Convierte array de objetos a CSV string */
-function toCSV(rows: Record<string, any>[], fields: string[]): string {
-  const escape = (v: any): string => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return s.includes(",") || s.includes('"') || s.includes("\n")
-      ? `"${s.replace(/"/g, '""')}"`
-      : s;
-  };
-  const header = fields.join(",");
-  const body = rows.map((r) => fields.map((f) => escape(r[f])).join(",")).join("\n");
-  return `${header}\n${body}`;
+/** Most rows one export writes. */
+export const MAX_EXPORT_ROWS = 10_000;
+/** Fields every export may carry. */
+const SERVER_COLUMNS = ["objectId", "createdAt", "updatedAt"];
+
+/** A CSV cell: quoted when needed, and with a leading `'` when a spreadsheet would read it as a formula. */
+export function csvCell(v: unknown): string {
+  let s = v === null || v === undefined
+    ? ""
+    : typeof v === "object"
+    ? ((v as any).__type === "Date" && typeof (v as any).iso === "string"
+      ? (v as any).iso
+      : (v as any).__type === "Pointer"
+      ? String((v as any).objectId ?? "")
+      : JSON.stringify(v))
+    : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /**
- * CSV trait: bulk import (multipart upload, validated per class, inserted in batches) and export
- * (query and filters to CSV) of the CRM/ERP classes, under `/zen/csv/*`.
+ * CSV trait: bulk import (multipart upload, validated per class, inserted in batches; master key) and
+ * export (what the caller reads through /classes, streamed as CSV), under `/zen/csv/*`.
+ *
+ * @barrits-trait ZenithCSV
+ * @barrits-summary ZenithCSV
+ * @barrits-provides csv_routes, csvManager
+ * @barrits-consumes crud, db
+ * @barrits-tags uses:schema
+ * @barrits-stability stable
+ * @barrits-runtime deno
  */
 export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCSV",
   provides: ["csv_routes", "csvManager"],
-  consumes: ["db"],
+  consumes: ["crud", "db"],
+  tags: ["uses:schema"],
   state: [],
   runtimes: ["deno"],
   summary:
-    "CSV Import (multipart, batch insert, validation) and Export (streaming, advanced filters) for Contact, Lead, Deal, Account, Product, Employee, Invoice.",
+    "CSV Import (master key: multipart, batch insert, validation) and Export (through the CRUD as the caller: CLP, read ACL, field allowlist, row cap, streamed).",
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const crud = deps.traits["crud"];
+    const schema = deps.traits["schema"];
+
+    /** The columns `className` may export: its export fields and its schema fields (never `ACL`). */
+    const allowedColumns = async (className: string): Promise<string[]> => {
+      const def = await schema?.resolve?.(className).catch(() => null);
+      const names = Object.keys(def?.fields ?? {}).filter((k) => k !== "ACL");
+      return [...new Set([...(EXPORT_FIELDS[className] ?? SERVER_COLUMNS), ...names])];
+    };
 
     const api = {
       async importCSV(
@@ -242,33 +268,83 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { totalRows: rows.length, inserted, skipped: rows.length - valid.length, errors };
       },
 
-      async exportCSV(className: string, filter?: string, fields?: string[]): Promise<Response> {
-        const exportFields = fields?.length ? fields : (EXPORT_FIELDS[className] ?? []);
-        if (!EXPORT_FIELDS[className]) {
+      /**
+       * The records of `className` that `ctx` reads through the CRUD (the master key when omitted), as a CSV
+       * download written page by page. `fields` must be in the class's allowlist; `where` is a Parse query (checked
+       * by the CRUD) and `filter` a FilterGroup applied to the rows read. At most MAX_EXPORT_ROWS rows.
+       */
+      async exportCSV(
+        className: string,
+        filter?: string,
+        fields?: string[],
+        ctx: any = { master: true },
+        where?: Record<string, unknown>,
+      ): Promise<Response> {
+        clientClassName(className);
+        const allowed = await allowedColumns(className);
+        const columns = fields?.length ? fields : allowed;
+        const outside = columns.filter((f) => !allowed.includes(f));
+        if (outside.length) {
           throw ZenithErrors.validationFailed(
-            `Clase '${className}' no soportada para exportación.`,
+            `Fields not exportable from ${className}: ${outside.join(", ")}.`,
           );
         }
-
-        const all = await db.find(className, {});
         const filterGroup = parseFilterParam(filter ?? undefined);
-        const rows = filterGroup ? all.filter((r: any) => applyFilter(r, filterGroup)) : all;
+        const keys = columns.filter((c) => !SERVER_COLUMNS.includes(c)).join(",");
+        const page = (skip: number) =>
+          crud.listClass(className, {
+            where: where ?? {},
+            limit: MAX_LIMIT,
+            skip,
+            order: "createdAt",
+            ...(keys ? { keys } : {}),
+          }, ctx);
 
-        const csv = toCSV(rows, exportFields);
+        // The first page is read before answering, so a refused class or query is an error, not a broken file.
+        const first: Record<string, any>[] = (await page(0)).results;
+        const enc = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            try {
+              controller.enqueue(enc.encode(columns.join(",") + "\n"));
+              let written = 0;
+              let rows = first;
+              for (let skip = 0;; skip += MAX_LIMIT) {
+                const out = (filterGroup ? rows.filter((r) => applyFilter(r, filterGroup)) : rows)
+                  .slice(0, MAX_EXPORT_ROWS - written);
+                if (out.length) {
+                  controller.enqueue(
+                    enc.encode(
+                      out.map((r) => columns.map((c) => csvCell(r[c])).join(",")).join("\n") +
+                        "\n",
+                    ),
+                  );
+                }
+                written += out.length;
+                if (rows.length < MAX_LIMIT || written >= MAX_EXPORT_ROWS) break;
+                rows = (await page(skip + MAX_LIMIT)).results;
+              }
+              controller.close();
+            } catch (e) {
+              console.error("[ZenithCSV] export failed mid-stream:", e);
+              controller.error(e);
+            }
+          },
+        });
         const filename = `${className.toLowerCase()}_export_${
           new Date().toISOString().slice(0, 10)
         }.csv`;
 
-        return new Response(csv, {
+        return new Response(body, {
           headers: {
             "content-type": "text/csv; charset=utf-8",
             "content-disposition": `attachment; filename="${filename}"`,
-            "x-total-records": String(rows.length),
+            "x-max-records": String(MAX_EXPORT_ROWS),
           },
         });
       },
 
-      /** Lista las clases disponibles con sus campos exportables */
+      /** The classes with a fixed export list and their required import fields (any readable class exports). */
       schema() {
         return {
           classes: Object.entries(EXPORT_FIELDS).map(([name, fields]) => ({
@@ -284,8 +360,11 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/csv/import/:className",
+        // A CSV file is bigger than a JSON request: up to 10 MiB, like a file upload.
+        maxBodyBytes: 10 * 1024 * 1024,
         _openapi: {
-          summary: "Importar registros desde CSV (multipart/form-data)",
+          summary: "Importa registros desde un CSV",
+          description: "Por multipart/form-data.",
           tags: ["CSV"],
           parameters: [
             {
@@ -334,17 +413,27 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       {
+        // What the caller reads through /classes, and nothing else; API keys per class (data:read).
+        access: "user" as const,
+        scope: "per-operation" as const,
         method: "GET" as const,
         path: "/zen/csv/export/:className",
         _openapi: {
-          summary: "Exportar registros como CSV (download)",
+          summary: "Exporta a CSV",
+          description: "Descarga los registros que quien llama puede leer.",
           tags: ["CSV"],
           parameters: [
             {
               name: "className",
               in: "path",
               required: true,
-              schema: { type: "string", enum: Object.keys(EXPORT_FIELDS) },
+              schema: { type: "string" },
+            },
+            {
+              name: "where",
+              in: "query",
+              schema: { type: "string" },
+              description: "Parse query (JSON), checked like /classes",
             },
             {
               name: "filter",
@@ -360,24 +449,33 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
             },
           ],
         },
-        handler: async (req: Request, _ctx: any) => {
+        handler: async (req: Request, ctx: any) => {
           try {
             const p = pathParams("/zen/csv/export/:className", req.url)!;
             const url = new URL(req.url);
             const filter = url.searchParams.get("filter") ?? undefined;
-            const fields = url.searchParams.get("fields")?.split(",").map((f) => f.trim()).filter(
-              Boolean,
-            );
-            return await api.exportCSV(p.className, filter, fields);
+            const fields = fieldList(url.searchParams.get("fields") ?? undefined);
+            const rawWhere = url.searchParams.get("where");
+            let where: Record<string, unknown> | undefined;
+            if (rawWhere) {
+              try {
+                where = JSON.parse(rawWhere);
+              } catch (_e) {
+                throw ZenithErrors.invalidQuery("where is not valid JSON.");
+              }
+            }
+            return await api.exportCSV(p.className, filter, fields, ctx, where);
           } catch (e) {
             return errRes(e);
           }
         },
       },
       {
+        // Static: the fixed export lists and the import requirements.
+        access: "user" as const,
         method: "GET" as const,
         path: "/zen/csv/schema",
-        _openapi: { summary: "Clases y campos disponibles para CSV Import/Export", tags: ["CSV"] },
+        _openapi: { summary: "Clases y campos que admite el CSV", tags: ["CSV"] },
         handler: async (_req: Request, _ctx: any) => jsonRes(api.schema()),
       },
     ];

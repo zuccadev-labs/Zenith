@@ -21,8 +21,13 @@ export {
   PrometheusRemoteWriter,
   type RemoteWriteConfig,
   type RemoteWriteState,
-  serializeToJson,
 } from "./prometheus-remote-write.ts";
+export {
+  decodeWriteRequest,
+  encodeWriteRequest,
+  snappyDecode,
+  snappyEncode,
+} from "./remote-write-wire.ts";
 
 export {
   type LokiConfig,

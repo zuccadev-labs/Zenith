@@ -9,6 +9,12 @@ export const LIB_DIR = Deno.env.get("ZUTOOL_LIB_DIR");
 export const AUD = "https://zenith.example.test";
 export const PASSWORD = "una frase larga y fácil";
 
+// The apps these tests boot compose the cells piece; its local provider writes under `.zenith/cells` in the
+// working directory unless told otherwise. Point it at a temporary directory so a test run leaves the tree clean.
+if (!Deno.env.get("ZENITH_CELLS_DIR")) {
+  Deno.env.set("ZENITH_CELLS_DIR", Deno.makeTempDirSync({ prefix: "zenith-cells-" }));
+}
+
 // ─── engine-auth ─────────────────────────────────────────────────────────────
 
 export class EngineAuth {

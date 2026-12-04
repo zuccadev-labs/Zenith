@@ -9,6 +9,7 @@
 
 import type { ZenithRequestContext } from "./types.ts";
 import type { RouteHandler } from "./pipeline.ts";
+import { zenithContext } from "./context.ts";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -23,8 +24,19 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
  */
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
 import { missingKeyScope } from "../security/api-keys/scopes.ts";
-import { collectTraitRoutes, hasTraitHealthRoute, HEALTH_ROUTE } from "./route-collection.ts";
+import {
+  collectTraitRoutes,
+  CUSTOM_ROUTES_CAPABILITY,
+  hasTraitHealthRoute,
+  HEALTH_ROUTE,
+} from "./route-collection.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "./runtime-features.ts";
+import {
+  type BodyLimit,
+  declaredBodyLimit,
+  DEFAULT_MAX_BODY_BYTES,
+  withBodyLimit,
+} from "./body-limit.ts";
 export type { RouteAccess, RouteScope };
 
 export interface RouteDefinition {
@@ -36,6 +48,8 @@ export interface RouteDefinition {
   scope?: RouteScope;
   /** Feature that owns the route (feature-catalog.ts); while it is off the route answers 404. */
   feature?: string;
+  /** Largest body the route reads, if not the router's (body-limit.ts); `"own"` when the handler bounds it. */
+  maxBodyBytes?: BodyLimit;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -96,8 +110,14 @@ export function denied(
 export class ZenithRouter {
   private readonly routes: RouteDefinition[] = [];
 
-  /** @param isEnabled Runtime state of features (runtime-features.ts); without it every route is on. */
-  constructor(private readonly isEnabled: (feature: string) => boolean = () => true) {}
+  /**
+   * @param isEnabled Runtime state of features (runtime-features.ts); without it every route is on.
+   * @param maxBodyBytes Largest request body a route reads unless it declares its own (body-limit.ts).
+   */
+  constructor(
+    private readonly isEnabled: (feature: string) => boolean = () => true,
+    private readonly maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES,
+  ) {}
 
   on(
     method: HttpMethod | "*",
@@ -106,10 +126,13 @@ export class ZenithRouter {
     access: RouteAccess = "master",
     scope?: RouteScope,
     feature?: string,
+    maxBodyBytes?: BodyLimit,
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
     }
+    // A streamed upload keeps its own limit however it is mounted (body-limit.ts).
+    const bodyLimit = declaredBodyLimit(method, path, maxBodyBytes);
     this.routes.push({
       method,
       pattern: new URLPattern({ pathname: path }),
@@ -117,6 +140,7 @@ export class ZenithRouter {
       access,
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
+      ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
     });
     return this;
   }
@@ -199,7 +223,14 @@ export class ZenithRouter {
         if (refusal) return refusal;
         const params = (match.pathname.groups ?? {}) as Record<string, string>;
         const enrichedCtx = { ...ctx, params, ...callerFields(ctx) };
-        return await route.handler(req, enrichedCtx);
+        // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
+        const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
+        // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
+        // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
+        return await zenithContext.run(
+          { appId: ctx.appId, auth: ctx.auth },
+          () => route.handler(bounded, enrichedCtx),
+        );
       }
       // 404 si no hay match
       return new Response(
@@ -224,11 +255,20 @@ export const healthHandler: RouteHandler = async (_req, _ctx) => {
  * Construye el Router Dinámicamente basándose en los Traits inyectados.
  * Esto permite compilar microservicios agnósticos (ej. un pod solo para Media).
  */
-export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
+export function buildDynamicRouter(
+  deps: Record<string, any>,
+  engineRoutes: Array<
+    { method: HttpMethod; path: string; handler: RouteHandler; access: RouteAccess }
+  > = [],
+  opts: { maxBodyBytes?: number } = {},
+): ZenithRouter {
   const features = (deps.traits || deps)[RUNTIME_FEATURES_CAPABILITY] as
     | RuntimeFeatures
     | undefined;
-  const router = new ZenithRouter(features ? (id) => features.isEnabled(id) : undefined);
+  const router = new ZenithRouter(
+    features ? (id) => features.isEnabled(id) : undefined,
+    opts.maxBodyBytes,
+  );
   void features?.start();
 
   // Rutas de los traits: la misma lista que documenta OpenAPI (route-collection.ts).
@@ -239,8 +279,16 @@ export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
     router.on("GET", HEALTH_ROUTE.path, healthHandler, "public");
   }
   const mounted = new Map<string, number>();
+  let extraMounted = false;
+  /** Routes outside traits (/zen/api-keys) go before Cloud Code's, which come last and never shadow the engine. */
+  const mountExtra = () => {
+    if (extraMounted) return;
+    extraMounted = true;
+    for (const r of engineRoutes) router.on(r.method, r.path, r.handler, r.access);
+  };
   for (const { provider, route } of traitRoutes) {
     if (typeof route.handler !== "function") continue;
+    if (provider === CUSTOM_ROUTES_CAPABILITY) mountExtra();
     router.on(
       route.method as HttpMethod | "*",
       route.path,
@@ -248,9 +296,11 @@ export function buildDynamicRouter(deps: Record<string, any>): ZenithRouter {
       route.access ?? "master",
       route.scope,
       features?.featureOf(provider),
+      route.maxBodyBytes as BodyLimit | undefined,
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }
+  mountExtra();
   for (const [provider, n] of mounted) {
     console.log(`[Router] Mounting ${n} routes from capability: ${provider}`);
   }

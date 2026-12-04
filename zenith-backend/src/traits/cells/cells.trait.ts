@@ -12,15 +12,6 @@
  * - **Admin API** (master key only): `GET /zen/cells`, `GET /zen/cells/:binding`,
  *   `POST /zen/cells/:binding/:name/rpc/:method` (`{ args }`) and
  *   `POST /zen/cells/:binding/:name/hibernate`.
- *
- * @barrits-trait
- * @barrits-summary ZenithCells
- * @barrits-provides cells-routes, cells
- * @barrits-consumes
- * @barrits-tags uses:queue
- * @barrits-state cellsConfig
- * @barrits-stability experimental
- * @barrits-runtime deno
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
@@ -58,7 +49,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     {
       method: "GET" as const,
       path: "/zen/cells",
-      _openapi: { summary: "Cells provider, classes and counters", tags },
+      _openapi: { summary: "Proveedor, clases y contadores de las cells", tags },
       handler: () => {
         try {
           return jsonRes(cells.stats());
@@ -70,7 +61,11 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     {
       method: "GET" as const,
       path: "/zen/cells/:binding",
-      _openapi: { summary: "Cells of a class that exist (local provider)", tags },
+      _openapi: {
+        summary: "Cells existentes de una clase",
+        description: "Con el proveedor local.",
+        tags,
+      },
       handler: (req: Request) => {
         try {
           const p = pathParams("/zen/cells/:binding", req.url)!;
@@ -90,7 +85,8 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
       method: "POST" as const,
       path: "/zen/cells/:binding/:name/rpc/:method",
       _openapi: {
-        summary: "Call a method of the cell called :name",
+        summary: "Llama a un método de una cell",
+        description: "La cell se llama :name.",
         tags,
         requestBody: {
           content: {
@@ -121,7 +117,11 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
     {
       method: "POST" as const,
       path: "/zen/cells/:binding/:name/hibernate",
-      _openapi: { summary: "Hibernate the cell called :name now, if idle", tags },
+      _openapi: {
+        summary: "Hiberna una cell",
+        description: "Hiberna ya la cell :name, si está inactiva.",
+        tags,
+      },
       handler: (req: Request) => {
         try {
           const p = pathParams("/zen/cells/:binding/:name/hibernate", req.url)!;
@@ -141,7 +141,18 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
   ];
 }
 
-/** The `cells` feature: the capability, its admin routes and the local/celld providers. */
+/**
+ * The `cells` feature: the capability, its admin routes and the local/celld providers.
+ *
+ * @barrits-trait ZenithCells
+ * @barrits-summary ZenithCells
+ * @barrits-provides cells-routes, cells
+ * @barrits-consumes
+ * @barrits-tags uses:queue
+ * @barrits-state cellsConfig
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
 export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithCells",
   provides: ["cells-routes", "cells"],

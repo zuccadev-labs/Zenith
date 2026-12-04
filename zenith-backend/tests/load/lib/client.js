@@ -2,6 +2,7 @@
 // Usage: import { createClass, login, send } from './lib/client.js';
 
 import http from "k6/http";
+import { randomBytes } from "k6/crypto";
 import { check, fail } from "k6";
 import { SharedArray } from "k6/data";
 
@@ -77,8 +78,10 @@ export function expectStatus(res, expected, label) {
   }
 }
 
+/** Random hex from k6's CSPRNG: these become test users' passwords, so not Math.random. */
 export function randString(len = 12) {
-  return Math.random().toString(36).slice(2, 2 + len);
+  const bytes = new Uint8Array(randomBytes(Math.ceil(len / 2)));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, len);
 }
 
 export function randEmail() {

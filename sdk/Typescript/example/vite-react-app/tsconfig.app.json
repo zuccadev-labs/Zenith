@@ -21,12 +21,10 @@
     "erasableSyntaxOnly": false,
     "noFallthroughCasesInSwitch": false,
 
-    "baseUrl": ".",
     "paths": {
       "@zuccadev-labs/zenith-client/react": ["../../src/react/mod.ts"],
       "@zuccadev-labs/zenith-client": ["../../src/index.ts"]
-    },
-    "ignoreDeprecations": "6.0"
+    }
   },
   "include": ["src"]
 }

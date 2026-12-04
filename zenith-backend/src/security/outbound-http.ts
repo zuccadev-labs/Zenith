@@ -45,6 +45,27 @@ async function resolveAll(host: string): Promise<string[]> {
   return [...a, ...aaaa];
 }
 
+/**
+ * Las direcciones de `host` si todas son públicas; si alguna no lo es, o no resuelve, `OutboundBlockedError`. Para
+ * quien conecta por su cuenta (IMAP, SMTP): conectar a estas direcciones, y no volver a resolver el nombre, cierra
+ * la ventana de DNS rebinding entre la comprobación y la conexión.
+ */
+export async function resolvePublicAddresses(
+  host: string,
+  policy: Pick<OutboundPolicy, "resolve"> = {},
+): Promise<string[]> {
+  const bare = host.replace(/^\[|\]$/g, "");
+  const addresses = parseIp(bare) ? [bare] : await (policy.resolve ?? resolveAll)(bare);
+  if (addresses.length === 0) throw new OutboundBlockedError(`Host "${bare}" does not resolve.`);
+  const blocked = addresses.filter((a) => !isPublicAddress(a));
+  if (blocked.length) {
+    throw new OutboundBlockedError(
+      `Host "${bare}" resolves to a non-public address (${blocked.join(", ")}).`,
+    );
+  }
+  return addresses;
+}
+
 /** Valida una URL de destino: esquema y, sin `allowPrivate`, que todas sus direcciones sean públicas. */
 export async function checkOutboundUrl(raw: string, policy: OutboundPolicy = {}): Promise<URL> {
   let url: URL;
@@ -60,15 +81,7 @@ export async function checkOutboundUrl(raw: string, policy: OutboundPolicy = {})
     throw new OutboundBlockedError("URLs with credentials are not allowed.");
   }
   if (policy.allowPrivate) return url;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = parseIp(host) ? [host] : await (policy.resolve ?? resolveAll)(host);
-  if (addresses.length === 0) throw new OutboundBlockedError(`Host "${host}" does not resolve.`);
-  const blocked = addresses.filter((a) => !isPublicAddress(a));
-  if (blocked.length) {
-    throw new OutboundBlockedError(
-      `Host "${host}" resolves to a non-public address (${blocked.join(", ")}).`,
-    );
-  }
+  await resolvePublicAddresses(url.hostname, policy);
   return url;
 }
 

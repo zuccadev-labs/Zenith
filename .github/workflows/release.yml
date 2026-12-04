@@ -4,6 +4,7 @@
 #   git tag zenith-client-v0.2.1 && git push origin zenith-client-v0.2.1
 # Tags: zenith-v*, zenith-cli-v*, zenith-client-v*, create-zenith-v*. The job checks that the tag's version is the
 # manifest's; a version already published is refused by the registry, so nothing can be overwritten.
+# zenith-v* also builds the engine's image and pushes it to GHCR (job ghcr), where the Helm chart points by default.
 name: release
 
 on:
@@ -50,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: https://registry.npmjs.org
@@ -62,5 +63,82 @@ jobs:
         run: |
           version="$(jq -r .version package.json)"
           [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but package.json says $version"; exit 1; }
-          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi
-          npm publish --provenance --access public
+          # No install scripts in a job that can mint an npm publishing token: dependencies install with
+          # --ignore-scripts and the build runs explicitly (prepublishOnly is skipped for the same reason).
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; fi
+          if jq -e '.scripts.build' package.json > /dev/null; then npm run build; fi
+          npm publish --provenance --access public --ignore-scripts
+
+  # The engine's image on GHCR, with the version of the tag (zenith-v0.3.0 → ghcr.io/<owner>/zenith-backend:0.3.0):
+  # the default of the Helm chart (`image.tag` empty = the chart's appVersion). Signed keyless (Sigstore, this
+  # workflow's OIDC identity) and with GitHub's build provenance attestation bound to its digest. The Zot registry
+  # of the CI (an image for every commit of main) stays as it is.
+  ghcr:
+    if: startsWith(github.ref_name, 'zenith-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io with GITHUB_TOKEN
+      id-token: write # keyless signature and attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          version="$(jq -r .version zenith-backend/deno.json)"
+          [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but deno.json says $version"; exit 1; }
+          app="$(yq -r .appVersion k8s/helm/zenith/Chart.yaml)"
+          [ "$app" = "$version" ] || echo "::warning::Chart.yaml appVersion is $app: the chart's default image is not $version"
+          { echo "version=$version"; echo "repo=ghcr.io/${OWNER,,}/zenith-backend"; } >> "$GITHUB_OUTPUT"
+      - name: Build
+        env:
+          IMAGE: ${{ steps.version.outputs.repo }}:${{ steps.version.outputs.version }}
+        run: docker build -t "$IMAGE" zenith-backend/
+      - name: Trivy (CRITICAL/HIGH with a fix available)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.version.outputs.repo }}:${{ steps.version.outputs.version }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Push and sign (keyless)
+        id: push
+        env:
+          REPO: ${{ steps.version.outputs.repo }}
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          # GHCR tags are mutable: a version already pushed is not pushed again.
+          if docker manifest inspect "$REPO:$VERSION" > /dev/null 2>&1; then
+            echo "::error::$REPO:$VERSION already exists"; exit 1
+          fi
+          docker push "$REPO:$VERSION"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$REPO:$VERSION" | sed 's/.*@//')"
+          cosign sign --yes "$REPO@$digest"
+          cosign verify "$REPO@$digest" --certificate-identity "https://github.com/$WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REPO:$VERSION@$digest"
+      - name: GitHub attestation, build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.version.outputs.repo }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

@@ -82,6 +82,10 @@ export interface LokiConfig {
   /** HTTP timeout. Default: 10_000 ms. */
   requestTimeoutMs?: number;
   logger?: LoggerLike;
+  /** Acepta `http:` (desarrollo y pruebas). Por defecto solo `https:`. */
+  allowHttp?: boolean;
+  /** `fetch` del envío. Por defecto, el global; el motor pasa `safeFetch` (security/outbound-http.ts). */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 interface BufferedStream {
@@ -113,7 +117,14 @@ export class LokiShipper {
     & Required<
       Omit<
         LokiConfig,
-        "bearerToken" | "basicAuth" | "tenantId" | "baseLabels" | "forbiddenLabelNames" | "logger"
+        | "bearerToken"
+        | "basicAuth"
+        | "tenantId"
+        | "baseLabels"
+        | "forbiddenLabelNames"
+        | "logger"
+        | "allowHttp"
+        | "fetch"
       >
     >
     & {
@@ -123,13 +134,14 @@ export class LokiShipper {
       baseLabels: Record<string, string>;
       forbiddenLabelNames: readonly string[];
       logger: LoggerLike;
+      fetch: (url: string, init: RequestInit) => Promise<Response>;
     };
   private readonly streams = new Map<string, BufferedStream>();
   private timer: number | null = null;
   private state: LokiState = "stopped";
 
   constructor(config: LokiConfig) {
-    validateEndpoint(config.endpoint);
+    validateEndpoint(config.endpoint, config.allowHttp === true);
     this.config = {
       endpoint: config.endpoint.replace(/\/+$/, ""),
       path: config.path ?? "/loki/api/v1/push",
@@ -145,6 +157,7 @@ export class LokiShipper {
       maxRetries: config.maxRetries ?? DEFAULT_MAX_RETRIES,
       requestTimeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT,
       logger: config.logger ?? defaultLogger(),
+      fetch: config.fetch ?? ((url, init) => fetch(url, init)),
     };
   }
 
@@ -298,7 +311,7 @@ export class LokiShipper {
     const timeout = setTimeout(() => controller.abort(), this.config.requestTimeoutMs);
 
     try {
-      const res = await fetch(this.url(), {
+      const res = await this.config.fetch(this.url(), {
         method: "POST",
         headers,
         body,
@@ -375,14 +388,14 @@ function sanitizeLine(line: string, maxBytes: number): string {
   return new TextDecoder("utf-8", { fatal: false }).decode(truncated) + "…[truncated]";
 }
 
-function validateEndpoint(endpoint: string): void {
+function validateEndpoint(endpoint: string, allowHttp: boolean): void {
   let url: URL;
   try {
     url = new URL(endpoint);
   } catch {
     throw new Error(`loki: invalid endpoint URL: ${endpoint}`);
   }
-  if (url.protocol !== "https:") {
+  if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) {
     throw new Error(`loki: endpoint must use HTTPS in production. Got: ${url.protocol}`);
   }
 }

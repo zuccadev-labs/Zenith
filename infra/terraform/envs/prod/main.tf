@@ -1,8 +1,17 @@
-provider "aws" {
-  region = "us-east-1"
-}
-
 terraform {
+  required_version = ">= 1.6.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.74"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.9"
+    }
+  }
+
   backend "s3" {
     bucket         = "zenith-tfstate-prod"
     key            = "zenith/prod/terraform.tfstate"
@@ -12,25 +21,53 @@ terraform {
   }
 }
 
+provider "aws" {
+  region = "us-east-1"
+
+  default_tags {
+    tags = {
+      Project     = "zenith"
+      Environment = "prod"
+      ManagedBy   = "terraform"
+    }
+  }
+}
+
+# Region of the cross-region replica of the uploads bucket.
+provider "aws" {
+  alias  = "replica"
+  region = "us-west-2"
+
+  default_tags {
+    tags = {
+      Project     = "zenith"
+      Environment = "prod"
+      ManagedBy   = "terraform"
+    }
+  }
+}
+
 module "zenith" {
-  source = "../modules/zenith-aws"
+  source = "../../modules/zenith-aws"
+
+  providers = {
+    aws         = aws
+    aws.replica = aws.replica
+  }
 
   environment = "prod"
-  aws_region  = "us-east-1"
 
-  cluster_name        = "zenith-prod"
-  kubernetes_version  = "1.29"
-  node_instance_types = ["c6i.2xlarge", "c6i.4xlarge", "c7i.2xlarge"]
-  node_group_min_size = 12
-  node_group_max_size = 100
+  cluster_name            = "zenith-prod"
+  kubernetes_version      = "1.37"
+  node_instance_types     = ["c6i.2xlarge", "c6i.4xlarge", "c7i.2xlarge"]
+  node_group_min_size     = 12
+  node_group_max_size     = 100
   node_group_desired_size = 12
 
-  mongodb_instance_class        = "db.r6g.2xlarge"
-  mongodb_allocated_storage_gb  = 2000
-  redis_node_type               = "cache.r6g.xlarge"
+  mongodb_instance_class = "db.r6g.2xlarge"
+  redis_node_type        = "cache.r6g.xlarge"
 
-  domain_name          = "api.zenith.io"
-  vault_address        = "https://vault.zenith.internal:8200"
+  domain_name           = "api.zenith.io"
   backup_retention_days = 30
 }
 

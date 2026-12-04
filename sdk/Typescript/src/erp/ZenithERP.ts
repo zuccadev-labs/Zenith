@@ -4,6 +4,11 @@
  * Enterprise ERP SDK — 100% acoplado al ZenithERPTrait del backend.
  * Provee tipado fuerte para Product, Order, Invoice, Payment, Employee e Inventory.
  * Reutiliza el RESTController del SDK para auth, retry y error handling.
+ *
+ * Quién puede qué: un usuario con sesión solo lee sus órdenes (`orders.list`, `orders.get`: como cliente, o como
+ * proveedor en las de compra) y sus facturas (`invoices.list`, `invoices.get`). Todo lo demás (productos,
+ * inventario, crear o cambiar órdenes y facturas, cumplir una orden y empleados) es de la master key, así que
+ * desde una app de cliente responde 401/403: esas llamadas son para un backend de confianza.
  */
 
 import { RESTController } from "../rest/RESTController.js";

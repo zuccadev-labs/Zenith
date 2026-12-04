@@ -5,7 +5,7 @@
 import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { COMMANDS, commandTable, helpText } from "../commands/registry.ts";
-import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand } from "../zen.ts";
+import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand, writeEntry } from "../zen.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const tmp = () => Deno.makeTempDir({ prefix: "zen-cli-" });
@@ -70,6 +70,69 @@ Deno.test("plugins-lock: SHA-256 of each plugin, sorted, in the project root", a
   ).join("");
   assertEquals(lock["a.ts"], expected);
   await inDir(dir, async () => assertEquals(await main(["plugins-lock", "./missing"]), 1));
+});
+
+Deno.test("compile entry: plugins are checked and linked once, never imported from plugins/ on disk", async () => {
+  const dir = await tmp();
+  await Deno.mkdir(join(dir, "plugins"));
+  await Deno.mkdir(join(dir, "cloud"));
+  await Deno.writeTextFile(join(dir, "cloud", "main.ts"), "export {};\n");
+  await Deno.writeTextFile(join(dir, "plugins", "a.ts"), "export const a = 1;\n");
+  // Production rules: without plugins.lock.json nothing is linked.
+  await inDir(
+    dir,
+    () => assertRejects(() => writeEntry(dir, true), Error, "plugins.lock.json is missing"),
+  );
+  await inDir(dir, async () => assertEquals(await main(["plugins-lock"]), 0));
+  await writeEntry(dir, true);
+  const manifest = await Deno.readTextFile(join(dir, ".zenith", "manifest.ts"));
+  assertMatch(manifest, /^import "\.\/\.\.\/cloud\/main\.ts";$/m);
+  assertMatch(
+    manifest,
+    /\{ name: "a\.ts", sha256: "[0-9a-f]{64}", load: \(\) => import\("\.\/\.\.\/plugins\/a\.ts"\) \}/,
+  );
+  assert(!/^import "[^"]*plugins/m.test(manifest), "plugins are not imported statically");
+  assertMatch(await Deno.readTextFile(join(dir, ".zenith", "entry.ts")), /linkedPlugins: plugins/);
+  // A plugin changed after the lock: the build stops.
+  await Deno.writeTextFile(join(dir, "plugins", "a.ts"), "export const a = 'tampered';\n");
+  await assertRejects(() => writeEntry(dir, true), Error, "integrity check FAILED for 'a.ts'");
+  // zen dev links nothing: the engine reads plugins/ itself.
+  await writeEntry(dir, false);
+  assertMatch(
+    await Deno.readTextFile(join(dir, ".zenith", "manifest.ts")),
+    /export const plugins = undefined;/,
+  );
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("plugin sign: the private key alone is enough (no ~/.zenith/keys/<author>.pub)", async () => {
+  const { buildKeyId, generateKeyPair, verifyPluginSignature } = await import(
+    "@zuccadev-labs/zenith/plugin-signing"
+  );
+  const home = await tmp();
+  const plugin = join(home, "p.ts");
+  await Deno.writeTextFile(plugin, "export const p = 1;\n");
+  const kp = await generateKeyPair();
+  const out = await new Deno.Command(Deno.execPath(), {
+    args: [
+      "run",
+      "-A",
+      "--no-check",
+      new URL("../zen.ts", import.meta.url).pathname,
+      "plugin",
+      "sign",
+      plugin,
+      "--author=acme",
+    ],
+    env: { HOME: home, USERPROFILE: home, ZENITH_PLUGIN_KEY: kp.privateKey },
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+  const manifest = JSON.parse(await Deno.readTextFile(`${plugin}.manifest.json`));
+  assertEquals(manifest.plugin.author.keyId, buildKeyId("acme", kp.publicKey));
+  assert(await verifyPluginSignature({ manifest, publicKeyB64: kp.publicKey }));
+  await Deno.remove(home, { recursive: true });
 });
 
 Deno.test("init: the project structure, a random master key, never overwrites", async () => {
@@ -164,6 +227,39 @@ Deno.test("generate openapi: the routes the router mounts, never an empty spec",
   for (
     const p of ["/classes/{className}", "/login", "/files/{filename}", "/zen/api-keys", "/health"]
   ) assert(spec.paths[p], p);
+});
+
+Deno.test("generate docs: a zudocs area per tag, optional pieces marked, same bytes twice", async () => {
+  const dir = await tmp();
+  const args = ["generate", "docs", "--out", "static", "--md-out", "ref", "--all-features"];
+  await inDir(dir, async () => assertEquals(await main(args), 0));
+  const spec = JSON.parse(await Deno.readTextFile(join(dir, "static", "openapi.json")));
+  assertEquals(spec.info.title, "Zenith API");
+  assertEquals(spec.paths["/push"].post["x-zenith-feature"], "push");
+  assertEquals(spec.paths["/login"].post["x-zenith-feature"], undefined);
+  await Deno.stat(join(dir, "static", "zenith.postman.json"));
+  const readme = await Deno.readTextFile(join(dir, "ref", "README.md"));
+  assertMatch(readme, /\(\.\.\/static\/openapi\.json\)/);
+  const pages = [...Deno.readDirSync(join(dir, "ref"))].map((e) => e.name).sort();
+  const before = new Map(
+    pages.map((p) => [p, Deno.readTextFileSync(join(dir, "ref", p))] as const),
+  );
+  const push = pages.find((p) => p.endsWith("-push.md"))!;
+  assertMatch(before.get(push)!, /^---\ntitle: "Push \(API\)"\n[\s\S]*tipo: referencia\n/);
+  assertMatch(before.get(push)!, /## Envía una notificación push \{#post-push\}/);
+  assertMatch(before.get(push)!, /features\.push: true/);
+  // A stale page of an earlier run goes; a hand-written file stays.
+  await Deno.writeTextFile(
+    join(dir, "ref", "99-old.md"),
+    "---\ngenerado: zen generate docs\n---\n",
+  );
+  await Deno.writeTextFile(join(dir, "ref", "notes.md"), "# Mine\n");
+  await inDir(dir, async () => assertEquals(await main(args), 0));
+  for (const [p, content] of before) {
+    assertEquals(await Deno.readTextFile(join(dir, "ref", p)), content, p);
+  }
+  await assertRejects(() => Deno.stat(join(dir, "ref", "99-old.md")), Deno.errors.NotFound);
+  await Deno.stat(join(dir, "ref", "notes.md"));
 });
 
 /** A fake Zenith server that records what the CLI sends. */
@@ -350,6 +446,11 @@ Zen.Cloud.beforeSave("Todo", (req: any) => {
           },
           body: JSON.stringify(body),
         });
+      // The probes zen deploy's manifest uses answer without the Application-Id.
+      for (const probe of ["/healthz", "/readyz"]) {
+        const res = await fetch(`http://127.0.0.1:${port}${probe}`);
+        assertEquals(res.status, 200, `${probe}: ${await res.text()}`);
+      }
       const r = await call("/functions/hello", { name: "zen" }, { "X-Parse-Master-Key": master });
       const text = await r.text();
       assertEquals(r.status, 200, text);
@@ -402,4 +503,23 @@ Zen.Cloud.beforeSave("Todo", (req: any) => {
       }
     }
   },
+});
+
+Deno.test("logs --tail: bounded by what the server's log buffer serves", async () => {
+  const { MAX_TAIL, parseTail } = await import("../commands/logs.ts");
+  const { LOG_BUFFER_CAPACITY } = await import(
+    "../../zenith-backend/src/traits/observability/log-buffer.ts"
+  );
+  assertEquals(MAX_TAIL, LOG_BUFFER_CAPACITY);
+  assertEquals(parseTail(undefined), 100);
+  assertEquals(parseTail(String(MAX_TAIL)), MAX_TAIL);
+  for (const bad of ["0", String(MAX_TAIL + 1), "10000", "1.5", "x"]) {
+    let threw = false;
+    try {
+      parseTail(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, `--tail ${bad} is refused before reaching the server`);
+  }
 });

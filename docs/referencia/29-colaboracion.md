@@ -1,0 +1,364 @@
+---
+title: "Colaboración (API)"
+sidebar_label: "Colaboración"
+description: "Notas, tareas, comentarios y adjuntos vinculados a cualquier registro."
+tipo: referencia
+sidebar_position: 29
+generado: zen generate docs
+---
+
+# Colaboración
+
+Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.
+
+| Operación                                                                          | Ruta                                                | Acceso  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
+| [Sube un adjunto](#post-zen-attachments)                                           | `POST /zen/attachments`                             | Usuario |
+| [Borra un adjunto](#delete-zen-attachments-objectid)                               | `DELETE /zen/attachments/{objectId}`                | Usuario |
+| [Lista los adjuntos de un registro](#get-zen-attachments-targetclassname-targetid) | `GET /zen/attachments/{targetClassName}/{targetId}` | Usuario |
+| [Crea un comentario](#post-zen-comments)                                           | `POST /zen/comments`                                | Usuario |
+| [Edita un comentario](#put-zen-comments-objectid)                                  | `PUT /zen/comments/{objectId}`                      | Usuario |
+| [Borra un comentario](#delete-zen-comments-objectid)                               | `DELETE /zen/comments/{objectId}`                   | Usuario |
+| [Lista los comentarios de un registro](#get-zen-comments-targetclassname-targetid) | `GET /zen/comments/{targetClassName}/{targetId}`    | Usuario |
+| [Crea una nota](#post-zen-notes)                                                   | `POST /zen/notes`                                   | Usuario |
+| [Actualiza una nota](#put-zen-notes-objectid)                                      | `PUT /zen/notes/{objectId}`                         | Usuario |
+| [Borra una nota](#delete-zen-notes-objectid)                                       | `DELETE /zen/notes/{objectId}`                      | Usuario |
+| [Lista las notas de un registro](#get-zen-notes-targetclassname-targetid)          | `GET /zen/notes/{targetClassName}/{targetId}`       | Usuario |
+| [Lista las tareas](#get-zen-tasks)                                                 | `GET /zen/tasks`                                    | Usuario |
+| [Crea una tarea](#post-zen-tasks)                                                  | `POST /zen/tasks`                                   | Usuario |
+| [Actualiza una tarea](#put-zen-tasks-objectid)                                     | `PUT /zen/tasks/{objectId}`                         | Usuario |
+| [Borra una tarea](#delete-zen-tasks-objectid)                                      | `DELETE /zen/tasks/{objectId}`                      | Usuario |
+
+## Sube un adjunto {#post-zen-attachments}
+
+`POST /zen/attachments`
+
+**Acceso:** usuario con sesión.
+
+Sube un adjunto (multipart/form-data)
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/attachments" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un adjunto {#delete-zen-attachments-objectid}
+
+`DELETE /zen/attachments/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/attachments/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los adjuntos de un registro {#get-zen-attachments-targetclassname-targetid}
+
+`GET /zen/attachments/{targetClassName}/{targetId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre            | En   | Tipo     | Requerido |
+| ----------------- | ---- | -------- | --------- |
+| `targetClassName` | ruta | `string` | Sí        |
+| `targetId`        | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/attachments/<targetClassName>/<targetId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un comentario {#post-zen-comments}
+
+`POST /zen/comments`
+
+**Acceso:** usuario con sesión.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/comments" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Edita un comentario {#put-zen-comments-objectid}
+
+`PUT /zen/comments/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/comments/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un comentario {#delete-zen-comments-objectid}
+
+`DELETE /zen/comments/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/comments/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los comentarios de un registro {#get-zen-comments-targetclassname-targetid}
+
+`GET /zen/comments/{targetClassName}/{targetId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre            | En   | Tipo     | Requerido |
+| ----------------- | ---- | -------- | --------- |
+| `targetClassName` | ruta | `string` | Sí        |
+| `targetId`        | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/comments/<targetClassName>/<targetId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una nota {#post-zen-notes}
+
+`POST /zen/notes`
+
+**Acceso:** usuario con sesión.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/notes" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Actualiza una nota {#put-zen-notes-objectid}
+
+`PUT /zen/notes/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/notes/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una nota {#delete-zen-notes-objectid}
+
+`DELETE /zen/notes/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/notes/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las notas de un registro {#get-zen-notes-targetclassname-targetid}
+
+`GET /zen/notes/{targetClassName}/{targetId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre            | En   | Tipo     | Requerido |
+| ----------------- | ---- | -------- | --------- |
+| `targetClassName` | ruta | `string` | Sí        |
+| `targetId`        | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/notes/<targetClassName>/<targetId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las tareas {#get-zen-tasks}
+
+`GET /zen/tasks`
+
+**Acceso:** usuario con sesión.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/tasks" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una tarea {#post-zen-tasks}
+
+`POST /zen/tasks`
+
+**Acceso:** usuario con sesión.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/tasks" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Actualiza una tarea {#put-zen-tasks-objectid}
+
+`PUT /zen/tasks/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/zen/tasks/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una tarea {#delete-zen-tasks-objectid}
+
+`DELETE /zen/tasks/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/zen/tasks/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```

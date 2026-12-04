@@ -1,5 +1,7 @@
 # @zuccadev-labs/zenith-client
 
+**English** | [Español](https://github.com/zuccadev-labs/Zenith/blob/main/sdk/Typescript/README.es.md)
+
 Zenith's **client SDK** for JavaScript and TypeScript (browser, Node, Deno, React). It talks to a
 running Zenith server; it does not create or run one. For the server side (the engine and the `zen`
 CLI) see [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
@@ -8,7 +10,8 @@ CLI) see [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
 npm install @zuccadev-labs/zenith-client
 ```
 
-Not published yet: from the monorepo, `npm run build` here and `npm install <path>/sdk/Typescript`.
+Published on npm as `@zuccadev-labs/zenith-client` (0.2.0). From a clone of the monorepo, `npm run build` here
+and `npm install <path>/sdk/Typescript` installs the local build instead.
 
 ## Use
 
@@ -34,11 +37,60 @@ React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev
   and the master key, unless the app sets `allowClientClassCreation` (ADR-014).
 - **Users:** login and sign-up need engine-auth configured on the server (`engineAuth`); without it
   they answer 503. Password reset and e-mail verification answer 501 for now.
+  `ZenithUser.linkWith` and `ZenithUser.verifyEmail` are deprecated: the server does not support
+  them, so they reject at once with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and send nothing.
 - **Master key:** never in a browser. The server accepts it only from localhost.
-- **Server-only routes:** cloud functions (`ZenithCloud.run`), files, LiveQuery and the business
-  modules (CRM, ERP, notifications…) are master-only today (ADR-013), so from a browser they fail.
+- **Cloud functions** (`ZenithCloud.run`): a function is master-only unless its validator opens it
+  (ADR-013). `{ requireUser: true }` opens it to signed-in users and to API keys with
+  `functions:invoke`; a role requirement (`requireAnyUserRoles`, `requireAllUserRoles`) opens it to
+  users with those roles, never to an API key alone; `{ public: true }` opens it to anyone.
+- **Files:** a signed-in user uploads with `ZenithFile.save()`, within the app's size and type limits;
+  the answer carries a signed URL that opens with no headers for an hour. The uploader renews it
+  (`GET /zen/files/:filename/url`) and shares the file by changing its ACL
+  (`PUT /zen/files/:filename/acl`); the users it lets read renew their own URL.
+- **LiveQuery and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
+  events of a query filtered by the class CLP and each object's ACL; `ZenithMediaRoom` needs a session
+  to join a room.
+- **Business modules:** open to signed-in users where the server can tell whose data it is: CRM
+  (`ZenithCRM`: contacts, leads and deals you own or that are shared with your workspace), ERP for
+  reading your own orders and invoices, notifications, favorites, tags, workspace, views, notes and
+  comments, the blog and forum, calendar and email sync, search, CSV export and GraphQL (through the
+  same ACL and CLP as `/classes`). The rest (ERP writes, automation, infrastructure) stays master-only,
+  so from a browser it fails. The server's table, piece by piece, is in the access docs
+  (`docs/users/05-seguridad.md`).
 - **API keys** (`restApiKey`): an `sk_` key belongs in trusted backends, never in a browser. A key
-  only does what its scopes allow (a `pk_` key reads; writes answer 403).
+  only does what its scopes allow. Created without `--scopes`, it gets its type's defaults: a `pk_`
+  key then reads and its writes answer 403; with explicit scopes it does what they say.
+- **How the SDK sends `restApiKey`:** as `X-Parse-REST-API-Key` and `Zen-Api-Key`, only when
+  neither `javascriptKey` nor `clientKey` is set (and not on master-key calls). With a session it
+  also sends `Authorization: Bearer <sessionToken>`; the server takes a Bearer as an API key only
+  when it starts with `sk_`, `pk_` or `rk_`, so it still checks the key in the other header, and the
+  key's scopes limit what the signed-in user can do on routes open to users.
+
+## End-to-end encryption keys
+
+`ZenithE2EE` works with the server's public key directory (`/e2ee/keys`, the `e2eeMedia` piece). Each device
+generates its key pair with WebCrypto; the private key is non-extractable and never leaves the device, only the
+public key (SPKI) is uploaded. In a browser the private `CryptoKey` is kept in IndexedDB; elsewhere it stays in
+memory, or pass `store: null` and keep the returned key yourself (or your own `E2EEKeyStore`).
+
+```ts
+import { ZenithE2EE } from "@zuccadev-labs/zenith-client";
+
+const e2ee = new ZenithE2EE();
+const mine = await e2ee.ensureDeviceKey({ deviceId: "laptop" });   // ECDH-P256 by default; POST /e2ee/keys
+const [peer] = await e2ee.getPeerKeys(bobId);                       // GET /e2ee/keys/:userId, imported
+const shared = await ZenithE2EE.deriveSharedKey(mine.privateKey, peer.key, mine.algorithm, { info: roomId });
+// shared: AES-GCM 256 (ECDH/X25519 + HKDF-SHA-256); both sides derive the same key.
+
+await e2ee.rotateDeviceKey({ deviceId: "laptop" });                 // a new key retires the device's old one
+await e2ee.revokeKey(lostKeyId);                                     // DELETE /e2ee/keys/:keyId
+```
+
+Algorithms: `ECDH-P256`, `ECDH-P384`, `X25519` (key agreement) and `ECDSA-P256`, `ECDSA-P384`, `Ed25519`
+(signatures). `ZenithMediaRoom` does not encrypt frames itself yet, so it does not use these keys: to encrypt
+media, derive a key per peer (or wrap a room key with each peer's shared key) and install it in your own SFrame
+or Insertable Streams transform, passing `extractable: true` if that transform needs the raw key.
 
 ## License
 

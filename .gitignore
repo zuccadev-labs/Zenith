@@ -26,6 +26,7 @@ ehthumbs.db
 /stack.txt
 /check.log
 /prompt.md
+/prompt/
 /test_e2e.ts
 
 # ----- Embedded external repositories (not part of Zenith monorepo) -----
@@ -111,6 +112,8 @@ logs/
 .pnp.*
 .zenith-storage/
 .zenith-data/
+# Local provider of the cells piece (ZENITH_CELLS_DIR defaults to .zenith/cells): runtime state, per app.
+**/.zenith/cells/
 *.pid
 *.seed
 *.pid.lock
@@ -158,3 +161,19 @@ lighthouse-report/
 
 # MkDocs output
 /site/build/
+
+# ============================================================
+# Compiled binaries (`zen compile`, `deno compile`)
+# ============================================================
+# Build output: hundreds of MB each, rebuilt from source; releases attach them, git does not carry them.
+*.exe
+/zenith-backend/bin/
+
+# Terraform working directories, and the local state of throwaway envs (it holds database passwords)
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+
+# Local agent worktrees (Claude Code)
+/.claude/worktrees/
