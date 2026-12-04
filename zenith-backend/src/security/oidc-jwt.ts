@@ -172,8 +172,9 @@ export function claimList(claims: Record<string, unknown>, path: string | undefi
   if (!path) return [];
   let v: unknown = claims;
   for (const k of path.split(".")) {
-    if (!v || typeof v !== "object") return [];
-    v = (v as Record<string, unknown>)[k];
+    // Own properties only: a path like `__proto__.x` never reaches the prototype.
+    if (!v || typeof v !== "object" || !Object.hasOwn(v, k)) return [];
+    v = Object.getOwnPropertyDescriptor(v, k)?.value;
   }
   if (Array.isArray(v)) return v.map(String);
   return typeof v === "string" && v ? [v] : [];

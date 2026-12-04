@@ -35,7 +35,11 @@ const APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 export const MICRO_APPS = new Map<string, MicroApp>();
 
 /** `Zen.Apps`: declares the micro-apps this server sells. */
-export const ZenApps = {
+export const ZenApps: {
+  define(app: MicroApp): MicroApp;
+  get(id: string): MicroApp | undefined;
+  list(): MicroApp[];
+} = {
   /** Declares (or replaces) a micro-app. */
   define(app: MicroApp): MicroApp {
     if (!APP_ID.test(app?.id ?? "")) {

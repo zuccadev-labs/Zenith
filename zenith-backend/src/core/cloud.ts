@@ -1718,7 +1718,7 @@ export class ZenCloudError extends ZenithError {
 }
 
 /** `Zen.Stores`: the external stores of micro-apps (ADR-022), by the name `zen.config.ts` gives them. */
-export const ZenStores = {
+export const ZenStores: { get(name: string): SurrealStore } = {
   get(name: string): SurrealStore {
     const stores = ZENITH_ENGINE.current?.["external-stores"] as
       | { get(n: string): SurrealStore }
