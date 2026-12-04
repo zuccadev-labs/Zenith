@@ -232,6 +232,8 @@
 
 ### Removed
 
+- The LuxDB cache adapter (`LUX_DB_URL`): its only user was `Zen.Config`, which now reads through the
+  `parseConfig` piece.
 - `zen generate docs` no longer writes the Redoc portal (`index.html`, loaded from a CDN) or the raw `api/*.md` pages,
   and the invented tag descriptions (Web3, gRPC, ZeroMQ, Edge, Federation, Event Streaming…) are gone.
 - `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated (`process_payment` answered without

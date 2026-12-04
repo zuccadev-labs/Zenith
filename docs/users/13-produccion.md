@@ -169,10 +169,9 @@ Sin `XDG_RUNTIME_DIR`, el socket de engine-push es `<tmp>/zutool-<uid>/engine-pu
 
 ### Caché
 
-| Variable                                          | Para qué                                                                        | Sin ella                      |
-| ------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------- |
-| `cacheURI` (`REDIS_URI` en el servidor multi-app) | Redis o LuxDB para la pieza `cache`, por RESP                                   | Caché en memoria, por proceso |
-| `LUX_DB_URL`                                      | Caché de LuxDB por HTTP (`Zen.Plugins.CacheAdapter`); `Zen.Config` ya no la usa | Sin caché                     |
+| Variable                                          | Para qué                                      | Sin ella                      |
+| ------------------------------------------------- | --------------------------------------------- | ----------------------------- |
+| `cacheURI` (`REDIS_URI` en el servidor multi-app) | Redis o LuxDB para la pieza `cache`, por RESP | Caché en memoria, por proceso |
 
 `cacheURI` tiene la forma `redis://[usuario:contraseña@]host:puerto[/db]`, o `rediss://` con TLS (con una CA
 privada, pásala con `DENO_CERT`). Las claves van bajo `zenith:<appId>:`, así que varias apps comparten servidor y

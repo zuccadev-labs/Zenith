@@ -65,7 +65,6 @@ import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
-import "./adapters/lux-cache.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
