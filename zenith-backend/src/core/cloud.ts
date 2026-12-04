@@ -16,7 +16,12 @@
  * se registran en un store inmutable que el CloudCodeTrait consume.
  */
 
-import type { ZenithAuthContext, ZenithObject, ZenithPluginsRegistry } from "./types.ts";
+import type {
+  ZenithAuthContext,
+  ZenithObject,
+  ZenithPluginsRegistry,
+  ZenithPrincipal,
+} from "./types.ts";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
 import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
@@ -29,6 +34,8 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 /** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
+import { ZenApps } from "./micro-apps.ts";
+import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
 /**
  * Registro de Apps para Cross-Tenant Queries en la misma RAM.
@@ -56,6 +63,12 @@ export interface CloudFunctionRequest {
   readonly ip?: string;
   /** Installation ID del cliente */
   readonly installationId?: string;
+  /** Who calls: a user, an API key (with its metadata) or a customer's OAuth token (ADR-022). */
+  readonly principal?: ZenithPrincipal;
+  /** The customer of the request (ADR-022), when the multiTenant piece is on. */
+  readonly tenantId?: string;
+  /** The customer's license of the micro-app this function belongs to (licenses piece, ADR-022). */
+  readonly license?: Readonly<Record<string, unknown>>;
   /** Logueo nativo de la función (Parse Parity) */
   readonly log: {
     info: (msg: string, metadata?: any) => void;
@@ -265,6 +278,18 @@ export type CloudJobHandler = (
   request: { params: Record<string, unknown>; message: (msg: string) => void; jobId?: string },
 ) => Promise<void> | void;
 
+/** How a Cloud Code function shows as an MCP tool. */
+export interface CloudMcpTool {
+  /** What the tool does, for the agent that picks it. */
+  description: string;
+  /** Display name; the tool's name is the function's. */
+  title?: string;
+  /** JSON Schema of the arguments (an object schema). Without it, any object. */
+  inputSchema?: Record<string, unknown>;
+  /** MCP tool annotations: readOnlyHint, destructiveHint, idempotentHint, openWorldHint. */
+  annotations?: Record<string, boolean>;
+}
+
 /** Validator para Cloud Functions y Triggers */
 export interface CloudValidator {
   requireUser?: boolean;
@@ -280,6 +305,11 @@ export interface CloudValidator {
   skipWithMasterKey?: boolean;
   requireAnyUserRoles?: string[];
   requireAllUserRoles?: string[];
+  /**
+   * Publishes the function as an MCP tool (mcp piece, ADR-022). Only functions that declare it are tools; who may
+   * call them is still the function's own access.
+   */
+  mcp?: CloudMcpTool;
   fields?: Record<string, {
     required?: boolean;
     type?: string;
@@ -1680,6 +1710,26 @@ export interface ZenAppHandle {
 
 export const ZENITH_ENGINE: { current: Record<string, unknown> | null } = { current: null };
 
+/** `Zen.Error(code, message)`: an error with a Parse code a function throws for its caller (`Parse.Error`). */
+export class ZenCloudError extends ZenithError {
+  constructor(code: number, message: string) {
+    super(code as ZenithErrorCode, message, 400);
+  }
+}
+
+/** `Zen.Stores`: the external stores of micro-apps (ADR-022), by the name `zen.config.ts` gives them. */
+export const ZenStores = {
+  get(name: string): SurrealStore {
+    const stores = ZENITH_ENGINE.current?.["external-stores"] as
+      | { get(n: string): SurrealStore }
+      | undefined;
+    if (!stores) {
+      throw new Error("Zen.Stores: the externalStores piece is off (features.externalStores).");
+    }
+    return stores.get(name);
+  },
+};
+
 /**
  * `Zen.Cells` (ADR-019): cell classes (Durable Objects) from Cloud Code.
  *
@@ -1711,6 +1761,12 @@ export const ZenCells: ZenCellsAPI = createZenCells(() => zenithContext.getStore
  */
 export const Zen = {
   Cloud: ZenCloud,
+  /** `new Zen.Error(code, message)`, as `Parse.Error`. */
+  Error: ZenCloudError,
+  /** Micro-apps this server sells (ADR-022); the licenses piece enforces them. */
+  Apps: ZenApps,
+  /** External stores of micro-apps (ADR-022, externalStores piece). */
+  Stores: ZenStores,
   DB: ZenDB,
   Config: ZenConfig,
   Federation: ZenFederation,

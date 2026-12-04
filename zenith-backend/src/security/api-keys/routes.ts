@@ -114,7 +114,7 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
         tag: "API Keys",
         summary: "Crea una API key",
         description:
-          "La clave en claro se devuelve una sola vez. El scope * pide allowedIps y un expiresIn de 90 días como máximo (ADR-015).",
+          "La clave en claro se devuelve una sola vez. El scope * pide allowedIps y un expiresIn de 90 días como máximo (ADR-015). Con tenantId, la key es de ese cliente y no admite * (ADR-022).",
       },
       handler: async (req: Request, ctx: any) => {
         const b = await bodyOf(req);
@@ -141,11 +141,26 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
         ) {
           throw bad("allowedIps: a list of IP addresses or CIDR ranges.");
         }
+        // A key of a customer (ADR-022): its requests are that customer's, and it never has master access.
+        if (b.tenantId !== undefined) {
+          if (
+            typeof b.tenantId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(b.tenantId)
+          ) {
+            throw bad("tenantId: letters, digits, - and _ (1 to 64).");
+          }
+          if (scopes.includes("*")) throw bad("A tenant's key cannot have scope *.");
+        }
+        if (
+          b.metadata !== undefined &&
+          (typeof b.metadata !== "object" || b.metadata === null || Array.isArray(b.metadata))
+        ) throw bad("metadata: an object.");
         const created = await manager.create({
           appId,
           prefix,
           env,
           scopes,
+          ...(b.tenantId ? { tenantId: b.tenantId } : {}),
+          ...(b.metadata ? { metadata: b.metadata } : {}),
           name: b.name.trim(),
           createdBy: actorOf(ctx),
           expiresIn: typeof b.expiresIn === "string" ? b.expiresIn : undefined,

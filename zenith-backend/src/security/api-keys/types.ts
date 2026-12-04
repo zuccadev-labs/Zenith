@@ -44,7 +44,9 @@ export type ApiKeyScope =
   | "analytics:read"
   | "webhooks:*"
   | "webhooks:read"
-  | "webhooks:write";
+  | "webhooks:write"
+  /** A customer's administrator: manages that customer's own keys (ADR-022, `/t/:tenantId/keys`). */
+  | "tenant:admin";
 
 /**
  * Registro completo de una API key (lo que se guarda en la DB).
@@ -93,6 +95,11 @@ export interface ApiKeyRecord {
   };
   /** Metadata libre (IP de origen esperada, descripción, etc.) */
   metadata: Record<string, unknown>;
+  /**
+   * The customer (`_Tenant`) the key belongs to, fixed at creation (ADR-022). A request with this key is that
+   * customer's: `ctx.tenantId` comes from here, never from the `Zen-Tenant-Id` header.
+   */
+  tenantId?: string;
 }
 
 /**
@@ -142,4 +149,6 @@ export interface ApiKeyCreateOptions {
   /** Access policy (policy.ts). Required, with an expiry, for scope `*`. */
   allowedIps?: string[];
   metadata?: Record<string, unknown>;
+  /** The customer the key belongs to (ADR-022). */
+  tenantId?: string;
 }

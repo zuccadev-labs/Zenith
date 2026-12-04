@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 309 rutas con todas las piezas: 262 se montan con las piezas por defecto y 47 son de piezas opcionales, marcadas en su página.
+Documenta 327 rutas con todas las piezas: 262 se montan con las piezas por defecto y 65 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 155 son master, 123 son de usuario y 31 son públicas.
+De ellas, 163 son master, 124 son de usuario y 40 son públicas.
 
 ## Errores
 
@@ -97,11 +97,14 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Federación](./53-federacion.md)                         | 2     | Los pares conocidos y las rondas de gossip entre servidores.                                                      |
 | [IoT](./54-iot.md)                                       | 6     | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                  |
 | [Push](./55-push.md)                                     | 1     | Enviar notificaciones push.                                                                                       |
-| [Tenants](./56-tenants.md)                               | 3     | Crear, listar y consultar tenants.                                                                                |
-| [Series temporales](./57-series-temporales.md)           | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                   |
-| [Base vectorial](./58-base-vectorial.md)                 | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                    |
-| [Web3](./59-web3.md)                                     | 3     | Sign-In With Ethereum, verificación de firmas y saldo de una dirección.                                           |
-| [Workflows](./60-workflows.md)                           | 2     | Definir workflows y lanzarlos a mano.                                                                             |
+| [Clientes](./56-clientes.md)                             | 9     | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.         |
+| [Licencias](./57-licencias.md)                           | 5     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                 |
+| [Consumo](./58-consumo.md)                               | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                      |
+| [MCP](./59-mcp.md)                                       | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.   |
+| [Series temporales](./60-series-temporales.md)           | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                   |
+| [Base vectorial](./61-base-vectorial.md)                 | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                    |
+| [Web3](./62-web3.md)                                     | 3     | Sign-In With Ethereum, verificación de firmas y saldo de una dirección.                                           |
+| [Workflows](./63-workflows.md)                           | 2     | Definir workflows y lanzarlos a mano.                                                                             |
 
 ## Piezas opcionales
 
@@ -118,10 +121,13 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `federation`  | 2     | [Federación](./53-federacion.md)                                         |
 | `gdpr`        | 4     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
 | `iot`         | 6     | [IoT](./54-iot.md)                                                       |
-| `multiTenant` | 3     | [Tenants](./56-tenants.md)                                               |
+| `licenses`    | 5     | [Licencias](./57-licencias.md)                                           |
+| `mcp`         | 5     | [MCP](./59-mcp.md)                                                       |
+| `metering`    | 2     | [Consumo](./58-consumo.md)                                               |
+| `multiTenant` | 9     | [Clientes](./56-clientes.md)                                             |
 | `push`        | 1     | [Push](./55-push.md)                                                     |
 | `saas`        | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
-| `timeseries`  | 3     | [Series temporales](./57-series-temporales.md)                           |
-| `vectordb`    | 3     | [Base vectorial](./58-base-vectorial.md)                                 |
-| `web3`        | 3     | [Web3](./59-web3.md)                                                     |
-| `workflow`    | 2     | [Workflows](./60-workflows.md)                                           |
+| `timeseries`  | 3     | [Series temporales](./60-series-temporales.md)                           |
+| `vectordb`    | 3     | [Base vectorial](./61-base-vectorial.md)                                 |
+| `web3`        | 3     | [Web3](./62-web3.md)                                                     |
+| `workflow`    | 2     | [Workflows](./63-workflows.md)                                           |

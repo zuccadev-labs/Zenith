@@ -363,6 +363,22 @@ export function extractContext(
       }
     }
 
+    // The request's customer (ADR-022). A key that belongs to one fixes it, and a header naming another is
+    // refused; otherwise only master access may name one. A signed-in user's is checked by the multiTenant piece.
+    const requestedTenantId = headers.get("Zen-Tenant-Id")?.trim() || undefined;
+    const keyTenant = authenticatedByApiKey ? apiKeyCtx?.record?.tenantId : undefined;
+    if (keyTenant && requestedTenantId && requestedTenantId !== keyTenant) {
+      throw new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "This API key belongs to another tenant.",
+        403,
+      );
+    }
+    const masterAccess = isMasterKeyValid ||
+      (authenticatedByApiKey &&
+        (apiKeyCtx?.scopes ?? apiKeyCtx?.record?.scopes ?? []).includes("*"));
+    const tenantId = keyTenant ?? (masterAccess ? requestedTenantId : undefined);
+
     return {
       clientIp: resolvedClientIp,
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
@@ -377,6 +393,8 @@ export function extractContext(
           name: apiKeyCtx.record.name,
           scopes: apiKeyCtx.scopes ?? apiKeyCtx.record.scopes,
           rateLimit: apiKeyCtx.record.rateLimit,
+          ...(apiKeyCtx.record.tenantId ? { tenantId: apiKeyCtx.record.tenantId } : {}),
+          metadata: apiKeyCtx.record.metadata ?? {},
         }
         : undefined,
       // Solo marcamos `apiKeyRejected` si la request NO se autenticó por API key
@@ -390,7 +408,8 @@ export function extractContext(
         undefined,
       installationId: headers.get("Zen-Installation-Id") ??
         headers.get("X-Parse-Installation-Id") ?? undefined,
-      tenantId: headers.get("Zen-Tenant-Id") ?? undefined,
+      tenantId,
+      requestedTenantId,
       workspaceId: headers.get("Zen-Workspace-Id") ?? undefined,
       javascriptKey: headers.get("Zen-JavaScript-Key") ?? headers.get("X-Parse-JavaScript-Key") ??
         undefined,

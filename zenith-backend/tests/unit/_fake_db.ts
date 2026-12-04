@@ -13,6 +13,14 @@ export function fakeDb() {
       Array.isArray(r[k]) && !Array.isArray(v) ? r[k].includes(v) : eq(r[k], v)
     );
   const table = (c: string) => (rows[c] ??= []);
+  // Parse's Increment op, as the db layer applies it.
+  const apply = (r: Record<string, any>, data: Record<string, any>) => {
+    for (const [k, v] of Object.entries(structuredClone(data))) {
+      r[k] = v && typeof v === "object" && (v as any).__op === "Increment"
+        ? (r[k] ?? 0) + (v as any).amount
+        : v;
+    }
+  };
   const db = {
     rows,
     find: async (c: string, where: Record<string, unknown> = {}) =>
@@ -22,17 +30,25 @@ export function fakeDb() {
     read: async (c: string, id: string) =>
       structuredClone(table(c).find((r) => r.objectId === id) ?? null),
     create: async (c: string, data: Record<string, any>) => {
+      if (data.objectId && table(c).some((r) => r.objectId === data.objectId)) {
+        throw new Error("E11000 duplicate key");
+      }
       const row = {
         ...structuredClone(data),
-        objectId: `o${++seq}`,
+        objectId: data.objectId ?? `o${++seq}`,
         createdAt: new Date(Date.now() + seq).toISOString(),
       };
       table(c).push(row);
       return structuredClone(row);
     },
-    update: async (c: string, where: Record<string, unknown>, data: Record<string, any>) => {
-      const r = table(c).find((x) => match(x, where));
-      if (r) Object.assign(r, structuredClone(data));
+    update: async (
+      c: string,
+      where: Record<string, unknown> | string,
+      data: Record<string, any>,
+    ) => {
+      const filter = typeof where === "string" ? { objectId: where } : where;
+      const r = table(c).find((x) => match(x, filter));
+      if (r) apply(r, data);
       return structuredClone(r);
     },
     updateIf: async (
@@ -43,7 +59,7 @@ export function fakeDb() {
     ) => {
       const r = table(c).find((x) => x.objectId === id);
       if (!r || !match(r, cond)) return null;
-      Object.assign(r, structuredClone(data));
+      apply(r, data);
       return structuredClone(r);
     },
     upsert: async (c: string, where: Record<string, unknown>, data: Record<string, any>) => {

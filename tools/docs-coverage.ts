@@ -26,11 +26,7 @@
 import { generateProjectOpenApi } from "../zenith-backend/src/openapi.ts";
 import { FEATURE_CATALOG } from "../zenith-backend/src/traits/catalog.ts";
 import { commandTable } from "../zenith-cli/commands/registry.ts";
-import {
-  buildApiReference,
-  OPTIONAL_FEATURES,
-  type SpecGenerator,
-} from "../zenith-cli/commands/_api-reference.ts";
+import { buildApiReference, OPTIONAL_FEATURES, type SpecGenerator } from "../zenith-cli/commands/_api-reference.ts";
 
 const root = new URL("..", import.meta.url);
 const path = (p: string) => new URL(p, root);
@@ -52,8 +48,7 @@ const walk = (dir: string, out: string[] = []): string[] => {
   return out;
 };
 const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
-const word = (name: string) =>
-  new RegExp(`(^|[^\\w-])${escapeRe(name)}(?![\\w-])`);
+const word = (name: string) => new RegExp(`(^|[^\\w-])${escapeRe(name)}(?![\\w-])`);
 
 const errors: string[] = [];
 const fail = (msg: string) => errors.push(msg);
@@ -67,9 +62,7 @@ const current = [
   "zenith-cli/README.md",
   "sdk/Typescript/README.md",
   "create-zenith/README.md",
-  ...allDocs.filter((f) =>
-    !f.includes("/archivo/") && !f.startsWith("docs/investigations/")
-  ),
+  ...allDocs.filter((f) => !f.includes("/archivo/") && !f.startsWith("docs/investigations/")),
 ].filter((f) => exists(path(f)));
 const text: Record<string, string> = Object.fromEntries(
   current.map((f) => [f, read(f)]),
@@ -79,9 +72,7 @@ const text: Record<string, string> = Object.fromEntries(
 const routesOf = (spec: Record<string, unknown>) =>
   new Set(
     Object.entries(spec.paths as Record<string, Record<string, unknown>>)
-      .flatMap(([p, ops]) =>
-        Object.keys(ops).map((m) => `${m.toUpperCase()} ${p}`)
-      ),
+      .flatMap(([p, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${p}`)),
   );
 const live = routesOf(generateProjectOpenApi({ appId: "miapp" }));
 const regenerate =
@@ -95,16 +86,12 @@ const regenerate =
       ) => e.feature ?? e.id),
     ),
   ];
-  const missing = optionalInCatalog.filter((k) =>
-    !OPTIONAL_FEATURES.includes(k)
-  );
+  const missing = optionalInCatalog.filter((k) => !OPTIONAL_FEATURES.includes(k));
   const extra = OPTIONAL_FEATURES.filter((k) => !optionalInCatalog.includes(k));
   if (missing.length || extra.length) {
     fail(
       `zenith-cli/commands/_api-reference.ts: OPTIONAL_FEATURES no es la lista de piezas apagadas por defecto ` +
-        `(faltan: ${missing.join(", ") || "—"}; sobran: ${
-          extra.join(", ") || "—"
-        })`,
+        `(faltan: ${missing.join(", ") || "—"}; sobran: ${extra.join(", ") || "—"})`,
     );
   }
   const ref = buildApiReference(
@@ -128,9 +115,7 @@ const regenerate =
       "site/static/reference/zenith.postman.json",
       JSON.stringify(ref.postman, null, 2) + "\n",
     ],
-    ...[...ref.pages].map(([name, content]) =>
-      [`docs/referencia/${name}`, content] as [string, string]
-    ),
+    ...[...ref.pages].map(([name, content]) => [`docs/referencia/${name}`, content] as [string, string]),
   ]);
   if (Deno.args.includes("--write")) {
     Deno.mkdirSync(path("docs/referencia"), { recursive: true });
@@ -148,24 +133,16 @@ const regenerate =
       ) Deno.removeSync(path(f));
     }
   }
-  const stale = [...expected].filter(([f, content]) =>
-    !exists(path(f)) || read(f) !== content
-  )
+  const stale = [...expected].filter(([f, content]) => !exists(path(f)) || read(f) !== content)
     .map(([f]) => f);
   const leftover = exists(path("docs/referencia"))
-    ? [...Deno.readDirSync(path("docs/referencia"))].map((e) =>
-      `docs/referencia/${e.name}`
-    )
+    ? [...Deno.readDirSync(path("docs/referencia"))].map((e) => `docs/referencia/${e.name}`)
       .filter((f) => !expected.has(f))
     : [];
   if (stale.length || leftover.length) {
     fail(
-      `la referencia de la API está desfasada (${
-        [...stale, ...leftover].slice(0, 6).join(", ")
-      }` +
-        `${
-          stale.length + leftover.length > 6 ? "…" : ""
-        }). Regenérala: ${regenerate}`,
+      `la referencia de la API está desfasada (${[...stale, ...leftover].slice(0, 6).join(", ")}` +
+        `${stale.length + leftover.length > 6 ? "…" : ""}). Regenérala: ${regenerate}`,
     );
   }
 }
@@ -185,9 +162,7 @@ for (const [f, t] of Object.entries(text)) {
     const expected = m[2] ? liveAll.size : live.size;
     if (Number(m[1]) !== expected) {
       fail(
-        `${f}: dice "${m[0]}"; son ${expected}${
-          m[2] ? " con todas las piezas" : " con las piezas por defecto"
-        }`,
+        `${f}: dice "${m[0]}"; son ${expected}${m[2] ? " con todas las piezas" : " con las piezas por defecto"}`,
       );
     }
   }
@@ -222,9 +197,7 @@ for (const [f, t] of Object.entries(text)) {
     +m[1] !== count.master || +m[2] !== count.user || +m[3] !== count.public
   ) {
     fail(
-      `${doc}: dice ${m[1]}/${m[2]}/${
-        m[3]
-      } (master/user/public); son ${count.master}/${count.user}/${count.public}`,
+      `${doc}: dice ${m[1]}/${m[2]}/${m[3]} (master/user/public); son ${count.master}/${count.user}/${count.public}`,
     );
   }
 }
@@ -234,14 +207,10 @@ const cliDoc = "docs/users/19-cli-zen.md";
 const commands = [...new Set([...commandTable().values()].map((c) => c.name))];
 if (!text[cliDoc]) fail(`${cliDoc} no existe`);
 else {
-  const missing = commands.filter((c) =>
-    !word(`zen ${c}`).test(text[cliDoc]) && !word(`\`${c}`).test(text[cliDoc])
-  );
+  const missing = commands.filter((c) => !word(`zen ${c}`).test(text[cliDoc]) && !word(`\`${c}`).test(text[cliDoc]));
   if (missing.length) {
     fail(
-      `${cliDoc}: no nombra ${missing.length} comando(s): ${
-        missing.join(", ")
-      }`,
+      `${cliDoc}: no nombra ${missing.length} comando(s): ${missing.join(", ")}`,
     );
   }
   const listed = [...text[cliDoc].matchAll(/^\| `([a-z][a-z0-9-]*)/gm)].map((
@@ -262,20 +231,15 @@ const keys = new Set([
 ]);
 if (!text[featuresDoc]) fail(`${featuresDoc} no existe`);
 else {
-  const missing = ids.filter((id) =>
-    !word(`\`${id}\``).test(text[featuresDoc])
-  );
+  const missing = ids.filter((id) => !word(`\`${id}\``).test(text[featuresDoc]));
   if (missing.length) {
     fail(
-      `${featuresDoc}: no nombra ${missing.length} pieza(s) del catálogo: ${
-        missing.join(", ")
-      }`,
+      `${featuresDoc}: no nombra ${missing.length} pieza(s) del catálogo: ${missing.join(", ")}`,
     );
   }
   // The catalog table is the one whose header starts with "| Pieza |"; deno fmt pads its cells.
-  const table =
-    text[featuresDoc].split(/^\|\s*Pieza\s*\|.*$/m)[1]?.split(/\n(?!\|)/)[0] ??
-      "";
+  const table = text[featuresDoc].split(/^\|\s*Pieza\s*\|.*$/m)[1]?.split(/\n(?!\|)/)[0] ??
+    "";
   const catalogRows = [...table.matchAll(/^\|\s*`([A-Za-z0-9_.]+)`\s*\|/gm)]
     .map((m) => m[1]);
   if (!catalogRows.length) {
@@ -286,9 +250,7 @@ else {
   const unknown = catalogRows.filter((id) => !keys.has(id));
   if (unknown.length) {
     fail(
-      `${featuresDoc}: lista piezas que no están en el catálogo: ${
-        unknown.join(", ")
-      }`,
+      `${featuresDoc}: lista piezas que no están en el catálogo: ${unknown.join(", ")}`,
     );
   }
 }
@@ -314,9 +276,7 @@ else {
 
 // 5. Exports and versions of the published packages.
 const pkgDoc = "docs/package/README.md";
-const userText = Object.entries(text).filter(([f]) =>
-  f.startsWith("docs/users/")
-).map(([, t]) => t)
+const userText = Object.entries(text).filter(([f]) => f.startsWith("docs/users/")).map(([, t]) => t)
   .join("\n");
 const packages = [
   { dir: "zenith-backend", manifest: "deno.json" },
@@ -367,7 +327,8 @@ for (const f of linked) {
 // 7. No absolute local paths in what is versioned.
 const privatePath =
   /(file:\/\/\/|\/home\/[a-z]|\/media\/[a-z]|\/Users\/[A-Za-z]|\b[A-Z]:[\\/](?!Windows|Program Files)[A-Za-z])/;
-for (const f of [...allDocs, ...linked, "site/zudocs.config.json"]) {
+// `--write` may have removed generated pages listed at the start.
+for (const f of [...allDocs, ...linked, "site/zudocs.config.json"].filter((p) => exists(path(p)))) {
   const lines = read(f).split("\n");
   lines.forEach((l, i) => {
     if (privatePath.test(l)) fail(`${f}:${i + 1}: ruta absoluta local`);

@@ -43,6 +43,11 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
   `validate`, pero todavía no lo he aplicado contra una cuenta.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
+- **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**
+  - SurrealDB (`externalStores`), TEI (`vectordb`) y los proveedores de identidad de los clientes solo se han
+    probado con servidores falsos y claves generadas en la prueba;
+  - el servidor MCP no se ha probado con un cliente MCP real;
+  - la memoria de `agent-memory-engine` lo probará de punta a punta contra un Zenith local de esta rama.
 - **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox.
 
 ## Publicación

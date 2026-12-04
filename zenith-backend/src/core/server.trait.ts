@@ -67,7 +67,7 @@ export function withUsageMetering(
 /**
  * @barrits-trait ZenithCoreServer
  * @barrits-summary ZenithCoreServer
- * @barrits-provides getHandler, initKeys, mintInternalToken
+ * @barrits-provides getHandler, initKeys, mintInternalToken, api-key-manager
  * @barrits-consumes authentication, ratelimit, telemetry
  * @barrits-tags uses:billing-metering
  * @barrits-state serverInstance
@@ -76,7 +76,7 @@ export function withUsageMetering(
  */
 export const ServerTrait = createTraitDescriptor({
   name: "ZenithCoreServer",
-  provides: ["getHandler", "initKeys", "mintInternalToken"],
+  provides: ["getHandler", "initKeys", "mintInternalToken", "api-key-manager"],
   consumes: ["authentication", "ratelimit", "telemetry"],
   tags: ["uses:billing-metering"],
   state: ["serverInstance"],
@@ -97,6 +97,8 @@ export const ServerTrait = createTraitDescriptor({
         ?.store
     );
     return {
+      /** The app's API key manager once the handler is built (null before): customers' own keys use it (ADR-022). */
+      "api-key-manager": () => apiKeys?.manager ?? null,
       // Empty keys turn Zen-Internal-Token off: the boot passes them empty in production without Vault
       // (internalTokenPolicy in src/security/internal-token.ts).
       initKeys: (privateKey: string, publicKey: string, previousPublicKeys: string[] = []) => {

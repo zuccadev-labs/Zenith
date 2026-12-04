@@ -160,6 +160,18 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     () => import("./api-keys.ts"),
   ),
   command(
+    "tenants",
+    "Micro-apps",
+    "Clientes del servidor  list | create | suspend | activate | oauth | member",
+    () => import("./tenants.ts"),
+  ),
+  command(
+    "licenses",
+    "Micro-apps",
+    "Licencias de micro-apps y consumo  apps | list | grant | set | usage",
+    () => import("./licenses.ts"),
+  ),
+  command(
     "agent",
     "Seguridad",
     "Agentes del backend  list | get | run | chat",

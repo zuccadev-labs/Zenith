@@ -57,6 +57,10 @@ import { FeatureFlagsTrait } from "./featureflags/featureflags.trait.ts";
 import { TimeSeriesTrait } from "./timeseries/timeseries.trait.ts";
 import { WorkflowTrait } from "./workflow/workflow.trait.ts";
 import { TenantTrait } from "./tenant/tenant.trait.ts";
+import { MeteringTrait } from "./metering/metering.trait.ts";
+import { LicensesTrait } from "./licenses/licenses.trait.ts";
+import { McpTrait } from "./mcp/mcp.trait.ts";
+import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
 import { EnginePushTrait } from "./push/engine-push.trait.ts";
@@ -373,8 +377,40 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "multiTenant",
     group: "security",
     default: false,
-    summary: "Multi-tenant con aislamiento por fila",
+    summary:
+      "Clientes: a quién pertenece cada petición (key, miembro u OAuth del cliente) y sus propias keys",
     traits: [TenantTrait],
+  },
+  {
+    id: "metering",
+    group: "business",
+    default: false,
+    summary:
+      "Medición de todo el tráfico (sesiones, API keys y OAuth) con cuotas y CSV para facturar",
+    traits: [MeteringTrait],
+  },
+  {
+    id: "licenses",
+    group: "business",
+    default: false,
+    summary: "Licencias de micro-apps por cliente: planes, límites, vigencia y suspensión",
+    traits: [LicensesTrait],
+  },
+  {
+    id: "mcp",
+    group: "ai",
+    default: false,
+    summary: "Servidor MCP: funciones de Cloud Code como herramientas para agentes",
+    requires: ["http"],
+    traits: [McpTrait],
+  },
+  {
+    id: "externalStores",
+    group: "data",
+    default: false,
+    summary:
+      "Almacenes externos de las micro-apps (SurrealDB) con credenciales de mínimo privilegio",
+    traits: [ExternalStoresTrait],
   },
   {
     id: "compliance",

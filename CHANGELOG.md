@@ -9,6 +9,9 @@
 
 ### Security
 
+- `Zen-Tenant-Id` no longer sets the request's customer by itself: a key that belongs to a customer fixes it (a
+  header naming another is 403), master access may name one, and with `multiTenant` a signed-in user must be a
+  member.
 - LiveQuery: a `leave` caused by an ACL change no longer carries the object after the write (it leaked the fields
   that made it private); it names the object only. The session recheck also refreshes the subscriber's roles.
 - `/classes` reads open to anonymous callers (see Changed) only return objects whose ACL grants `*` read, never
@@ -56,6 +59,28 @@
 
 ### Added
 
+- Micro-apps on one shared Zenith (ADR-022), every part an optional piece, off by default:
+  - request gates: a piece publishes a `*-gate` capability and the router runs its `before`/`after` around every
+    route, after the route's own access check (they can refuse or annotate, never open);
+  - `multiTenant` rewritten: customers in `_Tenant` with members, suspension and per-customer OAuth (OIDC access
+    tokens verified against the provider's JWKS) on `/t/:tenantId/…`; customers' own keys at `/t/:tenantId/keys`
+    (scope `tenant:admin`, never wider than the creator, capped by the licenses' `maxKeys`, last admin kept);
+  - `licenses`: `Zen.Apps.define` declares a micro-app (functions, route prefixes, plans, `keyPolicy`); `_License`
+    per customer with plan, limits, status and validity; functions and routes of an unlicensed app answer 403
+    `license required: <app>`; Cloud Code receives `request.license`;
+  - `metering`: every request of a user, API key or OAuth token counted per customer, micro-app, subject,
+    operation and day as ok/error/denied (`_UsageDay`), monthly and per-minute quotas (429, code 155), `GET
+    /metering/usage` and `/metering/usage.csv`;
+  - `mcp`: stateless Streamable HTTP MCP server at `/mcp` and `/t/:tenantId/mcp`; Cloud Code functions that declare
+    `mcp` are tools, with the same access, licenses and metering as `/functions`; RFC 9728 metadata per customer;
+    Origin allow-list;
+  - `externalStores`: `Zen.Stores.get(name)` gives micro-apps an authenticated SurrealDB client (namespace user from
+    `ZENITH_STORE_<NAME>_USER`/`_PASS`, database per call, never root);
+  - `vectordb`: `createOpenAICompatibleEmbedProvider` (TEI, vLLM, OpenAI) and `ZENITH_EMBEDDINGS_*`, installed at
+    boot.
+- API keys can belong to a customer (`tenantId`, `zen api-keys create --tenant`); `ctx.principal` and
+  `request.principal` describe the caller (user, API key with its metadata, or OAuth). `Zen.Error(code, message)`.
+- `zen tenants` and `zen licenses` (including `usage --csv`).
 - Parse data parity (MongoDB): `{__type: "Date"}` values are stored as BSON dates and work in query constraints;
   `createdAt`/`updatedAt` are stored as dates and answered as ISO strings. GeoPoints are stored as GeoJSON with a
   `2dsphere` index (created when a GeoPoint field is declared, or by the first `$nearSphere`), so `$nearSphere`

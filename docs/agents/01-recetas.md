@@ -86,6 +86,39 @@ Sigue [Piezas por dentro](../development/01-piezas-por-dentro.md#añadir-una-pie
 **Comprueba:** 1, 2, 3, 5, 7 con `--write` antes, 8, 9. `deno task barrits build .` en `zenith-backend/` no debe
 añadir avisos a los 6 que explica [Piezas por dentro](../development/01-piezas-por-dentro.md#barrits-build).
 
+## Engancharse a cada petición
+
+Una pieza que necesita actuar antes o después de cada ruta (cuotas, licencias, medición) publica una compuerta; no
+edites `server.trait.ts` ni el router.
+
+| Archivo                      | Qué cambias                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| El trait de la pieza         | Una capacidad `<nombre>-gate` en `provides` y en lo que devuelve: `{ order, before?, after? }` (`core/gates.ts`) |
+| `zenith-backend/tests/unit/` | La prueba sobre `buildDynamicRouter`, como `micro-apps.test.ts`                                                  |
+
+- `before(g)` devuelve una `Response` para cortar la petición, o nada. Corre después del `access` de la ruta: solo
+  puede rechazar, nunca abrir.
+- `after(g, outcome)` no lanza ni espera: la respuesta ya está decidida.
+- `order`: el cliente 10, las licencias 100, las cuotas 200. Elige un hueco según lo que necesites que esté ya en
+  `g.ctx` (`tenantId`, `microApp`, `license`, `principal`).
+- Si tu ruta mide su propio trabajo, pon `ctx.skipMetering = true`; si su resultado es una denegación que no se ve en
+  el estado HTTP, pon `ctx.outcome = "denied"`.
+
+**Comprueba:** 1, 2, 3, 5, 7, 8.
+
+## Montar una micro-app
+
+Una micro-app no es una pieza: es Cloud Code sobre las piezas `multiTenant`, `licenses`, `metering`, `mcp` y
+`externalStores` ([Micro-apps](../users/20-micro-apps.md)). No le hagas rutas propias en el motor.
+
+- Declárala con `Zen.Apps.define({ id, functions, routes, plans, keyPolicy })`.
+- Sus funciones leen `req.tenantId`, `req.principal` y `req.license`, y responden 119 sin `tenantId`.
+- Las herramientas para agentes llevan `mcp: { description, inputSchema, annotations }` en el validador.
+- Sus límites propios (`maxRecords`…) los aplica ella con `req.license.limits`.
+- Lanza `new Zen.Error(119, …)` para una denegación: se mide como `denied` y MCP la devuelve como resultado.
+
+**Comprueba:** las pruebas de la micro-app contra un Zenith local con esas piezas encendidas.
+
 ## Añadir un comando de zen
 
 | Archivo                           | Qué cambias                                                                             |

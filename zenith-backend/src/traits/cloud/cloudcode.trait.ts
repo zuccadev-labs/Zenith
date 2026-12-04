@@ -20,6 +20,8 @@ import {
 } from "../../core/cloud.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
+import { outcomeOfCode } from "../../core/gates.ts";
+import type { ZenithPrincipal } from "../../core/types.ts";
 import { ZenithError } from "../../core/errors.ts";
 import {
   checkValidator,
@@ -209,6 +211,9 @@ export const CloudCodeTrait = createTraitDescriptor({
           headers: (context.headers as Record<string, string>) || {},
           auth: context.auth as { userId: string; roles: string[] } | undefined,
           installationId: context.installationId as string | undefined,
+          ...(context.principal ? { principal: context.principal as ZenithPrincipal } : {}),
+          ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
+          ...(context.license ? { license: context.license as Record<string, unknown> } : {}),
           log: {
             info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...args),
             error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...args),
@@ -329,6 +334,8 @@ export const CloudCodeTrait = createTraitDescriptor({
         return { jobStatusId, done };
       },
 
+      /** A function and its validator, local or global (mcp reads the tool declarations). */
+      entry: (name: string) => functionEntry(name),
       listFunctions: () => {
         const traitFns = Array.from(registeredFunctions.keys());
         const globalFns = _cloudCodeRegistry.listFunctions();
@@ -503,6 +510,9 @@ export const CloudCodeTrait = createTraitDescriptor({
               apiKey: !!ctx?.apiKey && !ctx?.user,
               ip: ctx?.clientIp,
               headers: Object.fromEntries(req.headers),
+              principal: ctx?.principal,
+              tenantId: ctx?.tenantId,
+              license: ctx?.license,
             });
             return json(200, { result });
           } catch (e: unknown) {
@@ -510,6 +520,8 @@ export const CloudCodeTrait = createTraitDescriptor({
             // function, or whatever code the function chose with response.error). Before, the code was used as
             // the HTTP status, and new Response() throws for 141.
             const err = e as { code?: number; message?: string };
+            // Metering tells a refusal (119, 101, 209) from a failure without changing the answer (gates.ts).
+            if (ctx) ctx.outcome = outcomeOfCode(err?.code);
             if (e instanceof CloudValidationError) {
               return json(400, { code: e.code, error: e.message });
             }

@@ -42,6 +42,7 @@ import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { startBackground, stopBackground } from "./core/lifecycle.ts";
+import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
@@ -89,9 +90,17 @@ export type {
 } from "./adapters/vectordb/qdrant.adapter.ts";
 export {
   createOllamaEmbedProvider,
+  createOpenAICompatibleEmbedProvider,
   createOpenAIEmbedProvider,
+  embedderFromConfig,
 } from "./traits/vectordb/vectordb.trait.ts";
-export type { EmbedFn } from "./traits/vectordb/vectordb.trait.ts";
+export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
+export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
+export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
+export type { CloudMcpTool } from "./core/cloud.ts";
+export type { ZenithPrincipal } from "./core/types.ts";
+export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";
+export { SurrealStore } from "./traits/stores/surrealdb.ts";
 // Zen-Internal-Token: mint and check outside the engine (a service holding the key from Vault).
 export {
   INTERNAL_TOKEN_MAX_LIFETIME_SEC,
@@ -242,7 +251,7 @@ export type {
 } from "./traits/agents/agent.orchestrator.trait.ts";
 export { FEATURE_FLAGS, PLAN_LIMITS } from "./traits/featureflags/featureflags.trait.ts";
 export type { Plan, PlanLimits } from "./traits/featureflags/featureflags.trait.ts";
-export type { TenantConfig } from "./traits/tenant/tenant.trait.ts";
+export type { KeyPolicy, KeyRequest, Tenant, TenantOAuth } from "./traits/tenant/tenant.trait.ts";
 export type {
   AuditEntry,
   DataClassification,
@@ -637,6 +646,28 @@ export async function createZenithApp(
         production: productionMode,
       });
       if (targets.length) console.log(`[ZenithBoot] Telemetry shipping: ${targets.join(", ")}`);
+    }
+
+    // Micro-apps on one Zenith (ADR-022): each piece takes its configuration only when it is on.
+    const tenantCap = engineCaps["tenant"] as {
+      configure?: (o: { publicServerURL?: string }) => void;
+    } | undefined;
+    tenantCap?.configure?.({ publicServerURL: config.publicServerURL });
+    (engineCaps["mcp"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.mcp ?? {},
+    );
+    const stores = engineCaps["external-stores"] as
+      | { configure?: (s: unknown) => Promise<string[]> }
+      | undefined;
+    if (stores?.configure) {
+      // A missing or refused credential stops the boot (external-stores.trait.ts).
+      const names = await stores.configure(config.stores ?? {});
+      if (names.length) console.log(`[ZenithBoot] External stores: ${names.join(", ")}`);
+    }
+    const vectordb = engineCaps["vectordb"] as { setEmbedder?: (e: unknown) => void } | undefined;
+    if (vectordb?.setEmbedder) {
+      const embedder = embedderFromConfig(config.vectordb?.embedder);
+      if (embedder) vectordb.setEmbedder(embedder);
     }
 
     // Background work (webhook deliveries…) starts once, with the data adapters connected.

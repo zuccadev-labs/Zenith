@@ -29,6 +29,129 @@
   ],
   "item": [
     {
+      "name": "MCP",
+      "item": [
+        {
+          "name": "Metadatos del recurso protegido (RFC 9728)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/.well-known/oauth-protected-resource/t/:tenantId/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                ".well-known",
+                "oauth-protected-resource",
+                "t",
+                ":tenantId",
+                "mcp"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Servidor MCP (Streamable HTTP, sin estado)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Responde 405: el servidor no abre flujo SSE",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Servidor MCP de un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "mcp"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Responde 405: el servidor no abre flujo SSE",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "mcp"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Agent Orchestrator",
       "item": [
         {
@@ -2077,6 +2200,141 @@
       ]
     },
     {
+      "name": "Licenses",
+      "item": [
+        {
+          "name": "Lista las licencias",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/licenses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "licenses"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una licencia",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/licenses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "licenses"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las micro-apps declaradas y sus planes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/licenses/apps",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "licenses",
+                "apps"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia una licencia",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/licenses/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "licenses",
+                ":id"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Licencias de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/licenses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "licenses"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "LiveQuery",
       "item": [
         {
@@ -2263,6 +2521,65 @@
               "path": [
                 "media",
                 ":roomId"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Metering",
+      "item": [
+        {
+          "name": "Consumo de un mes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/metering/usage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metering",
+                "usage"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consumo de un mes en CSV, para facturar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/metering/usage.csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metering",
+                "usage.csv"
               ]
             }
           },
@@ -3060,7 +3377,80 @@
       "name": "Tenant",
       "item": [
         {
-          "name": "Crea un tenant",
+          "name": "Lista las API keys de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "keys"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una API key del cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "keys"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoca una API key del cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/keys/:keyId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "keys",
+                ":keyId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea un cliente",
           "request": {
             "method": "POST",
             "header": [
@@ -3086,7 +3476,7 @@
           "response": []
         },
         {
-          "name": "Lista los tenants",
+          "name": "Lista los clientes",
           "request": {
             "method": "GET",
             "header": [
@@ -3112,7 +3502,7 @@
           "response": []
         },
         {
-          "name": "Lee un tenant",
+          "name": "Lee un cliente",
           "request": {
             "method": "GET",
             "header": [
@@ -3133,6 +3523,90 @@
               "path": [
                 "tenants",
                 ":tenantId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/:tenantId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                ":tenantId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Añade un usuario a un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita un usuario de un cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/:tenantId/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                ":tenantId",
+                "members",
+                ":userId"
               ]
             }
           },
