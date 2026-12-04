@@ -23,6 +23,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
+import { wireJson } from "../../core/trait-utils.ts";
 import { type DataOperation, dataScope, missingKeyScope } from "../../security/api-keys/scopes.ts";
 import {
   aclAllows,
@@ -94,13 +95,16 @@ export const MAX_INCLUDED_OBJECTS = 2000;
 /** Stages of one `/aggregate` pipeline. */
 export const MAX_AGGREGATE_STAGES = 20;
 
+/** Objects `DELETE /purge/:className` reads per round. */
+const PURGE_PAGE = 500;
+
 const isPointer = (p: unknown): p is { className: string; objectId: string } =>
   !!p && typeof p === "object" && typeof (p as Doc).className === "string" &&
   typeof (p as Doc).objectId === "string" && (p as Doc).__type !== "Relation";
 
 const forbidden = (msg: string) => new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 403);
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), {
+  new Response(wireJson(body), {
     status,
     headers: { "content-type": "application/json", ...headers },
   });
@@ -693,6 +697,30 @@ export const RestCrudTrait = createTraitDescriptor({
       },
 
       /**
+       * Parse `DELETE /purge/:className`, master key only: deletes every object of the class and keeps the class,
+       * its schema and its indexes. No triggers run and LiveQuery says nothing, as in Parse. Server classes
+       * (`_User`, `_Role`, `_Session`…) are refused: Zenith keeps its own state in them.
+       */
+      purge: async (className: string, ctx: any) => {
+        if (!callerOf(ctx).master) throw forbidden("purge needs the master key.");
+        clientClassName(className);
+        if (isServerClass(className)) {
+          throw forbidden(`${className} is a server class and cannot be purged.`);
+        }
+        let deleted = 0;
+        for (;;) {
+          const rows = await db.find(className, {}, { limit: PURGE_PAGE });
+          if (!rows.length) break;
+          for (const r of rows) await db.delete(className, String(r.objectId));
+          deleted += rows.length;
+        }
+        if (deleted) {
+          console.info(`[crud] purge ${className}: ${deleted} objects deleted`);
+        }
+        return {};
+      },
+
+      /**
        * Parse `GET /aggregate/:className`, master key only (as in Parse Server): `distinct=<field>` with an optional
        * `where`, or `pipeline` (a JSON array of stages; `$match` takes a Parse where, `$group` names its key
        * `objectId`). Stages that write (`$out`, `$merge`) are refused. The database stops it after its time limit.
@@ -999,6 +1027,19 @@ export const RestCrudTrait = createTraitDescriptor({
         },
         handler: async (req: Request, ctx: any) =>
           json(await traitApi.aggregate(p(ctx).className, queryOf(req), ctx)),
+      },
+      {
+        method: "DELETE" as const,
+        path: "/purge/:className",
+        // Master key only, as in Parse Server (no `access`).
+        _openapi: {
+          summary: "Borra todos los objetos de una clase",
+          description:
+            "La clase, su esquema y sus índices se quedan. No corren triggers. Solo con la master key; las clases del servidor (`_User`, `_Role`…) no se vacían.",
+          parameters: [classParam],
+        },
+        handler: async (_req: Request, ctx: any) =>
+          json(await traitApi.purge(p(ctx).className, ctx)),
       },
       {
         method: "POST" as const,

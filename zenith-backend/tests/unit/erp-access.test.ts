@@ -22,7 +22,7 @@ Deno.test("erp: the customer reads its orders and invoices; others get a 404", a
     items: [{ qty: 2, price: 5 }],
   });
   assertEquals(order.status, 201);
-  assertEquals(order.body.ACL, { c1: { r: true } });
+  assertEquals(order.body.ACL, { c1: { read: true } });
   const purchase = (await call(master, "POST", "/zen/erp/orders", {
     type: "purchase",
     supplier: userPtr("s1"),

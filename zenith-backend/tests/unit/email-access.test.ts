@@ -94,7 +94,7 @@ Deno.test("email: sends file into threads with the channel's ACL; others see not
     body: "Hello",
   });
   assertEquals(sent.status, 201, JSON.stringify(sent.body));
-  assertEquals(sent.body.ACL, { u1: { r: true, w: true } });
+  assertEquals(sent.body.ACL, { u1: { read: true, write: true } });
   const threadId = sent.body.threadId;
   assertEquals(db.rows.MessageThread[0].ACL, { u1: { r: true, w: true } });
   assertEquals(

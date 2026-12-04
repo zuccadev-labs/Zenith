@@ -10,9 +10,45 @@
 
 // ─── Respuestas HTTP estandarizadas (Parse Server compat) ─────────────────────
 
+// ─── Wire format ──────────────────────────────────────────────────────────────
+
+const ACL_PERMS: Record<string, "read" | "write"> = {
+  r: "read",
+  w: "write",
+  read: "read",
+  write: "write",
+};
+
+/**
+ * An ACL as Parse sends it (`{"*": {"read": true}}`) from the stored shape (`{"*": {"r": true}}`). Anything that
+ * is not an ACL of either shape is returned unchanged, so a Cloud Code result with its own `ACL` field survives.
+ */
+export function wireAcl(acl: unknown): unknown {
+  if (!acl || typeof acl !== "object" || Array.isArray(acl)) return acl;
+  const out: Record<string, Record<string, boolean>> = {};
+  for (const [who, perm] of Object.entries(acl)) {
+    if (!perm || typeof perm !== "object" || Array.isArray(perm)) return acl;
+    const e: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(perm)) {
+      if (!Object.hasOwn(ACL_PERMS, k) || typeof v !== "boolean") return acl;
+      if (v) e[ACL_PERMS[k]] = true;
+    }
+    out[who] = e;
+  }
+  return out;
+}
+
+/** `JSON.stringify` replacer that writes every `ACL` field in the Parse shape. */
+export function wireReplacer(key: string, value: unknown): unknown {
+  return key === "ACL" ? wireAcl(value) : value;
+}
+
+/** A body as the client reads it: JSON, with ACLs in the Parse shape. */
+export const wireJson = (body: unknown): string => JSON.stringify(body, wireReplacer);
+
 /** 200/201/204 con JSON body */
 export function jsonRes(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response(wireJson(body), {
     status,
     headers: { "content-type": "application/json" },
   });

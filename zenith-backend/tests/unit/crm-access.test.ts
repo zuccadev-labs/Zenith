@@ -28,7 +28,7 @@ Deno.test("crm: the owner and the ACL are the server's; derived fields are refus
   const res = await call(user("u1"), "POST", "/zen/crm/contacts", contact());
   assertEquals(res.status, 201);
   assertEquals(res.body.owner.objectId, "u1");
-  assertEquals(res.body.ACL, { u1: { r: true, w: true } });
+  assertEquals(res.body.ACL, { u1: { read: true, write: true } });
 
   for (
     const forged of [
@@ -47,7 +47,7 @@ Deno.test("crm: the owner and the ACL are the server's; derived fields are refus
     ...contact("Bea"),
     ACL: { u2: { read: true } },
   });
-  assertEquals(shared.body.ACL, { u2: { r: true }, u1: { r: true, w: true } });
+  assertEquals(shared.body.ACL, { u2: { read: true }, u1: { read: true, write: true } });
   assertEquals(
     (await call(user("u2"), "GET", `/zen/crm/contacts/${shared.body.objectId}`)).status,
     200,
@@ -65,7 +65,7 @@ Deno.test("crm: the owner and the ACL are the server's; derived fields are refus
     ownerId: "u3",
   });
   assertEquals(byMaster.status, 201);
-  assertEquals(byMaster.body.ACL, { u3: { r: true, w: true } });
+  assertEquals(byMaster.body.ACL, { u3: { read: true, write: true } });
   assertEquals(
     (await call(user("u3"), "GET", `/zen/crm/deals/${byMaster.body.objectId}`)).status,
     200,
@@ -182,7 +182,7 @@ Deno.test("crm: a lead points at a readable contact; qualify and convert need wr
   );
   const conv = await call(user("u1"), "POST", `/zen/crm/leads/${id}/convert`, { dealTitle: "Won" });
   assertEquals(conv.status, 200);
-  assertEquals(conv.body.deal.ACL, { u1: { r: true, w: true } });
+  assertEquals(conv.body.deal.ACL, { u1: { read: true, write: true } });
   assertEquals((await call(user("u1"), "GET", `/zen/crm/leads/${id}`)).body.stage, "won");
   assertEquals(
     (await call(user("u2"), "GET", `/zen/crm/deals/${conv.body.deal.objectId}`)).status,

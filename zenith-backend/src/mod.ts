@@ -97,6 +97,7 @@ export {
 export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
+export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
 export type { CloudMcpTool } from "./core/cloud.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
 export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";

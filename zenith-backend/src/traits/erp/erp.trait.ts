@@ -22,7 +22,7 @@ import { accessOf, listQuery, readQuery, recordFor } from "../rest/owned-records
 import { aclFor, userIdOf } from "../rest/owned-records-migration.ts";
 
 export { ERP_ORDER_CLASS };
-import { defineTraitClasses, errRes } from "../../core/trait-utils.ts";
+import { defineTraitClasses, errRes, wireJson } from "../../core/trait-utils.ts";
 
 // ─── Schemas ERP (fuente de verdad única) ─────────────────────────────────────
 
@@ -149,7 +149,7 @@ function matchPath(pattern: string, url: string): Record<string, string> | null 
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response(wireJson(body), {
     status,
     headers: { "content-type": "application/json" },
   });

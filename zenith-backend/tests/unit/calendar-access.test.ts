@@ -32,7 +32,7 @@ Deno.test("calendar: a user's channel is its own and its credentials never come 
   const ch = await channelOf(call, "u1");
   assertEquals(ch.credentials, undefined);
   assertEquals(ch.createdBy.objectId, "u1");
-  assertEquals(ch.ACL, { u1: { r: true, w: true } });
+  assertEquals(ch.ACL, { u1: { read: true, write: true } });
   assertEquals(db.rows.CalendarChannel[0].credentials, { refreshToken: "secret-token" });
   assertEquals(
     (await call(user("u1"), "POST", "/zen/calendar/channels", {
@@ -83,7 +83,7 @@ Deno.test("calendar: events and slots carry the channel's ACL; another user's ar
     endAt: future(2),
   });
   assertEquals(ev.status, 201);
-  assertEquals(ev.body.ACL, { u1: { r: true, w: true } });
+  assertEquals(ev.body.ACL, { u1: { read: true, write: true } });
   const id = ev.body.objectId;
 
   // Not in someone else's channel, and not with server fields.
@@ -133,7 +133,7 @@ Deno.test("calendar: events and slots carry the channel's ACL; another user's ar
     startAt: future(5),
     endAt: future(6),
   });
-  assertEquals(slot.body.ACL, { u1: { r: true, w: true } });
+  assertEquals(slot.body.ACL, { u1: { read: true, write: true } });
   assertEquals(
     (await call(user("u2"), "GET", `/zen/calendar/channels/${ch.objectId}/slots`)).status,
     404,
@@ -153,7 +153,7 @@ Deno.test("calendar: events and slots carry the channel's ACL; another user's ar
   const booked = await call(master, "POST", `/zen/calendar/slots/${slot.body.objectId}/book`, {
     email: "x@example.test",
   });
-  assertEquals(booked.body.event.ACL, { u1: { r: true, w: true } });
+  assertEquals(booked.body.event.ACL, { u1: { read: true, write: true } });
 
   // iCal feeds: the channel's owner only (the feed itself is checked below, through the API).
   assertEquals(

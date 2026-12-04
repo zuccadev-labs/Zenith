@@ -23,6 +23,7 @@ import { denied } from "../../core/router.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { ZenithError } from "../../core/errors.ts";
+import { wireJson } from "../../core/trait-utils.ts";
 import {
   checkValidator,
   CloudValidationError,
@@ -170,7 +171,9 @@ export const CloudCodeTrait = createTraitDescriptor({
             master: ctx?.master === true,
             request: req,
           });
-          return out instanceof Response ? out : Response.json(out ?? null);
+          return out instanceof Response ? out : new Response(wireJson(out ?? null), {
+            headers: { "content-type": "application/json" },
+          });
         },
       });
     };
@@ -499,7 +502,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           if (refusal) return refusal;
           const body = await req.json().catch(() => ({}));
           const json = (status: number, payload: unknown) =>
-            new Response(JSON.stringify(payload), {
+            new Response(wireJson(payload), {
               status,
               headers: { "content-type": "application/json" },
             });

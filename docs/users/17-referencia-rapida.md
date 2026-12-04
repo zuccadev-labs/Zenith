@@ -122,9 +122,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 262 rutas.
-De ellas, 114 son `master`, 120 son `user` y 28 son públicas.
-La especificación de este sitio describe 327 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 266 rutas.
+De ellas, 117 son `master`, 120 son `user` y 29 son públicas.
+La especificación de este sitio describe 331 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

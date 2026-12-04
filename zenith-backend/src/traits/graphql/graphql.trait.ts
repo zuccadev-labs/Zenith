@@ -19,6 +19,7 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError } from "../../core/errors.ts";
 import { MAX_BATCH } from "../rest/crud.guard.ts";
+import { wireJson } from "../../core/trait-utils.ts";
 
 /** Longest query text accepted. */
 export const MAX_QUERY_LENGTH = 32 * 1024;
@@ -71,7 +72,7 @@ export const GENERIC_TYPE_DEFS = /* GraphQL */ `
 `;
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
+  new Response(wireJson(body), {
     status,
     headers: { "content-type": "application/json" },
   });

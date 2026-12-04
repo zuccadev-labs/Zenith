@@ -76,7 +76,7 @@ Deno.test({
         body: { name: "Cliente", email: "cliente@example.test" },
       });
       assertEquals(c.status, 201, JSON.stringify(c.body));
-      assertEquals(c.body.ACL, { [ana.id]: { r: true, w: true } });
+      assertEquals(c.body.ACL, { [ana.id]: { read: true, write: true } });
       assertEquals(
         (await call("POST", "/zen/crm/contacts", {
           token: ana.token,

@@ -258,9 +258,22 @@ await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 
 `Zen.DB` no pasa por `/classes`: no comprueba el CLP, no pone un ACL por defecto ni corre los triggers. Un `insert`
 sin `ACL` crea un objeto público, y el ACL se escribe con las claves cortas con que se guarda (`r` y `w`, no `read` y
-`write`).
+`write`). Las respuestas a los clientes lo devuelven con `read` y `write`.
 
 :::
+
+## Parámetros de la app: `Zen.Config`
+
+Los mismos parámetros que lee `GET /config` y cambia `PUT /config` con la master key (la pieza `parseConfig`):
+
+```ts
+const welcome = await Zen.Config.get("welcome"); // uno
+const all = await Zen.Config.get(); // todos, también los que solo ve la master key
+await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, { masterKeyOnly: { apiSecret: true } });
+```
+
+Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que lo hace, y en las demás en 5
+segundos como mucho.
 
 ## Relacionado
 
