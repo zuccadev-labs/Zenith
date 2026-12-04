@@ -63,9 +63,8 @@ export async function run(argv: string[]): Promise<void> {
       if (!results.length) return void console.log("No hay clientes.");
       for (const t of results) {
         console.log(
-          `${t.tenantId}  ${t.status.padEnd(9)}  ${t.name}${
-            t.oauth?.issuer ? `  OAuth: ${t.oauth.issuer}` : ""
-          }`,
+          // Whether the customer signs in with its identity provider; the details are in --json.
+          `${t.tenantId}  ${t.status.padEnd(9)}  ${t.name}${t.oauth ? "  con OAuth" : ""}`,
         );
       }
       return;
