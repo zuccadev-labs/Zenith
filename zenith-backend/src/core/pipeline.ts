@@ -363,10 +363,29 @@ export function extractContext(
       }
     }
 
+    // The request's customer (ADR-022). A key that belongs to one fixes it, and a header naming another is
+    // refused; otherwise only master access may name one. A signed-in user's is checked by the multiTenant piece.
+    const requestedTenantId = headers.get("Zen-Tenant-Id")?.trim() || undefined;
+    const keyTenant = authenticatedByApiKey ? apiKeyCtx?.record?.tenantId : undefined;
+    if (keyTenant && requestedTenantId && requestedTenantId !== keyTenant) {
+      throw new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "This API key belongs to another tenant.",
+        403,
+      );
+    }
+    const masterAccess = isMasterKeyValid ||
+      (authenticatedByApiKey &&
+        (apiKeyCtx?.scopes ?? apiKeyCtx?.record?.scopes ?? []).includes("*"));
+    const tenantId = keyTenant ?? (masterAccess ? requestedTenantId : undefined);
+
     return {
       clientIp: resolvedClientIp,
+      // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
+      // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
-        url.searchParams.get("appId") ?? "",
+        url.searchParams.get("appId") ??
+        (authenticatedByApiKey ? apiKeyCtx?.record?.appId : undefined) ?? "",
       masterKey: isMasterKeyValid ? true : undefined,
       apiKey: authenticatedByApiKey && apiKeyCtx?.record
         ? {
@@ -377,6 +396,8 @@ export function extractContext(
           name: apiKeyCtx.record.name,
           scopes: apiKeyCtx.scopes ?? apiKeyCtx.record.scopes,
           rateLimit: apiKeyCtx.record.rateLimit,
+          ...(apiKeyCtx.record.tenantId ? { tenantId: apiKeyCtx.record.tenantId } : {}),
+          metadata: apiKeyCtx.record.metadata ?? {},
         }
         : undefined,
       // Solo marcamos `apiKeyRejected` si la request NO se autenticó por API key
@@ -390,7 +411,8 @@ export function extractContext(
         undefined,
       installationId: headers.get("Zen-Installation-Id") ??
         headers.get("X-Parse-Installation-Id") ?? undefined,
-      tenantId: headers.get("Zen-Tenant-Id") ?? undefined,
+      tenantId,
+      requestedTenantId,
       workspaceId: headers.get("Zen-Workspace-Id") ?? undefined,
       javascriptKey: headers.get("Zen-JavaScript-Key") ?? headers.get("X-Parse-JavaScript-Key") ??
         undefined,
@@ -427,9 +449,14 @@ export function getCORSHeaders(allowedOrigin = "*"): Record<string, string> {
 /**
  * Paso 3: Valida que el appId sea correcto para esta instancia.
  */
-export function validateAppId(validAppId: string): PipelineStep {
+export function validateAppId(
+  validAppId: string,
+  /** Routes that serve clients which cannot send the app header (MCP, RFC 9728 metadata): they get this app. */
+  appIdOptional: (req: Request) => boolean = () => false,
+): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     const url = new URL(req.url);
+    if (!ctx.appId && appIdOptional(req)) return { ...ctx, appId: validAppId };
     if (url.pathname.endsWith("/openapi.json") || url.pathname.endsWith("/swagger")) {
       return ctx; // Bypass validation for OpenAPI docs
     }

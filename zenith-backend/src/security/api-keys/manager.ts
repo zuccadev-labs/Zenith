@@ -216,6 +216,7 @@ export class ApiKeyManager {
         requestsPerMinute: opts.requestsPerMinute ?? DEFAULT_RATE_LIMITS[opts.prefix],
       },
       metadata: opts.metadata ?? {},
+      ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
     };
 
     await this.store.put(record);
@@ -315,6 +316,7 @@ export class ApiKeyManager {
         : {}),
       ...(old.allowedIps?.length ? { allowedIps: old.allowedIps } : {}),
       metadata: { ...old.metadata, rotatedFrom: oldId },
+      ...(old.tenantId ? { tenantId: old.tenantId } : {}),
     });
 
     const grace = opts.gracePeriodMs ?? 24 * 60 * 60 * 1000; // 24h

@@ -7,9 +7,17 @@
  * Compatible con el URLPattern API nativo de Deno.
  */
 
-import type { ZenithRequestContext } from "./types.ts";
+import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { zenithContext } from "./context.ts";
+import {
+  classify,
+  collectGates,
+  type GateContext,
+  type RequestGate,
+  runAfter,
+  runBefore,
+} from "./gates.ts";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -50,6 +58,8 @@ export interface RouteDefinition {
   feature?: string;
   /** Largest body the route reads, if not the router's (body-limit.ts); `"own"` when the handler bounds it. */
   maxBodyBytes?: BodyLimit;
+  /** Clients of this route may omit the app header (route-collection.ts, TraitRoute.appIdOptional). */
+  appIdOptional?: boolean;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -67,6 +77,33 @@ export function callerFields(
   if (!userId) return { master: isMaster(ctx) };
   const roles = [...new Set([...(ctx.auth?.roles ?? []), ...(ctx.auth?.groups ?? [])])].map(String);
   return { master: isMaster(ctx), user: { objectId: userId, id: userId, roles } };
+}
+
+/**
+ * Who calls, whatever the credential (ADR-022): what Cloud Code receives as `request.principal` and what the
+ * gates meter. A principal already set (a customer's OAuth token, multiTenant) is kept.
+ */
+export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefined {
+  if (ctx.principal) return ctx.principal;
+  if (ctx.masterKey === true) return { kind: "master" };
+  if (ctx.auth?.userId) {
+    return {
+      kind: "user",
+      userId: ctx.auth.userId,
+      roles: callerFields(ctx).user?.roles ?? [],
+      ...(ctx.tenantId ? { tenantId: ctx.tenantId } : {}),
+    };
+  }
+  if (ctx.apiKey) {
+    return {
+      kind: "apiKey",
+      keyId: ctx.apiKey.id,
+      scopes: ctx.apiKey.scopes,
+      metadata: ctx.apiKey.metadata ?? {},
+      ...(ctx.apiKey.tenantId ? { tenantId: ctx.apiKey.tenantId } : {}),
+    };
+  }
+  return undefined;
 }
 
 const forbidden = (error: string): Response =>
@@ -114,10 +151,16 @@ export class ZenithRouter {
    * @param isEnabled Runtime state of features (runtime-features.ts); without it every route is on.
    * @param maxBodyBytes Largest request body a route reads unless it declares its own (body-limit.ts).
    */
+  /**
+   * @param gates The request gates of the composed pieces (gates.ts), read once on the first request.
+   */
   constructor(
     private readonly isEnabled: (feature: string) => boolean = () => true,
     private readonly maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES,
+    private readonly gates: () => RequestGate[] = () => [],
   ) {}
+
+  private gateList?: RequestGate[];
 
   on(
     method: HttpMethod | "*",
@@ -127,6 +170,7 @@ export class ZenithRouter {
     scope?: RouteScope,
     feature?: string,
     maxBodyBytes?: BodyLimit,
+    opts: { appIdOptional?: boolean } = {},
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
@@ -141,6 +185,7 @@ export class ZenithRouter {
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
       ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
+      ...(opts.appIdOptional ? { appIdOptional: true } : {}),
     });
     return this;
   }
@@ -208,6 +253,11 @@ export class ZenithRouter {
     return this.resolve(method, pathname)?.route.pattern.pathname;
   }
 
+  /** Whether the route of this request lets clients omit the app header (an MCP client sends only Authorization). */
+  appIdOptional(method: string, pathname: string): boolean {
+    return this.resolve(method, pathname)?.route.appIdOptional === true;
+  }
+
   /**
    * Retorna un RouteHandler unificado compatible con el pipeline.
    * Se registrarán primero las rutas más específicas.
@@ -218,19 +268,62 @@ export class ZenithRouter {
       const found = this.resolve(req.method, url.pathname);
       if (found) {
         const { route, match } = found;
-        // Inyectar params en el contexto
-        const refusal = denied(route.access, ctx, route.scope);
-        if (refusal) return refusal;
+        const started = performance.now();
+        const gates = this.gateList ??= this.gates();
         const params = (match.pathname.groups ?? {}) as Record<string, string>;
-        const enrichedCtx = { ...ctx, params, ...callerFields(ctx) };
-        // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
-        const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
-        // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
-        // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
-        return await zenithContext.run(
-          { appId: ctx.appId, auth: ctx.auth },
-          () => route.handler(bounded, enrichedCtx),
-        );
+        const principal = principalOf(ctx);
+        const enrichedCtx: Record<string, unknown> = {
+          ...ctx,
+          params,
+          ...callerFields(ctx),
+          ...(principal ? { principal } : {}),
+        };
+        const g: GateContext = {
+          req,
+          ctx: enrichedCtx,
+          route: { method: req.method, path: route.pattern.pathname, access: route.access },
+          ...(route.pattern.pathname.startsWith("/functions/") && params.functionName
+            ? { functionName: params.functionName }
+            : {}),
+        };
+        const finish = (res: Response): Response => {
+          if (gates.length) {
+            runAfter(gates, g, {
+              status: res.status,
+              result: classify(res.status, enrichedCtx.outcome),
+              durationMs: performance.now() - started,
+            });
+          }
+          return res;
+        };
+        const refusal = denied(route.access, ctx, route.scope);
+        if (refusal) return finish(refusal);
+        // Gates (licenses, quotas) run after the route's access: they can refuse, never open.
+        if (gates.length) {
+          const cut = await runBefore(gates, g);
+          if (cut) return finish(cut);
+        }
+        try {
+          // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
+          const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
+          // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
+          // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
+          return finish(
+            await zenithContext.run(
+              { appId: ctx.appId, auth: ctx.auth },
+              () => route.handler(bounded, enrichedCtx as unknown as ZenithRequestContext),
+            ),
+          );
+        } catch (e) {
+          if (gates.length) {
+            runAfter(gates, g, {
+              status: 500,
+              result: "error",
+              durationMs: performance.now() - started,
+            });
+          }
+          throw e;
+        }
       }
       // 404 si no hay match
       return new Response(
@@ -268,6 +361,7 @@ export function buildDynamicRouter(
   const router = new ZenithRouter(
     features ? (id) => features.isEnabled(id) : undefined,
     opts.maxBodyBytes,
+    () => collectGates(deps.traits || deps),
   );
   void features?.start();
 
@@ -297,6 +391,7 @@ export function buildDynamicRouter(
       route.scope,
       features?.featureOf(provider),
       route.maxBodyBytes as BodyLimit | undefined,
+      { appIdOptional: route.appIdOptional === true },
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }

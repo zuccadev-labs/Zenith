@@ -31,6 +31,8 @@ Deno.test("registry: one barrits trait per command, aliases, generated help", ()
       "compile",
       "plugins-lock",
       "api-keys",
+      "tenants",
+      "licenses",
       "agent",
       "generate",
       "plugin",
@@ -334,6 +336,102 @@ Deno.test("api-keys: talks to /zen/api-keys on the server", async () => {
     assertEquals(seen[0].headers.get("x-parse-application-id"), "app1");
     assertEquals(seen[0].headers.get("x-parse-master-key"), "k".repeat(64));
     assertEquals(await main(["api-keys", "create"]), 1, "--name is required");
+  });
+});
+
+Deno.test("tenants and licenses: customers, licenses and usage through the server (ADR-022)", async () => {
+  await withFakeServer((req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/tenants" && req.method === "POST") return { tenantId: "acme" };
+    if (path === "/licenses" && req.method === "POST") {
+      return { objectId: "L1", tenantId: "acme", app: "memory", plan: "starter" };
+    }
+    if (path === "/metering/usage") {
+      return {
+        month: "2026-12",
+        totals: { ok: 2, error: 1, denied: 1, billable: 3 },
+        byOperation: {},
+      };
+    }
+    if (path === "/zen/api-keys") {
+      return {
+        key: "sk_live_x",
+        record: { id: "k", prefix: "sk", env: "live", appId: "app1", scopes: [], tenantId: "acme" },
+      };
+    }
+    return { results: [], plan: "pro", status: "active" };
+  }, async (seen) => {
+    assertEquals(await main(["tenants", "create", "--id", "acme", "--name", "Acme"]), 0);
+    assertEquals(await main(["tenants", "suspend", "--id", "acme"]), 0);
+    assertEquals(
+      await main([
+        "tenants",
+        "oauth",
+        "--id",
+        "acme",
+        "--issuer",
+        "https://login.acme.test",
+        "--scopes",
+        "memory",
+      ]),
+      0,
+    );
+    assertEquals(await main(["tenants", "member", "--id", "acme", "--user", "u1"]), 0);
+    assertEquals(
+      await main([
+        "api-keys",
+        "create",
+        "--name",
+        "admin",
+        "--tenant",
+        "acme",
+        "--scopes",
+        "tenant:admin",
+        "--metadata",
+        '{"memory":{"admin":true}}',
+      ]),
+      0,
+    );
+    assertEquals(
+      await main([
+        "licenses",
+        "grant",
+        "--tenant",
+        "acme",
+        "--app",
+        "memory",
+        "--plan",
+        "starter",
+        "--limits",
+        '{"maxRecords":5}',
+      ]),
+      0,
+    );
+    assertEquals(await main(["licenses", "set", "--id", "L1", "--plan", "pro"]), 0);
+    assertEquals(await main(["licenses", "usage", "--month", "2026-12", "--tenant", "acme"]), 0);
+    assertEquals(seen.map((s) => `${s.method} ${s.path}`), [
+      "POST /tenants",
+      "PUT /tenants/acme",
+      "PUT /tenants/acme",
+      "POST /tenants/acme/members",
+      "POST /zen/api-keys",
+      "POST /licenses",
+      "PUT /licenses/L1",
+      "GET /metering/usage",
+    ]);
+    assertEquals((seen[1].body as { status: string }).status, "suspended");
+    assertEquals((seen[2].body as any).oauth, {
+      issuer: "https://login.acme.test",
+      scopes: ["memory"],
+    });
+    assertEquals((seen[4].body as any).tenantId, "acme");
+    assertEquals((seen[4].body as any).metadata, { memory: { admin: true } });
+    assertEquals((seen[5].body as any).limits, { maxRecords: 5 });
+    assertEquals(
+      await main(["licenses", "grant", "--tenant", "acme"]),
+      1,
+      "--app and --plan are required",
+    );
   });
 });
 

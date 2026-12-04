@@ -1,5 +1,5 @@
 /**
- * Vector database for semantic search and RAG: pluggable embedders (Ollama, OpenAI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.
+ * Vector database for semantic search and RAG: pluggable embedders (Ollama, any OpenAI-compatible server such as TEI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -35,24 +35,92 @@ export const createOllamaEmbedProvider: createOllamaEmbedProvider = (config = {}
   };
 };
 
+/** Options of {@link createOpenAICompatibleEmbedProvider}. */
+export interface OpenAICompatibleEmbedConfig {
+  /** Base URL of the server: `https://api.openai.com`, or a self-hosted TEI or vLLM (`http://tei:80`). */
+  baseURL: string;
+  model: string;
+  /** Bearer token, if the server asks for one. Never logged. */
+  apiKey?: string;
+  /** Output dimensions, for models that can shorten their vectors. */
+  dimensions?: number;
+  /** Per-request timeout, ms (30 s by default). */
+  timeoutMs?: number;
+}
+
 /**
- * Embedder backed by the OpenAI embeddings API (`POST https://api.openai.com/v1/embeddings`).
+ * Embedder for any server with the OpenAI embeddings API (`POST {baseURL}/v1/embeddings`): OpenAI, Hugging Face
+ * Text Embeddings Inference (`BAAI/bge-m3`…), vLLM. A non-2xx answer or a reply without a vector throws, naming the
+ * status but never the key.
+ */
+export function createOpenAICompatibleEmbedProvider(config: OpenAICompatibleEmbedConfig): EmbedFn {
+  if (!/^https?:\/\//.test(config.baseURL ?? "")) {
+    throw new Error("embeddings: baseURL must be http(s)://");
+  }
+  if (!config.model) throw new Error("embeddings: model is required");
+  const url = `${config.baseURL.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1/embeddings`;
+  return async (text: string) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        input: text,
+        model: config.model,
+        ...(config.dimensions ? { dimensions: config.dimensions } : {}),
+      }),
+      signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`embeddings: ${url} answered HTTP ${res.status}`);
+    }
+    const data = await res.json() as { data?: Array<{ embedding?: number[] }> };
+    const vector = data?.data?.[0]?.embedding;
+    if (!Array.isArray(vector)) throw new Error("embeddings: the reply has no vector");
+    return vector;
+  };
+}
+
+/**
+ * Embedder backed by the OpenAI embeddings API: {@link createOpenAICompatibleEmbedProvider} with OpenAI's URL.
  *
  * @param config `apiKey` (sent as a bearer token) and `model` (default `text-embedding-3-small`).
- * @returns A function that embeds one text per request.
  */
-export const createOpenAIEmbedProvider: createOpenAIEmbedProvider = (config): EmbedFn => {
-  const model = config.model || "text-embedding-3-small";
-  return async (text: string) => {
-    const res = await fetch("https://api.openai.com/v1/embeddings", {
-      method: "POST",
-      headers: { "authorization": `Bearer ${config.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ input: text, model }),
-    });
-    const data = await res.json() as { data: Array<{ embedding: number[] }> };
-    return data.data[0].embedding;
-  };
-};
+export const createOpenAIEmbedProvider: createOpenAIEmbedProvider = (config): EmbedFn =>
+  createOpenAICompatibleEmbedProvider({
+    baseURL: "https://api.openai.com",
+    apiKey: config.apiKey,
+    model: config.model || "text-embedding-3-small",
+  });
+
+/**
+ * The embedder of the configuration (`vectordb.embedder` in zen.config.ts, or ZENITH_EMBEDDINGS_URL,
+ * ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY), or null when none is set.
+ */
+export function embedderFromConfig(
+  cfg: Partial<OpenAICompatibleEmbedConfig> | undefined,
+  env: (k: string) => string | undefined = (k) => Deno.env.get(k),
+): EmbedFn | null {
+  const baseURL = cfg?.baseURL ?? env("ZENITH_EMBEDDINGS_URL");
+  if (!baseURL) return null;
+  const model = cfg?.model ?? env("ZENITH_EMBEDDINGS_MODEL");
+  if (!model) {
+    throw new Error(
+      "embeddings: set the model (vectordb.embedder.model or ZENITH_EMBEDDINGS_MODEL)",
+    );
+  }
+  const dims = cfg?.dimensions ?? Number(env("ZENITH_EMBEDDINGS_DIMENSIONS") ?? NaN);
+  return createOpenAICompatibleEmbedProvider({
+    baseURL,
+    model,
+    apiKey: cfg?.apiKey ?? env("ZENITH_EMBEDDINGS_API_KEY"),
+    ...(Number.isInteger(dims) && dims > 0 ? { dimensions: dims } : {}),
+    ...(cfg?.timeoutMs ? { timeoutMs: cfg.timeoutMs } : {}),
+  });
+}
 
 function cosineSimilarity(a: number[], b: number[]): number {
   if (a.length !== b.length) return 0;
@@ -81,7 +149,7 @@ export const VectorDBTrait = createTraitDescriptor({
   state: ["collections", "embedder", "vectorAdapter"],
   runtimes: ["deno"],
   summary:
-    "Vector database for semantic search and RAG: pluggable embedders (Ollama, OpenAI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.",
+    "Vector database for semantic search and RAG: pluggable embedders (Ollama, any OpenAI-compatible server such as TEI), Qdrant adapter, in-memory fallback, HNSW index for ANN search, metadata filtering.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 

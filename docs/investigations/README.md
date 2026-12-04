@@ -41,6 +41,7 @@ estado dice cuánto se sostienen hoy.
 | [019](./adr/19-cells.md)                             | La celda (Durable Object) como unidad de trabajo con estado         | Aceptada                                                                                                                                                      |
 | [020](./adr/20-anonymous-reads.md)                   | Lecturas sin sesión en `/classes`, como en Parse                    | Aceptada                                                                                                                                                      |
 | [021](./adr/21-master-key-off-in-production.md)      | La master key apagada por defecto en producción                     | Aceptada                                                                                                                                                      |
+| [022](./adr/22-micro-apps-on-one-zenith.md)          | Micro-apps vendibles sobre un solo Zenith                           | Aceptada                                                                                                                                                      |
 
 ## Investigaciones previas
 

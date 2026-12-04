@@ -72,6 +72,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Referencia rápida](./17-referencia-rapida.md)                 | ¿Qué rutas tiene un servidor y quién puede llamarlas?                |
 | [Errores](./18-errores.md)                                     | ¿Qué significa cada código de error?                                 |
 | [El comando zen](./19-cli-zen.md)                              | ¿Qué hace cada comando de `zen`?                                     |
+| [Micro-apps](./20-micro-apps.md)                               | ¿Cómo vendo varias apps a varios clientes desde un solo Zenith?      |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

@@ -81,7 +81,11 @@ Zenith habla con la API REST de Stripe directamente, sin el SDK de npm:
 
 Con `features.saas`, el servidor cuenta cada petición de un usuario con sesión, por app y por usuario: una
 `api_requests` y el tamaño de la respuesta en `bandwidth_bytes` (su `Content-Length`, o 1 KB para un 200 sin él).
-Las peticiones sin usuario (anónimas, con la master key o con una API key sin sesión) no se cuentan.
+Las peticiones sin usuario (anónimas, con la master key o con una API key sin sesión) no se cuentan aquí.
+
+Para contar también las API keys y los tokens OAuth, por cliente y micro-app, y facturar con un CSV, está la pieza
+`metering` ([Micro-apps](./20-micro-apps.md#3-consumo-y-facturación)). Las dos pueden ir encendidas a la vez:
+`billing` informa a Stripe del uso de cada usuario y `metering` lleva el consumo de cada cliente.
 
 1. **Durante la petición** solo se suma en memoria: la petición no espera a la base.
 2. **Cada 10 s** lo acumulado se escribe en `_UsageWindow`, un documento por app, usuario, métrica y hora, con un

@@ -187,6 +187,34 @@ export interface ZenithConfig {
    */
   readonly cacheURI?: string;
 
+  /** MCP server (features.mcp, ADR-022): origins a browser may call from, and what `initialize` says. */
+  readonly mcp?: {
+    readonly allowedOrigins?: string[];
+    readonly name?: string;
+    readonly instructions?: string;
+  };
+
+  /**
+   * External stores of micro-apps (features.externalStores, ADR-022), by name. Credentials come from the
+   * environment (`ZENITH_STORE_<NAME>_USER` / `_PASS`), never from here.
+   */
+  readonly stores?: Record<
+    string,
+    { readonly kind: "surrealdb"; readonly url: string; readonly namespace: string }
+  >;
+
+  /**
+   * The vectordb piece's embedder: any server with the OpenAI embeddings API (OpenAI, TEI, vLLM). Or
+   * ZENITH_EMBEDDINGS_URL, ZENITH_EMBEDDINGS_MODEL and ZENITH_EMBEDDINGS_API_KEY.
+   */
+  readonly vectordb?: {
+    readonly embedder?: {
+      readonly baseURL?: string;
+      readonly model?: string;
+      readonly dimensions?: number;
+    };
+  };
+
   /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
   readonly aiConfig?: {
     readonly defaultProvider: "openai" | "anthropic" | "gemini" | "ollama" | "custom";
@@ -258,7 +286,15 @@ export interface ZenithRequestContext {
   readonly javascriptKey?: string;
   readonly restApiKey?: string;
   readonly clientKey?: string;
+  /**
+   * The customer of the request (ADR-022): the one its API key belongs to, or, with master access, the
+   * `Zen-Tenant-Id` header. A signed-in user's comes from the multiTenant piece, which checks membership.
+   */
   readonly tenantId?: string;
+  /** The `Zen-Tenant-Id` header as sent, before anyone checked it. */
+  readonly requestedTenantId?: string;
+  /** Who calls, whatever the credential (router.ts, principalOf); absent for an anonymous request. */
+  readonly principal?: ZenithPrincipal;
   readonly workspaceId?: string;
   readonly sessionToken?: string;
   readonly clientVersion?: string;
@@ -278,10 +314,40 @@ export interface ZenithRequestContext {
     readonly name: string;
     readonly scopes: readonly string[];
     readonly rateLimit: { readonly requestsPerMinute: number };
+    /** The customer the key belongs to (ADR-022). */
+    readonly tenantId?: string;
+    /** The key's free metadata (a micro-app keeps its own fields here, such as an agent's fixed identity). */
+    readonly metadata?: Readonly<Record<string, unknown>>;
   };
   /** Motivo por el cual NO se autenticó vía API key (si vino master key) */
   readonly apiKeyRejected?: string;
 }
+
+/** Who calls (ADR-022): a signed-in user, an API key, or a customer's OAuth token (multiTenant). */
+export type ZenithPrincipal =
+  | { readonly kind: "master" }
+  | {
+    readonly kind: "user";
+    readonly userId: string;
+    readonly roles: readonly string[];
+    readonly tenantId?: string;
+  }
+  | {
+    readonly kind: "apiKey";
+    readonly keyId: string;
+    readonly tenantId?: string;
+    readonly scopes: readonly string[];
+    readonly metadata: Readonly<Record<string, unknown>>;
+  }
+  | {
+    readonly kind: "oauth";
+    readonly tenantId: string;
+    readonly sub: string;
+    readonly groups: readonly string[];
+    readonly roles: readonly string[];
+    readonly scopes: readonly string[];
+    readonly claims: Readonly<Record<string, unknown>>;
+  };
 
 export interface ZenithAuthContext {
   readonly userId: string;

@@ -1,0 +1,153 @@
+---
+title: "Licencias (API)"
+sidebar_label: "Licencias"
+description: "Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente."
+tipo: referencia
+sidebar_position: 57
+generado: zen generate docs
+---
+
+# Licencias
+
+Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.
+
+:::note
+Pieza opcional: estas rutas se montan con `features.licenses: true` en `zen.config.ts`.
+:::
+
+| Operación                                                          | Ruta                         | Acceso  |
+| ------------------------------------------------------------------ | ---------------------------- | ------- |
+| [Lista las licencias](#get-licenses)                               | `GET /licenses`              | Master  |
+| [Crea una licencia](#post-licenses)                                | `POST /licenses`             | Master  |
+| [Cambia una licencia](#put-licenses-id)                            | `PUT /licenses/{id}`         | Master  |
+| [Lista las micro-apps declaradas y sus planes](#get-licenses-apps) | `GET /licenses/apps`         | Master  |
+| [Licencias de un cliente](#get-t-tenantid-licenses)                | `GET /t/{tenantId}/licenses` | Pública |
+
+## Lista las licencias {#get-licenses}
+
+`GET /licenses`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido |
+| ---------- | -------- | -------- | --------- |
+| `tenantId` | consulta | `string` | No        |
+| `app`      | consulta | `string` | No        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/licenses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea una licencia {#post-licenses}
+
+`POST /licenses`
+
+**Acceso:** master key.
+
+tenantId, app, plan, y opcionalmente limits, status, startsAt y expiresAt.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/licenses" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia una licencia {#put-licenses-id}
+
+`PUT /licenses/{id}`
+
+**Acceso:** master key.
+
+plan, limits, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `id`   | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/licenses/<id>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista las micro-apps declaradas y sus planes {#get-licenses-apps}
+
+`GET /licenses/apps`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/licenses/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Licencias de un cliente {#get-t-tenantid-licenses}
+
+`GET /t/{tenantId}/licenses`
+
+**Acceso:** pública, sin credenciales.
+
+Las suyas, con el plan y los límites efectivos. Con una key, un miembro o un token del cliente.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/t/<tenantId>/licenses" \
+  -H "X-Parse-Application-Id: miapp"
+```

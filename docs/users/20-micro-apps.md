@@ -1,0 +1,248 @@
+---
+description: "Vender varias apps a varios clientes desde un solo Zenith: clientes, licencias, consumo, MCP para agentes, almacenes externos y embeddings."
+tipo: guia
+---
+
+# Micro-apps: un Zenith, muchos productos y clientes
+
+Con un solo servidor Zenith puedes vender varias apps (una memoria para agentes, un CRM, una tienda) a muchos
+clientes. Cada app es una **micro-app** que se vende con licencia, y ninguna necesita su propio backend: las claves,
+los clientes, las cuotas, el consumo para facturar y el acceso de los agentes los pone Zenith.
+
+Todo esto son piezas que vienen apagadas. Un proyecto que no vende micro-apps no carga nada de lo que sigue.
+
+| Pieza            | Para qué                                                                    |
+| ---------------- | --------------------------------------------------------------------------- |
+| `multiTenant`    | Saber de qué cliente es cada petición, y que cada cliente gestione sus keys |
+| `licenses`       | Decidir qué micro-apps puede usar cada cliente, con qué plan y hasta cuándo |
+| `metering`       | Contar cada petición, aplicar las cuotas y sacar el CSV para facturar       |
+| `mcp`            | Que un agente use tus funciones de Cloud Code como herramientas             |
+| `externalStores` | Que una micro-app guarde sus datos en su propia base (SurrealDB)            |
+| `vectordb`       | Embeddings de cualquier servidor compatible con OpenAI, como TEI            |
+
+```ts
+// zen.config.ts
+export default defineConfig({
+  appId: "ecosistema",
+  publicServerURL: "https://api.example.com",
+  features: {
+    multiTenant: true,
+    licenses: true,
+    metering: true,
+    mcp: true,
+    externalStores: true,
+    vectordb: true,
+  },
+  mcp: { allowedOrigins: [] },
+  stores: { memory: { kind: "surrealdb", url: "http://surrealdb:8000", namespace: "memory" } },
+});
+```
+
+## 1. Clientes
+
+Un cliente (_tenant_) es una empresa que te compra algo. Lo das de alta con la master key:
+
+```bash
+zen tenants create --id acme --name "Acme SA"
+```
+
+Cada petición pertenece a un cliente, y Zenith lo decide sin fiarse de lo que diga la petición:
+
+- **Una API key de un cliente** solo habla por ese cliente. Si la petición trae `Zen-Tenant-Id` con otro, recibe
+  403.
+- **Un usuario con sesión** elige cliente con la cabecera `Zen-Tenant-Id`, y Zenith comprueba que es miembro
+  (`zen tenants member --id acme --user <userId>`).
+- **Un token del proveedor de identidad del cliente** (Keycloak, Entra ID, Auth0, Okta…) vale en las rutas
+  `/t/<cliente>/…`. Ver [Agentes por MCP](#4-agentes-por-mcp).
+- **Con la master key**, la cabecera dice el cliente.
+
+Un cliente suspendido (`zen tenants suspend --id acme`) recibe 403 en todas sus peticiones.
+
+### Las keys de un cliente
+
+La primera key la creas tú, con el scope `tenant:admin`:
+
+```bash
+zen api-keys create --name "Admin de Acme" --tenant acme --scopes "tenant:admin,functions:invoke,analytics:read"
+```
+
+Con esa key, el cliente gestiona las suyas sin pasar por ti:
+
+| Ruta                          | Qué hace                                             |
+| ----------------------------- | ---------------------------------------------------- |
+| `GET /t/acme/keys`            | Lista sus keys, nunca el secreto                     |
+| `POST /t/acme/keys`           | Crea una (`name`, `scopes`, `metadata`, `expiresIn`) |
+| `DELETE /t/acme/keys/<keyId>` | La revoca al momento                                 |
+
+Las reglas protegen al cliente de sí mismo:
+
+- Una key nueva nunca tiene más scopes que la que la crea, y nunca `*`.
+- El número de keys activas tiene el tope `maxKeys` de sus licencias.
+- La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
+- Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
+
+`metadata` es tuyo y de tus micro-apps. Zenith no lo interpreta, y Cloud Code lo recibe en `request.principal`.
+Conviene agruparlo por micro-app (`{ "memory": { "mode": "agent" } }`) para que una key pueda llevar datos de
+varias.
+
+## 2. Licencias
+
+Una micro-app se declara una vez en Cloud Code: qué funciones y rutas son suyas y qué planes tiene.
+
+```ts
+Zen.Apps.define({
+  id: "memory",
+  name: "Memoria para agentes",
+  functions: "memory_", // o una lista con los nombres exactos
+  plans: {
+    starter: { requestsPerMonth: 100_000, requestsPerMinute: 300, maxKeys: 10, maxRecords: 50_000 },
+    pro: { requestsPerMonth: 2_000_000, requestsPerMinute: 3_000, maxKeys: 100 },
+  },
+  keyPolicy: (creator, requested) =>
+    requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
+});
+```
+
+Después das licencias a tus clientes:
+
+```bash
+zen licenses grant --tenant acme --app memory --plan starter --expires 2027-12-01
+zen licenses grant --tenant globex --app memory --plan pro --limits '{"maxRecords":500000}'
+zen licenses set --id <licenseId> --status suspended
+```
+
+Antes de cada función o ruta de una micro-app, Zenith comprueba que el cliente tiene una licencia activa y en
+vigor. Si no la tiene, responde 403 con el código 119 y el texto `license required: memory`. Un cambio de licencia
+tarda como mucho 30 segundos en aplicarse.
+
+Tu función recibe la licencia ya resuelta, con el plan y lo que cambia en ella:
+
+```ts
+Zen.Cloud.define("memory_store", async (req) => {
+  const { maxRecords } = req.license.limits; // 50_000 del plan, o el de la licencia si lo cambia
+  if (await contar(req.tenantId) >= maxRecords) throw new Zen.Error(119, "Has llegado al límite de memorias.");
+  // …
+}, { requireUser: true });
+```
+
+`requestsPerMonth` y `requestsPerMinute` los aplica Zenith con la pieza `metering`. El resto de límites
+(`maxRecords`, `maxBytes`…) los aplica cada micro-app, porque solo ella sabe medirlos.
+
+## 3. Consumo y facturación
+
+`metering` cuenta cada petición que llega a una ruta, sea de un usuario, de una API key o de un token OAuth. Las
+peticiones con la master key no cuentan. Cada contador separa:
+
+- el cliente y la micro-app;
+- quién llama: `user:<id>`, `key:<id>` u `oauth:<sub>`;
+- la operación: `fn:memory_search`, o el método y la ruta (`GET /classes/:className`);
+- el día, en UTC;
+- el resultado: `ok`, `error` o `denied`. Es `denied` un 401, un 403, un 429 o una función que lanza el código 119,
+  101 o 209.
+
+Se factura `ok` + `error`. Al pasar la cuota del mes o del minuto, la respuesta es 429 con el código 155 y
+`Retry-After`.
+
+```bash
+zen licenses usage --month 2026-12 --tenant acme   # resumen
+zen licenses usage --month 2026-12 --csv > diciembre.csv
+```
+
+Un cliente ve su propio consumo con una key suya con scope `analytics:read`: `GET /metering/usage?month=2026-12`.
+Solo ve el suyo, aunque pida otro.
+
+## 4. Agentes por MCP
+
+Con `mcp` encendida, una función de Cloud Code que lo declare es una herramienta para cualquier cliente MCP:
+Claude, un IDE o tu propio agente.
+
+```ts
+Zen.Cloud.define("memory_search", buscar, {
+  requireUser: true,
+  mcp: {
+    description: "Busca en la memoria del agente por significado.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+    annotations: { readOnlyHint: true },
+  },
+});
+```
+
+El agente solo necesita la URL y una key con `functions:invoke`:
+
+```bash
+claude mcp add --transport http memoria https://api.example.com/mcp --header "Authorization: Bearer sk_live_…"
+```
+
+- **Qué ve el agente:** `tools/list` muestra solo las herramientas que puede usar: las que permite el acceso de la
+  función y las de las micro-apps con licencia de su cliente. Una función sin `mcp` nunca es herramienta, y una
+  solo de master no existe para nadie más.
+- **Si no puede:** un rechazo no rompe al agente. Vuelve como resultado con `isError: true` y el texto
+  `forbidden: …`, para que lo entienda y siga trabajando.
+- **Qué se cobra:** cada llamada se mide como `fn:<nombre>`, con las mismas cuotas que `POST /functions`.
+- **Navegadores:** si la petición trae `Origin`, tiene que estar en `mcp.allowedOrigins`.
+- **Sin cabecera de app:** los clientes MCP solo mandan `Authorization`. Las rutas MCP y su documento RFC 9728 no
+  piden `X-Parse-Application-Id`, y en cualquier ruta una API key ya dice de qué app es.
+
+### Que cada empleado entre con su usuario
+
+Para clientes que quieren entrar con su proveedor de identidad en lugar de una key:
+
+```bash
+zen tenants oauth --id acme --issuer https://login.acme.com/realms/acme --scopes memory \
+  --teams-claim groups --roles-claim realm_access.roles
+```
+
+La URL MCP de ese cliente es `https://api.example.com/t/acme/mcp`. Sin token responde 401 y dice dónde iniciar
+sesión (`resource_metadata`, RFC 9728). Zenith comprueba la firma con las claves que publica el proveedor, el
+emisor, la audiencia (por defecto, esa URL), la caducidad y los scopes.
+
+Tu función recibe al empleado en `req.principal`:
+
+```ts
+{ kind: "oauth", tenantId: "acme", sub: "ana", groups: ["marketing"], roles: ["analyst"], scopes: [...], claims }
+```
+
+Un token nunca da acceso master ni administra keys.
+
+## 5. Datos fuera de Zenith
+
+Si una micro-app guarda sus datos en otra base, `externalStores` le da un cliente ya autenticado. Las credenciales
+salen del entorno, nunca de `zen.config.ts`, y deben ser de un usuario de mínimo privilegio, nunca root:
+
+```bash
+ZENITH_STORE_MEMORY_USER=memory_svc
+ZENITH_STORE_MEMORY_PASS=…
+```
+
+```ts
+const store = Zen.Stores.get("memory");
+const db = `t_${req.tenantId.replaceAll("-", "_")}`;
+await store.query(`DEFINE DATABASE IF NOT EXISTS ${db}`); // sin { db }: nivel de namespace
+const rows = await store.query("SELECT * FROM memory WHERE owner = $o", { o: id }, { db });
+```
+
+`Zen.Stores.get` vale también al cargar Cloud Code, antes de que arranque el motor: el cliente se busca en su
+primera consulta. Cada consulta lleva su base en la propia petición, así que dos clientes consultados a la vez nunca comparten base.
+Si falta una credencial o el servidor la rechaza, Zenith no arranca. Por ahora el único tipo es `surrealdb`.
+
+## 6. Embeddings
+
+`vectordb` acepta cualquier servidor con la API de embeddings de OpenAI: OpenAI, vLLM o Hugging Face Text Embeddings
+Inference en tu propia máquina, para que el texto de tus clientes no salga de ella.
+
+```bash
+ZENITH_EMBEDDINGS_URL=http://tei:80
+ZENITH_EMBEDDINGS_MODEL=BAAI/bge-m3
+# ZENITH_EMBEDDINGS_API_KEY=…   si el servidor la pide
+```
+
+O `vectordb.embedder: { baseURL, model }` en `zen.config.ts`. Desde Cloud Code y otras piezas,
+`vectordb.embed(texto)` devuelve el vector.
+
+## Relacionado
+
+- [Piezas](./10-piezas.md), [Seguridad](./05-seguridad.md) y [Cloud Code](./07-cloud-code.md).
+- [Facturación con Stripe](./14-facturacion.md), si además cobras con Stripe.
+- Rutas: [Clientes](../referencia/56-clientes.md), [Licencias](../referencia/57-licencias.md),
+  [Consumo](../referencia/58-consumo.md) y [MCP](../referencia/59-mcp.md).
+- Por qué es así: [ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md).

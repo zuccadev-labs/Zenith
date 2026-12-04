@@ -39,6 +39,8 @@ Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <coma
 | `calendar channels\|events\|slots\|conflicts\|ics\|sync`                                                           | Integraciones | Calendarios                                                                                                                                                       |
 | `automation list\|create\|get\|toggle\|test\|logs\|delete\|actions`                                                | Integraciones | Reglas de automatización (si pasa esto, haz aquello)                                                                                                              |
 | `api-keys list\|create\|revoke\|rotate`                                                                            | Seguridad     | API keys de la app ([Acceso y API keys](./05-seguridad.md))                                                                                                       |
+| `tenants list\|create\|suspend\|activate\|oauth\|member`                                                           | Micro-apps    | Clientes del servidor ([Micro-apps](./20-micro-apps.md))                                                                                                          |
+| `licenses apps\|list\|grant\|set\|usage`                                                                           | Micro-apps    | Licencias de micro-apps y consumo del mes, también en CSV ([Micro-apps](./20-micro-apps.md))                                                                      |
 | `agent list\|get\|run\|chat`                                                                                       | Seguridad     | Agentes del backend                                                                                                                                               |
 | `mtls-gen-dev [--out] [--cn] [--days]`                                                                             | Seguridad     | CA y certificados mTLS de desarrollo ([ADR-002](../investigations/adr/02-mtls.md)). Alias: `mtls:gen-dev`                                                         |
 
@@ -55,7 +57,7 @@ Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <coma
 | `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`    |
 | `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`    |
 
-Los comandos que hablan con un servidor son `api-keys`, `webhook`, `email`, `calendar`, `automation`, `agent`,
+Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
 Usan la master key, que solo vale desde localhost.
 
@@ -142,6 +144,8 @@ decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se c
 | `--expires`     | `create`           | Duración, como `90d`                                                                                                              |
 | `--rpm`         | `create`           | Peticiones por minuto                                                                                                             |
 | `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                         |
+| `--tenant`      | `create`           | La clave es de ese cliente ([Micro-apps](./20-micro-apps.md)); no admite `*`                                                      |
+| `--metadata`    | `create`           | JSON con los datos de la clave que leen las micro-apps                                                                            |
 | `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                       |
 | `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                      |
 | `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                         |

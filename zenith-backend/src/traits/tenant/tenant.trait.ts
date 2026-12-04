@@ -1,155 +1,516 @@
-// deno-lint-ignore-file no-unused-vars
 /**
- * Multi-tenant management: tenant registry, RLS (row-level security) enforcement, isolation strategies (shared/schema/db-per-tenant), per-tenant feature flags, tenant-scoped API keys.
+ * Customers of a shared Zenith (ADR-022): who a request belongs to, checked, never taken from a header.
+ *
+ * - **Customers** live in `_Tenant` (`tenantId`, `name`, `status`, optional `oauth`), members in `_TenantMember`.
+ * - **The gate** (`tenant-gate`, order 10) fixes `ctx.tenantId` for every route: an API key's customer, a member's
+ *   choice (`Zen-Tenant-Id`, membership checked), a customer's OAuth token on `/t/:tenantId/…`, or the master's
+ *   header. A suspended customer is refused. Routes under `/t/:tenantId/` only serve that customer.
+ * - **Customers' own keys:** `/t/:tenantId/keys`, for a key of that customer with scope `tenant:admin`. New keys
+ *   belong to the same customer, never widen their creator's scopes, and pass the micro-apps' `keyPolicy`
+ *   (licenses piece). The last `tenant:admin` key cannot be revoked.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
+import type { ZenithPrincipal } from "../../core/types.ts";
+import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
+import { hasScope } from "../../security/api-keys/scopes.ts";
+import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
+import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 
-/** A tenant registered with the tenant trait and persisted in the `_Tenant` class. */
-export interface TenantConfig {
-  /** Unique id of the stored record (a random UUID). */
-  objectId: string;
-  /** Tenant identifier used to scope queries (`_tenantId`). */
+export const TENANT_CLASS = "_Tenant";
+export const MEMBER_CLASS = "_TenantMember";
+
+/** How a customer's identity provider signs its users in (OAuth 2.0 / OIDC access tokens). */
+export interface TenantOAuth {
+  /** The provider's issuer, exactly as its tokens carry it in `iss`. */
+  issuer: string;
+  /** The audience the tokens must carry; by default the URL of the resource (`<publicServerURL>/t/<id>/mcp`). */
+  audience?: string;
+  /** Scopes every token must carry. */
+  scopes?: string[];
+  /** Claim paths: `teams` (default `groups`) and `roles` (default `roles`), dotted (`realm_access.roles`). */
+  claims?: { teams?: string; roles?: string };
+}
+
+export interface Tenant {
   tenantId: string;
-  /** Display name of the tenant. */
   name: string;
-  /** Plan the tenant is subscribed to. */
-  plan: string;
-  /** Dedicated database connection string, for `database-per-tenant` isolation. */
-  databaseURI?: string;
-  /** How the tenant's data is isolated: shared collections, its own schema or its own database. */
-  isolationStrategy: "shared" | "schema-per-tenant" | "database-per-tenant";
-  /** Per-tenant feature switches. */
-  features: Record<string, boolean>;
-  /** Creation time as an ISO 8601 string. */
-  createdAt: string;
-  /** Arbitrary extra data attached to the tenant. */
-  metadata?: Record<string, any>;
+  status: "active" | "suspended";
+  oauth?: TenantOAuth;
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+}
+
+/** What a customer admin asks for when creating a key, as a micro-app's `keyPolicy` sees it. */
+export interface KeyRequest {
+  tenantId: string;
+  name: string;
+  scopes: string[];
+  metadata: Record<string, unknown>;
+}
+
+/** A micro-app's veto over a customer's new key: a text refuses it with that reason. */
+export type KeyPolicy = (
+  creator: ZenithPrincipal,
+  requested: KeyRequest,
+) => string | void | undefined | Promise<string | void | undefined>;
+
+/** Letters, digits, `-` and `_`: a slug or a Parse objectId. */
+const TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const CACHE_MS = 30_000;
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+const refuse = (
+  status: number,
+  code: number,
+  error: string,
+  headers: Record<string, string> = {},
+) => json({ code, error }, status, headers);
+
+const bearerOf = (req: Request): string | undefined => {
+  const h = req.headers.get("authorization");
+  return h?.startsWith("Bearer ") ? h.slice(7).trim() || undefined : undefined;
+};
+
+/** The resource URL of a customer's path, from `publicServerURL` when set (behind a proxy), else the request. */
+export function resourceUrl(req: Request, path: string, publicServerURL?: string): string {
+  const base = (publicServerURL || new URL(req.url).origin).replace(/\/+$/, "");
+  return base + path;
 }
 
 /**
- * Barrits trait providing `tenant` / `tenantManager` (create, get and list tenants, and scope
- * queries to a tenant by adding `_tenantId`) and `tenant-routes` (`POST /tenants`,
- * `GET /tenants`, `GET /tenants/:tenantId`). The registry is kept in memory and new tenants are
- * also written to the `_Tenant` class.
- *
  * @barrits-trait ZenithTenant
  * @barrits-summary ZenithTenant
- * @barrits-provides tenant-routes, tenant, tenantManager
+ * @barrits-provides tenant-routes, tenant, tenantManager, tenant-gate
  * @barrits-consumes db
+ * @barrits-tags uses:api-key-manager
  * @barrits-state tenants
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
 export const TenantTrait = createTraitDescriptor({
   name: "ZenithTenant",
-  provides: ["tenant-routes", "tenant", "tenantManager"],
+  provides: ["tenant-routes", "tenant", "tenantManager", "tenant-gate"],
   consumes: ["db"],
+  tags: ["uses:api-key-manager"],
   state: ["tenants"],
   runtimes: ["deno"],
   summary:
-    "Multi-tenant management: tenant registry, RLS (row-level security) enforcement, isolation strategies (shared/schema/db-per-tenant), per-tenant feature flags, tenant-scoped API keys.",
+    "Customers of a shared Zenith: who each request belongs to (API key, membership or the customer's OAuth), suspension, and customers' own API keys.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+    const cache = new Map<string, { tenant: Tenant | null; at: number }>();
+    const keyPolicies: KeyPolicy[] = [];
+    let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
+      Promise.resolve(undefined);
+    let publicServerURL: string | undefined;
+    let oidc = new OidcVerifier();
+    const manager = (): ApiKeyManager | null =>
+      (deps.traits["api-key-manager"] as (() => ApiKeyManager | null) | undefined)?.() ?? null;
 
-    const traitApi: any = {
-      tenants: new Map<string, TenantConfig>(),
+    const strip = (doc: Record<string, unknown> | null): Tenant | null => {
+      if (!doc) return null;
+      const { objectId: _o, updatedAt: _u, ACL: _a, ...rest } = doc as Record<string, unknown>;
+      return rest as unknown as Tenant;
+    };
 
-      createTenant: async (
-        tenantId: string,
-        name: string,
-        plan: string,
-        options: {
-          isolationStrategy?: TenantConfig["isolationStrategy"];
-          features?: Record<string, boolean>;
-          metadata?: Record<string, any>;
-        } = {},
-      ) => {
-        const tenant: TenantConfig = {
-          objectId: crypto.randomUUID(),
-          tenantId,
-          name,
-          plan,
-          isolationStrategy: options.isolationStrategy || "shared",
-          features: options.features || {},
+    const getTenant = async (tenantId: string): Promise<Tenant | null> => {
+      const hit = cache.get(tenantId);
+      if (hit && Date.now() - hit.at < CACHE_MS) return hit.tenant;
+      const tenant = strip(await db.findOne(TENANT_CLASS, { tenantId }));
+      cache.set(tenantId, { tenant, at: Date.now() });
+      return tenant;
+    };
+
+    const isMember = async (tenantId: string, userId: string) =>
+      !!(await db.findOne(MEMBER_CLASS, { tenantId, userId }));
+
+    /** The OAuth principal of a customer's token, or the reason it is refused. */
+    const oauthPrincipal = async (
+      tenant: Tenant,
+      token: string,
+      audience: string,
+    ): Promise<ZenithPrincipal | string> => {
+      const o = tenant.oauth;
+      if (!o?.issuer) return "this tenant accepts no OAuth tokens";
+      const r = await oidc.verify(token, {
+        issuer: o.issuer,
+        audience: o.audience ?? audience,
+        scopes: o.scopes,
+      });
+      if (!r.ok) return `invalid token (${r.reason})`;
+      return {
+        kind: "oauth",
+        tenantId: tenant.tenantId,
+        sub: String(r.claims.sub ?? ""),
+        groups: claimList(r.claims, o.claims?.teams ?? "groups"),
+        roles: claimList(r.claims, o.claims?.roles ?? "roles"),
+        scopes: r.scopes,
+        claims: r.claims,
+      };
+    };
+
+    const isMaster = (ctx: any) =>
+      ctx.master === true || ctx.masterKey === true || (ctx.apiKey?.scopes ?? []).includes("*");
+
+    /** `/t/:tenantId/…`: the customer in the path, or undefined. */
+    const pathTenant = (g: GateContext): string | undefined =>
+      g.route.path.startsWith("/t/:tenantId") ? g.ctx.params?.tenantId : undefined;
+
+    const gate: RequestGate = {
+      order: 10,
+      async before(g) {
+        const ctx = g.ctx;
+        const inPath = pathTenant(g);
+        const asked = inPath ?? ctx.requestedTenantId;
+        // A key that belongs to a customer: that customer only (the pipeline already refused another header).
+        if (ctx.apiKey?.tenantId) {
+          if (inPath && inPath !== ctx.apiKey.tenantId) {
+            return refuse(403, 119, "This API key belongs to another tenant.");
+          }
+        } else if (asked && !ctx.tenantId) {
+          if (isMaster(ctx)) {
+            ctx.tenantId = asked;
+          } else if (ctx.auth?.userId) {
+            if (!(await isMember(asked, ctx.auth.userId))) {
+              return refuse(403, 119, "You are not a member of this tenant.");
+            }
+            ctx.tenantId = asked;
+            if (ctx.principal?.kind === "user") {
+              ctx.principal = { ...ctx.principal, tenantId: asked };
+            }
+          } else if (inPath && !ctx.apiKey) {
+            const token = bearerOf(g.req);
+            if (token) {
+              const tenant = await getTenant(inPath);
+              const audience = resourceUrl(g.req, `/t/${inPath}/mcp`, publicServerURL);
+              const p = tenant ? await oauthPrincipal(tenant, token, audience) : "unknown tenant";
+              if (typeof p === "string") {
+                return refuse(401, 209, p, {
+                  "WWW-Authenticate": `Bearer error="invalid_token"`,
+                });
+              }
+              ctx.principal = p;
+              ctx.tenantId = inPath;
+            }
+          } else if (inPath && ctx.apiKey) {
+            return refuse(403, 119, "This API key does not belong to this tenant.");
+          }
+        }
+        if (inPath && ctx.tenantId && ctx.tenantId !== inPath) {
+          return refuse(403, 119, "This credential belongs to another tenant.");
+        }
+        if (ctx.tenantId) {
+          const tenant = await getTenant(ctx.tenantId);
+          if (!tenant) return refuse(404, 101, "Tenant not found.");
+          if (tenant.status === "suspended" && !isMaster(ctx)) {
+            return refuse(403, 119, "This tenant is suspended.");
+          }
+        }
+      },
+    };
+
+    // ── Customers' own keys ────────────────────────────────────────────────────
+    /** The key admin of `tenantId` behind this request, or the refusal. */
+    const keyAdmin = (ctx: any, tenantId: string): Response | null => {
+      if (isMaster(ctx)) return null;
+      if (ctx.apiKey?.tenantId !== tenantId || !hasScope(ctx.apiKey.scopes, "tenant:admin")) {
+        return refuse(403, 119, "This needs a key of this tenant with scope tenant:admin.");
+      }
+      return null;
+    };
+    const ownKeys = async (appId: string, tenantId: string) =>
+      (await manager()!.listByApp(appId)).filter((k) => k.tenantId === tenantId);
+    const active = (k: { revokedAt?: string; expiresAt?: string }) =>
+      !k.revokedAt && !(k.expiresAt && new Date(k.expiresAt) <= new Date());
+
+    const traitApi = {
+      getTenant,
+      isMember,
+      /** Indexes of `_Tenant` and `_TenantMember`, once the database is connected (core/lifecycle.ts). */
+      startBackground: () =>
+        ensureIndexes(db, "tenant", [
+          [TENANT_CLASS, { tenantId: 1 }, { unique: true }],
+          [MEMBER_CLASS, { tenantId: 1, userId: 1 }, { unique: true }],
+        ]),
+      /** Creates a customer; its id is lowercase letters, digits, `-` and `_`. */
+      createTenant: async (t: Partial<Tenant> & { tenantId: string; name: string }) => {
+        if (!TENANT_ID.test(t.tenantId)) {
+          throw Object.assign(new Error("tenantId: letters, digits, - and _ (1 to 64)."), {
+            code: 142,
+          });
+        }
+        if (await db.findOne(TENANT_CLASS, { tenantId: t.tenantId })) {
+          throw Object.assign(new Error("A tenant with this id exists."), { code: 137 });
+        }
+        const tenant: Tenant = {
+          tenantId: t.tenantId,
+          name: t.name,
+          status: t.status === "suspended" ? "suspended" : "active",
+          ...(t.oauth ? { oauth: t.oauth } : {}),
+          metadata: t.metadata ?? {},
           createdAt: new Date().toISOString(),
-          metadata: options.metadata,
         };
-        traitApi.tenants.set(tenantId, tenant);
-        await db.create("_Tenant", tenant);
+        await db.create(TENANT_CLASS, tenant);
+        cache.delete(t.tenantId);
         return tenant;
       },
-
-      getTenant: (tenantId: string) => traitApi.tenants.get(tenantId),
-
-      setTenantContext: (query: Record<string, any>, tenantId: string): Record<string, any> => {
-        return { ...query, _tenantId: tenantId };
+      updateTenant: async (tenantId: string, patch: Partial<Omit<Tenant, "tenantId">>) => {
+        const allowed: Record<string, unknown> = {};
+        for (const k of ["name", "status", "oauth", "metadata"] as const) {
+          if (patch[k] !== undefined) allowed[k] = patch[k];
+        }
+        await db.update(TENANT_CLASS, { tenantId }, allowed);
+        cache.delete(tenantId);
+        return await getTenant(tenantId);
       },
-
-      enforceRLS: async (className: string, query: Record<string, any>, tenantId: string) => {
-        return { ...query, _tenantId: tenantId };
+      listTenants: async () =>
+        (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" })).map(strip),
+      addMember: async (tenantId: string, userId: string, role = "member") => {
+        await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
       },
-
-      listTenants: () => Array.from(traitApi.tenants.values()),
+      removeMember: (tenantId: string, userId: string) =>
+        db.delete(MEMBER_CLASS, { tenantId, userId }),
+      /** The OAuth principal of a customer's token (for pieces that read it themselves). */
+      oauthPrincipal,
+      /** A micro-app's veto over customers' new keys (licenses piece, `Zen.Apps.define({ keyPolicy })`). */
+      addKeyPolicy: (p: KeyPolicy) => keyPolicies.push(p),
+      /** Where the cap on a customer's active keys comes from (licenses piece: the largest `maxKeys`). */
+      setKeyLimit: (fn: (tenantId: string) => Promise<number | undefined>) => {
+        keyLimit = fn;
+      },
+      /** The public URL of the server, for resource URLs behind a proxy (the boot sets it). */
+      configure: (opts: { publicServerURL?: string; fetch?: typeof fetch }) => {
+        publicServerURL = opts.publicServerURL;
+        // How the identity providers' keys are fetched (tests).
+        if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
+      },
+      resourceUrl: (req: Request, path: string) => resourceUrl(req, path, publicServerURL),
     };
+
+    const body = async (req: Request) => {
+      try {
+        return (await req.json()) ?? {};
+      } catch (_e) {
+        return {};
+      }
+    };
+    const fail = (e: unknown) => {
+      const err = e as { code?: number; message?: string };
+      const code = err.code ?? 141;
+      return refuse(code === 137 ? 409 : 400, code, err.message ?? "Failed.");
+    };
+    const tidParam = { name: "tenantId", in: "path", required: true, schema: { type: "string" } };
 
     const tenant_routes = [
       {
         method: "POST" as const,
         path: "/tenants",
-        _openapi: { summary: "Crea un tenant" },
+        _openapi: {
+          tag: "Tenant",
+          summary: "Crea un cliente",
+          description: "tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).",
+        },
         handler: async (req: Request) => {
-          const body = await req.json() as {
-            tenantId: string;
-            name: string;
-            plan: string;
-            isolationStrategy?: TenantConfig["isolationStrategy"];
-            features?: Record<string, boolean>;
-          };
-          const tenant = await traitApi.createTenant(body.tenantId, body.name, body.plan, {
-            isolationStrategy: body.isolationStrategy,
-            features: body.features,
-          });
-          return new Response(JSON.stringify(tenant), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          });
+          const b = await body(req);
+          try {
+            return json(await traitApi.createTenant(b), 201);
+          } catch (e) {
+            return fail(e);
+          }
         },
       },
       {
         method: "GET" as const,
         path: "/tenants",
-        _openapi: { summary: "Lista los tenants" },
-        handler: async () =>
-          new Response(JSON.stringify({ tenants: traitApi.listTenants() }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
+        _openapi: { tag: "Tenant", summary: "Lista los clientes" },
+        handler: async () => json({ results: await traitApi.listTenants() }),
       },
       {
         method: "GET" as const,
         path: "/tenants/:tenantId",
+        _openapi: { tag: "Tenant", summary: "Lee un cliente", parameters: [tidParam] },
+        handler: async (_req: Request, ctx: any) => {
+          const t = await getTenant(ctx.params.tenantId);
+          return t ? json(t) : refuse(404, 101, "Tenant not found.");
+        },
+      },
+      {
+        method: "PUT" as const,
+        path: "/tenants/:tenantId",
         _openapi: {
-          summary: "Lee un tenant",
-          parameters: [{
-            name: "tenantId",
+          tag: "Tenant",
+          summary: "Cambia un cliente",
+          description: "name, status (active o suspended), oauth y metadata.",
+          parameters: [tidParam],
+        },
+        handler: async (req: Request, ctx: any) => {
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
+          const b = await body(req);
+          if (b.status !== undefined && !["active", "suspended"].includes(b.status)) {
+            return refuse(400, 142, "status: active or suspended.");
+          }
+          return json(await traitApi.updateTenant(ctx.params.tenantId, b));
+        },
+      },
+      {
+        method: "POST" as const,
+        path: "/tenants/:tenantId/members",
+        _openapi: {
+          tag: "Tenant",
+          summary: "Añade un usuario a un cliente",
+          description: "userId y role.",
+          parameters: [tidParam],
+        },
+        handler: async (req: Request, ctx: any) => {
+          const b = await body(req);
+          if (typeof b.userId !== "string" || !b.userId) {
+            return refuse(400, 142, "userId is required.");
+          }
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
+          await traitApi.addMember(ctx.params.tenantId, b.userId, String(b.role ?? "member"));
+          return json({ ok: true }, 201);
+        },
+      },
+      {
+        method: "DELETE" as const,
+        path: "/tenants/:tenantId/members/:userId",
+        _openapi: {
+          tag: "Tenant",
+          summary: "Quita un usuario de un cliente",
+          parameters: [tidParam, {
+            name: "userId",
             in: "path",
             required: true,
             schema: { type: "string" },
           }],
         },
-        handler: async (req: Request) => {
-          const tenantId = new URL(req.url).pathname.split("/")[2];
-          const tenant = traitApi.getTenant(tenantId);
-          if (!tenant) {
-            return new Response(JSON.stringify({ error: "tenant not found" }), {
-              status: 404,
-              headers: { "content-type": "application/json" },
-            });
+        handler: async (_req: Request, ctx: any) => {
+          await traitApi.removeMember(ctx.params.tenantId, ctx.params.userId);
+          return json({ ok: true });
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/t/:tenantId/keys",
+        access: "public" as const,
+        _openapi: {
+          tag: "Tenant",
+          summary: "Lista las API keys de un cliente",
+          description: "Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.",
+          parameters: [tidParam],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          const no = keyAdmin(ctx, ctx.params.tenantId);
+          if (no) return no;
+          if (!manager()) return refuse(503, 1, "API keys are not ready.");
+          return json({ results: await ownKeys(ctx.appId, ctx.params.tenantId) });
+        },
+      },
+      {
+        method: "POST" as const,
+        path: "/t/:tenantId/keys",
+        access: "public" as const,
+        _openapi: {
+          tag: "Tenant",
+          summary: "Crea una API key del cliente",
+          description:
+            "name, scopes (dentro de los de quien la crea, nunca *), metadata y expiresIn. La clave en claro se devuelve una sola vez.",
+          parameters: [tidParam],
+        },
+        handler: async (req: Request, ctx: any) => {
+          const tenantId = ctx.params.tenantId;
+          const no = keyAdmin(ctx, tenantId);
+          if (no) return no;
+          const m = manager();
+          if (!m) return refuse(503, 1, "API keys are not ready.");
+          if (!(await getTenant(tenantId))) return refuse(404, 101, "Tenant not found.");
+          const b = await body(req);
+          if (typeof b.name !== "string" || !b.name.trim() || b.name.length > 100) {
+            return refuse(400, 142, "name: 1 to 100 characters.");
           }
-          return new Response(JSON.stringify(tenant), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
+          const scopes: string[] = Array.isArray(b.scopes)
+            ? b.scopes.map(String)
+            : ["functions:invoke"];
+          if (!scopes.length || scopes.includes("*")) {
+            return refuse(400, 142, "scopes: a non-empty list without *.");
+          }
+          const creatorScopes: ApiKeyScope[] = isMaster(ctx) ? ["*"] : ctx.apiKey.scopes;
+          const wider = scopes.find((s) => !hasScope(creatorScopes, s as ApiKeyScope));
+          if (wider) return refuse(403, 119, `You cannot grant ${wider}.`);
+          const metadata =
+            b.metadata && typeof b.metadata === "object" && !Array.isArray(b.metadata)
+              ? b.metadata as Record<string, unknown>
+              : {};
+          const creator: ZenithPrincipal = ctx.principal ?? { kind: "master" };
+          for (const policy of keyPolicies) {
+            const why = await policy(creator, { tenantId, name: b.name, scopes, metadata });
+            if (typeof why === "string" && why) return refuse(403, 119, why);
+          }
+          const limit = await keyLimit(tenantId);
+          if (
+            limit !== undefined &&
+            (await ownKeys(ctx.appId, tenantId)).filter(active).length >= limit
+          ) {
+            return refuse(403, 119, `This tenant's licenses allow ${limit} active keys.`);
+          }
+          try {
+            const created = await m.create({
+              appId: ctx.appId,
+              prefix: "sk",
+              env: "live",
+              scopes: scopes as ApiKeyScope[],
+              name: b.name.trim(),
+              createdBy: ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
+              ...(typeof b.expiresIn === "string" ? { expiresIn: b.expiresIn } : {}),
+              metadata,
+              tenantId,
+            });
+            return json({ key: created.plaintext, record: created.record }, 201);
+          } catch (e) {
+            return refuse(400, 142, (e as Error).message);
+          }
+        },
+      },
+      {
+        method: "DELETE" as const,
+        path: "/t/:tenantId/keys/:keyId",
+        access: "public" as const,
+        _openapi: {
+          tag: "Tenant",
+          summary: "Revoca una API key del cliente",
+          description:
+            "Efecto inmediato. La última key con tenant:admin no se puede revocar (409).",
+          parameters: [tidParam, {
+            name: "keyId",
+            in: "path",
+            required: true,
+            schema: { type: "string" },
+          }],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          const { tenantId, keyId } = ctx.params;
+          const no = keyAdmin(ctx, tenantId);
+          if (no) return no;
+          const m = manager();
+          if (!m) return refuse(503, 1, "API keys are not ready.");
+          const keys = (await ownKeys(ctx.appId, tenantId)).filter(active);
+          const target = keys.find((k) => k.id === keyId);
+          if (!target) return refuse(404, 101, "Key not found.");
+          const admins = keys.filter((k) => hasScope(k.scopes, "tenant:admin"));
+          if (hasScope(target.scopes, "tenant:admin") && admins.length <= 1) {
+            return refuse(409, 119, "This is the tenant's last admin key.");
+          }
+          await m.revoke(
+            keyId,
+            ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
+            "revoked by tenant",
+          );
+          return json({ ok: true });
         },
       },
     ];
@@ -158,6 +519,7 @@ export const TenantTrait = createTraitDescriptor({
       "tenant-routes": tenant_routes,
       "tenant": traitApi,
       "tenantManager": traitApi,
+      "tenant-gate": gate,
     };
   },
 });

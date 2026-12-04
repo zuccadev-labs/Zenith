@@ -1,0 +1,266 @@
+---
+title: "Clientes (API)"
+sidebar_label: "Clientes"
+description: "Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos."
+tipo: referencia
+sidebar_position: 56
+generado: zen generate docs
+---
+
+# Clientes
+
+Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.
+
+:::note
+Pieza opcional: estas rutas se montan con `features.multiTenant: true` en `zen.config.ts`.
+:::
+
+| Operación                                                                 | Ruta                                          | Acceso  |
+| ------------------------------------------------------------------------- | --------------------------------------------- | ------- |
+| [Lista las API keys de un cliente](#get-t-tenantid-keys)                  | `GET /t/{tenantId}/keys`                      | Pública |
+| [Crea una API key del cliente](#post-t-tenantid-keys)                     | `POST /t/{tenantId}/keys`                     | Pública |
+| [Revoca una API key del cliente](#delete-t-tenantid-keys-keyid)           | `DELETE /t/{tenantId}/keys/{keyId}`           | Pública |
+| [Lista los clientes](#get-tenants)                                        | `GET /tenants`                                | Master  |
+| [Crea un cliente](#post-tenants)                                          | `POST /tenants`                               | Master  |
+| [Lee un cliente](#get-tenants-tenantid)                                   | `GET /tenants/{tenantId}`                     | Master  |
+| [Cambia un cliente](#put-tenants-tenantid)                                | `PUT /tenants/{tenantId}`                     | Master  |
+| [Añade un usuario a un cliente](#post-tenants-tenantid-members)           | `POST /tenants/{tenantId}/members`            | Master  |
+| [Quita un usuario de un cliente](#delete-tenants-tenantid-members-userid) | `DELETE /tenants/{tenantId}/members/{userId}` | Master  |
+
+## Lista las API keys de un cliente {#get-t-tenantid-keys}
+
+`GET /t/{tenantId}/keys`
+
+**Acceso:** pública, sin credenciales.
+
+Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/t/<tenantId>/keys" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Crea una API key del cliente {#post-t-tenantid-keys}
+
+`POST /t/{tenantId}/keys`
+
+**Acceso:** pública, sin credenciales.
+
+name, scopes (dentro de los de quien la crea, nunca \*), metadata y expiresIn. La clave en claro se devuelve una sola vez.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/t/<tenantId>/keys" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Revoca una API key del cliente {#delete-t-tenantid-keys-keyid}
+
+`DELETE /t/{tenantId}/keys/{keyId}`
+
+**Acceso:** pública, sin credenciales.
+
+Efecto inmediato. La última key con tenant:admin no se puede revocar (409).
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+| `keyId`    | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/t/<tenantId>/keys/<keyId>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Lista los clientes {#get-tenants}
+
+`GET /tenants`
+
+**Acceso:** master key.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/tenants" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Crea un cliente {#post-tenants}
+
+`POST /tenants`
+
+**Acceso:** master key.
+
+tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/tenants" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee un cliente {#get-tenants-tenantid}
+
+`GET /tenants/{tenantId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/tenants/<tenantId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia un cliente {#put-tenants-tenantid}
+
+`PUT /tenants/{tenantId}`
+
+**Acceso:** master key.
+
+name, status (active o suspended), oauth y metadata.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/tenants/<tenantId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Añade un usuario a un cliente {#post-tenants-tenantid-members}
+
+`POST /tenants/{tenantId}/members`
+
+**Acceso:** master key.
+
+userId y role.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/tenants/<tenantId>/members" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Quita un usuario de un cliente {#delete-tenants-tenantid-members-userid}
+
+`DELETE /tenants/{tenantId}/members/{userId}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+| `userId`   | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/tenants/<tenantId>/members/<userId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

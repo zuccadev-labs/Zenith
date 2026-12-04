@@ -1,0 +1,437 @@
+/**
+ * Metering of every request (ADR-022): who used what, for quotas and invoices, whatever the credential.
+ *
+ * - **What counts:** every request that reaches a route, except with master access: signed-in users, API keys and
+ *   customers' OAuth tokens. One counter per app, customer, micro-app, subject (`user:<id>`, `key:<id>`,
+ *   `oauth:<sub>`), operation (`fn:<name>` or `METHOD /route/:template`) and UTC day, split into `ok`, `error` and
+ *   `denied` (gates.ts, classify). Billable is `ok` + `error`.
+ * - **Where:** `_UsageDay`, one document per counter. Counts go to an in-memory buffer and are written every 10 s
+ *   with atomic increments, so replicas add to the same documents; nothing waits on the database during a request.
+ * - **Quotas:** `setQuotaPolicy` (the licenses piece installs one) gives `requestsPerMonth` and
+ *   `requestsPerMinute` per customer and micro-app. Over either, 429 with code 155 and `Retry-After`. The month
+ *   total is read once and then kept in memory; the minute count lives in the ratelimit store (shared by replicas
+ *   when it is MongoDB).
+ * - **Reports:** `GET /metering/usage` (JSON) and `GET /metering/usage.csv` (to invoice).
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import {
+  ensureIndexes,
+  type GateContext,
+  type GateOutcome,
+  type GateResult,
+  type RequestGate,
+} from "../../core/gates.ts";
+import { sha256Hex } from "../../core/crypto.ts";
+
+export const USAGE_DAY_CLASS = "_UsageDay";
+
+/** What a quota is asked about. */
+export interface QuotaSubject {
+  appId: string;
+  tenantId: string;
+  microApp?: string;
+  subject: string;
+  metric: "requestsPerMonth" | "requestsPerMinute";
+}
+
+/** The limit of `metric` for a customer (and micro-app), or nothing for no limit. */
+export type MeteringQuotaPolicy = (
+  q: QuotaSubject,
+) => number | undefined | null | Promise<number | undefined | null>;
+
+interface Counter {
+  appId: string;
+  tenantId: string;
+  microApp: string;
+  subject: string;
+  operation: string;
+  day: string;
+  ok: number;
+  error: number;
+  denied: number;
+}
+
+export interface MeteringOptions {
+  flushIntervalMs?: number;
+  now?: () => number;
+}
+
+const NONE = "-";
+const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7);
+
+/** The subject of a principal: `user:<id>`, `key:<id>` or `oauth:<sub>`; undefined for master and anonymous. */
+// deno-lint-ignore no-explicit-any
+export function subjectOf(ctx: any): string | undefined {
+  const p = ctx?.principal;
+  if (!p || p.kind === "master") return undefined;
+  if (p.kind === "user") return `user:${p.userId}`;
+  if (p.kind === "apiKey") return `key:${p.keyId}`;
+  if (p.kind === "oauth") return `oauth:${p.sub}`;
+  return undefined;
+}
+
+/** The operation of a request: the function it runs, or its method and route template. */
+export function operationOf(g: GateContext): string {
+  return g.functionName ? `fn:${g.functionName}` : `${g.route.method} ${g.route.path}`;
+}
+
+const csvCell = (v: unknown) => {
+  const s = String(v ?? "");
+  // Formula injection: a cell a spreadsheet would evaluate starts with a quote.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/**
+ * @barrits-trait ZenithMetering
+ * @barrits-summary ZenithMetering
+ * @barrits-provides metering, metering-gate, metering-routes
+ * @barrits-consumes db
+ * @barrits-state buffer
+ * @barrits-stability experimental
+ * @barrits-runtime deno
+ */
+export const MeteringTrait = createTraitDescriptor({
+  name: "ZenithMetering",
+  provides: ["metering", "metering-gate", "metering-routes"],
+  consumes: ["db"],
+  state: ["buffer"],
+  runtimes: ["deno"],
+  summary:
+    "Metering of every request (sessions, API keys, OAuth) per customer, micro-app, subject, operation and day, with monthly and per-minute quotas and CSV for invoicing.",
+  // deno-lint-ignore no-explicit-any
+  create: (deps: Record<string, any>) => {
+    const db = deps.traits["db"];
+    const cfg = { flushIntervalMs: 10_000, now: () => Date.now() };
+    let buffer = new Map<string, Counter>();
+    /** Billable requests of a customer's micro-app this month, as last read plus what this process added. */
+    const monthTotals = new Map<string, number>();
+    let policy: MeteringQuotaPolicy | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let flushing: Promise<unknown> = Promise.resolve();
+
+    const idOf = async (c: Omit<Counter, "ok" | "error" | "denied">) =>
+      (await sha256Hex(
+        `usage-day\0${c.appId}\0${c.tenantId}\0${c.microApp}\0${c.subject}\0${c.operation}\0${c.day}`,
+      )).slice(0, 24);
+    const monthKey = (appId: string, tenantId: string, microApp: string, month: string) =>
+      `${appId}\0${tenantId}\0${microApp}\0${month}`;
+
+    const monthTotal = async (appId: string, tenantId: string, microApp: string) => {
+      const month = monthOf(cfg.now());
+      const key = monthKey(appId, tenantId, microApp, month);
+      if (!monthTotals.has(key)) {
+        const rows = await db.find(USAGE_DAY_CLASS, { appId, tenantId, microApp, month }, {
+          limit: 100_000,
+        });
+        let total = 0;
+        for (const r of rows) total += (r.ok ?? 0) + (r.error ?? 0);
+        // What this process counted before the read is in the buffer, not yet in the rows.
+        for (const c of buffer.values()) {
+          if (
+            c.appId === appId && c.tenantId === tenantId && c.microApp === microApp &&
+            c.day.startsWith(month)
+          ) total += c.ok + c.error;
+        }
+        monthTotals.set(key, total);
+      }
+      return monthTotals.get(key)!;
+    };
+
+    const record = (c: Omit<Counter, "ok" | "error" | "denied">, result: GateResult) => {
+      const key = JSON.stringify([c.appId, c.tenantId, c.microApp, c.subject, c.operation, c.day]);
+      const row = buffer.get(key) ?? { ...c, ok: 0, error: 0, denied: 0 };
+      row[result]++;
+      buffer.set(key, row);
+      if (result !== "denied") {
+        const mk = monthKey(c.appId, c.tenantId, c.microApp, c.day.slice(0, 7));
+        if (monthTotals.has(mk)) monthTotals.set(mk, monthTotals.get(mk)! + 1);
+      }
+    };
+
+    const write = async (c: Counter) => {
+      const id = await idOf(c);
+      const inc = {
+        ok: { __op: "Increment", amount: c.ok },
+        error: { __op: "Increment", amount: c.error },
+        denied: { __op: "Increment", amount: c.denied },
+      };
+      if (await db.updateIf(USAGE_DAY_CLASS, id, {}, inc)) return;
+      try {
+        await db.create(USAGE_DAY_CLASS, { objectId: id, ...c, month: c.day.slice(0, 7) });
+      } catch (e) {
+        // Another replica inserted it first: add to its document.
+        if (!(await db.updateIf(USAGE_DAY_CLASS, id, {}, inc))) throw e;
+      }
+    };
+
+    const flush = (): Promise<number> => {
+      const run = flushing.then(async () => {
+        const pending = buffer;
+        buffer = new Map();
+        let written = 0;
+        for (const [key, c] of pending) {
+          try {
+            await write(c);
+            written++;
+          } catch (e) {
+            const again = buffer.get(key);
+            if (again) {
+              again.ok += c.ok;
+              again.error += c.error;
+              again.denied += c.denied;
+            } else buffer.set(key, c);
+            console.warn(`[metering] flush failed: ${(e as Error).message}`);
+          }
+        }
+        // Months that ended are not needed for quotas.
+        const month = monthOf(cfg.now());
+        for (const k of monthTotals.keys()) if (!k.endsWith(`\0${month}`)) monthTotals.delete(k);
+        return written;
+      });
+      flushing = run.catch(() => {});
+      return run;
+    };
+
+    const tooMany = (error: string, retryAfter: number) =>
+      new Response(JSON.stringify({ code: 155, error }), {
+        status: 429,
+        headers: { "content-type": "application/json", "Retry-After": String(retryAfter) },
+      });
+
+    const gate: RequestGate = {
+      order: 200,
+      async before(g) {
+        if (!policy) return;
+        const subject = subjectOf(g.ctx);
+        const tenantId = g.ctx.tenantId;
+        if (!subject || !tenantId) return;
+        const appId = String(g.ctx.appId ?? "");
+        const microApp = g.ctx.microApp ?? NONE;
+        const q = { appId, tenantId, microApp: g.ctx.microApp, subject };
+        try {
+          const perMinute = await policy({ ...q, metric: "requestsPerMinute" });
+          if (typeof perMinute === "number") {
+            const store = deps.traits["ratelimit"]?.store;
+            if (store?.hit) {
+              const n = await store.hit(`meter:${appId}:${tenantId}:${microApp}`, 60_000);
+              if (n > perMinute) {
+                return tooMany(`Rate limit of ${perMinute} requests per minute reached.`, 60);
+              }
+            }
+          }
+          const perMonth = await policy({ ...q, metric: "requestsPerMonth" });
+          if (typeof perMonth === "number") {
+            if ((await monthTotal(appId, tenantId, microApp)) >= perMonth) {
+              const now = new Date(cfg.now());
+              const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+              return tooMany(
+                `Monthly quota of ${perMonth} requests reached.`,
+                Math.ceil((next - now.getTime()) / 1000),
+              );
+            }
+          }
+        } catch (e) {
+          // A quota that cannot be checked never fails the request.
+          console.warn(`[metering] quota check failed: ${(e as Error).message}`);
+        }
+      },
+      after(g: GateContext, outcome: GateOutcome) {
+        // A route that meters its own work (mcp counts each tool call as fn:<name>).
+        if (g.ctx.skipMetering) return;
+        const subject = subjectOf(g.ctx);
+        if (!subject) return;
+        record({
+          appId: String(g.ctx.appId ?? ""),
+          tenantId: g.ctx.tenantId ?? NONE,
+          microApp: g.ctx.microApp ?? NONE,
+          subject,
+          operation: operationOf(g),
+          day: dayOf(cfg.now()),
+        }, outcome.result);
+      },
+    };
+
+    /** The usage of a month (`YYYY-MM`), optionally of one customer: totals and breakdowns. */
+    const usage = async (appId: string, month: string, tenantId?: string) => {
+      await flush();
+      const where: Record<string, unknown> = { appId, month };
+      if (tenantId) where.tenantId = tenantId;
+      const rows = await db.find(USAGE_DAY_CLASS, where, { limit: 100_000, order: "day" });
+      const totals = { ok: 0, error: 0, denied: 0, billable: 0 };
+      const by = (field: string) => {
+        const out: Record<string, { ok: number; error: number; denied: number }> = {};
+        for (const r of rows) {
+          const k = String(r[field]);
+          const o = out[k] ??= { ok: 0, error: 0, denied: 0 };
+          o.ok += r.ok ?? 0;
+          o.error += r.error ?? 0;
+          o.denied += r.denied ?? 0;
+        }
+        return out;
+      };
+      for (const r of rows) {
+        totals.ok += r.ok ?? 0;
+        totals.error += r.error ?? 0;
+        totals.denied += r.denied ?? 0;
+      }
+      totals.billable = totals.ok + totals.error;
+      return {
+        month,
+        ...(tenantId ? { tenantId } : {}),
+        totals,
+        byTenant: tenantId ? undefined : by("tenantId"),
+        byMicroApp: by("microApp"),
+        bySubject: by("subject"),
+        byOperation: by("operation"),
+        byDay: by("day"),
+      };
+    };
+
+    const csv = async (appId: string, month: string) => {
+      await flush();
+      const rows = await db.find(USAGE_DAY_CLASS, { appId, month }, {
+        limit: 100_000,
+        order: "day",
+      });
+      const head = [
+        "day",
+        "tenantId",
+        "microApp",
+        "subject",
+        "operation",
+        "ok",
+        "error",
+        "denied",
+        "billable",
+      ];
+      const lines = [head.join(",")];
+      for (const r of rows) {
+        lines.push(
+          [
+            r.day,
+            r.tenantId,
+            r.microApp,
+            r.subject,
+            r.operation,
+            r.ok ?? 0,
+            r.error ?? 0,
+            r.denied ?? 0,
+            (r.ok ?? 0) + (r.error ?? 0),
+          ].map(csvCell).join(","),
+        );
+      }
+      return lines.join("\n") + "\n";
+    };
+
+    const monthParam = (req: Request): string | null => {
+      const m = new URL(req.url).searchParams.get("month") ?? monthOf(cfg.now());
+      return /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : null;
+    };
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    // deno-lint-ignore no-explicit-any
+    const isMaster = (ctx: any) => ctx.master === true || ctx.masterKey === true;
+
+    const routes = [
+      {
+        method: "GET" as const,
+        path: "/metering/usage",
+        access: "user" as const,
+        scope: "analytics:read" as const,
+        _openapi: {
+          tag: "Metering",
+          summary: "Consumo de un mes",
+          description:
+            "Totales y desglose por cliente, micro-app, sujeto, operación y día. Una key de un cliente con analytics:read solo ve su cliente; el acceso master, cualquiera (tenantId).",
+          parameters: [
+            { name: "month", in: "query", schema: { type: "string", example: "2026-12" } },
+            { name: "tenantId", in: "query", schema: { type: "string" } },
+          ],
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
+          const month = monthParam(req);
+          if (!month) return json({ code: 142, error: "month: YYYY-MM." }, 400);
+          let tenantId = new URL(req.url).searchParams.get("tenantId") ?? undefined;
+          if (!isMaster(ctx)) {
+            if (!ctx.apiKey?.tenantId) {
+              return json({
+                code: 119,
+                error: "Only a key of a tenant, or master access, reads usage.",
+              }, 403);
+            }
+            tenantId = ctx.apiKey.tenantId;
+          }
+          return json(await usage(ctx.appId, month, tenantId));
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/metering/usage.csv",
+        _openapi: {
+          tag: "Metering",
+          summary: "Consumo de un mes en CSV, para facturar",
+          parameters: [{
+            name: "month",
+            in: "query",
+            schema: { type: "string", example: "2026-12" },
+          }],
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
+          const month = monthParam(req);
+          if (!month) return json({ code: 142, error: "month: YYYY-MM." }, 400);
+          return new Response(await csv(ctx.appId, month), {
+            headers: {
+              "content-type": "text/csv; charset=utf-8",
+              "content-disposition": `attachment; filename="usage-${month}.csv"`,
+            },
+          });
+        },
+      },
+    ];
+
+    const api = {
+      configure: (o: MeteringOptions) => {
+        if (o.flushIntervalMs) cfg.flushIntervalMs = o.flushIntervalMs;
+        if (o.now) cfg.now = o.now;
+      },
+      /** Installs the quota policy; `null` removes it. */
+      setQuotaPolicy: (p: MeteringQuotaPolicy | null) => {
+        policy = p;
+      },
+      /** Counts one outcome by hand (an MCP tool call reaches functions without a route of its own). */
+      record: (g: GateContext, result: GateResult) =>
+        gate.after!(g, { status: 200, result, durationMs: 0 }),
+      /** The quota check of a request, for callers that run functions outside the router (mcp). */
+      check: (g: GateContext) => gate.before!(g),
+      flush,
+      usage,
+      csv,
+      pending: () => [...buffer.values()],
+      startBackground: () => {
+        void ensureIndexes(db, "metering", [
+          [USAGE_DAY_CLASS, { appId: 1, month: 1, tenantId: 1 }],
+          [USAGE_DAY_CLASS, { appId: 1, tenantId: 1, microApp: 1, month: 1 }],
+        ]);
+        if (timer === undefined) {
+          const t = setInterval(() => void flush(), cfg.flushIntervalMs);
+          Deno.unrefTimer(t);
+          timer = t;
+        }
+      },
+      stopBackground: async () => {
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+        await flush();
+      },
+    };
+
+    return { metering: api, "metering-gate": gate, "metering-routes": routes };
+  },
+});

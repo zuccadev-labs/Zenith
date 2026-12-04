@@ -3,7 +3,7 @@ title: "Base vectorial (API)"
 sidebar_label: "Base vectorial"
 description: "Colecciones vectoriales: crearlas, insertar vectores y buscar."
 tipo: referencia
-sidebar_position: 58
+sidebar_position: 61
 generado: zen generate docs
 ---
 

@@ -284,6 +284,9 @@ Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las accione
 | Borrar objetos                         | `data:delete`      |
 | Subir archivos                         | `files:write`      |
 | Llamar a una función con `requireUser` | `functions:invoke` |
+| Usar el servidor MCP                   | `functions:invoke` |
+| Leer el consumo de su cliente          | `analytics:read`   |
+| Gestionar las keys de su cliente       | `tenant:admin`     |
 
 - `/batch` comprueba el scope de cada operación del lote.
 - Una ruta `user` que no declara scope no acepta API keys: responde 403.
@@ -306,6 +309,13 @@ Una key `*` equivale a la master key, así que tiene sus mismas reglas:
 - caduca en 90 días como máximo, y se renueva rotándola.
 
 Un despliegue sin IP fija (autoescalado, _serverless_) usa keys con scopes concretos.
+
+### Keys de un cliente
+
+Con la pieza `multiTenant`, una key puede pertenecer a un cliente (`zen api-keys create --tenant acme`). Sus
+peticiones son siempre de ese cliente: si traen `Zen-Tenant-Id` con otro, responden 403. Sin una key de cliente, la
+cabecera `Zen-Tenant-Id` solo la acepta la master key o un usuario que sea miembro de ese cliente. Una key de un
+cliente nunca tiene `*`. Lo explica [Micro-apps](./20-micro-apps.md#1-clientes).
 
 ### Rotación
 

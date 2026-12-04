@@ -9,6 +9,7 @@
  *   zen api-keys create --name "Servidor de producción" [--prefix sk|pk|rk] [--env live|test]
  *                       [--scopes "data:read,data:write"] [--expires 90d] [--rpm 1000]
  *                       [--allowed-ips "203.0.113.10,198.51.100.0/24,2001:db8::/32"]
+ *                       [--tenant <tenantId>] [--metadata '{"memory":{"mode":"agent"}}']
  *
  * Una clave con --scopes "*" equivale a la master key: el servidor exige --allowed-ips (sin
  * 0.0.0.0/0) y --expires de 90 días como máximo (ADR-015).
@@ -28,6 +29,8 @@ zen api-keys — API keys de la app (en el servidor)
                                --scopes "a,b"  --expires 90d  --rpm 1000
                                --allowed-ips "IP o CIDR,…" (obligatorio con --scopes "*",
                                que además exige --expires de 90d como máximo)
+                               --tenant <id>: la clave es de ese cliente (ADR-022);
+                               --metadata '<json>': datos de la clave para las micro-apps
   revoke --id <id>             Revoca una clave ya. Opción: --reason "<motivo>"
   rotate --id <id>             Crea una nueva con los mismos permisos; la vieja vale --grace (24h)
 `;
@@ -53,6 +56,8 @@ export async function run(argv: string[]): Promise<void> {
       "reason",
       "grace",
       "allowed-ips",
+      "tenant",
+      "metadata",
     ],
     boolean: ["help", "json"],
     alias: { help: "h" },
@@ -84,6 +89,14 @@ export async function run(argv: string[]): Promise<void> {
     case "create": {
       if (!args.name) throw new Error("--name es obligatorio.");
       const rpm = args.rpm === undefined ? undefined : Number(args.rpm);
+      let metadata: unknown;
+      if (args.metadata !== undefined) {
+        try {
+          metadata = JSON.parse(args.metadata);
+        } catch (_e) {
+          throw new Error("--metadata no es JSON válido.");
+        }
+      }
       const res = await zenApiCall(cfg, "POST", "/zen/api-keys", {
         name: args.name,
         prefix: args.prefix ?? "sk",
@@ -96,9 +109,13 @@ export async function run(argv: string[]): Promise<void> {
         allowedIps: args["allowed-ips"]
           ? args["allowed-ips"].split(",").map((s) => s.trim()).filter(Boolean)
           : undefined,
+        tenantId: args.tenant,
+        metadata,
       });
       console.log(
-        `✅ Clave ${res.record.id} (${res.record.prefix}_${res.record.env}) para ${res.record.appId}`,
+        `✅ Clave ${res.record.id} (${res.record.prefix}_${res.record.env}) para ${res.record.appId}${
+          res.record.tenantId ? `, cliente ${res.record.tenantId}` : ""
+        }`,
       );
       console.log(
         `   Permisos: ${res.record.scopes.join(", ")}  ·  Expira: ${

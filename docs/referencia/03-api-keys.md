@@ -47,7 +47,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-La clave en claro se devuelve una sola vez. El scope \* pide allowedIps y un expiresIn de 90 días como máximo (ADR-015).
+La clave en claro se devuelve una sola vez. El scope \* pide allowedIps y un expiresIn de 90 días como máximo (ADR-015). Con tenantId, la key es de ese cliente y no admite \* (ADR-022).
 
 La especificación no describe el cuerpo.
 

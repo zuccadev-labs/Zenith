@@ -102,22 +102,27 @@ componen. La identidad (contraseñas, OAuth, MFA) vive en engine-auth, un motor 
     proyecto (primera persona para decisiones, impersonal para referencia; estas guías, en imperativo al agente),
     con hechos comprobables y una sección «Lo que no he comprobado». Lo que deja de valer pasa a `archivo/` con una
     nota; un ADR no se reescribe, se sustituye.
+16. **Nada es fijo en el núcleo.** Cada capacidad nueva es una pieza que cada proyecto enciende o apaga, apagada por
+    defecto si no la necesita todo proyecto. El núcleo solo gana puntos de extensión genéricos, como las compuertas
+    (`core/gates.ts`). El cliente de una petición nunca se toma de una cabecera sin comprobarla.
 
 ## Patrones
 
 Cada caso frecuente, con sus archivos y sus comprobaciones, está en [Recetas](./01-recetas.md):
 
-| Caso                              | Receta                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------ |
-| Añadir una ruta                   | [Añadir una ruta](./01-recetas.md#añadir-una-ruta)                             |
-| Cambiar el acceso de una ruta     | [Cambiar el acceso de una ruta](./01-recetas.md#cambiar-el-acceso-de-una-ruta) |
-| Añadir una pieza                  | [Añadir una pieza](./01-recetas.md#añadir-una-pieza)                           |
-| Añadir un comando de `zen`        | [Añadir un comando de zen](./01-recetas.md#añadir-un-comando-de-zen)           |
-| Añadir un código de error         | [Añadir un código de error](./01-recetas.md#añadir-un-código-de-error)         |
-| Añadir una migración              | [Añadir una migración](./01-recetas.md#añadir-una-migración)                   |
-| Regenerar la referencia de la API | [Regenerar la referencia](./01-recetas.md#regenerar-la-referencia-de-la-api)   |
-| Tocar el SDK de cliente           | [Tocar el SDK](./01-recetas.md#tocar-el-sdk-de-cliente)                        |
-| Cambiar la documentación          | [Cambiar la documentación](./01-recetas.md#cambiar-la-documentación)           |
+| Caso                                | Receta                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| Añadir una ruta                     | [Añadir una ruta](./01-recetas.md#añadir-una-ruta)                             |
+| Cambiar el acceso de una ruta       | [Cambiar el acceso de una ruta](./01-recetas.md#cambiar-el-acceso-de-una-ruta) |
+| Añadir una pieza                    | [Añadir una pieza](./01-recetas.md#añadir-una-pieza)                           |
+| Actuar antes o después de cada ruta | [Engancharse a cada petición](./01-recetas.md#engancharse-a-cada-petición)     |
+| Montar una micro-app                | [Montar una micro-app](./01-recetas.md#montar-una-micro-app)                   |
+| Añadir un comando de `zen`          | [Añadir un comando de zen](./01-recetas.md#añadir-un-comando-de-zen)           |
+| Añadir un código de error           | [Añadir un código de error](./01-recetas.md#añadir-un-código-de-error)         |
+| Añadir una migración                | [Añadir una migración](./01-recetas.md#añadir-una-migración)                   |
+| Regenerar la referencia de la API   | [Regenerar la referencia](./01-recetas.md#regenerar-la-referencia-de-la-api)   |
+| Tocar el SDK de cliente             | [Tocar el SDK](./01-recetas.md#tocar-el-sdk-de-cliente)                        |
+| Cambiar la documentación            | [Cambiar la documentación](./01-recetas.md#cambiar-la-documentación)           |
 
 ## No hacer
 

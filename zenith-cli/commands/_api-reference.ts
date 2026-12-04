@@ -55,6 +55,10 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "multiTenant",
   "compliance",
   "push",
+  "metering",
+  "licenses",
+  "mcp",
+  "externalStores",
 ];
 
 /** Marker in the front matter of every generated page; only marked pages are replaced or removed. */
@@ -221,7 +225,26 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.",
   ],
   ["Push", "Push", "Enviar notificaciones push."],
-  ["Tenant", "Tenants", "Crear, listar y consultar tenants."],
+  [
+    "Tenant",
+    "Clientes",
+    "Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.",
+  ],
+  [
+    "Licenses",
+    "Licencias",
+    "Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.",
+  ],
+  [
+    "Metering",
+    "Consumo",
+    "El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.",
+  ],
+  [
+    "MCP",
+    "MCP",
+    "El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.",
+  ],
   [
     "Timeseries",
     "Series temporales",
