@@ -29,6 +29,11 @@ export interface TraitRoute {
   handler?: unknown;
   /** Largest body the route reads, if not the server's `maxBodyBytes`; `"own"` when its handler bounds it. */
   maxBodyBytes?: number | "own";
+  /**
+   * The route serves clients that cannot send `X-Parse-Application-Id` (an MCP client, RFC 9728 discovery): without
+   * the header, the request is the server's app. Access is still the route's.
+   */
+  appIdOptional?: boolean;
   _openapi?: Record<string, unknown>;
   [key: string]: unknown;
 }

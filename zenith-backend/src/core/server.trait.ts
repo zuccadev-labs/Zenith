@@ -185,7 +185,10 @@ export const ServerTrait = createTraitDescriptor({
               caps["metric-registry"]?.increment("zenith_internal_token_total", { outcome }),
           }),
           applyCORS("*"),
-          validateAppId(config.appId),
+          validateAppId(config.appId, (req) => {
+            const url = new URL(req.url);
+            return router.appIdOptional(req.method, url.pathname);
+          }),
           resolveAuthentication(caps["authentication"]),
           applyRateLimit(caps["ratelimit"]),
         ];

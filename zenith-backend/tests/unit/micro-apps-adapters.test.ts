@@ -282,3 +282,26 @@ Deno.test("customers' OAuth on /t/:tenantId/mcp: the token becomes the principal
   const cross = await call("/t/globex/mcp", { Authorization: `Bearer ${token}` }, rpc);
   assertEquals(cross.status, 401);
 });
+
+Deno.test("Zen.Stores.get before the engine starts: a handle that finds the store on its first query", async () => {
+  const { ZenStores, ZENITH_ENGINE } = await import("../../src/core/cloud.ts");
+  const before = ZENITH_ENGINE.current;
+  try {
+    ZENITH_ENGINE.current = null;
+    const handle = ZenStores.get("memory"); // at import time of Cloud Code
+    const calls: string[] = [];
+    ZENITH_ENGINE.current = {
+      "external-stores": {
+        get: (n: string) => ({
+          query: (sql: string) => (calls.push(`${n}:${sql}`), Promise.resolve([])),
+        }),
+      },
+    };
+    await handle.query("INFO FOR NS");
+    assertEquals(calls, ["memory:INFO FOR NS"]);
+    ZENITH_ENGINE.current = {};
+    assertThrows(() => ZenStores.get("memory"), Error, "externalStores piece is off");
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
+});

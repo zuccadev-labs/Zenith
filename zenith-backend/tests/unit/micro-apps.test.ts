@@ -419,3 +419,60 @@ Deno.test("mcp: initialize, tools/list filtered by access and license, tools/cal
   assertEquals((await rpc("ping", {}, bearer(narrow))).status, 403);
   assertEquals((await e.call("GET", "/mcp", { headers: bearer(k) })).status, 405);
 });
+
+Deno.test("mcp clients send only Authorization: the key names the app; MCP routes and their RFC 9728 document need no app header", async () => {
+  defineMemory();
+  const { createRequestHandler, validateAppId } = await import("../../src/core/pipeline.ts");
+  const e = await engine();
+  e.traits.cloud.define("memory_search", () => ({ ok: 1 }), {
+    requireUser: true,
+    mcp: { description: "Busca" },
+  });
+  await e.traits.tenant.createTenant({
+    tenantId: "acme",
+    name: "Acme",
+    oauth: { issuer: "https://login.acme.test" },
+  });
+  const k = await e.tenantKey("acme", ["functions:invoke"]);
+  const router = quiet(() => buildDynamicRouter({ traits: e.traits }));
+  const handler = createRequestHandler(
+    [
+      extractContext({ apiKeyManager: e.keys, audit: false, appId: APP }),
+      validateAppId(APP, (req) => router.appIdOptional(req.method, new URL(req.url).pathname)),
+    ],
+    router.dispatch(),
+    "*",
+  );
+  const send = (path: string, headers: Record<string, string>, body?: unknown) => {
+    const req = new Request(`http://localhost${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { "content-type": "application/json", ...headers },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    (req as any).__socketAddr = { hostname: "203.0.113.5" };
+    return handler(req);
+  };
+  const init = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18" },
+  };
+  const ok = await send("/mcp", bearer(k), init);
+  assertEquals(ok.status, 200);
+  assertEquals((await ok.json()).result.protocolVersion, "2025-06-18");
+  const noCred = await send("/t/acme/mcp", {}, init);
+  assertEquals(noCred.status, 401);
+  assertStringIncludes(noCred.headers.get("WWW-Authenticate") ?? "", "resource_metadata=");
+  const meta = await send("/.well-known/oauth-protected-resource/t/acme/mcp", {});
+  assertEquals(meta.status, 200);
+  assertEquals((await meta.json()).authorization_servers, ["https://login.acme.test"]);
+  // Any other route still needs the app header without a key.
+  assertEquals((await send("/functions/memory_search", {}, {})).status, 401);
+  // A key of this app works anywhere without the header.
+  assertEquals(
+    (await send("/functions/memory_search", bearer(k), {})).status,
+    403,
+    "no license yet",
+  );
+});

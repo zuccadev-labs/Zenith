@@ -381,8 +381,11 @@ export function extractContext(
 
     return {
       clientIp: resolvedClientIp,
+      // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
+      // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
-        url.searchParams.get("appId") ?? "",
+        url.searchParams.get("appId") ??
+        (authenticatedByApiKey ? apiKeyCtx?.record?.appId : undefined) ?? "",
       masterKey: isMasterKeyValid ? true : undefined,
       apiKey: authenticatedByApiKey && apiKeyCtx?.record
         ? {
@@ -446,9 +449,14 @@ export function getCORSHeaders(allowedOrigin = "*"): Record<string, string> {
 /**
  * Paso 3: Valida que el appId sea correcto para esta instancia.
  */
-export function validateAppId(validAppId: string): PipelineStep {
+export function validateAppId(
+  validAppId: string,
+  /** Routes that serve clients which cannot send the app header (MCP, RFC 9728 metadata): they get this app. */
+  appIdOptional: (req: Request) => boolean = () => false,
+): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
     const url = new URL(req.url);
+    if (!ctx.appId && appIdOptional(req)) return { ...ctx, appId: validAppId };
     if (url.pathname.endsWith("/openapi.json") || url.pathname.endsWith("/swagger")) {
       return ctx; // Bypass validation for OpenAPI docs
     }

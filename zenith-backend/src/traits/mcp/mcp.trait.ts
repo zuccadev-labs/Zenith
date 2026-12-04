@@ -308,6 +308,7 @@ export const McpTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/mcp",
         access: "public" as const,
+        appIdOptional: true,
         _openapi: {
           tag: "MCP",
           summary: "Servidor MCP (Streamable HTTP, sin estado)",
@@ -320,6 +321,7 @@ export const McpTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/mcp",
         access: "public" as const,
+        appIdOptional: true,
         handler: notAllowed,
         _openapi: { tag: "MCP", summary: "Responde 405: el servidor no abre flujo SSE" },
       },
@@ -327,6 +329,7 @@ export const McpTrait = createTraitDescriptor({
         method: "POST" as const,
         path: "/t/:tenantId/mcp",
         access: "public" as const,
+        appIdOptional: true,
         _openapi: {
           tag: "MCP",
           summary: "Servidor MCP de un cliente",
@@ -340,6 +343,7 @@ export const McpTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/t/:tenantId/mcp",
         access: "public" as const,
+        appIdOptional: true,
         handler: notAllowed,
         _openapi: {
           tag: "MCP",
@@ -351,6 +355,7 @@ export const McpTrait = createTraitDescriptor({
         method: "GET" as const,
         path: "/.well-known/oauth-protected-resource/t/:tenantId/mcp",
         access: "public" as const,
+        appIdOptional: true,
         _openapi: {
           tag: "MCP",
           summary: "Metadatos del recurso protegido (RFC 9728)",

@@ -58,6 +58,8 @@ export interface RouteDefinition {
   feature?: string;
   /** Largest body the route reads, if not the router's (body-limit.ts); `"own"` when the handler bounds it. */
   maxBodyBytes?: BodyLimit;
+  /** Clients of this route may omit the app header (route-collection.ts, TraitRoute.appIdOptional). */
+  appIdOptional?: boolean;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -168,6 +170,7 @@ export class ZenithRouter {
     scope?: RouteScope,
     feature?: string,
     maxBodyBytes?: BodyLimit,
+    opts: { appIdOptional?: boolean } = {},
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
@@ -182,6 +185,7 @@ export class ZenithRouter {
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
       ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
+      ...(opts.appIdOptional ? { appIdOptional: true } : {}),
     });
     return this;
   }
@@ -247,6 +251,11 @@ export class ZenithRouter {
    */
   routeOf(method: string, pathname: string): string | undefined {
     return this.resolve(method, pathname)?.route.pattern.pathname;
+  }
+
+  /** Whether the route of this request lets clients omit the app header (an MCP client sends only Authorization). */
+  appIdOptional(method: string, pathname: string): boolean {
+    return this.resolve(method, pathname)?.route.appIdOptional === true;
   }
 
   /**
@@ -382,6 +391,7 @@ export function buildDynamicRouter(
       route.scope,
       features?.featureOf(provider),
       route.maxBodyBytes as BodyLimit | undefined,
+      { appIdOptional: route.appIdOptional === true },
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }

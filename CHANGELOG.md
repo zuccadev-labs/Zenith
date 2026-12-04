@@ -81,6 +81,9 @@
 - API keys can belong to a customer (`tenantId`, `zen api-keys create --tenant`); `ctx.principal` and
   `request.principal` describe the caller (user, API key with its metadata, or OAuth). `Zen.Error(code, message)`.
 - `zen tenants` and `zen licenses` (including `usage --csv`).
+- A request authenticated by an API key needs no app header (the key names its app). Routes may declare
+  `appIdOptional` for clients that cannot send it: the MCP routes and their RFC 9728 document do.
+  `Zen.Stores.get` works at Cloud Code import time (the engine reference is set before Cloud Code loads).
 - Parse data parity (MongoDB): `{__type: "Date"}` values are stored as BSON dates and work in query constraints;
   `createdAt`/`updatedAt` are stored as dates and answered as ISO strings. GeoPoints are stored as GeoJSON with a
   `2dsphere` index (created when a GeoPoint field is declared, or by the first `$nearSphere`), so `$nearSphere`

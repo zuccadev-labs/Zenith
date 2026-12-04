@@ -180,6 +180,8 @@ claude mcp add --transport http memoria https://api.example.com/mcp --header "Au
   `forbidden: …`, para que lo entienda y siga trabajando.
 - **Qué se cobra:** cada llamada se mide como `fn:<nombre>`, con las mismas cuotas que `POST /functions`.
 - **Navegadores:** si la petición trae `Origin`, tiene que estar en `mcp.allowedOrigins`.
+- **Sin cabecera de app:** los clientes MCP solo mandan `Authorization`. Las rutas MCP y su documento RFC 9728 no
+  piden `X-Parse-Application-Id`, y en cualquier ruta una API key ya dice de qué app es.
 
 ### Que cada empleado entre con su usuario
 
@@ -219,7 +221,8 @@ await store.query(`DEFINE DATABASE IF NOT EXISTS ${db}`); // sin { db }: nivel d
 const rows = await store.query("SELECT * FROM memory WHERE owner = $o", { o: id }, { db });
 ```
 
-Cada consulta lleva su base en la propia petición, así que dos clientes consultados a la vez nunca comparten base.
+`Zen.Stores.get` vale también al cargar Cloud Code, antes de que arranque el motor: el cliente se busca en su
+primera consulta. Cada consulta lleva su base en la propia petición, así que dos clientes consultados a la vez nunca comparten base.
 Si falta una credencial o el servidor la rechaza, Zenith no arranca. Por ahora el único tipo es `surrealdb`.
 
 ## 6. Embeddings

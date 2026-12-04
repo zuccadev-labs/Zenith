@@ -804,6 +804,9 @@ export async function createZenithApp(
       }
     }
 
+    // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
+    (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
+
     if (config.cloudCodePath) {
       const isProduction = isProductionMode();
       if (!isProduction) {
@@ -822,9 +825,6 @@ export async function createZenithApp(
     if (engine.buildSchema) await engine.buildSchema();
 
     const handler = engine.getHandler ? engine.getHandler(config) : null;
-
-    // Store engine reference for Zen.Cloud to access
-    (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
 
     return { engine, handler };
   } catch (error) {

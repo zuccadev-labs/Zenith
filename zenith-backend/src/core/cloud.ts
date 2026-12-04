@@ -1719,14 +1719,35 @@ export class ZenCloudError extends ZenithError {
 
 /** `Zen.Stores`: the external stores of micro-apps (ADR-022), by the name `zen.config.ts` gives them. */
 export const ZenStores: { get(name: string): SurrealStore } = {
+  /**
+   * The store, or, before the engine is composed (Cloud Code imported first, as in a compiled binary), a handle that
+   * finds it on its first query. With the engine composed and the piece off, it throws.
+   */
   get(name: string): SurrealStore {
-    const stores = ZENITH_ENGINE.current?.["external-stores"] as
-      | { get(n: string): SurrealStore }
-      | undefined;
-    if (!stores) {
-      throw new Error("Zen.Stores: the externalStores piece is off (features.externalStores).");
-    }
-    return stores.get(name);
+    const resolve = (): SurrealStore => {
+      const engine = ZENITH_ENGINE.current;
+      const stores = engine?.["external-stores"] as { get(n: string): SurrealStore } | undefined;
+      if (!stores) {
+        throw new Error(
+          engine
+            ? "Zen.Stores: the externalStores piece is off (features.externalStores)."
+            : "Zen.Stores: the engine has not started yet.",
+        );
+      }
+      return stores.get(name);
+    };
+    if (ZENITH_ENGINE.current) return resolve();
+    return {
+      kind: "surrealdb",
+      get namespace() {
+        return resolve().namespace;
+      },
+      connect: () => resolve().connect(),
+      query: (sql: string, vars?: Record<string, unknown>, opts?: { db?: string }) =>
+        resolve().query(sql, vars, opts),
+      one: <T = unknown>(sql: string, vars?: Record<string, unknown>, opts?: { db?: string }) =>
+        resolve().one<T>(sql, vars, opts),
+    } as unknown as SurrealStore;
   },
 };
 
