@@ -22,7 +22,7 @@
     "@zuccadev-labs/barrits": "npm:@jsr/zuccadev-labs__barrits@^0.3.0",
     "bs58": "^6.0.0",
     "jotai": "^3.0.2",
-    "lucide-react": "^1.84.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
