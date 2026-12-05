@@ -24,6 +24,7 @@ Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote
 | [Actualiza un objeto](#put-classes-classname-objectid)                                      | `PUT /classes/{className}/{objectId}`            | Pública |
 | [Borra un objeto](#delete-classes-classname-objectid)                                       | `DELETE /classes/{className}/{objectId}`         | Pública |
 | [Incrementa un campo numérico de forma atómica](#post-classes-classname-objectid-increment) | `POST /classes/{className}/{objectId}/Increment` | Pública |
+| [Borra todos los objetos de una clase](#delete-purge-classname)                             | `DELETE /purge/{className}`                      | Master  |
 
 ## Agrega los objetos de una clase {#get-aggregate-classname}
 
@@ -312,3 +313,32 @@ curl -X POST "http://localhost:1337/classes/<className>/<objectId>/Increment" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
+
+## Borra todos los objetos de una clase {#delete-purge-classname}
+
+`DELETE /purge/{className}`
+
+**Acceso:** master key.
+
+La clase, su esquema y sus índices se quedan. No corren triggers. Solo con la master key; las clases del servidor (`_User`, `_Role`…) no se vacían.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `className` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/purge/<className>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::

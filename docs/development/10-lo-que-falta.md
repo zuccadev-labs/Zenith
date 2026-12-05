@@ -44,10 +44,11 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
 - **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**
-  - SurrealDB (`externalStores`), TEI (`vectordb`) y los proveedores de identidad de los clientes solo se han
-    probado con servidores falsos y claves generadas en la prueba;
-  - el servidor MCP no se ha probado con un cliente MCP real;
-  - la memoria de `agent-memory-engine` lo probará de punta a punta contra un Zenith local de esta rama.
+  - SurrealDB (`externalStores`), TEI (`vectordb`) y MongoDB de verdad: la memoria de `agent-memory-engine` pasó
+    sus 12 pruebas de punta a punta contra un Zenith local el 2026-12-04;
+  - los proveedores de identidad de los clientes solo se han probado con un emisor falso y claves generadas en la
+    prueba;
+  - el servidor MCP no se ha probado con un cliente MCP de serie (Claude Code, un IDE).
 - **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox.
 
 ## Publicación
@@ -80,12 +81,11 @@ con lo que hay detrás en el código:
 - **Fechas, GeoPoints y relaciones en ScyllaDB.** La conversión a fechas BSON y a GeoJSON vive en el adaptador de
   MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
   consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
-- **Sin `/config`, `/serverInfo`, `/purge` ni listar `/sessions`.** Tampoco `/batch` con rutas de `/users` o
+- **Sin listar `/sessions`:** las sesiones están en engine-auth. Tampoco `/batch` con rutas de `/users` o
   `/roles`: solo `/classes`.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   `authData`, usuarios anónimos y OAuth no existen.
 - **`/schemas`** solo valida `required` y los tipos `Number` y `Boolean`.
-- **El ACL vuelve con `r`/`w`** (`normalizeAcl`), no con `read`/`write` como en Parse.
 - **`Zen.DB.insert`** escribe directamente en el adaptador: sin ACL por defecto, sin CLP, sin triggers y sin
   normalizar el ACL. La guía lo avisa en [Cloud Code](../users/07-cloud-code.md).
 
@@ -94,6 +94,9 @@ con lo que hay detrás en el código:
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
+- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno (registro, guardar y leer con `Parse.ACL`,
+  consultas, `Parse.Config`, `Parse.Schema.purge`); no la subida de archivos (`Parse.File` manda el contenido en
+  base64 dentro del JSON), ni LiveQuery, ni el SDK en un navegador.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
   conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
@@ -147,6 +150,26 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### El SDK de Parse para JS, el ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
+
+- **El SDK de Parse para JS no llegaba a hablar con Zenith.** No manda cabeceras `X-Parse-*`: cada petición es
+  un `POST` con `Content-Type: text/plain` y un cuerpo JSON con `_ApplicationId`, `_SessionToken`, `_MasterKey`,
+  `_InstallationId` y el método real en `_method`. Zenith respondía «Invalid Application ID» a todo. Lo encontré al
+  probar esta rama con `parse` 8.7.0. Ahora `core/parse-js-body.ts` convierte esa petición en la que mandan los
+  demás SDK antes de que nada la lea: las credenciales pasan a sus cabeceras (y a las mismas comprobaciones, así que
+  la master key sigue valiendo solo desde loopback) y, en un `GET`, el resto del cuerpo pasa a la query.
+
+- **El ACL en las respuestas.** Salía como se guarda, con `r` y `w`. El SDK de Parse para JS rechaza esas claves al
+  construir un `Parse.ACL`, y el propio SDK de Zenith (`CRMAcl`) ya esperaba `read` y `write`. Ahora todas las
+  respuestas pasan por `wireJson` (`core/trait-utils.ts`), que escribe cualquier campo `ACL` con `read` y `write`:
+  REST, GraphQL, Cloud Code, archivos y LiveQuery. Lo guardado y los filtros siguen con `r` y `w`.
+- **`/config` y `/serverInfo`.** Son la pieza `parseConfig` (`traits/parse-config/`), encendida por defecto. Los
+  parámetros viven en el documento `params` de `_GlobalConfig`, el mismo que ya usaba `Zen.Config.save`, y
+  `Zen.Config` pasa por la pieza. Antes guardaba una copia en Deno KV que otra réplica nunca refrescaba. Las claves
+  de firma están en otro documento (`jwt_keys`) que la pieza no lee.
+- **`/purge`.** `DELETE /purge/:className`, solo con la master key, vacía una clase de 500 en 500 objetos sin
+  tocar su esquema. Las clases del servidor (`_User`, `_Role`, `_GlobalConfig`…) responden 119.
 
 ### Roles de `_Role`, el propio `_User`, lecturas sin sesión y URLs de archivos (2026-12-03)
 

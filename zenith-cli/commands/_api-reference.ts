@@ -253,6 +253,11 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
   ["Vectordb", "Base vectorial", "Colecciones vectoriales: crearlas, insertar vectores y buscar."],
   ["Web3", "Web3", "Sign-In With Ethereum, verificación de firmas y saldo de una dirección."],
   ["Workflow", "Workflows", "Definir workflows y lanzarlos a mano."],
+  [
+    "Config",
+    "Configuración de la app",
+    "Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.",
+  ],
 ];
 
 /** Tag descriptions for the spec (`tags[].description`). */

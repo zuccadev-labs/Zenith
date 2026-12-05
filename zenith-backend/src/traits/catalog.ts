@@ -87,6 +87,7 @@ import { CSVTrait } from "./csv/csv.trait.ts";
 import { EmailSyncTrait } from "./email/email.sync.trait.ts";
 import { CalendarSyncTrait } from "./calendar/calendar.sync.trait.ts";
 import { AutomationTrait } from "./automation/automation.trait.ts";
+import { ParseConfigTrait } from "./parse-config/parse-config.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
 
@@ -170,6 +171,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     required: true,
     summary: "CRUD REST de clases (Parse /classes, /batch)",
     traits: [RestCrudTrait],
+  },
+  {
+    id: "parseConfig",
+    group: "core",
+    default: true,
+    summary: "Parse Config (/config) y /serverInfo",
+    traits: [ParseConfigTrait],
   },
   {
     id: "cloudCode",

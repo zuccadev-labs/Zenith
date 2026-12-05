@@ -71,7 +71,7 @@ Deno.test("feature catalog: selectTraits keeps the boot order and defaults it ha
   // Captured from the if-chain selectTraits before the catalog (2026-11-11), then: the event bus
   // became core (after ZenithDb), the process-level ZenithWebhook was retired and Parse's Cloud Code
   // Hooks were added (ADR-017), ZenithEnginePush (notices by zutool's engine-push socket) and
-  // ZenithCells (cells / Durable Objects, ADR-019).
+  // ZenithCells (cells / Durable Objects, ADR-019), and ZenithParseConfig (Parse /config and /serverInfo).
   const legacyDefault = [
     "ZenithDb",
     "ZenithEventBus",
@@ -83,6 +83,7 @@ Deno.test("feature catalog: selectTraits keeps the boot order and defaults it ha
     "ZenithACL",
     "ZenithRateLimit",
     "ZenithRestCrud",
+    "ZenithParseConfig",
     "ZenithCloudCode",
     "ZenithFileStorage",
     "ZenithObservability",

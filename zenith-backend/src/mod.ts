@@ -65,7 +65,6 @@ import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
-import "./adapters/lux-cache.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
@@ -97,6 +96,7 @@ export {
 export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
+export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
 export type { CloudMcpTool } from "./core/cloud.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
 export { MCP_PROTOCOL_VERSIONS } from "./traits/mcp/mcp.trait.ts";

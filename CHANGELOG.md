@@ -59,6 +59,12 @@
 
 ### Added
 
+- Parse Config and server info as the `parseConfig` piece (core group, on by default): `GET /config` (public;
+  master-only parameters only with the master key, which also gets `masterKeyOnly`), `PUT /config` (master;
+  `{params, masterKeyOnly?}`, `{"__op": "Delete"}` removes a parameter, 128 KiB at most) and `GET /serverInfo`
+  (master; version and the features of the pieces that are on, in Parse's shape).
+- `DELETE /purge/:className` (master): deletes every object of a class and keeps the class, its schema and its
+  indexes; no triggers run. Server classes (`_User`, `_Role`…) are refused with 119.
 - Micro-apps on one shared Zenith (ADR-022), every part an optional piece, off by default:
   - request gates: a piece publishes a `*-gate` capability and the router runs its `before`/`after` around every
     route, after the route's own access check (they can refuse or annotate, never open);
@@ -174,6 +180,9 @@
 
 ### Changed
 
+- `Zen.Config.get()` / `save()` read and write through the `parseConfig` piece, so Cloud Code and `/config` share
+  one store and one 5 s cache per replica. They no longer use Deno KV or `Zen.Plugins.CacheAdapter` (the KV copy
+  was never refreshed after a change made on another replica). `save()` takes `{masterKeyOnly}`.
 - Site landing in the style of parseplatform.org on zudocs' configurable home (zuix PR #24): subtitle, actions,
   install command, stats, features, a get-started section with code, package links and footer columns.
 - `POST /jobs/:jobName` answers 200 `{jobStatusId}` (was 202 `{jobId, status}`); `DELETE /schemas/:className`
@@ -223,6 +232,8 @@
 
 ### Removed
 
+- The LuxDB cache adapter (`LUX_DB_URL`): its only user was `Zen.Config`, which now reads through the
+  `parseConfig` piece.
 - `zen generate docs` no longer writes the Redoc portal (`index.html`, loaded from a CDN) or the raw `api/*.md` pages,
   and the invented tag descriptions (Web3, gRPC, ZeroMQ, Edge, Federation, Event Streaming…) are gone.
 - `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated (`process_payment` answered without
@@ -236,6 +247,14 @@
 
 ### Fixed
 
+- The Parse JavaScript SDK works: it sends every request as a `text/plain` `POST` with the credentials and the real
+  method in the body (`_ApplicationId`, `_SessionToken`, `_MasterKey`, `_InstallationId`, `_method`…), and Zenith
+  answered "Invalid Application ID" to all of them. `core/parse-js-body.ts` turns such a request into the
+  header-based one before the pipeline reads it (same master-key rules; a `GET`'s fields become its query). Checked
+  with `parse` 8.7.0.
+- Responses write ACLs as Parse does, `{"<who>": {"read": true, "write": true}}`, instead of the stored short keys
+  (`r`/`w`), which Parse SDKs reject when they build a `Parse.ACL`. Every REST, GraphQL, Cloud Code, file and
+  LiveQuery answer goes through the same serializer (`wireJson`); storage and query filters keep `r`/`w`.
 - `POST /jobs/:jobName` runs the job defined with `Zen.Cloud.job` (before, a cloud function of that name), records
   a `_JobStatus` (`running`, `succeeded`/`failed`, `message`) and answers 200 with `X-Parse-Job-Status-Id`; an
   unknown job answers 400 with code 141.

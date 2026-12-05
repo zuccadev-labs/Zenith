@@ -1267,103 +1267,53 @@ export const ZenFederation = {
   },
 };
 
-// ─── Wrapper para Configuración Global (Zen.Config) ──────────────────────
+// ─── Configuración Global (Zen.Config) ──────────────────────
 
-const kvStore = await Deno.openKv();
+interface ParseConfigPiece {
+  get(): Promise<{ params: Record<string, unknown> }>;
+  update(body: unknown): Promise<unknown>;
+}
+
+const configPiece = (): ParseConfigPiece => {
+  const engine = ZENITH_ENGINE.current;
+  const piece = engine?.["parse-config"] as ParseConfigPiece | undefined;
+  if (!piece) {
+    throw new Error(
+      engine
+        ? "Zen.Config: the parseConfig piece is off (features.parseConfig)."
+        : "Zen.Config: the engine has not started yet.",
+    );
+  }
+  return piece;
+};
 
 /**
- * Zenith Config — configuración global de la aplicación.
- * Paridad con `Parse.Config`. Soporta caché en Deno.Kv y CacheAdapter plugin.
- * Los parámetros se persisten en `_GlobalConfig` y se cachean para lecturas rápidas.
+ * The app's parameters, as `Parse.Config`: the same ones `GET /config` serves and `PUT /config` changes (the
+ * parseConfig piece). Cloud Code reads every parameter, master-only ones included.
  *
  * @example
- * // Leer un parámetro
- * const welcomeMessage = await Zen.Config.get("welcome_message");
- *
- * // Leer todos los parámetros
- * const allParams = await Zen.Config.get();
- *
- * // Guardar parámetros
+ * const welcome = await Zen.Config.get("welcome_message");
+ * const all = await Zen.Config.get();
  * await Zen.Config.save({ maxUsers: 1000, featureX: true });
  */
-export const ZenConfig = {
-  /**
-   * Obtiene la configuración global con caché en memoria ultrarrápida.
-   * Soporta Deno.Kv (local/edge) o CacheAdapter Plugin.
-   * Paridad con `Parse.Config.get()`.
-   */
-  get: async (key?: string): Promise<any> => {
-    const ctx = zenithContext.getStore();
-    const appId = ctx?.appId || "default";
-    const cacheKey = `config:${appId}:params`;
-
-    // 1. Check Plugin Cache Adapter (if exists) or fallback to Deno.Kv
-    if (ZenPlugins.CacheAdapter && ZenPlugins.CacheAdapter.get) {
-      try {
-        const cachedParams = await ZenPlugins.CacheAdapter.get(cacheKey);
-        if (cachedParams) return key ? cachedParams[key] : cachedParams;
-      } catch (e) {
-        ZenLogger.warn(`CacheAdapter get failed: ${e}`);
-      }
-    } else {
-      const cached = await kvStore.get(["config", appId, "params"]);
-      if (cached.value) {
-        const params = cached.value as Record<string, any>;
-        return key ? params[key] : params;
-      }
-    }
-
-    // 2. Fallback to DB
-    const db = ZenDB.getAdapter();
-    const conf = await db.findOne("_GlobalConfig", { where: { _id: "params" } });
-    const params = conf ? conf.params : {};
-
-    // 3. Save to Cache
-    if (ZenPlugins.CacheAdapter && ZenPlugins.CacheAdapter.set) {
-      try {
-        await ZenPlugins.CacheAdapter.set(cacheKey, params);
-      } catch (e) {
-        ZenLogger.warn(`CacheAdapter set failed: ${e}`);
-      }
-    } else {
-      await kvStore.set(["config", appId, "params"], params);
-    }
-
-    return key ? params[key] : params;
+export const ZenConfig: {
+  get(key?: string): Promise<any>;
+  save(
+    params: Record<string, unknown>,
+    options?: { masterKeyOnly?: Record<string, boolean> },
+  ): Promise<void>;
+} = {
+  /** One parameter, or all of them. */
+  get: async (key?: string) => {
+    const { params } = await configPiece().get();
+    return key === undefined ? { ...params } : params[key];
   },
-
-  /**
-   * Guarda o actualiza la configuración global.
-   * Paridad con `Parse.Config.save()`.
-   */
-  save: async (params: Record<string, any>, _options?: { master?: boolean }): Promise<void> => {
-    // Solo Master Key debería modificar config global, pero lo permitimos a nivel de motor si lo invoca un dev en cloud code.
-    const db = ZenDB.getAdapter();
-    const ctx = zenithContext.getStore();
-    const appId = ctx?.appId || "default";
-    const cacheKey = `config:${appId}:params`;
-
-    // Modificar o crear en DB
-    const conf = await db.findOne("_GlobalConfig", { where: { _id: "params" } });
-    let newParams = {};
-    if (conf) {
-      newParams = { ...conf.params, ...params };
-      await db.update("_GlobalConfig", "params", { params: newParams });
-    } else {
-      newParams = { ...params };
-      await db.insert("_GlobalConfig", { _id: "params", params: newParams });
-    }
-
-    // Invalidar y actualizar Caché
-    if (ZenPlugins.CacheAdapter && ZenPlugins.CacheAdapter.set) {
-      try {
-        await ZenPlugins.CacheAdapter.set(cacheKey, newParams);
-      } catch (e) {
-        ZenLogger.warn(`CacheAdapter set failed: ${e}`);
-      }
-    } else {
-      await kvStore.set(["config", appId, "params"], newParams);
-    }
+  /** Sets the given parameters and keeps the others; `{__op: "Delete"}` removes one. */
+  save: async (params, options) => {
+    await configPiece().update({
+      params,
+      ...(options?.masterKeyOnly ? { masterKeyOnly: options.masterKeyOnly } : {}),
+    });
   },
 };
 

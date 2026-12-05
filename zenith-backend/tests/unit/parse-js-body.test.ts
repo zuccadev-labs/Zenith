@@ -1,0 +1,115 @@
+/**
+ * The Parse JS SDK's requests (credentials and method in a text/plain JSON body) become the header-based requests the
+ * other SDKs send; anything else goes on unchanged.
+ */
+import { assertEquals, assertRejects } from "@std/assert";
+import { fromParseJsBody } from "../../src/core/parse-js-body.ts";
+import { ZenithError } from "../../src/core/errors.ts";
+
+const sdk = (path: string, body: unknown, init: RequestInit = {}) => {
+  const req = new Request(`http://zenith.test${path}`, {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    ...init,
+  });
+  // deno-lint-ignore no-explicit-any
+  (req as any).__socketAddr = { hostname: "198.51.100.7" };
+  return req;
+};
+
+Deno.test("parse-js-body: credentials become headers; a GET carries the rest as its query", async () => {
+  const out = await fromParseJsBody(
+    sdk("/classes/Note", {
+      where: { owner: "u1" },
+      limit: 10,
+      order: "-createdAt",
+      _method: "GET",
+      _ApplicationId: "app",
+      _JavaScriptKey: "js",
+      _ClientVersion: "js8.7.0",
+      _InstallationId: "iid",
+      _SessionToken: "r:tok",
+      _context: { a: 1 },
+    }),
+    1024,
+  );
+  assertEquals(out.method, "GET");
+  assertEquals(out.body, null);
+  const url = new URL(out.url);
+  assertEquals(url.pathname, "/classes/Note");
+  assertEquals(JSON.parse(url.searchParams.get("where")!), { owner: "u1" });
+  assertEquals(url.searchParams.get("limit"), "10");
+  assertEquals(url.searchParams.get("order"), "-createdAt");
+  assertEquals([...url.searchParams.keys()].sort(), ["limit", "order", "where"]);
+  assertEquals(out.headers.get("X-Parse-Application-Id"), "app");
+  assertEquals(out.headers.get("X-Parse-Session-Token"), "r:tok");
+  assertEquals(out.headers.get("X-Parse-Installation-Id"), "iid");
+  assertEquals(out.headers.get("X-Parse-Client-Version"), "js8.7.0");
+  // deno-lint-ignore no-explicit-any
+  assertEquals((out as any).__socketAddr, { hostname: "198.51.100.7" });
+});
+
+Deno.test("parse-js-body: PUT and POST keep their fields as a JSON body; the master key is only a header", async () => {
+  const put = await fromParseJsBody(
+    sdk("/classes/Note/n1", {
+      text: "hola",
+      ACL: { "*": { read: true } },
+      _method: "PUT",
+      _ApplicationId: "app",
+      _MasterKey: "mk",
+    }),
+    1024,
+  );
+  assertEquals(put.method, "PUT");
+  assertEquals(put.headers.get("content-type"), "application/json");
+  assertEquals(put.headers.get("X-Parse-Master-Key"), "mk");
+  assertEquals(await put.json(), { text: "hola", ACL: { "*": { read: true } } });
+  // deno-lint-ignore no-explicit-any
+  assertEquals((put as any).__socketAddr, { hostname: "198.51.100.7" });
+
+  const post = await fromParseJsBody(
+    sdk("/login", { username: "a", password: "b", _ApplicationId: "app" }),
+    1024,
+  );
+  assertEquals(post.method, "POST");
+  assertEquals(await post.json(), { username: "a", password: "b" });
+
+  const odd = await fromParseJsBody(sdk("/x", { _method: "PATCH", _ApplicationId: "app" }), 1024);
+  assertEquals(odd.method, "POST");
+});
+
+Deno.test("parse-js-body: header requests, other methods and bodies that are not the SDK's go on unchanged", async () => {
+  const withHeader = sdk("/classes/Note", { _ApplicationId: "other", _method: "GET" }, {
+    headers: { "content-type": "application/json", "X-Parse-Application-Id": "app" },
+  });
+  assertEquals(await fromParseJsBody(withHeader, 1024), withHeader);
+
+  const get = new Request("http://zenith.test/health");
+  assertEquals(await fromParseJsBody(get, 1024), get);
+
+  const binary = sdk("/files/a.png", "\x89PNG", { headers: { "content-type": "image/png" } });
+  assertEquals(await fromParseJsBody(binary, 1024), binary);
+
+  for (
+    const text of [
+      "not json",
+      "[1,2]",
+      JSON.stringify({ _ApplicationId: 5 }),
+      JSON.stringify({ a: 1 }),
+    ]
+  ) {
+    const out = await fromParseJsBody(sdk("/classes/Note", text), 1024);
+    assertEquals(out.method, "POST");
+    assertEquals(out.headers.get("X-Parse-Application-Id"), null);
+    assertEquals(await out.text(), text);
+    // deno-lint-ignore no-explicit-any
+    assertEquals((out as any).__socketAddr, { hostname: "198.51.100.7" });
+  }
+});
+
+Deno.test("parse-js-body: a body past the limit is a 413 before it is parsed", async () => {
+  const big = sdk("/classes/Note", { _ApplicationId: "app", text: "x".repeat(2048) });
+  const e = await assertRejects(() => fromParseJsBody(big, 1024), ZenithError);
+  assertEquals([e.httpStatus, e.code], [413, 116]);
+});

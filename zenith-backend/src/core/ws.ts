@@ -12,6 +12,7 @@
 import { resolveAuthentication } from "./pipeline.ts";
 import { callerFields } from "./router.ts";
 import type { ZenithRequestContext } from "./types.ts";
+import { wireJson } from "./trait-utils.ts";
 
 /** The caller of a socket, in the shape the CRUD guard (`aclAllows`, `clpAllows`) reads. */
 export interface SocketCaller {
@@ -120,7 +121,7 @@ export function socketGuard(socket: WebSocket, limits: SocketLimits) {
         return false;
       }
       try {
-        socket.send(JSON.stringify(message));
+        socket.send(wireJson(message));
         return true;
       } catch {
         return false;

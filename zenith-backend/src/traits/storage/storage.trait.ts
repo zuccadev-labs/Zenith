@@ -7,6 +7,7 @@ import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/cry
 import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, normalizeAcl } from "../rest/crud.guard.ts";
 import { ZenithError } from "../../core/errors.ts";
+import { wireJson } from "../../core/trait-utils.ts";
 import {
   contentRefusal,
   declaredType,
@@ -596,7 +597,7 @@ export const FileStorageTrait = createTraitDescriptor({
         },
         handler: async (req: Request, ctx: any) => {
           const json = (status: number, body: unknown) =>
-            new Response(JSON.stringify(body), {
+            new Response(wireJson(body), {
               status,
               headers: { "content-type": "application/json" },
             });

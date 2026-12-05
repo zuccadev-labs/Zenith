@@ -330,7 +330,10 @@ Deno.test("files - the owner shares a file through its ACL; the reader renews a 
       ACL: { u1: { read: true, write: true }, u2: { read: true } },
     });
     assertEquals(shared.status, 200);
-    assertEquals((await shared.json()).ACL, { u1: { r: true, w: true }, u2: { r: true } });
+    assertEquals((await shared.json()).ACL, {
+      u1: { read: true, write: true },
+      u2: { read: true },
+    });
     assertEquals(db.rows["_File"][0].ACL, { u1: { r: true, w: true }, u2: { r: true } });
 
     const renewed = await call("GET", `${path}/url`, U2);

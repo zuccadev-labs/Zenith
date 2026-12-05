@@ -5,7 +5,9 @@ tipo: explicacion
 
 # Migrar desde Parse Server
 
-Los SDK de Parse hablan con Zenith por las mismas rutas y cabeceras, y casi todos los códigos de error coinciden.
+Los SDK de Parse hablan con Zenith por las mismas rutas y cabeceras, y casi todos los códigos de error coinciden. El
+de JavaScript, que manda las credenciales y el método en el cuerpo en lugar de en cabeceras, también: está probado
+con `parse` 8.7.0 (registro, objetos con `Parse.ACL`, consultas, `Parse.Config` y `Parse.Schema.purge`).
 Lo que cambia, cambia sobre todo a propósito, para que el servidor no dependa de que el cliente se porte bien. Esta
 página reúne las diferencias para que sepas qué revisar antes de cambiar de servidor.
 
@@ -39,7 +41,6 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | `GET /login?username=…`                             | Solo `POST /login`: responde 405 a `GET`               |
 | Una REST API key única                              | API keys con scopes, lista de IP y rotación            |
 | Crear y actualizar responden con unos pocos campos  | Responden con el objeto entero                         |
-| El ACL vuelve con `read` y `write`                  | Vuelve con `r` y `w`                                   |
 | Un hook `after*` que falla puede romper la petición | Se registra en el log y no deshace nada                |
 | Sin sesión se lee un objeto sin ACL                 | Sin sesión solo se lee lo que tiene `*` en el ACL      |
 | El CLP por defecto deja escribir sin sesión         | Escribir sin sesión pide un CLP `*` puesto a propósito |
@@ -70,9 +71,12 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | `$select` y `$dontSelect`                                  | No existen                                         |
 | Fechas, GeoPoints y relaciones con ScyllaDB                | Solo con MongoDB                                   |
 | Lotes de más de 50 operaciones, o fuera de `/classes`      | Responden 400; un lote no es una transacción       |
-| `/config`, `/serverInfo`, `/purge`, listar `/sessions`     | No existen                                         |
+| Listar `/sessions`                                         | No existe: las sesiones están en engine-auth       |
 | Esquema GraphQL de Parse                                   | `/graphql` existe, con un esquema genérico         |
 | Copiar los datos de una base de Parse                      | No hay herramienta                                 |
+
+`/config` y `/serverInfo` vienen con la pieza `parseConfig`, encendida por defecto. `DELETE /purge/<Clase>` vacía
+una clase tuya con la master key, pero no las del servidor (`_User`, `_Role`…).
 
 `POST /push` existe con la pieza `push` encendida (viene apagada) y solo para la master key: envía a las
 instalaciones que eligen `channels` y `where`. LiveQuery pide una sesión para suscribirse y solo ve los cambios que

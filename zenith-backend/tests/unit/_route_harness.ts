@@ -108,6 +108,13 @@ export function memDb() {
       const gone = new Set(ids(c, f));
       rows[c] = t(c).filter((r) => !gone.has(r.objectId));
     },
+    /** Updates the first match, or creates it with the fields of `where` (its objectId included). */
+    upsert: async (c: string, where: Doc, data: Doc) => {
+      const r = t(c).find((x) => match(x, where));
+      if (r) Object.assign(r, structuredClone(data));
+      else t(c).push({ ...structuredClone(where), ...structuredClone(data) });
+      return structuredClone(r ?? { ...where, ...data });
+    },
   };
 }
 

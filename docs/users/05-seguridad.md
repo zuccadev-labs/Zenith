@@ -84,13 +84,13 @@ await todo.save();
 - **La master key** se salta los ACL. Un objeto que ella guarda sin ACL lo leen todos los usuarios con sesión y
   las API keys, como en Parse, pero no las peticiones anónimas.
 
-Al guardar, el ACL se normaliza a las claves cortas `r` y `w`, y así vuelve en las respuestas. Un ACL mal formado
-(una entrada que no es `*`, un id o `role:<nombre>`, o un permiso que no es booleano) responde 400 con el código
-123.
+Puedes mandar el ACL con `read` y `write`, como en Parse, o con las claves cortas `r` y `w`. Se guarda con las
+cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id o
+`role:<nombre>`, o un permiso que no es booleano) responde 400 con el código 123.
 
 :::note[Diferente de Parse]
 En Parse Server un objeto que llega sin ACL es público. En Zenith es privado de su creador: olvidar el ACL nunca
-publica nada. Además, las respuestas traen el ACL con `r` y `w` en vez de `read` y `write`.
+publica nada.
 :::
 
 ## Permisos de clase (CLP)

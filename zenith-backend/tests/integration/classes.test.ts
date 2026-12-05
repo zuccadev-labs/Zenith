@@ -107,7 +107,7 @@ Deno.test({
         body: { title: "privada", objectId: "chosen", createdAt: "1999" },
       });
       assertEquals(priv.status, 201, JSON.stringify(priv.body));
-      assertEquals(priv.body.ACL, { [ana.id]: { r: true, w: true } });
+      assertEquals(priv.body.ACL, { [ana.id]: { read: true, write: true } });
       assert(priv.body.objectId !== "chosen", "the server picks objectId");
       const pub = await call("POST", "/classes/Note", {
         token: ana.token,
