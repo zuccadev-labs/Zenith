@@ -95,8 +95,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno (registro, guardar y leer con `Parse.ACL`,
-  consultas, `Parse.Config`, `Parse.Schema.purge`); no la subida de archivos (`Parse.File` manda el contenido en
-  base64 dentro del JSON), ni LiveQuery, ni el SDK en un navegador.
+  consultas, `Parse.File` en sus cinco formas, LiveQuery, `Parse.Config`, `Parse.Schema.purge`); no el SDK en un
+  navegador.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
   conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
@@ -150,6 +150,19 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### `Parse.File` y LiveQuery con el SDK de Parse para JS (2026-12-04)
+
+- **`Parse.File` en base64 no se guardaba bien.** Un archivo creado desde un `File` del navegador, desde
+  `{base64}`, desde un array de bytes o desde un Buffer con metadatos llega como `{base64, _ContentType, fileData}`
+  en el cuerpo JSON. Zenith habría guardado ese JSON como el archivo, y además lo cortaba en `maxBodyBytes` (1 MiB).
+  Ahora `core/parse-js-body.ts` lo convierte en la subida binaria que espera `POST /files/:nombre`: los bytes
+  decodificados con `_ContentType` como tipo, así que la ruta aplica sus propias comprobaciones de tamaño, tipo y
+  contenido. Ese cuerpo se lee hasta el tamaño en base64 de `files.maxBytes`. `fileData` (metadatos y etiquetas) no
+  se guarda. Probado con el SDK en las cinco formas, con el archivo leído por su URL y desde el objeto que lo lleva.
+- **LiveQuery con el SDK de Parse** funcionaba sin cambios: llegan `create`, `update`, `leave`, `enter` y `delete`.
+  Como el SDK no manda cabeceras, `liveQueryServerURL` lleva el App ID en la query (`/livequery?appId=…`); lo
+  documenté en [LiveQuery](../users/08-livequery.md#con-el-sdk-de-parse-para-js).
 
 ### El SDK de Parse para JS, el ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
 

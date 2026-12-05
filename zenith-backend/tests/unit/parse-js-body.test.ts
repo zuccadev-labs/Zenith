@@ -113,3 +113,57 @@ Deno.test("parse-js-body: a body past the limit is a 413 before it is parsed", a
   const e = await assertRejects(() => fromParseJsBody(big, 1024), ZenithError);
   assertEquals([e.httpStatus, e.code], [413, 116]);
 });
+
+Deno.test("parse-js-body: a base64 Parse.File becomes the binary upload, read up to the files limit", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
+  const base64 = btoa(String.fromCharCode(...png));
+  const out = await fromParseJsBody(
+    sdk("/files/logo.png", {
+      base64,
+      _ContentType: "image/png",
+      fileData: { metadata: {}, tags: {} },
+      _ApplicationId: "app",
+      _SessionToken: "r:tok",
+    }),
+    1024,
+  );
+  assertEquals(out.method, "POST");
+  assertEquals(out.headers.get("content-type"), "image/png");
+  assertEquals(out.headers.get("X-Parse-Session-Token"), "r:tok");
+  assertEquals(new Uint8Array(await out.arrayBuffer()), png);
+  // deno-lint-ignore no-explicit-any
+  assertEquals((out as any).__socketAddr, { hostname: "198.51.100.7" });
+
+  // Without _ContentType the route takes the type from the name.
+  const untyped = await fromParseJsBody(
+    sdk("/files/a.txt", { base64: btoa("hola"), _ApplicationId: "app" }),
+    1024,
+  );
+  assertEquals(untyped.headers.get("content-type"), null);
+  assertEquals(await untyped.text(), "hola");
+
+  // A file larger than maxBodyBytes passes when the files limit allows it, and only then.
+  const big = { base64: btoa("x".repeat(3000)), _ApplicationId: "app" };
+  assertEquals(
+    (await (await fromParseJsBody(sdk("/files/big.txt", big), 1024, 4000)).arrayBuffer())
+      .byteLength,
+    3000,
+  );
+  const e = await assertRejects(
+    () => fromParseJsBody(sdk("/files/big.txt", big), 1024),
+    ZenithError,
+  );
+  assertEquals([e.httpStatus, e.code], [413, 116]);
+  // Elsewhere the files limit does not apply.
+  const e2 = await assertRejects(
+    () => fromParseJsBody(sdk("/classes/Note", big), 1024, 4000),
+    ZenithError,
+  );
+  assertEquals(e2.httpStatus, 413);
+
+  const bad = await assertRejects(
+    () => fromParseJsBody(sdk("/files/x.txt", { base64: "%%%", _ApplicationId: "app" }), 1024),
+    ZenithError,
+  );
+  assertEquals([bad.httpStatus, bad.code], [400, 130]);
+});

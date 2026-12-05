@@ -234,11 +234,15 @@ export const ServerTrait = createTraitDescriptor({
             >
           : handler;
         // The Parse JS SDK sends its credentials and method in the body (parse-js-body.ts): it becomes the request
-        // the other SDKs send before anything else reads it.
+        // the other SDKs send before anything else reads it. A base64 file it posts may be as large as files.maxBytes.
         return async (req: Request) => {
           let parsed: Request;
           try {
-            parsed = await fromParseJsBody(req, maxBodyBytes);
+            parsed = await fromParseJsBody(
+              req,
+              maxBodyBytes,
+              caps["storage"]?.uploadPolicy?.()?.maxBytes,
+            );
           } catch (e) {
             return errRes(e);
           }

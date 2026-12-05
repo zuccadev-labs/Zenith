@@ -36,6 +36,19 @@ sub.on("error", (code, error) => console.error(code, error));
 
 En el ejemplo, marcar una tarea como hecha llega como `leave`.
 
+### Con el SDK de Parse para JS
+
+El SDK de Parse abre el socket en la dirección que le des, sin cabeceras, así que el App ID va en la dirección:
+
+```ts title="SDK de Parse"
+Parse.liveQueryServerURL = "wss://api.ejemplo.com/livequery?appId=miapp";
+
+const sub = await new Parse.Query("Todo").equalTo("done", false).subscribe(sessionToken);
+sub.on("leave", (todo) => console.log("ya no está pendiente", todo.id));
+```
+
+Los cinco eventos llegan igual que con el SDK de Zenith (probado con `parse` 8.7.0).
+
 ## Quién ve qué
 
 LiveQuery nunca enseña algo que `GET /classes` no enseñaría al mismo usuario. Cada evento se comprueba, para cada

@@ -7,7 +7,9 @@ tipo: explicacion
 
 Los SDK de Parse hablan con Zenith por las mismas rutas y cabeceras, y casi todos los códigos de error coinciden. El
 de JavaScript, que manda las credenciales y el método en el cuerpo en lugar de en cabeceras, también: está probado
-con `parse` 8.7.0 (registro, objetos con `Parse.ACL`, consultas, `Parse.Config` y `Parse.Schema.purge`).
+con `parse` 8.7.0 (registro, objetos con `Parse.ACL`, consultas, archivos con `Parse.File`, LiveQuery,
+`Parse.Config` y `Parse.Schema.purge`). Para LiveQuery, `Parse.liveQueryServerURL` apunta a `/livequery?appId=<tu
+App ID>` ([LiveQuery](./08-livequery.md#con-el-sdk-de-parse-para-js)).
 Lo que cambia, cambia sobre todo a propósito, para que el servidor no dependa de que el cliente se porte bien. Esta
 página reúne las diferencias para que sepas qué revisar antes de cambiar de servidor.
 

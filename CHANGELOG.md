@@ -247,6 +247,11 @@
 
 ### Fixed
 
+- `Parse.File` from the Parse JS SDK: a file it sends as base64 in the JSON body (from a browser `File`, a
+  `{base64}` source, a byte array or a Buffer with metadata) is decoded into the binary upload `POST /files/:name`
+  expects, with `_ContentType` as its type, so the route's size, type and content checks apply; such a body may be
+  as large as the base64 of `files.maxBytes`. Before, the JSON itself would have been stored as the file. Checked
+  with `parse` 8.7.0, as is LiveQuery with `liveQueryServerURL` set to `/livequery?appId=…`.
 - The Parse JavaScript SDK works: it sends every request as a `text/plain` `POST` with the credentials and the real
   method in the body (`_ApplicationId`, `_SessionToken`, `_MasterKey`, `_InstallationId`, `_method`…), and Zenith
   answered "Invalid Application ID" to all of them. `core/parse-js-body.ts` turns such a request into the
