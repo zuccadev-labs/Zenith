@@ -61,6 +61,12 @@ export const ADMIN_ROUTES: Array<
     target: { capability: "tenant-routes", method: "PUT", path: "/tenants/:tenantId" },
   },
   {
+    method: "GET",
+    path: "/admin/tenants/:tenantId/members",
+    summary: "Lista los usuarios de un cliente",
+    target: { capability: "tenant-routes", method: "GET", path: "/tenants/:tenantId/members" },
+  },
+  {
     method: "POST",
     path: "/admin/tenants/:tenantId/members",
     summary: "Añade un usuario a un cliente",

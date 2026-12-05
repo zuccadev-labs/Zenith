@@ -24,6 +24,7 @@ Pieza opcional: estas rutas se montan con `features.multiTenant: true` en `zen.c
 | [Crea un cliente](#post-tenants)                                          | `POST /tenants`                               | Master  |
 | [Lee un cliente](#get-tenants-tenantid)                                   | `GET /tenants/{tenantId}`                     | Master  |
 | [Cambia un cliente](#put-tenants-tenantid)                                | `PUT /tenants/{tenantId}`                     | Master  |
+| [Lista los usuarios de un cliente](#get-tenants-tenantid-members)         | `GET /tenants/{tenantId}/members`             | Master  |
 | [Añade un usuario a un cliente](#post-tenants-tenantid-members)           | `POST /tenants/{tenantId}/members`            | Master  |
 | [Quita un usuario de un cliente](#delete-tenants-tenantid-members-userid) | `DELETE /tenants/{tenantId}/members/{userId}` | Master  |
 
@@ -198,6 +199,35 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X PUT "http://localhost:1337/tenants/<tenantId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lista los usuarios de un cliente {#get-tenants-tenantid-members}
+
+`GET /tenants/{tenantId}/members`
+
+**Acceso:** master key.
+
+userId, role y, si el usuario existe, username y email (missing: true si ya no existe). Hasta 1000.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

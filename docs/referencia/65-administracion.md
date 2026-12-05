@@ -25,6 +25,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Crea un cliente](#post-admin-tenants)                                          | `POST /admin/tenants`                               | Usuario |
 | [Lee un cliente](#get-admin-tenants-tenantid)                                   | `GET /admin/tenants/{tenantId}`                     | Usuario |
 | [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                     | `PUT /admin/tenants/{tenantId}`                     | Usuario |
+| [Lista los usuarios de un cliente](#get-admin-tenants-tenantid-members)         | `GET /admin/tenants/{tenantId}/members`             | Usuario |
 | [Añade un usuario a un cliente](#post-admin-tenants-tenantid-members)           | `POST /admin/tenants/{tenantId}/members`            | Usuario |
 | [Quita un usuario de un cliente](#delete-admin-tenants-tenantid-members-userid) | `DELETE /admin/tenants/{tenantId}/members/{userId}` | Usuario |
 | [Consumo por cliente y micro-app](#get-admin-usage)                             | `GET /admin/usage`                                  | Usuario |
@@ -206,6 +207,31 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X PUT "http://localhost:1337/admin/tenants/<tenantId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los usuarios de un cliente {#get-admin-tenants-tenantid-members}
+
+`GET /admin/tenants/{tenantId}/members`
+
+**Acceso:** usuario con sesión.
+
+Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants/:tenantId/members.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

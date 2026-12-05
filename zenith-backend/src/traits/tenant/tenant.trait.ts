@@ -275,6 +275,19 @@ export const TenantTrait = createTraitDescriptor({
       },
       removeMember: (tenantId: string, userId: string) =>
         db.delete(MEMBER_CLASS, { tenantId, userId }),
+      /** A customer's members, with the username and email of each `_User` that still exists. */
+      listMembers: async (tenantId: string) => {
+        const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 });
+        return await Promise.all(rows.map(async (m: any) => {
+          const u = await db.read("_User", m.userId).catch(() => null);
+          return {
+            userId: m.userId,
+            role: m.role ?? "member",
+            ...(m.createdAt ? { createdAt: m.createdAt } : {}),
+            ...(u ? { username: u.username ?? null, email: u.email ?? null } : { missing: true }),
+          };
+        }));
+      },
       /** The OAuth principal of a customer's token (for pieces that read it themselves). */
       oauthPrincipal,
       /** A micro-app's veto over customers' new keys (licenses piece, `Zen.Apps.define({ keyPolicy })`). */
@@ -355,6 +368,21 @@ export const TenantTrait = createTraitDescriptor({
             return refuse(400, 142, "status: active or suspended.");
           }
           return json(await traitApi.updateTenant(ctx.params.tenantId, b));
+        },
+      },
+      {
+        method: "GET" as const,
+        path: "/tenants/:tenantId/members",
+        _openapi: {
+          tag: "Tenant",
+          summary: "Lista los usuarios de un cliente",
+          description:
+            "userId, role y, si el usuario existe, username y email (missing: true si ya no existe). Hasta 1000.",
+          parameters: [tidParam],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
+          return json({ results: await traitApi.listMembers(ctx.params.tenantId) });
         },
       },
       {

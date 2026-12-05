@@ -256,7 +256,7 @@ Un usuario con sesión que tiene ese rol llama a `/admin/…` con su token, como
 | --------------------------------------------------------- | -------------------------------------- |
 | `GET`, `POST /admin/tenants`                              | Lista y crea clientes                  |
 | `GET`, `PUT /admin/tenants/<id>`                          | Lee, cambia o suspende un cliente      |
-| `POST /admin/tenants/<id>/members`                        | Añade un usuario a un cliente          |
+| `GET`, `POST /admin/tenants/<id>/members`                 | Lista (con username y email) y añade   |
 | `DELETE /admin/tenants/<id>/members/<userId>`             | Lo quita                               |
 | `GET /admin/licenses/apps`                                | Las micro-apps y sus planes            |
 | `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>` | Lista, da, cambia, suspende o revoca   |

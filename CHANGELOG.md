@@ -66,6 +66,10 @@
 
 ### Added
 
+- `GET /tenants/:tenantId/members` (master) and `GET /admin/tenants/:tenantId/members`: a customer's members with
+  their role and, while the `_User` exists, username and email (`missing: true` otherwise). Before, members could be
+  added and removed but not listed.
+
 - `admin` piece (off by default, ADR-023): `/admin/…` republishes a fixed list of master-only routes (customers and
   members, licenses and the micro-app catalogue, usage, reading users without credentials) for user sessions whose
   roles include `admin.role` (`superadmin` by default), optionally limited by `admin.allowedIps`. Each call runs the

@@ -375,6 +375,35 @@
           "response": []
         },
         {
+          "name": "Lista los usuarios de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Añade un usuario a un cliente",
           "request": {
             "method": "POST",
@@ -4049,6 +4078,34 @@
               "path": [
                 "tenants",
                 ":tenantId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los usuarios de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                ":tenantId",
+                "members"
               ]
             }
           },
