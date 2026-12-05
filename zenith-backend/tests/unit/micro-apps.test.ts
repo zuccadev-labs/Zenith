@@ -325,6 +325,18 @@ Deno.test("customers: a suspended customer is refused; a member chooses its cust
     ...user("u2"),
   });
   assertEquals(stranger.status, 403);
+  // The operator lists who is in: username and email of each _User, `missing` once it is gone.
+  await e.db.create("_User", { objectId: "u1", username: "ana", email: "ana@example.test" });
+  await e.traits.tenant.addMember("acme", "u9", "admin");
+  const members = await e.call("GET", "/tenants/acme/members", MASTER);
+  const listed = (await members.json()).results.sort((a: any, b: any) =>
+    a.userId.localeCompare(b.userId)
+  );
+  assertEquals(listed.map((m: any) => [m.userId, m.role, m.username ?? null, m.missing ?? false]), [
+    ["u1", "member", "ana", false],
+    ["u9", "admin", null, true],
+  ]);
+  assertEquals((await e.call("GET", "/tenants/nadie/members", MASTER)).status, 404);
   await e.traits.tenant.updateTenant("acme", { status: "suspended" });
   const k = await e.tenantKey("acme", ["functions:invoke"]);
   assertEquals(
