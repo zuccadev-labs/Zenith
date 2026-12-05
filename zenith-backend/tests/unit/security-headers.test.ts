@@ -58,3 +58,28 @@ Deno.test("security headers: GET /files/:filename serves only images inline", as
     assertEquals((await serve(type)).headers.get("content-disposition"), null, type);
   }
 });
+
+Deno.test("security headers: HSTS behind a TLS proxy only when a trusted proxy says https", async () => {
+  const h = createRequestHandler(
+    [async (_r, ctx) => ctx],
+    () => Promise.resolve(Response.json({})),
+    "*",
+    {
+      trustedProxies: ["127.0.0.1"],
+    },
+  );
+  const from = (ip: string, proto?: string) => {
+    const req = new Request("http://127.0.0.1:1337/health", {
+      headers: proto ? { "X-Forwarded-Proto": proto } : {},
+    });
+    (req as unknown as { __socketAddr: { hostname: string } }).__socketAddr = { hostname: ip };
+    return req;
+  };
+  const hsts = async (req: Request) => (await h(req)).headers.get("strict-transport-security");
+  assertEquals(await hsts(from("127.0.0.1", "https")), "max-age=31536000; includeSubDomains");
+  assertEquals(await hsts(from("127.0.0.1", "https, http")), "max-age=31536000; includeSubDomains");
+  assertEquals(await hsts(from("127.0.0.1", "http")), null);
+  assertEquals(await hsts(from("127.0.0.1")), null);
+  // A client that is not a trusted proxy cannot claim https.
+  assertEquals(await hsts(from("203.0.113.9", "https")), null);
+});

@@ -49,6 +49,7 @@ import {
   relationClassOf,
   relationOps,
   triggerChanges,
+  undeclaredFields,
   withReadAcl,
 } from "./crud.guard.ts";
 import {
@@ -148,6 +149,19 @@ export const RestCrudTrait = createTraitDescriptor({
       void Promise.resolve(lq.publish(op, className, obj, orig)).catch((e: unknown) =>
         console.error("[ZenithRestCrud] LiveQuery publish failed:", e)
       );
+    };
+
+    /** A write that brings fields the schema does not declare needs the CLP's `addField` (crud.guard.ts). */
+    const mayAddFields = (className: string, def: Doc | null, keys: string[], caller: Caller) => {
+      if (!def || caller.master) return;
+      const added = undeclaredFields(def, keys);
+      if (added.length && !clpAllows(def.clp, "addField", caller)) {
+        throw forbidden(
+          `Permission denied for action addField on class ${className}: ${
+            added.slice(0, 5).join(", ")
+          }.`,
+        );
+      }
     };
 
     /** Checks that `caller` may run `op` on `className`; returns its schema (or null for the master key). */
@@ -616,10 +630,12 @@ export const RestCrudTrait = createTraitDescriptor({
         if (className === INSTALLATION && !caller.master) {
           return (await traitApi.saveInstallation(body, ctx)).object;
         }
-        const def = await classFor(className, "create", caller, true) ??
-          await schema.resolve?.(className);
+        const checked = await classFor(className, "create", caller, true);
+        const def = checked ?? await schema.resolve?.(className);
+        const given = clientFields(body);
+        mayAddFields(className, checked, Object.keys(given), caller);
         const { data: fields, relations } = relationOps(
-          clientFields(body),
+          given,
           (k) => relationClassOf(null, def, k),
         );
         await checkRelations(relations, caller);
@@ -636,10 +652,12 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "write", className);
         const caller = callerOf(ctx);
-        const def = await classFor(className, "update", caller) ??
-          await schema.resolve?.(className);
+        const checked = await classFor(className, "update", caller);
+        const def = checked ?? await schema.resolve?.(className);
         const existing = await readFor(className, objectId, "w", caller, ctx);
-        const extracted = relationOps(clientFields(body), (k) => relationClassOf(existing, def, k));
+        const sent = clientFields(body);
+        mayAddFields(className, checked, Object.keys(sent), caller);
+        const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
         let fields = extracted.data;
         await checkRelations(extracted.relations, caller);
         // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).

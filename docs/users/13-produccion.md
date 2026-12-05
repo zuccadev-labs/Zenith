@@ -99,7 +99,16 @@ simulado. Los detalles están en
   con scope `*`. Para crear la primera key, arranca un momento con `ZENITH_MASTER_KEY_HTTP=on`, ejecuta
   `zen api-keys create` en la máquina del servidor y vuelve a arrancar sin la variable.
 - **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
-- **HSTS.** El motor lo pone en las peticiones `https:`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
+- **HSTS.** El motor lo pone en las peticiones `https:`, también las que un proxy de `trustedProxies` marca con
+  `X-Forwarded-Proto: https`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.
+- **MongoDB.** Tiene que ser un _replica set_ (aunque sea de un nodo): las API keys se recargan con un _change
+  stream_. Las keys viven en otra base, `zenith_api_keys`, así que el usuario de Zenith necesita `readWrite` en las
+  dos.
+- **El puerto.** El servidor escucha en todas las interfaces; detrás de un proxy en la misma máquina, cierra su
+  puerto en el firewall.
+- **Los logs del proxy.** Si el proxy registra las cabeceras de cada petición, quita las de credenciales
+  (`X-Parse-Session-Token`, `X-Parse-Master-Key`, `Zen-Api-Key`…): Caddy, por ejemplo, solo oculta `Authorization` y
+  `Cookie`.
 - **La red.** El chart de Helm trae la `NetworkPolicy` encendida: la API solo recibe del controlador de ingress y
   de su namespace, gRPC solo de las otras réplicas, y la salida a Internet nunca llega a `169.254.169.254` ni a las
   redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o por CIDR).

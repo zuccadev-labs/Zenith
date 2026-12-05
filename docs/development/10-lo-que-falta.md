@@ -150,6 +150,33 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
+### Un servidor de prueba en Internet: lo que salió al desplegar (2026-12-05)
+
+Desplegué el binario de `zen compile` en un servidor de prueba (Debian 13, una CPU, 2 GiB) con MongoDB 9 en replica
+set de un nodo, engine-auth y Caddy delante con TLS. Pasaron el SDK de Parse para JS contra la URL pública (registro,
+ACL entre dos usuarios, archivos, LiveQuery por `wss`, cerrar sesión) y 65 sondas de seguridad desde fuera. Salieron
+cuatro cosas:
+
+- **`addField` no se comprobaba.** Un usuario que podía crear guardaba cualquier campo en una clase con
+  `addField: {}`: el campo quedaba en el documento y el esquema no lo sabía. Ahora `crud.trait.ts` lo rechaza con 119
+  al crear y al cambiar (`undeclaredFields` en `crud.guard.ts`); para una petición anónima `addField` es una
+  escritura, así que pide `*` a propósito.
+- **HSTS no salía detrás de un proxy.** El motor solo miraba si la URL era `https:`, y detrás de Caddy siempre es
+  `http:`. Ahora cuenta `X-Forwarded-Proto: https` cuando la conexión viene de `trustedProxies` (`viaHttps` en
+  `pipeline.ts`).
+- **El binario de `zen compile` solo arrancaba en la máquina que lo compiló.** `zen init`, desde un clon, escribía
+  el motor como URL `file://` absoluta; `deno compile` lo metía en el binario, pero el binario lo buscaba en el disco.
+  Ahora escribe una ruta relativa, y también las rutas `./` del mapa de imports del motor, que apuntaban a la carpeta
+  del proyecto.
+- **Lo que no es del motor**, pero conviene saber al desplegar, va en [Producción](../users/13-produccion.md): MongoDB
+  tiene que ser replica set (las API keys usan un _change stream_), el usuario necesita también la base
+  `zenith_api_keys`, el servidor escucha en todas las interfaces y Caddy registra en su log las cabeceras con
+  credenciales salvo `Authorization` y `Cookie`.
+
+Quedan sin cambiar: un campo nuevo que `addField` permite no se añade al esquema (Parse sí lo añade), la validación
+del esquema solo comprueba los tipos `Number` y `Boolean`, y la pieza `runner` monta `/shell/exec` (solo master; el
+binario de `zen compile` no tiene permiso para lanzar procesos, así que no ejecuta nada).
+
 ### `Parse.File` y LiveQuery con el SDK de Parse para JS (2026-12-04)
 
 - **`Parse.File` en base64 no se guardaba bien.** Un archivo creado desde un `File` del navegador, desde

@@ -31,7 +31,18 @@ function setup(seed: Record<string, Doc[]> = {}, publicServerURL?: string) {
   const schema = schemaOf({
     Post: {}, // no CLP: Parse's public class
     Legacy: { clp: ALL_STAR }, // what POST /schemas stores without a clp
-    Guestbook: { clp: { ...ALL_STAR, addField: {} } }, // `*` create on purpose
+    Guestbook: { // `*` create on purpose
+      clp: { ...ALL_STAR, addField: {} },
+      fields: { t: { type: "Number" }, msg: { type: "String" } },
+    },
+    Notes: { // signed-in users write, but only the declared fields
+      clp: {
+        create: { requiresAuthentication: true },
+        update: { requiresAuthentication: true },
+        addField: {},
+      },
+      fields: { text: { type: "String" } },
+    },
     Members: {
       clp: { find: { requiresAuthentication: true }, get: { requiresAuthentication: true } },
     },
@@ -127,6 +138,37 @@ Deno.test("anonymous writes: only where the CLP grants * on purpose, never under
   assert(isImplicitDefaultClp(ALL_STAR));
   assert(!isImplicitDefaultClp({ ...ALL_STAR, addField: {} }));
   assert(!isImplicitDefaultClp(undefined));
+});
+
+Deno.test("addField: a field the schema does not declare needs the CLP's addField", async () => {
+  const { call, db } = setup();
+  const made = await call(user("u1"), "POST", "/classes/Notes", { text: "hola" });
+  assertEquals(made.status, 201);
+  // Before, both were stored: the field went into the object without the schema knowing it.
+  const extra = await call(user("u1"), "POST", "/classes/Notes", { text: "x", isAdmin: true });
+  assertEquals([extra.status, extra.body.code], [403, 119]);
+  assertMatch(extra.body.error, /addField on class Notes: isAdmin/);
+  const upd = await call(user("u1"), "PUT", `/classes/Notes/${made.body.objectId}`, {
+    isAdmin: true,
+  });
+  assertEquals([upd.status, upd.body.code], [403, 119]);
+  assertEquals(db.rows.Notes.length, 1);
+  assertEquals(db.rows.Notes[0].isAdmin, undefined);
+  // Declared fields, ACL and an object's own fields are not new; the master key may add any field.
+  const ok = await call(user("u1"), "PUT", `/classes/Notes/${made.body.objectId}`, {
+    text: "y",
+    ACL: { u1: { read: true, write: true } },
+  });
+  assertEquals(ok.status, 200);
+  assertEquals((await call(master, "POST", "/classes/Notes", { text: "m", extra: 1 })).status, 201);
+  // Anonymous callers add fields only where addField grants * on purpose (Guestbook does not).
+  const pub = { ACL: { "*": { r: true } } };
+  assertEquals(
+    (await call(anon, "POST", "/classes/Guestbook", { msg: "hi", spam: 1, ...pub })).status,
+    403,
+  );
+  // A class without an addField rule (Parse's public default) lets signed-in users add fields.
+  assertEquals((await call(user("u1"), "POST", "/classes/Post", { anything: 1 })).status, 201);
 });
 
 Deno.test("role ACLs: a role the pipeline resolved opens role:<name> objects", async () => {

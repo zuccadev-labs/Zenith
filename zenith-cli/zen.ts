@@ -79,7 +79,18 @@ function codeString(value: string): string {
   );
 }
 
-async function projectDenoJson(source: "jsr" | "local"): Promise<string> {
+/**
+ * `target` as a path relative to the project `dir`, with `/` and a leading `./` or `../`. `deno compile` embeds the
+ * engine either way, but the binary only finds a module named by a relative path: with the absolute `file://` URL
+ * zen init used to write, a binary built from a checkout looked for the engine on disk, so it ran on the machine
+ * that built it and nowhere else.
+ */
+export function projectRelative(dir: string, target: string): string {
+  const rel = relative(dir, target).replaceAll("\\", "/");
+  return rel.startsWith(".") ? rel : `./${rel}`;
+}
+
+async function projectDenoJson(source: "jsr" | "local", dir: string): Promise<string> {
   const base = {
     nodeModulesDir: "auto",
     unstable: ["kv"],
@@ -90,9 +101,20 @@ async function projectDenoJson(source: "jsr" | "local"): Promise<string> {
       "\n";
   }
   const core = JSON.parse(await Deno.readTextFile(CORE_DENO_JSON));
+  // The engine's own relative imports (`./src/…`) are relative to its deno.json, not to the project.
+  const coreDir = fromFileUrl(new URL(".", CORE_DENO_JSON));
+  const imports: Record<string, string> = {};
+  for (const [k, v] of Object.entries<string>(core.imports ?? {})) {
+    imports[k] = v.startsWith("./") || v.startsWith("../")
+      ? projectRelative(dir, join(coreDir, v))
+      : v;
+  }
   return JSON.stringify(
     {
-      imports: { ...core.imports, "@zuccadev-labs/zenith": CORE_ENTRY.href },
+      imports: {
+        ...imports,
+        "@zuccadev-labs/zenith": projectRelative(dir, fromFileUrl(CORE_ENTRY)),
+      },
       ...base,
       ...(core.minimumDependencyAge ? { minimumDependencyAge: core.minimumDependencyAge } : {}),
     },
@@ -166,7 +188,7 @@ Zen.Cloud.define("hello", () => ({ message: "Hola desde Zenith Cloud Code" }));
 `,
   );
   await Deno.writeTextFile(join(dir, "plugins", ".gitkeep"), "");
-  await Deno.writeTextFile(join(dir, "deno.json"), await projectDenoJson(source));
+  await Deno.writeTextFile(join(dir, "deno.json"), await projectDenoJson(source, dir));
   // Locally, start from the engine's lockfile: the exact versions and hashes it was tested with.
   // From JSR, the first `zen dev` writes the project's own deno.lock (commit it).
   const lock = source === "local" && (await exists(fromFileUrl(CORE_DENO_LOCK)));

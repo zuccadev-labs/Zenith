@@ -9,6 +9,13 @@
 
 ### Security
 
+- `/classes` writes check the CLP's `addField`: a caller that is not the master key can no longer store a field the
+  class's schema does not declare when `addField` does not allow it (403, code 119, on create and update). Before,
+  nothing checked it, so a user who could create wrote any field into the object. For anonymous callers `addField`
+  is a write and needs `*` on purpose.
+- HSTS is sent behind a TLS-terminating proxy: a request from an address in `trustedProxies` with
+  `X-Forwarded-Proto: https` counts as HTTPS. Before, only the request URL counted, which is `http:` behind a proxy.
+
 - `Zen-Tenant-Id` no longer sets the request's customer by itself: a key that belongs to a customer fixes it (a
   header naming another is 403), master access may name one, and with `multiTenant` a signed-in user must be a
   member.
@@ -247,6 +254,9 @@
 
 ### Fixed
 
+- `zen init` from a checkout writes the engine (and the engine's own `./` imports) as paths relative to the project.
+  With the absolute `file://` URL it wrote before, a `zen compile` binary looked for the engine on disk and only ran
+  on the machine that built it.
 - `Parse.File` from the Parse JS SDK: a file it sends as base64 in the JSON body (from a browser `File`, a
   `{base64}` source, a byte array or a Buffer with metadata) is decoded into the binary upload `POST /files/:name`
   expects, with `_ContentType` as its type, so the route's size, type and content checks apply; such a body may be

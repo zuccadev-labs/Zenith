@@ -218,6 +218,7 @@ export const ServerTrait = createTraitDescriptor({
 
         const handler = createRequestHandler(pipeline, tracedDispatch, "*", {
           hsts: hstsEnabled(config.hsts, Deno.env.get("ZENITH_HSTS")),
+          trustedProxies: (config as any).trustedProxies ?? [],
         });
         // HTTP metrics (http_requests_total, http_request_duration_seconds) around everything, so the 401
         // and 429 the pipeline answers count too. Before, the middleware existed but nothing called it: the
