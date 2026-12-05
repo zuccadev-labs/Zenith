@@ -66,6 +66,13 @@
 
 ### Added
 
+- `admin` piece (off by default, ADR-023): `/admin/…` republishes a fixed list of master-only routes (customers and
+  members, licenses and the micro-app catalogue, usage, reading users without credentials) for user sessions whose
+  roles include `admin.role` (`superadmin` by default), optionally limited by `admin.allowedIps`. Each call runs the
+  original route's handler with master rights and leaves an audit line (`event.dataset: zenith.admin`). API keys are
+  refused, even with scope `*`. It lets a web dashboard manage customers and licenses without the master key crossing
+  the network.
+
 - Parse Config and server info as the `parseConfig` piece (core group, on by default): `GET /config` (public;
   master-only parameters only with the master key, which also gets `masterKeyOnly`), `PUT /config` (master;
   `{params, masterKeyOnly?}`, `{"__op": "Delete"}` removes a parameter, 128 KiB at most) and `GET /serverInfo`
