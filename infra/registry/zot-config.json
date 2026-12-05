@@ -11,10 +11,38 @@
       "delay": "24h",
       "policies": [
         {
-          "repositories": ["**"],
+          "repositories": [
+            "engines/**",
+            "features/**",
+            "libs/**",
+            "clis/**",
+            "plugins/**",
+            "app-plugins/**"
+          ],
+          "deleteReferrers": false,
+          "deleteUntagged": false,
+          "keepTags": [
+            {
+              "patterns": [
+                ".*"
+              ]
+            }
+          ]
+        },
+        {
+          "repositories": [
+            "**"
+          ],
           "deleteReferrers": false,
           "deleteUntagged": true,
-          "keepTags": [{ "patterns": [".*"], "mostRecentlyPushedCount": 20 }]
+          "keepTags": [
+            {
+              "patterns": [
+                ".*"
+              ],
+              "mostRecentlyPushedCount": 20
+            }
+          ]
         }
       ]
     }
@@ -23,35 +51,318 @@
     "address": "0.0.0.0",
     "port": "5000",
     "realm": "zenith-registry",
-    "compat": ["docker2s2"],
+    "compat": [
+      "docker2s2"
+    ],
     "auth": {
-      "htpasswd": { "path": "/etc/zot/htpasswd" },
+      "htpasswd": {
+        "path": "/etc/zot/htpasswd"
+      },
       "failDelay": 5
     },
     "accessControl": {
       "repositories": {
+        "engines/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
+        "features/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
+        "libs/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
+        "clis/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
+        "plugins/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
+        "app-plugins/**": {
+          "policies": [
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        },
         "zutool/**": {
           "policies": [
-            { "users": ["ci"], "actions": ["read", "create", "update", "delete"] },
-            { "users": ["engines"], "actions": ["read", "create", "update"] },
-            { "users": ["reader"], "actions": ["read"] }
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
           ],
           "defaultPolicy": [],
           "anonymousPolicy": []
         },
         "chifof/**": {
           "policies": [
-            { "users": ["ci"], "actions": ["read", "create", "update", "delete"] },
-            { "users": ["engines"], "actions": ["read", "create", "update"] },
-            { "users": ["reader"], "actions": ["read"] }
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "engines"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
           ],
           "defaultPolicy": [],
           "anonymousPolicy": []
         },
         "**": {
           "policies": [
-            { "users": ["ci"], "actions": ["read", "create", "update", "delete"] },
-            { "users": ["reader"], "actions": ["read"] }
+            {
+              "users": [
+                "ci"
+              ],
+              "actions": [
+                "read",
+                "create",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "users": [
+                "reader"
+              ],
+              "actions": [
+                "read"
+              ]
+            }
           ],
           "defaultPolicy": [],
           "anonymousPolicy": []
@@ -59,9 +370,16 @@
       }
     }
   },
-  "log": { "level": "info" },
+  "log": {
+    "level": "info"
+  },
   "extensions": {
-    "search": { "enable": true },
-    "scrub": { "enable": true, "interval": "24h" }
+    "search": {
+      "enable": true
+    },
+    "scrub": {
+      "enable": true,
+      "interval": "24h"
+    }
   }
 }

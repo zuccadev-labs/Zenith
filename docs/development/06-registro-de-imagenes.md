@@ -10,6 +10,17 @@ Zot guarda la imagen del servidor con sus firmas y atestaciones de cosign. Está
 proxy, porque el proxy gratuito corta las subidas de más de 100 MB. La contraseña de `reader` está en
 `~/.config/zenith/registry-reader.env` (0600) de la máquina que lo desplegó.
 
+:::note[Migración en curso (2026-12-05)]
+
+El registro pasa a `registry.zucca.dev`, en el mismo servidor que el Zenith del ecosistema, como market de syncbin
+para cualquier proyecto: motores, features, bibliotecas, CLIs y plugins, sin prefijo de ninguna app. Ya está en
+marcha con esta configuración y vacío. Falta copiar los artefactos de `registry.vemar.app` con sus firmas, cambiar
+las referencias de syncbin y, al final, la variable `ZENITH_REGISTRY` del CI. Hasta entonces `registry.vemar.app`
+sigue sirviendo. Las contraseñas de `registry.zucca.dev` están solo en el servidor, en `/etc/zot/credentials.env`
+(0600).
+
+:::
+
 ## Por qué
 
 Lo monté cuando el repositorio era privado: GHCR daba 500 MB a los repos privados del plan gratuito, y las
@@ -26,7 +37,9 @@ La imagen de Zenith comprimida ocupa unos 97 MB.
 - **Acceso:** autenticación htpasswd con bcrypt.
   - `ci` puede leer y escribir (lo usa el CI);
   - `reader` solo lee (despliegues y personas);
-  - `engines` publica los motores del ecosistema: lee, crea y actualiza solo en `zutool/**` y `chifof/**`, sin borrar. Se crea con
+  - `engines` publica las piezas del market de syncbin: lee, crea y actualiza solo en `engines/**`, `features/**`,
+    `libs/**`, `clis/**`, `plugins/**`, `app-plugins/**` (y, mientras dure la migración, `zutool/**` y `chifof/**`),
+    sin borrar. Se crea con
     `infra/registry/add-user.sh root@<servidor> registry.vemar.app engines`, que guarda su contraseña en el llavero
     (`zkeyring get zenith-registry engines-password`) y deja copia `*.bak-<fecha>` de la configuración en el servidor;
   - para cambiar solo los permisos (sin tocar usuarios ni contraseñas): `infra/registry/apply-config.sh root@<servidor>
@@ -34,7 +47,8 @@ La imagen de Zenith comprimida ocupa unos 97 MB.
   - el acceso anónimo está cerrado (401).
 - **Formatos:** OCI y, con `http.compat: ["docker2s2"]`, el manifiesto clásico de Docker (schema 2), que es lo
   que publica Docker con el almacén de imágenes clásico, como en los runners de GitHub. Sin eso Zot responde 415.
-- **Retención:** las últimas 20 etiquetas por repositorio. Se borran las imágenes sin etiqueta, pero nunca las firmas
+- **Retención:** en los espacios del market de syncbin se guardan todas las versiones (son inmutables y un lock puede
+  fijar cualquiera). En el resto, las últimas 20 etiquetas por repositorio. Se borran las imágenes sin etiqueta, pero nunca las firmas
   ni las atestaciones de una imagen que se conserva. Hay scrub diario de integridad.
 - **Contenedor:**
   - `--user 65532`, `--read-only`, `--cap-drop ALL`, `no-new-privileges`;
