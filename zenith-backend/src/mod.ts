@@ -656,6 +656,9 @@ export async function createZenithApp(
     (engineCaps["mcp"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.mcp ?? {},
     );
+    (engineCaps["admin"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.admin ?? {},
+    );
     const stores = engineCaps["external-stores"] as
       | { configure?: (s: unknown) => Promise<string[]> }
       | undefined;

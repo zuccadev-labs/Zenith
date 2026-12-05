@@ -239,6 +239,38 @@ ZENITH_EMBEDDINGS_MODEL=BAAI/bge-m3
 O `vectordb.embedder: { baseURL, model }` en `zen.config.ts`. Desde Cloud Code y otras piezas,
 `vectordb.embed(texto)` devuelve el vector.
 
+## 7. El panel de administración
+
+Las rutas de clientes, licencias y consumo son de la master key, que en producción no cruza la red. Para gestionarlas
+desde un panel web, enciende la pieza `admin` y nombra administradores con un rol:
+
+```ts
+// zen.config.ts
+features: { multiTenant: true, licenses: true, metering: true, admin: true },
+admin: { role: "superadmin", allowedIps: ["203.0.113.0/24"] }, // allowedIps es opcional
+```
+
+Un usuario con sesión que tiene ese rol llama a `/admin/…` con su token, como cualquier otra petición del SDK:
+
+| Ruta                                                      | Lo que hace                            |
+| --------------------------------------------------------- | -------------------------------------- |
+| `GET`, `POST /admin/tenants`                              | Lista y crea clientes                  |
+| `GET`, `PUT /admin/tenants/<id>`                          | Lee, cambia o suspende un cliente      |
+| `POST /admin/tenants/<id>/members`                        | Añade un usuario a un cliente          |
+| `DELETE /admin/tenants/<id>/members/<userId>`             | Lo quita                               |
+| `GET /admin/licenses/apps`                                | Las micro-apps y sus planes            |
+| `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>` | Lista, da, cambia, suspende o revoca   |
+| `GET /admin/usage`, `GET /admin/usage.csv`                | Consumo por cliente y micro-app        |
+| `GET /admin/users`, `GET /admin/users/<id>`               | Busca y lee usuarios, sin credenciales |
+
+Cada ruta acepta lo mismo que su original de master ([Clientes](../referencia/56-clientes.md),
+[Licencias](../referencia/57-licencias.md), [Consumo](../referencia/58-consumo.md)). Una API key no entra, aunque
+tenga scope `*`, y cada llamada queda en el log con `event.dataset: zenith.admin`. Esquemas, API keys, Cloud Code y
+configuración siguen siendo solo de la master key.
+
+El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su
+relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).
+
 ## Relacionado
 
 - [Piezas](./10-piezas.md), [Seguridad](./05-seguridad.md) y [Cloud Code](./07-cloud-code.md).

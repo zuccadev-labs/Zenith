@@ -88,6 +88,7 @@ import { EmailSyncTrait } from "./email/email.sync.trait.ts";
 import { CalendarSyncTrait } from "./calendar/calendar.sync.trait.ts";
 import { AutomationTrait } from "./automation/automation.trait.ts";
 import { ParseConfigTrait } from "./parse-config/parse-config.trait.ts";
+import { AdminTrait } from "./admin/admin.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
 
@@ -403,6 +404,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: false,
     summary: "Licencias de micro-apps por cliente: planes, límites, vigencia y suspensión",
     traits: [LicensesTrait],
+  },
+  {
+    id: "admin",
+    group: "security",
+    default: false,
+    summary:
+      "Administración de clientes, licencias y consumo desde una sesión con el rol de administrador (ADR-023)",
+    traits: [AdminTrait],
   },
   {
     id: "mcp",

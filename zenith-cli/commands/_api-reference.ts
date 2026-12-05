@@ -59,6 +59,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "licenses",
   "mcp",
   "externalStores",
+  "admin",
 ];
 
 /** Marker in the front matter of every generated page; only marked pages are replaced or removed. */
@@ -257,6 +258,11 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Config",
     "Configuración de la app",
     "Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.",
+  ],
+  [
+    "Admin",
+    "Administración",
+    "Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key.",
   ],
 ];
 

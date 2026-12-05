@@ -187,6 +187,15 @@ export interface ZenithConfig {
    */
   readonly cacheURI?: string;
 
+  /**
+   * `/admin/…` for the operator's people (features.admin, ADR-023): the `_Role` that opens it (default `superadmin`)
+   * and, optionally, the addresses it may be called from.
+   */
+  readonly admin?: {
+    readonly role?: string;
+    readonly allowedIps?: string[];
+  };
+
   /** MCP server (features.mcp, ADR-022): origins a browser may call from, and what `initialize` says. */
   readonly mcp?: {
     readonly allowedOrigins?: string[];
