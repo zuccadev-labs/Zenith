@@ -113,12 +113,13 @@ curl -X PUT http://localhost:1337/schemas/Todo \
   }'
 ```
 
-| Operación                    | Cuándo se comprueba                                |
-| ---------------------------- | -------------------------------------------------- |
-| `find`                       | Consultas (`GET /classes/Todo`), también LiveQuery |
-| `count`                      | Consultas con `count=1`                            |
-| `get`                        | Leer un objeto por su `objectId`, e `include`      |
-| `create`, `update`, `delete` | Crear, cambiar y borrar                            |
+| Operación                    | Cuándo se comprueba                                  |
+| ---------------------------- | ---------------------------------------------------- |
+| `find`                       | Consultas (`GET /classes/Todo`), también LiveQuery   |
+| `count`                      | Consultas con `count=1`                              |
+| `get`                        | Leer un objeto por su `objectId`, e `include`        |
+| `create`, `update`, `delete` | Crear, cambiar y borrar                              |
+| `addField`                   | Guardar un campo que el esquema de la clase no tiene |
 
 Cada operación admite `{"*": true}` (cualquiera), `{"requiresAuthentication": true}` (cualquier usuario con
 sesión), el `objectId` de un usuario o `role:<nombre>`. Una operación que no aparece queda abierta. Si el CLP no te
@@ -130,6 +131,9 @@ deja, la respuesta es 403 con el código 119.
 - Una clase declarada en Cloud Code con `Zen.Cloud.defineSchema` sin `clp` es solo de la master key
   ([Cloud Code](./07-cloud-code.md)).
 - `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
+- Con `addField: {}`, quien no es la master key solo guarda los campos declarados en el esquema: un campo nuevo es
+  403 con el código 119, también al cambiar un objeto. Sin regla `addField`, el campo se guarda (como en Parse),
+  pero no se añade al esquema.
 
 :::note[Diferente de Parse]
 Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissions`, el nombre de Parse, así que
@@ -432,6 +436,9 @@ Cada respuesta de la API lleva estas cabeceras, salvo las que la ruta ya pone:
 | `X-Frame-Options`           | `DENY`                                                                 |
 | `Content-Security-Policy`   | `default-src 'none'; frame-ancestors 'none'; sandbox`                  |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, solo en peticiones por `https:` |
+
+Detrás de un proxy que termina TLS, la petición llega como `http:`; cuenta como `https:` si viene de una dirección
+de `trustedProxies` con `X-Forwarded-Proto: https`.
 
 La política de contenido hace que un HTML o un SVG que alguien subió no corra con el origen de la API. `/swagger`
 pone la suya, que deja cargar Swagger UI. Si TLS termina en un proxy que ya pone HSTS, `hsts: false` o

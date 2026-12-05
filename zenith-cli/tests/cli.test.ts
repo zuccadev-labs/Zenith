@@ -4,6 +4,7 @@
  */
 import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
+import { exists } from "@std/fs";
 import { COMMANDS, commandTable, helpText } from "../commands/registry.ts";
 import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand, writeEntry } from "../zen.ts";
 
@@ -161,7 +162,15 @@ Deno.test("init: the project structure, a random master key, never overwrites", 
     assertEquals((await Deno.stat(join(p, ".env"))).mode! & 0o777, 0o600);
   }
   const denoJson = JSON.parse(await Deno.readTextFile(join(p, "deno.json")));
-  assertMatch(denoJson.imports["@zuccadev-labs/zenith"], /zenith-backend\/src\/mod\.ts$/);
+  const engine = denoJson.imports["@zuccadev-labs/zenith"];
+  assertMatch(engine, /zenith-backend\/src\/mod\.ts$/);
+  // Relative, so a binary zen compile builds from a checkout finds the engine it embeds on another machine.
+  assertMatch(engine, /^\.\.?\//);
+  assert(await exists(join(p, engine)), "the relative path reaches the engine");
+  assert(
+    await exists(join(p, denoJson.imports["@zenith/core"])),
+    "the engine's own ./ imports are rebased",
+  );
   assert(denoJson.imports["mongodb"], "the engine's import map comes along");
   const config = await Deno.readTextFile(join(p, "zen.config.ts"));
   for (const k of ['cloudCodePath: "./cloud/main.ts"', 'pluginsPath: "./plugins"']) {

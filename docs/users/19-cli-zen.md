@@ -64,8 +64,8 @@ Usan la master key, que solo vale desde localhost.
 ### Desarrollo y binario
 
 - `zen init` escribe la dependencia `"@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^<versión>"`. Ejecutado
-  desde un clon del repositorio enlaza `zenith-backend/` en su lugar y copia su `deno.lock`. `ZENITH_ENGINE=jsr` o
-  `ZENITH_ENGINE=local` fuerzan uno u otro.
+  desde un clon del repositorio enlaza `zenith-backend/` en su lugar, con una ruta relativa, y copia su
+  `deno.lock`. `ZENITH_ENGINE=jsr` o `ZENITH_ENGINE=local` fuerzan uno u otro.
 - `zen dev` y `zen compile` lanzan Deno ellos mismos con `--unstable-kv`. La instalación de arriba lo lleva porque
   `zen` importa el motor, que usa Deno KV.
 - `zen compile` genera `.zenith/entry.ts` y `.zenith/manifest.ts`, enlaza estáticamente `cloud/` y `plugins/` y

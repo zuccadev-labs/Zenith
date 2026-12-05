@@ -218,6 +218,7 @@ export const ServerTrait = createTraitDescriptor({
 
         const handler = createRequestHandler(pipeline, tracedDispatch, "*", {
           hsts: hstsEnabled(config.hsts, Deno.env.get("ZENITH_HSTS")),
+          trustedProxies: (config as any).trustedProxies ?? [],
         });
         // HTTP metrics (http_requests_total, http_request_duration_seconds) around everything, so the 401
         // and 429 the pipeline answers count too. Before, the middleware existed but nothing called it: the
@@ -234,11 +235,15 @@ export const ServerTrait = createTraitDescriptor({
             >
           : handler;
         // The Parse JS SDK sends its credentials and method in the body (parse-js-body.ts): it becomes the request
-        // the other SDKs send before anything else reads it.
+        // the other SDKs send before anything else reads it. A base64 file it posts may be as large as files.maxBytes.
         return async (req: Request) => {
           let parsed: Request;
           try {
-            parsed = await fromParseJsBody(req, maxBodyBytes);
+            parsed = await fromParseJsBody(
+              req,
+              maxBodyBytes,
+              caps["storage"]?.uploadPolicy?.()?.maxBytes,
+            );
           } catch (e) {
             return errRes(e);
           }

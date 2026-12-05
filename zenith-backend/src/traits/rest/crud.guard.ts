@@ -394,9 +394,22 @@ export function withReadAcl(where: Doc, caller: Caller): Doc {
 
 // ─── Class-level permissions ─────────────────────────────────────────────────
 
-export type ClpOp = "find" | "count" | "get" | "create" | "update" | "delete";
+export type ClpOp = "find" | "count" | "get" | "create" | "update" | "delete" | "addField";
 
-const CLP_WRITES = new Set<ClpOp>(["create", "update", "delete"]);
+const CLP_WRITES = new Set<ClpOp>(["create", "update", "delete", "addField"]);
+
+/** Fields every object has, never "new" to its schema. */
+const BUILT_IN_FIELDS = new Set(["objectId", "createdAt", "updatedAt", "ACL"]);
+
+/**
+ * The fields of a write that the class's schema does not declare: a caller who is not the master key adds them only
+ * if the CLP grants `addField` (Parse Server answers 119 otherwise). Before, nothing checked it, so a user who could
+ * create could store any field in a class whose `addField` was closed.
+ */
+export function undeclaredFields(def: Doc | null | undefined, keys: string[]): string[] {
+  const known = (def?.fields ?? {}) as Doc;
+  return keys.filter((k) => !BUILT_IN_FIELDS.has(k) && !Object.hasOwn(known, k));
+}
 const DEFAULT_CLP_OPS = ["find", "count", "get", "create", "update", "delete", "addField"];
 
 /**

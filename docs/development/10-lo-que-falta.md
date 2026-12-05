@@ -94,9 +94,8 @@ con lo que hay detrás en el código:
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
-- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno (registro, guardar y leer con `Parse.ACL`,
-  consultas, `Parse.Config`, `Parse.Schema.purge`); no la subida de archivos (`Parse.File` manda el contenido en
-  base64 dentro del JSON), ni LiveQuery, ni el SDK en un navegador.
+- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
+  la API). Faltan Firefox y Safari, y React Native.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
   conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
@@ -150,6 +149,49 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Un servidor de prueba en Internet: lo que salió al desplegar (2026-12-05)
+
+Desplegué el binario de `zen compile` en un servidor de prueba (Debian 13, una CPU, 2 GiB) con MongoDB 9 en replica
+set de un nodo, engine-auth y Caddy delante con TLS. Pasaron el SDK de Parse para JS contra la URL pública (registro,
+ACL entre dos usuarios, archivos, LiveQuery por `wss`, cerrar sesión) y 65 sondas de seguridad desde fuera. Salieron
+cuatro cosas:
+
+- **`addField` no se comprobaba.** Un usuario que podía crear guardaba cualquier campo en una clase con
+  `addField: {}`: el campo quedaba en el documento y el esquema no lo sabía. Ahora `crud.trait.ts` lo rechaza con 119
+  al crear y al cambiar (`undeclaredFields` en `crud.guard.ts`); para una petición anónima `addField` es una
+  escritura, así que pide `*` a propósito.
+- **HSTS no salía detrás de un proxy.** El motor solo miraba si la URL era `https:`, y detrás de Caddy siempre es
+  `http:`. Ahora cuenta `X-Forwarded-Proto: https` cuando la conexión viene de `trustedProxies` (`viaHttps` en
+  `pipeline.ts`).
+- **El binario de `zen compile` solo arrancaba en la máquina que lo compiló.** `zen init`, desde un clon, escribía
+  el motor como URL `file://` absoluta; `deno compile` lo metía en el binario, pero el binario lo buscaba en el disco.
+  Ahora escribe una ruta relativa, y también las rutas `./` del mapa de imports del motor, que apuntaban a la carpeta
+  del proyecto.
+- **Lo que no es del motor**, pero conviene saber al desplegar, va en [Producción](../users/13-produccion.md): MongoDB
+  tiene que ser replica set (las API keys usan un _change stream_), el usuario necesita también la base
+  `zenith_api_keys`, el servidor escucha en todas las interfaces y Caddy registra en su log las cabeceras con
+  credenciales salvo `Authorization` y `Cookie`.
+
+Quedan sin cambiar: un campo nuevo que `addField` permite no se añade al esquema (Parse sí lo añade), la validación
+del esquema solo comprueba los tipos `Number` y `Boolean`, y la pieza `runner` monta `/shell/exec` (solo master; el
+binario de `zen compile` no tiene permiso para lanzar procesos, así que no ejecuta nada).
+
+### `Parse.File` y LiveQuery con el SDK de Parse para JS (2026-12-04)
+
+- **`Parse.File` en base64 no se guardaba bien.** Un archivo creado desde un `File` del navegador, desde
+  `{base64}`, desde un array de bytes o desde un Buffer con metadatos llega como `{base64, _ContentType, fileData}`
+  en el cuerpo JSON. Zenith habría guardado ese JSON como el archivo, y además lo cortaba en `maxBodyBytes` (1 MiB).
+  Ahora `core/parse-js-body.ts` lo convierte en la subida binaria que espera `POST /files/:nombre`: los bytes
+  decodificados con `_ContentType` como tipo, así que la ruta aplica sus propias comprobaciones de tamaño, tipo y
+  contenido. Ese cuerpo se lee hasta el tamaño en base64 de `files.maxBytes`. `fileData` (metadatos y etiquetas) no
+  se guarda. Probado con el SDK en las cinco formas, con el archivo leído por su URL y desde el objeto que lo lleva.
+- **LiveQuery con el SDK de Parse** funcionaba sin cambios: llegan `create`, `update`, `leave`, `enter` y `delete`.
+  Como el SDK no manda cabeceras, `liveQueryServerURL` lleva el App ID en la query (`/livequery?appId=…`); lo
+  documenté en [LiveQuery](../users/08-livequery.md#con-el-sdk-de-parse-para-js).
+- **En un navegador.** `parse.min.js` en Chrome headless, servido desde otro origen que la API: registro con el
+  usuario actual guardado por el SDK, objetos con `Parse.ACL`, consultas y conteo, `Parse.File` desde un `File` del
+  navegador y desde base64, un evento de LiveQuery y cerrar sesión. No hizo falta ningún cambio.
 
 ### El SDK de Parse para JS, el ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
 

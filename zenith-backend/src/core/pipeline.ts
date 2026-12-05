@@ -616,6 +616,23 @@ export interface SecurityHeaderOpts {
    * `false` leaves it to the proxy in front. `ZENITH_HSTS=off` turns it off.
    */
   hsts?: boolean;
+  /**
+   * Proxies whose `X-Forwarded-Proto: https` counts (the same list as the pipeline's). Behind a proxy that ends TLS
+   * the request reaches Zenith as `http:`, so without it HSTS was never sent there.
+   */
+  trustedProxies?: string[];
+}
+
+/** Whether `req` came over HTTPS: its own URL, or a trusted proxy in front that says so. */
+export function viaHttps(req: Request, trustedProxies: string[] = []): boolean {
+  if (new URL(req.url).protocol === "https:") return true;
+  const socketIp: string | undefined = (req as { __socketAddr?: { hostname?: string } })
+    .__socketAddr
+    ?.hostname;
+  if (!socketIp || !trustedProxies.includes(socketIp)) return false;
+  // A chain of proxies writes "https, http": the first entry is what the client used.
+  const proto = (req.headers.get("X-Forwarded-Proto") ?? "").split(",")[0].trim().toLowerCase();
+  return proto === "https";
 }
 
 /** Whether HSTS is on: `ZENITH_HSTS` (`on`/`off`) wins over the setting, which defaults to on. */
@@ -643,7 +660,7 @@ export function applySecurityHeaders(
   setDefault("Referrer-Policy", "no-referrer");
   setDefault("X-Frame-Options", "DENY");
   setDefault("Content-Security-Policy", API_CSP);
-  if (opts.hsts !== false && new URL(req.url).protocol === "https:") {
+  if (opts.hsts !== false && viaHttps(req, opts.trustedProxies)) {
     setDefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
   // The master-only download (storage.trait.ts) serves the stored type: a file a browser would render (HTML, SVG,
