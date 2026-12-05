@@ -60,6 +60,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "mcp",
   "externalStores",
   "admin",
+  "authFunctions",
 ];
 
 /** Marker in the front matter of every generated page; only marked pages are replaced or removed. */
