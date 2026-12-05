@@ -66,6 +66,11 @@
 
 ### Added
 
+- `authFunctions` piece (off by default): `loginUser`, `getCurrentUser`, `logoutUser` and `requestPasswordReset` as
+  Cloud Code functions over Zenith's own users and sessions, for clients that only call `/functions` (engine-auth's
+  `parse` provider). `user` comes as `{objectId, username, email, fullName, active, roles}`; Parse codes are kept
+  (101, 209), and the reset answers 141 until engine-auth offers one.
+
 - `GET /tenants/:tenantId/members` (master) and `GET /admin/tenants/:tenantId/members`: a customer's members with
   their role and, while the `_User` exists, username and email (`missing: true` otherwise). Before, members could be
   added and removed but not listed.
