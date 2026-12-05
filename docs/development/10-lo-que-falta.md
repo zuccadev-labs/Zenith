@@ -94,9 +94,8 @@ con lo que hay detrás en el código:
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
-- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno (registro, guardar y leer con `Parse.ACL`,
-  consultas, `Parse.File` en sus cinco formas, LiveQuery, `Parse.Config`, `Parse.Schema.purge`); no el SDK en un
-  navegador.
+- **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
+  la API). Faltan Firefox y Safari, y React Native.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
   conexión están pensados, no medidos con muchas conexiones; el fan-out de MongoDB con mucho tráfico de escritura
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
@@ -163,6 +162,9 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 - **LiveQuery con el SDK de Parse** funcionaba sin cambios: llegan `create`, `update`, `leave`, `enter` y `delete`.
   Como el SDK no manda cabeceras, `liveQueryServerURL` lleva el App ID en la query (`/livequery?appId=…`); lo
   documenté en [LiveQuery](../users/08-livequery.md#con-el-sdk-de-parse-para-js).
+- **En un navegador.** `parse.min.js` en Chrome headless, servido desde otro origen que la API: registro con el
+  usuario actual guardado por el SDK, objetos con `Parse.ACL`, consultas y conteo, `Parse.File` desde un `File` del
+  navegador y desde base64, un evento de LiveQuery y cerrar sesión. No hizo falta ningún cambio.
 
 ### El SDK de Parse para JS, el ACL en las respuestas, `/config`, `/serverInfo` y `/purge` (2026-12-04)
 
