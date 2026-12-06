@@ -89,6 +89,7 @@ import { CalendarSyncTrait } from "./calendar/calendar.sync.trait.ts";
 import { AutomationTrait } from "./automation/automation.trait.ts";
 import { ParseConfigTrait } from "./parse-config/parse-config.trait.ts";
 import { AdminTrait } from "./admin/admin.trait.ts";
+import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
 
@@ -404,6 +405,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: false,
     summary: "Licencias de micro-apps por cliente: planes, límites, vigencia y suspensión",
     traits: [LicensesTrait],
+  },
+  {
+    id: "authFunctions",
+    group: "security",
+    default: false,
+    summary:
+      "Identidad como funciones de Cloud Code (loginUser, getCurrentUser, logoutUser) para clientes que solo usan /functions",
+    traits: [AuthFunctionsTrait],
   },
   {
     id: "admin",

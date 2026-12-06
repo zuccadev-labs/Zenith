@@ -197,6 +197,23 @@ Cambiar la contraseña, el nombre de usuario o el email no se hace en el perfil:
 engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. engine-auth
 todavía no ofrece ese cambio por HTTP, así que la petición responde 501 en lugar de hacerlo a medias.
 
+## Login como funciones de Cloud Code
+
+Algunos clientes solo saben llamar a `POST /functions/<nombre>`, como el proveedor `parse` de engine-auth, que antes
+hablaba con un Parse Server con estas funciones propias. Con la pieza `authFunctions` encendida, Zenith las sirve
+sobre sus mismos usuarios y sesiones:
+
+| Función                       | Entrada                | Respuesta (`result`)   |
+| ----------------------------- | ---------------------- | ---------------------- |
+| `loginUser`                   | `username`, `password` | `{sessionToken, user}` |
+| `getCurrentUser` (con sesión) | nada                   | `{user}`               |
+| `logoutUser`                  | `sessionToken`         | `{ok: true}`           |
+| `requestPasswordReset`        | `email`                | 141: aún no disponible |
+
+`username` puede ser el nombre de usuario o el correo. `user` es `{objectId, username, email, fullName, active,
+roles}`, con los roles de `_Role`. Los errores conservan los códigos de Parse: 101 con credenciales incorrectas y 209
+con una sesión que no vale.
+
 ## Límites
 
 | Qué                                                                      | Qué pasa                     |

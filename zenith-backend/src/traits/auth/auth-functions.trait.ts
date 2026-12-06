@@ -1,0 +1,97 @@
+/**
+ * @module @zenith/traits/auth/auth-functions
+ *
+ * Identity as Cloud Code functions, for clients that only speak `POST /functions/<name>` (engine-auth's `parse`
+ * provider, through which engine-hub and the desktop sign in). The same users and sessions as `/login` and
+ * `/users/me`; nothing new is stored.
+ *
+ * - **`loginUser {username, password}`** → `{sessionToken, user}`. `username` may be the username or the email.
+ * - **`getCurrentUser {}`**, with the session → `{user}`.
+ * - **`logoutUser {sessionToken}`** → `{ok: true}`; an unknown session is not an error (best effort).
+ * - **`requestPasswordReset {email}`** → 141 while engine-auth offers no reset, which such clients read as "not
+ *   available" rather than as a sent e-mail.
+ *
+ * `user` is `{objectId, username, email, fullName, active, roles}`: `active` is false only when the profile says so,
+ * and `roles` are the user's `_Role` names, inherited ones included. Errors keep Parse's codes (101 wrong
+ * credentials, 209 invalid session).
+ */
+import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+
+/** The functions this piece defines. */
+export const AUTH_FUNCTIONS = [
+  "loginUser",
+  "getCurrentUser",
+  "logoutUser",
+  "requestPasswordReset",
+] as const;
+
+type Profile = Record<string, unknown>;
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+export const AuthFunctionsTrait = createTraitDescriptor({
+  name: "ZenithAuthFunctions",
+  provides: ["auth-functions"],
+  consumes: ["cloud", "user-manager", "authentication"],
+  summary:
+    "Identidad como funciones de Cloud Code (loginUser, getCurrentUser, logoutUser, requestPasswordReset)",
+  create: (deps: Record<string, any>) => {
+    const caps = (deps.traits ?? deps) as Record<string, any>;
+    const users = () => caps["user-manager"];
+    const auth = () => caps["authentication"];
+
+    /** The shape these clients read. */
+    const shape = async (p: Profile) => {
+      const objectId = text(p.objectId);
+      const roles: string[] = objectId
+        ? await Promise.resolve(auth()?.resolveUserRoles?.(objectId)).catch(() => []) ?? []
+        : [];
+      return {
+        objectId,
+        username: text(p.username),
+        email: text(p.email).toLowerCase(),
+        fullName: text(p.fullName) || text(p.name),
+        active: p.active !== false,
+        roles: roles.map(String),
+      };
+    };
+    const sessionOf = (req: any): string =>
+      text(req?.headers?.["x-parse-session-token"]) || text(req?.headers?.["zen-session-token"]);
+
+    const cloud = caps["cloud"];
+    cloud.define("loginUser", async (req: any) => {
+      const p = req?.params ?? {};
+      const { sessionToken, ...profile } = await users().logIn(
+        { username: text(p.username) || text(p.email), password: text(p.password) },
+        req?.ip ?? "unknown",
+      );
+      return { sessionToken, user: await shape(profile) };
+    }, { public: true });
+
+    cloud.define("getCurrentUser", async (req: any) => {
+      const token = sessionOf(req);
+      if (!token) {
+        throw new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+      }
+      const { sessionToken: _s, ...profile } = await users().getCurrentUser(token);
+      return { user: await shape(profile) };
+    }, { requireUser: true });
+
+    cloud.define("logoutUser", async (req: any) => {
+      const token = text(req?.params?.sessionToken) || sessionOf(req);
+      if (token) await Promise.resolve(users().logOut(token)).catch(() => {});
+      return { ok: true };
+    }, { public: true });
+
+    cloud.define("requestPasswordReset", () => {
+      throw new ZenithError(
+        ZenithErrorCode.SCRIPT_FAILED,
+        "Invalid function: password reset is not available yet (engine-auth does not offer it).",
+        400,
+      );
+    }, { public: true });
+
+    return { "auth-functions": { names: () => [...AUTH_FUNCTIONS] } };
+  },
+});
