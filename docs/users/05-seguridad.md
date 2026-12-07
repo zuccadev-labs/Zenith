@@ -217,6 +217,8 @@ administración (`/admin/roles`) eligiendo permisos.
   borran; los personalizados sí.
 - **Sin escalada.** Quien gestiona roles (`roles:manage`) solo crea, edita o da roles con permisos que él mismo
   tiene. `superadmin` no se gestiona nunca desde la red.
+- **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
+  `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
 - Sin la pieza `rbac`, toda comprobación falla cerrada: solo pasa `superadmin`.
 
 ## Master key

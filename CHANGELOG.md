@@ -7,6 +7,14 @@
 
 ## Unreleased
 
+### Added
+
+- Admin piece: `/admin/apps` (list with releases, create, update), `/admin/apps/releases[/:releaseId]` (create,
+  publish or change, yank) and `/admin/devices` (every user's computers, filtered by tenant, user or app, paged),
+  `/admin/devices/:deviceObjectId/update` (remote update order), each behind its RBAC permission (`apps:read`,
+  `apps:publish`, `devices:read`, `devices:manage`). They run the apps and devices pieces' own Cloud Code functions
+  with the caller as the user, and answer 404 when the piece is off. The devices piece gains `devices.list()`.
+
 ## [0.3.0] — 2026-12-07
 
 ### Security

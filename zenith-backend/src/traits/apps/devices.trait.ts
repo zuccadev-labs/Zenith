@@ -246,6 +246,46 @@ export const DevicesTrait = createTraitDescriptor({
       },
       /** The active computer of a `dvt_` token, for `getLatestRelease` (apps piece). */
       deviceFromToken: fromToken,
+      /**
+       * Every user's computers, for the admin piece (which checks `devices:read`): optionally only those of `owners`,
+       * with `appId` installed, or revoked too; the most recent contact first. With `appId`, each row carries that
+       * app's `installedVersion` and `channel`.
+       */
+      list: async (f: {
+        owners?: string[];
+        appId?: string;
+        includeRevoked?: boolean;
+        skip?: number;
+        limit?: number;
+      } = {}) => {
+        let rows: Doc[] = await db.find(DEVICE_CLASS, {}, { limit: 5000 });
+        if (f.owners) {
+          const owners = new Set(f.owners);
+          rows = rows.filter((d) => owners.has(d.owner));
+        }
+        if (!f.includeRevoked) rows = rows.filter((d) => !d.revoked);
+        if (f.appId) {
+          rows = rows.filter((d) => (d.apps ?? []).some((a: Doc) => a.appId === f.appId));
+        }
+        rows.sort((a, b) => String(b.lastSeenAt ?? "").localeCompare(String(a.lastSeenAt ?? "")));
+        const skip = Math.max(f.skip ?? 0, 0);
+        const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+        const names = new Map<string, Doc | null>();
+        const results = [];
+        for (const d of rows.slice(skip, skip + limit)) {
+          if (!names.has(d.owner)) {
+            names.set(d.owner, await db.read("_User", d.owner).catch(() => null));
+          }
+          const u = names.get(d.owner);
+          const app = f.appId ? (d.apps ?? []).find((a: Doc) => a.appId === f.appId) : undefined;
+          results.push({
+            ...publicDevice(d),
+            owner: { userId: d.owner, username: u?.username ?? null, email: u?.email ?? null },
+            ...(app ? { installedVersion: app.version, channel: app.channel ?? "stable" } : {}),
+          });
+        }
+        return { results, total: rows.length };
+      },
       startBackground: () =>
         ensureIndexes(db, "devices", [
           [DEVICE_CLASS, { owner: 1, deviceId: 1 }, { unique: true }],
