@@ -18,6 +18,9 @@
  * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
  *   with permissions they lack, and `superadmin` (and `admin.role`) is never managed here: only the master key
  *   names those.
+ * - **Catalogue and computers.** With the apps and devices pieces on, `/admin/apps…` (`apps:read`/`apps:publish`)
+ *   and `/admin/devices…` (`devices:read`/`devices:manage`) run those pieces' own Cloud Code functions with master
+ *   rights and the caller as the user; a piece that is off answers 404.
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome.
  *
  * Each target piece must be on: a route whose piece is off answers 404.
@@ -179,7 +182,14 @@ export const AdminTrait = createTraitDescriptor({
   name: "ZenithAdmin",
   provides: ["admin", "admin-routes"],
   consumes: [],
-  tags: ["uses:multiTenant", "uses:licenses", "uses:metering", "uses:rbac"],
+  tags: [
+    "uses:multiTenant",
+    "uses:licenses",
+    "uses:metering",
+    "uses:rbac",
+    "uses:apps",
+    "uses:devices",
+  ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
   create: (deps: Record<string, any>) => {
@@ -398,6 +408,7 @@ export const AdminTrait = createTraitDescriptor({
       wanted: string,
       run: (req: Request, ctx: any, held: string[]) => Promise<unknown>,
       status = 200,
+      detail = "superadmin nunca.",
     ) => ({
       method,
       path,
@@ -405,7 +416,7 @@ export const AdminTrait = createTraitDescriptor({
       _openapi: {
         tag: "Admin",
         summary,
-        description: `Con el permiso ${wanted} (RBAC). superadmin nunca.`,
+        description: `Con el permiso ${wanted} (RBAC). ${detail}`,
       },
       handler: async (req: Request, ctx: any) => {
         let who: { userId: string; held: string[] };
@@ -621,6 +632,178 @@ export const AdminTrait = createTraitDescriptor({
       ),
     ];
 
+    // ── The apps catalogue and the computers (apps and devices pieces): their own Cloud Code functions run with
+    // master rights and the caller as the user, so the rules stay in those pieces; the permission is checked here.
+    const piece = (cap: string, id: string) => {
+      if (!deps.traits?.[cap] || !deps.traits?.["cloud"]) {
+        throw deny(404, ZenithErrorCode.SCRIPT_FAILED, `The ${id} piece is off.`);
+      }
+    };
+    const fn = (ctx: any, name: string, params: Record<string, unknown>) =>
+      deps.traits["cloud"].run(name, params, {
+        master: true,
+        user: { objectId: ctx.auth.userId },
+        auth: ctx.auth,
+        ip: ctx.clientIp,
+      }) as Promise<any>;
+    const query = (req: Request) => new URL(req.url).searchParams;
+    const intOf = (v: string | null, dflt: number, min: number, max: number) =>
+      Math.min(Math.max(Number.parseInt(v ?? "", 10) || dflt, min), max);
+    const bodyOf = async (req: Request) => {
+      const b = await req.json().catch(() => null);
+      if (!b || typeof b !== "object" || Array.isArray(b)) throw invalid("A JSON object body.");
+      return b as Record<string, unknown>;
+    };
+    const catalogueDetail = "Ejecuta las funciones de la pieza apps con la sesión del que llama.";
+    const devicesDetail = "Ejecuta la pieza devices sobre los equipos de todos los usuarios.";
+
+    const appRoutes = [
+      guarded(
+        "GET",
+        "/admin/apps",
+        "Lista las apps del catálogo con sus releases",
+        "apps:read",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          const s = query(req);
+          const list = await fn(ctx, "listApps", {
+            ...(s.get("q") ? { q: s.get("q") } : {}),
+            ...(s.get("kind") ? { kind: s.get("kind") } : {}),
+            page: intOf(s.get("page"), 1, 1, 100000),
+            pageSize: intOf(s.get("pageSize"), 50, 1, 100),
+          });
+          const releases = intOf(s.get("releases"), 20, 0, 100);
+          const results = [];
+          for (const app of list.results) {
+            const r = releases
+              ? await fn(ctx, "listAppReleases", { appId: app.appId, pageSize: releases })
+              : { results: [], total: 0 };
+            results.push({ ...app, releases: r.results, releasesTotal: r.total });
+          }
+          return { results, total: list.total };
+        },
+        200,
+        catalogueDetail,
+      ),
+      guarded(
+        "POST",
+        "/admin/apps",
+        "Crea una app en el catálogo",
+        "apps:publish",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          return await fn(ctx, "createApp", await bodyOf(req));
+        },
+        201,
+        catalogueDetail,
+      ),
+      guarded(
+        "PUT",
+        "/admin/apps",
+        "Cambia una app del catálogo (appId en el cuerpo)",
+        "apps:publish",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          return await fn(ctx, "updateApp", await bodyOf(req));
+        },
+        200,
+        catalogueDetail,
+      ),
+      guarded(
+        "POST",
+        "/admin/apps/releases",
+        "Crea una release (borrador, o publicada con publish: true)",
+        "apps:publish",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          return await fn(ctx, "createAppRelease", await bodyOf(req));
+        },
+        201,
+        catalogueDetail,
+      ),
+      guarded(
+        "PUT",
+        "/admin/apps/releases/:releaseId",
+        "Publica una release y cambia su despliegue, versión mínima o notas",
+        "apps:publish",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          const b = await bodyOf(req);
+          return await fn(ctx, "publishAppRelease", { ...b, releaseId: ctx.params.releaseId });
+        },
+        200,
+        catalogueDetail,
+      ),
+      guarded(
+        "DELETE",
+        "/admin/apps/releases/:releaseId",
+        "Retira una release (yank: no se borra)",
+        "apps:publish",
+        async (req, ctx) => {
+          piece("apps-catalog", "apps");
+          const reason = query(req).get("reason");
+          return await fn(ctx, "yankAppRelease", {
+            releaseId: ctx.params.releaseId,
+            ...(reason ? { reason } : {}),
+          });
+        },
+        200,
+        catalogueDetail,
+      ),
+    ];
+
+    const deviceRoutes = [
+      guarded(
+        "GET",
+        "/admin/devices",
+        "Lista los equipos de todos los usuarios, por cliente, usuario o app",
+        "devices:read",
+        async (req) => {
+          piece("devices", "devices");
+          const s = query(req);
+          let owners: string[] | undefined;
+          const tenantId = s.get("tenantId");
+          if (tenantId) {
+            const tm = deps.traits?.["tenantManager"];
+            if (!tm) {
+              throw deny(404, ZenithErrorCode.SCRIPT_FAILED, "The multiTenant piece is off.");
+            }
+            owners = (await tm.listMembers(tenantId)).map((m: any) => String(m.userId));
+          }
+          const userId = s.get("userId");
+          if (userId) owners = owners ? owners.filter((o) => o === userId) : [userId];
+          const pageSize = intOf(s.get("pageSize"), 50, 1, 200);
+          const pageNo = intOf(s.get("page"), 1, 1, 100000);
+          return await deps.traits["devices"].list({
+            owners,
+            ...(s.get("appId") ? { appId: s.get("appId")! } : {}),
+            includeRevoked: s.get("includeRevoked") === "true",
+            skip: (pageNo - 1) * pageSize,
+            limit: pageSize,
+          });
+        },
+        200,
+        devicesDetail,
+      ),
+      guarded(
+        "POST",
+        "/admin/devices/:deviceObjectId/update",
+        "Manda a un equipo una orden de actualización de una app",
+        "devices:manage",
+        async (req, ctx) => {
+          piece("devices", "devices");
+          const b = await bodyOf(req);
+          const { deviceObjectIds: _d, allDevices: _a, userId: _u, ...rest } = b;
+          return await fn(ctx, "requestAppUpdate", {
+            ...rest,
+            deviceObjectIds: [String(ctx.params.deviceObjectId)],
+          });
+        },
+        201,
+        devicesDetail,
+      ),
+    ];
+
     return {
       admin: {
         configure: (c: AdminConfig = {}) => {
@@ -632,7 +815,7 @@ export const AdminTrait = createTraitDescriptor({
         },
         role: () => role,
       },
-      "admin-routes": [...routes, meRoute, ...roleRoutes],
+      "admin-routes": [...routes, meRoute, ...roleRoutes, ...appRoutes, ...deviceRoutes],
     };
   },
 });

@@ -178,7 +178,7 @@ jobs:
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
-            tests/integration/realtime-e2e.test.ts
+            tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts
 
   cli:
     name: cli

@@ -15,30 +15,224 @@ Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador
 Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                       | Ruta                                                | Acceso  |
-| ------------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
-| [Lista las licencias](#get-admin-licenses)                                      | `GET /admin/licenses`                               | Usuario |
-| [Da una licencia](#post-admin-licenses)                                         | `POST /admin/licenses`                              | Usuario |
-| [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                | `PUT /admin/licenses/{id}`                          | Usuario |
-| [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                   | `GET /admin/licenses/apps`                          | Usuario |
-| [Quién soy](#get-admin-me)                                                      | `GET /admin/me`                                     | Usuario |
-| [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                | `GET /admin/roles`                                  | Usuario |
-| [Crea un rol personalizado](#post-admin-roles)                                  | `POST /admin/roles`                                 | Usuario |
-| [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)         | `PUT /admin/roles/{role}`                           | Usuario |
-| [Borra un rol personalizado](#delete-admin-roles-role)                          | `DELETE /admin/roles/{role}`                        | Usuario |
-| [Da un rol a un usuario](#post-admin-roles-role-users)                          | `POST /admin/roles/{role}/users`                    | Usuario |
-| [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)              | `DELETE /admin/roles/{role}/users/{userId}`         | Usuario |
-| [Lista los clientes](#get-admin-tenants)                                        | `GET /admin/tenants`                                | Usuario |
-| [Crea un cliente](#post-admin-tenants)                                          | `POST /admin/tenants`                               | Usuario |
-| [Lee un cliente](#get-admin-tenants-tenantid)                                   | `GET /admin/tenants/{tenantId}`                     | Usuario |
-| [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                     | `PUT /admin/tenants/{tenantId}`                     | Usuario |
-| [Lista los usuarios de un cliente](#get-admin-tenants-tenantid-members)         | `GET /admin/tenants/{tenantId}/members`             | Usuario |
-| [Añade un usuario a un cliente](#post-admin-tenants-tenantid-members)           | `POST /admin/tenants/{tenantId}/members`            | Usuario |
-| [Quita un usuario de un cliente](#delete-admin-tenants-tenantid-members-userid) | `DELETE /admin/tenants/{tenantId}/members/{userId}` | Usuario |
-| [Consumo por cliente y micro-app](#get-admin-usage)                             | `GET /admin/usage`                                  | Usuario |
-| [Consumo en CSV, para facturar](#get-admin-usage-csv)                           | `GET /admin/usage.csv`                              | Usuario |
-| [Lista y busca usuarios](#get-admin-users)                                      | `GET /admin/users`                                  | Usuario |
-| [Lee un usuario](#get-admin-users-objectid)                                     | `GET /admin/users/{objectId}`                       | Usuario |
+| Operación                                                                                                | Ruta                                                | Acceso  |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------- |
+| [Lista las apps del catálogo con sus releases](#get-admin-apps)                                          | `GET /admin/apps`                                   | Usuario |
+| [Crea una app en el catálogo](#post-admin-apps)                                                          | `POST /admin/apps`                                  | Usuario |
+| [Cambia una app del catálogo](#put-admin-apps)                                                           | `PUT /admin/apps`                                   | Usuario |
+| [Crea una release](#post-admin-apps-releases)                                                            | `POST /admin/apps/releases`                         | Usuario |
+| [Publica una release y cambia su despliegue, versión mínima o notas](#put-admin-apps-releases-releaseid) | `PUT /admin/apps/releases/{releaseId}`              | Usuario |
+| [Retira una release](#delete-admin-apps-releases-releaseid)                                              | `DELETE /admin/apps/releases/{releaseId}`           | Usuario |
+| [Lista los equipos de todos los usuarios, por cliente, usuario o app](#get-admin-devices)                | `GET /admin/devices`                                | Usuario |
+| [Manda a un equipo una orden de actualización de una app](#post-admin-devices-deviceobjectid-update)     | `POST /admin/devices/{deviceObjectId}/update`       | Usuario |
+| [Lista las licencias](#get-admin-licenses)                                                               | `GET /admin/licenses`                               | Usuario |
+| [Da una licencia](#post-admin-licenses)                                                                  | `POST /admin/licenses`                              | Usuario |
+| [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                         | `PUT /admin/licenses/{id}`                          | Usuario |
+| [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                                            | `GET /admin/licenses/apps`                          | Usuario |
+| [Quién soy](#get-admin-me)                                                                               | `GET /admin/me`                                     | Usuario |
+| [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                                         | `GET /admin/roles`                                  | Usuario |
+| [Crea un rol personalizado](#post-admin-roles)                                                           | `POST /admin/roles`                                 | Usuario |
+| [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                  | `PUT /admin/roles/{role}`                           | Usuario |
+| [Borra un rol personalizado](#delete-admin-roles-role)                                                   | `DELETE /admin/roles/{role}`                        | Usuario |
+| [Da un rol a un usuario](#post-admin-roles-role-users)                                                   | `POST /admin/roles/{role}/users`                    | Usuario |
+| [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)                                       | `DELETE /admin/roles/{role}/users/{userId}`         | Usuario |
+| [Lista los clientes](#get-admin-tenants)                                                                 | `GET /admin/tenants`                                | Usuario |
+| [Crea un cliente](#post-admin-tenants)                                                                   | `POST /admin/tenants`                               | Usuario |
+| [Lee un cliente](#get-admin-tenants-tenantid)                                                            | `GET /admin/tenants/{tenantId}`                     | Usuario |
+| [Cambia o suspende un cliente](#put-admin-tenants-tenantid)                                              | `PUT /admin/tenants/{tenantId}`                     | Usuario |
+| [Lista los usuarios de un cliente](#get-admin-tenants-tenantid-members)                                  | `GET /admin/tenants/{tenantId}/members`             | Usuario |
+| [Añade un usuario a un cliente](#post-admin-tenants-tenantid-members)                                    | `POST /admin/tenants/{tenantId}/members`            | Usuario |
+| [Quita un usuario de un cliente](#delete-admin-tenants-tenantid-members-userid)                          | `DELETE /admin/tenants/{tenantId}/members/{userId}` | Usuario |
+| [Consumo por cliente y micro-app](#get-admin-usage)                                                      | `GET /admin/usage`                                  | Usuario |
+| [Consumo en CSV, para facturar](#get-admin-usage-csv)                                                    | `GET /admin/usage.csv`                              | Usuario |
+| [Lista y busca usuarios](#get-admin-users)                                                               | `GET /admin/users`                                  | Usuario |
+| [Lee un usuario](#get-admin-users-objectid)                                                              | `GET /admin/users/{objectId}`                       | Usuario |
+
+## Lista las apps del catálogo con sus releases {#get-admin-apps}
+
+`GET /admin/apps`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una app en el catálogo {#post-admin-apps}
+
+`POST /admin/apps`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia una app del catálogo {#put-admin-apps}
+
+`PUT /admin/apps`
+
+**Acceso:** usuario con sesión.
+
+Cambia una app del catálogo (appId en el cuerpo)
+
+Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/admin/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una release {#post-admin-apps-releases}
+
+`POST /admin/apps/releases`
+
+**Acceso:** usuario con sesión.
+
+Crea una release (borrador, o publicada con publish: true)
+
+Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/apps/releases" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Publica una release y cambia su despliegue, versión mínima o notas {#put-admin-apps-releases-releaseid}
+
+`PUT /admin/apps/releases/{releaseId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `releaseId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/admin/apps/releases/<releaseId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Retira una release {#delete-admin-apps-releases-releaseid}
+
+`DELETE /admin/apps/releases/{releaseId}`
+
+**Acceso:** usuario con sesión.
+
+Retira una release (yank: no se borra)
+
+Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con la sesión del que llama.
+
+**Parámetros**
+
+| Nombre      | En   | Tipo     | Requerido |
+| ----------- | ---- | -------- | --------- |
+| `releaseId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/apps/releases/<releaseId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los equipos de todos los usuarios, por cliente, usuario o app {#get-admin-devices}
+
+`GET /admin/devices`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos de todos los usuarios.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/devices" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Manda a un equipo una orden de actualización de una app {#post-admin-devices-deviceobjectid-update}
+
+`POST /admin/devices/{deviceObjectId}/update`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos de todos los usuarios.
+
+**Parámetros**
+
+| Nombre           | En   | Tipo     | Requerido |
+| ---------------- | ---- | -------- | --------- |
+| `deviceObjectId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/devices/<deviceObjectId>/update" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
 
 ## Lista las licencias {#get-admin-licenses}
 

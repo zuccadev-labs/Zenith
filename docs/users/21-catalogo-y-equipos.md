@@ -73,6 +73,31 @@ pending ──> delivered ──> running ──> succeeded | failed | rolled_ba
 - `listUpdateCommands {deviceObjectId?, appId?, batchId?, status?}` y `cancelUpdateCommand {commandId}`: las propias,
   o todas con `devices:read` (listar) y `devices:manage` (cancelar).
 
+## Desde el panel de administración
+
+Con la pieza `admin` encendida, un panel con la sesión del usuario llega a las mismas funciones por `/admin/…`. Cada
+ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)), corre la función de la pieza con la
+sesión del que llama (queda como `createdBy` o `requestedBy`) y deja su línea de auditoría. Si la pieza está apagada,
+responde 404.
+
+| Ruta                                          | Permiso          | Cuerpo o parámetros → respuesta                                                                      |
+| --------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /admin/apps`                             | `apps:read`      | `?q&kind&page&pageSize&releases` → `{results: [app + releases + releasesTotal], total}`              |
+| `POST /admin/apps`                            | `apps:publish`   | Lo de `createApp` → 201 `{app}`                                                                      |
+| `PUT /admin/apps`                             | `apps:publish`   | Lo de `updateApp`, con `appId` en el cuerpo (tiene `/`) → `{app}`                                    |
+| `POST /admin/apps/releases`                   | `apps:publish`   | Lo de `createAppRelease` → 201 `{success, release}`; borrador salvo `publish: true`                  |
+| `PUT /admin/apps/releases/<releaseId>`        | `apps:publish`   | `{rolloutPercent?, minVersion?, notes?}` → `{release}`; **publica** el borrador                      |
+| `DELETE /admin/apps/releases/<releaseId>`     | `apps:publish`   | `?reason` → `{release}` retirada (`yanked: true`); no se borra                                       |
+| `GET /admin/devices`                          | `devices:read`   | `?tenantId&userId&appId&includeRevoked&page&pageSize` → `{results: [equipo + owner], total}`         |
+| `POST /admin/devices/<deviceObjectId>/update` | `devices:manage` | `{appId, channel?, version? \| releaseId?, note?}` → 201 `{batchId, targeted, superseded, commands}` |
+
+- `releases` es cuántas releases trae cada app, las más nuevas primero (20 por defecto, de 0 a 100).
+- Cada equipo de `GET /admin/devices` es el de `listMyDevices` más `owner: {userId, username, email}`; con `appId`
+  trae además `installedVersion` y `channel` de esa app. Van primero los que hablaron hace menos; `pageSize` llega a
+  200. `tenantId` filtra por los miembros del cliente y necesita la pieza `multiTenant`.
+- `POST /admin/devices/<id>/update` es `requestAppUpdate` sobre ese equipo solo: ignora `deviceObjectIds`, `userId` y
+  `allDevices`.
+
 ## Relacionado
 
 - [Usuarios y sesiones](./04-usuarios-y-sesiones.md#login-como-funciones-de-cloud-code): el login como funciones,
