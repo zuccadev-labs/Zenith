@@ -194,8 +194,6 @@ export interface ZenithConfig {
   readonly admin?: {
     readonly role?: string;
     readonly allowedIps?: string[];
-    /** Roles an administrator may grant from `/admin/roles` (default `developer`; never the admin role). */
-    readonly assignableRoles?: string[];
   };
 
   /** App catalogue (features.apps): `_Role` names that may create apps and publish releases. */

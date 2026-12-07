@@ -3,17 +3,21 @@
  *
  * Administration for the operator's own people, from a browser session (ADR-023). The tenant, license and metering
  * routes are master-only, and in production the master key never crosses the network; a dashboard signed in as a
- * user could not manage anything. This piece republishes a fixed list of those routes under `/admin/…` for users
- * holding the admin role:
+ * user could not manage anything. This piece republishes a fixed list of those routes under `/admin/…`, and manages
+ * roles and their permissions:
  *
- * - **Who.** A user session whose roles include `admin.role` (`superadmin` by default). API keys are refused (the
- *   routes are `user` without a scope), so a leaked key never reaches them. Role membership is `_Role`, which only
- *   the master key writes.
+ * - **Who.** A user session (API keys are refused: the routes are `user` without a scope) holding the permission
+ *   each route needs (RBAC, security/permissions.ts): `tenants:read`/`tenants:manage`, `licenses:read`/
+ *   `licenses:manage`, `usage:read`, `users:read`, `roles:read`/`roles:manage`. `superadmin` holds them all, and so
+ *   does `admin.role` if it is set to another role.
  * - **From where.** `admin.allowedIps`, when set, limits the callers' addresses (the pipeline's client address, so
  *   behind `trustedProxies` the real client).
- * - **What.** Only the routes in {@link ADMIN_ROUTES}: customers and their members, licenses and the micro-app
- *   catalogue, usage, and reading users. Not schemas, API keys, hooks, config, Cloud Code or shell. Each call runs
- *   the original route's handler with master rights, so the rules stay in one place.
+ * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers and their members, licenses and the micro-app
+ *   catalogue, usage, reading users) and `/admin/roles`. Not schemas, API keys, hooks, config, Cloud Code or shell.
+ *   Each republished call runs the original route's handler with master rights, so the rules stay in one place.
+ * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
+ *   with permissions they lack, and `superadmin` (and `admin.role`) is never managed here: only the master key
+ *   names those.
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome.
  *
  * Each target piece must be on: a route whose piece is off answers 404.
@@ -21,17 +25,20 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ipAllowed } from "../../core/net.ts";
+import {
+  can,
+  covers,
+  permissionCatalogue,
+  SUPERADMIN,
+  validPermissions,
+} from "../../security/permissions.ts";
+import { permissionsFor } from "../rbac/rbac.trait.ts";
 
 export interface AdminConfig {
-  /** The `_Role` name that opens `/admin/…`. Default `superadmin`. */
+  /** A `_Role` whose holders get every permission in `/admin`, besides `superadmin`. Default `superadmin`. */
   readonly role?: string;
   /** IP addresses or CIDR ranges allowed to call `/admin/…`. Default: any. */
   readonly allowedIps?: string[];
-  /**
-   * `_Role` names an administrator may grant or take away from `/admin/roles` (default `developer`). The admin role
-   * itself and `superadmin` are never in it: naming administrators stays a master-key operation.
-   */
-  readonly assignableRoles?: string[];
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -149,20 +156,35 @@ export const ADMIN_ROUTES: Array<
 
 /** Fields of a `_User` the dashboard never needs. */
 const HIDDEN_USER_FIELDS = ["sessionToken", "authData", "_hashed_password"];
+const ROLE_NAME = /^[a-z][a-z0-9_-]{1,63}$/;
 
 const deny = (status: number, code: number, msg: string) => new ZenithError(code, msg, status);
+
+/** The permission a republished route needs. */
+export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
+  const read = r.method === "GET";
+  switch (r.target.capability) {
+    case "tenant-routes":
+      return read ? "tenants:read" : "tenants:manage";
+    case "licenses-routes":
+      return read ? "licenses:read" : "licenses:manage";
+    case "metering-routes":
+      return "usage:read";
+    default:
+      return "users:read";
+  }
+}
 
 export const AdminTrait = createTraitDescriptor({
   name: "ZenithAdmin",
   provides: ["admin", "admin-routes"],
   consumes: [],
-  tags: ["uses:multiTenant", "uses:licenses", "uses:metering"],
+  tags: ["uses:multiTenant", "uses:licenses", "uses:metering", "uses:rbac"],
   summary:
-    "Administración de clientes, licencias y consumo para usuarios con el rol de administrador (ADR-023)",
+    "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
   create: (deps: Record<string, any>) => {
-    let role = "superadmin";
+    let role = SUPERADMIN;
     let allowedIps: string[] = [];
-    let assignable: string[] = ["developer"];
 
     const audit = (fields: Record<string, unknown>) =>
       console.log(JSON.stringify({
@@ -174,14 +196,11 @@ export const AdminTrait = createTraitDescriptor({
         ...fields,
       }));
 
-    const check = (ctx: any) => {
+    /** A user session (never an API key) from an allowed address that holds `wanted`; its permissions. */
+    const check = async (ctx: any, wanted: string): Promise<{ userId: string; held: string[] }> => {
       const userId: string | undefined = ctx?.auth?.userId;
       if (!userId || ctx?.apiKey) {
         throw deny(401, ZenithErrorCode.SESSION_MISSING, "Sign in as an administrator.");
-      }
-      const roles: string[] = (ctx.auth.roles ?? []).map(String);
-      if (!roles.includes(role)) {
-        throw deny(403, ZenithErrorCode.OPERATION_FORBIDDEN, `The ${role} role is required.`);
       }
       if (allowedIps.length && !ipAllowed(ctx.clientIp, allowedIps)) {
         throw deny(
@@ -190,13 +209,27 @@ export const AdminTrait = createTraitDescriptor({
           "Administration is not allowed from this address.",
         );
       }
-      return userId;
+      const roles: string[] = (ctx.auth.roles ?? []).map(String);
+      const held = roles.includes(role) ? ["*"] : await permissionsFor(deps.traits ?? {}, roles);
+      if (!can(held, wanted)) {
+        throw deny(
+          403,
+          ZenithErrorCode.OPERATION_FORBIDDEN,
+          `The permission ${wanted} is required.`,
+        );
+      }
+      return { userId, held };
     };
 
     const stripUser = (u: Record<string, unknown>) => {
       for (const k of HIDDEN_USER_FIELDS) delete u[k];
       return u;
     };
+    const auditBase = (ctx: any, req: Request, method: string) => ({
+      "client.ip": ctx?.clientIp ?? null,
+      "url.path": new URL(req.url).pathname,
+      "http.request.method": method,
+    });
 
     const routes = ADMIN_ROUTES.map((r) => ({
       method: r.method,
@@ -205,21 +238,20 @@ export const AdminTrait = createTraitDescriptor({
       _openapi: {
         tag: "Admin",
         summary: r.summary,
-        description:
-          `Para usuarios con el rol de administrador (admin.role); ejecuta ${r.target.method} ${r.target.path}.`,
+        description: `Con el permiso ${
+          permissionOf(r)
+        } (RBAC); ejecuta ${r.target.method} ${r.target.path}.`,
       },
       handler: async (req: Request, ctx: any) => {
-        let userId: string | undefined;
+        let userId: string;
         try {
-          userId = check(ctx);
+          userId = (await check(ctx, permissionOf(r))).userId;
         } catch (e) {
           audit({
             "event.action": "admin.denied",
             "event.outcome": "failure",
             "user.id": ctx?.auth?.userId ?? null,
-            "client.ip": ctx?.clientIp ?? null,
-            "url.path": r.path,
-            "http.request.method": r.method,
+            ...auditBase(ctx, req, r.method),
           });
           throw e;
         }
@@ -240,9 +272,7 @@ export const AdminTrait = createTraitDescriptor({
           "event.action": `admin.${r.method.toLowerCase()}`,
           "event.outcome": res.status < 400 ? "success" : "failure",
           "user.id": userId,
-          "client.ip": ctx?.clientIp ?? null,
-          "url.path": new URL(req.url).pathname,
-          "http.request.method": r.method,
+          ...auditBase(ctx, req, r.method),
           "http.response.status_code": res.status,
         });
         if (r.target.capability !== "crud-routes" || !res.ok) return res;
@@ -256,8 +286,7 @@ export const AdminTrait = createTraitDescriptor({
       },
     }));
 
-    // ── Roles an administrator may grant: through the /classes routes with master rights, so the role caches are
-    // refreshed as for any other write.
+    // ── Roles: through the /classes routes with master rights, so the role caches refresh as for any other write.
     const crud = async (
       ctx: any,
       method: string,
@@ -295,38 +324,79 @@ export const AdminTrait = createTraitDescriptor({
         "GET",
         "/classes/:className",
         { className: "_User" },
-        q({
-          $relatedTo: {
-            object: { __type: "Pointer", className: "_Role", objectId: roleId },
-            key: "users",
+        q(
+          {
+            $relatedTo: {
+              object: { __type: "Pointer", className: "_Role", objectId: roleId },
+              key: "users",
+            },
           },
-        }, "&limit=1000"),
+          "&limit=1000",
+        ),
       )).results ?? []).map((u: any) => ({
         objectId: u.objectId,
         username: u.username ?? null,
         email: u.email ?? null,
       }));
-    const assignableName = (name: unknown): string => {
-      const n = typeof name === "string" ? name : "";
-      if (!assignable.includes(n) || n === role || n === "superadmin") {
+    const invalid = (msg: string) => deny(400, ZenithErrorCode.VALIDATION_ERROR, msg);
+    const notSuper = (name: string) => {
+      if (name === SUPERADMIN || name === role) {
         throw deny(
           403,
           ZenithErrorCode.OPERATION_FORBIDDEN,
-          `Role "${n}" is not assignable from /admin.`,
+          `Role "${name}" is managed with the master key only.`,
         );
       }
-      return n;
+    };
+    /** An existing role the caller may act on: not superadmin, and with no permission the caller lacks. */
+    const manageable = async (ctx: any, held: string[], name: unknown) => {
+      const n = typeof name === "string" ? name : "";
+      notSuper(n);
+      const r = await roleDoc(ctx, n);
+      if (!r) throw deny(404, ZenithErrorCode.OBJECT_NOT_FOUND, `Role "${n}" not found.`);
+      if (!covers(held, r.permissions ?? [])) {
+        throw deny(
+          403,
+          ZenithErrorCode.OPERATION_FORBIDDEN,
+          `Role "${n}" has permissions you do not hold.`,
+        );
+      }
+      return r;
+    };
+    const permsOrFail = (list: unknown) => {
+      try {
+        return validPermissions(list);
+      } catch (e) {
+        throw invalid((e as Error).message);
+      }
+    };
+    const onlyHeld = (held: string[], permissions: string[]) => {
+      if (!covers(held, permissions)) {
+        throw deny(
+          403,
+          ZenithErrorCode.OPERATION_FORBIDDEN,
+          "You can only give permissions you hold.",
+        );
+      }
     };
     const userRef = (userId: string) => ({
       __type: "Pointer",
       className: "_User",
       objectId: userId,
     });
+    const view = async (ctx: any, r: any) => ({
+      name: r.name,
+      description: r.description ?? "",
+      permissions: r.permissions ?? [],
+      base: r.base === true,
+      users: await membersOf(ctx, r.objectId),
+    });
     const guarded = (
-      method: "GET" | "POST" | "DELETE",
+      method: "GET" | "POST" | "PUT" | "DELETE",
       path: string,
       summary: string,
-      run: (req: Request, ctx: any, by: string) => Promise<unknown>,
+      wanted: string,
+      run: (req: Request, ctx: any, held: string[]) => Promise<unknown>,
       status = 200,
     ) => ({
       method,
@@ -335,118 +405,178 @@ export const AdminTrait = createTraitDescriptor({
       _openapi: {
         tag: "Admin",
         summary,
-        description:
-          `Roles asignables (admin.assignableRoles, por defecto developer); nunca ${"superadmin"}.`,
+        description: `Con el permiso ${wanted} (RBAC). superadmin nunca.`,
       },
       handler: async (req: Request, ctx: any) => {
-        let by: string;
+        let who: { userId: string; held: string[] };
         try {
-          by = check(ctx);
+          who = await check(ctx, wanted);
         } catch (e) {
           audit({
             "event.action": "admin.denied",
             "event.outcome": "failure",
             "user.id": ctx?.auth?.userId ?? null,
-            "client.ip": ctx?.clientIp ?? null,
-            "url.path": path,
-            "http.request.method": method,
+            ...auditBase(ctx, req, method),
           });
           throw e;
         }
+        const action = `admin.${method.toLowerCase()}`;
         try {
-          const out = await run(req, ctx, by);
+          const out = await run(req, ctx, who.held);
           audit({
-            "event.action": `admin.${method.toLowerCase()}`,
+            "event.action": action,
             "event.outcome": "success",
-            "user.id": by,
-            "client.ip": ctx?.clientIp ?? null,
-            "url.path": new URL(req.url).pathname,
-            "http.request.method": method,
+            "user.id": who.userId,
+            ...auditBase(ctx, req, method),
           });
           return Response.json(out, { status });
         } catch (e) {
           audit({
-            "event.action": `admin.${method.toLowerCase()}`,
+            "event.action": action,
             "event.outcome": "failure",
-            "user.id": by,
-            "client.ip": ctx?.clientIp ?? null,
-            "url.path": new URL(req.url).pathname,
-            "http.request.method": method,
+            "user.id": who.userId,
+            ...auditBase(ctx, req, method),
           });
           throw e;
         }
       },
     });
+
     const roleRoutes = [
       guarded(
         "GET",
         "/admin/roles",
-        "Lista los roles asignables y sus usuarios",
+        "Lista los roles, sus permisos y sus usuarios",
+        "roles:read",
         async (_req, ctx) => {
-          const results = [];
-          for (const name of assignable.filter((n) => n !== role && n !== "superadmin")) {
-            const r = await roleDoc(ctx, name);
-            results.push({ name, users: r ? await membersOf(ctx, r.objectId) : [] });
+          const all =
+            (await crud(ctx, "GET", "/classes/:className", { className: "_Role" }, "?limit=1000"))
+              .results ?? [];
+          const roles = [];
+          for (
+            const r of all.sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
+          ) {
+            roles.push(await view(ctx, r));
           }
-          return { results };
+          return { roles, permissions: permissionCatalogue() };
+        },
+      ),
+      guarded(
+        "POST",
+        "/admin/roles",
+        "Crea un rol personalizado",
+        "roles:manage",
+        async (req, ctx, held) => {
+          const b = await req.json().catch(() => ({}));
+          if (typeof b.name !== "string" || !ROLE_NAME.test(b.name)) {
+            throw invalid("name: 2-64 characters, lowercase letters, digits, - and _.");
+          }
+          notSuper(b.name);
+          if (await roleDoc(ctx, b.name)) {
+            throw deny(400, ZenithErrorCode.DUPLICATE_VALUE, `Role "${b.name}" exists.`);
+          }
+          const permissions = permsOrFail(b.permissions ?? []);
+          onlyHeld(held, permissions);
+          await crud(ctx, "POST", "/classes/:className", { className: "_Role" }, "", {
+            name: b.name,
+            ACL: {},
+            permissions,
+            description: typeof b.description === "string" ? b.description.slice(0, 300) : "",
+            base: false,
+          });
+          return await view(ctx, await roleDoc(ctx, b.name));
+        },
+        201,
+      ),
+      guarded(
+        "PUT",
+        "/admin/roles/:role",
+        "Cambia los permisos o la descripción de un rol",
+        "roles:manage",
+        async (req, ctx, held) => {
+          const r = await manageable(ctx, held, ctx?.params?.role);
+          const b = await req.json().catch(() => ({}));
+          const patch: Record<string, unknown> = {};
+          if (b.permissions !== undefined) {
+            patch.permissions = permsOrFail(b.permissions);
+            onlyHeld(held, patch.permissions as string[]);
+          }
+          if (typeof b.description === "string") patch.description = b.description.slice(0, 300);
+          await crud(
+            ctx,
+            "PUT",
+            "/classes/:className/:objectId",
+            { className: "_Role", objectId: r.objectId },
+            "",
+            patch,
+          );
+          return await view(ctx, await roleDoc(ctx, r.name));
+        },
+      ),
+      guarded(
+        "DELETE",
+        "/admin/roles/:role",
+        "Borra un rol personalizado",
+        "roles:manage",
+        async (_req, ctx, held) => {
+          const r = await manageable(ctx, held, ctx?.params?.role);
+          if (r.base === true) throw invalid("Base roles cannot be deleted.");
+          await crud(ctx, "DELETE", "/classes/:className/:objectId", {
+            className: "_Role",
+            objectId: r.objectId,
+          });
+          return { ok: true, role: r.name };
         },
       ),
       guarded(
         "POST",
         "/admin/roles/:role/users",
-        "Da un rol asignable a un usuario",
-        async (req, ctx) => {
-          const name = assignableName(ctx?.params?.role);
+        "Da un rol a un usuario",
+        "roles:manage",
+        async (req, ctx, held) => {
+          const r = await manageable(ctx, held, ctx?.params?.role);
           const body = await req.json().catch(() => ({}));
           if (typeof body.userId !== "string" || !body.userId) {
-            throw deny(400, ZenithErrorCode.VALIDATION_ERROR, "userId is required.");
+            throw invalid(
+              "userId is required.",
+            );
           }
           await crud(ctx, "GET", "/classes/:className/:objectId", {
             className: "_User",
             objectId: body.userId,
           });
-          const add = { __op: "AddRelation", objects: [userRef(body.userId)] };
-          const r = await roleDoc(ctx, name);
-          if (r) {
-            await crud(
-              ctx,
-              "PUT",
-              "/classes/:className/:objectId",
-              { className: "_Role", objectId: r.objectId },
-              "",
-              { users: add },
-            );
-          } else {
-            await crud(ctx, "POST", "/classes/:className", { className: "_Role" }, "", {
-              name,
-              ACL: {},
-              users: add,
-            });
-          }
-          return { ok: true, role: name, userId: body.userId };
+          await crud(
+            ctx,
+            "PUT",
+            "/classes/:className/:objectId",
+            { className: "_Role", objectId: r.objectId },
+            "",
+            {
+              users: { __op: "AddRelation", objects: [userRef(body.userId)] },
+            },
+          );
+          return { ok: true, role: r.name, userId: body.userId };
         },
         201,
       ),
       guarded(
         "DELETE",
         "/admin/roles/:role/users/:userId",
-        "Quita un rol asignable a un usuario",
-        async (_req, ctx) => {
-          const name = assignableName(ctx?.params?.role);
-          const r = await roleDoc(ctx, name);
-          if (r) {
-            await crud(
-              ctx,
-              "PUT",
-              "/classes/:className/:objectId",
-              { className: "_Role", objectId: r.objectId },
-              "",
-              {
-                users: { __op: "RemoveRelation", objects: [userRef(String(ctx.params.userId))] },
-              },
-            );
-          }
-          return { ok: true, role: name, userId: ctx.params.userId };
+        "Quita un rol a un usuario",
+        "roles:manage",
+        async (_req, ctx, held) => {
+          const r = await manageable(ctx, held, ctx?.params?.role);
+          await crud(
+            ctx,
+            "PUT",
+            "/classes/:className/:objectId",
+            { className: "_Role", objectId: r.objectId },
+            "",
+            {
+              users: { __op: "RemoveRelation", objects: [userRef(String(ctx.params.userId))] },
+            },
+          );
+          return { ok: true, role: r.name, userId: ctx.params.userId };
         },
       ),
     ];
@@ -457,13 +587,8 @@ export const AdminTrait = createTraitDescriptor({
           if (c.role !== undefined && (typeof c.role !== "string" || !c.role.trim())) {
             throw new Error("admin.role: a role name.");
           }
-          role = c.role?.trim() ?? "superadmin";
+          role = c.role?.trim() ?? SUPERADMIN;
           allowedIps = [...(c.allowedIps ?? [])];
-          if (c.assignableRoles !== undefined) {
-            assignable = c.assignableRoles.map(String).filter((n) =>
-              n && n !== role && n !== "superadmin"
-            );
-          }
         },
         role: () => role,
       },

@@ -194,6 +194,31 @@ Valen las dos formas de guardar `users` y `roles`: las relaciones que escriben l
 (`role.getUsers().add(user)`, que envía `AddRelation`) y las listas de punteros (`AddUnique`).
 :::
 
+## Roles y permisos
+
+Con la pieza `rbac` (encendida por defecto) cada rol de `_Role` lleva una lista de `permissions`, y las piezas
+preguntan por un permiso, nunca por el nombre de un rol. Así puedes crear roles propios desde el panel de
+administración (`/admin/roles`) eligiendo permisos.
+
+| Rol base     | Permisos                                                                          |
+| ------------ | --------------------------------------------------------------------------------- |
+| `superadmin` | Todos (`*`). Solo lo da la master key                                             |
+| `admin`      | Todo salvo gestionar superadministradores                                         |
+| `developer`  | `apps:read`, `apps:publish`: publica en el [catálogo](./21-catalogo-y-equipos.md) |
+| `support`    | `tenants:read`, `users:read`, `devices:read`, `devices:manage`                    |
+| `billing`    | `licenses:*`, `usage:read`, `tenants:read`                                        |
+| `viewer`     | `*:read`: solo lectura                                                            |
+
+- **Patrones.** `*` es todo, `apps:*` todos los de `apps` y `*:read` todas las lecturas.
+- **Catálogo.** Cada pieza declara los permisos que comprueba; `GET /admin/roles` los devuelve con su descripción, y
+  un rol solo admite permisos declarados o patrones.
+- **Roles base.** Se crean al arrancar si faltan, y un rol base sin permisos (creado antes de RBAC) recibe los suyos.
+  Nunca se pisan los permisos que hayas editado, salvo los de `superadmin`, que siempre es `*`. Los roles base no se
+  borran; los personalizados sí.
+- **Sin escalada.** Quien gestiona roles (`roles:manage`) solo crea, edita o da roles con permisos que él mismo
+  tiene. `superadmin` no se gestiona nunca desde la red.
+- Sin la pieza `rbac`, toda comprobación falla cerrada: solo pasa `superadmin`.
+
 ## Master key
 
 La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La tienes en el `.env` que crea

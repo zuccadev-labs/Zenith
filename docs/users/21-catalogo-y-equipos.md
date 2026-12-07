@@ -15,8 +15,8 @@ Dos piezas, apagadas por defecto, para un ecosistema de apps que se instalan y s
 ```ts
 // zen.config.ts
 features: { apps: true, devices: true },
-apps: { publishers: ["superadmin", "developer"] }, // quién publica (por defecto, estos dos roles)
-devices: { managers: ["superadmin"] }, // quién ve y actualiza los equipos de todos
+// Quién publica y quién actúa sobre los equipos de todos lo deciden los permisos (RBAC):
+// apps:publish (superadmin, admin, developer) y devices:read / devices:manage (superadmin, admin, support).
 ```
 
 Todo son funciones de Cloud Code (`POST /functions/<nombre>`), así que sirven desde cualquier SDK de Parse.
@@ -65,14 +65,13 @@ pending ──> delivered ──> running ──> succeeded | failed | rolled_ba
 
 - `requestAppUpdate {appId, channel?, version? | releaseId?, deviceObjectIds? | userId? | allDevices?, note?}` crea
   una orden por equipo con el mismo `batchId` y cancela la orden sin empezar del mismo equipo y app. Sin versión se
-  entrega la última de la plataforma del equipo. `userId` de otro usuario y `allDevices` piden un rol de
-  `devices.managers`.
+  entrega la última de la plataforma del equipo. `userId` de otro usuario y `allDevices` piden `devices:manage`.
 - El latido entrega cada orden con su release (`artifactUrl`, `sha256`, firma). Una release retirada o inexistente
   la hace fallar; tras 5 entregas sin empezar, falla.
 - El equipo informa con `reportUpdateCommand {commandId, status, progress?, message?, error?, installedVersion?}`; al
   terminar con éxito se actualiza la versión instalada del equipo.
 - `listUpdateCommands {deviceObjectId?, appId?, batchId?, status?}` y `cancelUpdateCommand {commandId}`: las propias,
-  o todas con un rol de `devices.managers`.
+  o todas con `devices:read` (listar) y `devices:manage` (cancelar).
 
 ## Relacionado
 

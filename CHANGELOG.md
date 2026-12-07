@@ -66,10 +66,12 @@
 
 ### Added
 
-- `/admin/roles` (admin piece): an administrator lists, grants and takes away the roles in `admin.assignableRoles`
-  (default `developer`, the catalogue's publishers), through the `/classes` routes so role caches refresh. The admin
-  role and `superadmin` are never assignable there.
-
+- Roles with permissions (RBAC, `rbac` piece, on by default): each `_Role` carries `permissions` (`apps:publish`,
+  `tenants:manage`, patterns `apps:*`, `*:read`, `*`), pieces check permissions instead of role names, and six base
+  roles are created when missing (`superadmin`, `admin`, `developer`, `support`, `billing`, `viewer`). `/admin/roles`
+  lists, creates, edits and deletes roles (base roles cannot be deleted) and grants them to users, only with
+  permissions the caller holds; `superadmin` is never managed from the network. The admin, apps and devices pieces
+  check permissions (`admin.role`, `apps.publishers` and `devices.managers` now only add roles with full access).
 - `apps` piece (off by default): the catalogue of apps and releases per platform and channel as Cloud Code functions
   (`listApps`, `getApp`, `listAppReleases`, `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
   `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable per-computer bucket, a minimum version and

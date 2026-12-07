@@ -26,8 +26,9 @@ sesiones de usuario cuyo rol incluye `admin.role` (`superadmin` por defecto):
   ruta original con permisos de master, así que las reglas siguen en un solo sitio.
 - **Solo sesiones.** Las rutas son `user` sin scope: una API key no entra, aunque tenga `*`.
 - **El rol lo da la master key.** `_Role` solo lo escribe ella, así que nadie se nombra administrador desde la red.
-  Un administrador sí puede dar o quitar los roles de `admin.assignableRoles` (por defecto `developer`), que nunca
-  incluye el rol de administrador ni `superadmin` (2026-12-07).
+- **Permisos, no un rol fijo (2026-12-07).** Cada ruta pide un permiso de RBAC (`tenants:manage`, `users:read`…) y
+  los roles son listas de permisos: seis base y los que crees. Nadie da un permiso que no tiene, y `superadmin` solo
+  lo da la master key.
 - **Desde dónde.** `admin.allowedIps`, si se pone, limita las direcciones.
 - **Auditoría.** Cada llamada, aceptada o no, deja una línea JSON con `event.dataset: zenith.admin`, el usuario, la
   ruta y el resultado.

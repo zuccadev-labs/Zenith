@@ -81,6 +81,7 @@ Deno.test("feature catalog: selectTraits keeps the boot order and defaults it ha
     "ZenithUserManagement",
     "ZenithMediaStream",
     "ZenithACL",
+    "ZenithRbac",
     "ZenithRateLimit",
     "ZenithRestCrud",
     "ZenithParseConfig",

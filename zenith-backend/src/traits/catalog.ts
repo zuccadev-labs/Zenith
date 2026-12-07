@@ -91,6 +91,7 @@ import { ParseConfigTrait } from "./parse-config/parse-config.trait.ts";
 import { AdminTrait } from "./admin/admin.trait.ts";
 import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 import { AppsTrait } from "./apps/apps.trait.ts";
+import { RbacTrait } from "./rbac/rbac.trait.ts";
 import { DevicesTrait } from "./apps/devices.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
@@ -161,6 +162,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     required: true,
     summary: "ACL y CLP por objeto y clase",
     traits: [ACLTrait],
+  },
+  {
+    id: "rbac",
+    group: "security",
+    default: true,
+    summary: "Roles con permisos (RBAC): seis roles base y roles personalizados",
+    traits: [RbacTrait],
   },
   {
     id: "rateLimit",
