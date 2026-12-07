@@ -34,7 +34,7 @@ services:
       - zenith-net
 
   zenith-postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     container_name: zenith-postgres
     environment:
       POSTGRES_USER: ${PG_USER}
@@ -60,7 +60,7 @@ services:
   #     CLI: surreal sql --conn http://localhost:58000 --user root --pass zenithlab
   # ──────────────────────────────────────────────────────────
   zenith-surrealdb:
-    image: surrealdb/surrealdb:v4.0.1
+    image: surrealdb/surrealdb:v4.0.2
     container_name: zenith-surrealdb
     command: start --log trace --user root --pass ${SURREAL_PASS:?set SURREAL_PASS in .env} rocksdb:/data/surreal.db
     ports:
@@ -312,7 +312,7 @@ services:
   # 5. Zitadel IAM (Ports: 51xxx) — driver POSTGRES
   # ──────────────────────────────────────────────────────────
   zenith-postgres-zitadel:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     container_name: zenith-postgres-zitadel
     environment:
       POSTGRES_USER: zitadel
@@ -403,7 +403,7 @@ services:
   # 6. Keycloak IAM (Ports: 52xxx)
   # ──────────────────────────────────────────────────────────
   zenith-postgres-keycloak:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     container_name: zenith-postgres-keycloak
     environment:
       POSTGRES_USER: keycloak
@@ -494,7 +494,7 @@ services:
       - zenith-net
 
   zenith-postal:
-    image: ghcr.io/postalserver/postal:3.4.0
+    image: ghcr.io/postalserver/postal:3.5.0
     container_name: zenith-postal
     depends_on:
       zenith-postal-mariadb:
@@ -518,7 +518,7 @@ services:
       - zenith-net
 
   zenith-postal-worker:
-    image: ghcr.io/postalserver/postal:3.4.0
+    image: ghcr.io/postalserver/postal:3.5.0
     container_name: zenith-postal-worker
     depends_on:
       zenith-postal-mariadb:
@@ -540,7 +540,7 @@ services:
   # 8. OpenTelemetry
   # ──────────────────────────────────────────────────────────
   zenith-otel:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     container_name: zenith-otel
     ports:
       - "43170:4317"
