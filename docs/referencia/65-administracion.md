@@ -21,6 +21,13 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Da una licencia](#post-admin-licenses)                                         | `POST /admin/licenses`                              | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                | `PUT /admin/licenses/{id}`                          | Usuario |
 | [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                   | `GET /admin/licenses/apps`                          | Usuario |
+| [Quién soy](#get-admin-me)                                                      | `GET /admin/me`                                     | Usuario |
+| [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                | `GET /admin/roles`                                  | Usuario |
+| [Crea un rol personalizado](#post-admin-roles)                                  | `POST /admin/roles`                                 | Usuario |
+| [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)         | `PUT /admin/roles/{role}`                           | Usuario |
+| [Borra un rol personalizado](#delete-admin-roles-role)                          | `DELETE /admin/roles/{role}`                        | Usuario |
+| [Da un rol a un usuario](#post-admin-roles-role-users)                          | `POST /admin/roles/{role}/users`                    | Usuario |
+| [Quita un rol a un usuario](#delete-admin-roles-role-users-userid)              | `DELETE /admin/roles/{role}/users/{userId}`         | Usuario |
 | [Lista los clientes](#get-admin-tenants)                                        | `GET /admin/tenants`                                | Usuario |
 | [Crea un cliente](#post-admin-tenants)                                          | `POST /admin/tenants`                               | Usuario |
 | [Lee un cliente](#get-admin-tenants-tenantid)                                   | `GET /admin/tenants/{tenantId}`                     | Usuario |
@@ -39,7 +46,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /licenses.
+Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
@@ -58,7 +65,7 @@ curl "http://localhost:1337/admin/licenses" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta POST /licenses.
+Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 La especificación no describe el cuerpo.
 
@@ -79,7 +86,7 @@ curl -X POST "http://localhost:1337/admin/licenses" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta PUT /licenses/:id.
+Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Parámetros**
 
@@ -106,7 +113,7 @@ curl -X PUT "http://localhost:1337/admin/licenses/<id>" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /licenses/apps.
+Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.
 
 **Respuestas**
 
@@ -119,13 +126,179 @@ curl "http://localhost:1337/admin/licenses/apps" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Quién soy {#get-admin-me}
+
+`GET /admin/me`
+
+**Acceso:** usuario con sesión.
+
+Quién soy: mis roles y mis permisos efectivos
+
+Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/me" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los roles, sus permisos y sus usuarios {#get-admin-roles}
+
+`GET /admin/roles`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:read (RBAC). superadmin nunca.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/roles" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un rol personalizado {#post-admin-roles}
+
+`POST /admin/roles`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:manage (RBAC). superadmin nunca.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/roles" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia los permisos o la descripción de un rol {#put-admin-roles-role}
+
+`PUT /admin/roles/{role}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `role` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/admin/roles/<role>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un rol personalizado {#delete-admin-roles-role}
+
+`DELETE /admin/roles/{role}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `role` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/roles/<role>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Da un rol a un usuario {#post-admin-roles-role-users}
+
+`POST /admin/roles/{role}/users`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `role` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/roles/<role>/users" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Quita un rol a un usuario {#delete-admin-roles-role-users-userid}
+
+`DELETE /admin/roles/{role}/users/{userId}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso roles:manage (RBAC). superadmin nunca.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `role`   | ruta | `string` | Sí        |                        |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/roles/<role>/users/uWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Lista los clientes {#get-admin-tenants}
 
 `GET /admin/tenants`
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants.
+Con el permiso tenants:read (RBAC); ejecuta GET /tenants.
 
 **Respuestas**
 
@@ -144,7 +317,7 @@ curl "http://localhost:1337/admin/tenants" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta POST /tenants.
+Con el permiso tenants:manage (RBAC); ejecuta POST /tenants.
 
 La especificación no describe el cuerpo.
 
@@ -165,7 +338,7 @@ curl -X POST "http://localhost:1337/admin/tenants" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants/:tenantId.
+Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId.
 
 **Parámetros**
 
@@ -190,7 +363,7 @@ curl "http://localhost:1337/admin/tenants/<tenantId>" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta PUT /tenants/:tenantId.
+Con el permiso tenants:manage (RBAC); ejecuta PUT /tenants/:tenantId.
 
 **Parámetros**
 
@@ -217,7 +390,7 @@ curl -X PUT "http://localhost:1337/admin/tenants/<tenantId>" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants/:tenantId/members.
+Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId/members.
 
 **Parámetros**
 
@@ -242,7 +415,7 @@ curl "http://localhost:1337/admin/tenants/<tenantId>/members" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta POST /tenants/:tenantId/members.
+Con el permiso tenants:manage (RBAC); ejecuta POST /tenants/:tenantId/members.
 
 **Parámetros**
 
@@ -269,7 +442,7 @@ curl -X POST "http://localhost:1337/admin/tenants/<tenantId>/members" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta DELETE /tenants/:tenantId/members/:userId.
+Con el permiso tenants:manage (RBAC); ejecuta DELETE /tenants/:tenantId/members/:userId.
 
 **Parámetros**
 
@@ -295,7 +468,7 @@ curl -X DELETE "http://localhost:1337/admin/tenants/<tenantId>/members/uWMyZ4YYG
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /metering/usage.
+Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 
 **Respuestas**
 
@@ -314,7 +487,7 @@ curl "http://localhost:1337/admin/usage" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /metering/usage.csv.
+Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 
 **Respuestas**
 
@@ -333,7 +506,7 @@ curl "http://localhost:1337/admin/usage.csv" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /classes/:className.
+Con el permiso users:read (RBAC); ejecuta GET /classes/:className.
 
 **Respuestas**
 
@@ -352,7 +525,7 @@ curl "http://localhost:1337/admin/users" \
 
 **Acceso:** usuario con sesión.
 
-Para usuarios con el rol de administrador (admin.role); ejecuta GET /classes/:className/:objectId.
+Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 **Parámetros**
 

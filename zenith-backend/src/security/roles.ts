@@ -41,6 +41,9 @@ export function invalidateRoleCaches(): void {
   generation++;
 }
 
+/** Changes on every write to `_Role` (invalidateRoleCaches): caches derived from roles compare it. */
+export const roleCacheGeneration = (): number => generation;
+
 const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 const idOf = (d: Doc) => (typeof d.objectId === "string" ? d.objectId : null);
 

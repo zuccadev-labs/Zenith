@@ -66,6 +66,13 @@
 
 ### Added
 
+- Roles with permissions (RBAC, `rbac` piece, on by default): each `_Role` carries `permissions` (`apps:publish`,
+  `tenants:manage`, patterns `apps:*`, `*:read`, `*`), pieces check permissions instead of role names, and six base
+  roles are created when missing (`superadmin`, `admin`, `developer`, `support`, `billing`, `viewer`). `/admin/roles`
+  lists, creates, edits and deletes roles (base roles cannot be deleted) and grants them to users, only with
+  permissions the caller holds; `superadmin` is never managed from the network. `GET /admin/me` tells any signed-in
+  user their own roles and effective permissions, so a dashboard shows only what they may do. The admin, apps and devices pieces
+  check permissions (`admin.role`, `apps.publishers` and `devices.managers` now only add roles with full access).
 - `apps` piece (off by default): the catalogue of apps and releases per platform and channel as Cloud Code functions
   (`listApps`, `getApp`, `listAppReleases`, `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
   `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable per-computer bucket, a minimum version and

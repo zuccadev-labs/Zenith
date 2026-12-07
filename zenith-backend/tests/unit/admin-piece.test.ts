@@ -127,12 +127,15 @@ Deno.test("admin: anonymous, API keys, users without the role and other addresse
   }
 });
 
-Deno.test("admin: the role is configurable; users come back without credentials; a piece that is off is 404", async () => {
+Deno.test("admin: admin.role adds a full-access role; users come back without credentials; a piece that is off is 404", async () => {
   const log = console.log;
   console.log = () => {};
   try {
     const { call } = setup({ role: "ops" });
-    assertEquals((await call(admin(), "GET", "/admin/tenants")).status, 403);
+    // admin.role adds a role with every permission; superadmin keeps them all, a role without permissions none.
+    assertEquals((await call(admin(), "GET", "/admin/tenants")).status, 200);
+    const staff = admin({ auth: { userId: "s", roles: ["staff"] } } as never);
+    assertEquals((await call(staff, "GET", "/admin/tenants")).status, 403);
     const ops = admin({ auth: { userId: "o", roles: ["ops"] } } as never);
     assertEquals((await call(ops, "GET", "/admin/tenants")).status, 200);
     const users = await call(ops, "GET", "/admin/users");
@@ -158,5 +161,153 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
       assertEquals(r.method, "GET");
       assertEquals(r.target.params?.className, "_User");
     }
+  }
+});
+
+Deno.test("permissions: patterns and the no-escalation rule", async () => {
+  const { grants, covers, validPermissions } = await import("../../src/security/permissions.ts");
+  assert(
+    grants("*", "apps:publish") && grants("apps:*", "apps:publish") &&
+      grants("*:read", "users:read"),
+  );
+  assert(!grants("apps:read", "apps:publish") && !grants("*:read", "users:manage"));
+  assert(covers(["tenants:*"], ["tenants:read", "tenants:manage", "tenants:*"]));
+  assert(!covers(["tenants:read"], ["tenants:*"]) && !covers(["*:read"], ["*"]));
+  assert(covers(["*"], ["*", "apps:*", "*:read"]));
+  assertEquals(validPermissions(["users:read", "users:read", "apps:*"]), ["users:read", "apps:*"]);
+  for (const bad of [["nope:thing"], ["Users:READ"], [42]]) {
+    let threw = false;
+    try {
+      validPermissions(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, JSON.stringify(bad));
+  }
+});
+
+Deno.test("admin RBAC: base roles, custom roles, no escalation, superadmin only by the master key", async () => {
+  const { RestCrudTrait } = await import("../../src/traits/rest/crud.trait.ts");
+  const { RbacTrait } = await import("../../src/traits/rbac/rbac.trait.ts");
+  const { queryDb, cloudStub, schemaOf } = await import("./_query_db.ts");
+  const db = queryDb({
+    _User: [
+      { objectId: "u7", username: "dev7", email: "dev7@example.test", sessionToken: "x" },
+      { objectId: "s1", username: "sup", email: "sup@example.test" },
+    ],
+  });
+  const crudCaps = (RestCrudTrait as any).create({
+    traits: { db, schema: schemaOf({}), cloud: cloudStub() },
+  });
+  const traits: Record<string, any> = { db, "crud-routes": crudCaps["crud-routes"] };
+  traits.permissions = (RbacTrait as any).create({ traits }).permissions;
+  await traits.permissions.seed();
+  const caps = (AdminTrait as any).create({ traits });
+  caps.admin.configure({});
+  const router = new ZenithRouter();
+  for (const r of caps["admin-routes"]) router.on(r.method, r.path, r.handler, r.access, r.scope);
+  const dispatch = router.dispatch();
+  const call = async (ctx: any, method: string, path: string, body?: unknown) => {
+    const res = await dispatch(
+      new Request(`http://api.test${path}`, {
+        method,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      ctx,
+    ).catch((e) =>
+      Response.json((e as ZenithError).toJSON(), { status: (e as ZenithError).httpStatus })
+    );
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const as = (...roles: string[]) => admin({ auth: { userId: "x", roles } } as never);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    // /admin/me: any signed-in user learns their own effective permissions; API keys and anonymous calls do not.
+    const me = await call(
+      admin({ auth: { userId: "u7", roles: ["billing"] } } as never),
+      "GET",
+      "/admin/me",
+    );
+    assertEquals([me.status, me.body.username, me.body.roles], [200, "dev7", ["billing"]]);
+    assertEquals(me.body.permissions.sort(), ["licenses:*", "tenants:read", "usage:read"]);
+    assertEquals((await call(as("superadmin"), "GET", "/admin/me")).body.permissions, ["*"]);
+    assertEquals((await call({ appId: "a" } as never, "GET", "/admin/me")).status, 401);
+    // The six base roles exist, with the catalogue of permissions for the dashboard.
+    const listed = await call(as("superadmin"), "GET", "/admin/roles");
+    assertEquals(
+      listed.body.roles.map((r: any) => r.name),
+      ["admin", "billing", "developer", "superadmin", "support", "viewer"],
+    );
+    assert(listed.body.permissions.some((p: any) => p.name === "roles:manage"));
+    // viewer reads everything, changes nothing.
+    assertEquals((await call(as("viewer"), "GET", "/admin/roles")).status, 200);
+    assertEquals(
+      (await call(as("viewer"), "POST", "/admin/roles", { name: "x1", permissions: [] })).status,
+      403,
+    );
+    // An admin grants developer; support cannot manage roles at all.
+    assertEquals(
+      (await call(as("admin"), "POST", "/admin/roles/developer/users", { userId: "u7" })).status,
+      201,
+    );
+    assertEquals(
+      (await call(as("support"), "POST", "/admin/roles/developer/users", { userId: "s1" })).status,
+      403,
+    );
+    // Custom roles: only with permissions the creator holds.
+    const created = await call(as("admin"), "POST", "/admin/roles", {
+      name: "soporte-n2",
+      description: "Soporte de segundo nivel",
+      permissions: ["tenants:read", "users:read", "licenses:read"],
+    });
+    assertEquals([created.status, created.body.permissions.length, created.body.base], [
+      201,
+      3,
+      false,
+    ]);
+    const escalate = await call(as("billing"), "POST", "/admin/roles", {
+      name: "x2",
+      permissions: ["users:manage"],
+    });
+    assertEquals([escalate.status, escalate.body.code], [403, 119]);
+    assertEquals(
+      (await call(as("admin"), "POST", "/admin/roles", { name: "x3", permissions: ["*"] })).status,
+      403,
+    );
+    assertEquals(
+      (await call(as("admin"), "POST", "/admin/roles", { name: "x4", permissions: ["made:up"] }))
+        .status,
+      400,
+    );
+    // superadmin is never created, edited or handed out from the network.
+    for (
+      const [m, path, body] of [
+        ["POST", "/admin/roles/superadmin/users", { userId: "u7" }],
+        ["PUT", "/admin/roles/superadmin", { permissions: [] }],
+        ["POST", "/admin/roles", { name: "superadmin", permissions: [] }],
+      ] as const
+    ) {
+      assertEquals((await call(as("superadmin"), m, path, body)).status, 403, `${m} ${path}`);
+    }
+    // Editing and deleting: custom roles yes, base roles cannot be deleted.
+    const edited = await call(as("admin"), "PUT", "/admin/roles/soporte-n2", {
+      permissions: ["tenants:read"],
+    });
+    assertEquals(edited.body.permissions, ["tenants:read"]);
+    assertEquals((await call(as("admin"), "DELETE", "/admin/roles/developer")).status, 400);
+    assertEquals((await call(as("admin"), "DELETE", "/admin/roles/soporte-n2")).status, 200);
+    // Permissions decide the other routes too: billing reads usage, not users.
+    assertEquals((await call(as("billing"), "GET", "/admin/users")).status, 403);
+    assertEquals(
+      (await call(as("admin"), "DELETE", "/admin/roles/developer/users/u7")).status,
+      200,
+    );
+    const dev = (await call(as("admin"), "GET", "/admin/roles")).body.roles.find((r: any) =>
+      r.name === "developer"
+    );
+    assertEquals(dev.users, []);
+  } finally {
+    console.log = log;
   }
 });

@@ -9,8 +9,8 @@
  * - **Releases** (`_AppRelease`): `(appId, version, platform, channel)` is unique; `artifactUrl` is `https://…` or an
  *   OCI reference (never `http://`), `sha256` is required. A release is a draft until published; it can roll out
  *   to a percentage of computers, set a minimum version, and be yanked.
- * - **Who.** Reading needs a session; creating, publishing and yanking need one of `apps.publishers` (`superadmin`,
- *   `developer`). `getLatestRelease` also accepts a computer's `deviceToken` (from `devices`).
+ * - **Who.** Reading needs a session; creating, publishing and yanking need the permission `apps:publish` (RBAC:
+ *   `superadmin`, `admin`, `developer` by default). `getLatestRelease` also accepts a computer's `deviceToken`.
  * - **Channels.** `stable` sees stable releases; `beta` sees stable and beta, and the newest wins.
  * - **Rollout.** Each computer falls in a stable bucket 0–99 per release (sha256 of release and computer) and gets it
  *   when the bucket is below `rolloutPercent`. Without a computer, only releases at 100 % count.
@@ -18,6 +18,13 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { can, registerPermissions } from "../../security/permissions.ts";
+import { permissionsFor } from "../rbac/rbac.trait.ts";
+
+registerPermissions([
+  { name: "apps:read", description: "Ver el catálogo de apps y releases" },
+  { name: "apps:publish", description: "Crear apps y publicar, cambiar o retirar releases" },
+]);
 
 export const APP_CLASS = "_App";
 export const RELEASE_CLASS = "_AppRelease";
@@ -118,7 +125,7 @@ const page = (p: Doc, max: number) => {
 };
 
 export interface AppsConfig {
-  /** `_Role` names that may create apps and publish releases. Default `superadmin`, `developer`. */
+  /** Extra `_Role` names that may publish, besides holders of `apps:publish` (RBAC). Default none. */
   readonly publishers?: string[];
 }
 
@@ -130,18 +137,20 @@ export const AppsTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     const caps = (deps.traits ?? deps) as Record<string, any>;
     const db = caps["db"];
-    let publishers = ["superadmin", "developer"];
+    let publishers: string[] = [];
 
     const rolesOf = async (req: Doc): Promise<string[]> => {
       if (Array.isArray(req?.user?.roles)) return req.user.roles.map(String);
       const id = req?.user?.objectId;
       return id ? (await caps["authentication"]?.resolveUserRoles?.(id).catch(() => [])) ?? [] : [];
     };
+    /** Publishing needs `apps:publish` (RBAC), or one of `apps.publishers` if that list is set. */
     const mustPublish = async (req: Doc) => {
       if (req?.master) return;
       const roles = await rolesOf(req);
-      if (!roles.some((r) => publishers.includes(r))) {
-        throw forbidden(`Publishing needs one of the roles: ${publishers.join(", ")}.`);
+      if (roles.some((r) => publishers.includes(r))) return;
+      if (!can(await permissionsFor(caps, roles), "apps:publish")) {
+        throw forbidden("Publishing needs the permission apps:publish.");
       }
     };
     const appOf = async (appId: unknown) => {

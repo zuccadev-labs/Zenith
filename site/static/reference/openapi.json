@@ -383,7 +383,7 @@
       "get": {
         "operationId": "get_admin_licenses",
         "summary": "Lista las licencias",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /licenses.",
+        "description": "Con el permiso licenses:read (RBAC); ejecuta GET /licenses.",
         "tags": [
           "Admin"
         ],
@@ -472,7 +472,7 @@
       "post": {
         "operationId": "post_admin_licenses",
         "summary": "Da una licencia",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta POST /licenses.",
+        "description": "Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.",
         "tags": [
           "Admin"
         ],
@@ -563,7 +563,7 @@
       "get": {
         "operationId": "get_admin_licenses_apps",
         "summary": "Lista las micro-apps y sus planes",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /licenses/apps.",
+        "description": "Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.",
         "tags": [
           "Admin"
         ],
@@ -654,7 +654,7 @@
       "put": {
         "operationId": "put_admin_licenses_By_id",
         "summary": "Cambia, suspende o revoca una licencia",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta PUT /licenses/:id.",
+        "description": "Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.",
         "tags": [
           "Admin"
         ],
@@ -752,11 +752,683 @@
         "x-zenith-feature": "admin"
       }
     },
+    "/admin/me": {
+      "get": {
+        "operationId": "get_admin_me",
+        "summary": "Quién soy: mis roles y mis permisos efectivos",
+        "description": "Para cualquier sesión de usuario (nunca una API key); superadmin → [\"*\"].",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/roles": {
+      "get": {
+        "operationId": "get_admin_roles",
+        "summary": "Lista los roles, sus permisos y sus usuarios",
+        "description": "Con el permiso roles:read (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "post": {
+        "operationId": "post_admin_roles",
+        "summary": "Crea un rol personalizado",
+        "description": "Con el permiso roles:manage (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/roles/{role}": {
+      "put": {
+        "operationId": "put_admin_roles_By_role",
+        "summary": "Cambia los permisos o la descripción de un rol",
+        "description": "Con el permiso roles:manage (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "role"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      },
+      "delete": {
+        "operationId": "delete_admin_roles_By_role",
+        "summary": "Borra un rol personalizado",
+        "description": "Con el permiso roles:manage (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "role"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/roles/{role}/users": {
+      "post": {
+        "operationId": "post_admin_roles_By_role_users",
+        "summary": "Da un rol a un usuario",
+        "description": "Con el permiso roles:manage (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "role"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
+    "/admin/roles/{role}/users/{userId}": {
+      "delete": {
+        "operationId": "delete_admin_roles_By_role_users_By_userId",
+        "summary": "Quita un rol a un usuario",
+        "description": "Con el permiso roles:manage (RBAC). superadmin nunca.",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "role"
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "uWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ],
+        "x-zenith-feature": "admin"
+      }
+    },
     "/admin/tenants": {
       "get": {
         "operationId": "get_admin_tenants",
         "summary": "Lista los clientes",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants.",
+        "description": "Con el permiso tenants:read (RBAC); ejecuta GET /tenants.",
         "tags": [
           "Admin"
         ],
@@ -845,7 +1517,7 @@
       "post": {
         "operationId": "post_admin_tenants",
         "summary": "Crea un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta POST /tenants.",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta POST /tenants.",
         "tags": [
           "Admin"
         ],
@@ -936,7 +1608,7 @@
       "get": {
         "operationId": "get_admin_tenants_By_tenantId",
         "summary": "Lee un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants/:tenantId.",
+        "description": "Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId.",
         "tags": [
           "Admin"
         ],
@@ -1036,7 +1708,7 @@
       "put": {
         "operationId": "put_admin_tenants_By_tenantId",
         "summary": "Cambia o suspende un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta PUT /tenants/:tenantId.",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta PUT /tenants/:tenantId.",
         "tags": [
           "Admin"
         ],
@@ -1138,7 +1810,7 @@
       "get": {
         "operationId": "get_admin_tenants_By_tenantId_members",
         "summary": "Lista los usuarios de un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /tenants/:tenantId/members.",
+        "description": "Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId/members.",
         "tags": [
           "Admin"
         ],
@@ -1238,7 +1910,7 @@
       "post": {
         "operationId": "post_admin_tenants_By_tenantId_members",
         "summary": "Añade un usuario a un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta POST /tenants/:tenantId/members.",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta POST /tenants/:tenantId/members.",
         "tags": [
           "Admin"
         ],
@@ -1340,7 +2012,7 @@
       "delete": {
         "operationId": "delete_admin_tenants_By_tenantId_members_By_userId",
         "summary": "Quita un usuario de un cliente",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta DELETE /tenants/:tenantId/members/:userId.",
+        "description": "Con el permiso tenants:manage (RBAC); ejecuta DELETE /tenants/:tenantId/members/:userId.",
         "tags": [
           "Admin"
         ],
@@ -1444,7 +2116,7 @@
       "get": {
         "operationId": "get_admin_usage",
         "summary": "Consumo por cliente y micro-app",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /metering/usage.",
+        "description": "Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.",
         "tags": [
           "Admin"
         ],
@@ -1535,7 +2207,7 @@
       "get": {
         "operationId": "get_admin_usage_csv",
         "summary": "Consumo en CSV, para facturar",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /metering/usage.csv.",
+        "description": "Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.",
         "tags": [
           "Admin"
         ],
@@ -1626,7 +2298,7 @@
       "get": {
         "operationId": "get_admin_users",
         "summary": "Lista y busca usuarios",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /classes/:className.",
+        "description": "Con el permiso users:read (RBAC); ejecuta GET /classes/:className.",
         "tags": [
           "Admin"
         ],
@@ -1717,7 +2389,7 @@
       "get": {
         "operationId": "get_admin_users_By_objectId",
         "summary": "Lee un usuario",
-        "description": "Para usuarios con el rol de administrador (admin.role); ejecuta GET /classes/:className/:objectId.",
+        "description": "Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.",
         "tags": [
           "Admin"
         ],

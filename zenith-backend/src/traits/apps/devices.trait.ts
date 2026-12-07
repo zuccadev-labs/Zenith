@@ -16,11 +16,25 @@
  *    └────────────┴──> cancelled (owner, revocation, replacement, 7 days without starting)
  * ```
  *
- * Users see and act on their own computers; holders of `devices.managers` (`superadmin`) on everyone's.
+ * Users see and act on their own computers; holders of `devices:manage` (and `devices:read` for listing) on
+ * everyone's (RBAC: `superadmin`, `admin`, `support` by default).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { can, registerPermissions } from "../../security/permissions.ts";
+import { permissionsFor } from "../rbac/rbac.trait.ts";
+
+registerPermissions([
+  {
+    name: "devices:read",
+    description: "Ver los equipos y las órdenes de actualización de todos los usuarios",
+  },
+  {
+    name: "devices:manage",
+    description: "Pedir, cancelar y revocar en los equipos de todos los usuarios",
+  },
+]);
 import { encodeBase64Url } from "@std/encoding/base64url";
 import { APP_ID, bad, CHANNELS, forbidden, notFound, publicRelease, str } from "./apps.trait.ts";
 
@@ -109,7 +123,7 @@ export const commandRow = (c: Doc, deviceName?: string | null) => ({
 });
 
 export interface DevicesConfig {
-  /** `_Role` names that see and act on every user's computers. Default `superadmin`. */
+  /** Extra `_Role` names that act on every user's computers, besides holders of `devices:manage`. Default none. */
   readonly managers?: string[];
 }
 
@@ -123,21 +137,24 @@ export const DevicesTrait = createTraitDescriptor({
     const caps = (deps.traits ?? deps) as Record<string, any>;
     const db = caps["db"];
     const catalog = () => caps["apps-catalog"];
-    let managers = ["superadmin"];
+    let managers: string[] = [];
 
     const userId = (req: Doc): string => {
       const id = req?.user?.objectId;
       if (!id) throw new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Sign in.", 400);
       return id;
     };
-    const isManager = async (req: Doc) => {
+    /** Whether the caller acts on every user's computers: `devices:manage` (or `devices:read` for reading). */
+    const mayAll = async (req: Doc, wanted = "devices:manage") => {
       if (req?.master) return true;
       const roles: string[] = Array.isArray(req?.user?.roles)
-        ? req.user.roles
+        ? req.user.roles.map(String)
         : (await caps["authentication"]?.resolveUserRoles?.(req?.user?.objectId).catch(() => [])) ??
           [];
-      return roles.some((r) => managers.includes(String(r)));
+      if (roles.some((r) => managers.includes(r))) return true;
+      return can(await permissionsFor(caps, roles), wanted);
     };
+    const isManager = (req: Doc) => mayAll(req);
     const ownDevice = async (req: Doc, id: unknown) => {
       const d = typeof id === "string" && id ? await db.read(DEVICE_CLASS, id) : null;
       if (!d || (d.owner !== userId(req) && !(await isManager(req)))) {
@@ -389,7 +406,7 @@ export const DevicesTrait = createTraitDescriptor({
 
     cloud.define("listUpdateCommands", async (req: Doc) => {
       const p = req.params ?? {};
-      const all = await isManager(req);
+      const all = await mayAll(req, "devices:read");
       const where: Doc = all ? {} : { owner: userId(req) };
       for (const k of ["deviceObjectId", "appId", "batchId"]) {
         if (typeof p[k] === "string" && p[k]) where[k] = p[k];

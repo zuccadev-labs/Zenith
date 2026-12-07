@@ -6,17 +6,20 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { AppsTrait } from "../../src/traits/apps/apps.trait.ts";
 import { DevicesTrait } from "../../src/traits/apps/devices.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { RbacTrait } from "../../src/traits/rbac/rbac.trait.ts";
 import { fakeDb } from "./_fake_db.ts";
 
 const SHA = "a".repeat(64);
 
-function setup() {
+async function setup() {
   const db = fakeDb();
   const fns = new Map<string, (req: any) => unknown>();
   const cloud = { define: (n: string, fn: any) => void fns.set(n, fn) };
   const roles: Record<string, string[]> = { boss: ["superadmin"], dev: ["developer"] };
   const authentication = { resolveUserRoles: (id: string) => Promise.resolve(roles[id] ?? []) };
   const traits: Record<string, any> = { db, cloud, authentication };
+  traits["permissions"] = (RbacTrait as any).create({ traits })["permissions"];
+  await traits["permissions"].seed(); // the six base roles: developer publishes, superadmin does everything
   traits["apps-catalog"] = (AppsTrait as any).create({ traits })["apps-catalog"];
   traits["devices"] = (DevicesTrait as any).create({ traits })["devices"];
   const as = (uid: string | null) => (name: string, params: Record<string, unknown> = {}) =>
@@ -30,7 +33,7 @@ function setup() {
 const code = async (p: Promise<unknown>) => (await assertRejects(() => p, ZenithError)).code;
 
 Deno.test("apps: only publishers create apps and releases; references and versions are validated", async () => {
-  const { as } = setup();
+  const { as } = await setup();
   const ana = as("ana"), dev = as("dev");
   assertEquals(
     await code(ana("createApp", { appId: "engines/engine-x", name: "X", kind: "engine" })),
@@ -68,7 +71,7 @@ Deno.test("apps: only publishers create apps and releases; references and versio
 });
 
 Deno.test("apps: stable sees stable, beta sees both; rollout needs a computer's bucket; minVersion is mandatory", async () => {
-  const { as } = setup();
+  const { as } = await setup();
   const dev = as("dev"), ana = as("ana");
   await dev("createApp", { appId: "app", name: "App", kind: "desktop" });
   const make = (version: string, channel: string, extra: Record<string, unknown> = {}) =>
@@ -97,7 +100,7 @@ Deno.test("apps: stable sees stable, beta sees both; rollout needs a computer's 
 });
 
 Deno.test("devices: a computer gets a token once; it alone runs heartbeats; revocation ends it", async () => {
-  const { as, db } = setup();
+  const { as, db } = await setup();
   const ana = as("ana");
   const reg = await ana("registerDevice", {
     deviceId: "dev_1",
@@ -136,7 +139,7 @@ Deno.test("devices: a computer gets a token once; it alone runs heartbeats; revo
 });
 
 Deno.test("devices: an order is requested, superseded, delivered with its release, reported, and listed per owner", async () => {
-  const { as } = setup();
+  const { as } = await setup();
   const dev = as("dev"), ana = as("ana"), boss = as("boss");
   await dev("createApp", { appId: "engine-x", name: "X", kind: "engine" });
   await dev("createAppRelease", {
@@ -213,7 +216,7 @@ Deno.test("devices: an order is requested, superseded, delivered with its releas
 });
 
 Deno.test("devices: a yanked release fails at delivery; an unstarted order can be cancelled; getLatestRelease by token", async () => {
-  const { as } = setup();
+  const { as } = await setup();
   const dev = as("dev"), ana = as("ana");
   await dev("createApp", { appId: "app", name: "App", kind: "desktop" });
   const r = await dev("createAppRelease", {
