@@ -62,7 +62,7 @@ services:
   zenith-surrealdb:
     image: surrealdb/surrealdb:v4.0.1
     container_name: zenith-surrealdb
-    command: start --log trace --user root --pass ${SURREAL_PASS:-zenithlab} rocksdb:/data/surreal.db
+    command: start --log trace --user root --pass ${SURREAL_PASS:?set SURREAL_PASS in .env} rocksdb:/data/surreal.db
     ports:
       - "58000:8000"
     volumes:
@@ -92,7 +92,7 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     environment:
-      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-zenithqdrant}
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env}
       QDRANT__LOG_LEVEL: INFO
     healthcheck:
       # The image has no wget/curl: bash's /dev/tcp asks /healthz.
@@ -118,7 +118,7 @@ services:
       EMQX_NAME: zenith-emqx
       EMQX_HOST: zenith-emqx
       EMQX_DASHBOARD__DEFAULT_USERNAME: admin
-      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASS:-zenithemqx}
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASS:?set EMQX_ADMIN_PASS in .env}
       # EMQX 5+ lets anyone in when no authenticator is set (EMQX_ALLOW_ANONYMOUS was EMQX 4 and did
       # nothing). Devices authenticate against Zenith over HTTP (username = deviceId, password = device token);
       # Zenith answers "ignore" for a username that is not a device, and EMQX then tries its own database

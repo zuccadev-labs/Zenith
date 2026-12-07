@@ -136,6 +136,23 @@ sudo systemctl start zenith-lab-init
 
 `down -v` borra **todos** los volúmenes del laboratorio, y no se puede deshacer.
 
+## Secretos del laboratorio
+
+Hasta el 2026-12-07, `lab-infra/.env.example` llevaba los valores reales del `.env` del laboratorio (PostgreSQL,
+RustFS, Zitadel, Keycloak, Postal, Novu), y SurrealDB y Qdrant usaban las contraseñas por defecto escritas en
+`docker-compose.yml`. Como el repositorio es público, hay que darlos por expuestos.
+
+- `.env.example` ya solo lleva `CHANGE_ME`, y `tools/check-env-examples.sh` (en el pre-push y en el CI) falla si un
+  `*.env.example` vuelve a tener un valor en una contraseña, secreto o clave.
+- `docker-compose.yml` ya no tiene contraseñas por defecto: si falta `SURREAL_PASS`, `QDRANT_API_KEY` o
+  `EMQX_ADMIN_PASS`, no arranca.
+- **Para rotarlos**, en la VM: `sudo lab-infra/rotate-secrets.sh /opt/zenith-lab`. Guarda una copia del `.env` (0600),
+  genera valores nuevos, los aplica dentro de cada servicio (una base de datos guarda la contraseña de su usuario hasta
+  que se cambia) y recrea los contenedores. No imprime ningún valor.
+- **A mano:** `ZITADEL_MASTERKEY` y `NOVU_STORE_ENCRYPTION_KEY` cifran datos guardados, así que cambiarlas pide una
+  instancia nueva de Zitadel o volver a introducir las integraciones de Novu. Los primeros administradores de Zitadel,
+  Keycloak y Postal solo leen su contraseña al crear la instancia: se cambian en cada consola.
+
 ## Lo que no he comprobado
 
 El laboratorio con las versiones que fija hoy `lab-infra/docker/docker-compose.yml` (MariaDB 13.0.2, Postal 3.4.0,

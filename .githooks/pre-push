@@ -24,6 +24,8 @@ step "engine: unit tests (frozen lock)"
 (cd "$root/zenith-backend" && deno test --allow-all --no-check --unstable-kv --frozen --quiet tests/unit/)
 step "cli: typecheck (frozen lock)"
 (cd "$root/zenith-cli" && deno check --frozen zen.ts mod.ts)
+step "secrets: no real values in *.env.example"
+bash "$root/tools/check-env-examples.sh"
 if command -v docker >/dev/null 2>&1; then
   step "secrets: gitleaks (whole history)"
   docker run --rm -v "$root:/repo:ro" zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --redact \
