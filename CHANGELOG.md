@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+## [0.3.0] — 2026-12-07
+
 ### Security
 
 - The lab's example environment (`lab-infra/.env.example`) carried the lab's real passwords and keys, and
