@@ -1,30 +1,94 @@
-# Publishes one package from CI with no stored token: JSR and npm both trust this workflow through GitHub OIDC
-# (JSR: the package is linked to this repository; npm: trusted publisher = this repository + release.yml), and npm
-# adds a provenance attestation. Bump the version in the package's manifest, commit, then push its tag:
-#   git tag zenith-client-v0.2.1 && git push origin zenith-client-v0.2.1
-# Tags: zenith-v*, zenith-cli-v*, zenith-client-v*, create-zenith-v*. The job checks that the tag's version is the
-# manifest's; a version already published is refused by the registry, so nothing can be overwritten.
-# zenith-v* also builds the engine's image and pushes it to GHCR (job ghcr), where the Helm chart points by default.
+# Publishes Zenith's packages from CI with no stored token: JSR and npm trust this workflow through GitHub OIDC
+# (JSR: each package is linked to this repository; npm: trusted publisher = this repository + release.yml), and npm
+# adds a provenance attestation. docs/package/README.md has the procedure.
+#
+# Two ways in:
+# - A package tag: zenith-v*, zenith-cli-v*, zenith-client-v*, create-zenith-v* → that package. The tag's version
+#   must be the manifest's.
+# - "Run workflow" (workflow_dispatch) on main → every package whose manifest version is not published yet (or the
+#   one chosen), with `dry_run` on by default. A real run tags each published package (<pkg>-v<version>) itself.
+#
+# Every run:
+# 1. plan: the commit must be on main with the whole CI (ci.yml) green on it; the engine's versions must agree
+#    (deno.json, version.ts, zen.ts, Chart.yaml); a version already in its registry is skipped, so re-running is safe.
+# 2. jsr / npm / ghcr publish what the plan lists, in the `release` environment (a required reviewer approves).
+# 3. github-release: the tag and a GitHub Release per published package, with its CHANGELOG section.
+# zenith also builds the engine's image and pushes it to GHCR (job ghcr), where the Helm chart points by default.
 name: release
 
 on:
   push:
     tags: ["zenith-v*", "zenith-cli-v*", "zenith-client-v*", "create-zenith-v*"]
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Which packages (all = every one with an unpublished version)"
+        type: choice
+        options: [all, zenith, zenith-cli, zenith-client, create-zenith]
+        default: all
+      dry_run:
+        description: "Dry run: check and pack, publish nothing"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   DENO_VERSION: "2.9.8"
   NODE_VERSION: "26"
 
 jobs:
-  jsr:
-    if: startsWith(github.ref_name, 'zenith-v') || startsWith(github.ref_name, 'zenith-cli-v')
+  plan:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read # the CI runs of this commit
+    outputs:
+      jsr: ${{ steps.plan.outputs.jsr }}
+      npm: ${{ steps.plan.outputs.npm }}
+      ghcr: ${{ steps.plan.outputs.ghcr }}
+      all: ${{ steps.plan.outputs.all }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # to check that the commit is on main
+      - name: The commit is on main and its CI is green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
+          ok="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')"
+          [ "$ok" -ge 1 ] || { echo "::error::no successful ci.yml run for $SHA: wait for it, or fix main"; exit 1; }
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          CHOICE: ${{ inputs.packages }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bash tools/release-plan.sh
+
+  jsr:
+    needs: plan
+    if: needs.plan.outputs.jsr != '[]'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
       id-token: write # JSR verifies the run through GitHub OIDC
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.plan.outputs.jsr) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,20 +97,24 @@ jobs:
         with:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Publish to JSR
-        working-directory: ${{ startsWith(github.ref_name, 'zenith-cli-v') && 'zenith-cli' || 'zenith-backend' }}
+        working-directory: ${{ matrix.dir }}
         env:
-          TAG: ${{ github.ref_name }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
-          version="$(jq -r .version deno.json)"
-          [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but deno.json says $version"; exit 1; }
-          deno publish
+          if [ "$DRY_RUN" = "true" ]; then deno publish --dry-run; else deno publish; fi
 
   npm:
-    if: startsWith(github.ref_name, 'zenith-client-v') || startsWith(github.ref_name, 'create-zenith-v')
+    needs: plan
+    if: needs.plan.outputs.npm != '[]'
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.plan.outputs.npm) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,25 +125,29 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false # a release never restores a cache (cache poisoning)
       - name: Publish to npm (with provenance)
-        working-directory: ${{ startsWith(github.ref_name, 'zenith-client-v') && 'sdk/Typescript' || 'create-zenith' }}
+        working-directory: ${{ matrix.dir }}
         env:
-          TAG: ${{ github.ref_name }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
-          version="$(jq -r .version package.json)"
-          [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but package.json says $version"; exit 1; }
           # No install scripts in a job that can mint an npm publishing token: dependencies install with
           # --ignore-scripts and the build runs explicitly (prepublishOnly is skipped for the same reason).
           if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; fi
           if jq -e '.scripts.build' package.json > /dev/null; then npm run build; fi
-          npm publish --provenance --access public --ignore-scripts
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish --dry-run --access public --ignore-scripts
+          else
+            npm publish --provenance --access public --ignore-scripts
+          fi
 
-  # The engine's image on GHCR, with the version of the tag (zenith-v0.3.0 → ghcr.io/<owner>/zenith-backend:0.3.0):
-  # the default of the Helm chart (`image.tag` empty = the chart's appVersion). Signed keyless (Sigstore, this
-  # workflow's OIDC identity) and with GitHub's build provenance attestation bound to its digest. The Zot registry
-  # of the CI (an image for every commit of main) stays as it is.
+  # The engine's image on GHCR, with the engine's version (0.3.0 → ghcr.io/<owner>/zenith-backend:0.3.0): the
+  # default of the Helm chart (`image.tag` empty = the chart's appVersion). Signed keyless (Sigstore, this workflow's
+  # OIDC identity) and with GitHub's build provenance attestation bound to its digest. The Zot registry of the CI
+  # (an image for every commit of main) stays as it is.
   ghcr:
-    if: startsWith(github.ref_name, 'zenith-v')
+    needs: plan
+    if: needs.plan.outputs.ghcr == 'true'
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: read
       packages: write # push to ghcr.io with GITHUB_TOKEN
@@ -88,13 +160,9 @@ jobs:
       - name: Version
         id: version
         env:
-          TAG: ${{ github.ref_name }}
           OWNER: ${{ github.repository_owner }}
         run: |
           version="$(jq -r .version zenith-backend/deno.json)"
-          [ "${TAG##*-v}" = "$version" ] || { echo "::error::tag $TAG but deno.json says $version"; exit 1; }
-          app="$(yq -r .appVersion k8s/helm/zenith/Chart.yaml)"
-          [ "$app" = "$version" ] || echo "::warning::Chart.yaml appVersion is $app: the chart's default image is not $version"
           { echo "version=$version"; echo "repo=ghcr.io/${OWNER,,}/zenith-backend"; } >> "$GITHUB_OUTPUT"
       - name: Build
         env:
@@ -110,10 +178,12 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: needs.plan.outputs.dry_run != 'true'
         with:
           cosign-release: v3.1.6
       - name: Push and sign (keyless)
         id: push
+        if: needs.plan.outputs.dry_run != 'true'
         env:
           REPO: ${{ steps.version.outputs.repo }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -124,7 +194,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           # GHCR tags are mutable: a version already pushed is not pushed again.
           if docker manifest inspect "$REPO:$VERSION" > /dev/null 2>&1; then
-            echo "::error::$REPO:$VERSION already exists"; exit 1
+            echo "::notice::$REPO:$VERSION already exists; not pushed again"; exit 0
           fi
           docker push "$REPO:$VERSION"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$REPO:$VERSION" | sed 's/.*@//')"
@@ -134,6 +204,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "::notice::$REPO:$VERSION@$digest"
       - name: GitHub attestation, build provenance
+        if: steps.push.outputs.digest != ''
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.version.outputs.repo }}
@@ -141,4 +212,38 @@ jobs:
           push-to-registry: true
       - name: Log out of GHCR
         if: always()
-        run: docker logout ghcr.io
+        run: docker logout ghcr.io || true
+
+  # The tag (when the run did not start from one) and a GitHub Release per published package, with its section of
+  # CHANGELOG.md. Pushed with GITHUB_TOKEN, so the new tags do not start this workflow again.
+  github-release:
+    needs: [plan, jsr, npm, ghcr]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.plan.outputs.dry_run != 'true' &&
+      needs.plan.outputs.all != '[]' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write # tags and releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tags and releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          ALL: ${{ needs.plan.outputs.all }}
+        run: |
+          for item in $(jq -r '.[] | "\(.tag)|\(.name)|\(.version)"' <<< "$ALL"); do
+            IFS='|' read -r tag name version <<< "$item"
+            if gh release view "$tag" -R "$REPO" > /dev/null 2>&1; then
+              echo "::notice::release $tag already exists"; continue
+            fi
+            # The section of CHANGELOG.md for this version, or a pointer to the changelog.
+            awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+            [ -s notes.md ] || echo "See [CHANGELOG.md](https://github.com/$REPO/blob/$SHA/CHANGELOG.md)." > notes.md
+            gh release create "$tag" -R "$REPO" --target "$SHA" --title "$name $version" --notes-file notes.md
+          done

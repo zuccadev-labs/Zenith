@@ -122,7 +122,8 @@ Cuando empujo una etiqueta `zenith-v<versión>`, `release.yml` construye la imag
 `ghcr.io/zuccadev-labs/zenith-backend:<versión>` con el `GITHUB_TOKEN` del workflow (`packages: write` solo en ese
 trabajo). La firma sin clave y la atestación de procedencia de GitHub quedan sobre el digest. Es la imagen a la que
 apunta el chart de Helm por defecto: `appVersion` de `Chart.yaml` es la versión del motor, y el trabajo avisa si no
-coinciden. La etiqueta de GHCR se puede sobrescribir, así que el trabajo se niega a subir una versión que ya existe.
+coinciden. La etiqueta de GHCR se puede sobrescribir, así que el trabajo no vuelve a subir una versión que ya existe.
+El mismo workflow publica los paquetes de JSR y npm ([Publicar Zenith](../package/README.md)).
 
 El paquete de GHCR nace privado. La primera vez que se publique hay que hacerlo público en la configuración del
 paquete en GitHub; después, `values-prod.yaml` no necesita `imagePullSecrets`. Se verifica así:
