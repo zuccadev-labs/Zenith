@@ -223,6 +223,16 @@ Deno.test("admin RBAC: base roles, custom roles, no escalation, superadmin only 
   const log = console.log;
   console.log = () => {};
   try {
+    // /admin/me: any signed-in user learns their own effective permissions; API keys and anonymous calls do not.
+    const me = await call(
+      admin({ auth: { userId: "u7", roles: ["billing"] } } as never),
+      "GET",
+      "/admin/me",
+    );
+    assertEquals([me.status, me.body.username, me.body.roles], [200, "dev7", ["billing"]]);
+    assertEquals(me.body.permissions.sort(), ["licenses:*", "tenants:read", "usage:read"]);
+    assertEquals((await call(as("superadmin"), "GET", "/admin/me")).body.permissions, ["*"]);
+    assertEquals((await call({ appId: "a" } as never, "GET", "/admin/me")).status, 401);
     // The six base roles exist, with the catalogue of permissions for the dashboard.
     const listed = await call(as("superadmin"), "GET", "/admin/roles");
     assertEquals(

@@ -265,6 +265,33 @@
           "response": []
         },
         {
+          "name": "Quién soy: mis roles y mis permisos efectivos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Lista los roles, sus permisos y sus usuarios",
           "request": {
             "method": "GET",

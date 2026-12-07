@@ -21,6 +21,7 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Da una licencia](#post-admin-licenses)                                         | `POST /admin/licenses`                              | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                | `PUT /admin/licenses/{id}`                          | Usuario |
 | [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                   | `GET /admin/licenses/apps`                          | Usuario |
+| [Quién soy](#get-admin-me)                                                      | `GET /admin/me`                                     | Usuario |
 | [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                | `GET /admin/roles`                                  | Usuario |
 | [Crea un rol personalizado](#post-admin-roles)                                  | `POST /admin/roles`                                 | Usuario |
 | [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)         | `PUT /admin/roles/{role}`                           | Usuario |
@@ -121,6 +122,27 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.
 
 ```bash
 curl "http://localhost:1337/admin/licenses/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Quién soy {#get-admin-me}
+
+`GET /admin/me`
+
+**Acceso:** usuario con sesión.
+
+Quién soy: mis roles y mis permisos efectivos
+
+Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/me" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

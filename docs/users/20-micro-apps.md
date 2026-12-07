@@ -262,6 +262,7 @@ Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` co
 | `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>`      | Lista, da, cambia, suspende o revoca                |
 | `GET /admin/usage`, `GET /admin/usage.csv`                     | Consumo por cliente y micro-app                     |
 | `GET /admin/users`, `GET /admin/users/<id>`                    | Busca y lee usuarios, sin credenciales              |
+| `GET /admin/me`                                                | Mis roles y permisos efectivos (cualquier sesión)   |
 | `GET`, `POST /admin/roles`, `PUT`, `DELETE /admin/roles/<rol>` | Roles con sus permisos: ver, crear, editar y borrar |
 | `POST`, `DELETE /admin/roles/<rol>/users[/<userId>]`           | Dar o quitar un rol a un usuario                    |
 

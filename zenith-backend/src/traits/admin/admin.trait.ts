@@ -442,6 +442,46 @@ export const AdminTrait = createTraitDescriptor({
       },
     });
 
+    // The caller's own effective permissions, so a dashboard knows what to show: any signed-in user (never an API
+    // key), from an allowed address; no particular permission is needed.
+    const meRoute = {
+      method: "GET" as const,
+      path: "/admin/me",
+      access: "user" as const,
+      _openapi: {
+        tag: "Admin",
+        summary: "Quién soy: mis roles y mis permisos efectivos",
+        description: 'Para cualquier sesión de usuario (nunca una API key); superadmin → ["*"].',
+      },
+      handler: async (_req: Request, ctx: any) => {
+        const userId: string | undefined = ctx?.auth?.userId;
+        if (!userId || ctx?.apiKey) throw deny(401, ZenithErrorCode.SESSION_MISSING, "Sign in.");
+        if (allowedIps.length && !ipAllowed(ctx.clientIp, allowedIps)) {
+          throw deny(
+            403,
+            ZenithErrorCode.OPERATION_FORBIDDEN,
+            "Administration is not allowed from this address.",
+          );
+        }
+        const roles: string[] = (ctx.auth.roles ?? []).map(String);
+        const permissions = roles.includes(role)
+          ? ["*"]
+          : await permissionsFor(deps.traits ?? {}, roles);
+        const user = await crud(ctx, "GET", "/classes/:className/:objectId", {
+          className: "_User",
+          objectId: userId,
+        })
+          .catch(() => ({}));
+        return Response.json({
+          userId,
+          username: user.username ?? null,
+          email: user.email ?? null,
+          roles,
+          permissions,
+        });
+      },
+    };
+
     const roleRoutes = [
       guarded(
         "GET",
@@ -592,7 +632,7 @@ export const AdminTrait = createTraitDescriptor({
         },
         role: () => role,
       },
-      "admin-routes": [...routes, ...roleRoutes],
+      "admin-routes": [...routes, meRoute, ...roleRoutes],
     };
   },
 });
