@@ -71,6 +71,13 @@
 
 ### Added
 
+- Release workflow: "Run workflow" publishes every package whose version is not in its registry yet (or one), with a
+  dry run by default; a package tag still publishes that package. Before publishing it checks that the commit is on
+  main with the whole CI green, that the tag matches the manifest and that the engine's four versions agree; a
+  published version is skipped (safe to re-run); publishing jobs run in the `release` environment (approval); each
+  published package gets its tag and a GitHub Release with its CHANGELOG section. `tools/bump-version.ts` sets a
+  package's version everywhere it is written.
+
 - Roles with permissions (RBAC, `rbac` piece, on by default): each `_Role` carries `permissions` (`apps:publish`,
   `tenants:manage`, patterns `apps:*`, `*:read`, `*`), pieces check permissions instead of role names, and six base
   roles are created when missing (`superadmin`, `admin`, `developer`, `support`, `billing`, `viewer`). `/admin/roles`

@@ -6,7 +6,8 @@ description: "Qué paquetes publica Zenith, en qué versión están y cómo se p
 
 Zenith publica cuatro paquetes, cada uno con su propia versión. Los publica `.github/workflows/release.yml` desde
 CI, sin tokens guardados: JSR y npm confían en ese flujo por OIDC de GitHub, y npm añade una atestación de
-procedencia.
+procedencia. Un proyecto, como el backend de producción, depende de la versión publicada
+(`jsr:@zuccadev-labs/zenith@^x.y.z`, lo que escribe `zen init` fuera de este repositorio) y no de un clon.
 
 ## Paquetes
 
@@ -24,19 +25,38 @@ y `@zuccadev-labs/zenith-cli` 0.2.0 en JSR, y `0.0.0-stage` de `@zuccadev-labs/z
 
 ## Publicar una versión
 
-1. Subir la versión en el manifiesto del paquete (`deno.json` o `package.json`) y anotar el cambio en
-   `CHANGELOG.md`.
-2. Si cambia la versión del motor, cambiar también `ZENITH_VERSION` en `zenith-backend/src/version.ts` (la que
-   responde `GET /version`) y `ENGINE_VERSION` en `zenith-cli/zen.ts` (la que `zen init` escribe en los proyectos
-   nuevos). Un test de cada paquete falla si no coinciden con `zenith-backend/deno.json`.
-3. Fusionar, crear la etiqueta y subirla:
+1. Subir la versión con `deno run -A tools/bump-version.ts <paquete> <x.y.z>` (`zenith`, `zenith-cli`,
+   `zenith-client` o `create-zenith`). Cambia el manifiesto y su fila de la tabla de arriba. Con `zenith` cambia
+   además `ZENITH_VERSION` (`zenith-backend/src/version.ts`, lo que responde `GET /version`), `ENGINE_VERSION`
+   (`zenith-cli/zen.ts`, lo que `zen init` escribe en los proyectos nuevos) y `appVersion` del chart de Helm, y
+   convierte `## Unreleased` del CHANGELOG en la sección de esa versión.
+2. Abrir el PR, esperar el CI en verde y fusionarlo.
+3. Publicar, de una de estas dos formas:
+   - **Todo lo pendiente:** en GitHub, Actions → `release` → «Run workflow» sobre `main`. `packages` elige todos o
+     uno, y `dry_run` (encendido por defecto) lo comprueba todo sin publicar nada. Con `dry_run` apagado publica cada
+     paquete cuya versión no está aún en su registro y crea su etiqueta.
+   - **Un paquete por etiqueta:** `git tag zenith-client-v0.2.1 && git push origin zenith-client-v0.2.1`.
 
-   ```bash
-   git tag zenith-client-v0.2.1 && git push origin zenith-client-v0.2.1
-   ```
+Antes de publicar nada, el workflow comprueba que:
 
-El trabajo comprueba que la versión de la etiqueta es la del manifiesto. Una versión ya publicada la rechaza el
-registro, así que no se puede sobrescribir nada.
+- el commit está en `main` y su CI completo (`ci.yml`) terminó en verde;
+- la versión de la etiqueta es la del manifiesto;
+- las cuatro versiones del motor coinciden.
+
+Una versión que ya está en su registro se salta, así que repetir una ejecución no rompe nada. Cada trabajo que
+publica corre en el entorno `release`, que pide aprobación. Al terminar, cada paquete publicado tiene su etiqueta y
+una GitHub Release con su sección del CHANGELOG. `zenith` sube además la imagen firmada a GHCR.
+
+### Lo que hay que configurar una vez
+
+- **Entorno `release`:** en Settings → Environments, crearlo con un revisor obligatorio (yo) y limitarlo a `main` y a
+  las etiquetas `*-v*`. Si no existe, GitHub lo crea solo en la primera ejecución, **sin protección**.
+- **JSR:** los dos paquetes ya están enlazados a este repositorio (se publicaron así el 2026-11-19). Un paquete nuevo
+  se enlaza en jsr.io → paquete → Settings → GitHub repository.
+- **npm:** en npmjs.com, en cada paquete (`@zuccadev-labs/zenith-client` y `@zuccadev-labs/create-zenith`), Settings →
+  Trusted publishing → GitHub Actions, con `zuccadev-labs/Zenith`, el workflow `release.yml` y el entorno `release`.
+  No hace falta ningún token. Las versiones de npm que hay hoy no salieron de este workflow, así que está sin probar.
+- **GHCR:** el paquete `zenith-backend` nace privado: hay que hacerlo público tras la primera publicación.
 
 ## Documentos
 
