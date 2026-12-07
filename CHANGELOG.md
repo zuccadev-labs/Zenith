@@ -66,6 +66,17 @@
 
 ### Added
 
+- `apps` piece (off by default): the catalogue of apps and releases per platform and channel as Cloud Code functions
+  (`listApps`, `getApp`, `listAppReleases`, `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
+  `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable per-computer bucket, a minimum version and
+  yanking. Reading needs a session; publishing needs `apps.publishers` (`superadmin`, `developer`). It is syncbin's
+  market index.
+- `devices` piece (off by default, requires `apps`): each user's computers with their own `dvt_` token (only its
+  sha256 is stored) and remote update orders (`registerDevice`, `revokeDevice`, `listMyDevices`, `deviceHeartbeat`,
+  `pullUpdateCommands`, `reportUpdateCommand`, `listUpdateCommands`, `requestAppUpdate`, `cancelUpdateCommand`):
+  pending → delivered (with the release resolved from the catalogue) → running → succeeded, failed or rolled back.
+- `getCurrentUser` (authFunctions) also returns the user's fields at the root of `result`, next to `user`.
+
 - `authFunctions` piece (off by default): `loginUser`, `getCurrentUser`, `logoutUser` and `requestPasswordReset` as
   Cloud Code functions over Zenith's own users and sessions, for clients that only call `/functions` (engine-auth's
   `parse` provider). `user` comes as `{objectId, username, email, fullName, active, roles}`; Parse codes are kept

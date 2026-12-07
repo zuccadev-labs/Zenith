@@ -61,7 +61,14 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "externalStores",
   "admin",
   "authFunctions",
+  "apps",
+  "devices",
 ];
+
+/** Optional pieces that cannot start without others (the catalogue's `requires`): turned on with them. */
+export const FEATURE_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
+  devices: ["apps"],
+};
 
 /** Marker in the front matter of every generated page; only marked pages are replaced or removed. */
 export const GENERATED_MARK = "generado: zen generate docs";
@@ -320,8 +327,14 @@ export function buildApiReference(generate: SpecGenerator, cfg: ReferenceConfig)
     const baseOps = operationKeys(spec);
     for (const key of OPTIONAL_FEATURES) {
       if (baseFeatures[key] === true) continue;
-      const one = generate({ ...base, features: { ...baseFeatures, [key]: true } }, options);
-      for (const op of operationKeys(one)) if (!baseOps.has(op)) optional.set(op, key);
+      const deps = Object.fromEntries((FEATURE_DEPENDENCIES[key] ?? []).map((d) => [d, true]));
+      const one = generate(
+        { ...base, features: { ...baseFeatures, ...deps, [key]: true } },
+        options,
+      );
+      for (const op of operationKeys(one)) {
+        if (!baseOps.has(op) && !optional.has(op)) optional.set(op, key);
+      }
     }
     const all = Object.fromEntries(OPTIONAL_FEATURES.map((k) => [k, true]));
     spec = generate({ ...base, features: { ...baseFeatures, ...all } }, options);

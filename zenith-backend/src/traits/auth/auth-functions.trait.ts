@@ -6,7 +6,8 @@
  * `/users/me`; nothing new is stored.
  *
  * - **`loginUser {username, password}`** → `{sessionToken, user}`. `username` may be the username or the email.
- * - **`getCurrentUser {}`**, with the session → `{user}`.
+ * - **`getCurrentUser {}`**, with the session → the user's fields, also under `user` (`{objectId, …, user}`): some
+ *   clients read the root (syncbin), others `user` (engine-auth).
  * - **`logoutUser {sessionToken}`** → `{ok: true}`; an unknown session is not an error (best effort).
  * - **`requestPasswordReset {email}`** → 141 while engine-auth offers no reset, which such clients read as "not
  *   available" rather than as a sent e-mail.
@@ -75,7 +76,8 @@ export const AuthFunctionsTrait = createTraitDescriptor({
         throw new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
       }
       const { sessionToken: _s, ...profile } = await users().getCurrentUser(token);
-      return { user: await shape(profile) };
+      const user = await shape(profile);
+      return { ...user, user };
     }, { requireUser: true });
 
     cloud.define("logoutUser", async (req: any) => {

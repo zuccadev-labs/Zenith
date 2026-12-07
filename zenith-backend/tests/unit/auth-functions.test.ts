@@ -84,6 +84,8 @@ Deno.test("authFunctions: getCurrentUser reads the session header; logoutUser is
   const { call, loggedOut } = setup();
   const me = await call("getCurrentUser", {}, { "x-parse-session-token": "r:tok" }) as any;
   assertEquals([me.user.objectId, me.user.active, me.user.sessionToken], ["u1", false, undefined]);
+  // The same fields at the root, for clients that read them there (syncbin).
+  assertEquals([me.objectId, me.username, me.roles], ["u1", "ana", ["superadmin"]]);
   assertEquals((await assertRejects(() => call("getCurrentUser", {}), ZenithError)).code, 209);
   assertEquals(await call("logoutUser", { sessionToken: "r:tok" }), { ok: true });
   assertEquals(loggedOut, ["r:tok"]);

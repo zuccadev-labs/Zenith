@@ -196,6 +196,11 @@ export interface ZenithConfig {
     readonly allowedIps?: string[];
   };
 
+  /** App catalogue (features.apps): `_Role` names that may create apps and publish releases. */
+  readonly apps?: { readonly publishers?: string[] };
+  /** Computers and update orders (features.devices): `_Role` names that act on every user's computers. */
+  readonly devices?: { readonly managers?: string[] };
+
   /** MCP server (features.mcp, ADR-022): origins a browser may call from, and what `initialize` says. */
   readonly mcp?: {
     readonly allowedOrigins?: string[];

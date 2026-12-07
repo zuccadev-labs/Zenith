@@ -212,11 +212,17 @@ Deno.test("feature catalog: each optional feature can be turned off alone and th
   try {
     for (const e of FEATURE_CATALOG.filter((x) => !x.required)) {
       const key = e.feature ?? e.id;
+      // The pieces that require this one go off with it (devices needs apps).
+      const dependents = Object.fromEntries(
+        FEATURE_CATALOG.filter((x) => x.requires?.includes(e.id)).map((
+          x,
+        ) => [x.feature ?? x.id, false]),
+      );
       const config = {
         appId: "a",
         masterKey: "m",
         topology: ALL_TOPOLOGY,
-        features: { ...allOn, [key]: false },
+        features: { ...allOn, ...dependents, [key]: false },
       } as never;
       const features = selectFeatures(FEATURE_CATALOG, config, quiet);
       assert(!features.some((f) => (f.feature ?? f.id) === key), `${e.id} is off`);
