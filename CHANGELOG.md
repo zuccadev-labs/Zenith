@@ -9,6 +9,11 @@
 
 ### Security
 
+- The lab's example environment (`lab-infra/.env.example`) carried the lab's real passwords and keys, and
+  `lab-infra/docker/docker-compose.yml` fell back to written default passwords for SurrealDB, Qdrant and EMQX. The
+  example now holds `CHANGE_ME`, compose requires those variables, `tools/check-env-examples.sh` (pre-push and CI)
+  fails on a value in an example's secret, and `lab-infra/rotate-secrets.sh` rotates them on the lab VM.
+
 - `/classes` writes check the CLP's `addField`: a caller that is not the master key can no longer store a field the
   class's schema does not declare when `addField` does not allow it (403, code 119, on create and update). Before,
   nothing checked it, so a user who could create wrote any field into the object. For anonymous callers `addField`
