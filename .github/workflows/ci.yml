@@ -121,11 +121,13 @@ jobs:
   # - ZUTOOL_DEPLOY_KEY, of devzucca/zutool, for the checkout;
   # - ENGINES_DEPLOY_KEY, of zuccadev-labs/engines, for cargo: zutool takes zutool-core, engine-kit and
   #   zutool-capture from there as a git dependency at a tag.
+  # Dependabot runs get no repository secrets, so the job is skipped on its pull requests (the run on main after the
+  # merge still covers it).
   e2e-engine-auth:
     name: e2e (engine-auth, MongoDB)
     runs-on: ubuntu-24.04
     needs: engine
-    if: vars.ZUTOOL_E2E == 'true'
+    if: vars.ZUTOOL_E2E == 'true' && github.actor != 'dependabot[bot]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
