@@ -21,6 +21,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Da una licencia](#post-admin-licenses)                                         | `POST /admin/licenses`                              | Usuario |
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                | `PUT /admin/licenses/{id}`                          | Usuario |
 | [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                   | `GET /admin/licenses/apps`                          | Usuario |
+| [Lista los roles asignables y sus usuarios](#get-admin-roles)                   | `GET /admin/roles`                                  | Usuario |
+| [Da un rol asignable a un usuario](#post-admin-roles-role-users)                | `POST /admin/roles/{role}/users`                    | Usuario |
+| [Quita un rol asignable a un usuario](#delete-admin-roles-role-users-userid)    | `DELETE /admin/roles/{role}/users/{userId}`         | Usuario |
 | [Lista los clientes](#get-admin-tenants)                                        | `GET /admin/tenants`                                | Usuario |
 | [Crea un cliente](#post-admin-tenants)                                          | `POST /admin/tenants`                               | Usuario |
 | [Lee un cliente](#get-admin-tenants-tenantid)                                   | `GET /admin/tenants/{tenantId}`                     | Usuario |
@@ -115,6 +118,78 @@ Para usuarios con el rol de administrador (admin.role); ejecuta GET /licenses/ap
 
 ```bash
 curl "http://localhost:1337/admin/licenses/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los roles asignables y sus usuarios {#get-admin-roles}
+
+`GET /admin/roles`
+
+**Acceso:** usuario con sesión.
+
+Roles asignables (admin.assignableRoles, por defecto developer); nunca superadmin.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/roles" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Da un rol asignable a un usuario {#post-admin-roles-role-users}
+
+`POST /admin/roles/{role}/users`
+
+**Acceso:** usuario con sesión.
+
+Roles asignables (admin.assignableRoles, por defecto developer); nunca superadmin.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `role` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/roles/<role>/users" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Quita un rol asignable a un usuario {#delete-admin-roles-role-users-userid}
+
+`DELETE /admin/roles/{role}/users/{userId}`
+
+**Acceso:** usuario con sesión.
+
+Roles asignables (admin.assignableRoles, por defecto developer); nunca superadmin.
+
+**Parámetros**
+
+| Nombre   | En   | Tipo     | Requerido | Descripción            |
+| -------- | ---- | -------- | --------- | ---------------------- |
+| `role`   | ruta | `string` | Sí        |                        |
+| `userId` | ruta | `string` | Sí        | Ejemplo: `uWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/roles/<role>/users/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

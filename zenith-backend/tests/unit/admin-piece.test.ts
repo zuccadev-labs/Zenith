@@ -160,3 +160,59 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
     }
   }
 });
+
+Deno.test("admin roles: a superadmin grants and takes away developer, never superadmin; members are listed", async () => {
+  const { RestCrudTrait } = await import("../../src/traits/rest/crud.trait.ts");
+  const { queryDb, cloudStub, schemaOf } = await import("./_query_db.ts");
+  const db = queryDb({
+    _User: [{ objectId: "u7", username: "dev7", email: "dev7@example.test", sessionToken: "x" }],
+  });
+  const crudCaps = (RestCrudTrait as any).create({
+    traits: { db, schema: schemaOf({}), cloud: cloudStub() },
+  });
+  const caps = (AdminTrait as any).create({ traits: { "crud-routes": crudCaps["crud-routes"] } });
+  caps.admin.configure({});
+  const router = new ZenithRouter();
+  for (const r of caps["admin-routes"]) router.on(r.method, r.path, r.handler, r.access, r.scope);
+  const dispatch = router.dispatch();
+  const call = async (ctx: any, method: string, path: string, body?: unknown) => {
+    const res = await dispatch(
+      new Request(`http://api.test${path}`, {
+        method,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      ctx,
+    ).catch((e) =>
+      Response.json((e as ZenithError).toJSON(), { status: (e as ZenithError).httpStatus })
+    );
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assertEquals(
+      (await call(admin(), "POST", "/admin/roles/developer/users", { userId: "u7" })).status,
+      201,
+    );
+    const listed = await call(admin(), "GET", "/admin/roles");
+    assertEquals(listed.body.results, [{
+      name: "developer",
+      users: [{ objectId: "u7", username: "dev7", email: "dev7@example.test" }],
+    }]);
+    const escalate = await call(admin(), "POST", "/admin/roles/superadmin/users", { userId: "u7" });
+    assertEquals([escalate.status, escalate.body.code], [403, 119]);
+    assertEquals(
+      (await call(admin(), "POST", "/admin/roles/developer/users", { userId: "nadie" })).status,
+      404,
+    );
+    const plain = admin({ auth: { userId: "u2", roles: ["developer"] } } as never);
+    assertEquals(
+      (await call(plain, "POST", "/admin/roles/developer/users", { userId: "u2" })).status,
+      403,
+    );
+    assertEquals((await call(admin(), "DELETE", "/admin/roles/developer/users/u7")).status, 200);
+    assertEquals((await call(admin(), "GET", "/admin/roles")).body.results[0].users, []);
+  } finally {
+    console.log = log;
+  }
+});

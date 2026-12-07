@@ -27,6 +27,11 @@ export interface AdminConfig {
   readonly role?: string;
   /** IP addresses or CIDR ranges allowed to call `/admin/…`. Default: any. */
   readonly allowedIps?: string[];
+  /**
+   * `_Role` names an administrator may grant or take away from `/admin/roles` (default `developer`). The admin role
+   * itself and `superadmin` are never in it: naming administrators stays a master-key operation.
+   */
+  readonly assignableRoles?: string[];
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -157,6 +162,7 @@ export const AdminTrait = createTraitDescriptor({
   create: (deps: Record<string, any>) => {
     let role = "superadmin";
     let allowedIps: string[] = [];
+    let assignable: string[] = ["developer"];
 
     const audit = (fields: Record<string, unknown>) =>
       console.log(JSON.stringify({
@@ -250,6 +256,201 @@ export const AdminTrait = createTraitDescriptor({
       },
     }));
 
+    // ── Roles an administrator may grant: through the /classes routes with master rights, so the role caches are
+    // refreshed as for any other write.
+    const crud = async (
+      ctx: any,
+      method: string,
+      path: string,
+      params: Record<string, string>,
+      query = "",
+      body?: unknown,
+    ) => {
+      const list = deps.traits?.["crud-routes"] as any[] | undefined;
+      const target = list?.find((x) => x.method === method && x.path === path);
+      if (!target) throw deny(404, ZenithErrorCode.SCRIPT_FAILED, "The rest piece is off.");
+      const concrete = path.replace(/:(\w+)/g, (_m, k) => encodeURIComponent(params[k]));
+      const res: Response = await target.handler(
+        new Request(`http://admin.internal${concrete}${query}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        }),
+        { ...ctx, masterKey: true, params },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw deny(res.status, json.code ?? ZenithErrorCode.SCRIPT_FAILED, json.error ?? "Failed.");
+      }
+      return json;
+    };
+    const q = (where: unknown, extra = "") =>
+      `?where=${encodeURIComponent(JSON.stringify(where))}${extra}`;
+    const roleDoc = async (ctx: any, name: string) =>
+      (await crud(ctx, "GET", "/classes/:className", { className: "_Role" }, q({ name }))).results
+        ?.[0] ?? null;
+    const membersOf = async (ctx: any, roleId: string) =>
+      ((await crud(
+        ctx,
+        "GET",
+        "/classes/:className",
+        { className: "_User" },
+        q({
+          $relatedTo: {
+            object: { __type: "Pointer", className: "_Role", objectId: roleId },
+            key: "users",
+          },
+        }, "&limit=1000"),
+      )).results ?? []).map((u: any) => ({
+        objectId: u.objectId,
+        username: u.username ?? null,
+        email: u.email ?? null,
+      }));
+    const assignableName = (name: unknown): string => {
+      const n = typeof name === "string" ? name : "";
+      if (!assignable.includes(n) || n === role || n === "superadmin") {
+        throw deny(
+          403,
+          ZenithErrorCode.OPERATION_FORBIDDEN,
+          `Role "${n}" is not assignable from /admin.`,
+        );
+      }
+      return n;
+    };
+    const userRef = (userId: string) => ({
+      __type: "Pointer",
+      className: "_User",
+      objectId: userId,
+    });
+    const guarded = (
+      method: "GET" | "POST" | "DELETE",
+      path: string,
+      summary: string,
+      run: (req: Request, ctx: any, by: string) => Promise<unknown>,
+      status = 200,
+    ) => ({
+      method,
+      path,
+      access: "user" as const,
+      _openapi: {
+        tag: "Admin",
+        summary,
+        description:
+          `Roles asignables (admin.assignableRoles, por defecto developer); nunca ${"superadmin"}.`,
+      },
+      handler: async (req: Request, ctx: any) => {
+        let by: string;
+        try {
+          by = check(ctx);
+        } catch (e) {
+          audit({
+            "event.action": "admin.denied",
+            "event.outcome": "failure",
+            "user.id": ctx?.auth?.userId ?? null,
+            "client.ip": ctx?.clientIp ?? null,
+            "url.path": path,
+            "http.request.method": method,
+          });
+          throw e;
+        }
+        try {
+          const out = await run(req, ctx, by);
+          audit({
+            "event.action": `admin.${method.toLowerCase()}`,
+            "event.outcome": "success",
+            "user.id": by,
+            "client.ip": ctx?.clientIp ?? null,
+            "url.path": new URL(req.url).pathname,
+            "http.request.method": method,
+          });
+          return Response.json(out, { status });
+        } catch (e) {
+          audit({
+            "event.action": `admin.${method.toLowerCase()}`,
+            "event.outcome": "failure",
+            "user.id": by,
+            "client.ip": ctx?.clientIp ?? null,
+            "url.path": new URL(req.url).pathname,
+            "http.request.method": method,
+          });
+          throw e;
+        }
+      },
+    });
+    const roleRoutes = [
+      guarded(
+        "GET",
+        "/admin/roles",
+        "Lista los roles asignables y sus usuarios",
+        async (_req, ctx) => {
+          const results = [];
+          for (const name of assignable.filter((n) => n !== role && n !== "superadmin")) {
+            const r = await roleDoc(ctx, name);
+            results.push({ name, users: r ? await membersOf(ctx, r.objectId) : [] });
+          }
+          return { results };
+        },
+      ),
+      guarded(
+        "POST",
+        "/admin/roles/:role/users",
+        "Da un rol asignable a un usuario",
+        async (req, ctx) => {
+          const name = assignableName(ctx?.params?.role);
+          const body = await req.json().catch(() => ({}));
+          if (typeof body.userId !== "string" || !body.userId) {
+            throw deny(400, ZenithErrorCode.VALIDATION_ERROR, "userId is required.");
+          }
+          await crud(ctx, "GET", "/classes/:className/:objectId", {
+            className: "_User",
+            objectId: body.userId,
+          });
+          const add = { __op: "AddRelation", objects: [userRef(body.userId)] };
+          const r = await roleDoc(ctx, name);
+          if (r) {
+            await crud(
+              ctx,
+              "PUT",
+              "/classes/:className/:objectId",
+              { className: "_Role", objectId: r.objectId },
+              "",
+              { users: add },
+            );
+          } else {
+            await crud(ctx, "POST", "/classes/:className", { className: "_Role" }, "", {
+              name,
+              ACL: {},
+              users: add,
+            });
+          }
+          return { ok: true, role: name, userId: body.userId };
+        },
+        201,
+      ),
+      guarded(
+        "DELETE",
+        "/admin/roles/:role/users/:userId",
+        "Quita un rol asignable a un usuario",
+        async (_req, ctx) => {
+          const name = assignableName(ctx?.params?.role);
+          const r = await roleDoc(ctx, name);
+          if (r) {
+            await crud(
+              ctx,
+              "PUT",
+              "/classes/:className/:objectId",
+              { className: "_Role", objectId: r.objectId },
+              "",
+              {
+                users: { __op: "RemoveRelation", objects: [userRef(String(ctx.params.userId))] },
+              },
+            );
+          }
+          return { ok: true, role: name, userId: ctx.params.userId };
+        },
+      ),
+    ];
+
     return {
       admin: {
         configure: (c: AdminConfig = {}) => {
@@ -258,10 +459,15 @@ export const AdminTrait = createTraitDescriptor({
           }
           role = c.role?.trim() ?? "superadmin";
           allowedIps = [...(c.allowedIps ?? [])];
+          if (c.assignableRoles !== undefined) {
+            assignable = c.assignableRoles.map(String).filter((n) =>
+              n && n !== role && n !== "superadmin"
+            );
+          }
         },
         role: () => role,
       },
-      "admin-routes": routes,
+      "admin-routes": [...routes, ...roleRoutes],
     };
   },
 });

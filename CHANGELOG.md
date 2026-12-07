@@ -66,6 +66,10 @@
 
 ### Added
 
+- `/admin/roles` (admin piece): an administrator lists, grants and takes away the roles in `admin.assignableRoles`
+  (default `developer`, the catalogue's publishers), through the `/classes` routes so role caches refresh. The admin
+  role and `superadmin` are never assignable there.
+
 - `apps` piece (off by default): the catalogue of apps and releases per platform and channel as Cloud Code functions
   (`listApps`, `getApp`, `listAppReleases`, `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
   `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable per-computer bucket, a minimum version and
