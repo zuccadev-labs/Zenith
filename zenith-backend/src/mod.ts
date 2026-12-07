@@ -659,6 +659,12 @@ export async function createZenithApp(
     (engineCaps["admin"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.admin ?? {},
     );
+    (engineCaps["apps-catalog"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.apps ?? {},
+    );
+    (engineCaps["devices"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.devices ?? {},
+    );
     const stores = engineCaps["external-stores"] as
       | { configure?: (s: unknown) => Promise<string[]> }
       | undefined;
