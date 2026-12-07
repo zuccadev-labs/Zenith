@@ -13,10 +13,10 @@ procedencia. Un proyecto, como el backend de producción, depende de la versión
 
 | Paquete                        | Versión | Registro | Carpeta           | Etiqueta de publicación |
 | ------------------------------ | ------- | -------- | ----------------- | ----------------------- |
-| `@zuccadev-labs/zenith`        | 0.2.0   | JSR      | `zenith-backend/` | `zenith-v*`             |
-| `@zuccadev-labs/zenith-cli`    | 0.3.0   | JSR      | `zenith-cli/`     | `zenith-cli-v*`         |
-| `@zuccadev-labs/zenith-client` | 0.2.0   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
-| `@zuccadev-labs/create-zenith` | 0.1.0   | npm      | `create-zenith/`  | `create-zenith-v*`      |
+| `@zuccadev-labs/zenith`        | 0.3.0   | JSR      | `zenith-backend/` | `zenith-v*`             |
+| `@zuccadev-labs/zenith-cli`    | 0.4.0   | JSR      | `zenith-cli/`     | `zenith-cli-v*`         |
+| `@zuccadev-labs/zenith-client` | 0.3.0   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
+| `@zuccadev-labs/create-zenith` | 0.1.1   | npm      | `create-zenith/`  | `create-zenith-v*`      |
 
 Todas salieron el 2026-11-19. Ese día, antes de las de la tabla, también se publicaron `@zuccadev-labs/zenith` 0.1.0
 y `@zuccadev-labs/zenith-cli` 0.2.0 en JSR, y `0.0.0-stage` de `@zuccadev-labs/zenith-client` y de
