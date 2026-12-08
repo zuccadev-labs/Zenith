@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+## [0.3.2] — 2026-12-08
+
+### Changed
+
+- `zen` 0.4.2: new projects depend on the engine `^0.3.2`. `@zuccadev-labs/zenith-client` 0.4.0.
+
 ### Added
 
 - A signed-in user who picks a customer with `Zen-Tenant-Id` carries their role in it in
