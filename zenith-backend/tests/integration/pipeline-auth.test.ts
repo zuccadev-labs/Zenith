@@ -25,7 +25,7 @@ import { internalTokenPolicy, signInternalToken } from "../../src/security/inter
 import { ApiKeyManager } from "../../src/security/api-keys/manager.ts";
 import { InMemoryStore } from "../../src/security/api-keys/store.ts";
 import { PerKeyRateLimiter } from "../../src/security/api-keys/middleware.ts";
-import { bootstrapApiKey } from "../../src/security/api-keys/bootstrap.ts";
+import { bootstrapApiKey, bootstrapModeFromEnv } from "../../src/security/api-keys/bootstrap.ts";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -366,9 +366,9 @@ Deno.test("integration - signature vieja (string, string, []) sigue funcionando"
 
 // ─── Tests: Bootstrap ──────────────────────────────────────────────────────
 
-Deno.test("integration - bootstrap: crea sk_live automáticamente en dev si no hay keys", async () => {
+Deno.test("integration - bootstrap: crea sk_live en dev si no hay keys (mode print)", async () => {
   const rig = await newRig();
-  const result = await bootstrapApiKey(rig.manager, { appId: "freshApp" });
+  const result = await bootstrapApiKey(rig.manager, { appId: "freshApp", mode: "print" });
   assertEquals(result.created, true);
   assertExists(result.plaintext);
   assertStringIncludes(result.plaintext, "sk_live_");
@@ -415,12 +415,49 @@ Deno.test("integration - bootstrap: si ya hay key, no crea otra (idempotente)", 
     createdBy: "test",
   });
 
-  const result = await bootstrapApiKey(rig.manager, { appId: "existing" });
+  const result = await bootstrapApiKey(rig.manager, { appId: "existing", mode: "print" });
   assertEquals(result.created, false);
   assertExists(result.keyId);
 
   const keys = await rig.manager.listByApp("existing");
   assertEquals(keys.length, 1); // solo la original
+});
+
+Deno.test("integration - bootstrap: auto without a terminal creates and prints nothing", async () => {
+  // deno test's stdout is not a terminal, like CI, containers and e2e runs.
+  if (Deno.stdout.isTerminal()) return;
+  const rig = await newRig();
+  const result = await bootstrapApiKey(rig.manager, { appId: "ciApp", mode: "auto" });
+  assertEquals(result.created, false);
+  assertEquals(result.plaintext, undefined);
+  assertStringIncludes(result.message, "ZENITH_BOOTSTRAP_KEY=print");
+  assertEquals((await rig.manager.listByApp("ciApp")).length, 0);
+});
+
+Deno.test("integration - bootstrap: off never creates a key", async () => {
+  const rig = await newRig();
+  const result = await bootstrapApiKey(rig.manager, { appId: "offApp", mode: "off" });
+  assertEquals(result.created, false);
+  assertEquals((await rig.manager.listByApp("offApp")).length, 0);
+});
+
+Deno.test("integration - bootstrap: ZENITH_BOOTSTRAP_KEY picks the mode", async () => {
+  const original = Deno.env.get("ZENITH_BOOTSTRAP_KEY");
+  try {
+    for (
+      const [value, mode] of [["", "auto"], ["print", "print"], ["OFF", "off"], ["loud", "auto"]]
+    ) {
+      if (value) Deno.env.set("ZENITH_BOOTSTRAP_KEY", value);
+      else Deno.env.delete("ZENITH_BOOTSTRAP_KEY");
+      assertEquals(bootstrapModeFromEnv(), mode);
+    }
+    Deno.env.set("ZENITH_BOOTSTRAP_KEY", "off");
+    const rig = await newRig();
+    assertEquals((await bootstrapApiKey(rig.manager, { appId: "envOff" })).created, false);
+  } finally {
+    if (original === undefined) Deno.env.delete("ZENITH_BOOTSTRAP_KEY");
+    else Deno.env.set("ZENITH_BOOTSTRAP_KEY", original);
+  }
 });
 
 // ─── Tests: appId propagation ──────────────────────────────────────────────

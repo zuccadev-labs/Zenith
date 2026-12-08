@@ -285,10 +285,19 @@ Zenith.initialize({ appId: "miapp", serverURL: "https://api.example.com", restAp
 ```
 
 :::tip[La key de arranque]
-Fuera del modo producción, si la app no tiene ninguna key activa, el servidor crea una al arrancar y la imprime una
-sola vez: `sk_live_…`, con scope `*`, válida 24 horas y solo desde `127.0.0.1` y `::1`. Sirve para empezar; después
-crea una key propia y revoca esta.
-:::
+Fuera del modo producción, si la app no tiene ninguna key activa y la salida es una terminal, el servidor crea una al
+arrancar y la imprime una sola vez: `sk_live_…`, con scope `*`, válida 24 horas y solo desde `127.0.0.1` y `::1`.
+Sirve para empezar; después crea una key propia y revoca esta.
+
+Sin terminal (pruebas, CI, contenedores) no la crea, porque acabaría en un log: avisa en una línea de cómo crear una.
+`ZENITH_BOOTSTRAP_KEY` cambia el comportamiento:
+
+| Valor            | Qué hace                                        |
+| ---------------- | ----------------------------------------------- |
+| `auto` (defecto) | La crea e imprime solo si la salida es terminal |
+| `print`          | La crea e imprime aunque no haya terminal       |
+| `off`            | No la crea nunca                                |
+| :::              |                                                 |
 
 ### Tipos
 
