@@ -35,6 +35,11 @@ updates:
     cooldown: { default-days: 1 }
     groups:
       lab-images: { patterns: ["*"] }
+    # A new PostgreSQL major does not start on the previous major's data (pg_upgrade or dump/restore): it is moved
+    # on purpose, with the lab's data migrated, not by Dependabot.
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"

@@ -60,7 +60,7 @@ services:
   #     CLI: surreal sql --conn http://localhost:58000 --user root --pass zenithlab
   # ──────────────────────────────────────────────────────────
   zenith-surrealdb:
-    image: surrealdb/surrealdb:v4.0.1
+    image: surrealdb/surrealdb:v4.0.2
     container_name: zenith-surrealdb
     command: start --log trace --user root --pass ${SURREAL_PASS:?set SURREAL_PASS in .env} rocksdb:/data/surreal.db
     ports:
@@ -494,7 +494,7 @@ services:
       - zenith-net
 
   zenith-postal:
-    image: ghcr.io/postalserver/postal:3.4.0
+    image: ghcr.io/postalserver/postal:3.5.0
     container_name: zenith-postal
     depends_on:
       zenith-postal-mariadb:
@@ -518,7 +518,7 @@ services:
       - zenith-net
 
   zenith-postal-worker:
-    image: ghcr.io/postalserver/postal:3.4.0
+    image: ghcr.io/postalserver/postal:3.5.0
     container_name: zenith-postal-worker
     depends_on:
       zenith-postal-mariadb:
