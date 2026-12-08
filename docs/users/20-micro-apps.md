@@ -52,7 +52,8 @@ Cada petición pertenece a un cliente, y Zenith lo decide sin fiarse de lo que d
   403.
 - **Un usuario con sesión** elige cliente con la cabecera `Zen-Tenant-Id`, y Zenith comprueba que es miembro
   (`zen tenants member --id acme --user <userId>`). Su rol en ese cliente llega a Cloud Code en
-  `req.principal.tenantRole` (`member` si no se dio otro), sin consultar `_TenantMember` con la master key.
+  `req.principal.tenantRole` (`member` si no se dio otro), sin consultar `_TenantMember` con la master key. El SDK de
+  cliente la envía con `Zenith.initialize({ …, tenantId })` o `Zenith.setTenant("acme")`.
 - **Un token del proveedor de identidad del cliente** (Keycloak, Entra ID, Auth0, Okta…) vale en las rutas
   `/t/<cliente>/…`. Ver [Agentes por MCP](#4-agentes-por-mcp).
 - **Con la master key**, la cabecera dice el cliente.

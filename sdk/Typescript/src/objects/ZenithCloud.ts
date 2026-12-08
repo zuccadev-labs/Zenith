@@ -1,4 +1,5 @@
 import { RESTController } from "../rest/RESTController.js";
+import type { RequestOptions } from "../rest/RESTController.js";
 
 export class ZenithCloud {
   /**
@@ -8,7 +9,7 @@ export class ZenithCloud {
   public static async run(
     functionName: string,
     params?: Record<string, any>,
-    options?: { useMasterKey?: boolean, sessionToken?: string }
+    options?: RequestOptions
   ): Promise<any> {
     const res = await RESTController.request("POST", `/functions/${functionName}`, params, options);
     return res.result;

@@ -13,6 +13,9 @@
 - A signed-in user who picks a customer with `Zen-Tenant-Id` carries their role in it in
   `req.principal.tenantRole` (`_TenantMember.role`, `member` by default), so Cloud Code no longer reads
   `_TenantMember` with the master key. The tenant piece exposes `memberRole(tenantId, userId)`.
+- `@zuccadev-labs/zenith-client`: the customer (tenant) goes as `Zen-Tenant-Id` on every REST request, from
+  `initialize({ tenantId })`, `Zenith.setTenant()` or per call (`{ tenantId }`); `RESTController` and
+  `RequestOptions` are exported for routes the SDK does not wrap.
 
 ### Security
 
