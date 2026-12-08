@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.3.1] — 2026-12-08
+
 ### Added
 
 - Apps catalogue audit trail: every change to an app or release appends an
