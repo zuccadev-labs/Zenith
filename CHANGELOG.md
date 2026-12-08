@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Added
+
+- `@zuccadev-labs/zenith-client`: the customer (tenant) goes as `Zen-Tenant-Id` on every REST request, from
+  `initialize({ tenantId })`, `Zenith.setTenant()` or per call (`{ tenantId }`); `RESTController` and
+  `RequestOptions` are exported for routes the SDK does not wrap.
+
 ## [0.3.1] — 2026-12-08
 
 ### Changed

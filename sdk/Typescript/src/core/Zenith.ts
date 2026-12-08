@@ -103,6 +103,20 @@ class ZenithCore {
     this.setSessionTokenAsync(token).catch(err => console.error("[Zenith] Error setting session token:", err));
   }
 
+  /**
+   * EN: Chooses the customer (tenant) sent as `Zen-Tenant-Id` on the next requests; `null` sends none and
+   * `undefined` goes back to `initialize({ tenantId })`. LiveQuery is not scoped by customer yet.
+   */
+  public setTenant(tenantId: string | null | undefined): void {
+    this.ctx.tenantId = tenantId;
+  }
+
+  /** EN: The customer the next requests are sent for, if any. */
+  public get tenantId(): string | undefined {
+    if (this.ctx.tenantId === null) return undefined;
+    return this.ctx.tenantId ?? this.config?.tenantId;
+  }
+
   public get sessionToken(): string | undefined {
     return this.ctx.sessionToken;
   }

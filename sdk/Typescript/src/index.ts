@@ -1,6 +1,8 @@
 // ─── Core ─────────────────────────────────────────────────────────────────────
 export { Zenith } from "./core/Zenith.js";
 export { ZenithError, ZenithErrorCode } from "./core/ZenithError.js";
+export { RESTController } from "./rest/RESTController.js";
+export type { RequestOptions } from "./rest/RESTController.js";
 export type { ZenithConfig, ZenithContext } from "./types/ZenithConfig.js";
 export { ZenithStorage, WebStorageAdapter, MemoryStorageAdapter, CookieStorageAdapter } from "./core/StorageController.js";
 export type { StorageController } from "./core/StorageController.js";

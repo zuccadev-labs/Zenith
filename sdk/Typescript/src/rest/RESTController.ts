@@ -1,13 +1,20 @@
 import { Zenith } from "../core/Zenith.js";
 import { ZenithError } from "../core/ZenithError.js";
 
+/** EN: Per-request options. `tenantId` overrides the customer set with `initialize` or `Zenith.setTenant()`. */
+export interface RequestOptions {
+  useMasterKey?: boolean;
+  sessionToken?: string;
+  tenantId?: string;
+}
+
 export class RESTController {
   
   /**
    * EN: Authentication headers for a request (app id, key, session token), in both Parse and Zenith
    * spellings. Shared by request() and by the clients that need raw fetch (SSE, CSV, uploads).
    */
-  public static headers(options: { useMasterKey?: boolean, sessionToken?: string } = {}): Record<string, string> {
+  public static headers(options: RequestOptions = {}): Record<string, string> {
     const config = Zenith.getConfig();
     const context = Zenith.getContext();
 
@@ -38,6 +45,10 @@ export class RESTController {
       // Modern standard:
       headers["Authorization"] = `Bearer ${token}`;
     }
+
+    // Customer: per call, then Zenith.setTenant() (null = none), then initialize({ tenantId }).
+    const tenantId = options.tenantId ?? (context.tenantId === null ? undefined : context.tenantId ?? config.tenantId);
+    if (tenantId) headers["Zen-Tenant-Id"] = tenantId;
     return headers;
   }
 
@@ -49,7 +60,7 @@ export class RESTController {
     method: string,
     path: string,
     data?: any,
-    options: { useMasterKey?: boolean, sessionToken?: string } = {}
+    options: RequestOptions = {}
   ): Promise<any> {
     const config = Zenith.getConfig();
     const url = `${config.serverURL}${path.startsWith("/") ? path : `/${path}`}`;

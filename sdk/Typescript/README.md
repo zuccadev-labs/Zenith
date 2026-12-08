@@ -31,6 +31,20 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Customers (tenants)
+
+With the `multiTenant` piece, a user picks a customer with `Zen-Tenant-Id` and the server checks membership. The SDK
+sends it on every REST request (`/functions`, `/classes`…):
+
+```ts
+Zenith.initialize({ appId: "myapp", serverURL: "https://api.example.com", tenantId: "acme" });
+Zenith.setTenant("globex");                                 // switch customer; null sends none
+await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // or for one call only
+```
+
+`RESTController.request(method, path, data, { tenantId })` covers routes the SDK does not wrap. LiveQuery is not
+scoped by customer yet.
+
 ## What the server must allow first
 
 - **Classes:** `/classes/Todo` only accepts classes defined beforehand with `POST /schemas/Todo`

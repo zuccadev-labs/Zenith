@@ -31,6 +31,20 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Clientes (tenants)
+
+Con la pieza `multiTenant`, un usuario elige cliente con `Zen-Tenant-Id` y el servidor comprueba que es miembro. El
+SDK lo envía en todas las peticiones REST (`/functions`, `/classes`…):
+
+```ts
+Zenith.initialize({ appId: "myapp", serverURL: "https://api.example.com", tenantId: "acme" });
+Zenith.setTenant("globex");                                 // cambia de cliente; null no envía ninguno
+await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // o solo en una llamada
+```
+
+`RESTController.request(method, path, data, { tenantId })` sirve para las rutas que el SDK no envuelve. LiveQuery aún
+no separa por cliente.
+
 ## Lo que el servidor tiene que permitir antes
 
 - **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
