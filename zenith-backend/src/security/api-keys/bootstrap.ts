@@ -3,11 +3,15 @@
  *
  * Bootstrap de API keys al primer arranque.
  *
- * Comportamiento:
- *   - Dev: si no hay keys para la app, crea una `sk_live` con todos los scopes
- *     y la imprime en stdout con un banner loud (incluye "SAVE THIS NOW").
- *   - Prod: si no hay keys, NO crea nada — fuerza al operador a correr
- *     `zen api-keys create` explícitamente. Solo loggea una advertencia.
+ * Behaviour (ZENITH_BOOTSTRAP_KEY or `mode`):
+ *   - `auto` (default): outside production, if the app has no keys, create a
+ *     `sk_live` with every scope and print it with a banner, but only when
+ *     stdout is a terminal. Without a terminal (tests, CI, containers) the
+ *     secret would end up in a log, so nothing is created: one warning line,
+ *     without secrets, says how to create a key.
+ *   - `print`: create and print even without a terminal.
+ *   - `off`: never create one.
+ *   - Production: never created (unless `allowInProduction`), only a warning.
  *
  * La key bootstrap se persiste (su HASH, no el plaintext) en el store, igual
  * que cualquier otra. El plaintext solo se muestra una vez en stdout.
@@ -28,7 +32,30 @@ export interface BootstrapOptions {
   force?: boolean;
   /** Si true, también crea en producción (default: false) */
   allowInProduction?: boolean;
+  /** `auto`, `print` or `off`; defaults to ZENITH_BOOTSTRAP_KEY, then `auto`. */
+  mode?: BootstrapMode;
 }
+
+export type BootstrapMode = "auto" | "print" | "off";
+
+/** Reads ZENITH_BOOTSTRAP_KEY; an unknown value falls back to `auto` with a warning. */
+export const bootstrapModeFromEnv = (): BootstrapMode => {
+  const raw = (Deno.env.get("ZENITH_BOOTSTRAP_KEY") ?? "").trim().toLowerCase();
+  if (raw === "" || raw === "auto") return "auto";
+  if (raw === "print" || raw === "off") return raw;
+  console.warn(
+    `[Zenith Bootstrap] ZENITH_BOOTSTRAP_KEY=${raw} is not auto, print or off; using auto.`,
+  );
+  return "auto";
+};
+
+const stdoutIsTerminal = (): boolean => {
+  try {
+    return Deno.stdout.isTerminal();
+  } catch {
+    return false;
+  }
+};
 
 export interface BootstrapResult {
   /** Si se creó una key nueva */
@@ -95,7 +122,24 @@ export async function bootstrapApiKey(
     };
   }
 
-  // 3. Crear la key bootstrap
+  // 3. Printing the key without a terminal would leave it in a log: only on request.
+  const mode = opts.mode ?? bootstrapModeFromEnv();
+  if (mode === "off") {
+    return {
+      created: false,
+      keyId: "",
+      message: `Bootstrap key disabled (ZENITH_BOOTSTRAP_KEY=off).`,
+    };
+  }
+  if (mode === "auto" && !stdoutIsTerminal()) {
+    const msg =
+      `App '${opts.appId}' has no API keys. No bootstrap key was printed because stdout is not a ` +
+      `terminal; create one with 'zen api-keys create', or set ZENITH_BOOTSTRAP_KEY=print.`;
+    console.warn(`[Zenith Bootstrap] ${msg}`);
+    return { created: false, keyId: "", message: msg };
+  }
+
+  // 4. Crear la key bootstrap
   const result = await manager.create({
     appId: opts.appId,
     prefix: "sk",
@@ -118,7 +162,7 @@ export async function bootstrapApiKey(
     "system:bootstrap",
   );
 
-  // 4. Imprimir banner loud
+  // 5. Imprimir banner loud
   console.log(BANNER_TOP);
   console.log(`║   App:        ${opts.appId.padEnd(50)} ║`);
   console.log(`║   Key ID:     ${result.record.id.padEnd(50)} ║`);

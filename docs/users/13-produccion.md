@@ -33,18 +33,18 @@ Las opciones de cada destino están en [El comando zen](./19-cli-zen.md#zen-depl
 El binario de `zen compile` arranca en modo producción. Fuera de él, lo activas con `--mode=production` o con
 `ZENITH_MODE=production`.
 
-| Qué                          | En desarrollo                             | En producción                                       |
-| ---------------------------- | ----------------------------------------- | --------------------------------------------------- |
-| Cloud Code                   | Se importa de `cloud/` al arrancar        | El que `zen compile` enlazó en el binario           |
-| Plugins                      | Se comprueban y se importan de `plugins/` | Los del binario, comprobados al compilar            |
-| `plugins.lock.json`          | Opcional; si existe, se respeta           | Obligatorio si hay plugins `.ts` o `.js`            |
-| Un plugin alterado o roto    | Detiene el arranque                       | Detiene el arranque                                 |
-| Key de arranque (`sk_live_`) | Se crea si la app no tiene keys           | No se crea                                          |
-| RustFS sin credenciales      | Usa `admin`/`admin`, con un aviso         | Sin credenciales: el almacenamiento falla al usarse |
-| Límites de peticiones        | En memoria (`rateLimit.store: "memory"`)  | En MongoDB (`"mongo"`)                              |
-| Fan-out de LiveQuery         | Local (`liveQuery.fanout: "local"`)       | MongoDB (`"mongo"`)                                 |
-| `trustedProxies` vacío       | Nada                                      | Aviso al arrancar                                   |
-| Master key por HTTP          | Encendida, solo desde la máquina          | Encendida, con un aviso al arrancar                 |
+| Qué                          | En desarrollo                                          | En producción                                       |
+| ---------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Cloud Code                   | Se importa de `cloud/` al arrancar                     | El que `zen compile` enlazó en el binario           |
+| Plugins                      | Se comprueban y se importan de `plugins/`              | Los del binario, comprobados al compilar            |
+| `plugins.lock.json`          | Opcional; si existe, se respeta                        | Obligatorio si hay plugins `.ts` o `.js`            |
+| Un plugin alterado o roto    | Detiene el arranque                                    | Detiene el arranque                                 |
+| Key de arranque (`sk_live_`) | Si no hay keys y hay terminal (`ZENITH_BOOTSTRAP_KEY`) | No se crea                                          |
+| RustFS sin credenciales      | Usa `admin`/`admin`, con un aviso                      | Sin credenciales: el almacenamiento falla al usarse |
+| Límites de peticiones        | En memoria (`rateLimit.store: "memory"`)               | En MongoDB (`"mongo"`)                              |
+| Fan-out de LiveQuery         | Local (`liveQuery.fanout: "local"`)                    | MongoDB (`"mongo"`)                                 |
+| `trustedProxies` vacío       | Nada                                                   | Aviso al arrancar                                   |
+| Master key por HTTP          | Encendida, solo desde la máquina                       | Encendida, con un aviso al arrancar                 |
 
 Cambiar `cloud/` o un plugin exige compilar otra vez: el binario no lee la carpeta `plugins/` que tenga al lado.
 
