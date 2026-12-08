@@ -10,6 +10,11 @@
 
 ## [0.3.1] — 2026-12-08
 
+### Changed
+
+- `zen` 0.4.1: new projects depend on the engine `^0.3.1`, and `zen --version` reports the CLI's real
+  version (it said 0.3.0).
+
 ### Added
 
 - Apps catalogue audit trail: every change to an app or release appends an
