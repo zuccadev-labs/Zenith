@@ -126,8 +126,9 @@ export const TenantTrait = createTraitDescriptor({
       return tenant;
     };
 
-    const isMember = async (tenantId: string, userId: string) =>
-      !!(await db.findOne(MEMBER_CLASS, { tenantId, userId }));
+    /** The user's membership row in a customer, or null (its `role` goes to the principal). */
+    const membership = async (tenantId: string, userId: string) =>
+      await db.findOne(MEMBER_CLASS, { tenantId, userId }) as { role?: string } | null;
 
     /** The OAuth principal of a customer's token, or the reason it is refused. */
     const oauthPrincipal = async (
@@ -176,12 +177,17 @@ export const TenantTrait = createTraitDescriptor({
           if (isMaster(ctx)) {
             ctx.tenantId = asked;
           } else if (ctx.auth?.userId) {
-            if (!(await isMember(asked, ctx.auth.userId))) {
+            const member = await membership(asked, ctx.auth.userId);
+            if (!member) {
               return refuse(403, 119, "You are not a member of this tenant.");
             }
             ctx.tenantId = asked;
             if (ctx.principal?.kind === "user") {
-              ctx.principal = { ...ctx.principal, tenantId: asked };
+              ctx.principal = {
+                ...ctx.principal,
+                tenantId: asked,
+                tenantRole: member.role ?? "member",
+              };
             }
           } else if (inPath && !ctx.apiKey) {
             const token = bearerOf(g.req);
@@ -230,7 +236,12 @@ export const TenantTrait = createTraitDescriptor({
 
     const traitApi = {
       getTenant,
-      isMember,
+      isMember: async (tenantId: string, userId: string) => !!(await membership(tenantId, userId)),
+      /** The user's role in a customer (`member` by default), or null if not a member. */
+      memberRole: async (tenantId: string, userId: string) => {
+        const m = await membership(tenantId, userId);
+        return m ? m.role ?? "member" : null;
+      },
       /** Indexes of `_Tenant` and `_TenantMember`, once the database is connected (core/lifecycle.ts). */
       startBackground: () =>
         ensureIndexes(db, "tenant", [
