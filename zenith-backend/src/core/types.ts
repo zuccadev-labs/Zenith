@@ -345,6 +345,8 @@ export type ZenithPrincipal =
     readonly userId: string;
     readonly roles: readonly string[];
     readonly tenantId?: string;
+    /** The user's role in `tenantId` (`_TenantMember.role`, `member` by default), when a customer was chosen. */
+    readonly tenantRole?: string;
   }
   | {
     readonly kind: "apiKey";

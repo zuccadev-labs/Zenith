@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Added
+
+- A signed-in user who picks a customer with `Zen-Tenant-Id` carries their role in it in
+  `req.principal.tenantRole` (`_TenantMember.role`, `member` by default), so Cloud Code no longer reads
+  `_TenantMember` with the master key. The tenant piece exposes `memberRole(tenantId, userId)`.
+
 ## [0.3.1] — 2026-12-08
 
 ### Changed

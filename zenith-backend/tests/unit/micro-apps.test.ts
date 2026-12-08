@@ -307,6 +307,30 @@ Deno.test("customers' keys: tenant:admin creates keys within its scopes, under t
   );
 });
 
+Deno.test("customers: a member's role in the chosen customer reaches req.principal.tenantRole", async () => {
+  const e = await engine({ licenses: false, metering: false });
+  e.traits.cloud.define("who", (req: any) => req.principal ?? null, { requireUser: true });
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  await e.traits.tenant.addMember("acme", "u1", "admin");
+  await e.traits.tenant.addMember("acme", "u2");
+  const as = async (id: string) =>
+    (await (await e.call("POST", "/functions/who", {
+      headers: { "Zen-Tenant-Id": "acme" },
+      body: {},
+      ctx: { auth: { userId: id, roles: [] } },
+    })).json()).result;
+  const admin = await as("u1");
+  assertEquals([admin.kind, admin.userId, admin.tenantId, admin.tenantRole], [
+    "user",
+    "u1",
+    "acme",
+    "admin",
+  ]);
+  assertEquals((await as("u2")).tenantRole, "member");
+  assertEquals(await e.traits.tenant.memberRole("acme", "u1"), "admin");
+  assertEquals(await e.traits.tenant.memberRole("acme", "u9"), null);
+});
+
 Deno.test("customers: a suspended customer is refused; a member chooses its customer with Zen-Tenant-Id, a stranger cannot", async () => {
   const e = await engine({ licenses: false, metering: false });
   e.traits.cloud.define("whoami", (req: any) => req.tenantId ?? null, { requireUser: true });
