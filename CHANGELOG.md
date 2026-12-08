@@ -1,439 +1,638 @@
 # Zenith — API Changelog
 
-> **Convention:** [Semantic Versioning 2.0.0](https://semver.org/).
-> **Format:** `## [version] — YYYY-MM-DD`, then `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Deprecated`, `### Security`.
+> **Convention:** [Semantic Versioning 2.0.0](https://semver.org/). **Format:**
+> `## [version] — YYYY-MM-DD`, then `### Added`, `### Changed`, `### Fixed`,
+> `### Removed`, `### Deprecated`, `### Security`.
 
 ---
 
 ## Unreleased
 
+### Added
+
+- Apps catalogue audit trail: every change to an app or release appends an
+  `_AppEvent` (action, who, changed fields); releases record `publishedBy` and
+  `yankedBy`; `listAppEvents` reads the trail (publishers only).
+
 ## [0.3.0] — 2026-12-07
 
 ### Security
 
-- The lab's example environment (`lab-infra/.env.example`) carried the lab's real passwords and keys, and
-  `lab-infra/docker/docker-compose.yml` fell back to written default passwords for SurrealDB, Qdrant and EMQX. The
-  example now holds `CHANGE_ME`, compose requires those variables, `tools/check-env-examples.sh` (pre-push and CI)
-  fails on a value in an example's secret, and `lab-infra/rotate-secrets.sh` rotates them on the lab VM.
+- The lab's example environment (`lab-infra/.env.example`) carried the lab's
+  real passwords and keys, and `lab-infra/docker/docker-compose.yml` fell back
+  to written default passwords for SurrealDB, Qdrant and EMQX. The example now
+  holds `CHANGE_ME`, compose requires those variables,
+  `tools/check-env-examples.sh` (pre-push and CI) fails on a value in an
+  example's secret, and `lab-infra/rotate-secrets.sh` rotates them on the lab
+  VM.
 
-- `/classes` writes check the CLP's `addField`: a caller that is not the master key can no longer store a field the
-  class's schema does not declare when `addField` does not allow it (403, code 119, on create and update). Before,
-  nothing checked it, so a user who could create wrote any field into the object. For anonymous callers `addField`
-  is a write and needs `*` on purpose.
-- HSTS is sent behind a TLS-terminating proxy: a request from an address in `trustedProxies` with
-  `X-Forwarded-Proto: https` counts as HTTPS. Before, only the request URL counted, which is `http:` behind a proxy.
+- `/classes` writes check the CLP's `addField`: a caller that is not the master
+  key can no longer store a field the class's schema does not declare when
+  `addField` does not allow it (403, code 119, on create and update). Before,
+  nothing checked it, so a user who could create wrote any field into the
+  object. For anonymous callers `addField` is a write and needs `*` on purpose.
+- HSTS is sent behind a TLS-terminating proxy: a request from an address in
+  `trustedProxies` with `X-Forwarded-Proto: https` counts as HTTPS. Before, only
+  the request URL counted, which is `http:` behind a proxy.
 
-- `Zen-Tenant-Id` no longer sets the request's customer by itself: a key that belongs to a customer fixes it (a
-  header naming another is 403), master access may name one, and with `multiTenant` a signed-in user must be a
-  member.
-- LiveQuery: a `leave` caused by an ACL change no longer carries the object after the write (it leaked the fields
-  that made it private); it names the object only. The session recheck also refreshes the subscriber's roles.
-- `/classes` reads open to anonymous callers (see Changed) only return objects whose ACL grants `*` read, never
-  objects without an ACL, and anonymous writes need a CLP that grants `*` on purpose: the default CLP of
-  `POST /schemas` does not.
-- Master key: a request from a loopback socket that carries `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
-  `CF-Connecting-IP` or `True-Client-IP` is never local (a reverse proxy on the same host made every client local
-  when `trustedProxies` was empty). The static master key over HTTP is off by default in production mode and on in
-  development; `masterKeyOverHttp` / `ZENITH_MASTER_KEY_HTTP=on|off` changes it (turn it on briefly to create the
-  first API key). Production warns at boot while it is on and when `trustedProxies` is empty.
-- API keys are stored as SHA-256 of the secret bound to the key id, compared in constant time; Argon2id hashes of
-  existing keys still verify (at most two at a time) and are rewritten on their first good use. Failed key attempts
-  count per address (`keyfail:<ip>`); past 20 a minute, requests with a key get 429 before any verification.
-- Every request body is read up to a limit before the route runs: `maxBodyBytes` / `ZENITH_MAX_BODY_BYTES`, default
-  1 MiB, 413 with code 116. CSV import allows 10 MiB; file uploads keep `files.maxBytes`.
-- LiveQuery `$regex` accepts only literal text, optionally anchored with `^`/`$` (what `startsWith`, `endsWith` and
-  `contains` send), with `$options: "i"`, and matches it without a regex engine; fields over 1000 characters never
-  match. Other patterns are refused at subscribe time (102).
-- GraphQL counts root fields, depth and selected fields with fragments expanded (`... on Query { … }` ran any number
-  of CRUD calls), measuring each fragment once; at most 2000 fields per request (`MAX_FIELDS`).
-- Email: changing a channel's ACL or workspace now applies to all its threads and messages, a reused thread takes
-  the channel's current access, and a thread's messages are filtered by their own ACL. IMAP/SMTP hosts a user wrote
-  are resolved and checked again before each connection; adapters get the checked addresses in
-  `channel.resolvedHosts`. A failed fetch leaves the channel in `error`.
-- Calendar iCalendar feeds escape every value per RFC 5545 and fold lines; event writes refuse CR/LF in single-line
-  fields, an invalid `recurrence` (RRULE), a non-http(s) `meetingUrl` and attendees without a valid email.
-- A workspace invitation is accepted through the route only by the user whose `_User` email is the invited one.
-- `Zen-Internal-Token` requires `aud` (the Application ID) and `iss` (`zenith-internal`); `signInternalToken`
-  requires `appId` and adds `iss`, `jti` and `kid`. The server accepts the current key and, while rotating,
-  `previousPublicKey`, chosen by `kid`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on` makes each token single-use per process.
-- Unexpected errors no longer reach the client: `POST /functions/:name` answers 141 `Cloud function failed.` for an
-  error without a Parse code (a plain `Error` included), and the trait routes answer 500 code 1; the detail is
+- `Zen-Tenant-Id` no longer sets the request's customer by itself: a key that
+  belongs to a customer fixes it (a header naming another is 403), master access
+  may name one, and with `multiTenant` a signed-in user must be a member.
+- LiveQuery: a `leave` caused by an ACL change no longer carries the object
+  after the write (it leaked the fields that made it private); it names the
+  object only. The session recheck also refreshes the subscriber's roles.
+- `/classes` reads open to anonymous callers (see Changed) only return objects
+  whose ACL grants `*` read, never objects without an ACL, and anonymous writes
+  need a CLP that grants `*` on purpose: the default CLP of `POST /schemas` does
+  not.
+- Master key: a request from a loopback socket that carries `X-Forwarded-For`,
+  `Forwarded`, `X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP` is never
+  local (a reverse proxy on the same host made every client local when
+  `trustedProxies` was empty). The static master key over HTTP is off by default
+  in production mode and on in development; `masterKeyOverHttp` /
+  `ZENITH_MASTER_KEY_HTTP=on|off` changes it (turn it on briefly to create the
+  first API key). Production warns at boot while it is on and when
+  `trustedProxies` is empty.
+- API keys are stored as SHA-256 of the secret bound to the key id, compared in
+  constant time; Argon2id hashes of existing keys still verify (at most two at a
+  time) and are rewritten on their first good use. Failed key attempts count per
+  address (`keyfail:<ip>`); past 20 a minute, requests with a key get 429 before
+  any verification.
+- Every request body is read up to a limit before the route runs: `maxBodyBytes`
+  / `ZENITH_MAX_BODY_BYTES`, default 1 MiB, 413 with code 116. CSV import allows
+  10 MiB; file uploads keep `files.maxBytes`.
+- LiveQuery `$regex` accepts only literal text, optionally anchored with `^`/`$`
+  (what `startsWith`, `endsWith` and `contains` send), with `$options: "i"`, and
+  matches it without a regex engine; fields over 1000 characters never match.
+  Other patterns are refused at subscribe time (102).
+- GraphQL counts root fields, depth and selected fields with fragments expanded
+  (`... on Query { … }` ran any number of CRUD calls), measuring each fragment
+  once; at most 2000 fields per request (`MAX_FIELDS`).
+- Email: changing a channel's ACL or workspace now applies to all its threads
+  and messages, a reused thread takes the channel's current access, and a
+  thread's messages are filtered by their own ACL. IMAP/SMTP hosts a user wrote
+  are resolved and checked again before each connection; adapters get the
+  checked addresses in `channel.resolvedHosts`. A failed fetch leaves the
+  channel in `error`.
+- Calendar iCalendar feeds escape every value per RFC 5545 and fold lines; event
+  writes refuse CR/LF in single-line fields, an invalid `recurrence` (RRULE), a
+  non-http(s) `meetingUrl` and attendees without a valid email.
+- A workspace invitation is accepted through the route only by the user whose
+  `_User` email is the invited one.
+- `Zen-Internal-Token` requires `aud` (the Application ID) and `iss`
+  (`zenith-internal`); `signInternalToken` requires `appId` and adds `iss`,
+  `jti` and `kid`. The server accepts the current key and, while rotating,
+  `previousPublicKey`, chosen by `kid`. `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`
+  makes each token single-use per process.
+- Unexpected errors no longer reach the client: `POST /functions/:name` answers
+  141 `Cloud function failed.` for an error without a Parse code (a plain
+  `Error` included), and the trait routes answer 500 code 1; the detail is
   logged.
-- Every API response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
-  `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox` and, over
-  HTTPS, HSTS (`hsts: false` / `ZENITH_HSTS=off`). `GET /files/:filename` serves anything but common images as an
-  attachment.
-- `/zen/notifications/stream` allows 5 streams per user and 10 000 per process (429 past them).
-- Helm chart: `networkPolicy.enabled` defaults to `true`; HTTP from the ingress controller and the namespace
-  (`allowSameNamespace`), gRPC only between Zenith pods, `extraIngress`, MongoDB by label as the default egress, and
-  the internet egress excludes `169.254.0.0/16`, `127.0.0.0/8` and `100.64.0.0/10`.
+- Every API response carries `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`
+  and, over HTTPS, HSTS (`hsts: false` / `ZENITH_HSTS=off`).
+  `GET /files/:filename` serves anything but common images as an attachment.
+- `/zen/notifications/stream` allows 5 streams per user and 10 000 per process
+  (429 past them).
+- Helm chart: `networkPolicy.enabled` defaults to `true`; HTTP from the ingress
+  controller and the namespace (`allowSameNamespace`), gRPC only between Zenith
+  pods, `extraIngress`, MongoDB by label as the default egress, and the internet
+  egress excludes `169.254.0.0/16`, `127.0.0.0/8` and `100.64.0.0/10`.
 
-- `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) in the engine and CLI lockfiles and in the vite-react example; the example also
-  updates `terser` and drops the vulnerable `stream-json`.
+- `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) in the engine and CLI lockfiles and in the
+  vite-react example; the example also updates `terser` and drops the vulnerable
+  `stream-json`.
 
 ### Added
 
-- Admin piece: `/admin/apps` (list with releases, create, update), `/admin/apps/releases[/:releaseId]` (create,
-  publish or change, yank) and `/admin/devices` (every user's computers, filtered by tenant, user or app, paged),
-  `/admin/devices/:deviceObjectId/update` (remote update order), each behind its RBAC permission (`apps:read`,
-  `apps:publish`, `devices:read`, `devices:manage`). They run the apps and devices pieces' own Cloud Code functions
-  with the caller as the user, and answer 404 when the piece is off. The devices piece gains `devices.list()`.
+- Admin piece: `/admin/apps` (list with releases, create, update),
+  `/admin/apps/releases[/:releaseId]` (create, publish or change, yank) and
+  `/admin/devices` (every user's computers, filtered by tenant, user or app,
+  paged), `/admin/devices/:deviceObjectId/update` (remote update order), each
+  behind its RBAC permission (`apps:read`, `apps:publish`, `devices:read`,
+  `devices:manage`). They run the apps and devices pieces' own Cloud Code
+  functions with the caller as the user, and answer 404 when the piece is off.
+  The devices piece gains `devices.list()`.
 
-- Release workflow: "Run workflow" publishes every package whose version is not in its registry yet (or one), with a
-  dry run by default; a package tag still publishes that package. Before publishing it checks that the commit is on
-  main with the whole CI green, that the tag matches the manifest and that the engine's four versions agree; a
-  published version is skipped (safe to re-run); publishing jobs run in the `release` environment (approval); each
-  published package gets its tag and a GitHub Release with its CHANGELOG section. `tools/bump-version.ts` sets a
-  package's version everywhere it is written.
+- Release workflow: "Run workflow" publishes every package whose version is not
+  in its registry yet (or one), with a dry run by default; a package tag still
+  publishes that package. Before publishing it checks that the commit is on main
+  with the whole CI green, that the tag matches the manifest and that the
+  engine's four versions agree; a published version is skipped (safe to re-run);
+  publishing jobs run in the `release` environment (approval); each published
+  package gets its tag and a GitHub Release with its CHANGELOG section.
+  `tools/bump-version.ts` sets a package's version everywhere it is written.
 
-- Roles with permissions (RBAC, `rbac` piece, on by default): each `_Role` carries `permissions` (`apps:publish`,
-  `tenants:manage`, patterns `apps:*`, `*:read`, `*`), pieces check permissions instead of role names, and six base
-  roles are created when missing (`superadmin`, `admin`, `developer`, `support`, `billing`, `viewer`). `/admin/roles`
-  lists, creates, edits and deletes roles (base roles cannot be deleted) and grants them to users, only with
-  permissions the caller holds; `superadmin` is never managed from the network. `GET /admin/me` tells any signed-in
-  user their own roles and effective permissions, so a dashboard shows only what they may do. The admin, apps and devices pieces
-  check permissions (`admin.role`, `apps.publishers` and `devices.managers` now only add roles with full access).
-- `apps` piece (off by default): the catalogue of apps and releases per platform and channel as Cloud Code functions
-  (`listApps`, `getApp`, `listAppReleases`, `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
-  `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable per-computer bucket, a minimum version and
-  yanking. Reading needs a session; publishing needs `apps.publishers` (`superadmin`, `developer`). It is syncbin's
-  market index.
-- `devices` piece (off by default, requires `apps`): each user's computers with their own `dvt_` token (only its
-  sha256 is stored) and remote update orders (`registerDevice`, `revokeDevice`, `listMyDevices`, `deviceHeartbeat`,
-  `pullUpdateCommands`, `reportUpdateCommand`, `listUpdateCommands`, `requestAppUpdate`, `cancelUpdateCommand`):
-  pending → delivered (with the release resolved from the catalogue) → running → succeeded, failed or rolled back.
-- `getCurrentUser` (authFunctions) also returns the user's fields at the root of `result`, next to `user`.
+- Roles with permissions (RBAC, `rbac` piece, on by default): each `_Role`
+  carries `permissions` (`apps:publish`, `tenants:manage`, patterns `apps:*`,
+  `*:read`, `*`), pieces check permissions instead of role names, and six base
+  roles are created when missing (`superadmin`, `admin`, `developer`, `support`,
+  `billing`, `viewer`). `/admin/roles` lists, creates, edits and deletes roles
+  (base roles cannot be deleted) and grants them to users, only with permissions
+  the caller holds; `superadmin` is never managed from the network.
+  `GET /admin/me` tells any signed-in user their own roles and effective
+  permissions, so a dashboard shows only what they may do. The admin, apps and
+  devices pieces check permissions (`admin.role`, `apps.publishers` and
+  `devices.managers` now only add roles with full access).
+- `apps` piece (off by default): the catalogue of apps and releases per platform
+  and channel as Cloud Code functions (`listApps`, `getApp`, `listAppReleases`,
+  `createApp`, `updateApp`, `createAppRelease`, `publishAppRelease`,
+  `yankAppRelease`, `getLatestRelease`), with gradual rollout by a stable
+  per-computer bucket, a minimum version and yanking. Reading needs a session;
+  publishing needs `apps.publishers` (`superadmin`, `developer`). It is
+  syncbin's market index.
+- `devices` piece (off by default, requires `apps`): each user's computers with
+  their own `dvt_` token (only its sha256 is stored) and remote update orders
+  (`registerDevice`, `revokeDevice`, `listMyDevices`, `deviceHeartbeat`,
+  `pullUpdateCommands`, `reportUpdateCommand`, `listUpdateCommands`,
+  `requestAppUpdate`, `cancelUpdateCommand`): pending → delivered (with the
+  release resolved from the catalogue) → running → succeeded, failed or rolled
+  back.
+- `getCurrentUser` (authFunctions) also returns the user's fields at the root of
+  `result`, next to `user`.
 
-- `authFunctions` piece (off by default): `loginUser`, `getCurrentUser`, `logoutUser` and `requestPasswordReset` as
-  Cloud Code functions over Zenith's own users and sessions, for clients that only call `/functions` (engine-auth's
-  `parse` provider). `user` comes as `{objectId, username, email, fullName, active, roles}`; Parse codes are kept
+- `authFunctions` piece (off by default): `loginUser`, `getCurrentUser`,
+  `logoutUser` and `requestPasswordReset` as Cloud Code functions over Zenith's
+  own users and sessions, for clients that only call `/functions` (engine-auth's
+  `parse` provider). `user` comes as
+  `{objectId, username, email, fullName, active, roles}`; Parse codes are kept
   (101, 209), and the reset answers 141 until engine-auth offers one.
 
-- `GET /tenants/:tenantId/members` (master) and `GET /admin/tenants/:tenantId/members`: a customer's members with
-  their role and, while the `_User` exists, username and email (`missing: true` otherwise). Before, members could be
-  added and removed but not listed.
+- `GET /tenants/:tenantId/members` (master) and
+  `GET /admin/tenants/:tenantId/members`: a customer's members with their role
+  and, while the `_User` exists, username and email (`missing: true` otherwise).
+  Before, members could be added and removed but not listed.
 
-- `admin` piece (off by default, ADR-023): `/admin/…` republishes a fixed list of master-only routes (customers and
-  members, licenses and the micro-app catalogue, usage, reading users without credentials) for user sessions whose
-  roles include `admin.role` (`superadmin` by default), optionally limited by `admin.allowedIps`. Each call runs the
-  original route's handler with master rights and leaves an audit line (`event.dataset: zenith.admin`). API keys are
-  refused, even with scope `*`. It lets a web dashboard manage customers and licenses without the master key crossing
-  the network.
+- `admin` piece (off by default, ADR-023): `/admin/…` republishes a fixed list
+  of master-only routes (customers and members, licenses and the micro-app
+  catalogue, usage, reading users without credentials) for user sessions whose
+  roles include `admin.role` (`superadmin` by default), optionally limited by
+  `admin.allowedIps`. Each call runs the original route's handler with master
+  rights and leaves an audit line (`event.dataset: zenith.admin`). API keys are
+  refused, even with scope `*`. It lets a web dashboard manage customers and
+  licenses without the master key crossing the network.
 
-- Parse Config and server info as the `parseConfig` piece (core group, on by default): `GET /config` (public;
-  master-only parameters only with the master key, which also gets `masterKeyOnly`), `PUT /config` (master;
-  `{params, masterKeyOnly?}`, `{"__op": "Delete"}` removes a parameter, 128 KiB at most) and `GET /serverInfo`
-  (master; version and the features of the pieces that are on, in Parse's shape).
-- `DELETE /purge/:className` (master): deletes every object of a class and keeps the class, its schema and its
-  indexes; no triggers run. Server classes (`_User`, `_Role`…) are refused with 119.
-- Micro-apps on one shared Zenith (ADR-022), every part an optional piece, off by default:
-  - request gates: a piece publishes a `*-gate` capability and the router runs its `before`/`after` around every
-    route, after the route's own access check (they can refuse or annotate, never open);
-  - `multiTenant` rewritten: customers in `_Tenant` with members, suspension and per-customer OAuth (OIDC access
-    tokens verified against the provider's JWKS) on `/t/:tenantId/…`; customers' own keys at `/t/:tenantId/keys`
-    (scope `tenant:admin`, never wider than the creator, capped by the licenses' `maxKeys`, last admin kept);
-  - `licenses`: `Zen.Apps.define` declares a micro-app (functions, route prefixes, plans, `keyPolicy`); `_License`
-    per customer with plan, limits, status and validity; functions and routes of an unlicensed app answer 403
+- Parse Config and server info as the `parseConfig` piece (core group, on by
+  default): `GET /config` (public; master-only parameters only with the master
+  key, which also gets `masterKeyOnly`), `PUT /config` (master;
+  `{params, masterKeyOnly?}`, `{"__op": "Delete"}` removes a parameter, 128 KiB
+  at most) and `GET /serverInfo` (master; version and the features of the pieces
+  that are on, in Parse's shape).
+- `DELETE /purge/:className` (master): deletes every object of a class and keeps
+  the class, its schema and its indexes; no triggers run. Server classes
+  (`_User`, `_Role`…) are refused with 119.
+- Micro-apps on one shared Zenith (ADR-022), every part an optional piece, off
+  by default:
+  - request gates: a piece publishes a `*-gate` capability and the router runs
+    its `before`/`after` around every route, after the route's own access check
+    (they can refuse or annotate, never open);
+  - `multiTenant` rewritten: customers in `_Tenant` with members, suspension and
+    per-customer OAuth (OIDC access tokens verified against the provider's JWKS)
+    on `/t/:tenantId/…`; customers' own keys at `/t/:tenantId/keys` (scope
+    `tenant:admin`, never wider than the creator, capped by the licenses'
+    `maxKeys`, last admin kept);
+  - `licenses`: `Zen.Apps.define` declares a micro-app (functions, route
+    prefixes, plans, `keyPolicy`); `_License` per customer with plan, limits,
+    status and validity; functions and routes of an unlicensed app answer 403
     `license required: <app>`; Cloud Code receives `request.license`;
-  - `metering`: every request of a user, API key or OAuth token counted per customer, micro-app, subject,
-    operation and day as ok/error/denied (`_UsageDay`), monthly and per-minute quotas (429, code 155), `GET
+  - `metering`: every request of a user, API key or OAuth token counted per
+    customer, micro-app, subject, operation and day as ok/error/denied
+    (`_UsageDay`), monthly and per-minute quotas (429, code 155),
+    `GET
     /metering/usage` and `/metering/usage.csv`;
-  - `mcp`: stateless Streamable HTTP MCP server at `/mcp` and `/t/:tenantId/mcp`; Cloud Code functions that declare
-    `mcp` are tools, with the same access, licenses and metering as `/functions`; RFC 9728 metadata per customer;
-    Origin allow-list;
-  - `externalStores`: `Zen.Stores.get(name)` gives micro-apps an authenticated SurrealDB client (namespace user from
-    `ZENITH_STORE_<NAME>_USER`/`_PASS`, database per call, never root);
-  - `vectordb`: `createOpenAICompatibleEmbedProvider` (TEI, vLLM, OpenAI) and `ZENITH_EMBEDDINGS_*`, installed at
-    boot.
-- API keys can belong to a customer (`tenantId`, `zen api-keys create --tenant`); `ctx.principal` and
-  `request.principal` describe the caller (user, API key with its metadata, or OAuth). `Zen.Error(code, message)`.
+  - `mcp`: stateless Streamable HTTP MCP server at `/mcp` and
+    `/t/:tenantId/mcp`; Cloud Code functions that declare `mcp` are tools, with
+    the same access, licenses and metering as `/functions`; RFC 9728 metadata
+    per customer; Origin allow-list;
+  - `externalStores`: `Zen.Stores.get(name)` gives micro-apps an authenticated
+    SurrealDB client (namespace user from `ZENITH_STORE_<NAME>_USER`/`_PASS`,
+    database per call, never root);
+  - `vectordb`: `createOpenAICompatibleEmbedProvider` (TEI, vLLM, OpenAI) and
+    `ZENITH_EMBEDDINGS_*`, installed at boot.
+- API keys can belong to a customer (`tenantId`,
+  `zen api-keys create --tenant`); `ctx.principal` and `request.principal`
+  describe the caller (user, API key with its metadata, or OAuth).
+  `Zen.Error(code, message)`.
 - `zen tenants` and `zen licenses` (including `usage --csv`).
-- A request authenticated by an API key needs no app header (the key names its app). Routes may declare
-  `appIdOptional` for clients that cannot send it: the MCP routes and their RFC 9728 document do.
-  `Zen.Stores.get` works at Cloud Code import time (the engine reference is set before Cloud Code loads).
-- Parse data parity (MongoDB): `{__type: "Date"}` values are stored as BSON dates and work in query constraints;
-  `createdAt`/`updatedAt` are stored as dates and answered as ISO strings. GeoPoints are stored as GeoJSON with a
-  `2dsphere` index (created when a GeoPoint field is declared, or by the first `$nearSphere`), so `$nearSphere`
-  (with `$maxDistance*`), `$within.$box` and `$geoWithin` (`$polygon`, `$centerSphere`) return the right objects.
-  Migration `002_parse_values_as_bson` converts data written before; reads accept both forms.
-- Relations: `AddRelation`, `RemoveRelation` (and their `Batch`) in `/classes`, stored as Parse Server does in
-  `_Join:<field>:<Class>`; `$relatedTo` in `where`. Only objects the caller may read can be added (101 otherwise),
-  and `$relatedTo` needs read access to the owner.
-- `include` with dotted paths (`post.author`) and arrays of pointers, each included object behind its CLP and ACL,
-  up to 20 paths and 2000 objects per answer.
-- `GET /aggregate/:className` (master key): `pipeline` (Parse stage names, `$match` with a Parse where, `$out` and
-  `$merge` refused) and `distinct`.
-- `/schemas` accepts and answers `classLevelPermissions` (`clp` still works), creates the declared `indexes`, and
-  `PUT` removes fields with `{"__op": "Delete"}`.
-- Every MongoDB read has a server-side time limit (`ZENITH_MONGO_MAX_TIME_MS`, default 15 s); past it, 504 with
-  code 124.
-- `_Role` membership counts for ACL `role:<name>` entries, CLP rules and the `requireAnyUserRoles` /
-  `requireAllUserRoles` validators, as in Parse: direct members (`users`) and inherited roles (`roles`), up to 8
-  levels and 500 roles, cached 5 s per user and cleared by any `_Role` write. A failure to read them answers 503.
-- `GET` and `PUT /users/:id` for the signed-in user's own profile. `password`, `username` and `email` answer 501
-  (they live in engine-auth); `emailVerified`, `authData`, `ACL`, `roles` and session fields answer 403.
-- `publicServerURL` in the app configuration (Parse's name): file URLs start with it.
+- A request authenticated by an API key needs no app header (the key names its
+  app). Routes may declare `appIdOptional` for clients that cannot send it: the
+  MCP routes and their RFC 9728 document do. `Zen.Stores.get` works at Cloud
+  Code import time (the engine reference is set before Cloud Code loads).
+- Parse data parity (MongoDB): `{__type: "Date"}` values are stored as BSON
+  dates and work in query constraints; `createdAt`/`updatedAt` are stored as
+  dates and answered as ISO strings. GeoPoints are stored as GeoJSON with a
+  `2dsphere` index (created when a GeoPoint field is declared, or by the first
+  `$nearSphere`), so `$nearSphere` (with `$maxDistance*`), `$within.$box` and
+  `$geoWithin` (`$polygon`, `$centerSphere`) return the right objects. Migration
+  `002_parse_values_as_bson` converts data written before; reads accept both
+  forms.
+- Relations: `AddRelation`, `RemoveRelation` (and their `Batch`) in `/classes`,
+  stored as Parse Server does in `_Join:<field>:<Class>`; `$relatedTo` in
+  `where`. Only objects the caller may read can be added (101 otherwise), and
+  `$relatedTo` needs read access to the owner.
+- `include` with dotted paths (`post.author`) and arrays of pointers, each
+  included object behind its CLP and ACL, up to 20 paths and 2000 objects per
+  answer.
+- `GET /aggregate/:className` (master key): `pipeline` (Parse stage names,
+  `$match` with a Parse where, `$out` and `$merge` refused) and `distinct`.
+- `/schemas` accepts and answers `classLevelPermissions` (`clp` still works),
+  creates the declared `indexes`, and `PUT` removes fields with
+  `{"__op": "Delete"}`.
+- Every MongoDB read has a server-side time limit (`ZENITH_MONGO_MAX_TIME_MS`,
+  default 15 s); past it, 504 with code 124.
+- `_Role` membership counts for ACL `role:<name>` entries, CLP rules and the
+  `requireAnyUserRoles` / `requireAllUserRoles` validators, as in Parse: direct
+  members (`users`) and inherited roles (`roles`), up to 8 levels and 500 roles,
+  cached 5 s per user and cleared by any `_Role` write. A failure to read them
+  answers 503.
+- `GET` and `PUT /users/:id` for the signed-in user's own profile. `password`,
+  `username` and `email` answer 501 (they live in engine-auth); `emailVerified`,
+  `authData`, `ACL`, `roles` and session fields answer 403.
+- `publicServerURL` in the app configuration (Parse's name): file URLs start
+  with it.
 - `files.publicRead`: new uploads readable by anyone, as files are in Parse.
-- Reads through `/classes`, `/batch` and `include` give every `{"__type": "File"}` value a fresh signed URL when
-  the caller may read the file, and drop the stored `url` otherwise.
-- Server image (`zenith-backend/apps.config.ts`): engine-auth from the environment (`ENGINE_AUTH_ISSUER`,
-  `ENGINE_AUTH_URL`, `ENGINE_AUTH_CLIENT_ID`, `ENGINE_AUTH_AUDIENCE`, `ENGINE_AUTH_SESSION_KEY`,
-  `ENGINE_AUTH_PROVIDER`, optionally per app with the `APP1_`/`APP2_` prefix). Without `ENGINE_AUTH_ISSUER` it stays
-  off (user routes answer 503); with it, a missing client id, audience or session key stops the boot.
-  `ZENITH_TRUSTED_PROXIES` takes the trusted proxies as comma-separated IPs.
-- Helm chart: `preStopSleepSeconds` (default 10); `values.yaml` documents the engine-auth variables and the
-  `ENGINE_AUTH_SESSION_KEY`, `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` secrets.
-- LiveQuery over WebSocket: `GET /livequery` (`realtime` piece) speaks the Parse LiveQuery protocol through the
-  app's own handler, so it works in `zen dev`, a compiled app and the image. A session (or the master key from
-  localhost) is required; every event is checked against the subscriber's CLP and the object's ACL; `/classes` and
-  `/batch` writes publish to it; `beforeConnect`, `beforeSubscribe` and `afterLiveQueryEvent` run.
-- Media room signalling for the client SDK: `GET /media/:roomId` (`mediaStream` piece). The participant is the
-  signed-in user's objectId, offers, answers and ICE candidates reach only their target, at most 16 per room, and
-  `beforeWatch` decides who joins.
-- Files: signed-in users upload to `POST /files/:filename` from the SDK, with size, type and content limits in
-  `files` (`maxBytes`, default 10 MiB counted while the body streams; `allowedTypes`; `allowAnonymous`). The answer
-  is `{ name, url }` with a one-hour signed URL, and `GET /zen/files/:filename/url` renews it for the owner.
-- `GET /zen/logs` and `GET /zen/logs/stream` (SSE) over an in-memory buffer of the engine's structured log;
-  `zen logs` works against them.
-- `GET /zen/migrations/status`, `POST /zen/migrations/run` and `POST /zen/migrations/rollback`; `zen dev` and
-  `zen compile` register `migrations/*.ts`, and `zen migrate rollback --steps N`.
-- `engine.mintInternalToken()` and `signInternalToken()` to sign a `Zen-Internal-Token`.
-- LiveQuery across replicas: `liveQuery.fanout` (`local` | `mongo`, or `ZENITH_LIVEQUERY_FANOUT`) carries each write
-  to the other replicas through `_LiveQueryEvent`, a capped collection of the app's database tailed by every replica.
-  `mongo` is the default in production mode. Each replica filters remote events by its subscribers' CLP and ACL.
-- `Zen.DB` writes from Cloud Code publish LiveQuery events, with the object before the write for updates.
-- `PUT /zen/files/:filename/acl`: whoever the file's ACL lets write (the uploader) shares it; the users it lets read
-  renew their own signed URL with `GET /zen/files/:filename/url`.
-- User access, piece by piece, with ownership checks, field allowlists (142 for anything else) and 404 for others'
-  data: notifications, favorites, tags (personal and workspace scopes), workspace, agent sessions (agents with
-  `userAccess`), `_Installation` from the device, views, notes, tasks, comments and attachments, the timeline,
-  blog and forum, E2EE public keys, CRM, ERP orders and invoices (read), calendar and email sync, search, CSV
-  export and GraphQL (through the CRUD's CLP and ACL). 262 routes by default: 114 master, 120 user, 28 public.
-- CRM, ERP, calendar and email records carry a server-written ACL (owner, explicit users/roles, workspace
-  sharing); migrations `crm_001_owner_acl`, `erp_002_customer_acl`, `calendar_001_owner_acl` and
-  `email_001_owner_acl` give old records their owner.
-- Real Stripe client over `fetch` (idempotency keys, retries, pinned API version), `Stripe-Signature`
-  verification on a public `POST /billing/webhook`, a subscription mirror (`_BillingSubscription`), usage metering
-  in hourly windows sent to Stripe meter events (`STRIPE_METER_EVENTS`) and a quota hook (`setQuotaPolicy`).
-- Blog premium access (active subscription or an operator grant, `/zen/blog/premium/grants`), premium forum
-  threads, private forum categories with members or a workspace, `PUT /zen/forum/categories/:objectId`.
-- E-commerce: `ownerId` migration, operator exchange rates (`store_setExchangeRate`), validators on every `store_*`
-  function, `store_getCart`.
-- Rate limits counted in MongoDB and shared by every replica (`rateLimit.store`, `ZENITH_RATE_LIMIT_STORE`;
-  `mongo` by default in production).
-- Cloud Code: `onLiveQueryEvent`, `beforePublish`, `onStreamEvent`; Parse's `response` object in functions;
-  `Zen.API.defineRoute` and `express.*` served by the router; `Zen.Cells.consume`; classes from `defineSchema` and
-  from the pieces (`defineTraitSchema`) in `/schemas`.
-- IoT: device tokens and EMQX 5 HTTP authentication and topic ACL (`/iot/mqtt/auth`, `/iot/mqtt/acl`).
-- ScyllaDB `updateIf` (lightweight transactions): engine-auth sessions and the store checkout work on Scylla.
-- `/ready` checks the database and the cache; `zen deploy` probes `/healthz` and `/readyz`.
-- SDK: `ZenithE2EE` (key pairs with non-extractable private keys, upload, rotation, shared keys), CRM input types.
-- CI: CodeQL, image digests checked by `tools/supply-chain/image-pins.sh`, Terraform fmt/validate; the release
-  pushes the engine image to GHCR, signed, on `zenith-v*` tags.
-- `ZenithMTls` provides the gRPC piece's `mtls` (client certificates, SPKI pins on both sides); gRPC starts in
-  production with it and refuses a broken configuration.
-- The cache uses Redis or LuxDB at `REDIS_URI` (`cacheURI`), with its own RESP client (`rediss://`, AUTH, SELECT).
-- Prometheus remote_write (protobuf + snappy) and Loki shipping, from `PROMETHEUS_REMOTE_WRITE_URL` and
-  `LOKI_URL`; the multi-app server stops its background work and flushes on `SIGTERM`/`SIGINT`.
-- Terraform module for DigitalOcean (`infra/terraform/modules/zenith-do`): DOKS, managed MongoDB and Valkey on a
-  private VPC behind database firewalls; `envs/do-test` applies it at the smallest sizes with local state. CI
-  validates it next to the AWS one.
+- Reads through `/classes`, `/batch` and `include` give every
+  `{"__type": "File"}` value a fresh signed URL when the caller may read the
+  file, and drop the stored `url` otherwise.
+- Server image (`zenith-backend/apps.config.ts`): engine-auth from the
+  environment (`ENGINE_AUTH_ISSUER`, `ENGINE_AUTH_URL`, `ENGINE_AUTH_CLIENT_ID`,
+  `ENGINE_AUTH_AUDIENCE`, `ENGINE_AUTH_SESSION_KEY`, `ENGINE_AUTH_PROVIDER`,
+  optionally per app with the `APP1_`/`APP2_` prefix). Without
+  `ENGINE_AUTH_ISSUER` it stays off (user routes answer 503); with it, a missing
+  client id, audience or session key stops the boot. `ZENITH_TRUSTED_PROXIES`
+  takes the trusted proxies as comma-separated IPs.
+- Helm chart: `preStopSleepSeconds` (default 10); `values.yaml` documents the
+  engine-auth variables and the `ENGINE_AUTH_SESSION_KEY`, `RUSTFS_ACCESS_KEY`
+  and `RUSTFS_SECRET_KEY` secrets.
+- LiveQuery over WebSocket: `GET /livequery` (`realtime` piece) speaks the Parse
+  LiveQuery protocol through the app's own handler, so it works in `zen dev`, a
+  compiled app and the image. A session (or the master key from localhost) is
+  required; every event is checked against the subscriber's CLP and the object's
+  ACL; `/classes` and `/batch` writes publish to it; `beforeConnect`,
+  `beforeSubscribe` and `afterLiveQueryEvent` run.
+- Media room signalling for the client SDK: `GET /media/:roomId` (`mediaStream`
+  piece). The participant is the signed-in user's objectId, offers, answers and
+  ICE candidates reach only their target, at most 16 per room, and `beforeWatch`
+  decides who joins.
+- Files: signed-in users upload to `POST /files/:filename` from the SDK, with
+  size, type and content limits in `files` (`maxBytes`, default 10 MiB counted
+  while the body streams; `allowedTypes`; `allowAnonymous`). The answer is
+  `{ name, url }` with a one-hour signed URL, and `GET /zen/files/:filename/url`
+  renews it for the owner.
+- `GET /zen/logs` and `GET /zen/logs/stream` (SSE) over an in-memory buffer of
+  the engine's structured log; `zen logs` works against them.
+- `GET /zen/migrations/status`, `POST /zen/migrations/run` and
+  `POST /zen/migrations/rollback`; `zen dev` and `zen compile` register
+  `migrations/*.ts`, and `zen migrate rollback --steps N`.
+- `engine.mintInternalToken()` and `signInternalToken()` to sign a
+  `Zen-Internal-Token`.
+- LiveQuery across replicas: `liveQuery.fanout` (`local` | `mongo`, or
+  `ZENITH_LIVEQUERY_FANOUT`) carries each write to the other replicas through
+  `_LiveQueryEvent`, a capped collection of the app's database tailed by every
+  replica. `mongo` is the default in production mode. Each replica filters
+  remote events by its subscribers' CLP and ACL.
+- `Zen.DB` writes from Cloud Code publish LiveQuery events, with the object
+  before the write for updates.
+- `PUT /zen/files/:filename/acl`: whoever the file's ACL lets write (the
+  uploader) shares it; the users it lets read renew their own signed URL with
+  `GET /zen/files/:filename/url`.
+- User access, piece by piece, with ownership checks, field allowlists (142 for
+  anything else) and 404 for others' data: notifications, favorites, tags
+  (personal and workspace scopes), workspace, agent sessions (agents with
+  `userAccess`), `_Installation` from the device, views, notes, tasks, comments
+  and attachments, the timeline, blog and forum, E2EE public keys, CRM, ERP
+  orders and invoices (read), calendar and email sync, search, CSV export and
+  GraphQL (through the CRUD's CLP and ACL). 262 routes by default: 114 master,
+  120 user, 28 public.
+- CRM, ERP, calendar and email records carry a server-written ACL (owner,
+  explicit users/roles, workspace sharing); migrations `crm_001_owner_acl`,
+  `erp_002_customer_acl`, `calendar_001_owner_acl` and `email_001_owner_acl`
+  give old records their owner.
+- Real Stripe client over `fetch` (idempotency keys, retries, pinned API
+  version), `Stripe-Signature` verification on a public `POST /billing/webhook`,
+  a subscription mirror (`_BillingSubscription`), usage metering in hourly
+  windows sent to Stripe meter events (`STRIPE_METER_EVENTS`) and a quota hook
+  (`setQuotaPolicy`).
+- Blog premium access (active subscription or an operator grant,
+  `/zen/blog/premium/grants`), premium forum threads, private forum categories
+  with members or a workspace, `PUT /zen/forum/categories/:objectId`.
+- E-commerce: `ownerId` migration, operator exchange rates
+  (`store_setExchangeRate`), validators on every `store_*` function,
+  `store_getCart`.
+- Rate limits counted in MongoDB and shared by every replica (`rateLimit.store`,
+  `ZENITH_RATE_LIMIT_STORE`; `mongo` by default in production).
+- Cloud Code: `onLiveQueryEvent`, `beforePublish`, `onStreamEvent`; Parse's
+  `response` object in functions; `Zen.API.defineRoute` and `express.*` served
+  by the router; `Zen.Cells.consume`; classes from `defineSchema` and from the
+  pieces (`defineTraitSchema`) in `/schemas`.
+- IoT: device tokens and EMQX 5 HTTP authentication and topic ACL
+  (`/iot/mqtt/auth`, `/iot/mqtt/acl`).
+- ScyllaDB `updateIf` (lightweight transactions): engine-auth sessions and the
+  store checkout work on Scylla.
+- `/ready` checks the database and the cache; `zen deploy` probes `/healthz` and
+  `/readyz`.
+- SDK: `ZenithE2EE` (key pairs with non-extractable private keys, upload,
+  rotation, shared keys), CRM input types.
+- CI: CodeQL, image digests checked by `tools/supply-chain/image-pins.sh`,
+  Terraform fmt/validate; the release pushes the engine image to GHCR, signed,
+  on `zenith-v*` tags.
+- `ZenithMTls` provides the gRPC piece's `mtls` (client certificates, SPKI pins
+  on both sides); gRPC starts in production with it and refuses a broken
+  configuration.
+- The cache uses Redis or LuxDB at `REDIS_URI` (`cacheURI`), with its own RESP
+  client (`rediss://`, AUTH, SELECT).
+- Prometheus remote_write (protobuf + snappy) and Loki shipping, from
+  `PROMETHEUS_REMOTE_WRITE_URL` and `LOKI_URL`; the multi-app server stops its
+  background work and flushes on `SIGTERM`/`SIGINT`.
+- Terraform module for DigitalOcean (`infra/terraform/modules/zenith-do`): DOKS,
+  managed MongoDB and Valkey on a private VPC behind database firewalls;
+  `envs/do-test` applies it at the smallest sizes with local state. CI validates
+  it next to the AWS one.
 
 ### Changed
 
-- `Zen.Config.get()` / `save()` read and write through the `parseConfig` piece, so Cloud Code and `/config` share
-  one store and one 5 s cache per replica. They no longer use Deno KV or `Zen.Plugins.CacheAdapter` (the KV copy
-  was never refreshed after a change made on another replica). `save()` takes `{masterKeyOnly}`.
-- Site landing in the style of parseplatform.org on zudocs' configurable home (zuix PR #24): subtitle, actions,
-  install command, stats, features, a get-started section with code, package links and footer columns.
-- `POST /jobs/:jobName` answers 200 `{jobStatusId}` (was 202 `{jobId, status}`); `DELETE /schemas/:className`
-  answers 200 `{}` (was 204); `GET /schemas/:className` for an unknown class answers code 103.
-- `/classes/:className` (list, get, create, update, delete, `Increment`) and `/batch` are `public` routes, as in
-  Parse: a request with only the app id reaches the CRUD as an anonymous caller and the CLP and ACL decide. A
-  session token that does not verify answers 401 with code 209 instead of being treated as anonymous.
-- File URLs (`POST /files/:filename`, `GET /zen/files/:filename/url`) are absolute: `publicServerURL`, or the
-  request's origin and mount prefix. Their expiry is rounded up to the next quarter hour so images cache.
-- The `_User` system schema no longer requires `username` and `password`: the profile holds no password.
-- `zen generate docs` writes the API reference as a zudocs area (`--md-out`, default `./docs/referencia`): a README
-  and one page per tag with front matter, each operation with its access, parameters and body fields as tables,
-  responses, a curl example and a localhost note on master routes; stable anchors from method and path. With
-  `--all-features` every optional piece is documented and its routes carry `x-zenith-feature`. `--assets-url` and
-  `--errors-url` set the links to the downloads and the error codes. The site publishes it as "Referencia de la API"
-  (308 routes, including `/push`, `/e2ee/keys` and the other optional pieces) instead of the Redoc portal.
-- The generated spec is titled "Zenith API" (it said "Zenith Universal Business API"), its contact URL is
-  `https://github.com/zuccadev-labs/Zenith`, and tags carry Spanish descriptions of what they really serve.
-- `tools/docs-coverage.ts` rebuilds the reference with the CLI's own code and fails when `docs/referencia/`,
-  `openapi.json` or `zenith.postman.json` differ byte for byte from what is committed.
-- Terraform (`infra/terraform`): AWS provider 6.74, modules `eks` 21, `vpc` 6, `alb` 10, `s3-bucket` 5, `acm` 6 and
-  `iam` 6, Kubernetes 1.37. With `eks` 21 the nodes allow one IMDS hop, so the AWS Load Balancer Controller needs
+- `Zen.Config.get()` / `save()` read and write through the `parseConfig` piece,
+  so Cloud Code and `/config` share one store and one 5 s cache per replica.
+  They no longer use Deno KV or `Zen.Plugins.CacheAdapter` (the KV copy was
+  never refreshed after a change made on another replica). `save()` takes
+  `{masterKeyOnly}`.
+- Site landing in the style of parseplatform.org on zudocs' configurable home
+  (zuix PR #24): subtitle, actions, install command, stats, features, a
+  get-started section with code, package links and footer columns.
+- `POST /jobs/:jobName` answers 200 `{jobStatusId}` (was 202 `{jobId, status}`);
+  `DELETE /schemas/:className` answers 200 `{}` (was 204);
+  `GET /schemas/:className` for an unknown class answers code 103.
+- `/classes/:className` (list, get, create, update, delete, `Increment`) and
+  `/batch` are `public` routes, as in Parse: a request with only the app id
+  reaches the CRUD as an anonymous caller and the CLP and ACL decide. A session
+  token that does not verify answers 401 with code 209 instead of being treated
+  as anonymous.
+- File URLs (`POST /files/:filename`, `GET /zen/files/:filename/url`) are
+  absolute: `publicServerURL`, or the request's origin and mount prefix. Their
+  expiry is rounded up to the next quarter hour so images cache.
+- The `_User` system schema no longer requires `username` and `password`: the
+  profile holds no password.
+- `zen generate docs` writes the API reference as a zudocs area (`--md-out`,
+  default `./docs/referencia`): a README and one page per tag with front matter,
+  each operation with its access, parameters and body fields as tables,
+  responses, a curl example and a localhost note on master routes; stable
+  anchors from method and path. With `--all-features` every optional piece is
+  documented and its routes carry `x-zenith-feature`. `--assets-url` and
+  `--errors-url` set the links to the downloads and the error codes. The site
+  publishes it as "Referencia de la API" (308 routes, including `/push`,
+  `/e2ee/keys` and the other optional pieces) instead of the Redoc portal.
+- The generated spec is titled "Zenith API" (it said "Zenith Universal Business
+  API"), its contact URL is `https://github.com/zuccadev-labs/Zenith`, and tags
+  carry Spanish descriptions of what they really serve.
+- `tools/docs-coverage.ts` rebuilds the reference with the CLI's own code and
+  fails when `docs/referencia/`, `openapi.json` or `zenith.postman.json` differ
+  byte for byte from what is committed.
+- Terraform (`infra/terraform`): AWS provider 6.74, modules `eks` 21, `vpc` 6,
+  `alb` 10, `s3-bucket` 5, `acm` 6 and `iam` 6, Kubernetes 1.37. With `eks` 21
+  the nodes allow one IMDS hop, so the AWS Load Balancer Controller needs
   `vpcId` and `region`. The VPC CNI IRSA role now trusts `kube-system:aws-node`.
-- Engine dependencies: `@anthropic-ai/sdk` 1.16, `openai` 7.68, `@aws-sdk/s3-request-presigner` 3.1183.
-- Documentation moved from MkDocs to zudocs, in areas (`docs/users`, `development`, `investigations`, `agents`,
-  `package`), and rewritten against the code. Documents that described a hosted service that does not exist are in
-  each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/ by `.github/workflows/pages.yml`.
-- API reference regenerated: 262 routes with the default pieces, 309 with every piece (it listed 234 and missed
-  `/sessions/me`, `/zen/cells` and the agent session messages).
-- `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a route count, `zen` command, catalog
-  piece, error code, package version or link outside `docs/` does not match the code.
-- Push: `send` takes its targets from `_Installation` (the rows Parse SDKs write), by `channels` and/or `where`;
-  the push type comes from `pushType` or from `deviceType` (`ios` → APNs, `android` → FCM). 16 deliveries at a time.
-- `GET /version` answers `{"name":"zenith-backend","version":"<engine version>"}`, without the Deno version.
-- `GET /zen/files/:filename/url` returns a URL that carries `appId`, so it opens without headers.
-- RustFS: in production, without `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` the S3 client gets no fixed credentials;
-  development falls back to `admin`/`admin` with a warning.
-- Helm chart: `preStop` sleeps `preStopSleepSeconds` instead of the whole termination grace period.
-- The ERP's orders live in `ErpOrder` (migration `erp_001_order_class`), no longer in the store's `Order`.
-- The database is the one named in `databaseURI`'s path, falling back to the appId; `APPn_MONGO_URI` per app.
-- A plugin that fails its checks stops the boot in development too (`ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` skips it);
-  `zen compile` checks plugins and the binary loads its linked plugins once. `zen plugin sign` derives the public key.
-- `onLiveQueryEvent` observes the LiveQuery server as in Parse; it is no longer an alias of `afterLiveQueryEvent`.
-- `apps.config.ts` has no lab addresses: production takes every service URI from the environment.
-- The celld client: configurable timeout, `https` only (except loopback), 502/504 for network failures.
-- Images pinned by digest; the chart defaults to the GHCR image; the Terraform module is applicable.
+- Engine dependencies: `@anthropic-ai/sdk` 1.16, `openai` 7.68,
+  `@aws-sdk/s3-request-presigner` 3.1183.
+- Documentation moved from MkDocs to zudocs, in areas (`docs/users`,
+  `development`, `investigations`, `agents`, `package`), and rewritten against
+  the code. Documents that described a hosted service that does not exist are in
+  each area's `archivo/`. Published at https://zuccadev-labs.github.io/Zenith/
+  by `.github/workflows/pages.yml`.
+- API reference regenerated: 262 routes with the default pieces, 309 with every
+  piece (it listed 234 and missed `/sessions/me`, `/zen/cells` and the agent
+  session messages).
+- `tools/docs-coverage.ts`, in CI: fails when the API reference is stale or a
+  route count, `zen` command, catalog piece, error code, package version or link
+  outside `docs/` does not match the code.
+- Push: `send` takes its targets from `_Installation` (the rows Parse SDKs
+  write), by `channels` and/or `where`; the push type comes from `pushType` or
+  from `deviceType` (`ios` → APNs, `android` → FCM). 16 deliveries at a time.
+- `GET /version` answers
+  `{"name":"zenith-backend","version":"<engine version>"}`, without the Deno
+  version.
+- `GET /zen/files/:filename/url` returns a URL that carries `appId`, so it opens
+  without headers.
+- RustFS: in production, without `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` the S3
+  client gets no fixed credentials; development falls back to `admin`/`admin`
+  with a warning.
+- Helm chart: `preStop` sleeps `preStopSleepSeconds` instead of the whole
+  termination grace period.
+- The ERP's orders live in `ErpOrder` (migration `erp_001_order_class`), no
+  longer in the store's `Order`.
+- The database is the one named in `databaseURI`'s path, falling back to the
+  appId; `APPn_MONGO_URI` per app.
+- A plugin that fails its checks stops the boot in development too
+  (`ZENITH_ALLOW_UNVERIFIED_PLUGINS=true` skips it); `zen compile` checks
+  plugins and the binary loads its linked plugins once. `zen plugin sign`
+  derives the public key.
+- `onLiveQueryEvent` observes the LiveQuery server as in Parse; it is no longer
+  an alias of `afterLiveQueryEvent`.
+- `apps.config.ts` has no lab addresses: production takes every service URI from
+  the environment.
+- The celld client: configurable timeout, `https` only (except loopback),
+  502/504 for network failures.
+- Images pinned by digest; the chart defaults to the GHCR image; the Terraform
+  module is applicable.
 
 ### Removed
 
-- The LuxDB cache adapter (`LUX_DB_URL`): its only user was `Zen.Config`, which now reads through the
-  `parseConfig` piece.
-- `zen generate docs` no longer writes the Redoc portal (`index.html`, loaded from a CDN) or the raw `api/*.md` pages,
-  and the invented tag descriptions (Web3, gRPC, ZeroMQ, Edge, Federation, Event Streaming…) are gone.
-- `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated (`process_payment` answered without
-  charging).
-- The push trait's own `POST /installations` route. It was unreachable: `/installations` is an alias of
-  `/classes/_Installation`.
-- `features.graph` and the mocked Neo4j adapter (it connected with a default password); the unused
-  `lux.adapter.ts`; OpenAPI entries for `/media/*` routes that never existed.
-- The `/roles` routes of the acl trait (unreachable behind the Parse alias), `zenith-backend/scripts/zen.ts`,
-  `swagger.json` and its script, the legacy `src/modules/{crm,erp}` and the unused AI sandbox worker.
+- The LuxDB cache adapter (`LUX_DB_URL`): its only user was `Zen.Config`, which
+  now reads through the `parseConfig` piece.
+- `zen generate docs` no longer writes the Redoc portal (`index.html`, loaded
+  from a CDN) or the raw `api/*.md` pages, and the invented tag descriptions
+  (Web3, gRPC, ZeroMQ, Edge, Federation, Event Streaming…) are gone.
+- `zenith-cli/ai_harness.ts`: nothing used it and its tools were simulated
+  (`process_payment` answered without charging).
+- The push trait's own `POST /installations` route. It was unreachable:
+  `/installations` is an alias of `/classes/_Installation`.
+- `features.graph` and the mocked Neo4j adapter (it connected with a default
+  password); the unused `lux.adapter.ts`; OpenAPI entries for `/media/*` routes
+  that never existed.
+- The `/roles` routes of the acl trait (unreachable behind the Parse alias),
+  `zenith-backend/scripts/zen.ts`, `swagger.json` and its script, the legacy
+  `src/modules/{crm,erp}` and the unused AI sandbox worker.
 
 ### Fixed
 
-- `zen init` from a checkout writes the engine (and the engine's own `./` imports) as paths relative to the project.
-  With the absolute `file://` URL it wrote before, a `zen compile` binary looked for the engine on disk and only ran
-  on the machine that built it.
-- `Parse.File` from the Parse JS SDK: a file it sends as base64 in the JSON body (from a browser `File`, a
-  `{base64}` source, a byte array or a Buffer with metadata) is decoded into the binary upload `POST /files/:name`
-  expects, with `_ContentType` as its type, so the route's size, type and content checks apply; such a body may be
-  as large as the base64 of `files.maxBytes`. Before, the JSON itself would have been stored as the file. Checked
-  with `parse` 8.7.0, as is LiveQuery with `liveQueryServerURL` set to `/livequery?appId=…`.
-- The Parse JavaScript SDK works: it sends every request as a `text/plain` `POST` with the credentials and the real
-  method in the body (`_ApplicationId`, `_SessionToken`, `_MasterKey`, `_InstallationId`, `_method`…), and Zenith
-  answered "Invalid Application ID" to all of them. `core/parse-js-body.ts` turns such a request into the
-  header-based one before the pipeline reads it (same master-key rules; a `GET`'s fields become its query). Checked
-  with `parse` 8.7.0.
-- Responses write ACLs as Parse does, `{"<who>": {"read": true, "write": true}}`, instead of the stored short keys
-  (`r`/`w`), which Parse SDKs reject when they build a `Parse.ACL`. Every REST, GraphQL, Cloud Code, file and
-  LiveQuery answer goes through the same serializer (`wireJson`); storage and query filters keep `r`/`w`.
-- `POST /jobs/:jobName` runs the job defined with `Zen.Cloud.job` (before, a cloud function of that name), records
-  a `_JobStatus` (`running`, `succeeded`/`failed`, `message`) and answers 200 with `X-Parse-Job-Status-Id`; an
-  unknown job answers 400 with code 141.
-- `DELETE /schemas/:className` refuses a class with objects (255, as Parse) and removes the class from `_SCHEMA` and
-  drops its collection; before, it only left the instance's in-memory map, and the next read loaded it back.
-- `count=1` is counted by MongoDB (`countDocuments`) instead of reading every matching object.
-- A `where` on `objectId` with an operator (`$in`, `$ne`…) or inside `$or`/`$and` now matches in MongoDB.
-- An `AddRelation` that a trait sends through `db` (the CRM's `Deal.contacts`) was stored as the operation itself; it
-  now goes to the join collection, and migration 002 moves the ones already stored.
-- `zen generate --help` listed `openapi | docs | postman`; the subcommands are `docs | openapi | schema | sdk`.
-- `zen generate --help` gave `localhost:3000` as the default URL; it is `localhost:1337`.
-- `zen deploy --target k8s`: the manifest used port 3000 and a `/healthz` probe that does not exist and passed no
-  `ZENITH_APP_ID`; it now uses 1337, probes `/healthz` and `/readyz` (served by the project's `.zenith/entry.ts`
-  without the Application-Id) and reads `ZENITH_APP_ID` from the secret. With
+- `zen init` from a checkout writes the engine (and the engine's own `./`
+  imports) as paths relative to the project. With the absolute `file://` URL it
+  wrote before, a `zen compile` binary looked for the engine on disk and only
+  ran on the machine that built it.
+- `Parse.File` from the Parse JS SDK: a file it sends as base64 in the JSON body
+  (from a browser `File`, a `{base64}` source, a byte array or a Buffer with
+  metadata) is decoded into the binary upload `POST /files/:name` expects, with
+  `_ContentType` as its type, so the route's size, type and content checks
+  apply; such a body may be as large as the base64 of `files.maxBytes`. Before,
+  the JSON itself would have been stored as the file. Checked with `parse`
+  8.7.0, as is LiveQuery with `liveQueryServerURL` set to `/livequery?appId=…`.
+- The Parse JavaScript SDK works: it sends every request as a `text/plain`
+  `POST` with the credentials and the real method in the body (`_ApplicationId`,
+  `_SessionToken`, `_MasterKey`, `_InstallationId`, `_method`…), and Zenith
+  answered "Invalid Application ID" to all of them. `core/parse-js-body.ts`
+  turns such a request into the header-based one before the pipeline reads it
+  (same master-key rules; a `GET`'s fields become its query). Checked with
+  `parse` 8.7.0.
+- Responses write ACLs as Parse does,
+  `{"<who>": {"read": true, "write": true}}`, instead of the stored short keys
+  (`r`/`w`), which Parse SDKs reject when they build a `Parse.ACL`. Every REST,
+  GraphQL, Cloud Code, file and LiveQuery answer goes through the same
+  serializer (`wireJson`); storage and query filters keep `r`/`w`.
+- `POST /jobs/:jobName` runs the job defined with `Zen.Cloud.job` (before, a
+  cloud function of that name), records a `_JobStatus` (`running`,
+  `succeeded`/`failed`, `message`) and answers 200 with `X-Parse-Job-Status-Id`;
+  an unknown job answers 400 with code 141.
+- `DELETE /schemas/:className` refuses a class with objects (255, as Parse) and
+  removes the class from `_SCHEMA` and drops its collection; before, it only
+  left the instance's in-memory map, and the next read loaded it back.
+- `count=1` is counted by MongoDB (`countDocuments`) instead of reading every
+  matching object.
+- A `where` on `objectId` with an operator (`$in`, `$ne`…) or inside
+  `$or`/`$and` now matches in MongoDB.
+- An `AddRelation` that a trait sends through `db` (the CRM's `Deal.contacts`)
+  was stored as the operation itself; it now goes to the join collection, and
+  migration 002 moves the ones already stored.
+- `zen generate --help` listed `openapi | docs | postman`; the subcommands are
+  `docs | openapi | schema | sdk`.
+- `zen generate --help` gave `localhost:3000` as the default URL; it is
+  `localhost:1337`.
+- `zen deploy --target k8s`: the manifest used port 3000 and a `/healthz` probe
+  that does not exist and passed no `ZENITH_APP_ID`; it now uses 1337, probes
+  `/healthz` and `/readyz` (served by the project's `.zenith/entry.ts` without
+  the Application-Id) and reads `ZENITH_APP_ID` from the secret. With
   `--target docker --push`, a failed push no longer reports success.
-- Production mode is the same everywhere in the engine: `--mode=production` or `ZENITH_MODE=production` (the
-  plugin loader and Cloud Code looked only at the flag).
-- With a signed-in user, the client SDK's API key is checked again: a `Bearer` counts as an API key only when it
-  starts with `sk_`, `pk_` or `rk_` (the SDK sends the session as `Bearer` too).
-- Helm chart: the README and `values.yaml` asked for `MASTER_KEY` and `JWT_SECRET`; the image reads
-  `APP1_MASTER_KEY` and `APP2_MASTER_KEY`.
-- Production mode requires `plugins.lock.json` only when the plugins folder has `.ts`/`.js` files: the binary of a
-  fresh `zen init` project no longer aborts at boot. The errors name `zen plugins-lock` and `zen plugin sign`.
-- engine-auth: a failed session refresh deletes the Parse session only when engine-auth answers `invalid_grant`
-  (other errors leave it and the request goes on anonymous); without a JWKS yet, a failed fetch is retried after
-  30 s, not on every request.
-- A failed migration no longer counts as applied, and the monorepo boot runs the initial schema migration (it
-  called a `runPendingMigrations` that no trait provides).
-- The client SDK no longer sends twice a LiveQuery subscription made while connecting.
-- `Zen.DB` threw "not initialized" on every call: nothing filled `ZenAppRegistry`. `createZenithApp` now registers
-  each app's adapter and LiveQuery server.
-- The realtime trait's channel subscriptions removed nothing from the event bus: each one left a listener behind
-  after its socket closed. They are released on `unsubscribe` and on close, and empty channels are dropped.
-- Compiled binaries (`*.exe`, `zenith-backend/bin/`) and the cells provider's local state (`.zenith/cells/`) are
-  ignored by git; integration tests keep cells in a temporary directory.
-- `Zen.DB` inside Cloud Code sees the request's app and user: the router opens `zenithContext` for every request
-  (never with the master key).
-- Notes, comments, tags and the timeline on CRM, ERP, calendar and email records follow those records' ACL.
-- An API key's own limit applies instead of the per-IP one; EMQX with the shared secret is not held to it.
-- `pushType: "gcm"` (Parse's Android SDK) is FCM; one `_Installation` per device id (unique index).
+- Production mode is the same everywhere in the engine: `--mode=production` or
+  `ZENITH_MODE=production` (the plugin loader and Cloud Code looked only at the
+  flag).
+- With a signed-in user, the client SDK's API key is checked again: a `Bearer`
+  counts as an API key only when it starts with `sk_`, `pk_` or `rk_` (the SDK
+  sends the session as `Bearer` too).
+- Helm chart: the README and `values.yaml` asked for `MASTER_KEY` and
+  `JWT_SECRET`; the image reads `APP1_MASTER_KEY` and `APP2_MASTER_KEY`.
+- Production mode requires `plugins.lock.json` only when the plugins folder has
+  `.ts`/`.js` files: the binary of a fresh `zen init` project no longer aborts
+  at boot. The errors name `zen plugins-lock` and `zen plugin sign`.
+- engine-auth: a failed session refresh deletes the Parse session only when
+  engine-auth answers `invalid_grant` (other errors leave it and the request
+  goes on anonymous); without a JWKS yet, a failed fetch is retried after 30 s,
+  not on every request.
+- A failed migration no longer counts as applied, and the monorepo boot runs the
+  initial schema migration (it called a `runPendingMigrations` that no trait
+  provides).
+- The client SDK no longer sends twice a LiveQuery subscription made while
+  connecting.
+- `Zen.DB` threw "not initialized" on every call: nothing filled
+  `ZenAppRegistry`. `createZenithApp` now registers each app's adapter and
+  LiveQuery server.
+- The realtime trait's channel subscriptions removed nothing from the event bus:
+  each one left a listener behind after its socket closed. They are released on
+  `unsubscribe` and on close, and empty channels are dropped.
+- Compiled binaries (`*.exe`, `zenith-backend/bin/`) and the cells provider's
+  local state (`.zenith/cells/`) are ignored by git; integration tests keep
+  cells in a temporary directory.
+- `Zen.DB` inside Cloud Code sees the request's app and user: the router opens
+  `zenithContext` for every request (never with the master key).
+- Notes, comments, tags and the timeline on CRM, ERP, calendar and email records
+  follow those records' ACL.
+- An API key's own limit applies instead of the per-IP one; EMQX with the shared
+  secret is not held to it.
+- `pushType: "gcm"` (Parse's Android SDK) is FCM; one `_Installation` per device
+  id (unique index).
 - A throwing engine-auth verifier is a 503, not a 500.
-- `ZenithUser.linkWith` and `verifyEmail` reject at once (108) instead of calling routes the server does not have.
+- `ZenithUser.linkWith` and `verifyEmail` reject at once (108) instead of
+  calling routes the server does not have.
 
 ### Security
 
-- `Zen-Internal-Token` is accepted, and only when sound: RS256 only (`none` and `HS256` are refused), `sub`, `iat`
-  and `exp` required, a 5-minute maximum lifetime, `aud` equal to the appId when present. An invalid one is 401,
-  audited and counted in `zenith_internal_token_total`. In production without Vault it is off unless
-  `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`. Before, the options form of `extractContext` dropped the public key and
-  no token was ever accepted.
-- `$inQuery`/`$notInQuery` run as the caller, with the CLP and read ACL of their class (now allowed for users in
-  `/classes`); the Mongo adapter no longer runs unchecked subqueries.
-- Accepting a workspace invitation joins the session's user; only the master key may name another member.
-- Example app: `jayson` 5 through `overrides`, which drops `stream-json` 1.9.1 (three Dependabot alerts).
-- Example app: `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m, critical, through eslint and react-native's dev tools); its
-  `osv-scanner.toml` is gone, since the three `stream-json` exceptions it held no longer apply.
-- `Zen.DB` checks the object ACL as `/classes` does (`ACL` with the user's roles and groups). It read `_rperm` and
-  `_wperm`, which Zenith never stores, and a query without `where` skipped the read filter.
+- `Zen-Internal-Token` is accepted, and only when sound: RS256 only (`none` and
+  `HS256` are refused), `sub`, `iat` and `exp` required, a 5-minute maximum
+  lifetime, `aud` equal to the appId when present. An invalid one is 401,
+  audited and counted in `zenith_internal_token_total`. In production without
+  Vault it is off unless `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`. Before, the
+  options form of `extractContext` dropped the public key and no token was ever
+  accepted.
+- `$inQuery`/`$notInQuery` run as the caller, with the CLP and read ACL of their
+  class (now allowed for users in `/classes`); the Mongo adapter no longer runs
+  unchecked subqueries.
+- Accepting a workspace invitation joins the session's user; only the master key
+  may name another member.
+- Example app: `jayson` 5 through `overrides`, which drops `stream-json` 1.9.1
+  (three Dependabot alerts).
+- Example app: `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m, critical, through
+  eslint and react-native's dev tools); its `osv-scanner.toml` is gone, since
+  the three `stream-json` exceptions it held no longer apply.
+- `Zen.DB` checks the object ACL as `/classes` does (`ACL` with the user's roles
+  and groups). It read `_rperm` and `_wperm`, which Zenith never stores, and a
+  query without `where` skipped the read filter.
 
-- A valid API key over its per-minute quota gets 429 (code 155); before, the request went on as anonymous.
-- Client IP behind trusted proxies: `X-Forwarded-For` is read from the right, skipping `trustedProxies`, and a
-  forwarded address never counts as localhost, so a header cannot open the master key.
-- `@zuccadev-labs/zenith-client`: `ZenithUser.signUp()` no longer keeps the password in the object nor writes it to
-  storage with the current user.
-- engine-auth sign-up refuses field names that start with `_` or contain `$` or `.` (400, code 105) before creating
-  the account.
-- `/swagger` loads `swagger-ui-dist` 5.36.0 with SRI hashes and does not persist authorization.
-- Workflow `http` actions only reach public `https` destinations: no private or metadata addresses, no redirects,
-  with a timeout.
+- A valid API key over its per-minute quota gets 429 (code 155); before, the
+  request went on as anonymous.
+- Client IP behind trusted proxies: `X-Forwarded-For` is read from the right,
+  skipping `trustedProxies`, and a forwarded address never counts as localhost,
+  so a header cannot open the master key.
+- `@zuccadev-labs/zenith-client`: `ZenithUser.signUp()` no longer keeps the
+  password in the object nor writes it to storage with the current user.
+- engine-auth sign-up refuses field names that start with `_` or contain `$` or
+  `.` (400, code 105) before creating the account.
+- `/swagger` loads `swagger-ui-dist` 5.36.0 with SRI hashes and does not persist
+  authorization.
+- Workflow `http` actions only reach public `https` destinations: no private or
+  metadata addresses, no redirects, with a timeout.
 - A rejected API key next to a valid session is a 401 and is audited.
-- E2EE: the server no longer generates key pairs (it discarded the private key); clients upload public keys.
-- Votes only reach readable posts, threads and replies (before, any class, `_User` included); favorites reorder
-  only the caller's; the notifications stream takes `?userId=` from the master key only.
-- CodeQL findings fixed: escaped strings in generated code, encoded media room URL, one-line LiveQuery logs, HTML
-  escaped in the example trigger, CSPRNG for load-test credentials.
+- E2EE: the server no longer generates key pairs (it discarded the private key);
+  clients upload public keys.
+- Votes only reach readable posts, threads and replies (before, any class,
+  `_User` included); favorites reorder only the caller's; the notifications
+  stream takes `?userId=` from the master key only.
+- CodeQL findings fixed: escaped strings in generated code, encoded media room
+  URL, one-line LiveQuery logs, HTML escaped in the example trigger, CSPRNG for
+  load-test credentials.
 
 ## Packages — 2026-11-19
 
-`@zuccadev-labs/zenith` 0.2.0 and `@zuccadev-labs/zenith-cli` 0.3.0 (JSR); `@zuccadev-labs/zenith-client` 0.2.0 and
-`@zuccadev-labs/create-zenith` 0.1.0 (npm). Earlier the same day `@zuccadev-labs/zenith` 0.1.0 and
-`@zuccadev-labs/zenith-cli` 0.2.0 went to JSR, and a `0.0.0-stage` of `zenith-client` and `create-zenith` to npm;
-the versions above supersede them.
+`@zuccadev-labs/zenith` 0.2.0 and `@zuccadev-labs/zenith-cli` 0.3.0 (JSR);
+`@zuccadev-labs/zenith-client` 0.2.0 and `@zuccadev-labs/create-zenith` 0.1.0
+(npm). Earlier the same day `@zuccadev-labs/zenith` 0.1.0 and
+`@zuccadev-labs/zenith-cli` 0.2.0 went to JSR, and a `0.0.0-stage` of
+`zenith-client` and `create-zenith` to npm; the versions above supersede them.
 
 ### Added
 
-- **Cells** (ADR-019, `docs/users/07-celdas.md`): the cell, a single-writer actor with its own SQLite storage and
-  the Durable Objects API that celld and Cloudflare implement, is the standard unit of stateful work.
-  - `local` provider: input gate, `blockConcurrencyWhile`, KV and `sql.exec` storage, transactions, alarms that
-    survive restarts, hibernation, residency and storage limits.
-  - `KVNamespace` and `Queue` bindings, `Zen.Cells` in Cloud Code, admin routes under `/zen/cells` (master key).
-  - `celld` provider (experimental, `cells.celld.experimental: true`): generated `wrangler.json` and entry, HTTP
-    client with a bearer token; tested end to end against celld 0.6.3 (`celld dev`).
-  - ADK agent sessions run as cells: history reaches the model, one turn at a time per session.
-- Every exported symbol of both JSR packages is documented; types referenced by the public API (`ZenithConfig`, `EngineAPI`, adapters, vector DB types, `EmbedFn`…) are exported.
-- Supply chain: keyless Sigstore signature of the server image (public Rekor log) and GitHub attestations for its
-  build provenance and SBOM, besides the own-key cosign signature; packages released from CI through OIDC with
+- **Cells** (ADR-019, `docs/users/07-celdas.md`): the cell, a single-writer
+  actor with its own SQLite storage and the Durable Objects API that celld and
+  Cloudflare implement, is the standard unit of stateful work.
+  - `local` provider: input gate, `blockConcurrencyWhile`, KV and `sql.exec`
+    storage, transactions, alarms that survive restarts, hibernation, residency
+    and storage limits.
+  - `KVNamespace` and `Queue` bindings, `Zen.Cells` in Cloud Code, admin routes
+    under `/zen/cells` (master key).
+  - `celld` provider (experimental, `cells.celld.experimental: true`): generated
+    `wrangler.json` and entry, HTTP client with a bearer token; tested end to
+    end against celld 0.6.3 (`celld dev`).
+  - ADK agent sessions run as cells: history reaches the model, one turn at a
+    time per session.
+- Every exported symbol of both JSR packages is documented; types referenced by
+  the public API (`ZenithConfig`, `EngineAPI`, adapters, vector DB types,
+  `EmbedFn`…) are exported.
+- Supply chain: keyless Sigstore signature of the server image (public Rekor
+  log) and GitHub attestations for its build provenance and SBOM, besides the
+  own-key cosign signature; packages released from CI through OIDC with
   provenance (`release.yml`, one tag per package).
 
 ### Changed
 
-- Dependencies, CI tools and lab images at their latest stable versions (24 h minimum age); Node 26 LTS in CI.
+- Dependencies, CI tools and lab images at their latest stable versions (24 h
+  minimum age); Node 26 LTS in CI.
 - `create-zenith`: the `bin` path npm 12 rejected on publish.
 
 ### Security
 
-- `sql.exec` in a cell cannot leave the cell's database (`ATTACH`, `VACUUM INTO`, writable PRAGMAs and internal
-  tables are rejected).
+- `sql.exec` in a cell cannot leave the cell's database (`ATTACH`,
+  `VACUUM INTO`, writable PRAGMAs and internal tables are rejected).
 
-> The entries below are from an earlier stage of the project. Version 1.0.0 was never published (the first
-> release is 2026-11-19, above), and the documents they cite were moved: the hosted-service ones are archived in
+> The entries below are from an earlier stage of the project. Version 1.0.0 was
+> never published (the first release is 2026-11-19, above), and the documents
+> they cite were moved: the hosted-service ones are archived in
 > `docs/*/archivo/`.
 
 ## [1.0.0] — 2026-06-06
@@ -453,7 +652,8 @@ the versions above supersede them.
   - Audit: `docs/development/04_performance_benchmarks.md`.
   - SLOs: p95 < 400 ms API, 99.95 % availability, 5 000 RPS / node.
 - **3.E** — Operational runbooks. 8 runbooks + SRE cheat sheet.
-- **3.F** — Security audit. Threat model, pen-test scope, NIST 800-53 / ISO 27001 / SOC 2 controls checklist, public vulnerability disclosure policy.
+- **3.F** — Security audit. Threat model, pen-test scope, NIST 800-53 / ISO
+  27001 / SOC 2 controls checklist, public vulnerability disclosure policy.
 
 ### Added — Phase 4.0: production deployment
 

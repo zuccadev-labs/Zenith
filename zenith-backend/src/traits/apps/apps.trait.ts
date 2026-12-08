@@ -14,6 +14,9 @@
  * - **Channels.** `stable` sees stable releases; `beta` sees stable and beta, and the newest wins.
  * - **Rollout.** Each computer falls in a stable bucket 0–99 per release (sha256 of release and computer) and gets it
  *   when the bucket is below `rolloutPercent`. Without a computer, only releases at 100 % count.
+ * - **Audit.** Every change (create and update an app; create, publish, change and yank a release) appends one
+ *   `_AppEvent` row: action, app, release, who (`by`: user id, or `master`) and the fields it set. Releases also keep
+ *   `publishedBy` and `yankedBy`. `listAppEvents` reads the trail; nothing updates or deletes it.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -28,6 +31,7 @@ registerPermissions([
 
 export const APP_CLASS = "_App";
 export const RELEASE_CLASS = "_AppRelease";
+export const EVENT_CLASS = "_AppEvent";
 export const APP_ID = /^[a-z0-9._-]+(\/[a-z0-9._-]+){0,2}$/;
 export const KINDS = [
   "product",
@@ -115,7 +119,23 @@ export const publicRelease = (r: Doc) => ({
   rolloutPercent: r.rolloutPercent ?? 100,
   minVersion: r.minVersion ?? null,
   publishedAt: r.publishedAt ?? null,
+  publishedBy: r.publishedBy ?? null,
+  yankedBy: r.yankedBy ?? null,
+  createdBy: r.createdBy ?? null,
   createdAt: r.createdAt,
+});
+
+export const publicEvent = (e: Doc) => ({
+  eventId: e.objectId,
+  action: e.action,
+  appId: e.appId,
+  releaseId: e.releaseId ?? null,
+  version: e.version ?? null,
+  platform: e.platform ?? null,
+  channel: e.channel ?? null,
+  by: e.by ?? null,
+  changes: e.changes ?? {},
+  createdAt: e.createdAt,
 });
 
 const page = (p: Doc, max: number) => {
@@ -161,6 +181,25 @@ export const AppsTrait = createTraitDescriptor({
       if (!a) throw notFound(`App ${appId} not found.`);
       return a;
     };
+    /** Who acted: the user's id, `master` for the master key, otherwise null. */
+    const actor = (req: Doc): string | null =>
+      req?.user?.objectId ?? (req?.master ? "master" : null);
+    /** Appends one audit row; the trail is never updated or deleted. */
+    const audit = (req: Doc, action: string, at: Doc, changes: Doc = {}) =>
+      db.create(EVENT_CLASS, {
+        action,
+        appId: at.appId,
+        ...(at.objectId && at.version
+          ? {
+            releaseId: at.objectId,
+            version: at.version,
+            platform: at.platform,
+            channel: at.channel,
+          }
+          : {}),
+        by: actor(req),
+        changes,
+      });
     const releaseOf = async (id: unknown) => {
       const r = typeof id === "string" && id ? await db.read(RELEASE_CLASS, id) : null;
       if (!r) throw notFound("Release not found.");
@@ -326,15 +365,18 @@ export const AppsTrait = createTraitDescriptor({
         tags: [],
         active: true,
         ...appFields(p, true),
-        createdBy: req.user?.objectId ?? null,
+        createdBy: actor(req),
       });
+      await audit(req, "app.create", created, appFields(p, true));
       return { app: publicApp(created) };
     }, user);
 
     cloud.define("updateApp", async (req: Doc) => {
       await mustPublish(req);
       const a = await appOf(req.params?.appId);
-      await db.update(APP_CLASS, a.objectId, appFields(req.params ?? {}, false));
+      const changes = appFields(req.params ?? {}, false);
+      await db.update(APP_CLASS, a.objectId, changes);
+      await audit(req, "app.update", a, changes);
       return { app: publicApp(await db.read(APP_CLASS, a.objectId)) };
     }, user);
 
@@ -391,8 +433,13 @@ export const AppsTrait = createTraitDescriptor({
         rolloutPercent: rollout,
         status: publish ? "published" : "draft",
         yanked: false,
-        ...(publish ? { publishedAt: new Date().toISOString() } : {}),
-        createdBy: req.user?.objectId ?? null,
+        ...(publish ? { publishedAt: new Date().toISOString(), publishedBy: actor(req) } : {}),
+        createdBy: actor(req),
+      });
+      await audit(req, publish ? "release.create+publish" : "release.create", created, {
+        artifactUrl: url,
+        sha256: sha,
+        rolloutPercent: rollout,
       });
       return { success: true, release: publicRelease(created) };
     }, user);
@@ -404,7 +451,11 @@ export const AppsTrait = createTraitDescriptor({
       if (r.yanked) throw bad("A yanked release cannot be published.");
       const patch: Doc = {};
       if (r.status !== "published") {
-        Object.assign(patch, { status: "published", publishedAt: new Date().toISOString() });
+        Object.assign(patch, {
+          status: "published",
+          publishedAt: new Date().toISOString(),
+          publishedBy: actor(req),
+        });
       }
       if (p.rolloutPercent !== undefined) {
         const v = Number(p.rolloutPercent);
@@ -423,18 +474,39 @@ export const AppsTrait = createTraitDescriptor({
         patch.notes = p.notes === null ? null : String(p.notes).slice(0, 4000);
       }
       await db.update(RELEASE_CLASS, r.objectId, patch);
+      const { publishedBy: _by, ...changes } = patch;
+      await audit(req, r.status !== "published" ? "release.publish" : "release.update", r, changes);
       return { release: publicRelease(await db.read(RELEASE_CLASS, r.objectId)) };
     }, user);
 
     cloud.define("yankAppRelease", async (req: Doc) => {
       await mustPublish(req);
       const r = await releaseOf(req.params?.releaseId);
+      const reason = str(req.params?.reason, 500);
       await db.update(RELEASE_CLASS, r.objectId, {
         yanked: true,
         yankedAt: new Date().toISOString(),
-        ...(str(req.params?.reason, 500) ? { yankReason: str(req.params?.reason, 500) } : {}),
+        yankedBy: actor(req),
+        ...(reason ? { yankReason: reason } : {}),
       });
+      await audit(req, "release.yank", r, reason ? { reason } : {});
       return { release: publicRelease(await db.read(RELEASE_CLASS, r.objectId)) };
+    }, user);
+
+    // The audit trail of the catalogue, newest first. Publishers only: it names who did what.
+    cloud.define("listAppEvents", async (req: Doc) => {
+      await mustPublish(req);
+      const p = req.params ?? {};
+      const where: Doc = {};
+      if (p.appId !== undefined) where.appId = (await appOf(p.appId)).appId;
+      if (p.releaseId !== undefined) where.releaseId = (await releaseOf(p.releaseId)).objectId;
+      const { pageSize, skip } = page(p, 200);
+      const rows: Doc[] = await db.find(EVENT_CLASS, where, {
+        order: "-createdAt",
+        limit: pageSize,
+        skip,
+      });
+      return { events: rows.map(publicEvent) };
     }, user);
 
     // A user with a session, or a computer with its device token (devices piece): the computer's platform and

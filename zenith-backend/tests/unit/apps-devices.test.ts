@@ -256,3 +256,39 @@ Deno.test("devices: a yanked release fails at delivery; an unstarted order can b
     142,
   );
 });
+
+Deno.test("apps: the audit trail names who created, published, changed and yanked, and only publishers read it", async () => {
+  const { as } = await setup();
+  const dev = as("dev"), boss = as("boss"), ana = as("ana");
+  await dev("createApp", { appId: "engines/engine-a", name: "A", kind: "engine" });
+  const { release } = await dev("createAppRelease", {
+    appId: "engines/engine-a",
+    version: "1.0.0",
+    platform: "any",
+    artifactUrl: "registry.zucca.dev/engines/engine-a:1.0.0",
+    sha256: SHA,
+  });
+  assertEquals([release.createdBy, release.publishedBy], ["dev", null]);
+  const published = (await boss("publishAppRelease", { releaseId: release.releaseId })).release;
+  assertEquals(published.publishedBy, "boss");
+  await boss("publishAppRelease", { releaseId: release.releaseId, rolloutPercent: 50 });
+  const yanked =
+    (await dev("yankAppRelease", { releaseId: release.releaseId, reason: "bad build" })).release;
+  assertEquals([yanked.publishedBy, yanked.yankedBy], ["boss", "dev"]);
+
+  const { events } = await boss("listAppEvents", { appId: "engines/engine-a" });
+  // The store orders by createdAt; the fake one keeps insertion order, so compare as a set.
+  const trail = events.map((e: any) => `${e.action}:${e.by}`).sort();
+  assertEquals(trail, [
+    "app.create:dev",
+    "release.create:dev",
+    "release.publish:boss",
+    "release.update:boss",
+    "release.yank:dev",
+  ]);
+  const byAction = Object.fromEntries(events.map((e: any) => [e.action, e]));
+  assertEquals(byAction["release.yank"].changes, { reason: "bad build" });
+  assertEquals(byAction["release.update"].changes, { rolloutPercent: 50 });
+  assertEquals(byAction["release.publish"].releaseId, release.releaseId);
+  assertEquals(await code(ana("listAppEvents", {})), 119);
+});

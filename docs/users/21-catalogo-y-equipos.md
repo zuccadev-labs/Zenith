@@ -5,7 +5,8 @@ tipo: guia
 
 # Catálogo de apps y equipos
 
-Dos piezas, apagadas por defecto, para un ecosistema de apps que se instalan y se actualizan solas:
+Dos piezas, apagadas por defecto, para un ecosistema de apps que se instalan y
+se actualizan solas:
 
 | Pieza     | Para qué                                                                                      |
 | --------- | --------------------------------------------------------------------------------------------- |
@@ -19,42 +20,57 @@ features: { apps: true, devices: true },
 // apps:publish (superadmin, admin, developer) y devices:read / devices:manage (superadmin, admin, support).
 ```
 
-Todo son funciones de Cloud Code (`POST /functions/<nombre>`), así que sirven desde cualquier SDK de Parse.
+Todo son funciones de Cloud Code (`POST /functions/<nombre>`), así que sirven
+desde cualquier SDK de Parse.
 
 ## Catálogo
 
-| Función                  | Quién           | Qué hace                                                                                                               |
-| ------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `listApps`               | con sesión      | `{page, pageSize, kind?, q?}` → `{results, total}`; `q` busca en id, nombre, descripción y etiquetas                   |
-| `getApp`                 | con sesión      | `{appId}` → `{app, latest}`; `latest` es la última release por `canal:plataforma`                                      |
-| `listAppReleases`        | con sesión      | `{appId, page, pageSize}` → `{results, total}`                                                                         |
-| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, updateAvailable, mandatory}`                              |
-| `createApp`, `updateApp` | publicadores    | `{appId, name, kind, description?, repository?, channels?, tags?}`                                                     |
-| `createAppRelease`       | publicadores    | `{appId, version, platform, channel, artifactUrl, sha256, publish?, rolloutPercent?, minVersion?, signature?, notes?}` |
-| `publishAppRelease`      | publicadores    | Publica un borrador o cambia su despliegue (`rolloutPercent`, `minVersion`, `notes`)                                   |
-| `yankAppRelease`         | publicadores    | La retira: deja de ofrecerse y una orden que la pedía falla                                                            |
+| Función                  | Quién           | Qué hace                                                                                                                  |
+| ------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `listApps`               | con sesión      | `{page, pageSize, kind?, q?}` → `{results, total}`; `q` busca en id, nombre, descripción y etiquetas                      |
+| `getApp`                 | con sesión      | `{appId}` → `{app, latest}`; `latest` es la última release por `canal:plataforma`                                         |
+| `listAppReleases`        | con sesión      | `{appId, page, pageSize}` → `{results, total}`                                                                            |
+| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, updateAvailable, mandatory}`                                 |
+| `createApp`, `updateApp` | publicadores    | `{appId, name, kind, description?, repository?, channels?, tags?}`                                                        |
+| `createAppRelease`       | publicadores    | `{appId, version, platform, channel, artifactUrl, sha256, publish?, rolloutPercent?, minVersion?, signature?, notes?}`    |
+| `publishAppRelease`      | publicadores    | Publica un borrador o cambia su despliegue (`rolloutPercent`, `minVersion`, `notes`)                                      |
+| `yankAppRelease`         | publicadores    | La retira: deja de ofrecerse y una orden que la pedía falla                                                               |
+| `listAppEvents`          | publicadores    | `{appId?, releaseId?, page, pageSize}` → `{events}`: el registro de cambios del catálogo, del más reciente al más antiguo |
 
-- `appId` tiene de uno a tres segmentos (`engine-hub`, `engines/engine-auth`, `ns/motor/feature`).
-- `artifactUrl` es `https://…` o una referencia OCI (`registro/repo:etiqueta` o `@sha256:…`); nunca `http://`.
-  `sha256` es obligatorio: el cliente lo verifica.
-- **Canales:** `stable` ve las releases estables; `beta` ve las estables y las beta, y gana la más nueva.
-- **Despliegue gradual:** cada equipo cae en una cubeta fija de 0 a 99 por release y la recibe si su cubeta es menor
-  que `rolloutPercent`. Sin equipo, solo cuentan las releases al 100 %. Una orden explícita lo ignora.
-- **Versión mínima:** si la versión instalada es menor que `minVersion`, `getLatestRelease` responde
-  `mandatory: true`.
+- `appId` tiene de uno a tres segmentos (`engine-hub`, `engines/engine-auth`,
+  `ns/motor/feature`).
+- `artifactUrl` es `https://…` o una referencia OCI (`registro/repo:etiqueta` o
+  `@sha256:…`); nunca `http://`. `sha256` es obligatorio: el cliente lo
+  verifica.
+- **Canales:** `stable` ve las releases estables; `beta` ve las estables y las
+  beta, y gana la más nueva.
+- **Despliegue gradual:** cada equipo cae en una cubeta fija de 0 a 99 por
+  release y la recibe si su cubeta es menor que `rolloutPercent`. Sin equipo,
+  solo cuentan las releases al 100 %. Una orden explícita lo ignora.
+- **Versión mínima:** si la versión instalada es menor que `minVersion`,
+  `getLatestRelease` responde `mandatory: true`.
+- **Auditoría:** cada cambio (crear o cambiar una app; crear, publicar, cambiar
+  o retirar una release) añade una fila a `_AppEvent` con la acción, quién la
+  hizo (`by`: id del usuario o `master`) y los campos que cambió. Las releases
+  guardan también `publishedBy` y `yankedBy`. El registro solo crece: ninguna
+  función lo cambia ni lo borra.
 
 ## Equipos
 
-1. Con la sesión del usuario, `registerDevice {deviceId, name, platform, arch, osVersion?, hostname?, agent?, apps?}`
-   da de alta el equipo y devuelve **una sola vez** un token `dvt_…`. Zenith guarda solo su sha256; registrar de nuevo
-   el mismo `deviceId` lo rota. Como mucho, 50 equipos activos por usuario.
-2. El equipo llama con `deviceToken` en los parámetros, sin la sesión del usuario. Ese token solo vale para
-   `deviceHeartbeat`, `pullUpdateCommands`, `reportUpdateCommand` y `getLatestRelease`; uno revocado o desconocido
+1. Con la sesión del usuario,
+   `registerDevice {deviceId, name, platform, arch, osVersion?, hostname?, agent?, apps?}`
+   da de alta el equipo y devuelve **una sola vez** un token `dvt_…`. Zenith
+   guarda solo su sha256; registrar de nuevo el mismo `deviceId` lo rota. Como
+   mucho, 50 equipos activos por usuario.
+2. El equipo llama con `deviceToken` en los parámetros, sin la sesión del
+   usuario. Ese token solo vale para `deviceHeartbeat`, `pullUpdateCommands`,
+   `reportUpdateCommand` y `getLatestRelease`; uno revocado o desconocido
    es 209.
-3. `deviceHeartbeat {apps?, status?, statusMessage?, osVersion?, platform?, arch?, hostname?}` actualiza el equipo y
-   devuelve `{device, commands, serverTime}`, con sus órdenes ya resueltas.
-4. `listMyDevices` lista los del usuario; `revokeDevice {deviceObjectId}` borra el token y cancela sus órdenes sin
-   empezar.
+3. `deviceHeartbeat {apps?, status?, statusMessage?, osVersion?, platform?, arch?, hostname?}`
+   actualiza el equipo y devuelve `{device, commands, serverTime}`, con sus
+   órdenes ya resueltas.
+4. `listMyDevices` lista los del usuario; `revokeDevice {deviceObjectId}` borra
+   el token y cancela sus órdenes sin empezar.
 
 ## Órdenes de actualización
 
@@ -63,22 +79,28 @@ pending ──> delivered ──> running ──> succeeded | failed | rolled_ba
    └────────────┴──> cancelled (dueño, revocación, reemplazo, 7 días sin empezar)
 ```
 
-- `requestAppUpdate {appId, channel?, version? | releaseId?, deviceObjectIds? | userId? | allDevices?, note?}` crea
-  una orden por equipo con el mismo `batchId` y cancela la orden sin empezar del mismo equipo y app. Sin versión se
-  entrega la última de la plataforma del equipo. `userId` de otro usuario y `allDevices` piden `devices:manage`.
-- El latido entrega cada orden con su release (`artifactUrl`, `sha256`, firma). Una release retirada o inexistente
-  la hace fallar; tras 5 entregas sin empezar, falla.
-- El equipo informa con `reportUpdateCommand {commandId, status, progress?, message?, error?, installedVersion?}`; al
-  terminar con éxito se actualiza la versión instalada del equipo.
-- `listUpdateCommands {deviceObjectId?, appId?, batchId?, status?}` y `cancelUpdateCommand {commandId}`: las propias,
-  o todas con `devices:read` (listar) y `devices:manage` (cancelar).
+- `requestAppUpdate {appId, channel?, version? | releaseId?, deviceObjectIds? | userId? | allDevices?, note?}`
+  crea una orden por equipo con el mismo `batchId` y cancela la orden sin
+  empezar del mismo equipo y app. Sin versión se entrega la última de la
+  plataforma del equipo. `userId` de otro usuario y `allDevices` piden
+  `devices:manage`.
+- El latido entrega cada orden con su release (`artifactUrl`, `sha256`, firma).
+  Una release retirada o inexistente la hace fallar; tras 5 entregas sin
+  empezar, falla.
+- El equipo informa con
+  `reportUpdateCommand {commandId, status, progress?, message?, error?, installedVersion?}`;
+  al terminar con éxito se actualiza la versión instalada del equipo.
+- `listUpdateCommands {deviceObjectId?, appId?, batchId?, status?}` y
+  `cancelUpdateCommand {commandId}`: las propias, o todas con `devices:read`
+  (listar) y `devices:manage` (cancelar).
 
 ## Desde el panel de administración
 
-Con la pieza `admin` encendida, un panel con la sesión del usuario llega a las mismas funciones por `/admin/…`. Cada
-ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)), corre la función de la pieza con la
-sesión del que llama (queda como `createdBy` o `requestedBy`) y deja su línea de auditoría. Si la pieza está apagada,
-responde 404.
+Con la pieza `admin` encendida, un panel con la sesión del usuario llega a las
+mismas funciones por `/admin/…`. Cada ruta pide un permiso
+([Roles y permisos](./05-seguridad.md#roles-y-permisos)), corre la función de la
+pieza con la sesión del que llama (queda como `createdBy` o `requestedBy`) y
+deja su línea de auditoría. Si la pieza está apagada, responde 404.
 
 | Ruta                                          | Permiso          | Cuerpo o parámetros → respuesta                                                                      |
 | --------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
@@ -91,15 +113,18 @@ responde 404.
 | `GET /admin/devices`                          | `devices:read`   | `?tenantId&userId&appId&includeRevoked&page&pageSize` → `{results: [equipo + owner], total}`         |
 | `POST /admin/devices/<deviceObjectId>/update` | `devices:manage` | `{appId, channel?, version? \| releaseId?, note?}` → 201 `{batchId, targeted, superseded, commands}` |
 
-- `releases` es cuántas releases trae cada app, las más nuevas primero (20 por defecto, de 0 a 100).
-- Cada equipo de `GET /admin/devices` es el de `listMyDevices` más `owner: {userId, username, email}`; con `appId`
-  trae además `installedVersion` y `channel` de esa app. Van primero los que hablaron hace menos; `pageSize` llega a
-  200. `tenantId` filtra por los miembros del cliente y necesita la pieza `multiTenant`.
-- `POST /admin/devices/<id>/update` es `requestAppUpdate` sobre ese equipo solo: ignora `deviceObjectIds`, `userId` y
-  `allDevices`.
+- `releases` es cuántas releases trae cada app, las más nuevas primero (20 por
+  defecto, de 0 a 100).
+- Cada equipo de `GET /admin/devices` es el de `listMyDevices` más
+  `owner: {userId, username, email}`; con `appId` trae además `installedVersion`
+  y `channel` de esa app. Van primero los que hablaron hace menos; `pageSize`
+  llega a 200. `tenantId` filtra por los miembros del cliente y necesita la
+  pieza `multiTenant`.
+- `POST /admin/devices/<id>/update` es `requestAppUpdate` sobre ese equipo solo:
+  ignora `deviceObjectIds`, `userId` y `allDevices`.
 
 ## Relacionado
 
-- [Usuarios y sesiones](./04-usuarios-y-sesiones.md#login-como-funciones-de-cloud-code): el login como funciones,
-  que usan los mismos clientes.
+- [Usuarios y sesiones](./04-usuarios-y-sesiones.md#login-como-funciones-de-cloud-code):
+  el login como funciones, que usan los mismos clientes.
 - [Micro-apps](./20-micro-apps.md) y [Piezas](./10-piezas.md).
