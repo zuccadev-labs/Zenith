@@ -14,6 +14,12 @@
   `req.principal.tenantRole` (`_TenantMember.role`, `member` by default), so Cloud Code no longer reads
   `_TenantMember` with the master key. The tenant piece exposes `memberRole(tenantId, userId)`.
 
+### Security
+
+- The development bootstrap API key (`sk_live_`, scope `*`) is only created and printed when stdout is a
+  terminal. Without one (tests, CI, containers) nothing is created and a single line, without secrets, says how
+  to create a key, so the secret no longer ends up in logs. `ZENITH_BOOTSTRAP_KEY=auto|print|off` overrides it.
+
 ## [0.3.1] — 2026-12-08
 
 ### Changed
