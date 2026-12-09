@@ -178,6 +178,53 @@
           "response": []
         },
         {
+          "name": "Pide un código de un solo uso para pasar la sesión a otra web",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/handoff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "handoff"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Canjea un código de traspaso por una sesión nueva",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/handoff/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "handoff",
+                "redeem"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Cambia la contraseña del usuario de la sesión",
           "request": {
             "method": "POST",

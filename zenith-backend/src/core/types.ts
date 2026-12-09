@@ -36,6 +36,11 @@ export interface ZenithConfig {
   /** HTTP port the server listens on (the default server uses 23614). */
   readonly port: number;
   /**
+   * Interface the `zen dev` / `zen compile` entry listens on (e.g. `127.0.0.1`). `ZENITH_HOSTNAME` wins over it;
+   * with neither, every interface (`0.0.0.0`).
+   */
+  readonly hostname?: string;
+  /**
    * Cloud Code loaded at boot (`Zen.Cloud.define`, triggers, jobs): a module path, or several in load order when one
    * Zenith serves several micro-apps (see "Varias micro-apps en un Zenith" in the micro-apps guide).
    */

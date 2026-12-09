@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 367 rutas con todas las piezas: 271 se montan con las piezas por defecto y 96 son de piezas opcionales, marcadas en su página.
+Documenta 369 rutas con todas las piezas: 273 se montan con las piezas por defecto y 96 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 167 son master, 154 son de usuario y 46 son públicas.
+De ellas, 167 son master, 154 son de usuario y 48 son públicas.
 
 ## Errores
 
@@ -43,7 +43,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | Sección                                                    | Rutas | Qué cubre                                                                                                          |
 | ---------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ |
 | [Usuarios y sesiones](./01-usuarios-y-sesiones.md)         | 6     | Registro, inicio y cierre de sesión, la sesión y el usuario actuales.                                              |
-| [Recuperación de cuenta](./02-recuperacion-de-cuenta.md)   | 7     | Restablecer la contraseña y verificar el email. Todavía responden 501.                                             |
+| [Recuperación de cuenta](./02-recuperacion-de-cuenta.md)   | 9     | Restablecer la contraseña y verificar el email. Todavía responden 501.                                             |
 | [API keys](./03-api-keys.md)                               | 4     | Crear, listar, revocar y rotar las API keys de la app.                                                             |
 | [Objetos](./04-objetos.md)                                 | 12    | Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos.  |
 | [Esquemas y migraciones](./05-esquemas-y-migraciones.md)   | 8     | Clases, campos y CLP de cada clase; aplicar y revertir migraciones.                                                |

@@ -6,7 +6,9 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { AUTH_FUNCTIONS, AuthFunctionsTrait } from "../../src/traits/auth/auth-functions.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 
-function setup() {
+function setup(
+  reset?: (body: Record<string, unknown>, ip: string) => Promise<Record<string, never>>,
+) {
   const fns = new Map<string, { fn: (req: any) => unknown; v: any }>();
   const cloud = { define: (n: string, fn: any, v: any) => void fns.set(n, { fn, v }) };
   const loggedOut: string[] = [];
@@ -37,6 +39,8 @@ function setup() {
       loggedOut.push(token);
       return Promise.resolve();
     },
+    isAccountConfigured: () => !!reset,
+    requestPasswordReset: reset,
   };
   const authentication = {
     resolveUserRoles: (id: string) => Promise.resolve(id === "u1" ? ["superadmin"] : []),
@@ -80,7 +84,7 @@ Deno.test("authFunctions: loginUser answers {sessionToken, user} with roles; wro
   assertEquals(e.code, 101);
 });
 
-Deno.test("authFunctions: getCurrentUser reads the session header; logoutUser is best effort; no reset yet", async () => {
+Deno.test("authFunctions: getCurrentUser reads the session header; logoutUser is best effort; no flows, no reset", async () => {
   const { call, loggedOut } = setup();
   const me = await call("getCurrentUser", {}, { "x-parse-session-token": "r:tok" }) as any;
   assertEquals([me.user.objectId, me.user.active, me.user.sessionToken], ["u1", false, undefined]);
@@ -95,4 +99,22 @@ Deno.test("authFunctions: getCurrentUser reads the session header; logoutUser is
   );
   assertEquals(reset.code, 141);
   assert(/not available/.test(reset.message));
+});
+
+Deno.test("authFunctions: requestPasswordReset goes through the account flows, like POST /requestPasswordReset", async () => {
+  const seen: [unknown, string][] = [];
+  const { call } = setup((body, ip) => {
+    seen.push([body.email, ip]);
+    return Promise.resolve({});
+  });
+  // The same `{}` for any address (no enumeration); only `email` is passed on, with the caller's IP for the limits.
+  assertEquals(await call("requestPasswordReset", { email: "ana@example.test", extra: 1 }), {});
+  assertEquals(seen, [["ana@example.test", "203.0.113.7"]]);
+  // The flows' refusals keep their Parse codes (155 past the limits, 125 a bad address).
+  const over = setup(() => Promise.reject(new ZenithError(155, "Too many requests.", 429)));
+  const e = await assertRejects(
+    () => over.call("requestPasswordReset", { email: "ana@example.test" }),
+    ZenithError,
+  );
+  assertEquals(e.code, 155);
 });

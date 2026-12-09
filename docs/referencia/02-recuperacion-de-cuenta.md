@@ -11,15 +11,17 @@ generado: zen generate docs
 
 Restablecer la contraseña y verificar el email. Todavía responden 501.
 
-| Operación                                                                        | Ruta                             | Acceso  |
-| -------------------------------------------------------------------------------- | -------------------------------- | ------- |
-| [Cambia el correo del usuario de la sesión](#post-account-email)                 | `POST /account/email`            | Pública |
-| [Cambia la contraseña del usuario de la sesión](#post-account-password)          | `POST /account/password`         | Pública |
-| [Restablece la contraseña con el código del correo](#post-account-resetpassword) | `POST /account/resetPassword`    | Pública |
-| [Cambia el nombre de usuario del usuario de la sesión](#post-account-username)   | `POST /account/username`         | Pública |
-| [Verifica el correo con el código del enlace](#post-account-verifyemail)         | `POST /account/verifyEmail`      | Pública |
-| [Pide el correo para restablecer la contraseña](#post-requestpasswordreset)      | `POST /requestPasswordReset`     | Pública |
-| [Pide de nuevo el correo de verificación](#post-verificationemailrequest)        | `POST /verificationEmailRequest` | Pública |
+| Operación                                                                              | Ruta                             | Acceso  |
+| -------------------------------------------------------------------------------------- | -------------------------------- | ------- |
+| [Cambia el correo del usuario de la sesión](#post-account-email)                       | `POST /account/email`            | Pública |
+| [Pide un código de un solo uso para pasar la sesión a otra web](#post-account-handoff) | `POST /account/handoff`          | Pública |
+| [Canjea un código de traspaso por una sesión nueva](#post-account-handoff-redeem)      | `POST /account/handoff/redeem`   | Pública |
+| [Cambia la contraseña del usuario de la sesión](#post-account-password)                | `POST /account/password`         | Pública |
+| [Restablece la contraseña con el código del correo](#post-account-resetpassword)       | `POST /account/resetPassword`    | Pública |
+| [Cambia el nombre de usuario del usuario de la sesión](#post-account-username)         | `POST /account/username`         | Pública |
+| [Verifica el correo con el código del enlace](#post-account-verifyemail)               | `POST /account/verifyEmail`      | Pública |
+| [Pide el correo para restablecer la contraseña](#post-requestpasswordreset)            | `POST /requestPasswordReset`     | Pública |
+| [Pide de nuevo el correo de verificación](#post-verificationemailrequest)              | `POST /verificationEmailRequest` | Pública |
 
 ## Cambia el correo del usuario de la sesión {#post-account-email}
 
@@ -38,6 +40,46 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1337/account/email" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Pide un código de un solo uso para pasar la sesión a otra web {#post-account-handoff}
+
+`POST /account/handoff`
+
+**Acceso:** pública, sin credenciales.
+
+Con la sesión de Parse. Responde `{code, expiresIn}`: 60 s, un solo uso, ligado al usuario y a esta sesión. Sin engineAuth.handoff, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/handoff" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Canjea un código de traspaso por una sesión nueva {#post-account-handoff-redeem}
+
+`POST /account/handoff/redeem`
+
+**Acceso:** pública, sin credenciales.
+
+`{code}`. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado responde 101.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/handoff/redeem" \
   -H "X-Parse-Application-Id: miapp"
 ```
 

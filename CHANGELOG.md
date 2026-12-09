@@ -8,6 +8,42 @@
 
 ## Unreleased
 
+### Added
+
+- Session handoff between webs of the same user on different origins, without a token in a URL (Z36):
+  `POST /account/handoff` (with the Parse session) answers `{code, expiresIn}`, a one-time code (32 random bytes,
+  base64url) valid 60 s, stored only as its SHA-256 in `_SessionHandoff`, bound to the user and to the issuing
+  session; `POST /account/handoff/redeem {code}` answers like `/login`, with a new Parse session of its own. Wrong,
+  expired, reused or orphaned codes get the same 101; redemptions are limited per IP (10 a minute, 155). The new
+  session is minted by engine-auth through `account/session-issue` on the account socket, which engine-auth 0.1.5
+  does not offer yet: both routes answer 501 until `engineAuth.handoff: true` (with `accountSocket`).
+- `@zuccadev-labs/zenith-client`: `ZenithUser.resetPassword(email, token, password)`,
+  `ZenithUser.verifyEmail(email, token)`, `ZenithUser.changePassword(current, next)`,
+  `ZenithUser.changeEmail(email, currentPassword)`, `ZenithUser.changeUsername(username)` over the `/account/*`
+  routes, and `ZenithUser.handoff()` / `ZenithUser.redeemHandoff(code)`. `verifyEmail(token)` with one argument still
+  rejects with 108.
+- `zen dev` and `zen compile` entries listen on `ZENITH_HOSTNAME`, else `hostname` in `zen.config.ts`, else every
+  interface as before (Z32).
+
+### Changed
+
+- The `requestPasswordReset` function of the `authFunctions` piece now goes through the account flows, exactly as
+  `POST /requestPasswordReset` (the `beforePasswordResetRequest` trigger, the same limits, `{}` whether the address
+  has an account or not). Without the account flows configured it still answers 141 "not available".
+- engine-auth's token verifier (`libzutool_auth`) is opened the first time a token must be verified instead of when
+  `engineAuth` is configured, so a project (or a test) with `engineAuth` starts without the library (Z22). A bearer
+  token that cannot be verified is still refused (503). Production opens it at boot, so a missing library still stops
+  the server.
+
+### Documentation
+
+- Users: login and sign-up need engine-auth (503 without it) and sign-up needs an e-mail (Z26); the per-IP sign-up
+  limit (429, 155) and how to work with it in tests (Z29); users in tests without engine-auth.
+- Security: CORS as it is (preflight answered with `*`, headers on every response) and how to restrict origins at the
+  proxy (Z27).
+- `zen` and micro-apps: Deno's warnings about root-only fields in workspace members, and installing a `zen` younger
+  than 24 h (`--min-dep-age 0` or `minimumDependencyAge.exclude`) (Z33).
+
 ## [0.3.5] — 2026-12-09
 
 ### Changed

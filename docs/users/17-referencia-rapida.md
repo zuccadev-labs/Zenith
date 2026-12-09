@@ -38,11 +38,14 @@ Son públicas como en Parse: sin sesión, deciden el CLP de la clase y el ACL de
 | `GET /sessions/me`               | public | La sesión actual                        |
 | `GET /users/<objectId>`          | public | El perfil propio (la master key, todos) |
 | `PUT /users/<objectId>`          | public | Cambia el perfil propio                 |
-| `POST /requestPasswordReset`     | public | Responde 501 por ahora                  |
-| `POST /verificationEmailRequest` | public | Responde 501 por ahora                  |
+| `POST /requestPasswordReset`     | public | Manda el enlace para otra contraseña    |
+| `POST /verificationEmailRequest` | public | Manda el enlace de verificación         |
+| `POST /account/handoff`          | public | Un código para pasar la sesión          |
+| `POST /account/handoff/redeem`   | public | Canjea ese código por una sesión nueva  |
 
-`/logout`, `/users/me`, `/sessions/me` y `/users/<objectId>` son públicas para el router y piden la sesión
-dentro. Guía:
+`/logout`, `/users/me`, `/sessions/me`, `/users/<objectId>` y `/account/handoff` son públicas para el router y piden
+la sesión dentro. Las de correo responden 501 sin las cuentas configuradas, y las de traspaso, sin
+`engineAuth.handoff`. Las demás rutas de cuenta (`/account/*`) y la guía:
 [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
 
 ## Esquemas
@@ -122,9 +125,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 271 rutas.
-De ellas, 117 son `master`, 120 son `user` y 34 son públicas.
-La especificación de este sitio describe 367 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 273 rutas.
+De ellas, 117 son `master`, 120 son `user` y 36 son públicas.
+La especificación de este sitio describe 369 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

@@ -161,23 +161,100 @@ export class ZenithUser extends ZenithObject {
 
   /**
    * Asks the server to send the verification email again (`POST /verificationEmailRequest`).
-   * Today the server answers 501: email verification belongs to engine-auth (docs/development/10-lo-que-falta.md).
+   * Silent success whatever the address. The server answers 501 until its account e-mails are configured.
    */
   public static async requestEmailVerification(email: string): Promise<void> {
     await RESTController.request("POST", "/verificationEmailRequest", { email });
   }
 
   /**
-   * @deprecated The Zenith server does not support it: there is no `/verifyEmail` route, and the
-   * link in the verification email belongs to engine-auth, not to the client. It rejects at once
-   * with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing. Kept so existing code
-   * keeps compiling.
+   * Sets a new password with the code of the reset link (`POST /account/resetPassword`). The page the link
+   * opens reads `token` and `email` from its URL. Every session of the account ends, this device's too.
    */
-  public static async verifyEmail(_token: string): Promise<void> {
-    throw new ZenithError(
-      ZenithErrorCode.COMMAND_UNAVAILABLE,
-      "ZenithUser.verifyEmail is not supported by the Zenith server: email verification belongs to engine-auth.",
-    );
+  public static async resetPassword(email: string, token: string, password: string): Promise<void> {
+    await RESTController.request("POST", "/account/resetPassword", { email, token, password });
+  }
+
+  /**
+   * Verifies the e-mail with the code of the verification link (`POST /account/verifyEmail`).
+   * The one-argument form (a token without the e-mail) is not supported: it rejects at once with
+   * `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing.
+   */
+  public static async verifyEmail(email: string, token: string): Promise<void>;
+  /** @deprecated The server needs the e-mail too: use `verifyEmail(email, token)`. */
+  public static async verifyEmail(token: string): Promise<void>;
+  public static async verifyEmail(email: string, token?: string): Promise<void> {
+    if (token === undefined) {
+      throw new ZenithError(
+        ZenithErrorCode.COMMAND_UNAVAILABLE,
+        "ZenithUser.verifyEmail(token) is not supported by the Zenith server: call verifyEmail(email, token).",
+      );
+    }
+    await RESTController.request("POST", "/account/verifyEmail", { email, token });
+    const me = ZenithUser._currentUser;
+    if (me && me.email === email.trim().toLowerCase()) {
+      me.set("emailVerified", true);
+      await me._saveCurrentUser();
+    }
+  }
+
+  /**
+   * Changes the signed-in user's password (`POST /account/password`). This session stays; every other
+   * session of the account ends.
+   */
+  public static async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await RESTController.request("POST", "/account/password", { currentPassword, password: newPassword });
+  }
+
+  /**
+   * Changes the signed-in user's e-mail (`POST /account/email`); the current password proves it is the owner.
+   * The new address starts unverified and gets a verification link; the old one gets a notice.
+   */
+  public static async changeEmail(
+    email: string,
+    currentPassword: string,
+  ): Promise<{ email: string; emailVerified: boolean }> {
+    const res = await RESTController.request("POST", "/account/email", { email, currentPassword });
+    await ZenithUser._updateCurrent({ email: res.email, emailVerified: res.emailVerified });
+    return res;
+  }
+
+  /** Changes the signed-in user's username (`POST /account/username`). */
+  public static async changeUsername(username: string): Promise<{ username: string }> {
+    const res = await RESTController.request("POST", "/account/username", { username });
+    await ZenithUser._updateCurrent({ username: res.username });
+    return res;
+  }
+
+  /** Keeps the cached current user in step with a change the server confirmed. */
+  private static async _updateCurrent(fields: Record<string, any>): Promise<void> {
+    const me = ZenithUser._currentUser;
+    if (!me) return;
+    me.set(fields);
+    await me._saveCurrentUser();
+  }
+
+  // ─── Session handoff between webs ─────────────────────────────────────────
+
+  /**
+   * A one-time code that lets another web of yours (another origin) sign in as the current user
+   * (`POST /account/handoff`): valid 60 s, single use. Never put it in a URL the server logs: pass it with
+   * `postMessage`, a form POST or a URL fragment the other page reads and removes, and redeem it there with
+   * {@link ZenithUser.redeemHandoff}.
+   */
+  public static async handoff(): Promise<{ code: string; expiresIn: number }> {
+    return await RESTController.request("POST", "/account/handoff", {});
+  }
+
+  /**
+   * Redeems a handoff code (`POST /account/handoff/redeem`): a new session of its own for the same user,
+   * kept as the current user like {@link ZenithUser.logIn}.
+   */
+  public static async redeemHandoff(code: string): Promise<ZenithUser> {
+    const res = await RESTController.request("POST", "/account/handoff/redeem", { code });
+    const user = new ZenithUser(res);
+    await user._saveCurrentUser();
+    return user;
   }
 
   // ─── OAuth / Third-party Auth ─────────────────────────────────────────────

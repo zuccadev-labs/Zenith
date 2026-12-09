@@ -428,6 +428,7 @@ tres casos aplica.
 | Por IP, API keys que no valen             | 20 por minuto            | 429, código 155 |
 | Cuerpo de una petición                    | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
 | Flujos de `/zen/notifications/stream`     | 5 por usuario            | 429, código 155 |
+| Por IP, en `/account/handoff/redeem`      | 10 por minuto            | 429, código 155 |
 
 La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
 key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
@@ -481,6 +482,31 @@ pone la suya, que deja cargar Swagger UI. Si TLS termina en un proxy que ya pone
 `ZENITH_HSTS=off` lo quitan aquí. Un archivo de `GET /files/:filename` que no es PNG, JPEG, GIF, WebP o AVIF se
 sirve además con `Content-Disposition: attachment`.
 
+## CORS
+
+El handler que devuelve `createZenithApp` (el que sirven `zen dev`, `zen compile` y el servidor multi-app) ya responde
+a las peticiones previas del navegador y pone CORS en cada respuesta:
+
+| Petición                                 | Respuesta                                                              |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `OPTIONS` a cualquier ruta               | 204 sin cuerpo, antes del pipeline: sin Application ID ni credenciales |
+| Cualquier otra, también un error         | Con las mismas cabeceras CORS                                          |
+| La subida a WebSocket (101) de LiveQuery | Sin tocar                                                              |
+
+| Cabecera                       | Valor                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `Access-Control-Allow-Origin`  | `*`                                                                                        |
+| `Access-Control-Allow-Methods` | `GET, POST, PUT, DELETE, OPTIONS`                                                          |
+| `Access-Control-Allow-Headers` | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
+
+No hay `Access-Control-Allow-Credentials`: el navegador no manda cookies a la API, y las credenciales van en cabeceras
+que una página de otro origen no puede leer ni inventar. Por eso `*` no expone sesiones.
+
+No hay un ajuste para limitar los orígenes: el `*` está fijo en el pipeline (`getCORSHeaders` y `createRequestHandler`,
+en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, hazlo en el proxy de delante: que
+responda él a `OPTIONS` y sustituya `Access-Control-Allow-Origin` por el origen de la petición cuando está en tu lista
+(con `Vary: Origin`), y lo quite cuando no.
+
 ## Errores
 
 | Respuesta | Cuándo                                                                                    |
@@ -495,7 +521,7 @@ El código de cada caso está en [Errores](./18-errores.md).
 
 ## Relacionado
 
-- [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
+- [Usuarios y sesiones](./04-usuarios-y-sesiones.md): también el traspaso de sesión entre webs de distinto origen.
 - [Acceso por pieza](../development/11-acceso-por-pieza.md): qué abre a los usuarios cada pieza del motor.
 - [ADR-013](../investigations/adr/13-composition-and-access.md), [ADR-015](../investigations/adr/15-api-key-access-policy.md)
   y [ADR-016](../investigations/adr/16-shared-crypto-and-single-api-keys.md): las decisiones.

@@ -348,6 +348,20 @@ export default defineConfig({
 - **Import map.** Cada micro-app conserva el suyo en su `deno.json`: el workspace resuelve sus dependencias por
   separado y un solo `deno.lock` las fija. Las opciones de ejecución (`unstable`, `minimumDependencyAge`) van en el
   `deno.json` del anfitrión, que es el que usan `zen dev` y `zen compile`.
+- **Avisos de Deno.** Si el `deno.json` de una micro-app lleva `minimumDependencyAge`, `nodeModulesDir` o `unstable`
+  (porque también corre sola), Deno avisa al cargar el workspace, una vez por campo y miembro:
+
+  ```text
+  Warning "minimumDependencyAge" field can only be specified in the workspace root deno.json file.
+      at …/apps/vault/deno.json
+  ```
+
+  No es un error: dentro del workspace esos campos se ignoran y valen los del anfitrión. Para quitar el aviso, bórralos
+  del miembro y deja que el anfitrión los fije; si la micro-app también se prueba sola, déjalos y acepta el aviso.
+- **Versiones de menos de 24 horas.** Con `minimumDependencyAge` en el anfitrión (`"age": "1440"`), Deno no elige una
+  versión de `zen` o del motor publicada hace menos de un día. Añade `jsr:@zuccadev-labs/zenith-cli` y
+  `jsr:@zuccadev-labs/zenith` a su `exclude`, o instala con `--min-dep-age 0`
+  ([El comando zen](./19-cli-zen.md#una-versión-publicada-hace-menos-de-24-horas)).
 - **Un solo motor.** Todas deben pedir `@zuccadev-labs/zenith` con rangos compatibles, para que Deno elija una sola
   versión. Si se cargan dos copias del motor, el arranque se detiene con un error que dice cuáles: con dos copias, el
   Cloud Code de una registraría sus funciones en un `Zen` que no sirve peticiones. Para verlo antes, después de

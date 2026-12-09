@@ -7,8 +7,10 @@
  *
  * Zenith uses it for what the OAuth endpoints do not cover: one-time codes for password reset and e-mail
  * verification (`account/code-issue`, `account/code-redeem`), setting a password (`account/set-password`) and
- * changing the login data (`account/update`). It never starts engine-auth: an unreachable socket is `unavailable`.
+ * changing the login data (`account/update`); with the session handoff on, minting a session for an account already
+ * signed in (`account/session-issue`). It never starts engine-auth: an unreachable socket is `unavailable`.
  */
+import type { MintedTokens, SessionMinter } from "./handoff.ts";
 
 /** A refusal of engine-auth (`bad_code`, `rate_limited`, `email_taken`…) or `unavailable`. */
 export class AccountApiError extends Error {
@@ -54,8 +56,8 @@ export interface AccountApi {
   update(p: { userId: string; email?: string; username?: string }): Promise<AccountView>;
 }
 
-/** {@link AccountApi} over the socket. */
-export class AccountSocketClient implements AccountApi {
+/** {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`). */
+export class AccountSocketClient implements AccountApi, SessionMinter {
   #nextId = 1;
   constructor(readonly socket: string, readonly timeoutMs = 15_000) {}
 
@@ -112,6 +114,14 @@ export class AccountSocketClient implements AccountApi {
   }
   checkPassword(p: { userId: string; password: string }) {
     return this.call<{ ok: true }>("account/check-password", p);
+  }
+  /**
+   * A new session for an account already signed in elsewhere (session handoff): `{userId, clientId, audience,
+   * parentSid?}` → `{access_token, refresh_token, expires_in}`. Not in engine-auth 0.1.5: Zenith calls it only with
+   * `engineAuth.handoff` on.
+   */
+  issueSession(p: { userId: string; clientId: string; audience: string[]; parentSid?: string }) {
+    return this.call<MintedTokens>("account/session-issue", p);
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
   async update(p: { userId: string; email?: string; username?: string }) {

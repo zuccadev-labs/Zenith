@@ -13,7 +13,8 @@ Zenith nunca guarda contraseñas.
 
 - Un engine-auth en marcha, con un cliente de primera parte registrado (`firstParty: true`).
 - La sección `engineAuth` en `zen.config.ts`. Sin ella, todas las rutas de usuario responden 503 y cualquier token
-  se trata como anónimo.
+  se trata como anónimo: `POST /users` (registro) y `POST /login` no funcionan sin engine-auth, ni siquiera en
+  desarrollo. El registro pide además un `email` (más abajo).
 
 ```ts
 // zen.config.ts
@@ -32,7 +33,10 @@ export default {
 ```
 
 Zenith comprueba los tokens en local, contra las claves públicas de engine-auth (su JWKS) en caché, con la biblioteca
-`libzutool_auth`. Si no está en `$ZUTOOL_LIB_DIR`, indica su carpeta con `libDir`.
+`libzutool_auth`. Si no está en `$ZUTOOL_LIB_DIR`, indica su carpeta con `libDir`. La biblioteca se abre la primera vez
+que hay que comprobar un token, no al arrancar: un proyecto con `engineAuth` arranca sin ella. En producción
+(`--mode=production`) se abre al arrancar y, si falta, el servidor no arranca. Sin ella, un token `Bearer` se rechaza
+con 503 (código 100), nunca se da por bueno.
 
 :::note[¿Por qué engine-auth?]
 
@@ -221,6 +225,20 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
 - **`Zen.Cloud.beforePasswordResetRequest`** corre antes de enviar el enlace: si lanza un error, la petición se
   rechaza con ese mensaje.
 
+Desde el SDK:
+
+```ts title="SDK"
+await ZenithUser.requestPasswordReset("alice@example.com");
+await ZenithUser.resetPassword(email, token, "otra frase larga"); // en la página del enlace
+await ZenithUser.requestEmailVerification("alice@example.com");
+await ZenithUser.verifyEmail(email, token); // en la página del enlace
+await ZenithUser.changePassword("a-long-passphrase", "otra frase larga"); // con sesión
+await ZenithUser.changeEmail("nuevo@example.com", "a-long-passphrase");
+await ZenithUser.changeUsername("alice2");
+```
+
+`changeEmail` y `changeUsername` actualizan también el usuario guardado en el SDK.
+
 | Error                                    | Código    |
 | ---------------------------------------- | --------- |
 | Falta el correo / el correo no es válido | 204 / 125 |
@@ -229,6 +247,69 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
 | El correo o el usuario ya existen        | 203 / 202 |
 | Demasiadas peticiones                    | 155 (429) |
 | Sin configurar en el servidor            | 501       |
+
+## Pasar la sesión a otra web
+
+Si tienes varias webs en orígenes distintos (`app.example.com` y `admin.example.net`) y el usuario ya inició sesión en
+una, la otra puede abrir su propia sesión sin pedirle la contraseña y sin que el token viaje en una URL:
+
+1. La web con sesión pide un código: `POST /account/handoff`, con su `X-Parse-Session-Token`. Responde
+   `{"code": "…", "expiresIn": 60}`.
+2. Le pasa el código a la otra web por `postMessage`, por un `POST` de formulario o en el fragmento de una URL
+   (`#code=…`, que el navegador no manda al servidor) que la otra página lee y borra.
+3. La otra web lo canjea: `POST /account/handoff/redeem` con `{"code": "…"}`, sin sesión. Responde como `POST /login`:
+   el usuario y un `sessionToken` nuevo.
+
+```ts title="SDK"
+// En la web con sesión
+const { code } = await ZenithUser.handoff();
+otraVentana.postMessage({ code }, "https://admin.example.net");
+
+// En la otra web
+const user = await ZenithUser.redeemHandoff(code); // queda como usuario actual
+```
+
+- **El código** son 32 bytes aleatorios en base64url. Vale 60 segundos y una sola vez. Zenith guarda solo su SHA-256,
+  en `_SessionHandoff` (solo la master key la ve), y no lo escribe en ningún log.
+- **Va ligado al usuario y a la sesión que lo pidió:** si esa sesión se cierra antes del canje, el código ya no vale.
+- **La sesión nueva es independiente:** tiene su propia sesión en engine-auth, así que cerrar una web no cierra la
+  otra.
+- **Un código erróneo, caducado, ya usado o huérfano** recibe la misma respuesta: 400, código 101, «Invalid or expired
+  handoff code.». El canje admite 10 intentos por minuto e IP (429, código 155), y cada usuario puede pedir 10 códigos
+  por minuto.
+- **Solo una sesión de Parse** pide códigos: un token `Bearer` de otro servicio recibe 209.
+
+Está apagado por defecto: las dos rutas responden 501 hasta que lo enciendes con `handoff: true` dentro de
+`engineAuth`, junto a `accountSocket`.
+
+```ts
+// zen.config.ts
+engineAuth: {
+  // …
+  accountSocket: "/run/engine-auth/account.sock",
+  handoff: true,
+},
+```
+
+:::caution[Necesita una operación nueva de engine-auth]
+
+engine-auth guarda un token de renovación por sesión y lo rota en cada uso, así que dos sesiones de Parse no pueden
+compartir uno: la sesión nueva la tiene que emitir engine-auth. Zenith la pide por el socket de cuentas con
+`account/session-issue` y estos parámetros:
+
+| Parámetro   | Qué es                                                              |
+| ----------- | ------------------------------------------------------------------- |
+| `userId`    | El `sub` de la cuenta (el `objectId` de `_User`)                    |
+| `clientId`  | `engineAuth.clientId`                                               |
+| `audience`  | `[engineAuth.audience]`                                             |
+| `parentSid` | La sesión de engine-auth desde la que se pidió el código, si la hay |
+
+Espera lo mismo que responde `POST /api/login`: `{access_token, refresh_token, expires_in}`, con un token de acceso
+cuyo `sub` sea `userId`. Tiene que rechazar una cuenta desactivada (`account_disabled`) y un `parentSid` que ya no está
+activo (`invalid_grant`); Zenith responde a ambos con el mismo 101. Cualquier otro fallo es un 503. engine-auth 0.1.5
+no la tiene: no enciendas `handoff` hasta que tu engine-auth la ofrezca.
+
+:::
 
 ## Login como funciones de Cloud Code
 
@@ -241,11 +322,15 @@ sobre sus mismos usuarios y sesiones:
 | `loginUser`                   | `username`, `password` | `{sessionToken, user}` |
 | `getCurrentUser` (con sesión) | nada                   | `{user}`               |
 | `logoutUser`                  | `sessionToken`         | `{ok: true}`           |
-| `requestPasswordReset`        | `email`                | 141: aún no disponible |
+| `requestPasswordReset`        | `email`                | `{}`                   |
 
 `username` puede ser el nombre de usuario o el correo. `user` es `{objectId, username, email, fullName, active,
 roles}`, con los roles de `_Role`. Los errores conservan los códigos de Parse: 101 con credenciales incorrectas y 209
 con una sesión que no vale.
+
+`requestPasswordReset` hace lo mismo que `POST /requestPasswordReset`: corre `beforePasswordResetRequest`, cuenta en
+los mismos límites (155 al pasarlos) y responde `{}` exista o no la cuenta. Sin las cuentas configuradas en el servidor
+responde 141 «not available», que estos clientes leen como «aquí no hay restablecimiento».
 
 ## Límites
 
@@ -253,14 +338,15 @@ con una sesión que no vale.
 | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                          |
 | MFA                                                                                                       | No existe                    |
-| `ZenithUser.verifyEmail` y `ZenithUser.linkWith`                                                          | Fallan en el cliente con 108 |
+| `ZenithUser.verifyEmail(token)` sin correo y `ZenithUser.linkWith`                                        | Fallan en el cliente con 108 |
 | Usuarios anónimos, `authData`, OAuth                                                                      | No existen                   |
 | Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
-| La función `requestPasswordReset` de `authFunctions`                                                      | 141: usa la ruta             |
+| La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
+| `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
 
-`verifyEmail` y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código que ya los usa compile;
-fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar el correo, la página del
-enlace llama a `POST /account/verifyEmail`.
+`verifyEmail(token)` con un solo argumento y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código
+que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar
+el correo, la página del enlace llama a `ZenithUser.verifyEmail(email, token)`.
 
 Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-seguridad.md#roles).
 
@@ -270,8 +356,47 @@ Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-segur
 | ---------------------------------- | ------------------------------------- | ---------------------------------------- |
 | 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts` | Configurarlo y reiniciar                 |
 | 405 en `/login`                    | Se mandó con `GET`                    | `POST` con las credenciales en el cuerpo |
-| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP  | Esperar un minuto                        |
+| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP  | Esperar un minuto; en pruebas, abajo     |
 | 400 con código 204 al registrar    | Falta `email`                         | Mandarlo                                 |
+| 503, código 100, con un `Bearer`   | Falta `libzutool_auth`                | `ZUTOOL_LIB_DIR` o `engineAuth.libDir`   |
+
+### El límite de registros en pruebas
+
+`POST /login` y `POST /users` comparten un contador por IP (`auth:<ip>`) de 10 peticiones por minuto; la undécima
+responde 429 con código 155. El límite está fijo en el pipeline (`applyRateLimit`, en
+`zenith-backend/src/core/pipeline.ts`): no hay un ajuste para subirlo, tampoco en la pieza `rateLimit`, que solo elige
+dónde se cuenta (`rateLimit.store`). En pruebas que registran muchos usuarios:
+
+- **Registra con la master key desde loopback.** Una petición con master key no pasa por el límite. Solo vale desde
+  `127.0.0.1` y sin cabeceras de proxy, como en las pruebas locales.
+- **Pon el contador a cero** entre bloques: `DELETE /ratelimit/auth:127.0.0.1` con la master key.
+- **Agrupa:** reutiliza un usuario por archivo de pruebas en lugar de registrar uno por prueba.
+
+Una API key, incluso con su propio límite, no salta este: una clave publicable va en cada cliente y no debe levantar
+el freno contra la fuerza bruta.
+
+## Usuarios en pruebas sin engine-auth
+
+No hay un atajo que cree usuarios o sesiones sin engine-auth: cualquier camino así en el servidor podría acabar abierto
+en producción. Hay dos formas:
+
+- **Pruebas de integración:** el binario real de engine-auth, como las del monorepo (`ENGINE_AUTH_BIN` y
+  `ZUTOOL_LIB_DIR`, con la ayuda `zenith-backend/tests/integration/_engine_auth_lab.ts`;
+  [Pruebas](../development/02-pruebas.md#todo-en-local)).
+- **Pruebas unitarias:** `user-manager.configure(engineAuth, { fetch, feature })` acepta un engine-auth falso (sus
+  respuestas HTTP y el verificador de tokens), como hacen
+  `zenith-backend/tests/unit/engine-auth-facade.test.ts` y `zenith-backend/tests/unit/session-handoff.test.ts`. Es
+  una opción del código, no de `zen.config.ts`: un servidor arrancado con `zen dev` o en producción siempre usa el
+  engine-auth y la biblioteca reales.
+
+Sin `libzutool_auth`, un proyecto con `engineAuth` ya arranca (la biblioteca se abre la primera vez que hace falta),
+así que las pruebas que no tocan sesiones no la necesitan.
+
+## Lo que no he comprobado
+
+- El traspaso de sesión contra un engine-auth real: `account/session-issue` aún no existe, y las pruebas lo cubren con
+  un engine-auth falso.
+- La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 
 ## Relacionado
 

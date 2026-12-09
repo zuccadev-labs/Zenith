@@ -45,14 +45,33 @@ await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // o solo en una ll
 `RESTController.request(method, path, data, { tenantId })` sirve para las rutas que el SDK no envuelve. LiveQuery aún
 no separa por cliente.
 
+### Cuenta y traspaso de sesión
+
+```ts
+await ZenithUser.requestPasswordReset("ana@example.com");          // POST /requestPasswordReset (manda un enlace)
+await ZenithUser.resetPassword(email, token, "frase nueva");         // la página del enlace: POST /account/resetPassword
+await ZenithUser.requestEmailVerification("ana@example.com");      // POST /verificationEmailRequest
+await ZenithUser.verifyEmail(email, token);                         // POST /account/verifyEmail
+await ZenithUser.changePassword("actual", "frase nueva");           // con sesión; las demás sesiones se cierran
+await ZenithUser.changeEmail("nuevo@example.com", "contraseña actual"); // el correo nuevo empieza sin verificar
+await ZenithUser.changeUsername("ana2");
+
+// Pasar la sesión a otra web tuya en otro origen, sin un token en una URL:
+const { code } = await ZenithUser.handoff();                        // 60 s, un solo uso
+// …entrega `code` con postMessage o un POST de formulario; en la otra web:
+await ZenithUser.redeemHandoff(code);                               // una sesión nueva y propia
+```
+
 ## Lo que el servidor tiene que permitir antes
 
 - **Clases:** `/classes/Todo` solo acepta clases definidas antes con `POST /schemas/Todo` y la master key, salvo
   que la app active `allowClientClassCreation` (ADR-014).
 - **Usuarios:** el inicio de sesión y el registro necesitan engine-auth configurado en el servidor
-  (`engineAuth`); sin él responden 503. El restablecimiento de contraseña y la verificación de correo responden
-  501 por ahora. `ZenithUser.linkWith` y `ZenithUser.verifyEmail` están obsoletos: el servidor no los admite, así
-  que fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no mandan nada.
+  (`engineAuth`); sin él responden 503, y el registro necesita un correo. El restablecimiento de contraseña, la
+  verificación de correo y los cambios de cuenta responden 501 hasta que el servidor configura sus correos de cuenta
+  (`engineAuth.accountSocket`, `email`, `accountLinks`); el traspaso de sesión, hasta que activa
+  `engineAuth.handoff`. `ZenithUser.linkWith` y `ZenithUser.verifyEmail(token)` con un solo argumento están
+  obsoletos: fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no mandan nada.
 - **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
 - **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
   (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con
