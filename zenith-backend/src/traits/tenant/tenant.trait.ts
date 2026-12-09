@@ -233,6 +233,100 @@ export const TenantTrait = createTraitDescriptor({
       (await manager()!.listByApp(appId)).filter((k) => k.tenantId === tenantId);
     const active = (k: { revokedAt?: string; expiresAt?: string }) =>
       !k.revokedAt && !(k.expiresAt && new Date(k.expiresAt) <= new Date());
+    /** A refusal of a key operation: the HTTP status and Parse code the routes answer with. */
+    const keyError = (status: number, code: number, message: string) =>
+      Object.assign(new Error(message), { status, code });
+    const needManager = (): ApiKeyManager => {
+      const m = manager();
+      if (!m) throw keyError(503, 1, "API keys are not ready.");
+      return m;
+    };
+
+    /**
+     * A customer's own keys, with one set of rules for `/t/:tenantId/keys` and `Zen.Keys` (Cloud Code): never `*`,
+     * never wider than the creator's scopes, the micro-apps' key policies, the licences' cap on active keys, and the
+     * last `tenant:admin` key stays. Records never carry the hash; the secret is returned once, by `create`.
+     */
+    const tenantKeys = {
+      list: async (appId: string, tenantId: string) => {
+        needManager();
+        return await ownKeys(appId, tenantId);
+      },
+      create: async (
+        appId: string,
+        tenantId: string,
+        draft: { name?: unknown; scopes?: unknown; metadata?: unknown; expiresIn?: unknown },
+        by: { principal: ZenithPrincipal; scopes: readonly ApiKeyScope[]; createdBy: string },
+      ) => {
+        const m = needManager();
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
+        const name = draft.name;
+        if (typeof name !== "string" || !name.trim() || name.length > 100) {
+          throw keyError(400, 142, "name: 1 to 100 characters.");
+        }
+        const scopes: string[] = Array.isArray(draft.scopes)
+          ? draft.scopes.map(String)
+          : ["functions:invoke"];
+        if (!scopes.length || scopes.includes("*")) {
+          throw keyError(400, 142, "scopes: a non-empty list without *.");
+        }
+        const wider = scopes.find((sc) => !hasScope(by.scopes as ApiKeyScope[], sc as ApiKeyScope));
+        if (wider) throw keyError(403, 119, `You cannot grant ${wider}.`);
+        const metadata =
+          draft.metadata && typeof draft.metadata === "object" && !Array.isArray(draft.metadata)
+            ? draft.metadata as Record<string, unknown>
+            : {};
+        for (const policy of keyPolicies) {
+          const why = await policy(by.principal, { tenantId, name, scopes, metadata });
+          if (typeof why === "string" && why) throw keyError(403, 119, why);
+        }
+        const limit = await keyLimit(tenantId);
+        if (
+          limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit
+        ) {
+          throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
+        }
+        try {
+          const created = await m.create({
+            appId,
+            prefix: "sk",
+            env: "live",
+            scopes: scopes as ApiKeyScope[],
+            name: name.trim(),
+            createdBy: by.createdBy,
+            ...(typeof draft.expiresIn === "string" ? { expiresIn: draft.expiresIn } : {}),
+            metadata,
+            tenantId,
+          });
+          return { key: created.plaintext, record: created.record };
+        } catch (e) {
+          throw keyError(400, 142, (e as Error).message);
+        }
+      },
+      revoke: async (
+        appId: string,
+        tenantId: string,
+        keyId: string,
+        revokedBy: string,
+        reason: string,
+      ) => {
+        const m = needManager();
+        const keys = (await ownKeys(appId, tenantId)).filter(active);
+        const target = keys.find((k) => k.id === keyId);
+        if (!target) throw keyError(404, 101, "Key not found.");
+        const admins = keys.filter((k) => hasScope(k.scopes, "tenant:admin"));
+        if (hasScope(target.scopes, "tenant:admin") && admins.length <= 1) {
+          throw keyError(409, 119, "This is the tenant's last admin key.");
+        }
+        await m.revoke(keyId, revokedBy, reason);
+      },
+    };
+    /** The refusal a key route answers with, from a keyError (anything else is rethrown). */
+    const keyRefusal = (e: unknown): Response => {
+      const err = e as { status?: number; code?: number; message?: string };
+      if (typeof err?.status !== "number" || typeof err.code !== "number") throw e;
+      return refuse(err.status, err.code, err.message ?? "");
+    };
 
     const traitApi = {
       getTenant,
@@ -314,6 +408,8 @@ export const TenantTrait = createTraitDescriptor({
         if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
       },
       resourceUrl: (req: Request, path: string) => resourceUrl(req, path, publicServerURL),
+      /** Customers' own keys for Cloud Code (`Zen.Keys`), with the rules of `/t/:tenantId/keys`. */
+      keys: tenantKeys,
     };
 
     const body = async (req: Request) => {
@@ -446,8 +542,11 @@ export const TenantTrait = createTraitDescriptor({
         handler: async (_req: Request, ctx: any) => {
           const no = keyAdmin(ctx, ctx.params.tenantId);
           if (no) return no;
-          if (!manager()) return refuse(503, 1, "API keys are not ready.");
-          return json({ results: await ownKeys(ctx.appId, ctx.params.tenantId) });
+          try {
+            return json({ results: await tenantKeys.list(ctx.appId, ctx.params.tenantId) });
+          } catch (e) {
+            return keyRefusal(e);
+          }
         },
       },
       {
@@ -465,53 +564,15 @@ export const TenantTrait = createTraitDescriptor({
           const tenantId = ctx.params.tenantId;
           const no = keyAdmin(ctx, tenantId);
           if (no) return no;
-          const m = manager();
-          if (!m) return refuse(503, 1, "API keys are not ready.");
-          if (!(await getTenant(tenantId))) return refuse(404, 101, "Tenant not found.");
-          const b = await body(req);
-          if (typeof b.name !== "string" || !b.name.trim() || b.name.length > 100) {
-            return refuse(400, 142, "name: 1 to 100 characters.");
-          }
-          const scopes: string[] = Array.isArray(b.scopes)
-            ? b.scopes.map(String)
-            : ["functions:invoke"];
-          if (!scopes.length || scopes.includes("*")) {
-            return refuse(400, 142, "scopes: a non-empty list without *.");
-          }
-          const creatorScopes: ApiKeyScope[] = isMaster(ctx) ? ["*"] : ctx.apiKey.scopes;
-          const wider = scopes.find((s) => !hasScope(creatorScopes, s as ApiKeyScope));
-          if (wider) return refuse(403, 119, `You cannot grant ${wider}.`);
-          const metadata =
-            b.metadata && typeof b.metadata === "object" && !Array.isArray(b.metadata)
-              ? b.metadata as Record<string, unknown>
-              : {};
-          const creator: ZenithPrincipal = ctx.principal ?? { kind: "master" };
-          for (const policy of keyPolicies) {
-            const why = await policy(creator, { tenantId, name: b.name, scopes, metadata });
-            if (typeof why === "string" && why) return refuse(403, 119, why);
-          }
-          const limit = await keyLimit(tenantId);
-          if (
-            limit !== undefined &&
-            (await ownKeys(ctx.appId, tenantId)).filter(active).length >= limit
-          ) {
-            return refuse(403, 119, `This tenant's licenses allow ${limit} active keys.`);
-          }
           try {
-            const created = await m.create({
-              appId: ctx.appId,
-              prefix: "sk",
-              env: "live",
-              scopes: scopes as ApiKeyScope[],
-              name: b.name.trim(),
+            const created = await tenantKeys.create(ctx.appId, tenantId, await body(req), {
+              principal: ctx.principal ?? { kind: "master" },
+              scopes: isMaster(ctx) ? ["*"] : ctx.apiKey.scopes,
               createdBy: ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
-              ...(typeof b.expiresIn === "string" ? { expiresIn: b.expiresIn } : {}),
-              metadata,
-              tenantId,
             });
-            return json({ key: created.plaintext, record: created.record }, 201);
+            return json(created, 201);
           } catch (e) {
-            return refuse(400, 142, (e as Error).message);
+            return keyRefusal(e);
           }
         },
       },
@@ -535,20 +596,17 @@ export const TenantTrait = createTraitDescriptor({
           const { tenantId, keyId } = ctx.params;
           const no = keyAdmin(ctx, tenantId);
           if (no) return no;
-          const m = manager();
-          if (!m) return refuse(503, 1, "API keys are not ready.");
-          const keys = (await ownKeys(ctx.appId, tenantId)).filter(active);
-          const target = keys.find((k) => k.id === keyId);
-          if (!target) return refuse(404, 101, "Key not found.");
-          const admins = keys.filter((k) => hasScope(k.scopes, "tenant:admin"));
-          if (hasScope(target.scopes, "tenant:admin") && admins.length <= 1) {
-            return refuse(409, 119, "This is the tenant's last admin key.");
+          try {
+            await tenantKeys.revoke(
+              ctx.appId,
+              tenantId,
+              keyId,
+              ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
+              "revoked by tenant",
+            );
+          } catch (e) {
+            return keyRefusal(e);
           }
-          await m.revoke(
-            keyId,
-            ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
-            "revoked by tenant",
-          );
           return json({ ok: true });
         },
       },

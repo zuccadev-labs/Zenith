@@ -8,6 +8,14 @@
 
 ## Unreleased
 
+### Added
+
+- Cloud Code for customer panels: `Zen.Keys` (`create`, `list`, `revoke` a customer's API keys with the rules of
+  `/t/:tenantId/keys`: no `*`, key policies, the licences' `maxKeys`, the last `tenant:admin` key stays),
+  `Zen.Metering.usage(month, { tenantId })` (as `GET /metering/usage` with the master key) and
+  `Zen.Apps.license(tenantId, app)` (the effective licence in force, or null). Refusals are `Zen.Error` with the
+  routes' Parse codes.
+
 ## [0.3.3] — 2026-12-09
 
 ### Changed

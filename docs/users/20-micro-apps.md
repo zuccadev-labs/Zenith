@@ -91,6 +91,21 @@ Las reglas protegen al cliente de sí mismo:
 Conviene agruparlo por micro-app (`{ "memory": { "mode": "agent" } }`) para que una key pueda llevar datos de
 varias.
 
+Desde Cloud Code, `Zen.Keys` hace lo mismo con las mismas reglas, para un panel propio que gestiona las keys de sus
+usuarios. Actúa como el servidor: antes de llamarlo, tu función decide si quien llama puede (por ejemplo, con
+`request.principal.tenantRole`). Un rechazo llega como `Zen.Error` con el código de la ruta.
+
+```ts
+const { key, record } = await Zen.Keys.create("acme", {
+  name: "bot de soporte",
+  scopes: ["functions:invoke"],
+  metadata: { memory: { mode: "agent" } },
+  expiresIn: "90d",
+}); // `key` es el secreto: se devuelve una sola vez y nunca se registra
+const keys = await Zen.Keys.list("acme"); // sin hash ni secreto
+await Zen.Keys.revoke("acme", record.id);
+```
+
 ## 2. Licencias
 
 Una micro-app se declara una vez en Cloud Code: qué funciones y rutas son suyas y qué planes tiene.
@@ -134,6 +149,10 @@ Zen.Cloud.define("memory_store", async (req) => {
 `requestsPerMonth` y `requestsPerMinute` los aplica Zenith con la pieza `metering`. El resto de límites
 (`maxRecords`, `maxBytes`…) los aplica cada micro-app, porque solo ella sabe medirlos.
 
+Fuera de una petición de la micro-app (un panel, un job), `Zen.Apps.license(tenantId, app)` da la licencia en vigor
+de un cliente como la ve `request.license` (`{ app, plan, status, limits, expiresAt? }`), o `null` si no tiene. Usa
+la misma caché de 30 s que la puerta.
+
 ## 3. Consumo y facturación
 
 `metering` cuenta cada petición que llega a una ruta, sea de un usuario, de una API key o de un token OAuth. Las
@@ -156,6 +175,10 @@ zen licenses usage --month 2026-12 --csv > diciembre.csv
 
 Un cliente ve su propio consumo con una key suya con scope `analytics:read`: `GET /metering/usage?month=2026-12`.
 Solo ve el suyo, aunque pida otro.
+
+Desde Cloud Code, `Zen.Metering.usage("2026-12", { tenantId: "acme" })` da lo mismo que esa ruta con la master
+key: totales (`billable` = `ok` + `error`) y desgloses por cliente, micro-app, sujeto, operación y día. Sin
+`tenantId`, todos los clientes. Quién puede ver el consumo de quién lo decide tu función.
 
 ## 4. Agentes por MCP
 
