@@ -287,6 +287,56 @@ da la master key.
 El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su
 relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).
 
+## 8. Varias micro-apps en un Zenith
+
+Cada micro-app vive en su propio repositorio, con su `cloud/main.ts`. Para servirlas juntas, monta un proyecto
+anfitrión que las reúne como miembros de un
+[workspace de Deno](https://docs.deno.com/runtime/fundamentals/workspaces/):
+
+```text
+zenith-apps/               proyecto anfitrión: zen.config.ts, deno.json, .env
+├── apps/inventario/       un repositorio por micro-app (git submodule o clon)
+├── apps/vault/
+└── apps/soporte/
+```
+
+```jsonc
+// deno.json del anfitrión
+{
+  "workspace": ["./apps/inventario", "./apps/vault", "./apps/soporte"],
+  "imports": { "@zuccadev-labs/zenith": "jsr:@zuccadev-labs/zenith@^0.3.3" },
+  "unstable": ["kv"]
+}
+```
+
+```ts
+// zen.config.ts del anfitrión
+export default defineConfig({
+  // En este orden: una micro-app que usa al importarse clases o funciones de otra va detrás de ella.
+  cloudCodePath: [
+    "./apps/inventario/cloud/main.ts",
+    "./apps/vault/cloud/main.ts",
+    "./apps/soporte/cloud/main.ts",
+  ],
+  // …
+});
+```
+
+- **Import map.** Cada micro-app conserva el suyo en su `deno.json`: el workspace resuelve sus dependencias por
+  separado y un solo `deno.lock` las fija. Las opciones de ejecución (`unstable`, `minimumDependencyAge`) van en el
+  `deno.json` del anfitrión, que es el que usan `zen dev` y `zen compile`.
+- **Un solo motor.** Todas deben pedir `@zuccadev-labs/zenith` con rangos compatibles, para que Deno elija una sola
+  versión. Si se cargan dos copias del motor, el arranque se detiene con un error que dice cuáles: con dos copias, el
+  Cloud Code de una registraría sus funciones en un `Zen` que no sirve peticiones. `deno info zen.config.ts` muestra qué
+  versión resuelve cada una.
+- **Orden de carga.** `zen dev` carga los módulos en el orden de la lista y `zen compile` los enlaza en ese mismo orden.
+  Con una lista se enlaza solo el `main.ts` de cada app, no sus pruebas bajo `cloud/`. Con una sola ruta, como hasta
+  ahora, se enlaza todo lo que hay bajo `cloud/`.
+- **Variables de entorno.** Todas las micro-apps leen el mismo entorno, así que cada una usa su prefijo (`INV_…`,
+  `VAULT_…`, `SUPPORT_…`) y todas van en el `.env` del anfitrión o en el gestor de secretos.
+- **Nombres.** Las funciones y las clases comparten espacio: cada micro-app usa el prefijo de su app (`inv_`, `vault_`),
+  como pide `Zen.Apps.define`.
+
 ## Relacionado
 
 - [Piezas](./10-piezas.md), [Seguridad](./05-seguridad.md) y [Cloud Code](./07-cloud-code.md).

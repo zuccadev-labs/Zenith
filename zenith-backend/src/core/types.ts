@@ -35,8 +35,11 @@ export interface ZenithConfig {
   readonly publicServerURL?: string;
   /** HTTP port the server listens on (the default server uses 23614). */
   readonly port: number;
-  /** Path of the cloud code module loaded at boot (`Zen.Cloud.define`, triggers, jobs). */
-  readonly cloudCodePath?: string;
+  /**
+   * Cloud Code loaded at boot (`Zen.Cloud.define`, triggers, jobs): a module path, or several in load order when one
+   * Zenith serves several micro-apps (see "Varias micro-apps en un Zenith" in the micro-apps guide).
+   */
+  readonly cloudCodePath?: string | readonly string[];
   /** Directory of signed plugins verified and loaded at boot. */
   readonly pluginsPath?: string;
   /**

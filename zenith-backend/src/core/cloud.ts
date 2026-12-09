@@ -1660,6 +1660,18 @@ export interface ZenAppHandle {
 
 export const ZENITH_ENGINE: { current: Record<string, unknown> | null } = { current: null };
 
+/**
+ * Every copy of this module loaded in the process. Two copies (two engine versions, or two import maps that resolve
+ * `@zuccadev-labs/zenith` differently) split `Zen`: Cloud Code bound to the copy that did not boot registers
+ * nothing and fails at run time. `createZenithApp` refuses to start when there is more than one.
+ */
+const ENGINE_COPIES = Symbol.for("@zuccadev-labs/zenith/engine-copies");
+const copies = ((globalThis as Record<symbol, unknown>)[ENGINE_COPIES] ??= []) as string[];
+if (!copies.includes(import.meta.url)) copies.push(import.meta.url);
+
+/** The URLs of the engine copies loaded so far (one in a healthy process). */
+export const loadedEngineCopies = (): readonly string[] => [...copies];
+
 /** `Zen.Error(code, message)`: an error with a Parse code a function throws for its caller (`Parse.Error`). */
 export class ZenCloudError extends ZenithError {
   constructor(code: number, message: string) {

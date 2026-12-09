@@ -67,7 +67,12 @@ import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
-import { _cloudCodeRegistry, ZenAppRegistry, ZENITH_ENGINE } from "./core/cloud.ts";
+import {
+  _cloudCodeRegistry,
+  loadedEngineCopies,
+  ZenAppRegistry,
+  ZENITH_ENGINE,
+} from "./core/cloud.ts";
 import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
 import {
   memoryRateLimitStore,
@@ -329,10 +334,22 @@ function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
  * @param config - ZenithConfig with appId, masterKey, databaseURI, features, topology, etc.
  * @returns Object with `engine` (composed EngineAPI) and `handler` (HTTP request handler or null)
  */
+/** Two engine copies split `Zen` (see loadedEngineCopies): refuse to start instead of failing at run time. */
+function assertSingleEngineCopy(): void {
+  const copies = loadedEngineCopies();
+  if (copies.length <= 1) return;
+  throw new Error(
+    `[ZenithBoot] ${copies.length} copies of the Zenith engine are loaded: ${copies.join(", ")}. ` +
+      `Every micro-app must resolve @zuccadev-labs/zenith to the same version: align their version ranges ` +
+      `(one Deno workspace, one lockfile) so Deno picks one copy.`,
+  );
+}
+
 export async function createZenithApp(
   config: ZenithConfig,
 ): Promise<{ engine: EngineAPI; handler: ((req: Request) => Promise<Response>) | null }> {
   console.log(`🚀 Bootstrapping Zenith Engine for App: ${config.appId}...`);
+  assertSingleEngineCopy();
 
   try {
     const activeTraits = selectTraits(config);
@@ -816,14 +833,22 @@ export async function createZenithApp(
     // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
     (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
 
-    if (config.cloudCodePath) {
+    const cloudCodePaths = typeof config.cloudCodePath === "string"
+      ? [config.cloudCodePath]
+      : [...(config.cloudCodePath ?? [])];
+    if (cloudCodePaths.length > 0) {
       const isProduction = isProductionMode();
       if (!isProduction) {
         const cloudFunctions = engine["cloud-functions"] as CloudFunctionService | undefined;
         if (cloudFunctions?.loadCloudCode) {
-          console.log(`[ZenithBoot] 📦 Loading cloud code from: ${config.cloudCodePath}`);
-          await cloudFunctions.loadCloudCode(config.cloudCodePath);
+          // In order: a micro-app that uses another's classes or functions at import time comes after it.
+          for (const path of cloudCodePaths) {
+            console.log(`[ZenithBoot] 📦 Loading cloud code from: ${path}`);
+            await cloudFunctions.loadCloudCode(path);
+          }
         }
+        // Cloud Code may import its own copy of the engine (an import map of its own): it would register nothing.
+        assertSingleEngineCopy();
       } else {
         console.log(
           `[ZenithBoot] 🔒 Production Mode: Dynamic import skipped. Relying on statically linked manifest by CLI.`,
