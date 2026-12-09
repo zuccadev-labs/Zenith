@@ -211,6 +211,9 @@ export const CloudCodeTrait = createTraitDescriptor({
           user: context.user as { objectId: string; username?: string } | undefined,
           master: (context.master as boolean) || false,
           ip: context.ip as string | undefined,
+          ...(context.ipSource
+            ? { ipSource: context.ipSource as NonNullable<CloudFunctionRequest["ipSource"]> }
+            : {}),
           headers: (context.headers as Record<string, string>) || {},
           auth: context.auth as { userId: string; roles: string[] } | undefined,
           installationId: context.installationId as string | undefined,
@@ -512,6 +515,7 @@ export const CloudCodeTrait = createTraitDescriptor({
               master: ctx?.master === true || ctx?.masterKey === true,
               apiKey: !!ctx?.apiKey && !ctx?.user,
               ip: ctx?.clientIp,
+              ipSource: ctx?.clientIpSource,
               headers: Object.fromEntries(req.headers),
               principal: ctx?.principal,
               tenantId: ctx?.tenantId,

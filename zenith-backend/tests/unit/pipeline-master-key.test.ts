@@ -28,6 +28,16 @@ const silenced = async <T>(fn: () => Promise<T>): Promise<T> => {
   }
 };
 
+Deno.test("client address source: socket, forwarded by a trusted proxy, relayed by an untrusted one, unknown", async () => {
+  const step = extractContext({ audit: false, trustedProxies: ["10.0.0.1"] });
+  const src = async (req: Request) => (await step(req, { appId: "" })).clientIpSource;
+  assertEquals(await src(request({}, "198.51.100.1")), "socket");
+  assertEquals(await src(request({ "X-Forwarded-For": "198.51.100.1" }, "10.0.0.1")), "forwarded");
+  // A proxy not in trustedProxies: the address is the proxy's, shared by everyone behind it.
+  assertEquals(await src(request({ "X-Forwarded-For": "198.51.100.1" }, "10.0.0.2")), "relayed");
+  assertEquals(await src(new Request("http://localhost/schemas")), "unknown");
+});
+
 Deno.test("master key: a loopback socket without proxy headers is local", async () => {
   const step = extractContext({ configMasterKey: MASTER, audit: false });
   const ctx = await step(request({ "X-Parse-Master-Key": MASTER }), { appId: "" });

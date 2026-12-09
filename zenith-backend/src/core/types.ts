@@ -36,6 +36,11 @@ export interface ZenithConfig {
   /** HTTP port the server listens on (the default server uses 23614). */
   readonly port: number;
   /**
+   * Interface the `zen dev` / `zen compile` entry listens on (e.g. `127.0.0.1`). `ZENITH_HOSTNAME` wins over it;
+   * with neither, every interface (`0.0.0.0`).
+   */
+  readonly hostname?: string;
+  /**
    * Cloud Code loaded at boot (`Zen.Cloud.define`, triggers, jobs): a module path, or several in load order when one
    * Zenith serves several micro-apps (see "Varias micro-apps en un Zenith" in the micro-apps guide).
    */
@@ -318,6 +323,12 @@ export interface ZenithRequestContext {
   readonly appId: string;
   /** Client address from the socket, or from X-Forwarded-For only behind `trustedProxies` (H-02). */
   readonly clientIp?: string;
+  /**
+   * Where `clientIp` comes from: the socket, X-Forwarded-For from a trusted proxy (`forwarded`), the socket of a
+   * request that a proxy not in `trustedProxies` relayed (`relayed`: the proxy's address, shared by its clients), or
+   * nowhere (`unknown`).
+   */
+  readonly clientIpSource?: "socket" | "forwarded" | "relayed" | "unknown";
   /**
    * [H-02] Flag booleano: `true` si la request se autenticó con la master key
    * estática (o el JWT Zen-Internal-Token). NUNCA contiene el valor real de

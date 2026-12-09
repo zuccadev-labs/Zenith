@@ -161,23 +161,116 @@ export class ZenithUser extends ZenithObject {
 
   /**
    * Asks the server to send the verification email again (`POST /verificationEmailRequest`).
-   * Today the server answers 501: email verification belongs to engine-auth (docs/development/10-lo-que-falta.md).
+   * Silent success whatever the address. The server answers 501 until its account e-mails are configured.
    */
   public static async requestEmailVerification(email: string): Promise<void> {
     await RESTController.request("POST", "/verificationEmailRequest", { email });
   }
 
   /**
-   * @deprecated The Zenith server does not support it: there is no `/verifyEmail` route, and the
-   * link in the verification email belongs to engine-auth, not to the client. It rejects at once
-   * with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing. Kept so existing code
-   * keeps compiling.
+   * Sets a new password with the code of the reset link (`POST /account/resetPassword`). The page the link
+   * opens reads `token` and `email` from its URL. Every session of the account ends, this device's too.
    */
-  public static async verifyEmail(_token: string): Promise<void> {
-    throw new ZenithError(
-      ZenithErrorCode.COMMAND_UNAVAILABLE,
-      "ZenithUser.verifyEmail is not supported by the Zenith server: email verification belongs to engine-auth.",
-    );
+  public static async resetPassword(email: string, token: string, password: string): Promise<void> {
+    await RESTController.request("POST", "/account/resetPassword", { email, token, password });
+  }
+
+  /**
+   * Verifies the e-mail with the code of the verification link (`POST /account/verifyEmail`).
+   * The one-argument form (a token without the e-mail) is not supported: it rejects at once with
+   * `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing.
+   */
+  public static async verifyEmail(email: string, token: string): Promise<void>;
+  /** @deprecated The server needs the e-mail too: use `verifyEmail(email, token)`. */
+  public static async verifyEmail(token: string): Promise<void>;
+  public static async verifyEmail(email: string, token?: string): Promise<void> {
+    if (token === undefined) {
+      throw new ZenithError(
+        ZenithErrorCode.COMMAND_UNAVAILABLE,
+        "ZenithUser.verifyEmail(token) is not supported by the Zenith server: call verifyEmail(email, token).",
+      );
+    }
+    await RESTController.request("POST", "/account/verifyEmail", { email, token });
+    const me = ZenithUser._currentUser;
+    if (me && me.email === email.trim().toLowerCase()) {
+      me.set("emailVerified", true);
+      await me._saveCurrentUser();
+    }
+  }
+
+  /**
+   * Changes the signed-in user's password (`POST /account/password`). This session stays; every other
+   * session of the account ends.
+   */
+  public static async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await RESTController.request("POST", "/account/password", { currentPassword, password: newPassword });
+  }
+
+  /**
+   * Changes the signed-in user's e-mail (`POST /account/email`); the current password proves it is the owner.
+   * The new address starts unverified and gets a verification link; the old one gets a notice.
+   */
+  public static async changeEmail(
+    email: string,
+    currentPassword: string,
+  ): Promise<{ email: string; emailVerified: boolean }> {
+    const res = await RESTController.request("POST", "/account/email", { email, currentPassword });
+    await ZenithUser._updateCurrent({ email: res.email, emailVerified: res.emailVerified });
+    return res;
+  }
+
+  /** Changes the signed-in user's username (`POST /account/username`). */
+  public static async changeUsername(username: string): Promise<{ username: string }> {
+    const res = await RESTController.request("POST", "/account/username", { username });
+    await ZenithUser._updateCurrent({ username: res.username });
+    return res;
+  }
+
+  /** Keeps the cached current user in step with a change the server confirmed. */
+  private static async _updateCurrent(fields: Record<string, any>): Promise<void> {
+    const me = ZenithUser._currentUser;
+    if (!me) return;
+    me.set(fields);
+    await me._saveCurrentUser();
+  }
+
+  // ─── Session handoff between webs ─────────────────────────────────────────
+
+  /**
+   * The receiving web's first step: a `codeVerifier` it keeps (32 random bytes, base64url) and its S256
+   * `codeChallenge`, which it sends to the web where the user is signed in. Only the holder of the verifier can
+   * redeem the code issued for that challenge, so nobody can sign this web into their own account (login CSRF).
+   */
+  public static async createHandoffVerifier(): Promise<{ codeVerifier: string; codeChallenge: string }> {
+    const codeVerifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(codeVerifier));
+    return { codeVerifier, codeChallenge: base64Url(new Uint8Array(digest)) };
+  }
+
+  /**
+   * On the web where the user is signed in: a one-time code for the receiving web that sent `codeChallenge`
+   * (`POST /account/handoff`), valid 60 s, single use. Only answer requests from origins you trust (check
+   * `event.origin`), and send the code back only to that origin with the request's `state`. Never put it in a URL
+   * the server logs.
+   */
+  public static async handoff(codeChallenge: string): Promise<{ code: string; expiresIn: number }> {
+    return await RESTController.request("POST", "/account/handoff", {
+      codeChallenge,
+      codeChallengeMethod: "S256",
+    });
+  }
+
+  /**
+   * On the receiving web: redeems a code it asked for, with the verifier from
+   * {@link ZenithUser.createHandoffVerifier} (`POST /account/handoff/redeem`). A new session of its own for the same
+   * user, kept as the current user like {@link ZenithUser.logIn}. Redeem only codes that answer your own request:
+   * check the message's origin and your `state` first.
+   */
+  public static async redeemHandoff(code: string, codeVerifier: string): Promise<ZenithUser> {
+    const res = await RESTController.request("POST", "/account/handoff/redeem", { code, codeVerifier });
+    const user = new ZenithUser(res);
+    await user._saveCurrentUser();
+    return user;
   }
 
   // ─── OAuth / Third-party Auth ─────────────────────────────────────────────
@@ -197,4 +290,11 @@ export class ZenithUser extends ZenithObject {
       `ZenithUser.linkWith("${provider}") is not supported by the Zenith server: engine-auth sign-up does not accept authData.`,
     );
   }
+}
+
+/** base64url without padding (RFC 4648 §5), as PKCE uses. */
+function base64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

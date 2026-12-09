@@ -19,8 +19,9 @@
  * - **`_User`** is the Parse profile, keyed by the engine-auth subject (`objectId = sub`), so ACLs
  *   and pointers keep working. It holds no password.
  *
- * Not yet in engine-auth, so refused explicitly (501) instead of half-working: password reset,
- * e-mail verification, MFA.
+ * Password reset, e-mail verification and sign-in changes go through engine-auth's account socket
+ * (account-flows.ts) and answer 501 until it is configured; the session handoff between webs (handoff.ts)
+ * answers 501 until `engineAuth.handoff`. MFA does not exist.
  */
 
 import { type Feature, openFeature } from "@zuccadev-labs/zutool-ffi";
@@ -34,6 +35,7 @@ import {
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
+import type { SessionHandoff, SessionMinter } from "./handoff.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -62,6 +64,11 @@ export interface EngineAuthConfig {
   readonly accountSocket?: string;
   /** engine-auth's `passwordMinLength`: Zenith checks it when a reset code sets the password. Default 8. */
   readonly passwordMinLength?: number;
+  /**
+   * Session handoff between webs of the same user (`POST /account/handoff` and `/account/handoff/redeem`). Needs
+   * `accountSocket` and an engine-auth that offers `account/session-issue`; off (501) by default.
+   */
+  readonly handoff?: boolean;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -241,7 +248,9 @@ export class EngineAuthFacade {
     & { url: string };
   readonly #db: AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
   readonly #fetch: typeof fetch;
-  readonly #ffi: Pick<Feature, "call">;
+  /** The verifier, opened on first use (`#verifier`): Zenith without engine-auth never loads the library. */
+  #ffi: Pick<Feature, "call"> | null;
+  readonly #libDir?: string;
   readonly #log: (msg: string) => void;
   #key: CryptoKey | null = null;
   readonly #rawKey: Uint8Array;
@@ -279,7 +288,10 @@ export class EngineAuthFacade {
     };
     this.#db = db as AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
     this.#fetch = opts.fetch ?? fetch;
-    this.#ffi = opts.feature ?? openFeature("auth", cfg.libDir ? { dir: cfg.libDir } : {});
+    // Lazy: before, the constructor opened libzutool_auth, so configuring engine-auth without the library
+    // (tests, `zen dev` before the first login) threw at boot. A token that cannot be verified is still refused.
+    this.#ffi = opts.feature ?? null;
+    this.#libDir = cfg.libDir;
     this.#log = opts.log ?? ((m) => console.warn(`[engine-auth] ${m}`));
   }
 
@@ -469,6 +481,96 @@ export class EngineAuthFacade {
     return n;
   }
 
+  // ── Handoff (handoff.ts) ────────────────────────────────────────────────────
+
+  /** {@link sessionUser} plus the handle's hash, which binds a handoff code to the session that issued it. */
+  async sessionOwner(token: string): Promise<{ userId: string; sid?: string; tokenHash: string }> {
+    const me = await this.sessionUser(token);
+    return { ...me, tokenHash: await sha256(token) };
+  }
+
+  /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
+  async sessionAlive(tokenHash: string, userId: string): Promise<boolean> {
+    const doc = await this.#session(tokenHash);
+    return !!doc && doc.sub === userId && doc.expiresAt > Date.now();
+  }
+
+  /**
+   * A new Parse session for `userId`, minted by engine-auth (`minter`) for a user already signed in elsewhere: its
+   * own refresh token, so it ends on its own. Answers as `/login` does: the profile plus `sessionToken`.
+   */
+  async mintSession(
+    userId: string,
+    parentSid: string,
+    minter: SessionMinter,
+    installationId?: string,
+  ): Promise<Record<string, unknown>> {
+    if (!parentSid) {
+      throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+    }
+    let tokens: Tokens;
+    try {
+      tokens = await minter.issueSession({
+        userId,
+        clientId: this.#cfg.clientId,
+        audience: [this.#cfg.audience],
+        parentSid,
+      });
+    } catch (e) {
+      throw this.#mintFailure(e);
+    }
+    // From here engine-auth has a live session: whatever fails before Zenith's own session exists revokes it, so
+    // no refresh token outlives a failed handoff (as logIn does when beforeLogin refuses).
+    try {
+      await this.#loadJwks(false);
+      if (this.#check(tokens.access_token) === "unknown_key") await this.#loadJwks(true);
+      const id = this.#verify(tokens.access_token);
+      if (!id || id.sub !== userId) {
+        // Never hand out a session for someone else.
+        throw new ParseError(
+          P.INTERNAL_SERVER_ERROR,
+          "engine-auth returned a session Zenith cannot accept for this user.",
+          502,
+        );
+      }
+      const profile = await this.#ensureProfile(id.sub, {});
+      const sessionToken = await this.#createSession(id, tokens, "handoff", installationId);
+      return { ...this.#public(profile), sessionToken };
+    } catch (e) {
+      await this.#form("/oauth/revoke", {
+        token: tokens.refresh_token,
+        token_type_hint: "refresh_token",
+      }).catch((r) =>
+        this.#log(`revocation after a failed handoff failed: ${(r as Error).message}`)
+      );
+      throw e;
+    }
+  }
+
+  /** engine-auth's refusal to mint a session, as a Parse error; never says more than the redeem route does. */
+  #mintFailure(e: unknown): ParseError {
+    if (e instanceof ParseError) return e;
+    const code = (e as { code?: unknown })?.code;
+    // engine-auth 0.1.6 refusals about the account or the parent session: the redeem route's one answer.
+    if (
+      code === "account_disabled" || code === "unauthorized" || code === "invalid_grant" ||
+      code === "bad_args"
+    ) {
+      return new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+    }
+    // invalid_client, unauthorized_client (not first-party), invalid_target, an unreachable socket: this server's
+    // configuration or infrastructure, logged below and answered 503.
+    if (code === "rate_limited") {
+      return new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
+    }
+    this.#log(
+      `handoff mint failed${typeof code === "string" ? ` (${code})` : ""}: ${
+        (e as Error)?.message ?? e
+      }`,
+    );
+    return new ParseError(P.CONNECTION_FAILED, "Session handoff is not available right now.", 503);
+  }
+
   // ── Sessions ────────────────────────────────────────────────────────────────
 
   async #createSession(
@@ -643,7 +745,7 @@ export class EngineAuthFacade {
     if (!this.#jwks) return "no_jwks";
     let c: Record<string, unknown>;
     try {
-      c = this.#ffi.call<Record<string, unknown>>("auth.verify", {
+      c = this.#verifier().call<Record<string, unknown>>("auth.verify", {
         token,
         jwks: this.#jwks,
         issuer: this.#cfg.issuer,
@@ -679,6 +781,20 @@ export class EngineAuthFacade {
       actor: act?.sub,
       via: "bearer",
     };
+  }
+
+  /** Opens libzutool_auth the first time a token must be verified. Throws (the caller refuses) when it cannot. */
+  #verifier(): Pick<Feature, "call"> {
+    this.#ffi ??= openFeature("auth", this.#libDir ? { dir: this.#libDir } : {});
+    return this.#ffi;
+  }
+
+  /**
+   * Opens the verifier now: production calls it at boot so a missing `libzutool_auth` stops the server instead of
+   * turning every sign-in into a 503.
+   */
+  loadVerifier(): void {
+    this.#verifier();
   }
 
   #exp(token: string): number {
@@ -884,7 +1000,43 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
   }
 };
 
-type Ctx = { sessionToken?: string; clientIp?: string; installationId?: string };
+/** Where the pipeline took the client address from (`ZenithRequestContext.clientIpSource`). */
+export type ClientIpSource = "socket" | "forwarded" | "relayed" | "unknown";
+
+type Ctx = {
+  sessionToken?: string;
+  clientIp?: string;
+  clientIpSource?: ClientIpSource;
+  installationId?: string;
+};
+
+let warnedUnknownClients = false;
+
+/**
+ * The address the per-IP limits of the account flows and the handoff count by. When the server cannot tell clients
+ * apart (no client address, or a request relayed by a proxy that is not in `trustedProxies`, whose address is the
+ * proxy's), it refuses (503) instead of counting everyone in one bucket: a shared bucket lets one client use up the
+ * limit for all (no reset mails, no handoffs for anyone). The refusal comes from the deployment, not from a client,
+ * so no client can cause it for others; it ends when the address is known (`trustedProxies`).
+ */
+export function limitAddress(clientIp: string | undefined, source?: ClientIpSource): string {
+  const known = !!clientIp && /^[0-9A-Fa-f:.]+$/.test(clientIp) && source !== "unknown";
+  if (known && source !== "relayed") return clientIp;
+  if (!warnedUnknownClients) {
+    warnedUnknownClients = true;
+    console.warn(
+      "[engine-auth] account e-mails and session handoff refused: the client address is " +
+        (known
+          ? "a proxy's (list it in trustedProxies)."
+          : "unknown (the server must pass the socket address)."),
+    );
+  }
+  throw new ParseError(
+    P.INTERNAL_SERVER_ERROR,
+    "This server cannot tell clients apart (unknown client address, or a proxy not listed in trustedProxies).",
+    503,
+  );
+}
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {
   try {
@@ -898,15 +1050,60 @@ const tokenOf = (req: Request, ctx: Ctx) =>
   ctx.sessionToken ?? req.headers.get("x-parse-session-token") ??
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
 
+/** A handoff route: 501 until the handoff is configured; errors as Parse errors. */
+const withHandoff = (
+  handoff: () => SessionHandoff | null,
+  run: (h: SessionHandoff, req: Request, ctx: Ctx) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const h = handoff();
+  if (!h) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error:
+        "Session handoff is not configured on this server (engineAuth.handoff and accountSocket).",
+    }, 501);
+  }
+  try {
+    return await run(h, req, ctx);
+  } catch (e) {
+    return fail(e);
+  }
+};
+
+/**
+ * `POST /requestPasswordReset {email}` and the `requestPasswordReset` function: Zen.Cloud.beforePasswordResetRequest
+ * (key `_User`) first, then the account flows. The same `{}` whether the address has an account or not.
+ */
+export async function requestPasswordReset(
+  flows: AccountFlows,
+  body: Record<string, unknown>,
+  ip: string,
+): Promise<Record<string, never>> {
+  try {
+    await runRegistryTrigger("beforePasswordResetRequest", USERS, {
+      object: { email: body.email },
+      master: false,
+    });
+  } catch (e) {
+    const f = triggerFailure(e);
+    throw new ParseError(f.code, f.message, f.httpStatus);
+  }
+  return await flows.requestPasswordReset(body, ip);
+}
+
 /** Parse Server-compatible routes, all backed by `facade()` (resolved per request: it is configured after composition). */
 export function userRoutes(
   facade: () => EngineAuthFacade,
   account: () => AccountFlows | null = () => null,
+  handoff: () => SessionHandoff | null = () => null,
 ) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
     ctx: Ctx,
   ) => (ctx.clientIp && /^[0-9A-Fa-f:.]+$/.test(ctx.clientIp) ? ctx.clientIp : "0.0.0.0");
+  // The per-IP limits of the account flows and the handoff: refused when clients cannot be told apart.
+  const limitIp = (ctx: Ctx) => limitAddress(ctx.clientIp, ctx.clientIpSource);
   return [
     {
       access: "public" as const,
@@ -1012,19 +1209,11 @@ export function userRoutes(
           "Responde {} exista o no la cuenta. Sin las cuentas configuradas (engineAuth.accountSocket, email, accountLinks), 501.",
       },
       // Zen.Cloud.beforePasswordResetRequest runs first (key `_User`): a trigger that throws refuses the request.
-      handler: withAccount(account, async (flows, req, ctx) => {
-        const body = await readJson(req);
-        try {
-          await runRegistryTrigger("beforePasswordResetRequest", USERS, {
-            object: { email: body.email },
-            master: false,
-          });
-        } catch (e) {
-          const f = triggerFailure(e);
-          throw new ParseError(f.code, f.message, f.httpStatus);
-        }
-        return json(await flows.requestPasswordReset(body, ip(ctx)));
-      }),
+      handler: withAccount(
+        account,
+        async (flows, req, ctx) =>
+          json(await requestPasswordReset(flows, await readJson(req), limitIp(ctx))),
+      ),
     },
     {
       access: "public" as const,
@@ -1036,7 +1225,8 @@ export function userRoutes(
       },
       handler: withAccount(
         account,
-        async (flows, req, ctx) => json(await flows.resetPassword(await readJson(req), ip(ctx))),
+        async (flows, req, ctx) =>
+          json(await flows.resetPassword(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1050,7 +1240,7 @@ export function userRoutes(
       handler: withAccount(
         account,
         async (flows, req, ctx) =>
-          json(await flows.requestVerification(await readJson(req), ip(ctx))),
+          json(await flows.requestVerification(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1063,7 +1253,7 @@ export function userRoutes(
       },
       handler: withAccount(
         account,
-        async (flows, req, ctx) => json(await flows.verifyEmail(await readJson(req), ip(ctx))),
+        async (flows, req, ctx) => json(await flows.verifyEmail(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1093,7 +1283,7 @@ export function userRoutes(
       },
       handler: withAccount(account, async (flows, req, ctx) => {
         const me = await facade().sessionUser(tokenOf(req, ctx));
-        return json(await flows.changeEmail(me.userId, await readJson(req), ip(ctx)));
+        return json(await flows.changeEmail(me.userId, await readJson(req), limitIp(ctx)));
       }),
     },
     {
@@ -1108,6 +1298,35 @@ export function userRoutes(
         const me = await facade().sessionUser(tokenOf(req, ctx));
         return json(await flows.changeUsername(me.userId, await readJson(req)));
       }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/handoff",
+      _openapi: {
+        summary: "Pide un código de un solo uso para pasar la sesión a otra web",
+        description:
+          "Con la sesión de Parse y {codeChallenge} (S256 del codeVerifier de la web que recibe). Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Sin engineAuth.handoff, 501.",
+      },
+      handler: withHandoff(
+        handoff,
+        async (h, req, ctx) => json(await h.issue(tokenOf(req, ctx), await readJson(req))),
+      ),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/handoff/redeem",
+      _openapi: {
+        summary: "Canjea un código de traspaso por una sesión nueva",
+        description:
+          "{code, codeVerifier}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.",
+      },
+      handler: withHandoff(
+        handoff,
+        async (h, req, ctx) =>
+          json(await h.redeem(await readJson(req), limitIp(ctx), ctx.installationId)),
+      ),
     },
   ];
 }

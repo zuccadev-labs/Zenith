@@ -289,8 +289,10 @@ if (!handler) throw new Error("Zenith started without HTTP routes.");
 // migrations/ of the project: zen migrate status|run|rollback works on these.
 for (const m of migrations) (engine as any).migrations?.register(m);
 const port = (config as any).port ?? 1337;
+// The interface: ZENITH_HOSTNAME, else zen.config.ts \`hostname\`, else every interface (0.0.0.0).
+const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;
 const ready = (engine as any).observability?.ready as (() => Promise<{ status?: string }>) | undefined;
-Deno.serve({ port }, async (req, info) => {
+Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (req, info) => {
   // Probes for Kubernetes and load balancers, without the Application-Id every other route needs (zen deploy's
   // manifest cannot know it: it lives in a Secret). They say only whether the process and its database answer.
   const path = new URL(req.url).pathname;
@@ -303,7 +305,7 @@ Deno.serve({ port }, async (req, info) => {
   (req as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info.remoteAddr as Deno.NetAddr;
   return handler(req);
 });
-console.log(\`🌐 Zenith en http://localhost:\${port}\`);
+console.log(\`🌐 Zenith en http://\${hostname ?? "localhost"}:\${port}\`);
 `,
   );
   return entry;

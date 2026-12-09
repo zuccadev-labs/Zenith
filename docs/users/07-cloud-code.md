@@ -197,8 +197,8 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 - **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error se registra en el log y no llega al
   cliente. `afterFind` sí puede rechazar la lectura.
 - **`onLiveQueryEvent` y `onStreamEvent`** solo observan: corren después del hecho y no frenan nada.
-- **`beforePasswordResetRequest`** corre antes de enviar el enlace de `/requestPasswordReset` (`req.object.email`):
-  si lanza un error, la petición se rechaza.
+- **`beforePasswordResetRequest`** corre antes de enviar el enlace de `/requestPasswordReset` o de la función
+  `requestPasswordReset` de `authFunctions` (`req.object.email`): si lanza un error, la petición se rechaza.
 
 Funcionan igual en `zen dev` y en un binario compilado.
 

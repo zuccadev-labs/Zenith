@@ -10,12 +10,22 @@
 
 ### Added
 
-- `ZenCloudRequest` and `ZenEffectiveLicense` exported from `@zuccadev-labs/zenith`: the request a Cloud Function
-  receives (`params`, `user`, `master`, `principal` with `tenantRole`, `tenantId`, `license`). `request.license` is
-  now typed as the effective licence (`{ app, plan, status, limits, expiresAt? }`) instead of a bare record.
-- `liveQuery.eventTtlSeconds` (600 by default, at least 30): how long the `mongo` LiveQuery fan-out keeps an event.
-
 ### Changed
+
+- Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
+  `/account/resetPassword`, `/account/verifyEmail`, `/account/email`), of the `requestPasswordReset` function and of
+  the handoff redeem no longer count every client in one shared bucket when the client address is unknown or belongs
+  to a proxy not in `trustedProxies`: such requests are refused with 503 (code 1) and a warning is logged once. Before,
+  one client could use up the limit for everyone. Deployments behind a proxy must list it in `trustedProxies`. The
+  request context gains `clientIpSource` (`socket`, `forwarded`, `relayed`, `unknown`), and Cloud Code requests
+  `ipSource`.
+- The `requestPasswordReset` function of the `authFunctions` piece now goes through the account flows, exactly as
+  `POST /requestPasswordReset` (the `beforePasswordResetRequest` trigger, the same limits, `{}` whether the address
+  has an account or not). Without the account flows configured it still answers 141 "not available".
+- engine-auth's token verifier (`libzutool_auth`) is opened the first time a token must be verified instead of when
+  `engineAuth` is configured, so a project (or a test) with `engineAuth` starts without the library (Z22). A bearer
+  token that cannot be verified is still refused (503). Production opens it at boot, so a missing library still stops
+  the server.
 
 - `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse query options (`where`, `order`,
   `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, read preferences, `hint`, `explain`) with a 102 that
@@ -31,6 +41,15 @@
 - The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
   index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
   collection wrapped around. MongoDB has no TTL index on a capped collection, so each replica prunes every minute.
+
+### Documentation
+
+- Users: login and sign-up need engine-auth (503 without it) and sign-up needs an e-mail (Z26); the per-IP sign-up
+  limit (429, 155) and how to work with it in tests (Z29); users in tests without engine-auth.
+- Security: CORS as it is (preflight answered with `*`, headers on every response) and how to restrict origins at the
+  proxy (Z27).
+- `zen` and micro-apps: Deno's warnings about root-only fields in workspace members, and installing a `zen` younger
+  than 24 h (`--min-dep-age 0` or `minimumDependencyAge.exclude`) (Z33).
 
 ## [0.3.5] — 2026-12-09
 
