@@ -9,6 +9,9 @@ fecha: 2026-11-10
 
 > Ampliada por [ADR-016](./16-shared-crypto-and-single-api-keys.md): un solo sistema de API keys (se retiró
 > `/zen/apikeys` del trait workspace).
+>
+> Ampliada por [ADR-024](./24-api-keys-that-manage-keys.md): una key que nombra `keys:manage` gestiona las keys que
+> crea, más estrechas que ella y revocadas con ella. Una key `*` sigue sin poder gestionar keys.
 
 ## Contexto
 

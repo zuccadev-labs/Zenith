@@ -15,7 +15,7 @@ Ejecutar funciones de Cloud Code y encolar jobs.
 | ----------------------------------------------------------------- | -------------------------------- | ------- |
 | [Lista las funciones de Cloud Code registradas](#get-functions)   | `GET /functions`                 | Master  |
 | [Ejecuta una función de Cloud Code](#post-functions-functionname) | `POST /functions/{functionName}` | Pública |
-| [Lanza un job de Cloud Code](#post-jobs-jobname)                  | `POST /jobs/{jobName}`           | Master  |
+| [Lanza un job de Cloud Code](#post-jobs-jobname)                  | `POST /jobs/{jobName}`           | Usuario |
 
 ## Lista las funciones de Cloud Code registradas {#get-functions}
 
@@ -70,9 +70,9 @@ curl -X POST "http://localhost:1337/functions/<functionName>" \
 
 `POST /jobs/{jobName}`
 
-**Acceso:** master key.
+**Acceso:** usuario con sesión o API key con el scope `jobs:invoke:{jobName}`.
 
-Un job de Zen.Cloud.job. El id de su \_JobStatus llega en la cabecera X-Parse-Job-Status-Id.
+Un job de Zen.Cloud.job. El id de su \_JobStatus llega en la cabecera X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:&lt;job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).
 
 **Parámetros**
 
@@ -92,11 +92,7 @@ Un objeto JSON con los campos que quieras.
 ```bash
 curl -X POST "http://localhost:1337/jobs/<jobName>" \
   -H "X-Parse-Application-Id: miapp" \
-  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
-
-:::info
-La master key solo se acepta desde localhost.
-:::

@@ -140,7 +140,20 @@ curl -X POST http://localhost:1337/jobs/cleanup -H "X-Parse-Application-Id: miap
   -H "X-Parse-Master-Key: $MASTER" -H "Content-Type: application/json" -d '{"since": "2026-01-01"}'
 ```
 
-Solo con la master key, como en Parse. Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
+Con la master key, como en Parse, o con una API key con scope `jobs:invoke` (todos los jobs) o `jobs:invoke:<job>`
+(solo ese). Así un temporizador de otra máquina lanza un job sin la master key, que en producción no cruza la red:
+
+```bash title="Una key solo para el job cleanup"
+zen api-keys create --name cron-cleanup --scopes "jobs:invoke:cleanup" --allowed-ips 203.0.113.20
+curl -X POST https://api.example.com/jobs/cleanup -H "X-Parse-Application-Id: miapp" \
+  -H "Zen-Api-Key: $CLEANUP_KEY" -H "Content-Type: application/json" -d '{}'
+```
+
+Una key con otro scope, o con `jobs:invoke:<otro>`, responde 403 con el código 119; también una sesión de usuario
+y una key de un cliente (`--tenant`), porque un job corre con permisos de master sobre toda la app. Cada job lanzado
+con una key deja una línea `job.invoked` en el log con el id público de la key y el nombre del job.
+
+Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
 id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
 pasa de `running` a `succeeded` o `failed`, `message` guarda el último `req.message()` (o el error) y `finishedAt`,
 cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job (tampoco una
@@ -286,11 +299,28 @@ lo mismo que las rutas de clientes, con sus mismas reglas:
 | `Zen.Keys.create(tenantId, { name, scopes?, metadata?, expiresIn? })` | Crea una key del cliente; devuelve `{ key, record }` (el secreto, una sola vez) | `multiTenant` |
 | `Zen.Keys.list(tenantId)`                                             | Sus keys, sin hash ni secreto                                                   | `multiTenant` |
 | `Zen.Keys.revoke(tenantId, keyId)`                                    | Revoca una; la última con `tenant:admin` se queda                               | `multiTenant` |
+| `Zen.Tenants.memberRole(tenantId, userId)`                            | El rol del usuario en el cliente (`member` por defecto), o `null`               | `multiTenant` |
+| `Zen.Tenants.members(tenantId, { role? })`                            | Sus miembros: `userId`, `role` y `username`/`email` (`missing` si ya no existe) | `multiTenant` |
 | `Zen.Apps.license(tenantId, app)`                                     | La licencia en vigor con sus límites efectivos, o `null`                        | `licenses`    |
 | `Zen.Metering.usage(month, { tenantId? })`                            | El consumo de un mes, como `GET /metering/usage`                                | `metering`    |
 
 Actúan como el servidor: quién puede hacer qué lo decide tu función antes de llamarlas. Un rechazo llega como
-`Zen.Error` con el código de Parse de la ruta (142, 119, 101).
+`Zen.Error` con el código de Parse de la ruta (142, 119, 101). Con la pieza apagada, lanzan un error que dice qué
+pieza encender (`features.multiTenant`).
+
+`Zen.Tenants` responde por cualquier cliente y cualquier usuario, así que compruébalo antes de contestar a un
+cliente. Los roles son los guardados en `_TenantMember`, no los nombres de una micro-app (`tenantRoles`); `members`
+devuelve hasta 1000.
+
+```ts title="cloud/main.ts"
+Zen.Cloud.define("org_members", async (req) => {
+  const tenantId = req.principal?.tenantId;
+  if (!tenantId || req.principal?.kind !== "user") throw new Zen.Error(119, "Elige un cliente.");
+  const role = await Zen.Tenants.memberRole(tenantId, req.principal.userId);
+  if (role !== "admin") throw new Zen.Error(119, "Solo los administradores del cliente.");
+  return await Zen.Tenants.members(tenantId);
+}, { requireUser: true });
+```
 
 ## Relacionado
 

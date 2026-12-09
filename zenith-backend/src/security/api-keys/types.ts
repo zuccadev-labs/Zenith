@@ -46,7 +46,14 @@ export type ApiKeyScope =
   | "webhooks:read"
   | "webhooks:write"
   /** A customer's administrator: manages that customer's own keys (ADR-022, `/t/:tenantId/keys`). */
-  | "tenant:admin";
+  | "tenant:admin"
+  /** Runs Cloud Code jobs (`POST /jobs/:jobName`); `jobs:invoke:<job>` only that job. */
+  | "jobs:*"
+  | "jobs:invoke"
+  | `jobs:invoke:${string}`
+  /** Manages the app's own API keys (`/zen/api-keys`, ADR-024), never wider than itself. */
+  | "keys:*"
+  | "keys:manage";
 
 /**
  * Registro completo de una API key (lo que se guarda en la DB).

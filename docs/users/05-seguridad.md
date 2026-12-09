@@ -12,11 +12,14 @@ Zenith decide quién hace qué en tres capas: cada ruta dice quién puede llamar
 
 Cada ruta del servidor declara uno de tres accesos:
 
-| Acceso   | Quién entra                                                         | Ejemplos                              |
-| -------- | ------------------------------------------------------------------- | ------------------------------------- |
-| `public` | Cualquiera, sin credenciales                                        | `/health`, `/login`, `/classes`       |
-| `user`   | Una sesión de usuario, o una API key con el scope de la ruta        | `/zen/files/<nombre>/url`             |
-| `master` | La master key desde la máquina del servidor, o `Zen-Internal-Token` | `/schemas`, `/hooks`, `/zen/api-keys` |
+| Acceso   | Quién entra                                                         | Ejemplos                         |
+| -------- | ------------------------------------------------------------------- | -------------------------------- |
+| `public` | Cualquiera, sin credenciales                                        | `/health`, `/login`, `/classes`  |
+| `user`   | Una sesión de usuario, o una API key con el scope de la ruta        | `/zen/files/<nombre>/url`        |
+| `master` | La master key desde la máquina del servidor, o `Zen-Internal-Token` | `/schemas`, `/hooks`, `/tenants` |
+
+`/jobs/<nombre>` y `/zen/api-keys` son `user` solo para que llegue una API key con su scope (`jobs:invoke`,
+`keys:manage`); una sesión de usuario sin key responde 403 en ambas.
 
 Una ruta que no declara nada es `master`. La lista completa, con el acceso de cada ruta, está en la
 [referencia rápida](./17-referencia-rapida.md); lo que cada pieza del motor abre a tus usuarios, en
@@ -261,7 +264,8 @@ servidor ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 Una **API key** identifica a un servicio, no a un usuario: un backend tuyo, un job, una integración. Tiene sus
 propios permisos (_scopes_), una lista de IP desde las que vale y un límite de peticiones.
 
-Se gestionan solo con la master key, con `zen api-keys` o con `/zen/api-keys`:
+Se gestionan con la master key, o con una key con scope `keys:manage` (ver
+[Gestionar keys sin la master key](#gestionar-keys-sin-la-master-key)), con `zen api-keys` o con `/zen/api-keys`:
 
 ```bash
 zen api-keys create --name ci --env test --allowed-ips 203.0.113.10
@@ -271,8 +275,8 @@ zen api-keys rotate --id <keyId> --grace 24h
 zen api-keys revoke --id <keyId> --reason "filtrada"
 ```
 
-La key completa se muestra una sola vez, al crearla. Ninguna API key puede crear, rotar ni revocar otra
-([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
+La key completa se muestra una sola vez, al crearla. Una API key sin `keys:manage`, aunque tenga scope `*`, no puede
+crear, rotar ni revocar otra ([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
 
 El servidor guarda el SHA-256 del secreto, ligado al id de la key, y lo compara en tiempo constante. El secreto son
 32 caracteres aleatorios (unos 190 bits), así que un hash lento no protege más y sí costaba: una key de las de antes
@@ -327,7 +331,11 @@ Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las accione
 | Usar el servidor MCP                   | `functions:invoke` |
 | Leer el consumo de su cliente          | `analytics:read`   |
 | Gestionar las keys de su cliente       | `tenant:admin`     |
+| Lanzar un job (`POST /jobs/<nombre>`)  | `jobs:invoke`      |
+| Gestionar las keys de la app           | `keys:manage`      |
 
+- Un scope cubre sus subniveles: `jobs:invoke` cubre `jobs:invoke:<job>`, y no al revés. Una key con
+  `jobs:invoke:nightly` solo lanza el job `nightly`.
 - `/batch` comprueba el scope de cada operación del lote.
 - Una ruta `user` que no declara scope no acepta API keys: responde 403.
 - Una función de Cloud Code que pide roles no acepta nunca una API key sin sesión.
@@ -350,12 +358,47 @@ Una key `*` equivale a la master key, así que tiene sus mismas reglas:
 
 Un despliegue sin IP fija (autoescalado, _serverless_) usa keys con scopes concretos.
 
+### Gestionar keys sin la master key
+
+En producción la master key no cruza la red ([Master key](#master-key)), así que `zen api-keys` desde otra máquina
+no puede usarla. Para eso hay keys con scope `keys:manage`. Las crea la master key, en el servidor, con las mismas
+reglas que una key `*`:
+
+```bash
+zen api-keys create --name gestor --scopes "keys:manage,data:read,data:write" \
+  --allowed-ips 203.0.113.10 --expires 30d
+```
+
+- **Solo `sk_`, con lista de IP sin `0.0.0.0/0` ni `::/0`, y 90 días como máximo.** Una guardada sin lista no
+  autentica (`policy_missing`).
+- **Hay que nombrarlo.** `keys:manage` o `keys:*`; una key `*` sigue sin poder gestionar keys.
+- **Lo que crea es más estrecho que ella:** scopes dentro de los suyos y nunca `*`, `keys:*` ni `keys:manage` (la
+  delegación se queda en un nivel), sin cliente (`--tenant`), con una lista de IP dentro de la suya (la suya si no
+  das otra), un límite por minuto no mayor y una caducidad no posterior (la suya si no das otra).
+- **Solo ve y toca lo suyo.** Lista sus keys y a sí misma; revoca y rota solo las que creó (las demás responden 404).
+  No se rota a sí misma: no puede alargarse la vida. Tiene 100 keys activas como máximo.
+- **Revocarla revoca lo que creó**, también lo que crearon las keys de las que viene por rotación. Una key robada no
+  deja nada detrás.
+- **Todo queda en la auditoría:** `key.created`, `key.revoked` y `key.rotated` con `actor.id: key:<id>`, y cada
+  rechazo como `key.manage_denied` con el motivo.
+
+`zen` la usa con `--api-key`; sin valor, la toma de `ZENITH_API_KEY`, que no queda en el historial:
+
+```bash
+ZENITH_API_KEY=sk_live_… zen api-keys create --api-key --name worker --scopes "data:read"
+```
+
+Sin `--api-key`, `zen` usa la master key; solo si no hay `ZENITH_MASTER_KEY` usa `ZENITH_API_KEY`. Nunca manda las
+dos. La decisión está en [ADR-024](../investigations/adr/24-api-keys-that-manage-keys.md).
+
 ### Keys de un cliente
 
 Con la pieza `multiTenant`, una key puede pertenecer a un cliente (`zen api-keys create --tenant acme`). Sus
 peticiones son siempre de ese cliente: si traen `Zen-Tenant-Id` con otro, responden 403. Sin una key de cliente, la
-cabecera `Zen-Tenant-Id` solo la acepta la master key o un usuario que sea miembro de ese cliente. Una key de un
-cliente nunca tiene `*`. Lo explica [Micro-apps](./20-micro-apps.md#1-clientes).
+cabecera `Zen-Tenant-Id` solo la acepta la master key o un usuario que sea miembro de ese cliente; un `superadmin`
+entra en un cliente del que no es miembro solo si lo pide con `Zen-Act-As-Operator: 1`
+([Actuar como operador](./20-micro-apps.md#actuar-como-operador-en-un-cliente)). Una key de un cliente nunca tiene
+`*` ni `keys:manage`. Lo explica [Micro-apps](./20-micro-apps.md#1-clientes).
 
 ### Rotación
 

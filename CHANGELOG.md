@@ -8,6 +8,38 @@
 
 ## Unreleased
 
+### Added
+
+- `Zen.Tenants.memberRole(tenantId, userId)` and `Zen.Tenants.members(tenantId, { role? })` for Cloud Code
+  (multiTenant piece): a user's stored role in a customer (or `null`) and a customer's members with username and
+  email, as the server; a clear error when the piece is off (Z28).
+- `Zen.Apps.define({ tenantRoles })`: a micro-app names the customer's roles its own way (`{ owner: "org_admin" }`).
+  In a request of that app `request.principal.tenantRole` arrives translated and `principal.tenantRoleRaw` keeps the
+  stored role; unknown roles pass unchanged. Translated by the licenses gate, after the tenant gate (Z37).
+- Scope `jobs:invoke` (every job) and `jobs:invoke:<job>` (one job): `POST /jobs/:jobName` accepts such an API key
+  besides the master key, so a timer elsewhere can run a job without it. Sessions, customers' keys and keys with
+  other scopes get 403 (119). Each job run with a key is logged (`job.invoked`). A granted scope now covers its
+  sub-levels (`jobs:invoke` covers `jobs:invoke:nightly`), and route parameters in a scope are percent-encoded so they
+  cannot name another sub-level (Z30).
+- Scope `keys:manage` (ADR-024): an API key that names it manages the app's keys on `/zen/api-keys` without the
+  master key. It follows the rules of a `*` key (sk, a real allowlist, 90 days at most); it only sees, revokes and
+  rotates the keys it minted, never rotates itself, and mints keys within its scopes, allowlist, rate and lifetime,
+  never `*`, `keys:*`, `keys:manage` or a customer's key; revoking it revokes what it minted. Every change and refusal
+  is audited (`key.manage_denied`). Scope `*` alone still cannot manage keys (Z35).
+- `zen api-keys --api-key [<key>]` (or `ZENITH_API_KEY` when there is no master key) sends an API key instead of the
+  master key; never both (Z35).
+- A `superadmin` (from `_Role`, never from identity-provider groups or token claims) acts in a customer it is not a
+  member of only when it asks with `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`, never with an API key. Its principal
+  says `operator: true` without a `tenantRole`, the customer's licences and suspension still apply, and every request,
+  allowed or refused, is audited (`tenant.act_as_operator`). Like the master key, it is not metered as the
+  customer's usage. Without the header nothing changes (Z7).
+
+### Changed
+
+- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope (`jobs:invoke:{jobName}`,
+  `keys:manage`) so the router lets such keys through; their handlers still refuse user sessions (403).
+- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and `keys:manage`.
+
 ## [0.3.5] — 2026-12-09
 
 ### Changed

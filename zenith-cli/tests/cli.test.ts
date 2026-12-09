@@ -361,6 +361,37 @@ Deno.test("api-keys: talks to /zen/api-keys on the server", async () => {
   });
 });
 
+Deno.test("api-keys: --api-key sends that key instead of the master key; never both (ADR-024)", async () => {
+  await withFakeServer(() => ({ results: [] }), async (seen) => {
+    const managed = "sk_live_ABCDEFGH_" + "x".repeat(32);
+    // From ZENITH_API_KEY when --api-key has no value: the secret stays out of the shell history.
+    await withEnv({ ZENITH_API_KEY: managed }, async () => {
+      assertEquals(await main(["api-keys", "list", "--api-key"]), 0);
+    });
+    assertEquals(await main(["api-keys", "list", "--api-key", managed]), 0);
+    // Without --api-key the master key stays the default, even with ZENITH_API_KEY set.
+    await withEnv({ ZENITH_API_KEY: managed }, async () => {
+      assertEquals(await main(["api-keys", "list"]), 0);
+    });
+    for (const s of seen.slice(0, 2)) {
+      assertEquals(s.headers.get("zen-api-key"), managed);
+      assertEquals(s.headers.get("x-parse-master-key"), null, "never both");
+    }
+    assertEquals(seen[2].headers.get("x-parse-master-key"), "k".repeat(64));
+    assertEquals(seen[2].headers.get("zen-api-key"), null);
+    // --api-key without a value and without ZENITH_API_KEY fails before sending anything.
+    await withEnv({ ZENITH_API_KEY: undefined }, async () => {
+      assertEquals(await main(["api-keys", "list", "--api-key"]), 1);
+    });
+    assertEquals(seen.length, 3);
+    // No master key in the environment: ZENITH_API_KEY is used.
+    await withEnv({ ZENITH_MASTER_KEY: undefined, ZENITH_API_KEY: managed }, async () => {
+      assertEquals(await main(["api-keys", "list"]), 0);
+    });
+    assertEquals(seen[3].headers.get("zen-api-key"), managed);
+  });
+});
+
 Deno.test("tenants and licenses: customers, licenses and usage through the server (ADR-022)", async () => {
   await withFakeServer((req) => {
     const path = new URL(req.url).pathname;

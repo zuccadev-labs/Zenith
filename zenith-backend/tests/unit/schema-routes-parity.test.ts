@@ -108,11 +108,12 @@ Deno.test("jobs: POST /jobs/:name runs the Zen.Cloud.job, not a function, and re
   ZenCloud.define(`${name}Fn`, () => "a function");
   const t = (CloudCodeTrait as any).create({ traits: { db } });
   const route = t["cloudcode-routes"].find((r: any) => r.path === "/jobs/:jobName");
-  assertEquals(route.access, undefined, "master key only");
+  // The master key, or an API key with jobs:invoke[:<job>] (the router checks the scope; jobs-scope.test.ts).
+  assertEquals([route.access, route.scope], ["user", "jobs:invoke:{jobName}"]);
   const post = (job: string) =>
     route.handler(
       new Request(`http://x/jobs/${job}`, { method: "POST", body: JSON.stringify({ n: 1 }) }),
-      { params: { jobName: job } },
+      { params: { jobName: job }, masterKey: true },
     );
 
   const res: Response = await post(name);

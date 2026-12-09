@@ -9489,7 +9489,7 @@
       "post": {
         "operationId": "post_jobs_By_jobName",
         "summary": "Lanza un job de Cloud Code",
-        "description": "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id.",
+        "description": "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:<job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).",
         "tags": [
           "Cloudcode"
         ],
@@ -9587,7 +9587,20 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "jobs:invoke:{jobName}"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "jobs:invoke:{jobName}"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16422,7 +16435,7 @@
       "get": {
         "operationId": "get_zen_api_keys",
         "summary": "Lista las API keys de la app",
-        "description": "Solo sus hashes.",
+        "description": "Solo sus hashes. Con la master key, todas; con una key con keys:manage, ella misma y las que creó.",
         "tags": [
           "API Keys"
         ],
@@ -16500,14 +16513,27 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "keys:manage"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "keys:manage"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       },
       "post": {
         "operationId": "post_zen_api_keys",
         "summary": "Crea una API key",
-        "description": "La clave en claro se devuelve una sola vez. El scope * pide allowedIps y un expiresIn de 90 días como máximo (ADR-015). Con tenantId, la key es de ese cliente y no admite * (ADR-022).",
+        "description": "La clave en claro se devuelve una sola vez. Los scopes * y keys:manage piden allowedIps y un expiresIn de 90 días como máximo (ADR-015, ADR-024). Con tenantId, la key es de ese cliente y no admite * (ADR-022). Una key con keys:manage crea keys dentro de sus scopes, de su lista de IP y de su caducidad, nunca *, keys:* ni keys:manage.",
         "tags": [
           "API Keys"
         ],
@@ -16585,7 +16611,20 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "keys:manage"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "keys:manage"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16594,6 +16633,7 @@
       "post": {
         "operationId": "post_zen_api_keys_By_id_revoke",
         "summary": "Revoca una API key",
+        "description": "Revoca también las keys que ella creó con keys:manage. Una key con keys:manage revoca solo las suyas o a sí misma.",
         "tags": [
           "API Keys"
         ],
@@ -16682,7 +16722,20 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "keys:manage"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "keys:manage"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }
@@ -16691,6 +16744,7 @@
       "post": {
         "operationId": "post_zen_api_keys_By_id_rotate",
         "summary": "Rota una API key con un periodo de gracia",
+        "description": "Una key con keys:manage rota solo las que creó, nunca a sí misma, y la nueva no caduca después que ella.",
         "tags": [
           "API Keys"
         ],
@@ -16779,7 +16833,20 @@
         },
         "security": [
           {
-            "masterKey": []
+            "apiKeyBearer": [
+              "keys:manage"
+            ]
+          },
+          {
+            "apiKeyHeader": [
+              "keys:manage"
+            ]
+          },
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
           }
         ]
       }

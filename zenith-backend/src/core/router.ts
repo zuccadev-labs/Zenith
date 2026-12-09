@@ -112,6 +112,24 @@ const forbidden = (error: string): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
+/**
+ * The scope a request needs, with the route's path parameters filled in: `jobs:invoke:{jobName}` on
+ * `/jobs/nightly` needs `jobs:invoke:nightly`, which `jobs:invoke`, `jobs:*` and `*` cover (scopes.ts). A value
+ * is percent-encoded, `:` and `*` included, so a parameter can never name another scope's sub-level.
+ */
+export function scopeFor(
+  scope: RouteScope | undefined,
+  params: Record<string, string | undefined>,
+): RouteScope | undefined {
+  if (!scope || !scope.includes("{")) return scope;
+  return scope.replace(/\{(\w+)\}/g, (_m, name: string) => {
+    const v = params[name];
+    // A matched route always has its parameters; `{missing}` only keeps the scope well-formed.
+    if (v === undefined || v === "") return "{missing}";
+    return encodeURIComponent(v).replace(/\*/g, "%2A");
+  }) as RouteScope;
+}
+
 /** `null` if `ctx` may call a route with `access`, otherwise the refusal. */
 export function denied(
   access: RouteAccess,
@@ -296,7 +314,7 @@ export class ZenithRouter {
           }
           return res;
         };
-        const refusal = denied(route.access, ctx, route.scope);
+        const refusal = denied(route.access, ctx, scopeFor(route.scope, params));
         if (refusal) return finish(refusal);
         // Gates (licenses, quotas) run after the route's access: they can refuse, never open.
         if (gates.length) {
@@ -351,7 +369,13 @@ export const healthHandler: RouteHandler = async (_req, _ctx) => {
 export function buildDynamicRouter(
   deps: Record<string, any>,
   engineRoutes: Array<
-    { method: HttpMethod; path: string; handler: RouteHandler; access: RouteAccess }
+    {
+      method: HttpMethod;
+      path: string;
+      handler: RouteHandler;
+      access: RouteAccess;
+      scope?: RouteScope;
+    }
   > = [],
   opts: { maxBodyBytes?: number } = {},
 ): ZenithRouter {
@@ -378,7 +402,7 @@ export function buildDynamicRouter(
   const mountExtra = () => {
     if (extraMounted) return;
     extraMounted = true;
-    for (const r of engineRoutes) router.on(r.method, r.path, r.handler, r.access);
+    for (const r of engineRoutes) router.on(r.method, r.path, r.handler, r.access, r.scope);
   };
   for (const { provider, route } of traitRoutes) {
     if (typeof route.handler !== "function") continue;

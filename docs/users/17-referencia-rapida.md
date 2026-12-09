@@ -62,7 +62,7 @@ dentro. Guía:
 | Método y ruta              | Acceso | Qué hace                                             |
 | -------------------------- | ------ | ---------------------------------------------------- |
 | `POST /functions/<nombre>` | public | Llama a una función; cada función decide quién puede |
-| `POST /jobs/<nombre>`      | master | Lanza un job                                         |
+| `POST /jobs/<nombre>`      | user   | Lanza un job (master key o key con `jobs:invoke`)    |
 | `POST /hooks/functions`    | master | Registra una función que resuelve una URL externa    |
 | `POST /hooks/triggers`     | master | Registra un trigger que resuelve una URL externa     |
 
@@ -104,15 +104,15 @@ Guía: [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#instalacion
 
 ## Servidor
 
-| Método y ruta       | Acceso | Qué hace                                                    |
-| ------------------- | ------ | ----------------------------------------------------------- |
-| `GET /health`       | public | Si el servidor responde                                     |
-| `GET /ready`        | public | Si la base de datos y la caché responden                    |
-| `GET /version`      | public | La versión publicada del motor                              |
-| `GET /openapi.json` | public | La especificación de este servidor                          |
-| `GET /swagger`      | public | La misma especificación, para leerla en el navegador        |
-| `GET /zen/features` | master | Las piezas y si están encendidas ([Piezas](./10-piezas.md)) |
-| `GET /zen/api-keys` | master | Las API keys ([Seguridad](./05-seguridad.md#api-keys))      |
+| Método y ruta       | Acceso | Qué hace                                                                           |
+| ------------------- | ------ | ---------------------------------------------------------------------------------- |
+| `GET /health`       | public | Si el servidor responde                                                            |
+| `GET /ready`        | public | Si la base de datos y la caché responden                                           |
+| `GET /version`      | public | La versión publicada del motor                                                     |
+| `GET /openapi.json` | public | La especificación de este servidor                                                 |
+| `GET /swagger`      | public | La misma especificación, para leerla en el navegador                               |
+| `GET /zen/features` | master | Las piezas y si están encendidas ([Piezas](./10-piezas.md))                        |
+| `GET /zen/api-keys` | user   | Las API keys: master key o `keys:manage` ([Seguridad](./05-seguridad.md#api-keys)) |
 
 Todas, salvo `/openapi.json` y `/swagger`, piden el Application ID.
 
@@ -123,7 +123,7 @@ exactamente las rutas que ha montado, con las piezas que tienes encendidas, y a�
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
 Con las piezas por defecto, un servidor monta 271 rutas.
-De ellas, 117 son `master`, 120 son `user` y 34 son públicas.
+De ellas, 112 son `master`, 125 son `user` y 34 son públicas.
 La especificación de este sitio describe 367 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).

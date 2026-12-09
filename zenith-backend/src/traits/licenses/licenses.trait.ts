@@ -9,7 +9,8 @@
  * - **The gate** (`licenses-gate`, order 100) runs before every function and route of a micro-app: without an
  *   active, current license of the request's customer it answers 403 (code 119, `license required: <app>`). Master
  *   access passes. It leaves `ctx.microApp` and `ctx.license` (plan and effective limits) for metering and Cloud
- *   Code (`request.license`).
+ *   Code (`request.license`), and translates the user's `principal.tenantRole` with the app's `tenantRoles`
+ *   (the stored role stays in `principal.tenantRoleRaw`).
  * - **Quotas:** with the metering piece on, `requestsPerMonth` and `requestsPerMinute` of the license are enforced
  *   there. Other limits (`maxRecords`, `maxBytes`…) are the micro-app's to apply, reading `request.license`.
  * - **Keys:** a customer's cap on active keys is the largest `maxKeys` of its active licenses.
@@ -17,7 +18,13 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
-import { type LicenseLimits, MICRO_APPS, type MicroApp, ZenApps } from "../../core/micro-apps.ts";
+import {
+  type LicenseLimits,
+  MICRO_APPS,
+  type MicroApp,
+  translateTenantRole,
+  ZenApps,
+} from "../../core/micro-apps.ts";
 export type { LicenseLimits, MicroApp };
 
 export const LICENSE_CLASS = "_License";
@@ -143,6 +150,16 @@ export const LicensesTrait = createTraitDescriptor({
         const app = appOf(g);
         if (!app) return;
         g.ctx.microApp = app.id;
+        // The customer's role as this app names it (tenantRoles). The tenant gate (order 10) already set the raw one.
+        const p = g.ctx.principal;
+        if (app.tenantRoles && p?.kind === "user" && typeof p.tenantRole === "string") {
+          const raw = p.tenantRoleRaw ?? p.tenantRole;
+          g.ctx.principal = {
+            ...p,
+            tenantRole: translateTenantRole(app, raw),
+            tenantRoleRaw: raw,
+          };
+        }
         if (isMaster(g.ctx)) return;
         const tenantId = g.ctx.tenantId;
         const license = tenantId ? await current(tenantId, app.id) : null;

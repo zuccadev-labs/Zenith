@@ -13,7 +13,7 @@
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, zenApiCall } from "./_utils.ts";
+import { credentialHeader, loadZenConfig, zenApiCall } from "./_utils.ts";
 
 const HELP = `
 zen licenses — licencias de micro-apps por cliente
@@ -108,7 +108,7 @@ export async function run(argv: string[]): Promise<void> {
       if (args.month) q.set("month", args.month);
       if (args.csv) {
         const res = await fetch(`${cfg.serverURL}/metering/usage.csv${q.size ? `?${q}` : ""}`, {
-          headers: { "x-parse-application-id": cfg.appId, "x-parse-master-key": cfg.masterKey },
+          headers: { "x-parse-application-id": cfg.appId, ...credentialHeader(cfg) },
         });
         const text = await res.text();
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);

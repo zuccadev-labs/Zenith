@@ -65,7 +65,8 @@ const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7);
 export function subjectOf(ctx: any): string | undefined {
   const p = ctx?.principal;
   if (!p || p.kind === "master") return undefined;
-  if (p.kind === "user") return `user:${p.userId}`;
+  // The operator acting in a customer (Zen-Act-As-Operator) is not the customer's usage, as the master is not.
+  if (p.kind === "user") return p.operator ? undefined : `user:${p.userId}`;
   if (p.kind === "apiKey") return `key:${p.keyId}`;
   if (p.kind === "oauth") return `oauth:${p.sub}`;
   return undefined;

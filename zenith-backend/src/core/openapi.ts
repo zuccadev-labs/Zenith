@@ -475,9 +475,9 @@ function routeSpec(method: string, path: string): RouteSpec {
     return {
       summary: "Run Background Job",
       description:
-        "Enqueues a background job for async execution. **Master Key required.** Returns immediately with job ID.",
+        "Enqueues a background job for async execution. **Master Key, or an API key with jobs:invoke or jobs:invoke:<job>.** Returns immediately with job ID.",
       tags: ["Cloud Code"],
-      security: [{ MasterKey: [] }],
+      security: [{ MasterKey: [] }, { RestApiKey: ["jobs:invoke:{jobName}"] }],
       responses: {
         "202": {
           description: "Job accepted",

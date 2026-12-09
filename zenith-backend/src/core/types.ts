@@ -368,8 +368,18 @@ export type ZenithPrincipal =
     readonly userId: string;
     readonly roles: readonly string[];
     readonly tenantId?: string;
-    /** The user's role in `tenantId` (`_TenantMember.role`, `member` by default), when a customer was chosen. */
+    /**
+     * The user's role in `tenantId` (`_TenantMember.role`, `member` by default), when a customer was chosen. In a
+     * request of a micro-app that declares `tenantRoles`, the app's name for it (`Zen.Apps.define`).
+     */
     readonly tenantRole?: string;
+    /** `_TenantMember.role` as stored, before a micro-app's `tenantRoles` translated it. */
+    readonly tenantRoleRaw?: string;
+    /**
+     * A `superadmin` acting in a customer it is not a member of, because it asked to (`Zen-Act-As-Operator: 1`).
+     * It has no `tenantRole`; every such request is audited.
+     */
+    readonly operator?: true;
   }
   | {
     readonly kind: "apiKey";

@@ -13,6 +13,10 @@
  *   - hasScope(["data:*"], "data:read")  → true
  *   - hasScope(["data:read"], "data:read")→ true
  *   - hasScope(["data:read"], "data:write")→ false
+ *
+ * Un scope concedido cubre también sus subniveles (`jobs:invoke` cubre `jobs:invoke:nightly`), no al revés:
+ *   - hasScope(["jobs:invoke"], "jobs:invoke:nightly") → true
+ *   - hasScope(["jobs:invoke:nightly"], "jobs:invoke") → false
  */
 
 import type { ApiKeyScope } from "./types.ts";
@@ -24,6 +28,8 @@ export function hasScope(granted: readonly ApiKeyScope[], required: ApiKeyScope)
   for (const g of granted) {
     if (g === "*") return true;
     if (g === required) return true;
+    // A granted scope covers its sub-levels: `jobs:invoke` covers `jobs:invoke:<job>`.
+    if (required.startsWith(g + ":")) return true;
     if (g.endsWith(":*")) {
       const resource = g.slice(0, -2);
       if (required.startsWith(resource + ":") || required === resource) return true;
@@ -140,3 +146,25 @@ export function missingKeyScope(
     ? null
     : `This API key lacks the scope ${scope}.`;
 }
+
+/** The scope that lets an API key manage the app's own API keys (`/zen/api-keys`, ADR-024). */
+export const KEYS_MANAGE_SCOPE = "keys:manage";
+
+/**
+ * Whether a key's scopes let it manage keys: `keys:manage` or `keys:*`, named explicitly. Scope `*` does not count:
+ * an unrestricted key still cannot mint keys (ADR-015).
+ */
+export function managesKeys(scopes: readonly string[]): boolean {
+  return scopes.includes(KEYS_MANAGE_SCOPE) || scopes.includes("keys:*");
+}
+
+/**
+ * Whether a scope, once granted, would cover key management (`keys:manage`, `keys:*` or `*`). A key minted by
+ * another key never gets one: delegation stops at one level.
+ */
+export function grantsKeyManagement(scope: string): boolean {
+  return hasScope([scope as ApiKeyScope], KEYS_MANAGE_SCOPE);
+}
+
+/** The scope that lets an API key run Cloud Code jobs; `jobs:invoke:<job>` limits it to that job. */
+export const JOBS_INVOKE_SCOPE = "jobs:invoke";

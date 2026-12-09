@@ -18,7 +18,7 @@
  * Verificación: comparación en tiempo constante (core/crypto.ts).
  */
 
-import { checkKeyPolicy, ipAllowed, isUnrestricted } from "./policy.ts";
+import { checkKeyPolicy, ipAllowed, needsAllowlist } from "./policy.ts";
 import { randomString, sha256Hex, timingSafeEqualString } from "../../core/crypto.ts";
 import { verify as argon2Verify } from "@node-rs/argon2";
 import { DEFAULT_RATE_LIMITS } from "./scopes.ts";
@@ -265,7 +265,7 @@ export class ApiKeyManager {
       if (!ipAllowed(clientIp, record.allowedIps)) {
         return { valid: false, reason: "ip_not_allowed", keyId: parsed.id };
       }
-    } else if (isUnrestricted(record.scopes)) {
+    } else if (needsAllowlist(record.scopes)) {
       return { valid: false, reason: "policy_missing", keyId: parsed.id };
     }
 
@@ -284,6 +284,34 @@ export class ApiKeyManager {
       revokedBy,
       revokedReason: reason,
     });
+    await this.revokeMinted(id, revokedBy);
+  }
+
+  /**
+   * Revokes the keys that a `keys:manage` key minted (`createdBy: "manager:<id>"`, ADR-024), and those minted by the
+   * keys it replaced by rotation: a revoked manager takes what it made with it, so a stolen one leaves nothing behind.
+   */
+  private async revokeMinted(id: string, revokedBy: string): Promise<void> {
+    const rec = await this.store.get(id);
+    if (!rec) return;
+    // The manager and the keys it was rotated from (metadata.rotatedFrom), a few levels back.
+    const managers = new Set<string>([id]);
+    let prev = rec.metadata?.rotatedFrom;
+    for (let i = 0; i < 16 && typeof prev === "string" && !managers.has(prev); i++) {
+      managers.add(prev);
+      prev = (await this.store.get(prev))?.metadata?.rotatedFrom;
+    }
+    const minted = (await this.store.listByApp(rec.appId)).filter((k) =>
+      !k.revokedAt && k.createdBy.startsWith("manager:") &&
+      managers.has(k.createdBy.slice("manager:".length))
+    );
+    for (const k of minted) {
+      await this.store.update(k.id, {
+        revokedAt: new Date().toISOString(),
+        revokedBy,
+        revokedReason: `minted by revoked key ${id}`,
+      });
+    }
   }
 
   /**
@@ -293,6 +321,8 @@ export class ApiKeyManager {
   async rotate(oldId: string, opts: {
     createdBy: string;
     gracePeriodMs?: number;
+    /** The latest the new key may expire (a key minted by a `keys:manage` key never outlives it). */
+    maxExpiresAt?: string;
   }): Promise<ApiKeyCreateResult> {
     const old = await this.store.get(oldId);
     if (!old) throw new Error(`[api-keys] Key ${oldId} not found for rotation`);
@@ -300,9 +330,14 @@ export class ApiKeyManager {
 
     // The new key keeps the old one's policy and lifetime: rotating must never widen a key
     // (before, a key that expired rotated into one that never did).
-    const lifetimeMs = old.expiresAt
+    let lifetimeMs = old.expiresAt
       ? new Date(old.expiresAt).getTime() - new Date(old.createdAt).getTime()
       : undefined;
+    if (opts.maxExpiresAt) {
+      const room = new Date(opts.maxExpiresAt).getTime() - Date.now();
+      if (!(room > 0)) throw new Error(`[api-keys] No lifetime left to rotate ${oldId}`);
+      lifetimeMs = lifetimeMs === undefined ? room : Math.min(lifetimeMs, room);
+    }
     const newKey = await this.create({
       appId: old.appId,
       prefix: old.prefix,
@@ -312,7 +347,11 @@ export class ApiKeyManager {
       createdBy: opts.createdBy,
       requestsPerMinute: old.rateLimit.requestsPerMinute,
       ...(lifetimeMs !== undefined
-        ? { expiresIn: new Date(Date.now() + Math.max(lifetimeMs, 60_000)).toISOString() }
+        ? {
+          expiresIn: new Date(
+            Date.now() + (opts.maxExpiresAt ? lifetimeMs : Math.max(lifetimeMs, 60_000)),
+          ).toISOString(),
+        }
         : {}),
       ...(old.allowedIps?.length ? { allowedIps: old.allowedIps } : {}),
       metadata: { ...old.metadata, rotatedFrom: oldId },
