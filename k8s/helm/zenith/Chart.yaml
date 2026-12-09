@@ -3,7 +3,7 @@ name: zenith
 description: Zenith Universal Business Backend — Helm Chart
 type: application
 version: 1.0.0
-appVersion: "0.3.2" # the engine version (zenith-backend/deno.json): the default image tag
+appVersion: "0.3.3" # the engine version (zenith-backend/deno.json): the default image tag
 
 keywords:
   - zenith

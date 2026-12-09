@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+## [0.3.3] — 2026-12-09
+
+### Changed
+
+- `zen` 0.4.3: new projects depend on the engine `^0.3.3`; `zen compile` links a `cloudCodePath` list in order.
+
 ### Added
 
 - Several micro-apps in one Zenith (Z10): `cloudCodePath` takes a list of modules, loaded in that order by `zen dev` and
