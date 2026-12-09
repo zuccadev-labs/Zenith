@@ -1421,8 +1421,29 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
  * master key: totals (billable = ok + error) and breakdowns by customer, micro-app, subject, operation and day.
  * Without `tenantId`, every customer of the app. Who may read whose usage is the calling function's job.
  */
-export const ZenMetering = {
-  usage: async (month: string, opts: { tenantId?: string } = {}) => {
+/** One row of a usage breakdown. */
+export interface ZenUsageCount {
+  ok: number;
+  error: number;
+  denied: number;
+}
+
+/** A month's usage, as `GET /metering/usage` serves it. */
+export interface ZenUsage {
+  month: string;
+  tenantId?: string;
+  totals: ZenUsageCount & { billable: number };
+  byTenant?: Record<string, ZenUsageCount>;
+  byMicroApp: Record<string, ZenUsageCount>;
+  bySubject: Record<string, ZenUsageCount>;
+  byOperation: Record<string, ZenUsageCount>;
+  byDay: Record<string, ZenUsageCount>;
+}
+
+export const ZenMetering: {
+  usage(month: string, opts?: { tenantId?: string }): Promise<ZenUsage>;
+} = {
+  usage: async (month: string, opts: { tenantId?: string } = {}): Promise<ZenUsage> => {
     if (!MONTH.test(month)) throw new ZenCloudError(142, "month: YYYY-MM.");
     const m = enginePiece<
       { usage(appId: string, month: string, tenantId?: string): Promise<unknown> }
@@ -1433,16 +1454,7 @@ export const ZenMetering = {
     );
     const appId = zenithContext.getStore()?.appId ?? Array.from(ZenAppRegistry.keys())[0];
     if (!appId) throw new Error("Zen.Metering: no app to work on.");
-    return await m.usage(appId, month, opts.tenantId) as {
-      month: string;
-      tenantId?: string;
-      totals: { ok: number; error: number; denied: number; billable: number };
-      byTenant?: Record<string, { ok: number; error: number; denied: number }>;
-      byMicroApp: Record<string, { ok: number; error: number; denied: number }>;
-      bySubject: Record<string, { ok: number; error: number; denied: number }>;
-      byOperation: Record<string, { ok: number; error: number; denied: number }>;
-      byDay: Record<string, { ok: number; error: number; denied: number }>;
-    };
+    return await m.usage(appId, month, opts.tenantId) as ZenUsage;
   },
 };
 
