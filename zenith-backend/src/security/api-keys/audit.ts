@@ -32,7 +32,8 @@ export type ApiKeyAuditEvent =
   | "key.rotated"
   | "key.rate_limited"
   | "key.scope_denied"
-  | "key.manage_denied";
+  | "key.manage_denied"
+  | "key.job_invoked";
 
 export interface ApiKeyAuditEntry {
   "@timestamp": string;
@@ -53,6 +54,7 @@ export interface ApiKeyAuditEntry {
   "client.user_agent"?: string;
   "actor.id"?: string;
   "reason"?: ApiKeyInvalidReason | string;
+  "job.name"?: string;
   "message": string;
 }
 
@@ -73,6 +75,23 @@ async function writeLog(entry: ApiKeyAuditEntry): Promise<void> {
 }
 
 export const audit = {
+  /** A Cloud Code job started with an API key (`jobs:invoke`): the key's public id, never its secret. */
+  jobInvoked(keyId: string, jobName: string, clientIp?: string): Promise<void> {
+    return writeLog({
+      "@timestamp": new Date().toISOString(),
+      "log.level": "info",
+      "event.kind": "event",
+      "event.category": "authentication",
+      "event.action": "key.job_invoked",
+      "event.dataset": "zenith.api_keys",
+      "event.outcome": "success",
+      "key.id": keyId,
+      "job.name": jobName,
+      ...(clientIp ? { "client.ip": clientIp } : {}),
+      "message": `Job ${jobName} started with key ${keyId}`,
+    });
+  },
+
   created(record: ApiKeyRecord, actor: string): Promise<void> {
     return writeLog({
       "@timestamp": new Date().toISOString(),

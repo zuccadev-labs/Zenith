@@ -255,7 +255,7 @@ Deno.test("jobs: the master key or a key with jobs:invoke[:<job>] starts a job; 
   const one = await e.key([`jobs:invoke:${name}`]);
   const { value: byKey, lines } = await job(`/jobs/${name}`, { key: all, body: { a: 2 } });
   assertEquals(byKey.status, 200);
-  const invoked = events(lines, "job.invoked")[0];
+  const invoked = events(lines, "key.job_invoked")[0];
   assertEquals(invoked["job.name"], name);
   assert(!JSON.stringify(invoked).includes(all), "never the key itself");
   assertEquals((await job(`/jobs/${name}`, { key: one, body: {} })).value.status, 200);

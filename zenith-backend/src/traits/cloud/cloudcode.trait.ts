@@ -1,6 +1,7 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
  */
+import { audit as apiKeyAudit } from "../../security/api-keys/audit.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import type {
@@ -588,17 +589,8 @@ export const CloudCodeTrait = createTraitDescriptor({
           const jobName = ctx?.params?.jobName ??
             decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
           if (ctx?.apiKey) {
-            // Who ran what: the key's public id only, never its secret.
-            console.log(JSON.stringify({
-              "@timestamp": new Date().toISOString(),
-              "event.kind": "event",
-              "event.category": "process",
-              "event.action": "job.invoked",
-              "event.dataset": "zenith.jobs",
-              "key.id": ctx.apiKey.id,
-              "job.name": jobName,
-              "client.ip": ctx.clientIp ?? null,
-            }));
+            // Who ran what: the key's public id only, never its secret (api-key audit log).
+            await apiKeyAudit.jobInvoked(ctx.apiKey.id, jobName, ctx.clientIp);
           }
           const params = await req.json().catch(() => ({}));
           const started = await traitApi.startJob(jobName, params);

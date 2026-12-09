@@ -151,7 +151,7 @@ curl -X POST https://api.example.com/jobs/cleanup -H "X-Parse-Application-Id: mi
 
 Una key con otro scope, o con `jobs:invoke:<otro>`, responde 403 con el código 119; también una sesión de usuario
 y una key de un cliente (`--tenant`), porque un job corre con permisos de master sobre toda la app. Cada job lanzado
-con una key deja una línea `job.invoked` en el log con el id público de la key y el nombre del job.
+con una key deja una línea `key.job_invoked` en el registro de auditoría de keys (`api-key-audit.jsonl` y la salida) con el id público de la key y el nombre del job.
 
 Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
 id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
