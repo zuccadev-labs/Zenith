@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+## [0.3.4] — 2026-12-09
+
+### Changed
+
+- `zen` 0.4.4: new projects depend on the engine `^0.3.4`.
+
 ### Added
 
 - Cloud Code for customer panels: `Zen.Keys` (`create`, `list`, `revoke` a customer's API keys with the rules of
