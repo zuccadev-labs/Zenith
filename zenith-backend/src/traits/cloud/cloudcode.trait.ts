@@ -10,7 +10,7 @@ import type {
   CloudFunctionRequest,
   CloudTriggerRequest,
 } from "../../core/cloud.ts";
-import type { CloudValidator } from "../../core/cloud.ts";
+import type { CloudValidator, ZenEffectiveLicense } from "../../core/cloud.ts";
 import {
   _cloudCodeRegistry,
   type CustomRouteConfig,
@@ -216,7 +216,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           installationId: context.installationId as string | undefined,
           ...(context.principal ? { principal: context.principal as ZenithPrincipal } : {}),
           ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
-          ...(context.license ? { license: context.license as Record<string, unknown> } : {}),
+          ...(context.license ? { license: context.license as ZenEffectiveLicense } : {}),
           log: {
             info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...args),
             error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...args),

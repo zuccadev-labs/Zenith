@@ -160,6 +160,11 @@ export interface ZenithConfig {
      * production mode (`--mode=production` or `ZENITH_MODE=production`) and `local` otherwise; `ZENITH_LIVEQUERY_FANOUT` overrides both.
      */
     readonly fanout?: "local" | "mongo";
+    /**
+     * How long the `mongo` fan-out keeps each event in `_LiveQueryEvent`, in seconds: 600 (10 minutes) by default,
+     * at least 30. Events carry whole objects, personal data included; older ones are deleted.
+     */
+    readonly eventTtlSeconds?: number;
   };
 
   /** Request limits (per IP and per API key). */

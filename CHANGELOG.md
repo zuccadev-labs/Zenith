@@ -8,6 +8,30 @@
 
 ## Unreleased
 
+### Added
+
+- `ZenCloudRequest` and `ZenEffectiveLicense` exported from `@zuccadev-labs/zenith`: the request a Cloud Function
+  receives (`params`, `user`, `master`, `principal` with `tenantRole`, `tenantId`, `license`). `request.license` is
+  now typed as the effective licence (`{ app, plan, status, limits, expiresAt? }`) instead of a bare record.
+- `liveQuery.eventTtlSeconds` (600 by default, at least 30): how long the `mongo` LiveQuery fan-out keeps an event.
+
+### Changed
+
+- `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse query options (`where`, `order`,
+  `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, read preferences, `hint`, `explain`) with a 102 that
+  names them. A bare filter such as `Zen.DB.find("_License", { tenantId, app })` used to be ignored and matched every
+  row; put filters under `where`.
+- `Zen.DB.insert` sets `createdAt` and `updatedAt` (ISO strings, as the `/classes` CRUD); a given `createdAt` is
+  kept. `Zen.DB.update` and `Zen.DB.updateIf` set `updatedAt` and never write `createdAt`.
+- `Zen.DB.insert`, `update` and `updateIf` drop keys whose value is `undefined` (top level and nested plain
+  objects) instead of storing them as `null`; in an update the stored value is left alone.
+
+### Security
+
+- The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
+  index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
+  collection wrapped around. MongoDB has no TTL index on a capped collection, so each replica prunes every minute.
+
 ## [0.3.5] — 2026-12-09
 
 ### Changed

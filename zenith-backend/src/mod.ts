@@ -76,7 +76,12 @@ import {
   ZenAppRegistry,
   ZENITH_ENGINE,
 } from "./core/cloud.ts";
-import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
+import {
+  liveQueryEventTtlMs,
+  type LiveQueryFanout,
+  localFanout,
+  mongoFanout,
+} from "./traits/realtime/fanout.ts";
 import {
   memoryRateLimitStore,
   mongoRateLimitStore,
@@ -126,6 +131,8 @@ export type {
   CloudMediaPublishRequest,
   CloudStreamEventRequest,
   CloudValidator,
+  ZenCloudRequest,
+  ZenEffectiveLicense,
 } from "./core/cloud.ts";
 // What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
 export { ZenithError, ZenithErrorCode } from "./core/errors.ts";
@@ -512,7 +519,9 @@ export async function createZenithApp(
     if (liveQueryServer?.useFanout) {
       const fanoutKind = liveQueryFanoutKind(config);
       await liveQueryServer.useFanout(
-        fanoutKind === "mongo" ? mongoFanout(appDb) : localFanout(),
+        fanoutKind === "mongo"
+          ? mongoFanout(appDb, { ttlMs: liveQueryEventTtlMs(config.liveQuery?.eventTtlSeconds) })
+          : localFanout(),
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
     }

@@ -120,7 +120,9 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
 - **Límites de peticiones** en MongoDB: `rateLimit: { store: "mongo" }` (por defecto en producción), para que
   todas las réplicas compartan la cuenta ([Seguridad](./05-seguridad.md#límites-de-peticiones)).
 - **LiveQuery** con `liveQuery: { fanout: "mongo" }` (por defecto en producción), para que un cambio llegue a los
-  clientes de todas las réplicas ([LiveQuery](./08-livequery.md)).
+  clientes de todas las réplicas ([LiveQuery](./08-livequery.md)). Los eventos van a `_LiveQueryEvent` con el
+  objeto entero, datos personales incluidos, y se borran a los 10 minutos (`liveQuery.eventTtlSeconds`). Cuenta con
+  ellos en tu política de retención y en las copias de seguridad de la base.
 - **`FILE_SIGNING_KEY` y `AUDIT_SIGNING_KEY`**, iguales en todas: si no, una URL firmada por una réplica no vale en
   otra.
 - **`ZENITH_FILES_DIR`** en una carpeta compartida por todas las réplicas ([Archivos](./06-archivos.md)).
