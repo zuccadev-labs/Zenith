@@ -21,6 +21,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { limitAddress } from "./engine-auth.ts";
 
 /** The functions this piece defines. */
 export const AUTH_FUNCTIONS = [
@@ -98,10 +99,9 @@ export const AuthFunctionsTrait = createTraitDescriptor({
           400,
         );
       }
-      return await u.requestPasswordReset(
-        { email: req?.params?.email },
-        text(req?.ip) || "unknown",
-      );
+      // The same per-IP limit as the route; refused (503) when clients cannot be told apart, never one shared bucket.
+      const ip = limitAddress(text(req?.ip) || undefined, req?.ipSource);
+      return await u.requestPasswordReset({ email: req?.params?.email }, ip);
     }, { public: true });
 
     return { "auth-functions": { names: () => [...AUTH_FUNCTIONS] } };

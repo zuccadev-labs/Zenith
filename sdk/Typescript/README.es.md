@@ -56,11 +56,17 @@ await ZenithUser.changePassword("actual", "frase nueva");           // con sesi�
 await ZenithUser.changeEmail("nuevo@example.com", "contraseña actual"); // el correo nuevo empieza sin verificar
 await ZenithUser.changeUsername("ana2");
 
-// Pasar la sesión a otra web tuya en otro origen, sin un token en una URL:
-const { code } = await ZenithUser.handoff();                        // 60 s, un solo uso
-// …entrega `code` con postMessage o un POST de formulario; en la otra web:
-await ZenithUser.redeemHandoff(code);                               // una sesión nueva y propia
+// Pasar la sesión a otra web tuya en otro origen, sin un token en una URL (PKCE):
+// 1. la web que recibe guarda un verificador y manda su reto (y un state) a la web con sesión
+const { codeVerifier, codeChallenge } = await ZenithUser.createHandoffVerifier();
+// 2. la web con sesión, tras comprobar event.origin, pide un código y lo devuelve solo a ese origen
+const { code } = await ZenithUser.handoff(codeChallenge);           // 60 s, un solo uso
+// 3. la web que recibe comprueba el origen del mensaje y su state, y canjea con su verificador
+await ZenithUser.redeemHandoff(code, codeVerifier);                 // una sesión nueva y propia
 ```
+
+La web que recibe solo debe canjear códigos que ha pedido: sin el verificador un código se rechaza, así que nadie
+puede meter tu web en su propia cuenta (login CSRF).
 
 ## Lo que el servidor tiene que permitir antes
 

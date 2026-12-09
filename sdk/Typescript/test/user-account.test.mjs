@@ -2,6 +2,7 @@
 // Runs on the build: `npm test` (tsc, then node --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { Zenith, ZenithError, ZenithUser } from "../dist/index.js";
 
 Zenith.initialize({ appId: "test-app", serverURL: "http://zenith.invalid" });
@@ -73,32 +74,42 @@ test("changePassword, changeEmail and changeUsername go with the session and upd
   await capture({}, () => ZenithUser.logOut());
 });
 
-test("handoff gives a code; redeemHandoff signs in with a new session of the same user", async () => {
+test("createHandoffVerifier: a 43-character verifier and its S256 challenge (RFC 7636)", async () => {
+  const { codeVerifier, codeChallenge } = await ZenithUser.createHandoffVerifier();
+  assert.match(codeVerifier, /^[A-Za-z0-9_-]{43}$/);
+  const expected = createHash("sha256").update(codeVerifier).digest("base64url");
+  assert.equal(codeChallenge, expected);
+  assert.notEqual((await ZenithUser.createHandoffVerifier()).codeVerifier, codeVerifier);
+});
+
+test("handoff sends the challenge; redeemHandoff sends the verifier and signs in with a new session", async () => {
   let code;
+  const pair = await ZenithUser.createHandoffVerifier();
   const calls = await capture({
     "/login": ok({ objectId: "u1", username: "ana", sessionToken: "r:one" }),
     "/account/handoff": ok({ code: "c".repeat(43), expiresIn: 60 }),
     "/account/handoff/redeem": ok({ objectId: "u1", username: "ana", sessionToken: "r:two" }),
   }, async () => {
     await ZenithUser.logIn("ana", "secret");
-    ({ code } = await ZenithUser.handoff());
+    ({ code } = await ZenithUser.handoff(pair.codeChallenge));
     await ZenithUser.logOut();
-    const user = await ZenithUser.redeemHandoff(code);
+    const user = await ZenithUser.redeemHandoff(code, pair.codeVerifier);
     assert.equal(user.sessionToken, "r:two");
     assert.equal(ZenithUser.current(), user);
     assert.equal(Zenith.sessionToken, "r:two");
   });
   const handoff = calls.find((c) => c.path === "/account/handoff");
   assert.equal(handoff.session, "r:one");
-  // The code goes in the body, never in the URL.
+  assert.deepEqual(handoff.body, { codeChallenge: pair.codeChallenge, codeChallengeMethod: "S256" });
+  // The code and the verifier go in the body, never in the URL.
   const redeem = calls.find((c) => c.path === "/account/handoff/redeem");
-  assert.deepEqual(redeem.body, { code });
+  assert.deepEqual(redeem.body, { code, codeVerifier: pair.codeVerifier });
   assert.ok(calls.every((c) => !c.path.includes(code)));
   await capture({}, () => ZenithUser.logOut());
 });
 
 test("a refused handoff code rejects with the server's Parse code", async () => {
   await capture({ "/account/handoff/redeem": { status: 400, body: { code: 101, error: "Invalid or expired handoff code." } } }, async () => {
-    await assert.rejects(ZenithUser.redeemHandoff("x"), (e) => e instanceof ZenithError && e.code === 101);
+    await assert.rejects(ZenithUser.redeemHandoff("x", "y"), (e) => e instanceof ZenithError && e.code === 101);
   });
 });

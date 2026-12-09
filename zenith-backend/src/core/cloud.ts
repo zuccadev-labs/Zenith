@@ -61,6 +61,8 @@ export interface CloudFunctionRequest {
   readonly headers: Record<string, string>;
   /** IP del cliente */
   readonly ip?: string;
+  /** Where `ip` comes from (`ZenithRequestContext.clientIpSource`): `relayed` and `unknown` do not tell clients apart. */
+  readonly ipSource?: "socket" | "forwarded" | "relayed" | "unknown";
   /** Installation ID del cliente */
   readonly installationId?: string;
   /** Who calls: a user, an API key (with its metadata) or a customer's OAuth token (ADR-022). */

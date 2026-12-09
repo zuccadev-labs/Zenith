@@ -118,3 +118,25 @@ Deno.test("authFunctions: requestPasswordReset goes through the account flows, l
   );
   assertEquals(e.code, 155);
 });
+
+Deno.test("authFunctions: requestPasswordReset refuses callers it cannot tell apart, never one shared bucket", async () => {
+  const seen: string[] = [];
+  const { fns } = setup((_b, ip) => {
+    seen.push(ip);
+    return Promise.resolve({});
+  });
+  const fn = fns.get("requestPasswordReset")!.fn;
+  for (
+    const req of [
+      { params: { email: "a@example.test" } },
+      { params: { email: "a@example.test" }, ip: "unknown", ipSource: "unknown" },
+      { params: { email: "a@example.test" }, ip: "10.0.0.2", ipSource: "relayed" },
+    ]
+  ) {
+    const e = await assertRejects(async () => await fn(req), Error);
+    assertEquals((e as { status?: number }).status, 503, JSON.stringify(req));
+  }
+  assertEquals(seen, []);
+  await fn({ params: { email: "a@example.test" }, ip: "198.51.100.2", ipSource: "forwarded" });
+  assertEquals(seen, ["198.51.100.2"]);
+});

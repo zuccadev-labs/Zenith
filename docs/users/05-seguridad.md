@@ -430,6 +430,12 @@ tres casos aplica.
 | Flujos de `/zen/notifications/stream`     | 5 por usuario            | 429, código 155 |
 | Por IP, en `/account/handoff/redeem`      | 10 por minuto            | 429, código 155 |
 
+Los límites por IP de las rutas de cuenta (`/requestPasswordReset`, `/verificationEmailRequest`,
+`/account/resetPassword`, `/account/verifyEmail`, `/account/email`) y del canje de un traspaso
+(`/account/handoff/redeem`) no cuentan a nadie en un contador compartido: sin la IP del cliente, o con la de un proxy
+que no está en `trustedProxies`, responden 503 (código 1) hasta que el despliegue la da. Con un contador compartido,
+un solo cliente agotaría el límite de todos.
+
 La master key y `Zen-Internal-Token` no tienen límite. Una petición con una API key válida cuenta en el límite de su
 key, no en el de su IP; `/login` y `POST /users` cuentan además por IP, para que una `pk_` dentro de una app no
 levante la protección contra fuerza bruta.

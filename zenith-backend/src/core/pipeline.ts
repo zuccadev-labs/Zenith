@@ -381,6 +381,15 @@ export function extractContext(
 
     return {
       clientIp: resolvedClientIp,
+      // Whether that address tells clients apart: a request relayed by a proxy that is not trusted carries the
+      // proxy's address (every client behind it shares it). Per-client limits read it (engine-auth.ts limitAddress).
+      clientIpSource: socketIp === "unknown"
+        ? "unknown"
+        : forwardedAddress
+        ? "forwarded"
+        : viaProxy
+        ? "relayed"
+        : "socket",
       // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
       // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??

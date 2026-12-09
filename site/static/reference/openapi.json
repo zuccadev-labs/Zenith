@@ -466,7 +466,7 @@
       "post": {
         "operationId": "post_account_handoff",
         "summary": "Pide un código de un solo uso para pasar la sesión a otra web",
-        "description": "Con la sesión de Parse. Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario y a esta sesión. Sin engineAuth.handoff, 501.",
+        "description": "Con la sesión de Parse y {codeChallenge} (S256 del codeVerifier de la web que recibe). Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Sin engineAuth.handoff, 501.",
         "tags": [
           "User"
         ],
@@ -549,7 +549,7 @@
       "post": {
         "operationId": "post_account_handoff_redeem",
         "summary": "Canjea un código de traspaso por una sesión nueva",
-        "description": "{code}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado responde 101.",
+        "description": "{code, codeVerifier}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.",
         "tags": [
           "User"
         ],

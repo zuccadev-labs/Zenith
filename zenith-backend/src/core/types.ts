@@ -319,6 +319,12 @@ export interface ZenithRequestContext {
   /** Client address from the socket, or from X-Forwarded-For only behind `trustedProxies` (H-02). */
   readonly clientIp?: string;
   /**
+   * Where `clientIp` comes from: the socket, X-Forwarded-For from a trusted proxy (`forwarded`), the socket of a
+   * request that a proxy not in `trustedProxies` relayed (`relayed`: the proxy's address, shared by its clients), or
+   * nowhere (`unknown`).
+   */
+  readonly clientIpSource?: "socket" | "forwarded" | "relayed" | "unknown";
+  /**
    * [H-02] Flag booleano: `true` si la request se autenticó con la master key
    * estática (o el JWT Zen-Internal-Token). NUNCA contiene el valor real de
    * la key — solo el hecho de que fue validada. Esto previene que la key

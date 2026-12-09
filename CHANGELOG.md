@@ -11,22 +11,33 @@
 ### Added
 
 - Session handoff between webs of the same user on different origins, without a token in a URL (Z36):
-  `POST /account/handoff` (with the Parse session) answers `{code, expiresIn}`, a one-time code (32 random bytes,
-  base64url) valid 60 s, stored only as its SHA-256 in `_SessionHandoff`, bound to the user and to the issuing
-  session; `POST /account/handoff/redeem {code}` answers like `/login`, with a new Parse session of its own. Wrong,
-  expired, reused or orphaned codes get the same 101; redemptions are limited per IP (10 a minute, 155). The new
-  session is minted by engine-auth through `account/session-issue` on the account socket, which engine-auth 0.1.5
-  does not offer yet: both routes answer 501 until `engineAuth.handoff: true` (with `accountSocket`).
+  `POST /account/handoff {codeChallenge}` (with the Parse session) answers `{code, expiresIn}`, a one-time code (32
+  random bytes, base64url) valid 60 s, stored only as its SHA-256 in `_SessionHandoff`, bound to the user, the issuing
+  session and a mandatory PKCE S256 challenge (so a code is not a bearer: no login CSRF, a leaked code is useless);
+  `POST /account/handoff/redeem {code, codeVerifier}` answers like `/login`, with a new Parse session of its own.
+  Wrong, expired, reused or orphaned codes and wrong verifiers get the same 101 and spend the code; redemptions are
+  limited per IP (10 a minute, 155). A session without an engine-auth session id cannot hand off (403, 119). The new
+  session is minted by engine-auth 0.1.6's `account/session-issue` on the account socket (the parent is checked;
+  `account_disabled`, `unauthorized`, `invalid_grant`, `bad_args` → 101; client or infrastructure failures → 503);
+  if anything fails after it, the minted refresh token is revoked. Each handoff writes an audit line. Both routes
+  answer 501 until `engineAuth.handoff: true` (with `accountSocket`).
 - `@zuccadev-labs/zenith-client`: `ZenithUser.resetPassword(email, token, password)`,
   `ZenithUser.verifyEmail(email, token)`, `ZenithUser.changePassword(current, next)`,
   `ZenithUser.changeEmail(email, currentPassword)`, `ZenithUser.changeUsername(username)` over the `/account/*`
-  routes, and `ZenithUser.handoff()` / `ZenithUser.redeemHandoff(code)`. `verifyEmail(token)` with one argument still
-  rejects with 108.
+  routes, and `ZenithUser.createHandoffVerifier()`, `ZenithUser.handoff(codeChallenge)` and
+  `ZenithUser.redeemHandoff(code, codeVerifier)`. `verifyEmail(token)` with one argument still rejects with 108.
 - `zen dev` and `zen compile` entries listen on `ZENITH_HOSTNAME`, else `hostname` in `zen.config.ts`, else every
   interface as before (Z32).
 
 ### Changed
 
+- Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
+  `/account/resetPassword`, `/account/verifyEmail`, `/account/email`), of the `requestPasswordReset` function and of
+  the handoff redeem no longer count every client in one shared bucket when the client address is unknown or belongs
+  to a proxy not in `trustedProxies`: such requests are refused with 503 (code 1) and a warning is logged once. Before,
+  one client could use up the limit for everyone. Deployments behind a proxy must list it in `trustedProxies`. The
+  request context gains `clientIpSource` (`socket`, `forwarded`, `relayed`, `unknown`), and Cloud Code requests
+  `ipSource`.
 - The `requestPasswordReset` function of the `authFunctions` piece now goes through the account flows, exactly as
   `POST /requestPasswordReset` (the `beforePasswordResetRequest` trigger, the same limits, `{}` whether the address
   has an account or not). Without the account flows configured it still answers 141 "not available".

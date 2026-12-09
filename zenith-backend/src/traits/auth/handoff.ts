@@ -3,35 +3,59 @@
  *
  * Session handoff between webs of the same user on different origins, without a token in a URL:
  *
- * 1. The web where the user is signed in calls `POST /account/handoff` with its Parse session and gets `{code}`:
- *    32 random bytes (base64url), valid 60 s, single use, bound to the user and to the issuing session.
- * 2. It passes the code to the other web (a form POST, `postMessage`, a fragment the other page reads and drops).
- * 3. The other web calls `POST /account/handoff/redeem {code}` and gets a **new** Parse session for the same user:
- *    its own engine-auth session, so logging out of one web does not log out the other.
+ * 1. The receiving web makes a `codeVerifier` (32+ random bytes, base64url), keeps it, and sends its S256
+ *    `codeChallenge` to the web where the user is signed in (with a `state` of its own).
+ * 2. That web calls `POST /account/handoff {codeChallenge}` with its Parse session and gets `{code}`: 32 random
+ *    bytes (base64url), valid 60 s, single use, bound to the user, the issuing session and the challenge.
+ * 3. It passes the code back (`postMessage` to the requesting origin, a form POST, a URL fragment).
+ * 4. The receiving web calls `POST /account/handoff/redeem {code, codeVerifier}` and gets a **new** Parse session
+ *    for the same user: its own engine-auth session, so logging out of one web does not log out the other.
+ *
+ * The challenge is mandatory (PKCE, RFC 7636, S256 only). Without it a code is a pure bearer: anyone can mint one for
+ * their own account and get a victim's receiving web to redeem it (login CSRF), and a code that leaks on the way is
+ * enough to sign in. With it, only the web that holds the verifier can redeem the code it asked for.
  *
  * Zenith keeps only the SHA-256 of the code (`_SessionHandoff`), never logs it, and answers a wrong, expired, reused
- * or orphaned code (the issuing session ended) with the same error. Redemptions are limited per client IP.
+ * or orphaned code (the issuing session ended) or a wrong verifier with the same error. Every redemption attempt
+ * spends the code. Redemptions are limited per client IP.
  *
  * The new session is minted by engine-auth for an already authenticated user ({@link SessionMinter}): engine-auth
- * keeps one refresh token per session and rotates it, so two Parse sessions cannot share one. Until the operator
- * turns it on (`engineAuth.handoff`, which needs an engine-auth that offers `account/session-issue`), both routes
- * answer 501.
+ * keeps one refresh token per session and rotates it, so two Parse sessions cannot share one. engine-auth checks the
+ * parent session (`parentSid`) and the account state, so a session without an engine-auth session id cannot hand
+ * off. Until the operator turns it on (`engineAuth.handoff`, which needs an engine-auth that offers
+ * `account/session-issue`), both routes answer 501.
  */
-import { randomBytes, sha256Hex, toBase64Url } from "../../core/crypto.ts";
+import {
+  randomBytes,
+  sha256,
+  sha256Hex,
+  timingSafeEqualString,
+  toBase64Url,
+} from "../../core/crypto.ts";
 import { Limiter } from "./account-flows.ts";
 import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
 
-/** OAuth tokens engine-auth issues: the same shape `/api/login` answers. */
+/**
+ * OAuth tokens engine-auth issues: exactly what `/api/login` answers (`id_token` only when the scope has `openid`).
+ * A handoff's access token carries `sub = userId` and `amr: ["handoff"]`.
+ */
 export interface MintedTokens {
   readonly access_token: string;
   readonly refresh_token: string;
   readonly expires_in: number;
+  readonly token_type?: string;
+  readonly scope?: string;
+  readonly id_token?: string;
 }
 
 /**
  * What engine-auth must offer for a handoff: a new session (a new refresh token family) for an account that is
- * already signed in elsewhere, without its password. Over the local account socket it is `account/session-issue`
- * (account-client.ts); it must refuse a disabled account and a `parentSid` that is no longer active.
+ * already signed in elsewhere, without its password: `account/session-issue` on the local account socket
+ * (account-client.ts), in engine-auth 0.1.6 and later. It checks the client as `/api/login` does (`invalid_client`,
+ * `unauthorized_client`, `invalid_target`) and refuses a disabled account (`account_disabled`), an unknown one
+ * (`unauthorized`), a `parentSid` that is not an active session of `userId` (`invalid_grant`) and bad arguments
+ * (`bad_args`). The parent is only checked (and its groups copied): ending it does not end the new session; disabling
+ * the account, a password change (but `keepSid`) or a reset ends both.
  */
 export interface SessionMinter {
   issueSession(p: {
@@ -39,10 +63,10 @@ export interface SessionMinter {
     userId: string;
     /** The first-party client the session belongs to (`engineAuth.clientId`). */
     clientId: string;
-    /** Resource indicators for the access tokens (`engineAuth.audience`). */
+    /** Resource indicators for the access tokens (`engineAuth.audience`); empty means the client's first one. */
     audience: string[];
-    /** The engine-auth session the handoff started from, when Zenith knows it. */
-    parentSid?: string;
+    /** The engine-auth session the handoff started from: engine-auth checks it is still active and `userId`'s. */
+    parentSid: string;
   }): Promise<MintedTokens>;
 }
 
@@ -55,7 +79,7 @@ export interface HandoffSessions {
   /** A new Parse session for `userId` minted by engine-auth: the profile plus `sessionToken`, as `/login`. */
   mintSession(
     userId: string,
-    parentSid: string | undefined,
+    parentSid: string,
     minter: SessionMinter,
     installationId?: string,
   ): Promise<Record<string, unknown>>;
@@ -73,29 +97,46 @@ export interface HandoffOptions {
   readonly issuePerUserPerMinute?: number;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
+  /** Zenith's audit line for each handoff (engine-auth logs `sign-in kind=handoff` but keeps no audit table). */
+  readonly audit?: (msg: string) => void;
 }
 
 const HANDOFFS = "_SessionHandoff";
 const MAX_TTL_MS = 60_000;
 const CODE = /^[A-Za-z0-9_-]{43}$/;
+/** base64url of a SHA-256 digest. */
+const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+/** RFC 7636 §4.1: 43 to 128 unreserved characters. */
+const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /** The one answer to any code that does not give a session: it does not say why. */
 const refused = () => new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
 const limited = () =>
   new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
 
+/** The S256 challenge of a verifier: base64url(SHA-256(verifier)), as RFC 7636 §4.2. */
+export async function handoffChallenge(verifier: string): Promise<string> {
+  return toBase64Url(await sha256(verifier));
+}
+
 type HandoffDoc = {
   objectId: string;
   codeHash: string;
+  codeChallenge: string;
   sub: string;
-  sid?: string;
+  sid: string;
   sessionHash: string;
   expiresAt: number;
   used: boolean;
 };
 
 export class SessionHandoff {
-  readonly #o: HandoffOptions & { ttlMs: number; now: () => number; log: (m: string) => void };
+  readonly #o: HandoffOptions & {
+    ttlMs: number;
+    now: () => number;
+    log: (m: string) => void;
+    audit: (m: string) => void;
+  };
   readonly #redeemByIp: Limiter;
   readonly #issueByUser: Limiter;
 
@@ -106,21 +147,46 @@ export class SessionHandoff {
       ttlMs: Math.min(Math.max(o.ttlMs ?? MAX_TTL_MS, 1_000), MAX_TTL_MS),
       now,
       log: o.log ?? console.warn,
+      audit: o.audit ?? console.info,
     };
     this.#redeemByIp = new Limiter(o.redeemPerIpPerMinute ?? 10, 60_000, now);
     this.#issueByUser = new Limiter(o.issuePerUserPerMinute ?? 10, 60_000, now);
   }
 
-  /** `POST /account/handoff`: a one-time code for the user of the Parse session `token`. */
-  async issue(token: string): Promise<{ code: string; expiresIn: number }> {
+  /**
+   * `POST /account/handoff {codeChallenge, codeChallengeMethod?}`: a one-time code for the user of the Parse session
+   * `token`, redeemable only with the verifier of `codeChallenge`.
+   */
+  async issue(
+    token: string,
+    body: Record<string, unknown> = {},
+  ): Promise<{ code: string; expiresIn: number }> {
     const me = await this.#o.sessions.sessionOwner(token);
+    const method = body.codeChallengeMethod ?? "S256";
+    const challenge = typeof body.codeChallenge === "string" ? body.codeChallenge : "";
+    if (method !== "S256" || !CHALLENGE.test(challenge)) {
+      throw new ParseError(
+        P.VALIDATION_ERROR,
+        "codeChallenge is required: the base64url SHA-256 (S256) of the receiving web's codeVerifier.",
+        400,
+      );
+    }
+    // engine-auth checks the parent session when it mints the new one: without its id it cannot.
+    if (!me.sid) {
+      throw new ParseError(
+        P.OPERATION_FORBIDDEN,
+        "This session cannot hand off (it has no engine-auth session); sign in again.",
+        403,
+      );
+    }
     if (!this.#issueByUser.take(me.userId)) throw limited();
     await this.#sweep();
     const code = toBase64Url(randomBytes(32));
     await this.#o.db.insert(HANDOFFS, {
       codeHash: await sha256Hex(code),
+      codeChallenge: challenge,
       sub: me.userId,
-      ...(me.sid ? { sid: me.sid } : {}),
+      sid: me.sid,
       sessionHash: me.tokenHash,
       expiresAt: this.#o.now() + this.#o.ttlMs,
       used: false,
@@ -129,9 +195,9 @@ export class SessionHandoff {
   }
 
   /**
-   * `POST /account/handoff/redeem {code}`: a new Parse session for the code's user. The code is spent before
-   * engine-auth is asked, so two redemptions at once never both succeed; if engine-auth fails, the user asks for a
-   * new code.
+   * `POST /account/handoff/redeem {code, codeVerifier}`: a new Parse session for the code's user. The code is spent
+   * before anything else is checked, so two redemptions at once never both succeed and a wrong verifier gets one
+   * try; if engine-auth fails, the user asks for a new code. `ip` is the address the limit counts by.
    */
   async redeem(
     body: Record<string, unknown>,
@@ -140,7 +206,8 @@ export class SessionHandoff {
   ): Promise<Record<string, unknown>> {
     if (!this.#redeemByIp.take(ip)) throw limited();
     const code = typeof body.code === "string" ? body.code : "";
-    if (!CODE.test(code)) throw refused();
+    const verifier = typeof body.codeVerifier === "string" ? body.codeVerifier : "";
+    if (!CODE.test(code) || !VERIFIER.test(verifier)) throw refused();
     const codeHash = await sha256Hex(code);
     const doc = (await this.#o.db.findOne(HANDOFFS, { where: { codeHash } })) as
       | HandoffDoc
@@ -158,9 +225,27 @@ export class SessionHandoff {
       this.#o.log(`[handoff] could not delete a spent code: ${(e as Error)?.message ?? e}`)
     );
     if (doc.expiresAt <= this.#o.now()) throw refused();
+    // Only the web that made the challenge holds the verifier (login CSRF, a leaked code).
+    if (
+      typeof doc.codeChallenge !== "string" ||
+      !(await timingSafeEqualString(await handoffChallenge(verifier), doc.codeChallenge))
+    ) {
+      throw refused();
+    }
+    if (!doc.sid) throw refused();
     // Bound to the issuing session: if it ended (logout, password change), the code is worthless.
     if (!(await this.#o.sessions.sessionAlive(doc.sessionHash, doc.sub))) throw refused();
-    return await this.#o.sessions.mintSession(doc.sub, doc.sid, this.#o.minter, installationId);
+    const session = await this.#o.sessions.mintSession(
+      doc.sub,
+      doc.sid,
+      this.#o.minter,
+      installationId,
+    );
+    // Who, from which session and address: never the code, the verifier or a token.
+    this.#o.audit(
+      `[handoff] audit: session handed off user=${doc.sub} parentSid=${doc.sid} ip=${ip}`,
+    );
+    return session;
   }
 
   /** Deletes a page of expired codes (they are useless; the table stays small). */

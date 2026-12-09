@@ -501,50 +501,65 @@ export class EngineAuthFacade {
    */
   async mintSession(
     userId: string,
-    parentSid: string | undefined,
+    parentSid: string,
     minter: SessionMinter,
     installationId?: string,
   ): Promise<Record<string, unknown>> {
+    if (!parentSid) {
+      throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+    }
     let tokens: Tokens;
     try {
       tokens = await minter.issueSession({
         userId,
         clientId: this.#cfg.clientId,
         audience: [this.#cfg.audience],
-        ...(parentSid ? { parentSid } : {}),
+        parentSid,
       });
     } catch (e) {
       throw this.#mintFailure(e);
     }
-    await this.#loadJwks(false);
-    if (this.#check(tokens.access_token) === "unknown_key") await this.#loadJwks(true);
-    const id = this.#verify(tokens.access_token);
-    if (!id || id.sub !== userId) {
-      // Never hand out a session for someone else: drop what engine-auth issued.
+    // From here engine-auth has a live session: whatever fails before Zenith's own session exists revokes it, so
+    // no refresh token outlives a failed handoff (as logIn does when beforeLogin refuses).
+    try {
+      await this.#loadJwks(false);
+      if (this.#check(tokens.access_token) === "unknown_key") await this.#loadJwks(true);
+      const id = this.#verify(tokens.access_token);
+      if (!id || id.sub !== userId) {
+        // Never hand out a session for someone else.
+        throw new ParseError(
+          P.INTERNAL_SERVER_ERROR,
+          "engine-auth returned a session Zenith cannot accept for this user.",
+          502,
+        );
+      }
+      const profile = await this.#ensureProfile(id.sub, {});
+      const sessionToken = await this.#createSession(id, tokens, "handoff", installationId);
+      return { ...this.#public(profile), sessionToken };
+    } catch (e) {
       await this.#form("/oauth/revoke", {
         token: tokens.refresh_token,
         token_type_hint: "refresh_token",
       }).catch((r) =>
-        this.#log(`revocation after a bad handoff mint failed: ${(r as Error).message}`)
+        this.#log(`revocation after a failed handoff failed: ${(r as Error).message}`)
       );
-      throw new ParseError(
-        P.INTERNAL_SERVER_ERROR,
-        "engine-auth returned a session Zenith cannot accept for this user.",
-        502,
-      );
+      throw e;
     }
-    const profile = await this.#ensureProfile(id.sub, {});
-    const sessionToken = await this.#createSession(id, tokens, "handoff", installationId);
-    return { ...this.#public(profile), sessionToken };
   }
 
   /** engine-auth's refusal to mint a session, as a Parse error; never says more than the redeem route does. */
   #mintFailure(e: unknown): ParseError {
     if (e instanceof ParseError) return e;
     const code = (e as { code?: unknown })?.code;
-    if (code === "account_disabled" || code === "unauthorized" || code === "invalid_grant") {
+    // engine-auth 0.1.6 refusals about the account or the parent session: the redeem route's one answer.
+    if (
+      code === "account_disabled" || code === "unauthorized" || code === "invalid_grant" ||
+      code === "bad_args"
+    ) {
       return new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
     }
+    // invalid_client, unauthorized_client (not first-party), invalid_target, an unreachable socket: this server's
+    // configuration or infrastructure, logged below and answered 503.
     if (code === "rate_limited") {
       return new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
     }
@@ -985,7 +1000,43 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
   }
 };
 
-type Ctx = { sessionToken?: string; clientIp?: string; installationId?: string };
+/** Where the pipeline took the client address from (`ZenithRequestContext.clientIpSource`). */
+export type ClientIpSource = "socket" | "forwarded" | "relayed" | "unknown";
+
+type Ctx = {
+  sessionToken?: string;
+  clientIp?: string;
+  clientIpSource?: ClientIpSource;
+  installationId?: string;
+};
+
+let warnedUnknownClients = false;
+
+/**
+ * The address the per-IP limits of the account flows and the handoff count by. When the server cannot tell clients
+ * apart (no client address, or a request relayed by a proxy that is not in `trustedProxies`, whose address is the
+ * proxy's), it refuses (503) instead of counting everyone in one bucket: a shared bucket lets one client use up the
+ * limit for all (no reset mails, no handoffs for anyone). The refusal comes from the deployment, not from a client,
+ * so no client can cause it for others; it ends when the address is known (`trustedProxies`).
+ */
+export function limitAddress(clientIp: string | undefined, source?: ClientIpSource): string {
+  const known = !!clientIp && /^[0-9A-Fa-f:.]+$/.test(clientIp) && source !== "unknown";
+  if (known && source !== "relayed") return clientIp;
+  if (!warnedUnknownClients) {
+    warnedUnknownClients = true;
+    console.warn(
+      "[engine-auth] account e-mails and session handoff refused: the client address is " +
+        (known
+          ? "a proxy's (list it in trustedProxies)."
+          : "unknown (the server must pass the socket address)."),
+    );
+  }
+  throw new ParseError(
+    P.INTERNAL_SERVER_ERROR,
+    "This server cannot tell clients apart (unknown client address, or a proxy not listed in trustedProxies).",
+    503,
+  );
+}
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {
   try {
@@ -1051,6 +1102,8 @@ export function userRoutes(
   const ip = (
     ctx: Ctx,
   ) => (ctx.clientIp && /^[0-9A-Fa-f:.]+$/.test(ctx.clientIp) ? ctx.clientIp : "0.0.0.0");
+  // The per-IP limits of the account flows and the handoff: refused when clients cannot be told apart.
+  const limitIp = (ctx: Ctx) => limitAddress(ctx.clientIp, ctx.clientIpSource);
   return [
     {
       access: "public" as const,
@@ -1159,7 +1212,7 @@ export function userRoutes(
       handler: withAccount(
         account,
         async (flows, req, ctx) =>
-          json(await requestPasswordReset(flows, await readJson(req), ip(ctx))),
+          json(await requestPasswordReset(flows, await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1172,7 +1225,8 @@ export function userRoutes(
       },
       handler: withAccount(
         account,
-        async (flows, req, ctx) => json(await flows.resetPassword(await readJson(req), ip(ctx))),
+        async (flows, req, ctx) =>
+          json(await flows.resetPassword(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1186,7 +1240,7 @@ export function userRoutes(
       handler: withAccount(
         account,
         async (flows, req, ctx) =>
-          json(await flows.requestVerification(await readJson(req), ip(ctx))),
+          json(await flows.requestVerification(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1199,7 +1253,7 @@ export function userRoutes(
       },
       handler: withAccount(
         account,
-        async (flows, req, ctx) => json(await flows.verifyEmail(await readJson(req), ip(ctx))),
+        async (flows, req, ctx) => json(await flows.verifyEmail(await readJson(req), limitIp(ctx))),
       ),
     },
     {
@@ -1229,7 +1283,7 @@ export function userRoutes(
       },
       handler: withAccount(account, async (flows, req, ctx) => {
         const me = await facade().sessionUser(tokenOf(req, ctx));
-        return json(await flows.changeEmail(me.userId, await readJson(req), ip(ctx)));
+        return json(await flows.changeEmail(me.userId, await readJson(req), limitIp(ctx)));
       }),
     },
     {
@@ -1252,9 +1306,12 @@ export function userRoutes(
       _openapi: {
         summary: "Pide un código de un solo uso para pasar la sesión a otra web",
         description:
-          "Con la sesión de Parse. Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario y a esta sesión. Sin engineAuth.handoff, 501.",
+          "Con la sesión de Parse y {codeChallenge} (S256 del codeVerifier de la web que recibe). Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Sin engineAuth.handoff, 501.",
       },
-      handler: withHandoff(handoff, async (h, req, ctx) => json(await h.issue(tokenOf(req, ctx)))),
+      handler: withHandoff(
+        handoff,
+        async (h, req, ctx) => json(await h.issue(tokenOf(req, ctx), await readJson(req))),
+      ),
     },
     {
       access: "public" as const,
@@ -1263,12 +1320,12 @@ export function userRoutes(
       _openapi: {
         summary: "Canjea un código de traspaso por una sesión nueva",
         description:
-          "{code}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado responde 101.",
+          "{code, codeVerifier}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.",
       },
       handler: withHandoff(
         handoff,
         async (h, req, ctx) =>
-          json(await h.redeem(await readJson(req), ip(ctx), ctx.installationId)),
+          json(await h.redeem(await readJson(req), limitIp(ctx), ctx.installationId)),
       ),
     },
   ];

@@ -402,9 +402,21 @@ Deno.test("routes: 501 without the account flows; beforePasswordResetRequest can
     if (String(r.object.email).endsWith("@blocked.test")) throw new Error("not for this domain");
   });
   try {
+    // Without a client address the limits cannot tell clients apart: refused, never one shared bucket.
+    const unknown = await route(on, "/requestPasswordReset").handler(
+      req({ email: "ana@example.test" }),
+      {},
+    );
+    assertEquals(unknown.status, 503);
+    const relayed = await route(on, "/requestPasswordReset").handler(
+      req({ email: "ana@example.test" }),
+      { clientIp: "10.0.0.2", clientIpSource: "relayed" },
+    );
+    assertEquals(relayed.status, 503);
+    assertEquals(s.sent.length, 0);
     const refused = await route(on, "/requestPasswordReset").handler(
       req({ email: "x@blocked.test" }),
-      {},
+      { clientIp: "203.0.113.8" },
     );
     assertEquals(refused.status, 400);
     assertEquals((await refused.json()).code, 142);

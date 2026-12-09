@@ -56,11 +56,17 @@ await ZenithUser.changePassword("current", "new passphrase");       // signed in
 await ZenithUser.changeEmail("new@example.com", "current password"); // the new address starts unverified
 await ZenithUser.changeUsername("ana2");
 
-// Pass the session to another web of yours on another origin, without a token in a URL:
-const { code } = await ZenithUser.handoff();                        // 60 s, single use
-// …hand `code` over with postMessage or a form POST; on the other web:
-await ZenithUser.redeemHandoff(code);                               // a new session of its own
+// Pass the session to another web of yours on another origin, without a token in a URL (PKCE):
+// 1. the receiving web keeps a verifier and sends its challenge (and a state) to the signed-in web
+const { codeVerifier, codeChallenge } = await ZenithUser.createHandoffVerifier();
+// 2. the signed-in web, after checking event.origin, asks for a code and posts it back to that origin only
+const { code } = await ZenithUser.handoff(codeChallenge);           // 60 s, single use
+// 3. the receiving web checks the message origin and its state, then redeems with its verifier
+await ZenithUser.redeemHandoff(code, codeVerifier);                 // a new session of its own
 ```
+
+The receiving web must only redeem codes it asked for: without the verifier a code is refused, so nobody can sign
+your web into their own account (login CSRF).
 
 ## What the server must allow first
 

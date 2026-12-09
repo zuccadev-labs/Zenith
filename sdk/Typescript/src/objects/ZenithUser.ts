@@ -237,21 +237,37 @@ export class ZenithUser extends ZenithObject {
   // ─── Session handoff between webs ─────────────────────────────────────────
 
   /**
-   * A one-time code that lets another web of yours (another origin) sign in as the current user
-   * (`POST /account/handoff`): valid 60 s, single use. Never put it in a URL the server logs: pass it with
-   * `postMessage`, a form POST or a URL fragment the other page reads and removes, and redeem it there with
-   * {@link ZenithUser.redeemHandoff}.
+   * The receiving web's first step: a `codeVerifier` it keeps (32 random bytes, base64url) and its S256
+   * `codeChallenge`, which it sends to the web where the user is signed in. Only the holder of the verifier can
+   * redeem the code issued for that challenge, so nobody can sign this web into their own account (login CSRF).
    */
-  public static async handoff(): Promise<{ code: string; expiresIn: number }> {
-    return await RESTController.request("POST", "/account/handoff", {});
+  public static async createHandoffVerifier(): Promise<{ codeVerifier: string; codeChallenge: string }> {
+    const codeVerifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(codeVerifier));
+    return { codeVerifier, codeChallenge: base64Url(new Uint8Array(digest)) };
   }
 
   /**
-   * Redeems a handoff code (`POST /account/handoff/redeem`): a new session of its own for the same user,
-   * kept as the current user like {@link ZenithUser.logIn}.
+   * On the web where the user is signed in: a one-time code for the receiving web that sent `codeChallenge`
+   * (`POST /account/handoff`), valid 60 s, single use. Only answer requests from origins you trust (check
+   * `event.origin`), and send the code back only to that origin with the request's `state`. Never put it in a URL
+   * the server logs.
    */
-  public static async redeemHandoff(code: string): Promise<ZenithUser> {
-    const res = await RESTController.request("POST", "/account/handoff/redeem", { code });
+  public static async handoff(codeChallenge: string): Promise<{ code: string; expiresIn: number }> {
+    return await RESTController.request("POST", "/account/handoff", {
+      codeChallenge,
+      codeChallengeMethod: "S256",
+    });
+  }
+
+  /**
+   * On the receiving web: redeems a code it asked for, with the verifier from
+   * {@link ZenithUser.createHandoffVerifier} (`POST /account/handoff/redeem`). A new session of its own for the same
+   * user, kept as the current user like {@link ZenithUser.logIn}. Redeem only codes that answer your own request:
+   * check the message's origin and your `state` first.
+   */
+  public static async redeemHandoff(code: string, codeVerifier: string): Promise<ZenithUser> {
+    const res = await RESTController.request("POST", "/account/handoff/redeem", { code, codeVerifier });
     const user = new ZenithUser(res);
     await user._saveCurrentUser();
     return user;
@@ -274,4 +290,11 @@ export class ZenithUser extends ZenithObject {
       `ZenithUser.linkWith("${provider}") is not supported by the Zenith server: engine-auth sign-up does not accept authData.`,
     );
   }
+}
+
+/** base64url without padding (RFC 4648 §5), as PKCE uses. */
+function base64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

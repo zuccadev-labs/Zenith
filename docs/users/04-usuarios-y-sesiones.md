@@ -224,6 +224,12 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
   contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
 - **`Zen.Cloud.beforePasswordResetRequest`** corre antes de enviar el enlace: si lanza un error, la petición se
   rechaza con ese mensaje.
+- **Los límites por IP necesitan saber la IP.** Si el servidor no la conoce (no le llega la dirección del socket) o la
+  petición llega por un proxy que no está en `trustedProxies` (la dirección es la del proxy, la misma para todos),
+  estas rutas y el canje de un traspaso responden 503, código 1, en lugar de contar a todos en un solo contador: con
+  uno compartido, un solo cliente agotaría el límite de todos y nadie recibiría su correo. Lo arregla quien despliega,
+  añadiendo el proxy a `trustedProxies` ([Seguridad](./05-seguridad.md#detrás-de-un-proxy)); el log lo avisa la
+  primera vez.
 
 Desde el SDK:
 
@@ -246,41 +252,71 @@ await ZenithUser.changeUsername("alice2");
 | La contraseña actual no es correcta      | 101       |
 | El correo o el usuario ya existen        | 203 / 202 |
 | Demasiadas peticiones                    | 155 (429) |
+| El servidor no distingue a los clientes  | 1 (503)   |
 | Sin configurar en el servidor            | 501       |
 
 ## Pasar la sesión a otra web
 
 Si tienes varias webs en orígenes distintos (`app.example.com` y `admin.example.net`) y el usuario ya inició sesión en
-una, la otra puede abrir su propia sesión sin pedirle la contraseña y sin que el token viaje en una URL:
+una, la otra puede abrir su propia sesión sin pedirle la contraseña y sin que el token viaje en una URL. La web que
+recibe la sesión empieza y termina el intercambio:
 
-1. La web con sesión pide un código: `POST /account/handoff`, con su `X-Parse-Session-Token`. Responde
-   `{"code": "…", "expiresIn": 60}`.
-2. Le pasa el código a la otra web por `postMessage`, por un `POST` de formulario o en el fragmento de una URL
-   (`#code=…`, que el navegador no manda al servidor) que la otra página lee y borra.
-3. La otra web lo canjea: `POST /account/handoff/redeem` con `{"code": "…"}`, sin sesión. Responde como `POST /login`:
+1. **La web que recibe** crea un `codeVerifier` (32 bytes aleatorios en base64url) y lo guarda; crea también un
+   `state` aleatorio. Manda a la web con sesión el `codeChallenge` (el SHA-256 del verificador en base64url, S256) y el
+   `state`, por ejemplo con `postMessage` a una ventana o un `iframe` de esa web.
+2. **La web con sesión** comprueba que la petición viene de un origen suyo (`event.origin`) y pide el código:
+   `POST /account/handoff` con su `X-Parse-Session-Token` y `{"codeChallenge": "…"}`. Responde
+   `{"code": "…", "expiresIn": 60}`. Devuelve `{code, state}` solo a ese origen (`postMessage(…, event.origin)`).
+3. **La web que recibe** comprueba el origen del mensaje y que `state` es el suyo, y canjea:
+   `POST /account/handoff/redeem` con `{"code": "…", "codeVerifier": "…"}`, sin sesión. Responde como `POST /login`:
    el usuario y un `sessionToken` nuevo.
 
 ```ts title="SDK"
-// En la web con sesión
-const { code } = await ZenithUser.handoff();
-otraVentana.postMessage({ code }, "https://admin.example.net");
+// En la web que recibe (admin.example.net)
+const { codeVerifier, codeChallenge } = await ZenithUser.createHandoffVerifier();
+const state = crypto.randomUUID();
+appWindow.postMessage({ type: "handoff-request", codeChallenge, state }, "https://app.example.com");
+addEventListener("message", async (event) => {
+  if (event.origin !== "https://app.example.com" || event.data?.state !== state) return; // solo lo que pediste
+  await ZenithUser.redeemHandoff(event.data.code, codeVerifier); // queda como usuario actual
+});
 
-// En la otra web
-const user = await ZenithUser.redeemHandoff(code); // queda como usuario actual
+// En la web con sesión (app.example.com)
+addEventListener("message", async (event) => {
+  if (event.origin !== "https://admin.example.net" || event.data?.type !== "handoff-request") return;
+  const { code } = await ZenithUser.handoff(event.data.codeChallenge);
+  (event.source as Window).postMessage({ code, state: event.data.state }, event.origin);
+});
 ```
 
-- **El código** son 32 bytes aleatorios en base64url. Vale 60 segundos y una sola vez. Zenith guarda solo su SHA-256,
-  en `_SessionHandoff` (solo la master key la ve), y no lo escribe en ningún log.
-- **Va ligado al usuario y a la sesión que lo pidió:** si esa sesión se cierra antes del canje, el código ya no vale.
+:::note[¿Por qué el reto es obligatorio?]
+
+Sin él, un código es un portador puro: quien lo tenga entra. Un atacante podría pedir uno para su propia cuenta y
+hacer que la web de una víctima lo canjeara, y la víctima trabajaría en la cuenta del atacante sin saberlo (login
+CSRF); y un código que se filtra por el camino bastaría para entrar. Con el reto (PKCE, RFC 7636, solo S256) solo
+canjea el código quien guardó el verificador, es decir, la web que lo pidió. El `state` y la comprobación del origen
+evitan además que la web que recibe acepte un código que no pidió.
+
+:::
+
+- **El código** son 32 bytes aleatorios en base64url. Vale 60 segundos y un solo intento de canje: un verificador
+  que no corresponde también lo gasta. Zenith guarda solo su SHA-256 y el reto, en `_SessionHandoff` (solo la master
+  key la ve), y no escribe en ningún log ni el código ni el verificador.
+- **Va ligado al usuario, a la sesión que lo pidió y al reto:** si esa sesión se cierra antes del canje, el código ya
+  no vale. Una sesión sin sesión de engine-auth (sin `sid`) no puede pedir códigos (403, código 119): engine-auth no
+  podría comprobar de dónde sale la nueva.
 - **La sesión nueva es independiente:** tiene su propia sesión en engine-auth, así que cerrar una web no cierra la
-  otra.
-- **Un código erróneo, caducado, ya usado o huérfano** recibe la misma respuesta: 400, código 101, «Invalid or expired
-  handoff code.». El canje admite 10 intentos por minuto e IP (429, código 155), y cada usuario puede pedir 10 códigos
-  por minuto.
+  otra. Desactivar la cuenta, cambiar la contraseña (salvo la sesión que la cambia) o restablecerla las cierra todas.
+- **Un código erróneo, caducado, ya usado o huérfano, o un verificador que no corresponde,** recibe la misma
+  respuesta: 400, código 101, «Invalid or expired handoff code.». El canje admite 10 intentos por minuto e IP (429,
+  código 155), y cada usuario puede pedir 10 códigos por minuto.
+- **Sin un reto válido** (`codeChallenge` S256 de 43 caracteres), `POST /account/handoff` responde 400, código 142.
 - **Solo una sesión de Parse** pide códigos: un token `Bearer` de otro servicio recibe 209.
+- **Cada traspaso deja una línea en el log de Zenith:** `[handoff] audit: session handed off user=… parentSid=…
+  ip=…`. engine-auth escribe la suya (`sign-in kind=handoff`), pero no guarda una tabla de auditoría.
 
 Está apagado por defecto: las dos rutas responden 501 hasta que lo enciendes con `handoff: true` dentro de
-`engineAuth`, junto a `accountSocket`.
+`engineAuth`, junto a `accountSocket`. Necesita engine-auth 0.1.6 o posterior.
 
 ```ts
 // zen.config.ts
@@ -291,25 +327,35 @@ engineAuth: {
 },
 ```
 
-:::caution[Necesita una operación nueva de engine-auth]
+### Lo que hace engine-auth
 
 engine-auth guarda un token de renovación por sesión y lo rota en cada uso, así que dos sesiones de Parse no pueden
-compartir uno: la sesión nueva la tiene que emitir engine-auth. Zenith la pide por el socket de cuentas con
-`account/session-issue` y estos parámetros:
+compartir uno: la sesión nueva la emite engine-auth. Zenith la pide por el socket de cuentas con
+`account/session-issue`:
 
-| Parámetro   | Qué es                                                              |
-| ----------- | ------------------------------------------------------------------- |
-| `userId`    | El `sub` de la cuenta (el `objectId` de `_User`)                    |
-| `clientId`  | `engineAuth.clientId`                                               |
-| `audience`  | `[engineAuth.audience]`                                             |
-| `parentSid` | La sesión de engine-auth desde la que se pidió el código, si la hay |
+| Parámetro   | Qué es                                                                            |
+| ----------- | --------------------------------------------------------------------------------- |
+| `userId`    | El `sub` de la cuenta (el `objectId` de `_User`)                                  |
+| `clientId`  | `engineAuth.clientId`                                                             |
+| `audience`  | `[engineAuth.audience]`; vacío sería la primera audiencia del cliente             |
+| `parentSid` | La sesión de engine-auth desde la que se pidió el código; Zenith siempre la manda |
 
-Espera lo mismo que responde `POST /api/login`: `{access_token, refresh_token, expires_in}`, con un token de acceso
-cuyo `sub` sea `userId`. Tiene que rechazar una cuenta desactivada (`account_disabled`) y un `parentSid` que ya no está
-activo (`invalid_grant`); Zenith responde a ambos con el mismo 101. Cualquier otro fallo es un 503. engine-auth 0.1.5
-no la tiene: no enciendas `handoff` hasta que tu engine-auth la ofrezca.
+Responde lo mismo que `POST /api/login`: `{access_token, token_type, expires_in, refresh_token, scope}`, y además
+`id_token`, porque el alcance por defecto es `openid email profile`. El token de acceso lleva `sub` igual a `userId`
+y `amr: ["handoff"]`. engine-auth comprueba el cliente como en `/api/login` y la sesión padre: que siga viva y sea de
+esa cuenta. Solo la comprueba y copia sus grupos: cerrar la padre no cierra la nueva.
 
-:::
+| engine-auth responde                                        | Zenith responde                           |
+| ----------------------------------------------------------- | ----------------------------------------- |
+| `account_disabled`, `unauthorized` (cuenta desconocida)     | 400, código 101                           |
+| `invalid_grant` (la padre no está viva o es de otra cuenta) | 400, código 101                           |
+| `bad_args`                                                  | 400, código 101                           |
+| `invalid_client`, `unauthorized_client`, `invalid_target`   | 503, código 100: la configuración, al log |
+| Sin socket o sin respuesta                                  | 503, código 100                           |
+
+Si engine-auth emitió la sesión y luego algo falla en Zenith (el token no se puede comprobar, es de otra cuenta o no
+se puede guardar la sesión), Zenith revoca el token de renovación emitido antes de responder: no queda ninguna sesión
+huérfana en engine-auth.
 
 ## Login como funciones de Cloud Code
 
@@ -329,7 +375,8 @@ roles}`, con los roles de `_Role`. Los errores conservan los códigos de Parse: 
 con una sesión que no vale.
 
 `requestPasswordReset` hace lo mismo que `POST /requestPasswordReset`: corre `beforePasswordResetRequest`, cuenta en
-los mismos límites (155 al pasarlos) y responde `{}` exista o no la cuenta. Sin las cuentas configuradas en el servidor
+los mismos límites (155 al pasarlos) y responde `{}` exista o no la cuenta. Como la ruta, rechaza la petición
+(código 1) si el servidor no conoce la IP del cliente o le llega por un proxy que no está en `trustedProxies`. Sin las cuentas configuradas en el servidor
 responde 141 «not available», que estos clientes leen como «aquí no hay restablecimiento».
 
 ## Límites
@@ -394,8 +441,8 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
-- El traspaso de sesión contra un engine-auth real: `account/session-issue` aún no existe, y las pruebas lo cubren con
-  un engine-auth falso.
+- El traspaso de sesión contra un engine-auth 0.1.6 real: las pruebas lo cubren con un engine-auth falso que sigue el
+  contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 
 ## Relacionado

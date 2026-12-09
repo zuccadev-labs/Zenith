@@ -116,11 +116,11 @@ export class AccountSocketClient implements AccountApi, SessionMinter {
     return this.call<{ ok: true }>("account/check-password", p);
   }
   /**
-   * A new session for an account already signed in elsewhere (session handoff): `{userId, clientId, audience,
-   * parentSid?}` → `{access_token, refresh_token, expires_in}`. Not in engine-auth 0.1.5: Zenith calls it only with
-   * `engineAuth.handoff` on.
+   * A new session for an account already signed in elsewhere (session handoff, engine-auth 0.1.6+):
+   * `{userId, clientId, audience, parentSid}` → `/api/login`'s `{access_token, token_type, expires_in, refresh_token,
+   * scope}` (default scope `openid email profile`, so also `id_token`). Zenith calls it only with `engineAuth.handoff`.
    */
-  issueSession(p: { userId: string; clientId: string; audience: string[]; parentSid?: string }) {
+  issueSession(p: { userId: string; clientId: string; audience: string[]; parentSid: string }) {
     return this.call<MintedTokens>("account/session-issue", p);
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
