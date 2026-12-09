@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+## [0.3.5] — 2026-12-09
+
+### Changed
+
+- `zen` 0.4.6: new projects depend on the engine `^0.3.5`.
+
 ### Added
 
 - Account flows on engine-auth 0.1.5's local account API (`engineAuth.accountSocket`): `POST /requestPasswordReset`
