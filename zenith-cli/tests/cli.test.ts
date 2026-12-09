@@ -630,3 +630,38 @@ Deno.test("logs --tail: bounded by what the server's log buffer serves", async (
     assert(threw, `--tail ${bad} is refused before reaching the server`);
   }
 });
+
+Deno.test("zen compile with cloudCodePath as a list links each micro-app's entry, in order", async () => {
+  const dir = await Deno.makeTempDir();
+  for (const app of ["inv", "vault"]) {
+    await Deno.mkdir(join(dir, "apps", app, "cloud", "e2e"), {
+      recursive: true,
+    });
+    await Deno.writeTextFile(
+      join(dir, "apps", app, "cloud", "main.ts"),
+      "export {};\n",
+    );
+    // Only the entry is linked: the app's tests and helpers under cloud/ are not.
+    await Deno.writeTextFile(
+      join(dir, "apps", app, "cloud", "e2e", "all.test.ts"),
+      "export {};\n",
+    );
+  }
+  await Deno.writeTextFile(join(dir, "plugins.lock.json"), "{}\n");
+  await writeEntry(dir, true, [
+    "./apps/vault/cloud/main.ts",
+    "./apps/inv/cloud",
+  ]);
+  const manifest = await Deno.readTextFile(join(dir, ".zenith", "manifest.ts"));
+  const imports = manifest.split("\n").filter((l) => l.startsWith("import "));
+  assertEquals(imports, [
+    'import "./../apps/vault/cloud/main.ts";',
+    'import "./../apps/inv/cloud/main.ts";',
+  ]);
+  await assertRejects(
+    () => writeEntry(dir, true, ["./apps/missing/cloud/main.ts"]),
+    Error,
+    "cloudCodePath entry not found",
+  );
+  await Deno.remove(dir, { recursive: true });
+});

@@ -8,6 +8,17 @@
 
 ## Unreleased
 
+### Added
+
+- Several micro-apps in one Zenith (Z10): `cloudCodePath` takes a list of modules, loaded in that order by `zen dev` and
+  linked in that order by `zen compile` (only each entry module, not its tests). The host project composes the
+  micro-app repositories as a Deno workspace, so each keeps its own import map. Guide: micro-apps, section 8.
+
+### Security
+
+- Boot stops when two copies of the engine are loaded in one process (two engine versions or import maps): Cloud Code
+  bound to the copy that does not serve requests would otherwise register nothing and fail at run time.
+
 ## [0.3.2] — 2026-12-08
 
 ### Changed

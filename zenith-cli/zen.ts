@@ -21,7 +21,7 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { ensureDir } from "@std/fs/ensure-dir";
 import { expandGlob } from "@std/fs/expand-glob";
-import { basename, fromFileUrl, join, relative, resolve } from "@std/path";
+import { basename, fromFileUrl, join, relative, resolve, toFileUrl } from "@std/path";
 import { commandTable, helpText } from "./commands/registry.ts";
 
 /** Version of this CLI. */
@@ -215,15 +215,29 @@ Zen.Cloud.define("hello", () => ({ message: "Hola desde Zenith Cloud Code" }));
  * the plugins are checked here, with the production rules, and the engine loads them from the binary instead
  * of reading plugins/ from disk, so each runs once and only the checked copy runs. Exported for the tests.
  */
-export async function writeEntry(cwd: string, staticLink: boolean): Promise<string> {
+export async function writeEntry(
+  cwd: string,
+  staticLink: boolean,
+  cloudCodePaths?: readonly string[],
+): Promise<string> {
   const zenithDir = join(cwd, ".zenith");
   await ensureDir(zenithDir);
   const rel = (p: string) => `./${relative(zenithDir, p).replace(/\\/g, "/")}`;
   const imports: string[] = [];
   const linkedPlugins: string[] = [];
   if (staticLink) {
-    for await (const e of expandGlob(join(cwd, "cloud/**/*.{ts,tsx}"))) {
-      if (e.isFile) imports.push(`import ${codeString(rel(e.path))};`);
+    if (cloudCodePaths) {
+      // Several micro-apps (cloudCodePath is a list): each entry module, in the order the engine loads them in dev.
+      for (const p of cloudCodePaths) {
+        const base = resolve(cwd, p.startsWith("file:") ? fromFileUrl(p) : p);
+        const path = base.endsWith(".ts") || base.endsWith(".tsx") ? base : join(base, "main.ts");
+        if (!(await exists(path))) throw new Error(`cloudCodePath entry not found: ${p}`);
+        imports.push(`import ${codeString(rel(path))};`);
+      }
+    } else {
+      for await (const e of expandGlob(join(cwd, "cloud/**/*.{ts,tsx}"))) {
+        if (e.isFile) imports.push(`import ${codeString(rel(e.path))};`);
+      }
     }
     for (const p of await checkLinkedPlugins(join(cwd, "plugins"), cwd)) {
       linkedPlugins.push(
@@ -371,12 +385,43 @@ async function runDev(): Promise<void> {
   if (!status.success && status.signal === null) Deno.exit(status.code);
 }
 
+/**
+ * `cloudCodePath` of zen.config.ts when it is a list (several micro-apps), read with the project's own import map;
+ * undefined for a single path, which keeps linking every file under cloud/.
+ */
+async function readCloudCodeList(cwd: string): Promise<string[] | undefined> {
+  const out = await new Deno.Command(Deno.execPath(), {
+    args: [
+      "eval",
+      "--no-check",
+      "--config",
+      join(cwd, "deno.json"),
+      `const { default: c } = await import(${
+        JSON.stringify(toFileUrl(join(cwd, "zen.config.ts")).href)
+      });` +
+      `console.log(JSON.stringify(Array.isArray(c?.cloudCodePath) ? c.cloudCodePath : null));`,
+    ],
+    cwd,
+    env: { ...Deno.env.toObject(), NO_COLOR: "1" },
+    stdout: "piped",
+    stderr: "inherit",
+  }).output();
+  if (!out.success) throw new Error("zen.config.ts could not be loaded to read cloudCodePath.");
+  const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
+  const list = JSON.parse(lines[lines.length - 1]) as unknown;
+  if (list === null) return undefined;
+  if (!Array.isArray(list) || !list.every((p) => typeof p === "string")) {
+    throw new Error("cloudCodePath must be a path or a list of paths.");
+  }
+  return list;
+}
+
 async function runCompile(args: string[]): Promise<void> {
   const cwd = Deno.cwd();
   await requireProject(cwd);
   const flags = parseArgs(args, { string: ["output"] });
   const output = resolve(cwd, flags.output ?? "zenith-app");
-  const entry = await writeEntry(cwd, true);
+  const entry = await writeEntry(cwd, true, await readCloudCodeList(cwd));
   console.log("📦 Compilando el proyecto en un binario…");
   const status = await new Deno.Command(Deno.execPath(), {
     args: [
