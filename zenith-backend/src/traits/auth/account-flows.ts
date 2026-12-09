@@ -308,11 +308,13 @@ export class AccountFlows {
         return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.");
       case "weak_password":
       case "bad_args":
+      case "invalid_request":
         return new ParseError(P.VALIDATION_ERROR, e.message);
       case "rate_limited":
         return limited();
       case "account_disabled":
-        return new ParseError(P.OBJECT_NOT_FOUND, "This account is disabled.");
+      case "unauthorized":
+        return new ParseError(P.OBJECT_NOT_FOUND, "This account is disabled or does not exist.");
       case "not_applicable":
         return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403);
       case "unavailable":

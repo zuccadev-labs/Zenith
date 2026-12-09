@@ -106,14 +106,16 @@ export class AccountSocketClient implements AccountApi {
   codeRedeem(p: { email: string; purpose: "reset" | "verify"; code: string; password?: string }) {
     return this.call<AccountView>("account/code-redeem", p);
   }
-  setPassword(p: { userId: string; current: string; password: string; keepSid?: string }) {
-    return this.call<AccountView>("account/set-password", p);
+  /** engine-auth 0.1.5 answers `{user, currentChecked, keptSession, allSessionsRevoked, revokedSessions}`. */
+  async setPassword(p: { userId: string; current: string; password: string; keepSid?: string }) {
+    return (await this.call<{ user: AccountView }>("account/set-password", p)).user;
   }
   checkPassword(p: { userId: string; password: string }) {
     return this.call<{ ok: true }>("account/check-password", p);
   }
-  update(p: { userId: string; email?: string; username?: string }) {
-    return this.call<AccountView>("account/update", p);
+  /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
+  async update(p: { userId: string; email?: string; username?: string }) {
+    return (await this.call<{ user: AccountView }>("account/update", p)).user;
   }
 }
 
