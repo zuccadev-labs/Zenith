@@ -11,6 +11,7 @@
  *   - key.rotated       — rotación (genera nuevo id, marca el viejo)
  *   - key.rate_limited  — superó el rate limit por key
  *   - key.scope_denied  — key válida pero sin scope para la operación
+ *   - key.manage_denied — una key con keys:manage pidió algo fuera de sus límites (ADR-024)
  *
  * Output: una línea JSON por evento en `./logs/api-key-audit.jsonl`
  * (rotación diaria recomendada vía logrotate / vector / fluentbit).
@@ -30,7 +31,9 @@ export type ApiKeyAuditEvent =
   | "key.revoked"
   | "key.rotated"
   | "key.rate_limited"
-  | "key.scope_denied";
+  | "key.scope_denied"
+  | "key.manage_denied"
+  | "key.job_invoked";
 
 export interface ApiKeyAuditEntry {
   "@timestamp": string;
@@ -51,6 +54,7 @@ export interface ApiKeyAuditEntry {
   "client.user_agent"?: string;
   "actor.id"?: string;
   "reason"?: ApiKeyInvalidReason | string;
+  "job.name"?: string;
   "message": string;
 }
 
@@ -71,6 +75,23 @@ async function writeLog(entry: ApiKeyAuditEntry): Promise<void> {
 }
 
 export const audit = {
+  /** A Cloud Code job started with an API key (`jobs:invoke`): the key's public id, never its secret. */
+  jobInvoked(keyId: string, jobName: string, clientIp?: string): Promise<void> {
+    return writeLog({
+      "@timestamp": new Date().toISOString(),
+      "log.level": "info",
+      "event.kind": "event",
+      "event.category": "authentication",
+      "event.action": "key.job_invoked",
+      "event.dataset": "zenith.api_keys",
+      "event.outcome": "success",
+      "key.id": keyId,
+      "job.name": jobName,
+      ...(clientIp ? { "client.ip": clientIp } : {}),
+      "message": `Job ${jobName} started with key ${keyId}`,
+    });
+  },
+
   created(record: ApiKeyRecord, actor: string): Promise<void> {
     return writeLog({
       "@timestamp": new Date().toISOString(),
@@ -185,6 +206,23 @@ export const audit = {
       "client.ip": clientIp,
       "message":
         `Rate limit exceeded for key ${record.prefix}_${record.env}_${record.id} (limit=${record.rateLimit.requestsPerMinute}/min)`,
+    });
+  },
+
+  /** A key-management request refused (`actor` is `key:<id>` or `master`); never the key nor its secret. */
+  manageDenied(actor: string, action: string, reason: string, clientIp?: string): Promise<void> {
+    return writeLog({
+      "@timestamp": new Date().toISOString(),
+      "log.level": "warn",
+      "event.kind": "event",
+      "event.category": "configuration",
+      "event.action": "key.manage_denied",
+      "event.dataset": "zenith.api_keys",
+      "event.outcome": "failure",
+      "actor.id": actor,
+      "client.ip": clientIp,
+      "reason": reason,
+      "message": `Key management (${action}) by ${actor} refused: ${reason}`,
     });
   },
 

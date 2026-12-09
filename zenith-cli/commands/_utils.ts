@@ -13,11 +13,20 @@ import { join } from "@std/path";
 export interface ZenCLIConfig {
   serverURL: string;
   appId: string;
-  masterKey: string;
+  /** La master key; ausente cuando el comando usa una API key. */
+  masterKey?: string;
+  /** Una API key (p. ej. con keys:manage o jobs:invoke) en lugar de la master key. */
+  apiKey?: string;
 }
 
-/** Carga la configuración desde variables de entorno o .env del directorio actual */
-export async function loadZenConfig(): Promise<ZenCLIConfig> {
+/**
+ * Carga la configuración desde variables de entorno o .env del directorio actual.
+ *
+ * Credencial: la master key (ZENITH_MASTER_KEY) por defecto. Con `opts.apiKey` (el valor de `--api-key`), una
+ * API key: la del argumento, o ZENITH_API_KEY si el argumento viene vacío. Sin master key y con ZENITH_API_KEY
+ * en el entorno, también la API key. Nunca se mandan las dos.
+ */
+export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<ZenCLIConfig> {
   // Intentar cargar .env
   const envPath = join(Deno.cwd(), ".env");
   try {
@@ -35,26 +44,47 @@ export async function loadZenConfig(): Promise<ZenCLIConfig> {
   const serverURL = Deno.env.get("ZENITH_SERVER_URL") ?? `http://localhost:${port}`;
   const appId = Deno.env.get("ZENITH_APP_ID") ?? "my_app";
   const masterKey = Deno.env.get("ZENITH_MASTER_KEY");
+  const envApiKey = Deno.env.get("ZENITH_API_KEY");
+  if (opts.apiKey !== undefined) {
+    const apiKey = opts.apiKey || envApiKey;
+    if (!apiKey) throw new Error("--api-key sin valor y sin ZENITH_API_KEY en el entorno.");
+    return { serverURL, appId, apiKey };
+  }
+  if (!masterKey && envApiKey) return { serverURL, appId, apiKey: envApiKey };
   // No default: a guessed key ("secret") must never be sent anywhere.
-  if (!masterKey) throw new Error("Falta ZENITH_MASTER_KEY (en .env o en el entorno).");
+  if (!masterKey) {
+    throw new Error("Falta ZENITH_MASTER_KEY o ZENITH_API_KEY (en .env o en el entorno).");
+  }
 
   return { serverURL, appId, masterKey };
 }
 
-/** Fetch autenticado con master key */
+/** Las cabeceras de una llamada: la app y una sola credencial (la API key si la hay, si no la master key). */
+export function zenApiHeaders(cfg: ZenCLIConfig): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    "x-parse-application-id": cfg.appId,
+    ...credentialHeader(cfg),
+  };
+}
+
+/** La cabecera de la credencial: `Zen-Api-Key` con una API key, si no `X-Parse-Master-Key`. */
+export function credentialHeader(cfg: ZenCLIConfig): Record<string, string> {
+  if (cfg.apiKey) return { "zen-api-key": cfg.apiKey };
+  return cfg.masterKey ? { "x-parse-master-key": cfg.masterKey } : {};
+}
+
+/** Fetch autenticado con la master key o con una API key (zenApiHeaders) */
 export async function zenApiCall(
   cfg: ZenCLIConfig,
   method: string,
   path: string,
   body?: unknown,
+  fetchFn: typeof fetch = fetch,
 ): Promise<any> {
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    "x-parse-application-id": cfg.appId,
-    "x-parse-master-key": cfg.masterKey,
-  };
+  const headers = zenApiHeaders(cfg);
 
-  const res = await fetch(`${cfg.serverURL}${path}`, {
+  const res = await fetchFn(`${cfg.serverURL}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,

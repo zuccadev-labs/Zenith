@@ -12,7 +12,7 @@
  *   zen logs --tail 50          → últimas N líneas
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig } from "./_utils.ts";
+import { credentialHeader, loadZenConfig } from "./_utils.ts";
 
 const LEVEL_COLORS: Record<string, string> = {
   debug: "\x1b[37m",
@@ -74,7 +74,7 @@ export async function run(args: string[]): Promise<void> {
         headers: {
           "accept": "text/event-stream",
           "x-parse-application-id": cfg.appId,
-          "x-parse-master-key": cfg.masterKey,
+          ...credentialHeader(cfg),
         },
         signal: ctl.signal,
       });
@@ -119,7 +119,7 @@ export async function run(args: string[]): Promise<void> {
   const res = await fetch(`${cfg.serverURL}/zen/logs?${q}`, {
     headers: {
       "x-parse-application-id": cfg.appId,
-      "x-parse-master-key": cfg.masterKey,
+      ...credentialHeader(cfg),
     },
   });
 
@@ -166,7 +166,7 @@ export async function runMigrate(args: string[]): Promise<void> {
         headers: {
           "content-type": "application/json",
           "x-parse-application-id": cfg.appId,
-          "x-parse-master-key": cfg.masterKey,
+          ...credentialHeader(cfg),
         },
       });
       if (!res.ok) {
@@ -190,7 +190,7 @@ export async function runMigrate(args: string[]): Promise<void> {
       const res = await fetch(`${cfg.serverURL}/zen/migrations/status`, {
         headers: {
           "x-parse-application-id": cfg.appId,
-          "x-parse-master-key": cfg.masterKey,
+          ...credentialHeader(cfg),
         },
       });
       if (!res.ok) {
@@ -227,7 +227,7 @@ export async function runMigrate(args: string[]): Promise<void> {
         headers: {
           "content-type": "application/json",
           "x-parse-application-id": cfg.appId,
-          "x-parse-master-key": cfg.masterKey,
+          ...credentialHeader(cfg),
         },
       });
       if (res.ok) {

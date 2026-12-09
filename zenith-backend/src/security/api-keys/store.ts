@@ -327,10 +327,21 @@ export class MongoDBStore implements IApiKeyStore {
     delete sanitized.hash; // hash nunca se modifica via patch (rotación crea key nueva)
     delete sanitized.createdAt;
     delete sanitized.createdBy;
+    // A field set to undefined is removed (a revocation clears rotationExpiresAt), not stored as null.
+    const unset: Record<string, ""> = {};
+    for (const [k, v] of Object.entries(sanitized)) {
+      if (v === undefined) {
+        unset[k] = "";
+        delete sanitized[k];
+      }
+    }
 
     const result = await this.collection.updateOne(
       { id },
-      { $set: { ...sanitized, updatedAt: new Date().toISOString() } },
+      {
+        $set: { ...sanitized, updatedAt: new Date().toISOString() },
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
+      },
     );
     if (result.matchedCount === 0) {
       throw new Error(`[api-keys] Key ${id} not found`);

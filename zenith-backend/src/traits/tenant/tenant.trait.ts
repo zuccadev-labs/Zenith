@@ -8,12 +8,16 @@
  * - **Customers' own keys:** `/t/:tenantId/keys`, for a key of that customer with scope `tenant:admin`. New keys
  *   belong to the same customer, never widen their creator's scopes, and pass the micro-apps' `keyPolicy`
  *   (licenses piece). The last `tenant:admin` key cannot be revoked.
+ * - **The operator** (`superadmin` from `_Role`) acts in a customer it is not a member of only when it asks, with
+ *   `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`: its principal says `operator: true` (no `tenantRole`), the
+ *   customer's licences still apply, and every such request is audited (`zenith.tenant`).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
-import { hasScope } from "../../security/api-keys/scopes.ts";
+import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
+import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 
@@ -162,6 +166,57 @@ export const TenantTrait = createTraitDescriptor({
     const pathTenant = (g: GateContext): string | undefined =>
       g.route.path.startsWith("/t/:tenantId") ? g.ctx.params?.tenantId : undefined;
 
+    /** One JSON line per operator decision (`event.dataset: zenith.tenant`): who, which customer, what route. */
+    const auditOperator = (g: GateContext, tenantId: string, outcome: string, reason?: string) =>
+      console.log(JSON.stringify({
+        "@timestamp": new Date().toISOString(),
+        "log.level": outcome === "success" ? "info" : "warn",
+        "event.kind": "event",
+        "event.category": "iam",
+        "event.action": "tenant.act_as_operator",
+        "event.dataset": "zenith.tenant",
+        "event.outcome": outcome,
+        "user.id": g.ctx.auth?.userId ?? null,
+        "tenant.id": tenantId,
+        "http.request.method": g.req.method,
+        "url.path": g.route.path,
+        ...(g.functionName ? { "function.name": g.functionName } : {}),
+        "client.ip": g.ctx.clientIp ?? null,
+        ...(reason ? { reason } : {}),
+      }));
+
+    /**
+     * A `superadmin` that is not a member of `tenantId` and asked to act there as the operator
+     * (`Zen-Act-As-Operator: 1`): null lets it in, anything else is the refusal. The role comes from `_Role`
+     * membership, resolved here, never from the identity provider's groups or the token's claims. Every decision,
+     * yes or no, is audited. Without the header nothing changes: a stranger is refused.
+     */
+    const operatorEntry = async (g: GateContext, tenantId: string): Promise<Response | null> => {
+      const notMember = () => refuse(403, 119, "You are not a member of this tenant.");
+      if (g.req.headers.get("zen-act-as-operator") !== "1") return notMember();
+      const deny = (reason: string) => {
+        auditOperator(g, tenantId, "failure", reason);
+        return notMember();
+      };
+      if (g.ctx.apiKey) return deny("api_key");
+      // Only a customer chosen by header: the customer's own paths (/t/:tenantId/…: its keys, licences, MCP) are
+      // for the customer's credentials, never the operator's.
+      if (pathTenant(g)) return deny("tenant_path");
+      const resolve = deps.traits?.["authentication"]?.resolveUserRoles;
+      if (typeof resolve !== "function") return deny("no_role_resolver");
+      let roles: unknown;
+      try {
+        roles = await resolve(g.ctx.auth.userId);
+      } catch (_e) {
+        return deny("roles_unavailable");
+      }
+      if (!Array.isArray(roles) || !roles.map(String).includes(SUPERADMIN)) {
+        return deny("not_superadmin");
+      }
+      auditOperator(g, tenantId, "success");
+      return null;
+    };
+
     const gate: RequestGate = {
       order: 10,
       async before(g) {
@@ -179,15 +234,24 @@ export const TenantTrait = createTraitDescriptor({
           } else if (ctx.auth?.userId) {
             const member = await membership(asked, ctx.auth.userId);
             if (!member) {
-              return refuse(403, 119, "You are not a member of this tenant.");
-            }
-            ctx.tenantId = asked;
-            if (ctx.principal?.kind === "user") {
-              ctx.principal = {
-                ...ctx.principal,
-                tenantId: asked,
-                tenantRole: member.role ?? "member",
-              };
+              const op = await operatorEntry(g, asked);
+              if (op) return op;
+              ctx.tenantId = asked;
+              if (ctx.principal?.kind === "user") {
+                const { tenantRole: _r, tenantRoleRaw: _raw, ...rest } = ctx.principal;
+                ctx.principal = { ...rest, tenantId: asked, operator: true };
+              }
+            } else {
+              ctx.tenantId = asked;
+              if (ctx.principal?.kind === "user") {
+                const role = member.role ?? "member";
+                ctx.principal = {
+                  ...ctx.principal,
+                  tenantId: asked,
+                  tenantRole: role,
+                  tenantRoleRaw: role,
+                };
+              }
             }
           } else if (inPath && !ctx.apiKey) {
             const token = bearerOf(g.req);
@@ -267,15 +331,22 @@ export const TenantTrait = createTraitDescriptor({
         const scopes: string[] = Array.isArray(draft.scopes)
           ? draft.scopes.map(String)
           : ["functions:invoke"];
-        if (!scopes.length || scopes.includes("*")) {
-          throw keyError(400, 142, "scopes: a non-empty list without *.");
+        // Never `*`, and never key management of the app (keys:manage, keys:*): a customer's keys stay its own.
+        if (!scopes.length || scopes.some(grantsKeyManagement)) {
+          throw keyError(400, 142, "scopes: a non-empty list without *, keys:* or keys:manage.");
+        }
+        const unknown = unknownScope(scopes);
+        if (unknown !== undefined) {
+          throw keyError(400, 142, `Unknown scope ${JSON.stringify(unknown)}.`);
         }
         const wider = scopes.find((sc) => !hasScope(by.scopes as ApiKeyScope[], sc as ApiKeyScope));
         if (wider) throw keyError(403, 119, `You cannot grant ${wider}.`);
-        const metadata =
+        const metadata: Record<string, unknown> =
           draft.metadata && typeof draft.metadata === "object" && !Array.isArray(draft.metadata)
-            ? draft.metadata as Record<string, unknown>
+            ? { ...draft.metadata as Record<string, unknown> }
             : {};
+        // Fields only the server writes (a rotation's link) never come from a client.
+        delete metadata.rotatedFrom;
         for (const policy of keyPolicies) {
           const why = await policy(by.principal, { tenantId, name, scopes, metadata });
           if (typeof why === "string" && why) throw keyError(403, 119, why);

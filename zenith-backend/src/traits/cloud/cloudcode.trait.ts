@@ -1,6 +1,7 @@
 /**
  * Parse Server-compatible Cloud Code: define/register functions, before/after triggers on collections, custom REST routes with security policies (Parse Server master key replacement via API keys).
  */
+import { audit as apiKeyAudit } from "../../security/api-keys/audit.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import type {
@@ -558,11 +559,14 @@ export const CloudCodeTrait = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/jobs/:jobName",
-        // Master key only (no `access`), as in Parse Server.
+        // The master key, as in Parse Server, or an API key with jobs:invoke (all jobs) or jobs:invoke:<job>
+        // (that one). `user` only so the router lets such a key through; the handler refuses sessions.
+        access: "user" as const,
+        scope: "jobs:invoke:{jobName}" as const,
         _openapi: {
           summary: "Lanza un job de Cloud Code",
           description:
-            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id.",
+            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:<job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).",
           parameters: [{ name: "jobName", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -571,8 +575,27 @@ export const CloudCodeTrait = createTraitDescriptor({
           },
         },
         handler: async (req: Request, ctx: any) => {
+          // A job runs with master rights over the whole app: the master key, or an app key whose scope the
+          // router already checked. A session alone, or a customer's key, never starts one.
+          const byMaster = ctx?.masterKey === true && !ctx?.apiKey;
+          if (!byMaster && !ctx?.apiKey) {
+            return new Response(
+              JSON.stringify({ code: 119, error: "This operation requires the master key." }),
+              { status: 403, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (ctx?.apiKey?.tenantId) {
+            return new Response(
+              JSON.stringify({ code: 119, error: "A tenant's API key cannot run jobs." }),
+              { status: 403, headers: { "content-type": "application/json" } },
+            );
+          }
           const jobName = ctx?.params?.jobName ??
             decodeURIComponent(new URL(req.url).pathname.split("/").pop() ?? "");
+          if (ctx?.apiKey) {
+            // Who ran what: the key's public id only, never its secret (api-key audit log).
+            await apiKeyAudit.jobInvoked(ctx.apiKey.id, jobName, ctx.clientIp);
+          }
           const params = await req.json().catch(() => ({}));
           const started = await traitApi.startJob(jobName, params);
           if (!started) {

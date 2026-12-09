@@ -27,6 +27,18 @@ export interface MicroApp {
   plans?: Record<string, LicenseLimits>;
   /** Veto over a customer's new keys (tenant.trait.ts, KeyPolicy). */
   keyPolicy?: KeyPolicy;
+  /**
+   * How the customer's roles (`_TenantMember.role`) read in this app: `{ owner: "org_admin", member: "member" }`.
+   * In a request of the app, `request.principal.tenantRole` arrives translated and `tenantRoleRaw` keeps the
+   * stored one; a role not listed passes unchanged. Needs the licenses piece, which tells the app of a request.
+   */
+  tenantRoles?: Record<string, string>;
+}
+
+/** A user's role in a customer as `app` names it: its `tenantRoles` entry, or the role itself. */
+export function translateTenantRole(app: MicroApp | undefined, role: string): string {
+  const map = app?.tenantRoles;
+  return map && Object.hasOwn(map, role) ? map[role] : role;
 }
 
 const APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -56,6 +68,19 @@ export const ZenApps: {
       throw new Error(
         `Zen.Apps.define(${app.id}): routes are path prefixes like "/memory/", never "/".`,
       );
+    }
+    if (app.tenantRoles !== undefined) {
+      const m = app.tenantRoles;
+      if (
+        !m || typeof m !== "object" || Array.isArray(m) ||
+        Object.entries(m).some(([k, v]) => !k || typeof v !== "string" || !v)
+      ) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): tenantRoles maps role names to non-empty role names.`,
+        );
+      }
+      // A plain copy: no prototype keys (constructor, __proto__) can match a role.
+      app = { ...app, tenantRoles: Object.assign(Object.create(null), m) };
     }
     MICRO_APPS.set(app.id, app);
     return app;

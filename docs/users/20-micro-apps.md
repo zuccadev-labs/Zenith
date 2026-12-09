@@ -62,7 +62,53 @@ Un cliente suspendido (`zen tenants suspend --id acme`) recibe 403 en todas sus 
 
 Zenith guarda un solo rol por miembro y cliente. Los roles propios de una micro-app (quién aprueba, quién solo lee)
 los guarda la micro-app; puede partir de `tenantRole`, por ejemplo para que un `admin` del cliente gestione los
-suyos.
+suyos. Desde Cloud Code, `Zen.Tenants.memberRole(tenantId, userId)` y `Zen.Tenants.members(tenantId, { role })`
+leen los roles y los miembros de cualquier cliente ([Cloud Code](./07-cloud-code.md#claves-licencias-y-consumo-de-los-clientes)).
+
+### Los roles con el nombre de cada micro-app
+
+Si una micro-app llama a los roles a su manera, declara cómo se traducen con `tenantRoles`:
+
+```ts
+Zen.Apps.define({
+  id: "crm",
+  functions: "crm_",
+  plans: { pro: {} },
+  tenantRoles: { owner: "org_admin", manager: "org_admin", member: "member" },
+});
+```
+
+En una petición de esa micro-app (una de sus funciones o rutas), `req.principal.tenantRole` llega traducido:
+un `owner` del cliente es `org_admin`. El rol guardado sigue en `req.principal.tenantRoleRaw`. Un rol que no está en
+la lista pasa sin cambios, y fuera de la micro-app el rol llega tal cual. La traducción la hace la puerta de
+licencias, que es la que sabe de qué micro-app es cada petición, después de la de clientes: sin la pieza `licenses`
+no se traduce nada. `Zen.Tenants` devuelve siempre el rol guardado.
+
+### Actuar como operador en un cliente
+
+Tú, como operador, a veces necesitas ver lo que ve un cliente para darle soporte. Un usuario con el rol
+`superadmin` puede actuar en un cliente del que no es miembro, pero solo si lo pide en cada petición:
+
+```bash
+curl -X POST https://api.example.com/functions/crm_list -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESION" -H "Zen-Tenant-Id: acme" -H "Zen-Act-As-Operator: 1" -d '{}'
+```
+
+- **Sin `Zen-Act-As-Operator: 1`, nada cambia:** quien no es miembro recibe 403.
+- **El rol sale de `_Role`**, resuelto en ese momento, nunca de los grupos del proveedor de identidad ni de lo que
+  diga el token. Un usuario sin `superadmin` recibe el mismo 403 que un desconocido.
+- **Solo con sesión.** Una petición con API key no puede actuar como operador.
+- **Cloud Code lo sabe:** `req.principal.operator` es `true` y no hay `tenantRole`. Una función que exige un rol del
+  cliente rechaza al operador salvo que lo permita a propósito.
+- **Las licencias no se saltan:** el operador ve lo que el cliente puede usar. Sin licencia de una micro-app recibe
+  el mismo `license required` que el cliente, y un cliente suspendido sigue cerrado.
+- **Solo en clientes elegidos por cabecera.** Las rutas del propio cliente (`/t/<cliente>/…`: sus keys, sus
+  licencias, su MCP) son para las credenciales del cliente; el operador recibe 403.
+- **Se mide aparte:** su consumo queda con el sujeto `operator:<userId>`, se ve en `bySubject` y en
+  `totals.operator`, pero no entra en `billable` (en el CSV su columna `billable` es 0) ni gasta la cuota del
+  cliente. Tiene su propio límite: 120 peticiones por minuto (429, código 155).
+- **Todo queda en el log:** cada petición, aceptada o no, deja una línea `tenant.act_as_operator`
+  (`event.dataset: zenith.tenant`) con el usuario, el cliente, la ruta y, si la hay, la función.
 
 ### Las keys de un cliente
 
@@ -82,7 +128,7 @@ Con esa key, el cliente gestiona las suyas sin pasar por ti:
 
 Las reglas protegen al cliente de sí mismo:
 
-- Una key nueva nunca tiene más scopes que la que la crea, y nunca `*`.
+- Una key nueva nunca tiene más scopes que la que la crea, y nunca `*`, `keys:*` ni `keys:manage`.
 - El número de keys activas tiene el tope `maxKeys` de sus licencias.
 - La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
 - Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
@@ -177,7 +223,7 @@ Un cliente ve su propio consumo con una key suya con scope `analytics:read`: `GE
 Solo ve el suyo, aunque pida otro.
 
 Desde Cloud Code, `Zen.Metering.usage("2026-12", { tenantId: "acme" })` da lo mismo que esa ruta con la master
-key: totales (`billable` = `ok` + `error`) y desgloses por cliente, micro-app, sujeto, operación y día. Sin
+key: totales (`billable` = `ok` + `error`, sin lo del operador, que va en `operator`) y desgloses por cliente, micro-app, sujeto, operación y día. Sin
 `tenantId`, todos los clientes. Quién puede ver el consumo de quién lo decide tu función.
 
 ## 4. Agentes por MCP

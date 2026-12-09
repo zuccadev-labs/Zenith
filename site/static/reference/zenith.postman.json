@@ -2558,8 +2558,8 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
               },
               {
                 "key": "Content-Type",
@@ -5292,8 +5292,8 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -5319,8 +5319,8 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -5346,8 +5346,8 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
               }
             ],
             "url": {
@@ -5375,8 +5375,8 @@
                 "value": "{{appId}}"
               },
               {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
               }
             ],
             "url": {

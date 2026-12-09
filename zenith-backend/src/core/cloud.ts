@@ -1468,6 +1468,68 @@ export const ZenKeys = {
   },
 };
 
+// ─── Customers' members (Zen.Tenants) ───────────────────────
+
+/** A member of a customer, as `Zen.Tenants.members` lists it. */
+export interface ZenTenantMember {
+  userId: string;
+  /** `_TenantMember.role` as stored (`member` by default), never translated by a micro-app. */
+  role: string;
+  createdAt?: string;
+  /** The `_User`'s username and email, when that user still exists. */
+  username?: string | null;
+  email?: string | null;
+  /** True when the `_User` no longer exists. */
+  missing?: true;
+}
+
+interface TenantMembersPiece {
+  memberRole(tenantId: string, userId: string): Promise<string | null>;
+  listMembers(tenantId: string): Promise<ZenTenantMember[]>;
+}
+
+const tenantsPiece = (): TenantMembersPiece => {
+  const engine = ZENITH_ENGINE.current;
+  const piece = engine?.["tenantManager"] as Partial<TenantMembersPiece> | undefined;
+  if (typeof piece?.memberRole !== "function" || typeof piece?.listMembers !== "function") {
+    throw new Error(
+      engine
+        ? "Zen.Tenants: the multiTenant piece is off (features.multiTenant)."
+        : "Zen.Tenants: the engine has not started yet.",
+    );
+  }
+  return piece as TenantMembersPiece;
+};
+
+const nonEmpty = (what: string, v: unknown): string => {
+  if (typeof v !== "string" || !v) throw new ZenCloudError(142, `${what}: a non-empty string.`);
+  return v;
+};
+
+/**
+ * A customer's members from Cloud Code, as the server itself (master-equivalent): any customer, any user. Who may
+ * ask about whom is the calling function's job; check `request.principal` before answering a client with this.
+ * Roles are the stored ones (`_TenantMember.role`), not a micro-app's `tenantRoles` names.
+ *
+ * @example
+ * const role = await Zen.Tenants.memberRole("acme", req.user.objectId); // "admin" | "member" | … | null
+ * const admins = await Zen.Tenants.members("acme", { role: "admin" });
+ */
+export const ZenTenants: {
+  memberRole(tenantId: string, userId: string): Promise<string | null>;
+  members(tenantId: string, opts?: { role?: string }): Promise<ZenTenantMember[]>;
+} = {
+  memberRole: async (tenantId: string, userId: string): Promise<string | null> => {
+    const piece = tenantsPiece();
+    return await piece.memberRole(nonEmpty("tenantId", tenantId), nonEmpty("userId", userId));
+  },
+  members: async (tenantId: string, opts: { role?: string } = {}): Promise<ZenTenantMember[]> => {
+    const piece = tenantsPiece();
+    const all = await piece.listMembers(nonEmpty("tenantId", tenantId));
+    return opts.role === undefined ? all : all.filter((m) => m.role === opts.role);
+  },
+};
+
 // ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
 
 /** A piece of the engine for Cloud Code, or a clear error naming the feature that turns it on. */
@@ -1518,7 +1580,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /**
  * `Zen.Metering.usage(month, { tenantId })`: a month's usage (`YYYY-MM`), as `GET /metering/usage` serves it to the
- * master key: totals (billable = ok + error) and breakdowns by customer, micro-app, subject, operation and day.
+ * master key: totals (billable = ok + error, without the operator's requests) and breakdowns by customer, micro-app, subject, operation and day.
  * Without `tenantId`, every customer of the app. Who may read whose usage is the calling function's job.
  */
 /** One row of a usage breakdown. */
@@ -1532,7 +1594,10 @@ export interface ZenUsageCount {
 export interface ZenUsage {
   month: string;
   tenantId?: string;
-  totals: ZenUsageCount & { billable: number };
+  totals: ZenUsageCount & {
+    billable: number; /** Requests of the operator acting in customers: counted, not billed. */
+    operator?: number;
+  };
   byTenant?: Record<string, ZenUsageCount>;
   byMicroApp: Record<string, ZenUsageCount>;
   bySubject: Record<string, ZenUsageCount>;
@@ -2045,6 +2110,8 @@ export const Zen = {
   DB: ZenDB,
   Config: ZenConfig,
   Keys: ZenKeys,
+  /** Customers' members and roles (multiTenant piece), as the server. */
+  Tenants: ZenTenants,
   Federation: ZenFederation,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,

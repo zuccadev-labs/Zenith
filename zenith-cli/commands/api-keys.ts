@@ -17,6 +17,9 @@
  *   zen api-keys rotate --id <keyId> [--grace 24h]
  *
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
+ * Sin master key por HTTP (producción): --api-key con una key con scope keys:manage, mejor desde
+ * ZENITH_API_KEY (`--api-key` sin valor) que en la línea de órdenes (ADR-024). Esa key gestiona solo
+ * las keys que crea, dentro de sus scopes, su lista de IP y su caducidad.
  */
 import { parseArgs } from "@std/cli/parse-args";
 import { loadZenConfig, zenApiCall } from "./_utils.ts";
@@ -33,6 +36,9 @@ zen api-keys — API keys de la app (en el servidor)
                                --metadata '<json>': datos de la clave para las micro-apps
   revoke --id <id>             Revoca una clave ya. Opción: --reason "<motivo>"
   rotate --id <id>             Crea una nueva con los mismos permisos; la vieja vale --grace (24h)
+
+  --api-key [<key>]            Usa una API key con keys:manage en lugar de la master key; sin
+                               valor, la de ZENITH_API_KEY (mejor: no queda en el historial)
 `;
 
 const graceHours = (v: string | undefined): number => {
@@ -58,13 +64,16 @@ export async function run(argv: string[]): Promise<void> {
       "allowed-ips",
       "tenant",
       "metadata",
+      "api-key",
     ],
     boolean: ["help", "json"],
     alias: { help: "h" },
   });
   const sub = args._[0] as string | undefined;
   if (!sub || args.help) return void console.log(HELP);
-  const cfg = await loadZenConfig();
+  const cfg = await loadZenConfig(
+    args["api-key"] !== undefined ? { apiKey: args["api-key"] } : {},
+  );
 
   switch (sub) {
     case "list": {

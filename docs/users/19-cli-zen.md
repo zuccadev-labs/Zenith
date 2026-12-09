@@ -76,13 +76,15 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 | `ZENITH_PORT`       | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                                                  |
 | `ZENITH_HOSTNAME`   | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
 | `ZENITH_APP_ID`     | Lo mismo                                                                | `my_app`                                                |
-| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria                                             |
+| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria si no hay la siguiente                      |
+| `ZENITH_API_KEY`    | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                                                 |
 | `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`                           |
 | `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`                           |
 
 Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
-Usan la master key, que solo vale desde localhost.
+Usan la master key, que solo vale desde localhost. Sin `ZENITH_MASTER_KEY` y con `ZENITH_API_KEY`, mandan esa API key;
+`zen api-keys --api-key` la manda aunque haya master key. Nunca mandan las dos.
 
 ### Desarrollo y binario
 
@@ -167,21 +169,22 @@ decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se c
 
 ### `zen api-keys`
 
-| Opción          | Subcomando         | Valor                                                                                                                             |
-| --------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `--name`        | `create`           | Obligatoria                                                                                                                       |
-| `--prefix`      | `create`           | `sk` (por defecto), `pk` o `rk`                                                                                                   |
-| `--env`         | `create`           | `live` (por defecto) o `test`                                                                                                     |
-| `--scopes`      | `create`           | Lista separada por comas. `*` solo para claves `sk`, y exige `--allowed-ips` sin `0.0.0.0/0` y `--expires` de 90 días como máximo |
-| `--expires`     | `create`           | Duración, como `90d`                                                                                                              |
-| `--rpm`         | `create`           | Peticiones por minuto                                                                                                             |
-| `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                         |
-| `--tenant`      | `create`           | La clave es de ese cliente ([Micro-apps](./20-micro-apps.md)); no admite `*`                                                      |
-| `--metadata`    | `create`           | JSON con los datos de la clave que leen las micro-apps                                                                            |
-| `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                       |
-| `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                      |
-| `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                         |
-| `--json`        | `list`             | Salida en JSON                                                                                                                    |
+| Opción          | Subcomando         | Valor                                                                                                                                                            |
+| --------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--name`        | `create`           | Obligatoria                                                                                                                                                      |
+| `--prefix`      | `create`           | `sk` (por defecto), `pk` o `rk`                                                                                                                                  |
+| `--env`         | `create`           | `live` (por defecto) o `test`                                                                                                                                    |
+| `--scopes`      | `create`           | Lista separada por comas. `*` solo para claves `sk`, y exige `--allowed-ips` sin `0.0.0.0/0` y `--expires` de 90 días como máximo                                |
+| `--expires`     | `create`           | Duración, como `90d`                                                                                                                                             |
+| `--rpm`         | `create`           | Peticiones por minuto                                                                                                                                            |
+| `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                                                        |
+| `--tenant`      | `create`           | La clave es de ese cliente ([Micro-apps](./20-micro-apps.md)); no admite `*`                                                                                     |
+| `--metadata`    | `create`           | JSON con los datos de la clave que leen las micro-apps                                                                                                           |
+| `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                                                      |
+| `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                                                     |
+| `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                                                        |
+| `--json`        | `list`             | Salida en JSON                                                                                                                                                   |
+| `--api-key`     | Todos              | Usa una API key con `keys:manage` en lugar de la master key; sin valor, la de `ZENITH_API_KEY` ([Seguridad](./05-seguridad.md#gestionar-keys-sin-la-master-key)) |
 
 ### `zen plugin`
 

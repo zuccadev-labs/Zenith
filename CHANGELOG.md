@@ -12,6 +12,10 @@
 
 ### Changed
 
+- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope (`jobs:invoke:{jobName}`,
+  `keys:manage`) so the router lets such keys through; their handlers still refuse user sessions (403).
+- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and `keys:manage`.
+
 - Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
   `/account/resetPassword`, `/account/verifyEmail`, `/account/email`), of the `requestPasswordReset` function and of
   the handoff redeem no longer count every client in one shared bucket when the client address is unknown or belongs
@@ -37,6 +41,20 @@
   objects) instead of storing them as `null`; in an update the stored value is left alone.
 
 ### Security
+
+- An API key revoked during its rotation grace no longer verifies: revocation is final and clears
+  `rotationExpiresAt`. Before, such a key kept working until the grace ended, skipping its expiry and IP allowlist.
+  The old key of a rotation still goes through every check during its grace. Keys minted by a `keys:manage` key get a
+  rotation grace capped at the manager's expiry, and a revoked or expired manager manages nothing.
+- Only `jobs:invoke` covers sub-levels in `hasScope`; a bare `data` never covers `data:delete`. New keys must use
+  known scope names (or `jobs:invoke:<job>`), on `/zen/api-keys`, `/t/:tenantId/keys` and `Zen.Keys` alike; others
+  get 400 with code 142.
+- Metadata from a `keys:manage` key goes under `metadata.minted`; `metadata.rotatedFrom` is never accepted from a
+  client, and the revocation cascade only follows rotation links the older record confirms.
+- The cap of 100 active keys per manager is re-checked after creation, so concurrent requests cannot exceed it.
+- The operator acting in a customer is metered as `operator:<userId>`: shown in usage (`totals.operator`), never
+  billed or counted against the customer's quota, with its own cap of 120 requests per minute. It is refused on the
+  customer's own paths (`/t/:tenantId/…`).
 
 - The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
   index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
