@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+## zen 0.4.5 — 2026-12-09
+
+### Fixed
+
+- `zen compile` 0.4.5 loads `zen.config.ts` only when `cloudCodePath` may be a list: 0.4.3 and 0.4.4 loaded it
+  always, and a config that needs its secrets at load time (production) stopped the build on a developer machine.
+  When a list config cannot load, the error says to set its variables for `zen compile`.
+- The micro-apps guide names a command that shows the engine copies (`deno info .zenith/manifest.ts`).
+
 ## [0.3.4] — 2026-12-09
 
 ### Changed
