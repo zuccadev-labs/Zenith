@@ -111,6 +111,26 @@ export interface ZenithConfig {
   readonly engineAuth?: import("../traits/auth/engine-auth.ts").EngineAuthConfig;
 
   /**
+   * Outgoing e-mail: account e-mails (reset, verification, notices) and `Zen.Cloud.sendEmail`. `ses` reads its
+   * credentials from the AWS SDK's chain (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`), never from here.
+   */
+  readonly email?: {
+    readonly adapter: "ses" | import("../adapters/email/types.ts").EmailAdapter;
+    /** e.g. `Zucca <no-reply@zucca.dev>`. */
+    readonly from: string;
+    readonly replyTo?: string;
+    /** The name in the account e-mails (default: appId). */
+    readonly appName?: string;
+    readonly ses?: { readonly region: string; readonly configurationSet?: string };
+  };
+
+  /**
+   * Where the account e-mails' links point (the app's own pages), with `{token}` and `{email}` filled in. The page
+   * calls `POST /account/resetPassword` or `POST /account/verifyEmail` with them.
+   */
+  readonly accountLinks?: import("../traits/auth/account-flows.ts").AccountLinks;
+
+  /**
    * engine-push (zutool): socket and timeout of the daemon that delivers notices to people. Without it,
    * the zutool convention (`ENGINE_PUSH_SOCKET`, `$XDG_RUNTIME_DIR/zutool/engine-push.sock`). When the
    * socket does not answer, push and notifications keep their own path.

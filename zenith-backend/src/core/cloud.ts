@@ -470,20 +470,18 @@ export interface ZenCloudAPI {
 }
 
 /**
- * Triggers Zenith registers but does not run yet: `beforePasswordResetRequest`, because password reset answers 501
- * until engine-auth supports it. Registering one warns once instead of failing silently. The LiveQuery ones run in
+ * Triggers Zenith registers but does not run yet (none today; `beforePasswordResetRequest` runs in
+ * `POST /requestPasswordReset`). Registering one warns once instead of failing silently. The LiveQuery ones run in
  * traits/realtime/livequery.ts; `beforeWatch`, `beforePublish` and `onStreamEvent` in the media room
  * (traits/media/media-room.ts).
  */
-const NOT_WIRED = new Set([
-  "beforePasswordResetRequest",
-]);
+const NOT_WIRED = new Set<string>([]);
 const warned = new Set<string>();
 function warnNotWired(category: string): void {
   if (!NOT_WIRED.has(category) || warned.has(category)) return;
   warned.add(category);
   console.warn(
-    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet: password reset answers 501 until engine-auth supports it.`,
+    `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet.`,
   );
 }
 

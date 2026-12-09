@@ -10,7 +10,7 @@
  *   master key set must still let it read or write. To anybody else the profile does not exist (101).
  * - **Credentials live in engine-auth**, not in `_User` (ADR-012): `password`, `username` and `email` are its login
  *   data, so changing them here would leave the profile saying one thing and the login another. They are refused
- *   with 501 until engine-auth offers the change.
+ *   with 501 naming the route that changes them (`POST /account/password|email|username`, account-flows.ts).
  * - **Server-owned fields** (`emailVerified`, `authData`, `ACL`, roles…) are refused with 403: a user cannot verify
  *   its own e-mail, link an identity or widen who may read or write its profile.
  */
@@ -58,7 +58,9 @@ export function ownProfileWrite(fields: Doc, existing: Doc = {}): Doc {
     if (ENGINE_AUTH_FIELDS.includes(k)) {
       throw new ZenithError(
         ZenithErrorCode.COMMAND_UNAVAILABLE,
-        `${k} is part of the engine-auth account, not of the _User profile; it cannot be changed through /users yet.`,
+        `${k} is part of the engine-auth account, not of the _User profile: change it with POST /account/${
+          k === "password" ? "password" : k
+        }${k === "username" ? "" : " (it needs currentPassword)"}.`,
         501,
       );
     }

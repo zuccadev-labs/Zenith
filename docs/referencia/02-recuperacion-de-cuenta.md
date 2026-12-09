@@ -11,10 +11,115 @@ generado: zen generate docs
 
 Restablecer la contraseña y verificar el email. Todavía responden 501.
 
-| Operación                                                                   | Ruta                             | Acceso  |
-| --------------------------------------------------------------------------- | -------------------------------- | ------- |
-| [Pide el correo para restablecer la contraseña](#post-requestpasswordreset) | `POST /requestPasswordReset`     | Pública |
-| [Pide de nuevo el correo de verificación](#post-verificationemailrequest)   | `POST /verificationEmailRequest` | Pública |
+| Operación                                                                        | Ruta                             | Acceso  |
+| -------------------------------------------------------------------------------- | -------------------------------- | ------- |
+| [Cambia el correo del usuario de la sesión](#post-account-email)                 | `POST /account/email`            | Pública |
+| [Cambia la contraseña del usuario de la sesión](#post-account-password)          | `POST /account/password`         | Pública |
+| [Restablece la contraseña con el código del correo](#post-account-resetpassword) | `POST /account/resetPassword`    | Pública |
+| [Cambia el nombre de usuario del usuario de la sesión](#post-account-username)   | `POST /account/username`         | Pública |
+| [Verifica el correo con el código del enlace](#post-account-verifyemail)         | `POST /account/verifyEmail`      | Pública |
+| [Pide el correo para restablecer la contraseña](#post-requestpasswordreset)      | `POST /requestPasswordReset`     | Pública |
+| [Pide de nuevo el correo de verificación](#post-verificationemailrequest)        | `POST /verificationEmailRequest` | Pública |
+
+## Cambia el correo del usuario de la sesión {#post-account-email}
+
+`POST /account/email`
+
+**Acceso:** pública, sin credenciales.
+
+`{email, currentPassword}`. El nuevo queda sin verificar y recibe el enlace; el anterior, un aviso.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/email" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Cambia la contraseña del usuario de la sesión {#post-account-password}
+
+`POST /account/password`
+
+**Acceso:** pública, sin credenciales.
+
+`{currentPassword, password}`. Mantiene esta sesión y cierra las demás.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/password" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Restablece la contraseña con el código del correo {#post-account-resetpassword}
+
+`POST /account/resetPassword`
+
+**Acceso:** pública, sin credenciales.
+
+`{email, token, password}`. Cierra todas las sesiones de la cuenta.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/resetPassword" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Cambia el nombre de usuario del usuario de la sesión {#post-account-username}
+
+`POST /account/username`
+
+**Acceso:** pública, sin credenciales.
+
+`{username}`.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/username" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Verifica el correo con el código del enlace {#post-account-verifyemail}
+
+`POST /account/verifyEmail`
+
+**Acceso:** pública, sin credenciales.
+
+`{email, token}`.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/verifyEmail" \
+  -H "X-Parse-Application-Id: miapp"
+```
 
 ## Pide el correo para restablecer la contraseña {#post-requestpasswordreset}
 
@@ -22,7 +127,7 @@ Restablecer la contraseña y verificar el email. Todavía responden 501.
 
 **Acceso:** pública, sin credenciales.
 
-Aún no disponible: responde 501.
+Responde `{}` exista o no la cuenta. Sin las cuentas configuradas (engineAuth.accountSocket, email, accountLinks), 501.
 
 La especificación no describe el cuerpo.
 
@@ -42,7 +147,7 @@ curl -X POST "http://localhost:1337/requestPasswordReset" \
 
 **Acceso:** pública, sin credenciales.
 
-Aún no disponible: responde 501.
+Responde `{}` exista o no la cuenta.
 
 La especificación no describe el cuerpo.
 

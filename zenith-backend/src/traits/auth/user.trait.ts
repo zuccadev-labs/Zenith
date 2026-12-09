@@ -10,6 +10,7 @@ import {
   userRoutes,
 } from "./engine-auth.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
+import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -40,6 +41,7 @@ export const UserManagementTrait = createTraitDescriptor({
     // Barrits hands the composed capabilities under `traits`.
     const caps = (deps.traits ?? deps) as Record<string, unknown>;
     let facade: EngineAuthFacade | null = null;
+    let account: AccountFlows | null = null;
 
     const current = (): EngineAuthFacade => {
       if (!facade) throw new Error(NOT_CONFIGURED);
@@ -52,6 +54,21 @@ export const UserManagementTrait = createTraitDescriptor({
         facade = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, opts);
       },
       isConfigured: () => facade !== null,
+      /**
+       * Wires password reset, e-mail verification and sign-in data changes (after `configure`). Without it those
+       * routes answer 501.
+       */
+      configureAccount: (opts: Omit<AccountFlowsOptions, "db" | "endSessions">) => {
+        const f = current();
+        account = new AccountFlows({
+          ...opts,
+          db: caps["database-crud"] as AuthCrud,
+          endSessions: async (userId, keepToken) => {
+            await f.endUserSessions(userId, keepToken);
+          },
+        });
+      },
+      isAccountConfigured: () => account !== null,
       signUp: (body: Record<string, unknown>, ip: string) => current().signUp(body, ip),
       logIn: (body: Record<string, unknown>, ip: string) => current().logIn(body, ip),
       logOut: (sessionToken: string) => current().logOut(sessionToken),
@@ -69,7 +86,7 @@ export const UserManagementTrait = createTraitDescriptor({
         roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
     };
 
-    const routes = userRoutes(current).map((r) => ({
+    const routes = userRoutes(current, () => account).map((r) => ({
       ...r,
       handler: (req: Request, ctx: any) =>
         facade ? r.handler(req, ctx) : Promise.resolve(

@@ -188,14 +188,47 @@ curl -X PUT http://localhost:1337/users/$USER_ID \
 | ------------------------------------------------------------------- | -------------------------------------- |
 | `GET` o `PUT /users/<su id>` con su sesión                          | 200, sin `authData` ni datos de acceso |
 | El perfil de otro usuario, también con `include`                    | 404, código 101                        |
-| `password`, `username` o `email`                                    | 501, código 108                        |
+| `password`, `username` o `email`                                    | 501, código 108: van por `/account/*`  |
 | `emailVerified`, `authData`, `ACL`, `roles`, `sessionToken`         | 403, código 119                        |
 | Listar `/users`, borrar o crear con `/classes/_User`                | Solo la master key                     |
 | Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                        |
 
 Cambiar la contraseña, el nombre de usuario o el email no se hace en el perfil: son los datos con los que
-engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. engine-auth
-todavía no ofrece ese cambio por HTTP, así que la petición responde 501 en lugar de hacerlo a medias.
+engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. Se cambian con
+las rutas de la cuenta, que siguen.
+
+## Recuperar la contraseña, verificar el correo y cambiar los datos de acceso
+
+Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, que son públicas:
+
+| Ruta                             | Cuerpo                        | Qué hace                                                                                   |
+| -------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /requestPasswordReset`     | `email`                       | Envía un enlace para elegir otra contraseña. Responde `{}` exista o no la cuenta           |
+| `POST /account/resetPassword`    | `email`, `token`, `password`  | Pone la contraseña nueva con el código del enlace y cierra todas las sesiones de la cuenta |
+| `POST /verificationEmailRequest` | `email`                       | Envía el enlace de verificación. Responde `{}` exista o no la cuenta                       |
+| `POST /account/verifyEmail`      | `email`, `token`              | Marca el correo como verificado (`emailVerified`)                                          |
+| `POST /account/password`         | `currentPassword`, `password` | Cambia la contraseña; mantiene esta sesión, cierra las demás y avisa por correo            |
+| `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso |
+| `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                       |
+
+- **Los enlaces** apuntan a páginas de tu app (`accountLinks` en [Producción](./13-produccion.md)), con el código y el
+  correo en la URL. La página los envía a `/account/resetPassword` o `/account/verifyEmail`. El código sirve una vez:
+  15 minutos para la contraseña y 24 horas para el correo, con un número limitado de intentos.
+- **Nada delata si un correo tiene cuenta**: las peticiones responden igual. Hay un límite de 3 correos por hora y
+  dirección, y de 10 por hora y IP.
+- **La contraseña** necesita al menos los caracteres de `engineAuth.passwordMinLength` (8 por defecto). Cambiar la
+  contraseña o el correo pide la actual: una sesión robada no basta para quedarse con la cuenta.
+- **`Zen.Cloud.beforePasswordResetRequest`** corre antes de enviar el enlace: si lanza un error, la petición se
+  rechaza con ese mensaje.
+
+| Error                                    | Código    |
+| ---------------------------------------- | --------- |
+| Falta el correo / el correo no es válido | 204 / 125 |
+| El enlace es incorrecto o ha caducado    | 142       |
+| La contraseña actual no es correcta      | 101       |
+| El correo o el usuario ya existen        | 203 / 202 |
+| Demasiadas peticiones                    | 155 (429) |
+| Sin configurar en el servidor            | 501       |
 
 ## Login como funciones de Cloud Code
 
@@ -216,18 +249,18 @@ con una sesión que no vale.
 
 ## Límites
 
-| Qué                                                                      | Qué pasa                     |
-| ------------------------------------------------------------------------ | ---------------------------- |
-| `POST /requestPasswordReset` (`ZenithUser.requestPasswordReset`)         | 501                          |
-| `POST /verificationEmailRequest` (`ZenithUser.requestEmailVerification`) | 501                          |
-| MFA                                                                      | No existe                    |
-| `ZenithUser.verifyEmail` y `ZenithUser.linkWith`                         | Fallan en el cliente con 108 |
-| Usuarios anónimos, `authData`, OAuth                                     | No existen                   |
-| Cambiar `password`, `username` o `email` con `PUT /users/<id>`           | 501                          |
+| Qué                                                                                                       | Qué pasa                     |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                          |
+| MFA                                                                                                       | No existe                    |
+| `ZenithUser.verifyEmail` y `ZenithUser.linkWith`                                                          | Fallan en el cliente con 108 |
+| Usuarios anónimos, `authData`, OAuth                                                                      | No existen                   |
+| Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
+| La función `requestPasswordReset` de `authFunctions`                                                      | 141: usa la ruta             |
 
-engine-auth todavía no ofrece recuperación de contraseña ni verificación de email, así que esas dos rutas responden
-501 en lugar de funcionar a medias. `verifyEmail` y `linkWith` siguen en el SDK, marcados como obsoletos, para que el
-código que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición.
+`verifyEmail` y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código que ya los usa compile;
+fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar el correo, la página del
+enlace llama a `POST /account/verifyEmail`.
 
 Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-seguridad.md#roles).
 

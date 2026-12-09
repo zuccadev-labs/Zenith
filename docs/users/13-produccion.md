@@ -130,6 +130,36 @@ Para correr varias copias del servidor detrás de un balanceador, revisa esta li
 - **`Zen-Internal-Token`**: en producción sin Vault está apagado salvo `ZENITH_INTERNAL_TOKEN_KEYSTORE=mongo`
   ([Seguridad](./05-seguridad.md#acceso-master-por-red)).
 
+## Correo y cuentas
+
+Recuperar la contraseña, verificar el correo y cambiar los datos de acceso necesitan tres cosas en `zen.config.ts`.
+Sin alguna de ellas, esas rutas responden 501 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)):
+
+```ts
+engineAuth: {
+  // …
+  accountSocket: "/run/engine-auth/engine-auth.sock", // la API local de cuentas de engine-auth 0.1.5+
+  passwordMinLength: 8, // el mismo que el passwordMinLength de engine-auth
+},
+email: {
+  adapter: "ses", // Amazon SES (API v2); o un EmailAdapter propio
+  from: "Zucca <no-reply@zucca.dev>",
+  ses: { region: "eu-west-1" },
+},
+accountLinks: {
+  resetPassword: "https://www.zucca.dev/_/acceso/restablecer?token={token}&email={email}",
+  verifyEmail: "https://www.zucca.dev/_/acceso/verificar?token={token}&email={email}",
+},
+```
+
+- **engine-auth** confía en quien llega a su socket: dale `socketGroup` en su `config.json` y mete en ese grupo solo
+  al usuario del servidor Zenith.
+- **SES** lee las credenciales de `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` (o del rol de la máquina), nunca del
+  config. El usuario de IAM solo necesita `ses:SendEmail` sobre la identidad del dominio, con `ses:FromAddress`
+  fijado al remitente. El dominio necesita los registros DKIM de SES y un dominio MAIL FROM propio
+  (`mail.<dominio>`), y conviene una política DMARC.
+- **El mismo adaptador** sirve `Zen.Cloud.sendEmail`.
+
 ## Variables de entorno
 
 Las que lee el motor en cualquier proyecto. Las de un proyecto `zen` (`ZENITH_APP_ID`, `ZENITH_MASTER_KEY`,

@@ -152,6 +152,170 @@
       ]
     },
     {
+      "name": "User",
+      "item": [
+        {
+          "name": "Cambia el correo del usuario de la sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "email"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia la contraseña del usuario de la sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "password"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Restablece la contraseña con el código del correo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/resetPassword",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "resetPassword"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el nombre de usuario del usuario de la sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/username",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "username"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verifica el correo con el código del enlace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/verifyEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "verifyEmail"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pide el correo para restablecer la contraseña",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/requestPasswordReset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requestPasswordReset"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pide de nuevo el correo de verificación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/verificationEmailRequest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "verificationEmailRequest"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Admin",
       "item": [
         {
@@ -3705,55 +3869,6 @@
               "path": [
                 "ratelimit",
                 ":key"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "User",
-      "item": [
-        {
-          "name": "Pide el correo para restablecer la contraseña",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/requestPasswordReset",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "requestPasswordReset"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Pide de nuevo el correo de verificación",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/verificationEmailRequest",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "verificationEmailRequest"
               ]
             }
           },

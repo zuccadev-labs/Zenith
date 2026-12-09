@@ -33,6 +33,7 @@ import {
 } from "../../core/crypto.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
+import type { AccountFlows } from "./account-flows.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -54,6 +55,13 @@ export interface EngineAuthConfig {
   readonly provider?: string;
   /** Upper bound of a Parse session in seconds (default 90 days, engine-auth's own maximum). */
   readonly sessionLength?: number;
+  /**
+   * engine-auth's local account API socket (its `socket`, reachable through `socketGroup`): password reset, e-mail
+   * verification and changing the sign-in data. Without it (or without `email` and `accountLinks`) those answer 501.
+   */
+  readonly accountSocket?: string;
+  /** engine-auth's `passwordMinLength`: Zenith checks it when a reset code sets the password. Default 8. */
+  readonly passwordMinLength?: number;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -113,7 +121,10 @@ export const P = {
   USERNAME_MISSING: 200,
   PASSWORD_MISSING: 201,
   USERNAME_TAKEN: 202,
+  EMAIL_TAKEN: 203,
   EMAIL_MISSING: 204,
+  OPERATION_FORBIDDEN: 119,
+  REQUEST_LIMIT_EXCEEDED: 155,
   INVALID_SESSION_TOKEN: 209,
 } as const;
 
@@ -426,6 +437,36 @@ export class EngineAuthFacade {
       ? await this.#verifyHandle(token)
       : null;
     return id ? { ...id, userId: id.sub } : null;
+  }
+
+  /**
+   * The signed-in user behind a session handle, and its engine-auth session id: account changes need a Parse
+   * session (a bearer token from another service does not change a password).
+   */
+  async sessionUser(token: string): Promise<{ userId: string; sid?: string }> {
+    if (!HANDLE.test(token)) {
+      throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    }
+    const id = await this.#verifyHandle(token);
+    if (!id) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    const doc = await this.#session(await sha256(token));
+    return { userId: id.sub, ...(doc?.sid ? { sid: doc.sid } : {}) };
+  }
+
+  /**
+   * Ends every Zenith session of a user but `keepToken`'s: their `_Session` rows and this instance's cache. engine-auth
+   * already ended (or keeps) its own sessions; other instances drop theirs when the 5 s cache expires.
+   */
+  async endUserSessions(userId: string, keepToken?: string): Promise<number> {
+    const keep = keepToken && HANDLE.test(keepToken) ? await sha256(keepToken) : undefined;
+    let n = 0;
+    for (const d of await this.#db.find(SESSIONS, { where: { sub: userId }, limit: 1000 })) {
+      if (d.tokenHash === keep) continue;
+      await this.#db.delete(SESSIONS, String(d.objectId));
+      if (typeof d.tokenHash === "string") this.#cache.delete(d.tokenHash);
+      n++;
+    }
+    return n;
   }
 
   // ── Sessions ────────────────────────────────────────────────────────────────
@@ -822,11 +863,26 @@ const fail = (e: unknown) => {
   return json({ code: P.INTERNAL_SERVER_ERROR, error: "Internal server error." }, 500);
 };
 
-const notYet = (what: string) => async () =>
-  json({
-    code: P.OTHER_CAUSE,
-    error: `${what} is not available yet: engine-auth does not offer it so far.`,
-  }, 501);
+/** An account route: 501 until the account flows are configured; errors as Parse errors. */
+const withAccount = (
+  account: () => AccountFlows | null,
+  run: (flows: AccountFlows, req: Request, ctx: Ctx) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const flows = account();
+  if (!flows) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error:
+        "Account e-mails are not configured on this server (engineAuth.accountSocket, email and accountLinks).",
+    }, 501);
+  }
+  try {
+    return await run(flows, req, ctx);
+  } catch (e) {
+    return fail(e);
+  }
+};
 
 type Ctx = { sessionToken?: string; clientIp?: string; installationId?: string };
 
@@ -843,7 +899,10 @@ const tokenOf = (req: Request, ctx: Ctx) =>
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
 
 /** Parse Server-compatible routes, all backed by `facade()` (resolved per request: it is configured after composition). */
-export function userRoutes(facade: () => EngineAuthFacade) {
+export function userRoutes(
+  facade: () => EngineAuthFacade,
+  account: () => AccountFlows | null = () => null,
+) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
     ctx: Ctx,
@@ -949,11 +1008,36 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       path: "/requestPasswordReset",
       _openapi: {
         summary: "Pide el correo para restablecer la contraseña",
-        description: "Aún no disponible: responde 501.",
+        description:
+          "Responde {} exista o no la cuenta. Sin las cuentas configuradas (engineAuth.accountSocket, email, accountLinks), 501.",
       },
-      // When engine-auth offers the reset, run Zen.Cloud.beforePasswordResetRequest here first (key `_User`,
-      // runRegistryTrigger), as beforeLogin runs above: a trigger that throws refuses the request.
-      handler: notYet("Password reset"),
+      // Zen.Cloud.beforePasswordResetRequest runs first (key `_User`): a trigger that throws refuses the request.
+      handler: withAccount(account, async (flows, req, ctx) => {
+        const body = await readJson(req);
+        try {
+          await runRegistryTrigger("beforePasswordResetRequest", USERS, {
+            object: { email: body.email },
+            master: false,
+          });
+        } catch (e) {
+          const f = triggerFailure(e);
+          throw new ParseError(f.code, f.message, f.httpStatus);
+        }
+        return json(await flows.requestPasswordReset(body, ip(ctx)));
+      }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/resetPassword",
+      _openapi: {
+        summary: "Restablece la contraseña con el código del correo",
+        description: "{email, token, password}. Cierra todas las sesiones de la cuenta.",
+      },
+      handler: withAccount(
+        account,
+        async (flows, req, ctx) => json(await flows.resetPassword(await readJson(req), ip(ctx))),
+      ),
     },
     {
       access: "public" as const,
@@ -961,9 +1045,69 @@ export function userRoutes(facade: () => EngineAuthFacade) {
       path: "/verificationEmailRequest",
       _openapi: {
         summary: "Pide de nuevo el correo de verificación",
-        description: "Aún no disponible: responde 501.",
+        description: "Responde {} exista o no la cuenta.",
       },
-      handler: notYet("E-mail verification"),
+      handler: withAccount(
+        account,
+        async (flows, req, ctx) =>
+          json(await flows.requestVerification(await readJson(req), ip(ctx))),
+      ),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/verifyEmail",
+      _openapi: {
+        summary: "Verifica el correo con el código del enlace",
+        description: "{email, token}.",
+      },
+      handler: withAccount(
+        account,
+        async (flows, req, ctx) => json(await flows.verifyEmail(await readJson(req), ip(ctx))),
+      ),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/password",
+      _openapi: {
+        summary: "Cambia la contraseña del usuario de la sesión",
+        description: "{currentPassword, password}. Mantiene esta sesión y cierra las demás.",
+      },
+      handler: withAccount(account, async (flows, req, ctx) => {
+        const token = tokenOf(req, ctx);
+        const me = await facade().sessionUser(token);
+        return json(
+          await flows.changePassword(me.userId, await readJson(req), { token, sid: me.sid }),
+        );
+      }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/email",
+      _openapi: {
+        summary: "Cambia el correo del usuario de la sesión",
+        description:
+          "{email, currentPassword}. El nuevo queda sin verificar y recibe el enlace; el anterior, un aviso.",
+      },
+      handler: withAccount(account, async (flows, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await flows.changeEmail(me.userId, await readJson(req), ip(ctx)));
+      }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/username",
+      _openapi: {
+        summary: "Cambia el nombre de usuario del usuario de la sesión",
+        description: "{username}.",
+      },
+      handler: withAccount(account, async (flows, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await flows.changeUsername(me.userId, await readJson(req)));
+      }),
     },
   ];
 }
