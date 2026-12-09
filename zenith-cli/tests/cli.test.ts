@@ -2,7 +2,13 @@
  * The zen CLI: its command table (barrits), each command against a fake server, `zen init`, and
  * — with ZENITH_TEST_MONGO — a generated project served by `zen dev` end to end.
  */
-import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertMatch,
+  assertRejects,
+  assertStringIncludes,
+} from "@std/assert";
 import { join } from "@std/path";
 import { exists } from "@std/fs";
 import { COMMANDS, commandTable, helpText } from "../commands/registry.ts";
@@ -698,4 +704,18 @@ Deno.test("zen compile loads zen.config.ts only when cloudCodePath may be a list
   );
   await assertRejects(() => readCloudCodeList(dir), Error, "set them for zen compile too");
   await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("zen deploy --help answers and exits (no import cycle through zen.ts's top-level await, Z34)", async () => {
+  const zen = new URL("../zen.ts", import.meta.url).pathname;
+  for (const args of [["deploy", "--help"], ["deploy", "-h"]]) {
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "-A", "--no-check", zen, ...args],
+      stdout: "piped",
+      stderr: "piped",
+      signal: AbortSignal.timeout(60_000),
+    }).output();
+    assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+    assertStringIncludes(new TextDecoder().decode(out.stdout), "--dockerfile");
+  }
 });
