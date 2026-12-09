@@ -91,7 +91,11 @@ Deno.test({
       let pausedWith = -1; // jobs done when MongoDB was paused
       const partition = (async () => {
         if (!CONTAINER) return;
-        await new Promise((r) => setTimeout(r, 300));
+        // Pause mid-run: once some work is done (a fixed delay paused before the first job on a slow runner).
+        const until = Date.now() + 30_000;
+        while (executions.size < 30 && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
         await docker("pause", CONTAINER);
         pausedWith = executions.size;
         await new Promise((r) => setTimeout(r, 3_000));
