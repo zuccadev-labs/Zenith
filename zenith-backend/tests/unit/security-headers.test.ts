@@ -31,6 +31,39 @@ Deno.test("security headers: every response carries them, errors and preflights 
   }
 });
 
+Deno.test("CORS: a preflight is answered before the pipeline and every response carries the headers", async () => {
+  let routed = 0;
+  const h = createRequestHandler([async () => {
+    throw ZenithErrors.unauthorized(); // a pipeline that refuses everything: the preflight never reaches it
+  }], async () => {
+    routed++;
+    return Response.json({});
+  });
+  const pre = await h(
+    new Request("http://x/account/handoff", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://other.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, x-parse-session-token",
+      },
+    }),
+  );
+  assertEquals(pre.status, 204);
+  assertEquals(pre.headers.get("access-control-allow-origin"), "*");
+  assertEquals(pre.headers.get("access-control-allow-methods"), "GET, POST, PUT, DELETE, OPTIONS");
+  const allowed = pre.headers.get("access-control-allow-headers")!.toLowerCase();
+  for (const name of ["content-type", "x-parse-session-token", "zen-session-token"]) {
+    assertEquals(allowed.includes(name), true, name);
+  }
+  assertEquals(pre.headers.get("access-control-allow-credentials"), null);
+  assertEquals(routed, 0);
+  // An error answer carries them too, so the browser shows the page the real error.
+  const err = await h(new Request("http://x/classes/Note"));
+  assertEquals(err.status, 401);
+  assertEquals(err.headers.get("access-control-allow-origin"), "*");
+});
+
 Deno.test("security headers: HSTS over HTTPS unless turned off; a route's own CSP is kept", async () => {
   const r = await handler(() => Response.json({}))(new Request("https://api.example.test/health"));
   assertEquals(r.headers.get("strict-transport-security"), "max-age=31536000; includeSubDomains");

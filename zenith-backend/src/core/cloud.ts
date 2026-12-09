@@ -61,20 +61,31 @@ export interface CloudFunctionRequest {
   readonly headers: Record<string, string>;
   /** IP del cliente */
   readonly ip?: string;
+  /** Where `ip` comes from (`ZenithRequestContext.clientIpSource`): `relayed` and `unknown` do not tell clients apart. */
+  readonly ipSource?: "socket" | "forwarded" | "relayed" | "unknown";
   /** Installation ID del cliente */
   readonly installationId?: string;
   /** Who calls: a user, an API key (with its metadata) or a customer's OAuth token (ADR-022). */
   readonly principal?: ZenithPrincipal;
   /** The customer of the request (ADR-022), when the multiTenant piece is on. */
   readonly tenantId?: string;
-  /** The customer's license of the micro-app this function belongs to (licenses piece, ADR-022). */
-  readonly license?: Readonly<Record<string, unknown>>;
+  /**
+   * The customer's licence in force for the micro-app this function belongs to (licenses piece, ADR-022): plan,
+   * status and effective limits. Absent outside a micro-app or without the piece.
+   */
+  readonly license?: Readonly<ZenEffectiveLicense>;
   /** Logueo nativo de la función (Parse Parity) */
   readonly log: {
     info: (msg: string, metadata?: any) => void;
     error: (msg: string, metadata?: any) => void;
   };
 }
+
+/**
+ * The request a Cloud Function receives: `params`, `user`, `master`, `principal` (with `tenantRole` for a user
+ * acting in a customer), `tenantId` and `license`. The stable public name of {@link CloudFunctionRequest}.
+ */
+export type ZenCloudRequest = CloudFunctionRequest;
 
 /**
  * Objeto de Request para Triggers (beforeSave, afterSave, etc.)
@@ -947,6 +958,93 @@ async function beforeWrite(
     undefined;
 }
 
+/**
+ * What a Zen.DB read takes besides `where`: Parse's query options. Anything else is a filter put at the top level by
+ * mistake (`{ tenantId }` instead of `{ where: { tenantId } }`), which would otherwise match every row.
+ */
+const QUERY_OPTIONS: ReadonlySet<string> = new Set([
+  "where",
+  "order",
+  "limit",
+  "skip",
+  "include",
+  "keys",
+  "excludeKeys",
+  "count",
+  "readPreference",
+  "includeReadPreference",
+  "subqueryReadPreference",
+  "hint",
+  "explain",
+]);
+
+/** Refuses a read whose query is not a Parse query: a 102 naming the unknown keys. */
+function checkQuery(method: string, className: string, query: unknown): void {
+  if (!query || typeof query !== "object" || Array.isArray(query)) {
+    throw new ZenithError(
+      ZenithErrorCode.INVALID_QUERY,
+      `Zen.DB.${method}("${className}"): the query must be an object such as { where: { … } }.`,
+      400,
+    );
+  }
+  const unknown = Object.keys(query).filter((k) => !QUERY_OPTIONS.has(k));
+  if (unknown.length) {
+    throw new ZenithError(
+      ZenithErrorCode.INVALID_QUERY,
+      `Zen.DB.${method}("${className}"): unknown query option(s) ${
+        unknown.join(", ")
+      }. Filters go under ` +
+        `\`where\`: { where: { ${unknown.join(", ")} } }. Query options: ${
+          [...QUERY_OPTIONS].join(", ")
+        }.`,
+      400,
+    );
+  }
+  const where = (query as { where?: unknown }).where;
+  if (where !== undefined && (!where || typeof where !== "object" || Array.isArray(where))) {
+    throw new ZenithError(
+      ZenithErrorCode.INVALID_QUERY,
+      `Zen.DB.${method}("${className}"): \`where\` must be an object.`,
+      400,
+    );
+  }
+}
+
+/** A plain JSON object (not a Date, an ObjectId, a Uint8Array or another class instance). */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+/**
+ * `value` without the keys whose value is `undefined`, at every level of plain objects (also inside arrays), so
+ * the database never stores them as `null`. To remove a field, write `{ __op: "Delete" }`.
+ */
+export function withoutUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => withoutUndefined(v)) as T;
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined) out[k] = withoutUndefined(v);
+  }
+  return out as T;
+}
+
+/** A document to insert: no undefined fields, and `createdAt`/`updatedAt` as the CRUD sets them (ISO strings). */
+// deno-lint-ignore no-explicit-any
+function toInsert(document: Record<string, any>): Record<string, any> {
+  const now = new Date().toISOString();
+  return { createdAt: now, updatedAt: now, ...withoutUndefined(document) };
+}
+
+/** The fields of an update: no undefined fields, `createdAt` untouched and `updatedAt` now. */
+// deno-lint-ignore no-explicit-any
+function toUpdate(document: Record<string, any>): Record<string, any> {
+  const { createdAt: _createdAt, ...rest } = withoutUndefined(document ?? {});
+  return { ...rest, updatedAt: new Date().toISOString() };
+}
+
 export const ZenDB: ZenDBAPI = {
   /**
    * Obtiene el adaptador de base de datos para el appId activo.
@@ -1065,6 +1163,7 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    checkQuery("find", className, query);
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
@@ -1095,6 +1194,7 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    checkQuery("findOne", className, query);
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
@@ -1124,7 +1224,7 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    const created = await adapter.insert(className, applySchema(className, document));
+    const created = await adapter.insert(className, applySchema(className, toInsert(document)));
     rolesChanged(className);
     publishLiveQuery(options, "create", className, created);
     return created;
@@ -1153,10 +1253,11 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
-    checkSchemaUpdate(className, document);
+    const fields = toUpdate(document);
+    checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.update(className, id, document);
+    const updated = await adapter.update(className, id, fields);
     rolesChanged(className);
     publishLiveQuery(options, "update", className, updated, original);
     return updated;
@@ -1188,10 +1289,11 @@ export const ZenDB: ZenDBAPI = {
       );
     }
 
-    checkSchemaUpdate(className, document);
+    const fields = toUpdate(document);
+    checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.updateIf(className, id, conditions, document);
+    const updated = await adapter.updateIf(className, id, conditions, fields);
     rolesChanged(className);
     if (updated) publishLiveQuery(options, "update", className, updated, original);
     return updated;

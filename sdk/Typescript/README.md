@@ -45,14 +45,39 @@ await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // or for one call 
 `RESTController.request(method, path, data, { tenantId })` covers routes the SDK does not wrap. LiveQuery is not
 scoped by customer yet.
 
+### Account and session handoff
+
+```ts
+await ZenithUser.requestPasswordReset("ana@example.com");          // POST /requestPasswordReset (mails a link)
+await ZenithUser.resetPassword(email, token, "new passphrase");      // the page of the link: POST /account/resetPassword
+await ZenithUser.requestEmailVerification("ana@example.com");      // POST /verificationEmailRequest
+await ZenithUser.verifyEmail(email, token);                         // POST /account/verifyEmail
+await ZenithUser.changePassword("current", "new passphrase");       // signed in; the other sessions end
+await ZenithUser.changeEmail("new@example.com", "current password"); // the new address starts unverified
+await ZenithUser.changeUsername("ana2");
+
+// Pass the session to another web of yours on another origin, without a token in a URL (PKCE):
+// 1. the receiving web keeps a verifier and sends its challenge (and a state) to the signed-in web
+const { codeVerifier, codeChallenge } = await ZenithUser.createHandoffVerifier();
+// 2. the signed-in web, after checking event.origin, asks for a code and posts it back to that origin only
+const { code } = await ZenithUser.handoff(codeChallenge);           // 60 s, single use
+// 3. the receiving web checks the message origin and its state, then redeems with its verifier
+await ZenithUser.redeemHandoff(code, codeVerifier);                 // a new session of its own
+```
+
+The receiving web must only redeem codes it asked for: without the verifier a code is refused, so nobody can sign
+your web into their own account (login CSRF).
+
 ## What the server must allow first
 
 - **Classes:** `/classes/Todo` only accepts classes defined beforehand with `POST /schemas/Todo`
   and the master key, unless the app sets `allowClientClassCreation` (ADR-014).
 - **Users:** login and sign-up need engine-auth configured on the server (`engineAuth`); without it
-  they answer 503. Password reset and e-mail verification answer 501 for now.
-  `ZenithUser.linkWith` and `ZenithUser.verifyEmail` are deprecated: the server does not support
-  them, so they reject at once with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and send nothing.
+  they answer 503, and sign-up needs an e-mail. Password reset, e-mail verification and the account
+  changes answer 501 until the server configures its account e-mails (`engineAuth.accountSocket`,
+  `email`, `accountLinks`); the session handoff, until it sets `engineAuth.handoff`.
+  `ZenithUser.linkWith` and the one-argument `ZenithUser.verifyEmail(token)` are deprecated: they
+  reject at once with `ZenithError` code `COMMAND_UNAVAILABLE` (108) and send nothing.
 - **Master key:** never in a browser. The server accepts it only from localhost.
 - **Cloud functions** (`ZenithCloud.run`): a function is master-only unless its validator opens it
   (ADR-013). `{ requireUser: true }` opens it to signed-in users and to API keys with

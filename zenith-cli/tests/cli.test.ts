@@ -710,6 +710,21 @@ Deno.test("zen compile with cloudCodePath as a list links each micro-app's entry
   await Deno.remove(dir, { recursive: true });
 });
 
+Deno.test("entry: listens on ZENITH_HOSTNAME or zen.config.ts hostname, every interface by default", async () => {
+  const dir = await tmp();
+  const entry = await Deno.readTextFile(await writeEntry(dir, false));
+  // The environment wins over the config; neither set keeps Deno's default (0.0.0.0).
+  assertStringIncludes(
+    entry,
+    'const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;',
+  );
+  assertStringIncludes(entry, "Deno.serve({ port, ...(hostname ? { hostname } : {}) },");
+  assert(!/Deno\.serve\(\{ port \}/.test(entry), "the port alone no longer decides the interface");
+  // The generated comment keeps its backticks escaped inside the template: the entry is valid TypeScript.
+  assertStringIncludes(entry, "zen.config.ts `hostname`");
+  await Deno.remove(dir, { recursive: true });
+});
+
 Deno.test("zen compile loads zen.config.ts only when cloudCodePath may be a list", async () => {
   const dir = await Deno.makeTempDir();
   await Deno.writeTextFile(join(dir, "deno.json"), "{}\n");

@@ -9,8 +9,11 @@
  * - **`getCurrentUser {}`**, with the session → the user's fields, also under `user` (`{objectId, …, user}`): some
  *   clients read the root (syncbin), others `user` (engine-auth).
  * - **`logoutUser {sessionToken}`** → `{ok: true}`; an unknown session is not an error (best effort).
- * - **`requestPasswordReset {email}`** → 141 while engine-auth offers no reset, which such clients read as "not
- *   available" rather than as a sent e-mail.
+ * - **`requestPasswordReset {email}`** → `{}`, exactly as `POST /requestPasswordReset`: the same
+ *   `beforePasswordResetRequest` trigger, the same limits per address and per IP (155 past them) and the same answer
+ *   whether the address has an account or not. Without the account flows (`engineAuth.accountSocket`, `email`,
+ *   `accountLinks`) it answers 141 "not available", which such clients read as "no reset here" rather than as a
+ *   sent e-mail.
  *
  * `user` is `{objectId, username, email, fullName, active, roles}`: `active` is false only when the profile says so,
  * and `roles` are the user's `_Role` names, inherited ones included. Errors keep Parse's codes (101 wrong
@@ -18,6 +21,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { limitAddress } from "./engine-auth.ts";
 
 /** The functions this piece defines. */
 export const AUTH_FUNCTIONS = [
@@ -86,12 +90,18 @@ export const AuthFunctionsTrait = createTraitDescriptor({
       return { ok: true };
     }, { public: true });
 
-    cloud.define("requestPasswordReset", () => {
-      throw new ZenithError(
-        ZenithErrorCode.SCRIPT_FAILED,
-        "Invalid function: password reset is not available yet (engine-auth does not offer it).",
-        400,
-      );
+    cloud.define("requestPasswordReset", async (req: any) => {
+      const u = users();
+      if (!u?.isAccountConfigured?.() || typeof u.requestPasswordReset !== "function") {
+        throw new ZenithError(
+          ZenithErrorCode.SCRIPT_FAILED,
+          "Invalid function: password reset is not available (account e-mails are not configured on this server).",
+          400,
+        );
+      }
+      // The same per-IP limit as the route; refused (503) when clients cannot be told apart, never one shared bucket.
+      const ip = limitAddress(text(req?.ip) || undefined, req?.ipSource);
+      return await u.requestPasswordReset({ email: req?.params?.email }, ip);
     }, { public: true });
 
     return { "auth-functions": { names: () => [...AUTH_FUNCTIONS] } };

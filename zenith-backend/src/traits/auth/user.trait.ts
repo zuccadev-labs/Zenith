@@ -7,8 +7,12 @@ import {
   type EngineAuthConfig,
   EngineAuthFacade,
   type FacadeOptions,
+  P,
+  ParseError,
+  requestPasswordReset,
   userRoutes,
 } from "./engine-auth.ts";
+import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
 
@@ -42,6 +46,7 @@ export const UserManagementTrait = createTraitDescriptor({
     const caps = (deps.traits ?? deps) as Record<string, unknown>;
     let facade: EngineAuthFacade | null = null;
     let account: AccountFlows | null = null;
+    let handoff: SessionHandoff | null = null;
 
     const current = (): EngineAuthFacade => {
       if (!facade) throw new Error(NOT_CONFIGURED);
@@ -69,6 +74,36 @@ export const UserManagementTrait = createTraitDescriptor({
         });
       },
       isAccountConfigured: () => account !== null,
+      /**
+       * Wires the session handoff (after `configure`): `minter` is engine-auth's `account/session-issue`. Without it
+       * `/account/handoff` and `/account/handoff/redeem` answer 501.
+       */
+      configureHandoff: (opts: Omit<HandoffOptions, "db" | "sessions">) => {
+        handoff = new SessionHandoff({
+          ...opts,
+          db: caps["database-crud"] as AuthCrud,
+          sessions: current(),
+        });
+      },
+      isHandoffConfigured: () => handoff !== null,
+      /** Opens engine-auth's token verifier now (production boot: a missing library stops the server). */
+      loadVerifier: () => current().loadVerifier(),
+      /**
+       * `POST /requestPasswordReset` for callers that are not the route (the `requestPasswordReset` function): the
+       * same trigger, limits and `{}` answer. 501 (`ParseError`) when the account flows are not configured.
+       */
+      requestPasswordReset: (body: Record<string, unknown>, ip: string) => {
+        if (!account) {
+          return Promise.reject(
+            new ParseError(
+              P.OTHER_CAUSE,
+              "Password reset is not available: account e-mails are not configured on this server.",
+              501,
+            ),
+          );
+        }
+        return requestPasswordReset(account, body, ip);
+      },
       signUp: (body: Record<string, unknown>, ip: string) => current().signUp(body, ip),
       logIn: (body: Record<string, unknown>, ip: string) => current().logIn(body, ip),
       logOut: (sessionToken: string) => current().logOut(sessionToken),
@@ -86,7 +121,7 @@ export const UserManagementTrait = createTraitDescriptor({
         roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
     };
 
-    const routes = userRoutes(current, () => account).map((r) => ({
+    const routes = userRoutes(current, () => account, () => handoff).map((r) => ({
       ...r,
       handler: (req: Request, ctx: any) =>
         facade ? r.handler(req, ctx) : Promise.resolve(

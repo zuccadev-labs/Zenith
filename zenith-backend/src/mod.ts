@@ -76,7 +76,12 @@ import {
   ZenAppRegistry,
   ZENITH_ENGINE,
 } from "./core/cloud.ts";
-import { type LiveQueryFanout, localFanout, mongoFanout } from "./traits/realtime/fanout.ts";
+import {
+  liveQueryEventTtlMs,
+  type LiveQueryFanout,
+  localFanout,
+  mongoFanout,
+} from "./traits/realtime/fanout.ts";
 import {
   memoryRateLimitStore,
   mongoRateLimitStore,
@@ -126,6 +131,8 @@ export type {
   CloudMediaPublishRequest,
   CloudStreamEventRequest,
   CloudValidator,
+  ZenCloudRequest,
+  ZenEffectiveLicense,
 } from "./core/cloud.ts";
 // What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
 export { ZenithError, ZenithErrorCode } from "./core/errors.ts";
@@ -512,7 +519,9 @@ export async function createZenithApp(
     if (liveQueryServer?.useFanout) {
       const fanoutKind = liveQueryFanoutKind(config);
       await liveQueryServer.useFanout(
-        fanoutKind === "mongo" ? mongoFanout(appDb) : localFanout(),
+        fanoutKind === "mongo"
+          ? mongoFanout(appDb, { ttlMs: liveQueryEventTtlMs(config.liveQuery?.eventTtlSeconds) })
+          : localFanout(),
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
     }
@@ -561,6 +570,21 @@ export async function createZenithApp(
           "[ZenithBoot] account e-mails off: password reset and verification answer 501 (engineAuth.accountSocket, email, accountLinks).",
         );
       }
+      // Session handoff between webs: needs an engine-auth that mints sessions (account/session-issue).
+      const hm = userManager as unknown as {
+        configureHandoff?: (o: unknown) => void;
+        loadVerifier?: () => void;
+      };
+      if (config.engineAuth.handoff && config.engineAuth.accountSocket && hm.configureHandoff) {
+        hm.configureHandoff({ minter: new AccountSocketClient(config.engineAuth.accountSocket) });
+        console.log("[ZenithBoot] session handoff on (/account/handoff)");
+      } else if (config.engineAuth.handoff) {
+        console.warn(
+          "[ZenithBoot] ⚠️ engineAuth.handoff needs engineAuth.accountSocket: /account/handoff answers 501.",
+        );
+      }
+      // The token verifier loads on first use; production opens it now so a missing libzutool_auth stops the boot.
+      if (isProductionMode()) hm.loadVerifier?.();
       if (mail) {
         const app = ZenAppRegistry.get(config.appId) as { mailAdapter?: unknown } | undefined;
         if (app && !app.mailAdapter) app.mailAdapter = mail;

@@ -10,29 +10,35 @@
 
 ### Added
 
-- `Zen.Tenants.memberRole(tenantId, userId)` and `Zen.Tenants.members(tenantId, { role? })` for Cloud Code
-  (multiTenant piece): a user's stored role in a customer (or `null`) and a customer's members with username and
-  email, as the server; a clear error when the piece is off (Z28).
-- `Zen.Apps.define({ tenantRoles })`: a micro-app names the customer's roles its own way (`{ owner: "org_admin" }`).
-  In a request of that app `request.principal.tenantRole` arrives translated and `principal.tenantRoleRaw` keeps the
-  stored role; unknown roles pass unchanged. Translated by the licenses gate, after the tenant gate (Z37).
-- Scope `jobs:invoke` (every job) and `jobs:invoke:<job>` (one job): `POST /jobs/:jobName` accepts such an API key
-  besides the master key, so a timer elsewhere can run a job without it. Sessions, customers' keys and keys with
-  other scopes get 403 (119). Each job run with a key is logged (`job.invoked`). A granted scope now covers its
-  sub-levels (`jobs:invoke` covers `jobs:invoke:nightly`), and route parameters in a scope are percent-encoded so they
-  cannot name another sub-level (Z30).
-- Scope `keys:manage` (ADR-024): an API key that names it manages the app's keys on `/zen/api-keys` without the
-  master key. It follows the rules of a `*` key (sk, a real allowlist, 90 days at most); it only sees, revokes and
-  rotates the keys it minted, never rotates itself, and mints keys within its scopes, allowlist, rate and lifetime,
-  never `*`, `keys:*`, `keys:manage` or a customer's key; revoking it revokes what it minted. Every change and refusal
-  is audited (`key.manage_denied`). Scope `*` alone still cannot manage keys (Z35).
-- `zen api-keys --api-key [<key>]` (or `ZENITH_API_KEY` when there is no master key) sends an API key instead of the
-  master key; never both (Z35).
-- A `superadmin` (from `_Role`, never from identity-provider groups or token claims) acts in a customer it is not a
-  member of only when it asks with `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`, never with an API key. Its principal
-  says `operator: true` without a `tenantRole`, the customer's licences and suspension still apply, and every request,
-  allowed or refused, is audited (`tenant.act_as_operator`). It is metered apart (`operator:<id>`), never as the
-  customer's billable usage. Without the header nothing changes (Z7).
+### Changed
+
+- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope (`jobs:invoke:{jobName}`,
+  `keys:manage`) so the router lets such keys through; their handlers still refuse user sessions (403).
+- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and `keys:manage`.
+
+- Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
+  `/account/resetPassword`, `/account/verifyEmail`, `/account/email`), of the `requestPasswordReset` function and of
+  the handoff redeem no longer count every client in one shared bucket when the client address is unknown or belongs
+  to a proxy not in `trustedProxies`: such requests are refused with 503 (code 1) and a warning is logged once. Before,
+  one client could use up the limit for everyone. Deployments behind a proxy must list it in `trustedProxies`. The
+  request context gains `clientIpSource` (`socket`, `forwarded`, `relayed`, `unknown`), and Cloud Code requests
+  `ipSource`.
+- The `requestPasswordReset` function of the `authFunctions` piece now goes through the account flows, exactly as
+  `POST /requestPasswordReset` (the `beforePasswordResetRequest` trigger, the same limits, `{}` whether the address
+  has an account or not). Without the account flows configured it still answers 141 "not available".
+- engine-auth's token verifier (`libzutool_auth`) is opened the first time a token must be verified instead of when
+  `engineAuth` is configured, so a project (or a test) with `engineAuth` starts without the library (Z22). A bearer
+  token that cannot be verified is still refused (503). Production opens it at boot, so a missing library still stops
+  the server.
+
+- `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse query options (`where`, `order`,
+  `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, read preferences, `hint`, `explain`) with a 102 that
+  names them. A bare filter such as `Zen.DB.find("_License", { tenantId, app })` used to be ignored and matched every
+  row; put filters under `where`.
+- `Zen.DB.insert` sets `createdAt` and `updatedAt` (ISO strings, as the `/classes` CRUD); a given `createdAt` is
+  kept. `Zen.DB.update` and `Zen.DB.updateIf` set `updatedAt` and never write `createdAt`.
+- `Zen.DB.insert`, `update` and `updateIf` drop keys whose value is `undefined` (top level and nested plain
+  objects) instead of storing them as `null`; in an update the stored value is left alone.
 
 ### Security
 
@@ -50,11 +56,18 @@
   billed or counted against the customer's quota, with its own cap of 120 requests per minute. It is refused on the
   customer's own paths (`/t/:tenantId/…`).
 
-### Changed
+- The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
+  index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
+  collection wrapped around. MongoDB has no TTL index on a capped collection, so each replica prunes every minute.
 
-- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope (`jobs:invoke:{jobName}`,
-  `keys:manage`) so the router lets such keys through; their handlers still refuse user sessions (403).
-- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and `keys:manage`.
+### Documentation
+
+- Users: login and sign-up need engine-auth (503 without it) and sign-up needs an e-mail (Z26); the per-IP sign-up
+  limit (429, 155) and how to work with it in tests (Z29); users in tests without engine-auth.
+- Security: CORS as it is (preflight answered with `*`, headers on every response) and how to restrict origins at the
+  proxy (Z27).
+- `zen` and micro-apps: Deno's warnings about root-only fields in workspace members, and installing a `zen` younger
+  than 24 h (`--min-dep-age 0` or `minimumDependencyAge.exclude`) (Z33).
 
 ## [0.3.5] — 2026-12-09
 

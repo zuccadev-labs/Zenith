@@ -49,7 +49,7 @@ export interface AccountFlowsOptions {
 }
 
 /** A sliding window of attempts per key, in memory (per instance; engine-auth limits codes globally). */
-class Limiter {
+export class Limiter {
   #hits = new Map<string, number[]>();
   constructor(readonly max: number, readonly windowMs: number, readonly now: () => number) {}
   /** Counts one; false when over the limit. */

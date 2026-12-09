@@ -154,6 +154,32 @@ Deno.test({
 });
 
 Deno.test({
+  name: "livequery fan-out over MongoDB: expired events are deleted from the capped collection",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const client = new MongoClient(MONGO!);
+    await client.connect();
+    const db = client.db(`zenith_fanout_ttl_${Date.now()}`);
+    try {
+      const f = mongoFanout(db, { ttlMs: 30_000, log: () => {} });
+      await f.publish({ op: "create", className: "_User", object: { email: "a@b.c" } });
+      const col = db.collection("_LiveQueryEvent");
+      assert((await col.indexes()).some((i) => i.name === "t_1"), "index on t");
+      await col.updateMany({}, { $set: { t: new Date(Date.now() - 60_000) } });
+      await f.prune!();
+      await f.prune!();
+      const left = await col.find({}).toArray();
+      assertEquals(left.map((e) => e.op), ["init"], "only the fresh marker is left");
+    } finally {
+      await db.dropDatabase();
+      await client.close();
+    }
+  },
+});
+
+Deno.test({
   name:
     "livequery fan-out over MongoDB: a collection that exists and is not capped stops the start",
   ignore: !MONGO,

@@ -131,6 +131,10 @@ datos que las réplicas ya comparten.
 
 - `_LiveQueryEvent` es una colección _capped_ (de tamaño fijo) de 64 MiB que cada réplica lee con un cursor
   _tailable_ (que espera documentos nuevos); MongoDB borra sola las entradas más viejas.
+- Cada entrada lleva el objeto entero, con sus datos personales (un correo de `_User`, por ejemplo). Por eso solo
+  dura minutos: cada réplica borra cada minuto las de más de `liveQuery.eventTtlSeconds` (600 s, 10 minutos, por
+  defecto; 30 como mínimo). MongoDB no admite un índice TTL en una colección _capped_, así que el borrado lo hace el
+  motor, con un índice en `t`, la fecha de la entrada.
 - Cada réplica vuelve a filtrar con el CLP y el ACL de sus suscriptores.
 - Cuesta una inserción por escritura en las clases que se escriben, haya o no suscriptores.
 - Si ya existe una colección `_LiveQueryEvent` que no es _capped_, el arranque se detiene: bórrala o conviértela

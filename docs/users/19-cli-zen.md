@@ -20,6 +20,28 @@ zen --version          # también: zen version
 Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <comando>`. El paquete es
 `@zuccadev-labs/zenith-cli`, en JSR.
 
+### Una versión publicada hace menos de 24 horas
+
+Si el `deno.json` que Deno usa al instalar (el de tu proyecto o el del anfitrión de micro-apps) fija
+`minimumDependencyAge`, Deno no elige versiones más nuevas que esa edad: un `zen` publicado hoy no aparece y se queda
+el anterior. Para esa instalación:
+
+```bash
+# Sin edad mínima solo para este comando (Deno 2.9: la opción es inestable y se llama --min-dep-age)
+deno install -g -A --unstable-kv -n zen --min-dep-age 0 jsr:@zuccadev-labs/zenith-cli/zen
+```
+
+O, para no repetirlo, exclúyelo en ese `deno.json`:
+
+```jsonc
+"minimumDependencyAge": {
+  "age": "1440",
+  "exclude": ["jsr:@zuccadev-labs/zenith-cli", "jsr:@zuccadev-labs/zenith"]
+}
+```
+
+Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día: el CLI lo importa.
+
 ## Comandos
 
 | Comando                                                                                                            | Grupo         | Qué hace                                                                                                                                                          |
@@ -48,15 +70,16 @@ Sin instalar: `deno run -A --unstable-kv jsr:@zuccadev-labs/zenith-cli/zen <coma
 
 ### Variables de entorno
 
-| Variable            | Quién la lee                                                            | Por defecto                        |
-| ------------------- | ----------------------------------------------------------------------- | ---------------------------------- |
-| `ZENITH_SERVER_URL` | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>`   |
-| `ZENITH_PORT`       | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                             |
-| `ZENITH_APP_ID`     | Lo mismo                                                                | `my_app`                           |
-| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria si no hay la siguiente |
-| `ZENITH_API_KEY`    | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                            |
-| `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`      |
-| `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`      |
+| Variable            | Quién la lee                                                            | Por defecto                                             |
+| ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
+| `ZENITH_SERVER_URL` | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>`                        |
+| `ZENITH_PORT`       | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                                                  |
+| `ZENITH_HOSTNAME`   | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
+| `ZENITH_APP_ID`     | Lo mismo                                                                | `my_app`                                                |
+| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria si no hay la siguiente                      |
+| `ZENITH_API_KEY`    | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                                                 |
+| `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`                           |
+| `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`                           |
 
 Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
@@ -70,6 +93,14 @@ Usan la master key, que solo vale desde localhost. Sin `ZENITH_MASTER_KEY` y con
   `deno.lock`. `ZENITH_ENGINE=jsr` o `ZENITH_ENGINE=local` fuerzan uno u otro.
 - `zen dev` y `zen compile` lanzan Deno ellos mismos con `--unstable-kv`. La instalación de arriba lo lleva porque
   `zen` importa el motor, que usa Deno KV.
+- `zen dev` y el binario de `zen compile` escuchan en todas las interfaces (`0.0.0.0`) y en `port`. Para escuchar solo
+  en una, pon `hostname: "127.0.0.1"` en `zen.config.ts` o `ZENITH_HOSTNAME=127.0.0.1` en el entorno, que gana. El
+  binario lo lee al arrancar, así que la misma compilación sirve para los dos casos.
+- En un workspace de Deno (un anfitrión de micro-apps), Deno avisa
+  `"minimumDependencyAge" field can only be specified in the workspace root deno.json file.` por cada miembro cuyo
+  `deno.json` lleva `minimumDependencyAge`, `nodeModulesDir` o `unstable`. Es solo un aviso: esos campos de los
+  miembros no se aplican y mandan los del anfitrión
+  ([Varias micro-apps en un Zenith](./20-micro-apps.md#8-varias-micro-apps-en-un-zenith)).
 - `zen compile` genera `.zenith/entry.ts` y `.zenith/manifest.ts`, enlaza estáticamente `cloud/` y `plugins/` y
   ejecuta `deno compile` con `--mode=production` dentro del binario. El binario no incluye `.env`: `zen.config.ts`
   lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del entorno al arrancar.
