@@ -23,6 +23,7 @@ import { ensureDir } from "@std/fs/ensure-dir";
 import { expandGlob } from "@std/fs/expand-glob";
 import { basename, fromFileUrl, join, relative, resolve, toFileUrl } from "@std/path";
 import { commandTable, helpText } from "./commands/registry.ts";
+import { setDevRunner } from "./commands/deploy.ts";
 
 /** Version of this CLI. */
 export const VERSION = "0.4.5";
@@ -494,5 +495,7 @@ export async function main(argv: string[], binary = "zen"): Promise<number> {
     return 1;
   }
 }
+
+setDevRunner(runDevCommand);
 
 if (import.meta.main) Deno.exit(await main(Deno.args, "zen"));

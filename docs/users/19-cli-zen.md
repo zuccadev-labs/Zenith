@@ -81,10 +81,11 @@ Usan la master key, que solo vale desde localhost.
 
 ### `zen deploy`
 
-Los tres destinos compilan primero el binario en `./zenith-server`.
+Los tres destinos compilan primero el binario en `./zenith-server`, o en `--output <ruta>`.
 
 - **`--target local`** (por defecto): deja el binario y termina.
-- **`--target docker`**: ejecuta `docker build` con el `./Dockerfile` del proyecto, que `zen init` no crea. La
+- **`--target docker`**: ejecuta `docker build` con el `./Dockerfile` del proyecto, que `zen init` no crea; otro con
+  `--dockerfile <fichero>` y otro contexto con `--context <dir>` (por defecto, el proyecto). La
   imagen es `<registro>:<etiqueta>`: `--registry` (por defecto `registry.io/zenith`) y `--tag` (por defecto
   `latest`). Solo la sube con `--push`; si la subida falla, el comando falla.
 - **`--target k8s`**: escribe `k8s/zenith-deploy.yaml` en el namespace `--namespace` (por defecto `zenith`) y no lo
@@ -93,7 +94,7 @@ Los tres destinos compilan primero el binario en `./zenith-server`.
   Application-Id; las sirve `.zenith/entry.ts` y solo dicen si el proceso y su base responden. Lee `ZENITH_APP_ID`,
   `ZENITH_MASTER_KEY` y `ZENITH_DATABASE_URI` del secret `zenith-secrets` (claves `app-id`, `master-key` y
   `database-uri`), que hay que crear antes.
-- **`--dry-run`**: imprime el plan sin compilar.
+- **`--dry-run`**: imprime el plan sin compilar. `zen deploy --help` lista todas las opciones.
 
 ### `zen logs` y `zen migrate`
 
