@@ -540,7 +540,7 @@ services:
   # 8. OpenTelemetry
   # ──────────────────────────────────────────────────────────
   zenith-otel:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     container_name: zenith-otel
     ports:
       - "43170:4317"
