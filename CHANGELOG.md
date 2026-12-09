@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- `zen deploy` hung with any option, `--help` and `--dry-run` included ("Top-level await promise never resolved"):
+  it imported zen.ts, closing an import cycle through its top-level `await main()` (Z34). It now has `--help`,
+  `--output`, `--dockerfile` and `--context`.
+
 ## zen 0.4.5 — 2026-12-09
 
 ### Fixed

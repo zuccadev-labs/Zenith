@@ -8,20 +8,57 @@
  *   zen deploy --dry-run  → muestra el plan sin ejecutar
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { join } from "@std/path";
-import { runDevCommand } from "../zen.ts";
+import { join, resolve } from "@std/path";
 import { spinner } from "./_utils.ts";
+
+/**
+ * How `zen deploy` runs `zen compile`. zen.ts hands it over at load (setDevRunner): importing zen.ts from here closed
+ * an import cycle through its top-level `await main()`, and `zen deploy` hung even with --help (Z34).
+ */
+type DevRunner = (name: "init" | "dev" | "compile", args: string[]) => Promise<void>;
+let devRunner: DevRunner | undefined;
+export const setDevRunner = (r: DevRunner): void => {
+  devRunner = r;
+};
+const runDevCommand: DevRunner = async (name, args) => {
+  // Entered through mod.ts, zen.ts is not loaded yet: loading it now is safe (it is not mid-evaluation) and sets it.
+  if (!devRunner) await import("../zen.ts");
+  if (!devRunner) throw new Error("zen deploy: the zen compile runner is not set.");
+  return await devRunner(name, args);
+};
+
+const HELP = `zen deploy — compila el proyecto y lo despliega
+
+  zen deploy [--target local|docker|k8s] [opciones]
+
+  --target <t>        local (por defecto), docker (imagen) o k8s (manifiestos)
+  --output <ruta>     dónde dejar el binario (por defecto ./zenith-server)
+  --tag <tag>         etiqueta de la imagen (por defecto latest)
+  --registry <r>      repositorio de la imagen (docker)
+  --dockerfile <f>    Dockerfile (por defecto ./Dockerfile)
+  --context <dir>     contexto de docker build (por defecto el proyecto)
+  --push              sube la imagen tras construirla (docker)
+  --namespace <ns>    namespace de los manifiestos (k8s)
+  --dry-run           muestra el plan sin ejecutar nada
+  -h, --help          esta ayuda`;
 
 export async function run(args: string[]): Promise<void> {
   const parsed = parseArgs(args, {
-    string: ["target", "tag", "registry", "namespace"],
-    boolean: ["dry-run", "push"],
+    string: ["target", "tag", "registry", "namespace", "output", "dockerfile", "context"],
+    boolean: ["dry-run", "push", "help"],
+    alias: { h: "help" },
     default: { target: "local", tag: "latest" },
   });
+  if (parsed.help) {
+    console.log(HELP);
+    return;
+  }
 
   const cwd = Deno.cwd();
   const configPath = join(cwd, "zen.config.ts");
-  const outputBin = join(cwd, "zenith-server");
+  const outputBin = resolve(cwd, parsed.output ?? "zenith-server");
+  const dockerfile = resolve(cwd, parsed.dockerfile ?? "Dockerfile");
+  const context = resolve(cwd, parsed.context ?? ".");
   const dockerImage = `${parsed.registry ?? "registry.io/zenith"}:${parsed.tag}`;
 
   if (parsed["dry-run"]) {
@@ -30,7 +67,11 @@ export async function run(args: string[]): Promise<void> {
     console.log(`   Entry:      .zenith/entry.ts (el proyecto: zen.config.ts, cloud/, plugins/)`);
     console.log(`   Output:     ${outputBin}`);
     console.log(`   Target:     ${parsed.target}`);
-    if (parsed.target === "docker") console.log(`   Imagen:     ${dockerImage}`);
+    if (parsed.target === "docker") {
+      console.log(`   Imagen:     ${dockerImage}`);
+      console.log(`   Dockerfile: ${dockerfile}`);
+      console.log(`   Contexto:   ${context}`);
+    }
     console.log("\n   (--dry-run activo: no se ejecutó nada)");
     return;
   }
@@ -53,7 +94,7 @@ export async function run(args: string[]): Promise<void> {
   if (parsed.target === "docker") {
     const spin2 = spinner(`Construyendo imagen Docker ${dockerImage}...`);
     const dockerBuild = new Deno.Command("docker", {
-      args: ["build", "-t", dockerImage, "-f", join(cwd, "Dockerfile"), cwd],
+      args: ["build", "-t", dockerImage, "-f", dockerfile, context],
       stdout: "inherit",
       stderr: "inherit",
     });
