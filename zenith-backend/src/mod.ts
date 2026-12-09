@@ -66,6 +66,9 @@ import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bso
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
+import { AccountSocketClient } from "./traits/auth/account-client.ts";
+import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
+import type { EmailAdapter } from "./adapters/email/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import {
   _cloudCodeRegistry,
@@ -334,6 +337,23 @@ function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
  * @param config - ZenithConfig with appId, masterKey, databaseURI, features, topology, etc.
  * @returns Object with `engine` (composed EngineAPI) and `handler` (HTTP request handler or null)
  */
+/** The mail adapter of `config.email`: SES, or the adapter given. A bad one stops the boot. */
+async function mailAdapterFrom(e: NonNullable<ZenithConfig["email"]>): Promise<EmailAdapter> {
+  if (typeof e.adapter !== "string") return e.adapter;
+  if (e.adapter === "ses") {
+    if (!e.ses?.region) throw new Error("email.ses.region is required for the ses adapter.");
+    return createSesAdapter({
+      region: e.ses.region,
+      from: e.from,
+      ...(e.replyTo ? { replyTo: e.replyTo } : {}),
+      ...(e.ses.configurationSet ? { configurationSet: e.ses.configurationSet } : {}),
+    });
+  }
+  throw new Error(
+    `email.adapter: unknown adapter ${JSON.stringify(e.adapter)} (ses, or an EmailAdapter).`,
+  );
+}
+
 /** Two engine copies split `Zen` (see loadedEngineCopies): refuse to start instead of failing at run time. */
 function assertSingleEngineCopy(): void {
   const copies = loadedEngineCopies();
@@ -522,6 +542,29 @@ export async function createZenithApp(
       console.log(
         `[ZenithBoot] 🔐 engine-auth: issuer ${config.engineAuth.issuer}, audience ${config.engineAuth.audience}`,
       );
+      // Account e-mails: needs engine-auth's account socket, a mail adapter and the app's pages for the links.
+      const mail = config.email ? await mailAdapterFrom(config.email) : null;
+      const um = userManager as unknown as { configureAccount?: (o: unknown) => void };
+      if (config.engineAuth.accountSocket && mail && config.accountLinks && um.configureAccount) {
+        um.configureAccount({
+          api: new AccountSocketClient(config.engineAuth.accountSocket),
+          mail,
+          links: config.accountLinks,
+          appName: config.email?.appName ?? config.appId,
+          passwordMinLength: config.engineAuth.passwordMinLength,
+        });
+        console.log(
+          "[ZenithBoot] ✉️ account e-mails on (password reset, verification, sign-in changes)",
+        );
+      } else {
+        console.log(
+          "[ZenithBoot] account e-mails off: password reset and verification answer 501 (engineAuth.accountSocket, email, accountLinks).",
+        );
+      }
+      if (mail) {
+        const app = ZenAppRegistry.get(config.appId) as { mailAdapter?: unknown } | undefined;
+        if (app && !app.mailAdapter) app.mailAdapter = mail;
+      }
     } else {
       console.warn(
         "[ZenithBoot] ⚠️ engineAuth not configured: user routes answer 503, all requests are anonymous.",

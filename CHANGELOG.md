@@ -8,6 +8,16 @@
 
 ## Unreleased
 
+### Added
+
+- Account flows on engine-auth 0.1.5's local account API (`engineAuth.accountSocket`): `POST /requestPasswordReset`
+  and `POST /account/resetPassword`, `POST /verificationEmailRequest` and `POST /account/verifyEmail`, and for the
+  signed-in user `POST /account/password` and `POST /account/email` (both need the current password) and
+  `POST /account/username`. One-time codes travel only in the mailed link (the app's pages, `accountLinks`); answers
+  never reveal whether an address has an account; per-address and per-IP limits; a password reset ends every
+  session, a password change every other one. `Zen.Cloud.beforePasswordResetRequest` now runs.
+- Amazon SES mail adapter (`email: { adapter: "ses" }`), also behind `Zen.Cloud.sendEmail`.
+
 ### Fixed
 
 - `zen deploy` hung with any option, `--help` and `--dry-run` included ("Top-level await promise never resolved"):

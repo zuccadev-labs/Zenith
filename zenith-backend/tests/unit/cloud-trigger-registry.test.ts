@@ -13,7 +13,7 @@ Deno.test("Zen.Cloud.onLiveQueryEvent has its own key; it no longer replaces aft
   assertEquals(_cloudCodeRegistry.getTrigger("onLiveQueryEvent", "LiveQuery")?.handler, on);
 });
 
-Deno.test("Zen.Cloud: only beforePasswordResetRequest still warns that it does not run", () => {
+Deno.test("Zen.Cloud: no trigger warns that it does not run (beforePasswordResetRequest runs now)", () => {
   const warnings: string[] = [];
   const original = console.warn;
   console.warn = (...a: unknown[]) => void warnings.push(a.map(String).join(" "));
@@ -23,8 +23,8 @@ Deno.test("Zen.Cloud: only beforePasswordResetRequest still warns that it does n
     Zen.Cloud.onLiveQueryEvent(() => {});
     assertEquals(warnings, []);
     Zen.Cloud.beforePasswordResetRequest(() => {});
-    assertEquals(warnings.length, 1);
-    assert(warnings[0].includes("beforePasswordResetRequest"));
+    assertEquals(warnings, []);
+    assert(_cloudCodeRegistry.getTrigger("beforePasswordResetRequest", "_User"));
     assert(_cloudCodeRegistry.getTrigger("beforePublish", "MediaStream"));
     assert(_cloudCodeRegistry.getTrigger("onStreamEvent", "MediaStream"));
   } finally {

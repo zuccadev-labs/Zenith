@@ -18,9 +18,10 @@ Nada abierto. Lo que queda abajo no es un fallo del código de este repositorio:
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
-- **Recuperar la contraseña y verificar el correo** responden 501. El trigger `beforePasswordResetRequest` se
-  registra y avisa una vez en el log; correrá cuando exista el reseteo. `ZenithUser.verifyEmail` y
-  `ZenithUser.linkWith` del SDK están marcados como obsoletos y rechazan al momento con el código 108.
+- **Recuperar la contraseña, verificar el correo y cambiar los datos de acceso** funcionan desde engine-auth 0.1.5
+  (su API local de cuentas, `engineAuth.accountSocket`) con un proveedor de correo (`email`) y las páginas de la app
+  (`accountLinks`). Sin ellos responden 501. `ZenithUser.verifyEmail` y `ZenithUser.linkWith` del SDK siguen marcados
+  como obsoletos y rechazan al momento con el código 108.
 - **MFA** (TOTP y passkeys).
 - **Registrar solo con usuario y contraseña.** `POST /api/signup` de engine-auth exige `email` (con engine-auth
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
