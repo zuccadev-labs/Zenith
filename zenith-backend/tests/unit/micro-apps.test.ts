@@ -16,6 +16,8 @@ import { LicensesTrait } from "../../src/traits/licenses/licenses.trait.ts";
 import { McpTrait } from "../../src/traits/mcp/mcp.trait.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { Zen, ZenCloudError, ZENITH_ENGINE } from "../../src/core/cloud.ts";
+import { zenithContext } from "../../src/core/context.ts";
 import { fakeDb } from "./_fake_db.ts";
 
 const APP = "app1";
@@ -251,6 +253,37 @@ Deno.test("metering: API-key requests count per customer, micro-app, subject and
   const other =
     await (await e.call("GET", "/metering/usage?tenantId=globex", { headers: bearer(k) })).json();
   assertEquals(other.tenantId, "acme");
+  // Cloud Code reads the same numbers (Zen.Metering) and the licence in force (Zen.Apps.license).
+  const before = ZENITH_ENGINE.current;
+  ZENITH_ENGINE.current = e.traits;
+  try {
+    await zenithContext.run({ appId: APP } as never, async () => {
+      const month = usage.month;
+      const mine = await Zen.Metering.usage(month, { tenantId: "acme" });
+      // The usage reads above count too: compare the function's own row.
+      assertEquals(mine.byOperation["fn:memory_store"], usage.byOperation["fn:memory_store"]);
+      assertEquals(mine.tenantId, "acme");
+      assertEquals(Object.keys((await Zen.Metering.usage(month)).byTenant ?? {}), ["acme"]);
+      await assertRejectsCode(() => Zen.Metering.usage("2026-13"), 142);
+      const lic = await Zen.Apps.license("acme", "memory");
+      assertEquals([lic?.app, lic?.plan, lic?.status], ["memory", "starter", "active"]);
+      assertEquals(lic?.limits.requestsPerMonth, 3);
+      assertEquals(await Zen.Apps.license("globex", "memory"), null);
+    });
+    ZENITH_ENGINE.current = { db: e.db };
+    await assertRejectsCode(
+      () => Zen.Metering.usage("2026-12"),
+      undefined,
+      "metering piece is off",
+    );
+    await assertRejectsCode(
+      () => Zen.Apps.license("acme", "memory"),
+      undefined,
+      "licenses piece is off",
+    );
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
 });
 
 Deno.test("customers' keys: tenant:admin creates keys within its scopes, under the license's maxKeys and the app's keyPolicy; the last admin stays", async () => {
@@ -306,6 +339,61 @@ Deno.test("customers' keys: tenant:admin creates keys within its scopes, under t
     409,
   );
 });
+
+Deno.test("Zen.Keys: Cloud Code lists, creates and revokes a customer's keys with the routes' rules", async () => {
+  defineMemory();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  await e.call("POST", "/licenses", {
+    ...MASTER,
+    body: { tenantId: "acme", app: "memory", plan: "starter" },
+  });
+  await e.tenantKey("acme", ["tenant:admin", "functions:invoke"]);
+  const before = ZENITH_ENGINE.current;
+  ZENITH_ENGINE.current = e.traits;
+  try {
+    await zenithContext.run({ appId: APP } as never, async () => {
+      const { key, record } = await Zen.Keys.create("acme", {
+        name: "bot",
+        scopes: ["functions:invoke"],
+        metadata: { org: { userId: "u1" } },
+      });
+      assert(key.startsWith("sk_live_"));
+      assertEquals([record.tenantId, record.metadata?.org], ["acme", { userId: "u1" }]);
+      const list = await Zen.Keys.list("acme");
+      assertEquals(list.length, 2);
+      assert(list.every((k) => !("hash" in k)));
+      // The same rules as the routes, as Zen.Error with the Parse code.
+      for (
+        const [draft, code] of [
+          [{ name: "x", scopes: ["*"] }, 142],
+          [{ name: "x", metadata: { memory: { admin: true } } }, 119], // the app's keyPolicy
+          [{ name: "x" }, 119], // the licence's maxKeys (2)
+        ] as const
+      ) {
+        const err = await Zen.Keys.create("acme", draft as never).catch((x) => x);
+        assert(err instanceof ZenCloudError, String(err));
+        assertEquals(err.code, code);
+      }
+      await assertRejectsCode(() => Zen.Keys.create("nope", { name: "x" }), 101);
+      await Zen.Keys.revoke("acme", record.id);
+      assert((await Zen.Keys.list("acme")).find((k) => k.id === record.id)?.revokedAt);
+      const adminId = list.find((k) => k.scopes.includes("tenant:admin"))!.id;
+      await assertRejectsCode(() => Zen.Keys.revoke("acme", adminId), 119); // the last admin key stays
+    });
+    ZENITH_ENGINE.current = { db: e.db };
+    await assertRejectsCode(() => Zen.Keys.list("acme"), undefined, "multiTenant piece is off");
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
+});
+
+async function assertRejectsCode(fn: () => Promise<unknown>, code?: number, msg?: string) {
+  const err = await fn().then(() => null, (x) => x);
+  assert(err, "expected a rejection");
+  if (code !== undefined) assertEquals(err.code, code, err.message);
+  if (msg) assertStringIncludes(err.message, msg);
+}
 
 Deno.test("customers: a member's role in the chosen customer reaches req.principal.tenantRole", async () => {
   const e = await engine({ licenses: false, metering: false });

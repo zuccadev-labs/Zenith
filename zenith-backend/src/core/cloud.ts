@@ -1267,6 +1267,197 @@ export const ZenFederation = {
   },
 };
 
+// ─── Customers' keys (Zen.Keys) ─────────────────────────────
+
+/** A customer key as `Zen.Keys` lists it: never the hash nor the secret. */
+export interface ZenKeyRecord {
+  id: string;
+  name?: string;
+  tenantId?: string;
+  scopes: string[];
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+  expiresAt?: string;
+  revokedAt?: string;
+  [k: string]: unknown;
+}
+
+interface TenantKeysPiece {
+  list(appId: string, tenantId: string): Promise<ZenKeyRecord[]>;
+  create(
+    appId: string,
+    tenantId: string,
+    draft: {
+      name: string;
+      scopes?: string[];
+      metadata?: Record<string, unknown>;
+      expiresIn?: string;
+    },
+    by: { principal: { kind: "master" }; scopes: readonly ["*"]; createdBy: string },
+  ): Promise<{ key: string; record: ZenKeyRecord }>;
+  revoke(
+    appId: string,
+    tenantId: string,
+    keyId: string,
+    revokedBy: string,
+    reason: string,
+  ): Promise<void>;
+}
+
+const keysPiece = (): { keys: TenantKeysPiece; appId: string } => {
+  const engine = ZENITH_ENGINE.current;
+  const keys = (engine?.["tenantManager"] as { keys?: TenantKeysPiece } | undefined)?.keys;
+  if (!keys) {
+    throw new Error(
+      engine
+        ? "Zen.Keys: the multiTenant piece is off (features.multiTenant)."
+        : "Zen.Keys: the engine has not started yet.",
+    );
+  }
+  const appId = zenithContext.getStore()?.appId ?? Array.from(ZenAppRegistry.keys())[0];
+  if (!appId) throw new Error("Zen.Keys: no app to work on.");
+  return { keys, appId };
+};
+
+/** A refusal with its Parse code (`Zen.Error`), as `/t/:tenantId/keys` answers it. */
+const asZenError = (e: unknown): never => {
+  const err = e as { code?: number; message?: string };
+  if (typeof err?.code === "number") throw new ZenCloudError(err.code, err.message ?? "");
+  throw e;
+};
+
+/**
+ * A customer's API keys from Cloud Code, as the server itself (the master key): the rules of `/t/:tenantId/keys`
+ * apply (no `*`, the micro-apps' key policies, the licences' cap on active keys, the last `tenant:admin` key stays).
+ * Who may ask for what is the calling function's job: check the user's role in the tenant before calling.
+ * The secret comes back once, from `create`; never log it.
+ *
+ * @example
+ * const { key, record } = await Zen.Keys.create("acme", { name: "bot", scopes: ["functions:invoke"] });
+ * const keys = await Zen.Keys.list("acme");
+ * await Zen.Keys.revoke("acme", record.id);
+ */
+export const ZenKeys = {
+  list: async (tenantId: string): Promise<ZenKeyRecord[]> => {
+    const { keys, appId } = keysPiece();
+    return await keys.list(appId, tenantId).catch(asZenError);
+  },
+  create: async (
+    tenantId: string,
+    draft: {
+      name: string;
+      scopes?: string[];
+      metadata?: Record<string, unknown>;
+      expiresIn?: string;
+    },
+  ): Promise<{ key: string; record: ZenKeyRecord }> => {
+    const { keys, appId } = keysPiece();
+    return await keys.create(appId, tenantId, draft, {
+      principal: { kind: "master" },
+      scopes: ["*"],
+      createdBy: "cloud",
+    }).catch(asZenError);
+  },
+  revoke: async (
+    tenantId: string,
+    keyId: string,
+    reason = "revoked from Cloud Code",
+  ): Promise<void> => {
+    const { keys, appId } = keysPiece();
+    await keys.revoke(appId, tenantId, keyId, "cloud", reason).catch(asZenError);
+  },
+};
+
+// ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
+
+/** A piece of the engine for Cloud Code, or a clear error naming the feature that turns it on. */
+const enginePiece = <T>(api: string, name: string, feature: string): T => {
+  const engine = ZENITH_ENGINE.current;
+  const piece = engine?.[name] as T | undefined;
+  if (!piece) {
+    throw new Error(
+      engine
+        ? `${api}: the ${feature} piece is off (features.${feature}).`
+        : `${api}: the engine has not started yet.`,
+    );
+  }
+  return piece;
+};
+
+/** What a request of the micro-app sees (`request.license`): plan, status and effective limits. */
+export interface ZenEffectiveLicense {
+  app: string;
+  plan: string;
+  status: string;
+  limits: Record<string, unknown>;
+  expiresAt?: string;
+}
+
+/**
+ * `Zen.Apps`: declare micro-apps, and read a customer's licence of one (`license`): the licence in force with its
+ * effective limits (the plan's, then the licence's own), or null without one. Cached for 30 s, as the gate reads it.
+ *
+ * @example
+ * const lic = await Zen.Apps.license("acme", "memory"); // { app, plan, status, limits, expiresAt? } | null
+ */
+export const ZenAppsApi = {
+  define: ZenApps.define,
+  get: ZenApps.get,
+  list: ZenApps.list,
+  license: async (tenantId: string, app: string): Promise<ZenEffectiveLicense | null> => {
+    const lic = enginePiece<{
+      current(t: string, a: string): Promise<unknown>;
+      effective(l: unknown): ZenEffectiveLicense;
+    }>("Zen.Apps.license", "licenses", "licenses");
+    const l = await lic.current(tenantId, app);
+    return l ? lic.effective(l) : null;
+  },
+};
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/**
+ * `Zen.Metering.usage(month, { tenantId })`: a month's usage (`YYYY-MM`), as `GET /metering/usage` serves it to the
+ * master key: totals (billable = ok + error) and breakdowns by customer, micro-app, subject, operation and day.
+ * Without `tenantId`, every customer of the app. Who may read whose usage is the calling function's job.
+ */
+/** One row of a usage breakdown. */
+export interface ZenUsageCount {
+  ok: number;
+  error: number;
+  denied: number;
+}
+
+/** A month's usage, as `GET /metering/usage` serves it. */
+export interface ZenUsage {
+  month: string;
+  tenantId?: string;
+  totals: ZenUsageCount & { billable: number };
+  byTenant?: Record<string, ZenUsageCount>;
+  byMicroApp: Record<string, ZenUsageCount>;
+  bySubject: Record<string, ZenUsageCount>;
+  byOperation: Record<string, ZenUsageCount>;
+  byDay: Record<string, ZenUsageCount>;
+}
+
+export const ZenMetering: {
+  usage(month: string, opts?: { tenantId?: string }): Promise<ZenUsage>;
+} = {
+  usage: async (month: string, opts: { tenantId?: string } = {}): Promise<ZenUsage> => {
+    if (!MONTH.test(month)) throw new ZenCloudError(142, "month: YYYY-MM.");
+    const m = enginePiece<
+      { usage(appId: string, month: string, tenantId?: string): Promise<unknown> }
+    >(
+      "Zen.Metering",
+      "metering",
+      "metering",
+    );
+    const appId = zenithContext.getStore()?.appId ?? Array.from(ZenAppRegistry.keys())[0];
+    if (!appId) throw new Error("Zen.Metering: no app to work on.");
+    return await m.usage(appId, month, opts.tenantId) as ZenUsage;
+  },
+};
+
 // ─── Configuración Global (Zen.Config) ──────────────────────
 
 interface ParseConfigPiece {
@@ -1747,11 +1938,13 @@ export const Zen = {
   /** `new Zen.Error(code, message)`, as `Parse.Error`. */
   Error: ZenCloudError,
   /** Micro-apps this server sells (ADR-022); the licenses piece enforces them. */
-  Apps: ZenApps,
+  Apps: ZenAppsApi,
+  Metering: ZenMetering,
   /** External stores of micro-apps (ADR-022, externalStores piece). */
   Stores: ZenStores,
   DB: ZenDB,
   Config: ZenConfig,
+  Keys: ZenKeys,
   Federation: ZenFederation,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,

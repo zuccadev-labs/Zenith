@@ -275,6 +275,22 @@ await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, { masterKeyOnly
 Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que lo hace, y en las demás en 5
 segundos como mucho.
 
+## Claves, licencias y consumo de los clientes
+
+Con varias micro-apps y clientes ([Micro-apps](./20-micro-apps.md)), un panel propio puede gestionar desde Cloud Code
+lo mismo que las rutas de clientes, con sus mismas reglas:
+
+| Llamada                                                               | Qué hace                                                                        | Pieza         |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------- |
+| `Zen.Keys.create(tenantId, { name, scopes?, metadata?, expiresIn? })` | Crea una key del cliente; devuelve `{ key, record }` (el secreto, una sola vez) | `multiTenant` |
+| `Zen.Keys.list(tenantId)`                                             | Sus keys, sin hash ni secreto                                                   | `multiTenant` |
+| `Zen.Keys.revoke(tenantId, keyId)`                                    | Revoca una; la última con `tenant:admin` se queda                               | `multiTenant` |
+| `Zen.Apps.license(tenantId, app)`                                     | La licencia en vigor con sus límites efectivos, o `null`                        | `licenses`    |
+| `Zen.Metering.usage(month, { tenantId? })`                            | El consumo de un mes, como `GET /metering/usage`                                | `metering`    |
+
+Actúan como el servidor: quién puede hacer qué lo decide tu función antes de llamarlas. Un rechazo llega como
+`Zen.Error` con el código de Parse de la ruta (142, 119, 101).
+
 ## Relacionado
 
 - [Webhooks y hooks](./09-webhooks-y-hooks.md): que una URL externa resuelva una función o un trigger.
