@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+## [0.3.6] — 2026-12-09
+
+Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENITH_HOSTNAME`) and
+`@zuccadev-labs/zenith-client` 0.5.0 (account methods and session handoff).
+
 ### Added
 
 ### Changed
