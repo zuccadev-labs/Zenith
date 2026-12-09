@@ -56,6 +56,32 @@ proteger una función con `requireAnyUserRoles`.
 
 :::
 
+### Qué trae `req`
+
+El tipo es `ZenCloudRequest` (el mismo que `CloudFunctionRequest`), exportado por `@zuccadev-labs/zenith`:
+
+```ts
+import { Zen, type ZenCloudRequest } from "@zuccadev-labs/zenith";
+
+Zen.Cloud.define("quota", (req: ZenCloudRequest) => {
+  const max = Number(req.license?.limits.maxItems ?? 0);
+  return { tenant: req.tenantId, plan: req.license?.plan, max };
+}, { requireUser: true });
+```
+
+| Campo                  | Qué es                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `params`               | Los parámetros que manda el cliente                                                                       |
+| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                               |
+| `master`               | `true` si llama la master key o el acceso master                                                          |
+| `principal`            | Quién llama: `user` (con `roles`, `tenantId` y `tenantRole`), `apiKey`, `oauth` o `master`                |
+| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                  |
+| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`) |
+| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                        |
+
+`tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`, `member` por defecto). `license` falta
+fuera de una micro-app o sin la pieza `licenses`.
+
 ### Llamar a una función
 
 ```ts title="SDK"
@@ -254,6 +280,32 @@ await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 
 `find`, `findOne`, `insert`, `update`, `updateIf` y `delete` toman un tercer argumento con `useMasterKey` y
 `targetAppId` (otra app del mismo servidor). Sus escrituras avisan a LiveQuery.
+
+### La consulta de `find` y `findOne`
+
+`find` y `findOne` toman una consulta de Parse: el filtro va en `where`, y a su lado solo las opciones `order`,
+`limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, `readPreference`, `includeReadPreference`,
+`subqueryReadPreference`, `hint` y `explain`. Cualquier otra clave responde con un error 102 que la nombra:
+
+```ts
+await Zen.DB.find("_License", { where: { tenantId, app } }); // bien
+await Zen.DB.find("_License", { tenantId, app }); // ZenithError 102: «unknown query option(s) tenantId, app…»
+```
+
+:::caution
+
+Hasta la 0.3.5, un filtro fuera de `where` se ignoraba y la consulta devolvía todas las filas que el ACL dejaba leer;
+con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve esas claves a `where`.
+
+:::
+
+### Lo que `insert` y `update` escriben
+
+- `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de la escritura, en ISO. Un
+  `createdAt` que pasas tú se respeta (sirve para importar datos).
+- `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases.
+- Un campo con valor `undefined` no se escribe, ni arriba ni dentro de un objeto: no se guarda como `null`. En un
+  `update`, deja el valor que había. Para borrar un campo, usa `{ __op: "Delete" }`; para vaciarlo, `null`.
 
 :::caution
 

@@ -10,25 +10,6 @@
 
 ### Added
 
-- Session handoff between webs of the same user on different origins, without a token in a URL (Z36):
-  `POST /account/handoff {codeChallenge}` (with the Parse session) answers `{code, expiresIn}`, a one-time code (32
-  random bytes, base64url) valid 60 s, stored only as its SHA-256 in `_SessionHandoff`, bound to the user, the issuing
-  session and a mandatory PKCE S256 challenge (so a code is not a bearer: no login CSRF, a leaked code is useless);
-  `POST /account/handoff/redeem {code, codeVerifier}` answers like `/login`, with a new Parse session of its own.
-  Wrong, expired, reused or orphaned codes and wrong verifiers get the same 101 and spend the code; redemptions are
-  limited per IP (10 a minute, 155). A session without an engine-auth session id cannot hand off (403, 119). The new
-  session is minted by engine-auth 0.1.6's `account/session-issue` on the account socket (the parent is checked;
-  `account_disabled`, `unauthorized`, `invalid_grant`, `bad_args` → 101; client or infrastructure failures → 503);
-  if anything fails after it, the minted refresh token is revoked. Each handoff writes an audit line. Both routes
-  answer 501 until `engineAuth.handoff: true` (with `accountSocket`).
-- `@zuccadev-labs/zenith-client`: `ZenithUser.resetPassword(email, token, password)`,
-  `ZenithUser.verifyEmail(email, token)`, `ZenithUser.changePassword(current, next)`,
-  `ZenithUser.changeEmail(email, currentPassword)`, `ZenithUser.changeUsername(username)` over the `/account/*`
-  routes, and `ZenithUser.createHandoffVerifier()`, `ZenithUser.handoff(codeChallenge)` and
-  `ZenithUser.redeemHandoff(code, codeVerifier)`. `verifyEmail(token)` with one argument still rejects with 108.
-- `zen dev` and `zen compile` entries listen on `ZENITH_HOSTNAME`, else `hostname` in `zen.config.ts`, else every
-  interface as before (Z32).
-
 ### Changed
 
 - Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
@@ -45,6 +26,21 @@
   `engineAuth` is configured, so a project (or a test) with `engineAuth` starts without the library (Z22). A bearer
   token that cannot be verified is still refused (503). Production opens it at boot, so a missing library still stops
   the server.
+
+- `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse query options (`where`, `order`,
+  `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, read preferences, `hint`, `explain`) with a 102 that
+  names them. A bare filter such as `Zen.DB.find("_License", { tenantId, app })` used to be ignored and matched every
+  row; put filters under `where`.
+- `Zen.DB.insert` sets `createdAt` and `updatedAt` (ISO strings, as the `/classes` CRUD); a given `createdAt` is
+  kept. `Zen.DB.update` and `Zen.DB.updateIf` set `updatedAt` and never write `createdAt`.
+- `Zen.DB.insert`, `update` and `updateIf` drop keys whose value is `undefined` (top level and nested plain
+  objects) instead of storing them as `null`; in an update the stored value is left alone.
+
+### Security
+
+- The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
+  index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
+  collection wrapped around. MongoDB has no TTL index on a capped collection, so each replica prunes every minute.
 
 ### Documentation
 
