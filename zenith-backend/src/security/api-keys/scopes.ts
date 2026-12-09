@@ -14,12 +14,58 @@
  *   - hasScope(["data:read"], "data:read")→ true
  *   - hasScope(["data:read"], "data:write")→ false
  *
- * Un scope concedido cubre también sus subniveles (`jobs:invoke` cubre `jobs:invoke:nightly`), no al revés:
+ * Solo los scopes de HIERARCHICAL_SCOPES cubren sus subniveles (`jobs:invoke` cubre `jobs:invoke:nightly`), no al
+ * revés; un `data` suelto no cubre `data:delete`:
  *   - hasScope(["jobs:invoke"], "jobs:invoke:nightly") → true
  *   - hasScope(["jobs:invoke:nightly"], "jobs:invoke") → false
  */
 
 import type { ApiKeyScope } from "./types.ts";
+
+/** Scopes whose sub-levels they cover (`jobs:invoke` covers `jobs:invoke:<job>`). No other scope does. */
+export const HIERARCHICAL_SCOPES: ReadonlySet<string> = new Set(["jobs:invoke"]);
+
+/** Every scope a key may hold, besides `jobs:invoke:<job>`. */
+export const KNOWN_SCOPES: ReadonlySet<string> = new Set([
+  "*",
+  "admin:*",
+  "admin:read",
+  "admin:write",
+  "data:*",
+  "data:read",
+  "data:write",
+  "data:create",
+  "data:delete",
+  "users:*",
+  "users:read",
+  "users:write",
+  "functions:*",
+  "functions:invoke",
+  "functions:deploy",
+  "files:*",
+  "files:read",
+  "files:write",
+  "files:delete",
+  "push:*",
+  "push:send",
+  "analytics:read",
+  "webhooks:*",
+  "webhooks:read",
+  "webhooks:write",
+  "tenant:admin",
+  "jobs:*",
+  "jobs:invoke",
+  "keys:*",
+  "keys:manage",
+]);
+
+/** A job's own scope: letters, digits, `_`, `.`, `-` and `%` (route parameters are percent-encoded). */
+const JOB_SCOPE = /^jobs:invoke:[A-Za-z0-9_.%-]{1,128}$/;
+
+/** Whether `scope` is one a key may hold; the first unknown one of `scopes`, or undefined. */
+export function unknownScope(scopes: readonly string[]): string | undefined {
+  return scopes.find((s) => !KNOWN_SCOPES.has(s) && !JOB_SCOPE.test(s));
+}
 
 /**
  * Verifica si un set de scopes concedidos cubre un scope requerido.
@@ -28,8 +74,9 @@ export function hasScope(granted: readonly ApiKeyScope[], required: ApiKeyScope)
   for (const g of granted) {
     if (g === "*") return true;
     if (g === required) return true;
-    // A granted scope covers its sub-levels: `jobs:invoke` covers `jobs:invoke:<job>`.
-    if (required.startsWith(g + ":")) return true;
+    // Only a scope documented as hierarchical covers its sub-levels (`jobs:invoke` → `jobs:invoke:<job>`). For any
+    // other scope a bare `data` must never read as `data:delete`.
+    if (HIERARCHICAL_SCOPES.has(g) && required.startsWith(g + ":")) return true;
     if (g.endsWith(":*")) {
       const resource = g.slice(0, -2);
       if (required.startsWith(resource + ":") || required === resource) return true;

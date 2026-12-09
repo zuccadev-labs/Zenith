@@ -11,7 +11,7 @@ import { MICRO_APPS, translateTenantRole, ZenApps } from "../../src/core/micro-a
 import { ApiKeyManager } from "../../src/security/api-keys/manager.ts";
 import { InMemoryStore } from "../../src/security/api-keys/store.ts";
 import { apiKeyRoutes } from "../../src/security/api-keys/routes.ts";
-import { hasScope } from "../../src/security/api-keys/scopes.ts";
+import { hasScope, unknownScope } from "../../src/security/api-keys/scopes.ts";
 import {
   allowlistWithin,
   ApiKeyPolicyError,
@@ -19,7 +19,11 @@ import {
 } from "../../src/security/api-keys/policy.ts";
 import { TenantTrait } from "../../src/traits/tenant/tenant.trait.ts";
 import { LicensesTrait } from "../../src/traits/licenses/licenses.trait.ts";
-import { subjectOf } from "../../src/traits/metering/metering.trait.ts";
+import {
+  MeteringTrait,
+  OPERATOR_REQUESTS_PER_MINUTE,
+  subjectOf,
+} from "../../src/traits/metering/metering.trait.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { Zen, ZenCloud, ZenCloudError, ZENITH_ENGINE } from "../../src/core/cloud.ts";
 import { ZenithError } from "../../src/core/errors.ts";
@@ -530,9 +534,21 @@ Deno.test("operator: a superadmin acts in a customer only when it asks; every re
   });
   assertEquals((await ask("crm_who", "boss", OPT_IN)).value.status, 200);
 
-  // The operator's requests are not the customer's usage (nor its quota), as the master's are not.
-  assertEquals(subjectOf({ principal: p }), undefined);
+  // Metered under its own subject (operator-metering test below), never as the customer's user.
+  assertEquals(subjectOf({ principal: p }), "operator:boss");
   assertEquals(subjectOf({ principal: { kind: "user", userId: "boss2" } }), "user:boss2");
+
+  // The customer's own paths are for the customer's credentials, never the operator's.
+  for (const path of ["/t/acme/licenses", "/t/acme/keys"]) {
+    const r = await captured(() =>
+      e.call("GET", path, {
+        headers: OPT_IN,
+        ctx: { auth: { userId: "boss", roles: [] } },
+      })
+    );
+    assertEquals(r.value.status, 403, path);
+    assertEquals(events(r.lines, "tenant.act_as_operator")[0]?.["reason"], "tenant_path", path);
+  }
 
   // A suspended customer stays closed.
   await e.traits.tenant.updateTenant("acme", { status: "suspended" });
@@ -564,4 +580,196 @@ Deno.test("operator: never through an API key, and fails closed when roles canno
   );
   assertEquals(down.value.status, 403);
   assertEquals(events(down.lines, "tenant.act_as_operator")[0]["reason"], "roles_unavailable");
+});
+
+// ─── Security review fixes ────────────────────────────────────────────────────
+
+Deno.test("revocation is final: a revoked key within its rotation grace is refused; grace never skips expiry or IPs", async () => {
+  const store = new InMemoryStore();
+  const keys = new ApiKeyManager(store);
+  const make = (extra: Record<string, unknown> = {}) =>
+    keys.create({
+      appId: APP,
+      prefix: "sk",
+      env: "live",
+      scopes: ["data:read"],
+      name: "k",
+      createdBy: "test",
+      allowedIps: [IP],
+      expiresIn: "30d",
+      ...extra,
+    });
+  // Rotated, then revoked during the grace: refused, and the grace is cleared.
+  const a = await make();
+  await keys.rotate(a.record.id, { createdBy: "test", gracePeriodMs: 3_600_000 });
+  assertEquals((await keys.verify(a.plaintext, IP)).valid, true, "within grace");
+  await keys.revoke(a.record.id, "test", "leaked");
+  const revoked = await keys.verify(a.plaintext, IP);
+  assertEquals([revoked.valid, revoked.valid ? null : revoked.reason], [false, "revoked"]);
+  assertEquals((await store.get(a.record.id))!.rotationExpiresAt, undefined);
+
+  // The old key of a rotation, within grace, still answers to its allowlist and its expiry.
+  const b = await make();
+  await keys.rotate(b.record.id, { createdBy: "test", gracePeriodMs: 3_600_000 });
+  const far = await keys.verify(b.plaintext, "198.51.100.9");
+  assertEquals([far.valid, far.valid ? null : far.reason], [false, "ip_not_allowed"]);
+  await store.update(b.record.id, { expiresAt: new Date(Date.now() - 1000).toISOString() });
+  const old = await keys.verify(b.plaintext, IP);
+  assertEquals([old.valid, old.valid ? null : old.reason], [false, "expired"]);
+});
+
+Deno.test("keys:manage: the review's attack (mint, rotate with 720 h grace, revoke) leaves nothing usable", async () => {
+  const e = await engine();
+  const managerKey = await e.key(["keys:manage", "data:read"], {
+    allowedIps: [IP],
+    expiresIn: "2d",
+  });
+  const managerId = managerKey.split("_")[2];
+  const as = (path: string, body: unknown) =>
+    captured(() => e.call("POST", path, { key: managerKey, body }));
+  const child = (await as("/zen/api-keys", { name: "c", scopes: ["data:read"] })).value.body;
+  const rotated = (await as(`/zen/api-keys/${child.record.id}/rotate`, { graceHours: 720 })).value;
+  assertEquals(rotated.status, 201);
+  const manager = (await e.store.get(managerId))!;
+  const oldChild = (await e.store.get(child.record.id))!;
+  assert(
+    new Date(oldChild.rotationExpiresAt!) <= new Date(manager.expiresAt!),
+    "the grace never outlives the manager",
+  );
+  assertEquals((await as(`/zen/api-keys/${child.record.id}/revoke`, {})).value.status, 200);
+  const v = await e.keys.verify(child.key, IP);
+  assertEquals([v.valid, v.valid ? null : v.reason], [false, "revoked"]);
+  // A revoked manager manages nothing, even inside a rotation grace someone gave it.
+  await e.store.update(managerId, { rotationExpiresAt: inDays(1) });
+  await e.keys.revoke(managerId, "test", "leaked");
+  const after = (await captured(() => e.call("GET", "/zen/api-keys", { key: managerKey }))).value;
+  assertEquals(after.status, 401);
+});
+
+Deno.test("scopes: only jobs:invoke covers sub-levels; unknown scopes are refused with 142 on every path", async () => {
+  for (const bare of ["data", "users", "files", "functions", "keys"]) {
+    assert(!hasScope([bare as never], `${bare}:delete` as never), bare);
+  }
+  assert(!hasScope(["data:read" as never], "data:read:x" as never));
+  assert(hasScope(["jobs:invoke"], "jobs:invoke:nightly"));
+  assertEquals(unknownScope(["data:read", "jobs:invoke:nightly", "keys:manage"]), undefined);
+  assertEquals(unknownScope(["data:read", "data"]), "data");
+  assertEquals(unknownScope(["jobs:invoke:a:b"]), "jobs:invoke:a:b");
+
+  const e = await engine();
+  for (const scopes of [["data"], ["data:read", "made:up"], ["jobs:invoke:"]]) {
+    const r = await e.call("POST", "/zen/api-keys", { ...MASTER, body: { name: "x", scopes } });
+    assertEquals([r.status, r.body.code], [400, 142], scopes.join());
+  }
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const before = ZENITH_ENGINE.current;
+  ZENITH_ENGINE.current = e.traits;
+  try {
+    const err = await zenithContext.run(
+      { appId: APP } as never,
+      () => Zen.Keys.create("acme", { name: "x", scopes: ["data"] }).catch((x) => x),
+    );
+    assertEquals(err.code, 142);
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
+});
+
+Deno.test("metadata: a manager's goes under minted; internal fields never come from a client and cannot forge a cascade", async () => {
+  const e = await engine();
+  const managerKey = await e.key(["keys:manage", "data:read"], {
+    allowedIps: [IP],
+    expiresIn: "2d",
+  });
+  const managerId = managerKey.split("_")[2];
+  const child = (await captured(() =>
+    e.call("POST", "/zen/api-keys", {
+      key: managerKey,
+      body: { name: "c", scopes: ["data:read"], metadata: { org: 1, rotatedFrom: "XXXXXXXX" } },
+    })
+  )).value.body.record;
+  assertEquals(child.metadata, { minted: { org: 1 } });
+
+  // The master's metadata stays as given, without internal fields.
+  const victim = (await captured(() =>
+    e.call("POST", "/zen/api-keys", {
+      ...MASTER,
+      body: { name: "v", scopes: ["data:read"], metadata: { org: 2, rotatedFrom: managerId } },
+    })
+  )).value.body.record;
+  assertEquals(victim.metadata, { org: 2 });
+
+  // A record whose metadata claims to come from the manager by rotation (older data): revoking it does not take
+  // the manager's keys, because the manager's record does not point back at it.
+  await e.store.update(victim.id, { metadata: { rotatedFrom: managerId } });
+  await e.keys.revoke(victim.id, "test", "x");
+  assert(!(await e.store.get(child.id))!.revokedAt, "no forged cascade");
+});
+
+Deno.test("keys:manage: the minted-keys cap holds when creations race", async () => {
+  const e = await engine();
+  const managerKey = await e.key(["keys:manage", "data:read"], {
+    allowedIps: [IP],
+    expiresIn: "2d",
+  });
+  const managerId = managerKey.split("_")[2];
+  // 99 already minted, then 5 at once: at most 100 stay active.
+  for (let i = 0; i < 99; i++) {
+    await e.keys.create({
+      appId: APP,
+      prefix: "sk",
+      env: "live",
+      scopes: ["data:read"],
+      name: `m${i}`,
+      createdBy: `manager:${managerId}`,
+      allowedIps: [IP],
+      expiresIn: "1d",
+    });
+  }
+  await captured(() =>
+    Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        e.call("POST", "/zen/api-keys", {
+          key: managerKey,
+          body: { name: `r${i}`, scopes: ["data:read"] },
+        })),
+    )
+  );
+  const activeMinted = (await e.store.listByApp(APP)).filter((k) =>
+    k.createdBy === `manager:${managerId}` && !k.revokedAt
+  );
+  assert(activeMinted.length <= 100, String(activeMinted.length));
+});
+
+Deno.test("operator metering: its own subject, never billed nor against the customer's quota, with a per-minute cap", async () => {
+  const db = fakeDb();
+  // deno-lint-ignore no-explicit-any
+  const t = (MeteringTrait as any).create({ traits: { db } });
+  t.metering.setQuotaPolicy(() => 1); // the customer may make 1 request a month and 1 a minute
+  const gate = t["metering-gate"];
+  const g = (principal: Record<string, unknown>) => ({
+    req: new Request("http://localhost/functions/f", { method: "POST" }),
+    ctx: { appId: APP, tenantId: "acme", principal },
+    route: { method: "POST", path: "/functions/:functionName", access: "public" },
+    functionName: "f",
+  });
+  const op = g({ kind: "user", userId: "boss", operator: true, tenantId: "acme" });
+  let cut: Response | undefined;
+  for (let i = 0; i <= OPERATOR_REQUESTS_PER_MINUTE; i++) {
+    cut = await gate.before(op);
+    if (i < OPERATOR_REQUESTS_PER_MINUTE) {
+      assertEquals(cut, undefined, `request ${i + 1}: the customer's quota does not apply`);
+      gate.after(op, { status: 200, result: "ok", durationMs: 1 });
+    }
+  }
+  assertEquals(cut?.status, 429, "over its own per-minute cap");
+  // The customer is untouched by the operator's requests.
+  const customer = g({ kind: "user", userId: "u1", tenantId: "acme" });
+  assertEquals(await gate.before(customer), undefined);
+  const usage = await t.metering.usage(APP, new Date().toISOString().slice(0, 7), "acme");
+  assertEquals(usage.totals.operator, OPERATOR_REQUESTS_PER_MINUTE);
+  assertEquals(usage.totals.billable, 0);
+  assertEquals(usage.bySubject["operator:boss"].ok, OPERATOR_REQUESTS_PER_MINUTE);
+  const csv: string = await t.metering.csv(APP, new Date().toISOString().slice(0, 7));
+  assert(csv.split("\n").some((l) => l.includes("operator:boss") && l.endsWith(",0")));
 });

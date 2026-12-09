@@ -1478,7 +1478,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /**
  * `Zen.Metering.usage(month, { tenantId })`: a month's usage (`YYYY-MM`), as `GET /metering/usage` serves it to the
- * master key: totals (billable = ok + error) and breakdowns by customer, micro-app, subject, operation and day.
+ * master key: totals (billable = ok + error, without the operator's requests) and breakdowns by customer, micro-app, subject, operation and day.
  * Without `tenantId`, every customer of the app. Who may read whose usage is the calling function's job.
  */
 /** One row of a usage breakdown. */
@@ -1492,7 +1492,10 @@ export interface ZenUsageCount {
 export interface ZenUsage {
   month: string;
   tenantId?: string;
-  totals: ZenUsageCount & { billable: number };
+  totals: ZenUsageCount & {
+    billable: number; /** Requests of the operator acting in customers: counted, not billed. */
+    operator?: number;
+  };
   byTenant?: Record<string, ZenUsageCount>;
   byMicroApp: Record<string, ZenUsageCount>;
   bySubject: Record<string, ZenUsageCount>;

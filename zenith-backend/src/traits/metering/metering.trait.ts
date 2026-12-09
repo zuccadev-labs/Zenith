@@ -4,7 +4,8 @@
  * - **What counts:** every request that reaches a route, except with master access: signed-in users, API keys and
  *   customers' OAuth tokens. One counter per app, customer, micro-app, subject (`user:<id>`, `key:<id>`,
  *   `oauth:<sub>`), operation (`fn:<name>` or `METHOD /route/:template`) and UTC day, split into `ok`, `error` and
- *   `denied` (gates.ts, classify). Billable is `ok` + `error`.
+ *   `denied` (gates.ts, classify). Billable is `ok` + `error`. A superadmin acting in a customer counts as
+ *   `operator:<id>`: shown, never billed, outside the customer's quotas, with its own per-minute cap.
  * - **Where:** `_UsageDay`, one document per counter. Counts go to an in-memory buffer and are written every 10 s
  *   with atomic increments, so replicas add to the same documents; nothing waits on the database during a request.
  * - **Quotas:** `setQuotaPolicy` (the licenses piece installs one) gives `requestsPerMonth` and
@@ -60,13 +61,22 @@ const NONE = "-";
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7);
 
-/** The subject of a principal: `user:<id>`, `key:<id>` or `oauth:<sub>`; undefined for master and anonymous. */
+/** Requests per minute an operator may make while acting in customers, whatever the customers' licences. */
+export const OPERATOR_REQUESTS_PER_MINUTE = 120;
+
+/** Whether a subject is the operator acting in a customer: counted, never billed nor against the customer's quota. */
+export const isOperatorSubject = (subject: string): boolean => subject.startsWith("operator:");
+
+/**
+ * The subject of a principal: `user:<id>`, `key:<id>`, `oauth:<sub>`, or `operator:<id>` for a superadmin acting
+ * in a customer; undefined for master and anonymous.
+ */
 // deno-lint-ignore no-explicit-any
 export function subjectOf(ctx: any): string | undefined {
   const p = ctx?.principal;
   if (!p || p.kind === "master") return undefined;
-  // The operator acting in a customer (Zen-Act-As-Operator) is not the customer's usage, as the master is not.
-  if (p.kind === "user") return p.operator ? undefined : `user:${p.userId}`;
+  // The operator acting in a customer (Zen-Act-As-Operator) is recorded under its own subject, never billed.
+  if (p.kind === "user") return p.operator ? `operator:${p.userId}` : `user:${p.userId}`;
   if (p.kind === "apiKey") return `key:${p.keyId}`;
   if (p.kind === "oauth") return `oauth:${p.sub}`;
   return undefined;
@@ -127,12 +137,14 @@ export const MeteringTrait = createTraitDescriptor({
           limit: 100_000,
         });
         let total = 0;
-        for (const r of rows) total += (r.ok ?? 0) + (r.error ?? 0);
+        for (const r of rows) {
+          if (!isOperatorSubject(String(r.subject ?? ""))) total += (r.ok ?? 0) + (r.error ?? 0);
+        }
         // What this process counted before the read is in the buffer, not yet in the rows.
         for (const c of buffer.values()) {
           if (
             c.appId === appId && c.tenantId === tenantId && c.microApp === microApp &&
-            c.day.startsWith(month)
+            c.day.startsWith(month) && !isOperatorSubject(c.subject)
           ) total += c.ok + c.error;
         }
         monthTotals.set(key, total);
@@ -145,7 +157,7 @@ export const MeteringTrait = createTraitDescriptor({
       const row = buffer.get(key) ?? { ...c, ok: 0, error: 0, denied: 0 };
       row[result]++;
       buffer.set(key, row);
-      if (result !== "denied") {
+      if (result !== "denied" && !isOperatorSubject(c.subject)) {
         const mk = monthKey(c.appId, c.tenantId, c.microApp, c.day.slice(0, 7));
         if (monthTotals.has(mk)) monthTotals.set(mk, monthTotals.get(mk)! + 1);
       }
@@ -201,14 +213,45 @@ export const MeteringTrait = createTraitDescriptor({
         headers: { "content-type": "application/json", "Retry-After": String(retryAfter) },
       });
 
+    /** Per-minute counts of operators when there is no shared ratelimit store (per process). */
+    const operatorWindows = new Map<string, { start: number; n: number }>();
+    const operatorHit = async (key: string): Promise<number> => {
+      const store = deps.traits["ratelimit"]?.store;
+      if (store?.hit) return await store.hit(key, 60_000);
+      const now = cfg.now();
+      const w = operatorWindows.get(key);
+      if (!w || now - w.start >= 60_000) {
+        operatorWindows.set(key, { start: now, n: 1 });
+        return 1;
+      }
+      return ++w.n;
+    };
+
     const gate: RequestGate = {
       order: 200,
       async before(g) {
-        if (!policy) return;
         const subject = subjectOf(g.ctx);
         const tenantId = g.ctx.tenantId;
         if (!subject || !tenantId) return;
         const appId = String(g.ctx.appId ?? "");
+        // The operator: its own per-minute cap, never the customer's quotas.
+        if (isOperatorSubject(subject)) {
+          try {
+            if (
+              (await operatorHit(`meter:operator:${appId}:${subject}`)) >
+                OPERATOR_REQUESTS_PER_MINUTE
+            ) {
+              return tooMany(
+                `Operator rate limit of ${OPERATOR_REQUESTS_PER_MINUTE} requests per minute reached.`,
+                60,
+              );
+            }
+          } catch (e) {
+            console.warn(`[metering] operator rate check failed: ${(e as Error).message}`);
+          }
+          return;
+        }
+        if (!policy) return;
         const microApp = g.ctx.microApp ?? NONE;
         const q = { appId, tenantId, microApp: g.ctx.microApp, subject };
         try {
@@ -260,7 +303,7 @@ export const MeteringTrait = createTraitDescriptor({
       const where: Record<string, unknown> = { appId, month };
       if (tenantId) where.tenantId = tenantId;
       const rows = await db.find(USAGE_DAY_CLASS, where, { limit: 100_000, order: "day" });
-      const totals = { ok: 0, error: 0, denied: 0, billable: 0 };
+      const totals = { ok: 0, error: 0, denied: 0, billable: 0, operator: 0 };
       const by = (field: string) => {
         const out: Record<string, { ok: number; error: number; denied: number }> = {};
         for (const r of rows) {
@@ -276,12 +319,18 @@ export const MeteringTrait = createTraitDescriptor({
         totals.ok += r.ok ?? 0;
         totals.error += r.error ?? 0;
         totals.denied += r.denied ?? 0;
+        // The operator's requests are counted and shown (bySubject, operator) but never billed.
+        if (isOperatorSubject(String(r.subject ?? ""))) {
+          totals.operator += (r.ok ?? 0) + (r.error ?? 0);
+        }
       }
-      totals.billable = totals.ok + totals.error;
+      totals.billable = totals.ok + totals.error - totals.operator;
+      const { operator, ...plain } = totals;
       return {
         month,
         ...(tenantId ? { tenantId } : {}),
-        totals,
+        // `operator` only when there is any: the shape of a month without the operator is unchanged.
+        totals: operator ? totals : plain,
         byTenant: tenantId ? undefined : by("tenantId"),
         byMicroApp: by("microApp"),
         bySubject: by("subject"),
@@ -319,7 +368,7 @@ export const MeteringTrait = createTraitDescriptor({
             r.ok ?? 0,
             r.error ?? 0,
             r.denied ?? 0,
-            (r.ok ?? 0) + (r.error ?? 0),
+            isOperatorSubject(String(r.subject ?? "")) ? 0 : (r.ok ?? 0) + (r.error ?? 0),
           ].map(csvCell).join(","),
         );
       }

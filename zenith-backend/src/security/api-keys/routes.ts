@@ -28,6 +28,7 @@ import {
   hasScope,
   KEYS_MANAGE_SCOPE,
   managesKeys,
+  unknownScope,
 } from "./scopes.ts";
 import { allowlistWithin, ApiKeyPolicyError } from "./policy.ts";
 import { audit } from "./audit.ts";
@@ -100,6 +101,22 @@ const actorId = (m: Manager) => (m.kind === "master" ? "master" : `key:${m.rec.i
 /** `createdBy` of what a manager mints: revoking the manager revokes these (manager.ts, revokeMinted). */
 const mintedBy = (m: Manager) => (m.kind === "master" ? "master" : `manager:${m.rec.id}`);
 
+/** Metadata fields only the server writes (manager.ts, rotate); a client never sets them. */
+export const INTERNAL_METADATA = ["rotatedFrom"] as const;
+
+/**
+ * What a client's metadata becomes. The master's is kept, without internal fields. A `keys:manage` key's goes under
+ * `minted`, so a micro-app reading `principal.metadata` never takes a manager's free text for the operator's.
+ */
+export function clientMetadata(
+  m: { kind: "master" | "key" },
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const clean = { ...raw };
+  for (const k of INTERNAL_METADATA) delete clean[k];
+  return m.kind === "master" ? clean : { minted: clean };
+}
+
 /** Routes to mount (`user` with scope `keys:manage`: the handlers decide who manages, see the module doc). */
 export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKeyStore) {
   /** A refusal of a manager key, audited; the master's refusals are plain 400s. */
@@ -131,8 +148,17 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
       if (!rec!.expiresAt || !rec!.allowedIps?.length) {
         deny("This key lacks the expiry or allowedIps a key manager needs.");
       }
+      // Defense in depth (verify already refuses these): a revoked or expired manager manages nothing.
+      const now = Date.now();
+      if (rec!.revokedAt) deny("This key is revoked.");
+      // Its effective end: its expiry, or the end of its rotation grace if that comes first. What it mints and
+      // every grace it grants are bounded by this.
+      const ends = [rec!.expiresAt!, rec!.rotationExpiresAt].filter((d): d is string => !!d)
+        .map((d) => new Date(d).getTime());
+      const until = Math.min(...ends);
+      if (!(until > now)) deny("This key has expired.");
       const { hash: _h, ...safe } = rec!;
-      return { kind: "key", rec: safe, clientIp };
+      return { kind: "key", rec: { ...safe, expiresAt: new Date(until).toISOString() }, clientIp };
     }
     if (ctx?.masterKey === true) return { kind: "master" };
     throw forbidden(
@@ -244,6 +270,14 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
         if (
           !Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => typeof s !== "string")
         ) throw bad("scopes: a non-empty list.");
+        const unknown = unknownScope(scopes);
+        if (unknown !== undefined) {
+          throw new ZenithError(
+            ZenithErrorCode.VALIDATION_ERROR,
+            `Unknown scope ${JSON.stringify(unknown)}.`,
+            400,
+          );
+        }
         if (
           b.requestsPerMinute !== undefined &&
           !(Number.isInteger(b.requestsPerMinute) && b.requestsPerMinute > 0)
@@ -283,11 +317,22 @@ export function apiKeyRoutes(appId: string, manager: ApiKeyManager, store: ApiKe
           env,
           scopes,
           ...(b.tenantId && m.kind === "master" ? { tenantId: b.tenantId } : {}),
-          ...(b.metadata ? { metadata: b.metadata } : {}),
+          ...(b.metadata ? { metadata: clientMetadata(m, b.metadata) } : {}),
           name: b.name.trim(),
           createdBy: mintedBy(m),
           ...limits,
         });
+        // The cap, race-safe across requests and replicas: counted again once the key exists. Parallel creations
+        // past the cap each see the others and undo their own key (they may all undo; none slips through).
+        if (m.kind === "key") {
+          const mine = (await store.listByApp(appId)).filter((k) =>
+            k.createdBy === mintedBy(m) && active(k)
+          );
+          if (mine.length > MAX_MINTED_KEYS) {
+            await manager.revoke(created.record.id, actorId(m), "over the minted-keys cap");
+            refuse(m, "create", `A key manager may have ${MAX_MINTED_KEYS} active keys at most.`);
+          }
+        }
         await audit.created(created.record as ApiKeyRecord, actorId(m)).catch(() => {});
         // The plaintext is shown once; only its hash is stored.
         return json({ key: created.plaintext, record: created.record }, 201);

@@ -244,11 +244,10 @@ export class ApiKeyManager {
       this.store.upgradeHash(parsed.id, record.hash, upgraded).catch(() => {});
     }
 
+    // A revocation is final. Before, a key revoked after being rotated kept working until its rotation grace ended,
+    // skipping its expiry and its IP allowlist. Rotation grace is only `rotationExpiresAt` on the old key of a
+    // rotation, which is never revoked, and it goes through every check below.
     if (record.revokedAt) {
-      // Si la key fue rotada, el periodo de gracia permite el uso temporal
-      if (record.rotationExpiresAt && new Date(record.rotationExpiresAt) > new Date()) {
-        return { valid: true, key: record };
-      }
       return { valid: false, reason: "revoked", keyId: parsed.id };
     }
 
@@ -279,10 +278,12 @@ export class ApiKeyManager {
    * Revoca una key inmediatamente.
    */
   async revoke(id: string, revokedBy: string, reason: string): Promise<void> {
+    // A revocation ends any rotation grace too (rotationExpiresAt cleared).
     await this.store.update(id, {
       revokedAt: new Date().toISOString(),
       revokedBy,
       revokedReason: reason,
+      rotationExpiresAt: undefined,
     });
     await this.revokeMinted(id, revokedBy);
   }
@@ -295,11 +296,17 @@ export class ApiKeyManager {
     const rec = await this.store.get(id);
     if (!rec) return;
     // The manager and the keys it was rotated from (metadata.rotatedFrom), a few levels back.
+    // A link counts only if the older record agrees: the server writes `rotatedFrom: <new id>` on the old key when it
+    // rotates it, so a forged `metadata.rotatedFrom` (metadata comes from clients) cannot drag another key's keys in.
     const managers = new Set<string>([id]);
-    let prev = rec.metadata?.rotatedFrom;
-    for (let i = 0; i < 16 && typeof prev === "string" && !managers.has(prev); i++) {
-      managers.add(prev);
-      prev = (await this.store.get(prev))?.metadata?.rotatedFrom;
+    let current = rec;
+    for (let i = 0; i < 16; i++) {
+      const prevId = current.metadata?.rotatedFrom;
+      if (typeof prevId !== "string" || managers.has(prevId)) break;
+      const prev = await this.store.get(prevId);
+      if (!prev || prev.appId !== rec.appId || prev.rotatedFrom !== current.id) break;
+      managers.add(prevId);
+      current = prev;
     }
     const minted = (await this.store.listByApp(rec.appId)).filter((k) =>
       !k.revokedAt && k.createdBy.startsWith("manager:") &&
@@ -310,6 +317,7 @@ export class ApiKeyManager {
         revokedAt: new Date().toISOString(),
         revokedBy,
         revokedReason: `minted by revoked key ${id}`,
+        rotationExpiresAt: undefined,
       });
     }
   }
@@ -358,7 +366,11 @@ export class ApiKeyManager {
       ...(old.tenantId ? { tenantId: old.tenantId } : {}),
     });
 
-    const grace = opts.gracePeriodMs ?? 24 * 60 * 60 * 1000; // 24h
+    let grace = opts.gracePeriodMs ?? 24 * 60 * 60 * 1000; // 24h
+    // The old key's grace never outlives the bound either (a manager's own expiry).
+    if (opts.maxExpiresAt) {
+      grace = Math.max(0, Math.min(grace, new Date(opts.maxExpiresAt).getTime() - Date.now()));
+    }
     await this.store.update(oldId, {
       rotatedFrom: newKey.record.id,
       rotationExpiresAt: new Date(Date.now() + grace).toISOString(),

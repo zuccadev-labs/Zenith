@@ -34,10 +34,28 @@ Un scope nuevo, `keys:manage` (y `keys:*`), abre `/zen/api-keys` a una API key. 
 - Sin `tenantId`. Las keys de un cliente pasan por `/t/:tenantId/keys` o `Zen.Keys`, con el `keyPolicy` de las
   micro-apps y el tope de licencias.
 - `allowedIps` dentro de la suya (por defecto, la suya); límite por minuto no mayor; caducidad no posterior (por
-  defecto, la suya). Rotar una de sus keys tampoco pasa de su caducidad.
+  defecto, la suya). Rotar una de sus keys tampoco pasa de su caducidad, ni la key nueva ni el periodo de gracia de
+  la vieja. Si la gestora está en su propia gracia de rotación, su fin cuenta como su caducidad.
+- Su `metadata` va bajo `metadata.minted`; ningún cliente escribe `rotatedFrom`, que es del servidor.
 - `createdBy: manager:<id>`. Revocar la key gestora revoca lo que creó, también lo que crearon las keys de las que
-  viene por rotación (`metadata.rotatedFrom`).
-- 100 keys activas como máximo.
+  viene por rotación. Un eslabón de esa cadena cuenta solo si el registro anterior lo confirma (`rotatedFrom` del
+  registro, que escribe el servidor), así que un `metadata.rotatedFrom` falso no arrastra las keys de otra.
+- 100 keys activas como máximo. Se vuelve a contar después de crear: si altas simultáneas pasan del tope, la que
+  sobra se revoca.
+
+### Revocar es definitivo
+
+Una revisión de seguridad del 2026-12-09 encontró que `verify()` daba por buena una key revocada mientras durara su
+gracia de rotación, sin mirar su caducidad ni su lista de IP. Con `keys:manage` eso se podía explotar: crear una
+key, rotarla con 720 h de gracia y revocarla dejaba la vieja usable 30 días desde cualquier IP. Ahora una key
+revocada no vale nunca, `revoke` borra `rotationExpiresAt`, la gracia solo cuenta en la key vieja de una rotación y
+pasa por todas las comprobaciones.
+
+### Scopes con nombre conocido
+
+`hasScope` solo trata como jerárquico `jobs:invoke`. Al crear una key, por cualquier camino, un scope que no está en
+`KNOWN_SCOPES` ni es `jobs:invoke:<job>` responde 142. Antes no se validaban los nombres: una key creada con la
+master key puede tener scopes sueltos (`data`), que no cubrían nada y siguen sin cubrir nada.
 
 ### Solo ve y toca lo suyo
 
@@ -71,7 +89,9 @@ responde 403.
 
 - **`tests/unit/tenant-access.test.ts`:** la política de `keys:manage`, `policy_missing`, los rechazos (`*` sola,
   otro scope, sesión, anónimo), cada límite de lo que crea con su línea de auditoría, que solo ve lo suyo, que no se
-  rota a sí misma y que revocarla revoca lo que creó.
+  rota a sí misma, que revocarla revoca lo que creó, el ataque de la revisión (crear, rotar con 720 h, revocar), la
+  revocación definitiva, los scopes desconocidos, `metadata.minted`, la cascada falsa y el tope con altas
+  simultáneas.
 - **`zenith-cli/tests/cli.test.ts`:** `--api-key` y `ZENITH_API_KEY`, sin mandar nunca las dos credenciales.
 
 ## Lo que no he comprobado
@@ -79,6 +99,10 @@ responde 403.
 - Una key gestora contra MongoDB de punta a punta: `tests/integration/api-keys-http.test.ts` pasa con este cambio
   (la key `*` sigue sin gestionar keys), pero no tiene un caso de `keys:manage`. La revocación en cascada recorre
   `listByApp`, una consulta por app; con miles de keys en una app no he medido su coste.
+- El tope de 100 con altas simultáneas en varias réplicas contra MongoDB: la prueba es en memoria. El recuento
+  posterior es correcto entre réplicas, pero si varias se pasan a la vez pueden revocar todas la suya (se queda por
+  debajo del tope, nunca por encima).
+- `$unset` de `rotationExpiresAt` en MongoDB (`store.update` con un campo `undefined`) no tiene prueba propia.
 
 ## Referencias
 

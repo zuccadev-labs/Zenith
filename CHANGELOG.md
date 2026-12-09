@@ -31,8 +31,24 @@
 - A `superadmin` (from `_Role`, never from identity-provider groups or token claims) acts in a customer it is not a
   member of only when it asks with `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`, never with an API key. Its principal
   says `operator: true` without a `tenantRole`, the customer's licences and suspension still apply, and every request,
-  allowed or refused, is audited (`tenant.act_as_operator`). Like the master key, it is not metered as the
-  customer's usage. Without the header nothing changes (Z7).
+  allowed or refused, is audited (`tenant.act_as_operator`). It is metered apart (`operator:<id>`), never as the
+  customer's billable usage. Without the header nothing changes (Z7).
+
+### Security
+
+- An API key revoked during its rotation grace no longer verifies: revocation is final and clears
+  `rotationExpiresAt`. Before, such a key kept working until the grace ended, skipping its expiry and IP allowlist.
+  The old key of a rotation still goes through every check during its grace. Keys minted by a `keys:manage` key get a
+  rotation grace capped at the manager's expiry, and a revoked or expired manager manages nothing.
+- Only `jobs:invoke` covers sub-levels in `hasScope`; a bare `data` never covers `data:delete`. New keys must use
+  known scope names (or `jobs:invoke:<job>`), on `/zen/api-keys`, `/t/:tenantId/keys` and `Zen.Keys` alike; others
+  get 400 with code 142.
+- Metadata from a `keys:manage` key goes under `metadata.minted`; `metadata.rotatedFrom` is never accepted from a
+  client, and the revocation cascade only follows rotation links the older record confirms.
+- The cap of 100 active keys per manager is re-checked after creation, so concurrent requests cannot exceed it.
+- The operator acting in a customer is metered as `operator:<userId>`: shown in usage (`totals.operator`), never
+  billed or counted against the customer's quota, with its own cap of 120 requests per minute. It is refused on the
+  customer's own paths (`/t/:tenantId/…`).
 
 ### Changed
 

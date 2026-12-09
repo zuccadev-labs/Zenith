@@ -16,7 +16,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
-import { grantsKeyManagement, hasScope } from "../../security/api-keys/scopes.ts";
+import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
@@ -199,6 +199,9 @@ export const TenantTrait = createTraitDescriptor({
         return notMember();
       };
       if (g.ctx.apiKey) return deny("api_key");
+      // Only a customer chosen by header: the customer's own paths (/t/:tenantId/…: its keys, licences, MCP) are
+      // for the customer's credentials, never the operator's.
+      if (pathTenant(g)) return deny("tenant_path");
       const resolve = deps.traits?.["authentication"]?.resolveUserRoles;
       if (typeof resolve !== "function") return deny("no_role_resolver");
       let roles: unknown;
@@ -332,12 +335,18 @@ export const TenantTrait = createTraitDescriptor({
         if (!scopes.length || scopes.some(grantsKeyManagement)) {
           throw keyError(400, 142, "scopes: a non-empty list without *, keys:* or keys:manage.");
         }
+        const unknown = unknownScope(scopes);
+        if (unknown !== undefined) {
+          throw keyError(400, 142, `Unknown scope ${JSON.stringify(unknown)}.`);
+        }
         const wider = scopes.find((sc) => !hasScope(by.scopes as ApiKeyScope[], sc as ApiKeyScope));
         if (wider) throw keyError(403, 119, `You cannot grant ${wider}.`);
-        const metadata =
+        const metadata: Record<string, unknown> =
           draft.metadata && typeof draft.metadata === "object" && !Array.isArray(draft.metadata)
-            ? draft.metadata as Record<string, unknown>
+            ? { ...draft.metadata as Record<string, unknown> }
             : {};
+        // Fields only the server writes (a rotation's link) never come from a client.
+        delete metadata.rotatedFrom;
         for (const policy of keyPolicies) {
           const why = await policy(by.principal, { tenantId, name, scopes, metadata });
           if (typeof why === "string" && why) throw keyError(403, 119, why);

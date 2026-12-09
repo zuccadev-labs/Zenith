@@ -334,8 +334,11 @@ Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las accione
 | Lanzar un job (`POST /jobs/<nombre>`)  | `jobs:invoke`      |
 | Gestionar las keys de la app           | `keys:manage`      |
 
-- Un scope cubre sus subniveles: `jobs:invoke` cubre `jobs:invoke:<job>`, y no al revés. Una key con
-  `jobs:invoke:nightly` solo lanza el job `nightly`.
+- Solo `jobs:invoke` cubre sus subniveles: `jobs:invoke` cubre `jobs:invoke:<job>`, y no al revés. Una key con
+  `jobs:invoke:nightly` solo lanza el job `nightly`. Ningún otro scope cubre nada por debajo: un `data` suelto no
+  da `data:delete`.
+- Una key solo se crea con scopes de la lista de arriba (y sus `recurso:*`), `*` o `jobs:invoke:<job>`. Otro
+  nombre responde 400 con el código 142, por cualquier camino: `/zen/api-keys`, `/t/<cliente>/keys` y `Zen.Keys`.
 - `/batch` comprueba el scope de cada operación del lote.
 - Una ruta `user` que no declara scope no acepta API keys: responde 403.
 - Una función de Cloud Code que pide roles no acepta nunca una API key sin sesión.
@@ -374,9 +377,11 @@ zen api-keys create --name gestor --scopes "keys:manage,data:read,data:write" \
 - **Hay que nombrarlo.** `keys:manage` o `keys:*`; una key `*` sigue sin poder gestionar keys.
 - **Lo que crea es más estrecho que ella:** scopes dentro de los suyos y nunca `*`, `keys:*` ni `keys:manage` (la
   delegación se queda en un nivel), sin cliente (`--tenant`), con una lista de IP dentro de la suya (la suya si no
-  das otra), un límite por minuto no mayor y una caducidad no posterior (la suya si no das otra).
+  das otra), un límite por minuto no mayor y una caducidad no posterior (la suya si no das otra). Su `metadata` va
+  dentro de `metadata.minted`, para que una micro-app no la confunda con la que pone el operador.
 - **Solo ve y toca lo suyo.** Lista sus keys y a sí misma; revoca y rota solo las que creó (las demás responden 404).
-  No se rota a sí misma: no puede alargarse la vida. Tiene 100 keys activas como máximo.
+  No se rota a sí misma: no puede alargarse la vida. Al rotar una suya, el periodo de gracia tampoco pasa de su
+  caducidad. Tiene 100 keys activas como máximo, también con altas simultáneas: una que se pasa se revoca sola.
 - **Revocarla revoca lo que creó**, también lo que crearon las keys de las que viene por rotación. Una key robada no
   deja nada detrás.
 - **Todo queda en la auditoría:** `key.created`, `key.revoked` y `key.rotated` con `actor.id: key:<id>`, y cada
@@ -403,7 +408,11 @@ entra en un cliente del que no es miembro solo si lo pide con `Zen-Act-As-Operat
 ### Rotación
 
 `zen api-keys rotate` crea una key nueva con los mismos scopes, la misma lista de IP y la misma duración. La
-anterior sigue valiendo durante el periodo de gracia: 24 h por defecto, 30 días como máximo.
+anterior sigue valiendo durante el periodo de gracia: 24 h por defecto, 30 días como máximo. Durante la gracia
+sigue cumpliendo su caducidad y su lista de IP. Revocar es definitivo: una key revocada no vale aunque estuviera en
+su periodo de gracia, y la revocación lo anula.
+
+`metadata.rotatedFrom` lo escribe solo el servidor al rotar: si llega en una petición, se descarta.
 
 Con MongoDB, las keys se guardan en la base y las comparten todas las instancias. Con otra base de datos viven en
 la memoria del proceso y se pierden al reiniciar; el log lo avisa.

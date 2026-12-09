@@ -102,7 +102,11 @@ curl -X POST https://api.example.com/functions/crm_list -H "X-Parse-Application-
   cliente rechaza al operador salvo que lo permita a propósito.
 - **Las licencias no se saltan:** el operador ve lo que el cliente puede usar. Sin licencia de una micro-app recibe
   el mismo `license required` que el cliente, y un cliente suspendido sigue cerrado.
-- **No cuenta como consumo del cliente:** como la master key, el operador no se mide ni gasta su cuota.
+- **Solo en clientes elegidos por cabecera.** Las rutas del propio cliente (`/t/<cliente>/…`: sus keys, sus
+  licencias, su MCP) son para las credenciales del cliente; el operador recibe 403.
+- **Se mide aparte:** su consumo queda con el sujeto `operator:<userId>`, se ve en `bySubject` y en
+  `totals.operator`, pero no entra en `billable` (en el CSV su columna `billable` es 0) ni gasta la cuota del
+  cliente. Tiene su propio límite: 120 peticiones por minuto (429, código 155).
 - **Todo queda en el log:** cada petición, aceptada o no, deja una línea `tenant.act_as_operator`
   (`event.dataset: zenith.tenant`) con el usuario, el cliente, la ruta y, si la hay, la función.
 
@@ -219,7 +223,7 @@ Un cliente ve su propio consumo con una key suya con scope `analytics:read`: `GE
 Solo ve el suyo, aunque pida otro.
 
 Desde Cloud Code, `Zen.Metering.usage("2026-12", { tenantId: "acme" })` da lo mismo que esa ruta con la master
-key: totales (`billable` = `ok` + `error`) y desgloses por cliente, micro-app, sujeto, operación y día. Sin
+key: totales (`billable` = `ok` + `error`, sin lo del operador, que va en `operator`) y desgloses por cliente, micro-app, sujeto, operación y día. Sin
 `tenantId`, todos los clientes. Quién puede ver el consumo de quién lo decide tu función.
 
 ## 4. Agentes por MCP
