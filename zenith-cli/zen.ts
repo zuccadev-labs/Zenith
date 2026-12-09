@@ -25,7 +25,7 @@ import { basename, fromFileUrl, join, relative, resolve, toFileUrl } from "@std/
 import { commandTable, helpText } from "./commands/registry.ts";
 
 /** Version of this CLI. */
-export const VERSION = "0.4.4";
+export const VERSION = "0.4.5";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
 export const ENGINE_VERSION = "0.3.4";
@@ -389,7 +389,13 @@ async function runDev(): Promise<void> {
  * `cloudCodePath` of zen.config.ts when it is a list (several micro-apps), read with the project's own import map;
  * undefined for a single path, which keeps linking every file under cloud/.
  */
-async function readCloudCodeList(cwd: string): Promise<string[] | undefined> {
+export async function readCloudCodeList(cwd: string): Promise<string[] | undefined> {
+  // Loading zen.config.ts runs it, and a production config often needs its secrets at load time: only load it when
+  // cloudCodePath may be a list. Absent, or a quoted path, keeps linking every file under cloud/ without loading.
+  const source = await Deno.readTextFile(join(cwd, "zen.config.ts")).catch(() => "");
+  if (!/cloudCodePath\s*:/.test(source) || /cloudCodePath\s*:\s*["'`]/.test(source)) {
+    return undefined;
+  }
   const out = await new Deno.Command(Deno.execPath(), {
     args: [
       "eval",
@@ -406,7 +412,12 @@ async function readCloudCodeList(cwd: string): Promise<string[] | undefined> {
     stdout: "piped",
     stderr: "inherit",
   }).output();
-  if (!out.success) throw new Error("zen.config.ts could not be loaded to read cloudCodePath.");
+  if (!out.success) {
+    throw new Error(
+      "zen.config.ts could not be loaded to read its cloudCodePath list (see the error above). If it needs " +
+        "environment variables at load time, set them for zen compile too.",
+    );
+  }
   const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
   const list = JSON.parse(lines[lines.length - 1]) as unknown;
   if (list === null) return undefined;

@@ -350,8 +350,9 @@ export default defineConfig({
   `deno.json` del anfitrión, que es el que usan `zen dev` y `zen compile`.
 - **Un solo motor.** Todas deben pedir `@zuccadev-labs/zenith` con rangos compatibles, para que Deno elija una sola
   versión. Si se cargan dos copias del motor, el arranque se detiene con un error que dice cuáles: con dos copias, el
-  Cloud Code de una registraría sus funciones en un `Zen` que no sirve peticiones. `deno info zen.config.ts` muestra qué
-  versión resuelve cada una.
+  Cloud Code de una registraría sus funciones en un `Zen` que no sirve peticiones. Para verlo antes, después de
+  `zen compile`, `deno info .zenith/manifest.ts | grep -o "@zuccadev-labs/zenith/[0-9.]*" | sort -u` debe mostrar una
+  sola versión.
 - **Orden de carga.** `zen dev` carga los módulos en el orden de la lista y `zen compile` los enlaza en ese mismo orden.
   Con una lista se enlaza solo el `main.ts` de cada app, no sus pruebas bajo `cloud/`. Con una sola ruta, como hasta
   ahora, se enlaza todo lo que hay bajo `cloud/`.

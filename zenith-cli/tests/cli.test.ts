@@ -6,7 +6,14 @@ import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { exists } from "@std/fs";
 import { COMMANDS, commandTable, helpText } from "../commands/registry.ts";
-import { ENGINE_JSR, ENGINE_VERSION, main, runDevCommand, writeEntry } from "../zen.ts";
+import {
+  ENGINE_JSR,
+  ENGINE_VERSION,
+  main,
+  readCloudCodeList,
+  runDevCommand,
+  writeEntry,
+} from "../zen.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const tmp = () => Deno.makeTempDir({ prefix: "zen-cli-" });
@@ -663,5 +670,32 @@ Deno.test("zen compile with cloudCodePath as a list links each micro-app's entry
     Error,
     "cloudCodePath entry not found",
   );
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("zen compile loads zen.config.ts only when cloudCodePath may be a list", async () => {
+  const dir = await Deno.makeTempDir();
+  await Deno.writeTextFile(join(dir, "deno.json"), "{}\n");
+  // A production config that needs its secrets at load time, with a single path: never loaded.
+  for (
+    const cfg of [
+      `const need = (n: string) => { throw new Error("Missing " + n); };\nexport default { cloudCodePath: "./cloud/main.ts", url: need("URL") };\n`,
+      `throw new Error("never loaded");\nexport default {};\n`,
+    ]
+  ) {
+    await Deno.writeTextFile(join(dir, "zen.config.ts"), cfg);
+    assertEquals(await readCloudCodeList(dir), undefined);
+  }
+  // A list is read; a list whose config cannot load says so.
+  await Deno.writeTextFile(
+    join(dir, "zen.config.ts"),
+    `export default { cloudCodePath: ["./a/cloud/main.ts", "./b"] };\n`,
+  );
+  assertEquals(await readCloudCodeList(dir), ["./a/cloud/main.ts", "./b"]);
+  await Deno.writeTextFile(
+    join(dir, "zen.config.ts"),
+    `if (!Deno.env.get("NOPE_X")) throw new Error("Missing NOPE_X");\nexport default { cloudCodePath: ["./a"] };\n`,
+  );
+  await assertRejects(() => readCloudCodeList(dir), Error, "set them for zen compile too");
   await Deno.remove(dir, { recursive: true });
 });
