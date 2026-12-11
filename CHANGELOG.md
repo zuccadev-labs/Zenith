@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.8] — 2026-12-11
+
+Also `zen` 0.4.9 (new projects depend on the engine `^0.3.8`).
+
 ### Added
 
 - `Zen.DB.count(className, { where }, options?)`: how many objects match that the caller may read, with the same

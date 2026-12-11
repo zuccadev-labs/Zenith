@@ -13,8 +13,8 @@ procedencia. Un proyecto, como el backend de producción, depende de la versión
 
 | Paquete                        | Versión | Registro | Carpeta           | Etiqueta de publicación |
 | ------------------------------ | ------- | -------- | ----------------- | ----------------------- |
-| `@zuccadev-labs/zenith`        | 0.3.7   | JSR      | `zenith-backend/` | `zenith-v*`             |
-| `@zuccadev-labs/zenith-cli`    | 0.4.8   | JSR      | `zenith-cli/`     | `zenith-cli-v*`         |
+| `@zuccadev-labs/zenith`        | 0.3.8   | JSR      | `zenith-backend/` | `zenith-v*`             |
+| `@zuccadev-labs/zenith-cli`    | 0.4.9   | JSR      | `zenith-cli/`     | `zenith-cli-v*`         |
 | `@zuccadev-labs/zenith-client` | 0.5.0   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
 | `@zuccadev-labs/create-zenith` | 0.1.1   | npm      | `create-zenith/`  | `create-zenith-v*`      |
 
