@@ -545,7 +545,7 @@ dirección link-local (`169.254.0.0/16`, `fe80::/10`) solo se abre con un origen
 (`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la lista.
 
 En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` admite `http:` hacia destinos públicos y `ZENITH_EGRESS_ALLOW_PRIVATE=1`
-admite además cualquier destino privado o de loopback (un nombre que no resuelve se rechaza; `localhost` es loopback). En producción (`--mode=production` o `ZENITH_MODE=production`)
+admite además cualquier destino privado o de loopback (en `httpRequest`, un nombre que el DNS no resuelve se rechaza; `localhost` es loopback). En producción (`--mode=production` o `ZENITH_MODE=production`)
 `ZENITH_EGRESS_ALLOW_PRIVATE` se ignora con un aviso: usa la lista.
 
 :::note[Diferente de Parse]

@@ -270,8 +270,10 @@ Reglas de la ruta:
 - **Sin cabecera de app.** GitHub, Gitea o Shopify no mandan `X-Parse-Application-Id`: la ruta sirve a la app del
   servidor. Si varias apps comparten la ruta de montaje, añade `?appId=<app>` a la URL que configuras en el servicio.
 - **El secreto de la integración, cifrado.** Si lo guardas con Vault, descífralo en `tenantFrom` con
-  `Zen.Plugins.Vault.forTenant("support-secrets", it.tenantId).decrypt(it.webhookSecret)`: `tenantFrom` es el código
-  que decide el cliente, así que puede nombrarlo ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
+  `Zen.Plugins.Vault.forTenant("support-secrets", it.tenantId, { grant: ctx.tenantGrant }).decrypt(it.webhookSecret)`:
+  `tenantFrom` es el código que decide el cliente, y `ctx.tenantGrant` le deja nombrarlo mientras se ejecuta; lo que
+  lance (funciones, triggers, temporizadores) no lo hereda
+  ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
 - **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
 - **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
   reintenta.

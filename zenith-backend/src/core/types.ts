@@ -531,6 +531,12 @@ export interface DatabaseAdapter {
     conditions: Record<string, unknown>,
     data: Partial<ZenithObject>,
   ): Promise<ZenithObject | null>;
+  /** Atomically deletes the object only if it meets the conditions; whether it did. Optional. */
+  deleteIf?(
+    collection: string,
+    objectId: string,
+    conditions: Record<string, unknown>,
+  ): Promise<boolean>;
   /** A cheap round trip to the database, for readiness probes. Throws if it does not answer. */
   ping?(): Promise<void>;
   /** Lists the names of the existing classes (collections), when the engine supports it. */
@@ -670,11 +676,15 @@ export interface ZenVaultAdapter {
   ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;
   /**
    * Transit bound to one customer: every operation on the derived key `keyName` with the context `tenant:<id>`.
-   * In a request, the request's customer (naming another throws); in a job or an inbound route's tenantFrom, the
-   * one named; with no context, only one named with `{ system: true }`. A key that is not derived is refused on
+   * In a request, the request's customer (naming another throws); in a job, the one named; in an inbound route's
+   * tenantFrom, the one named with `{ grant: ctx.tenantGrant }`; with no context, only with `{ system: true }`. A key that is not derived is refused on
    * first use (checked again every minute).
    */
-  forTenant(keyName: string, tenantId?: string, opts?: { system?: boolean }): ZenVaultTenantTransit;
+  forTenant(
+    keyName: string,
+    tenantId?: string,
+    opts?: { system?: boolean; grant?: { readonly kind: "tenant-grant" } },
+  ): ZenVaultTenantTransit;
 
   // Legacy CLI
   authenticate(username: string, password: string): Promise<string>;

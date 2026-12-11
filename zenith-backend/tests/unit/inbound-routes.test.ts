@@ -17,6 +17,11 @@ import { LICENSE_CLASS, LicensesTrait } from "../../src/traits/licenses/licenses
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { customRouteTable, Zen } from "../../src/core/cloud.ts";
 import { zenithContext } from "../../src/core/context.ts";
+import {
+  forTenantId,
+  type TenantGrant,
+  tenantTransit,
+} from "../../src/security/secrets/tenant-transit.ts";
 import { ServerTrait } from "../../src/core/server.trait.ts";
 import { RateLimitTrait } from "../../src/traits/security/ratelimit.trait.ts";
 import { signHmac } from "../../src/security/inbound-signature.ts";
@@ -102,7 +107,7 @@ function defineWebhook() {
   }
 }
 
-async function engine(opts: { licenses?: boolean } = {}) {
+async function engine(opts: { licenses?: boolean; routes?: () => void } = {}) {
   MICRO_APPS.clear();
   customRouteTable.length = 0;
   ZenApps.define({
@@ -111,6 +116,7 @@ async function engine(opts: { licenses?: boolean } = {}) {
     plans: { basic: { requestsPerMonth: 3 } },
   });
   defineWebhook();
+  opts.routes?.();
   const db = fakeDb();
   const keys = new ApiKeyManager(new InMemoryStore());
   // deno-lint-ignore no-explicit-any
@@ -470,8 +476,8 @@ Deno.test("inbound route: Cloud Code it reaches never runs with the caller's ses
   assertEquals(vs?.appId, APP);
   assertEquals(vs?.auth, undefined);
   assertEquals(vs?.job, undefined);
-  // tenantFrom decides the customer: Vault forTenant may name one there.
-  assertEquals(vs?.resolvingTenant, true);
+  // No ambient leave to name a customer: only the restricting marker.
+  assertEquals(vs?.inboundUnverified, true);
 });
 
 Deno.test({
@@ -557,5 +563,99 @@ Deno.test({
 
     // Unsigned, it is still refused without the header.
     assertEquals((await send("/support/hooks/github/int-acme", body, {})).status, 401);
+  },
+});
+
+Deno.test({
+  name:
+    "tenantFrom: naming a customer for Vault needs its grant; nested runs, triggers and timers it starts cannot",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const seen: Record<string, string> = {};
+    const attempt = (label: string, fn: () => unknown) => {
+      try {
+        fn();
+        seen[label] = "allowed";
+      } catch (err) {
+        seen[label] = (err as Error).message;
+      }
+    };
+    const victim = () => forTenantId(zenithContext.getStore(), "globex");
+    let grant: TenantGrant | undefined;
+    // deno-lint-ignore no-explicit-any
+    let cloud: any;
+    let later: Promise<void> | undefined;
+    const routes = () => {
+      Zen.Cloud.define("probe_nested", () => {
+        attempt("nested run", victim);
+        return true;
+      });
+      Zen.API.defineRoute({
+        method: "POST",
+        path: "/support/hooks/probe/:integrationId",
+        access: "public",
+        app: "support",
+        tenantFrom: async (req, ctx) => {
+          grant = ctx.tenantGrant;
+          // With the grant, tenantFrom may name the customer it is resolving.
+          attempt("grant", () => forTenantId(zenithContext.getStore(), "acme", { grant }));
+          attempt("ambient", victim);
+          await Zen.Cloud.run("probe_nested", {});
+          // A trigger fired by a write tenantFrom makes runs in tenantFrom's context.
+          await cloud.runBeforeSave("ProbeRow", { object: { n: 1 }, master: true });
+          later = new Promise((r) =>
+            setTimeout(() => {
+              attempt("timer", victim);
+              attempt("timer with grant", () =>
+                forTenantId(zenithContext.getStore(), "globex", { grant }));
+              r();
+            }, 10)
+          );
+          const ok = await Zen.Crypto.verifyHmac(
+            "sha256",
+            "acme-webhook-secret",
+            req.rawBody,
+            req.headers.get("x-hub-signature-256"),
+          );
+          return ok ? "acme" : null;
+        },
+        handler: () => Response.json({ ok: true }),
+      });
+    };
+    const e = await engine({ routes: () => quiet(routes) });
+    cloud = e.traits.cloud;
+    cloud.beforeSave("ProbeRow", () => {
+      attempt("trigger", victim);
+    });
+    await e.license("acme");
+    const body = payload();
+    const r = await e.call(
+      "/support/hooks/probe/int-acme",
+      body,
+      await sign("acme-webhook-secret", body),
+    );
+    assertEquals(r.status, 200);
+    await later;
+    // After tenantFrom returned, its grant is closed, and a transit client taken with it stops working.
+    attempt("grant after return", () => forTenantId(undefined, "globex", { grant }));
+    const t = tenantTransit(
+      () => {
+        throw new Error("no Vault call expected");
+      },
+      "k",
+      "acme",
+      grant,
+    );
+    const late = await t.encrypt("x").then(() => "allowed", (err) => (err as Error).message);
+    assertEquals(seen.grant, "allowed");
+    for (const k of ["ambient", "nested run", "trigger", "timer"]) {
+      assert(seen[k].includes("own customer"), `${k}: ${seen[k]}`);
+    }
+
+    for (const k of ["timer with grant", "grant after return"]) {
+      assert(seen[k].includes("closed"), `${k}: ${seen[k]}`);
+    }
+    assert(late.includes("closed"), late);
   },
 });

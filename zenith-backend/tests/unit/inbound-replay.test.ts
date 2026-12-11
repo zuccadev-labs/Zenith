@@ -150,7 +150,7 @@ Deno.test("Zen.Crypto.claimDelivery: scoped to the request's app, micro-app and 
     await assertRejects(
       () =>
         zenithContext.run(
-          { appId: "app1", resolvingTenant: true },
+          { appId: "app1", inboundUnverified: true },
           () => Zen.Crypto.claimDelivery("github", "d-9"),
         ),
       Error,

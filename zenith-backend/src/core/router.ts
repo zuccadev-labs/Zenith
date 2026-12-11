@@ -10,6 +10,7 @@
 import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { zenithContext } from "./context.ts";
+import { openTenantGrant } from "../security/secrets/tenant-transit.ts";
 import {
   classify,
   collectGates,
@@ -369,12 +370,19 @@ export class ZenithRouter {
           // Zen.Cloud.run there is a request's call, not a job's. It gets a copy, so the handler can read the body.
           const inbound = route.inbound;
           const verify = cloneWithRawBody(read as RequestWithRawBody);
-          const who = inboundIdentity(
-            await zenithContext.run(
-              { appId: ctx.appId, resolvingTenant: true },
-              () => inbound.tenantFrom(verify, enrichedCtx),
-            ),
-          );
+          // The leave to name a customer (Vault forTenant) is a grant in tenantFrom's ctx, not an ambient flag:
+          // calls, triggers and timers tenantFrom starts do not inherit it, and it closes when tenantFrom returns.
+          const grant = openTenantGrant();
+          let answer: unknown;
+          try {
+            answer = await zenithContext.run(
+              { appId: ctx.appId, inboundUnverified: true },
+              () => inbound.tenantFrom(verify, { ...enrichedCtx, tenantGrant: grant.grant }),
+            );
+          } finally {
+            grant.close();
+          }
+          const who = inboundIdentity(answer);
           if (!who) {
             return finish(
               new Response(

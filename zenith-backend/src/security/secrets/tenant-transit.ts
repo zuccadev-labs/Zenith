@@ -10,8 +10,10 @@
  *   answer is cached per client and key for a minute, so a key replaced in Vault is seen again soon.
  * - **Only the request's customer.** Inside a request the customer is the request's: naming another one is a
  *   confused deputy's door (a function forwarding `params.org`), so it throws. A job or a schedule names the customer
- *   it works for; so does an inbound route's `tenantFrom`, which is the code that decides the customer. Code outside
- *   any of those (a script, a startup hook) names it with `{ system: true }`.
+ *   it works for. An inbound route's `tenantFrom`, the code that decides the customer, gets a grant in
+ *   `ctx.tenantGrant` that lets it name one while it runs: nothing ambient, so nested calls, triggers and timers it
+ *   starts do not inherit it, and the grant is closed when tenantFrom returns. Code outside any context (a script, a
+ *   startup hook) names the customer with `{ system: true }`.
  */
 import type { VaultClient } from "./vault-client.ts";
 import type { ZenVaultTenantTransit } from "../../core/types.ts";
@@ -27,28 +29,59 @@ export function tenantContext(tenantId: string): string {
 export interface TenantScope {
   tenantId?: string;
   job?: unknown;
-  /** Set while an inbound route's tenantFrom runs: it decides the customer, so it may name one. */
-  resolvingTenant?: boolean;
+}
+
+/** Leave to name a customer, handed to an inbound route's tenantFrom and closed when it returns. */
+export interface TenantGrant {
+  readonly kind: "tenant-grant";
+}
+
+const openGrants = new WeakSet<TenantGrant>();
+
+/** A grant for one tenantFrom call; `close()` ends it (calls made with it afterwards throw). */
+export function openTenantGrant(): { grant: TenantGrant; close(): void } {
+  const grant: TenantGrant = Object.freeze({ kind: "tenant-grant" as const });
+  openGrants.add(grant);
+  return { grant, close: () => void openGrants.delete(grant) };
+}
+
+function assertGrantOpen(grant: TenantGrant): void {
+  if (!openGrants.has(grant)) {
+    throw new Error(
+      "[Plugin:Vault] forTenant: the tenantFrom grant is closed (tenantFrom has returned).",
+    );
+  }
+}
+
+export interface ForTenantOptions {
+  /** Code outside any request or job (a script, a startup hook) that names the customer. */
+  system?: boolean;
+  /** `ctx.tenantGrant` of an inbound route's tenantFrom: name the customer while tenantFrom runs. */
+  grant?: TenantGrant;
 }
 
 /**
- * The customer `forTenant` works for. In a request, the request's (naming another throws); in a job or a
- * tenantFrom, the one named (or the job's); with no context at all, only one named with `{ system: true }`.
+ * The customer `forTenant` works for. With an open tenantFrom grant, the one named; in a request, the request's
+ * (naming another throws); in a job, the one named (or the job's); with no context, only one named with
+ * `{ system: true }`.
  */
 export function forTenantId(
   store: TenantScope | undefined,
   explicit?: string,
-  opts: { system?: boolean } = {},
+  opts: ForTenantOptions = {},
 ): string {
   let tenantId: string | undefined;
-  if (!store) {
+  if (opts.grant) {
+    assertGrantOpen(opts.grant);
+    tenantId = explicit;
+  } else if (!store) {
     if (!opts.system) {
       throw new Error(
         "[Plugin:Vault] forTenant: outside a request or a job, name the customer with { system: true }.",
       );
     }
     tenantId = explicit;
-  } else if (store.job || store.resolvingTenant) {
+  } else if (store.job) {
     tenantId = explicit ?? store.tenantId;
   } else {
     if (explicit !== undefined && explicit !== store.tenantId) {
@@ -90,12 +123,15 @@ export function tenantTransit(
   client: () => VaultClient,
   keyName: string,
   tenantId: string,
+  grant?: TenantGrant,
 ): ZenVaultTenantTransit {
   if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId)) {
     throw new Error("[Plugin:Vault] forTenant: not a customer id.");
   }
   const context = tenantContext(tenantId);
   const checked = async () => {
+    // Taken under a tenantFrom grant: usable only while that tenantFrom runs.
+    if (grant) assertGrantOpen(grant);
     const c = client();
     await ensureDerived(c, keyName);
     return c;

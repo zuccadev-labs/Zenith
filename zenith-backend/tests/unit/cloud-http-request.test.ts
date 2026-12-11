@@ -7,7 +7,11 @@
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { cloudHttpRequest, Zen } from "../../src/core/cloud.ts";
-import { OutboundBlockedError, outboundRequest } from "../../src/security/outbound-http.ts";
+import {
+  OutboundBlockedError,
+  outboundRequest,
+  safeFetch,
+} from "../../src/security/outbound-http.ts";
 import { cloudEgressPolicy } from "../../src/core/cloud.ts";
 import {
   isMetadataAddress,
@@ -650,19 +654,38 @@ Deno.test("egress allowlist: link-local opens only with an exact origin, metadat
   });
 });
 
-Deno.test("egress in development: a name that does not resolve is refused, not left to fetch", async () => {
+Deno.test("egress with allowPrivate: Cloud Code refuses a name DNS cannot resolve; operator targets leave it to fetch", async () => {
   await withFetch(() => new Response("ok"), async (calls) => {
+    // Zen.Cloud.httpRequest is strict, even in development.
     await assertRejects(
-      () => outboundRequest("https://nowhere.example/", {}, { resolve, allowPrivate: true }),
+      () => cloudHttpRequest({ url: "https://nowhere.example/" }, { resolve, allowPrivate: true }),
+      Error,
+      "does not resolve",
+    );
+    assertEquals(calls.length, 0);
+    // Shipping, webhooks and hooks (operator-configured): a name only in /etc/hosts, or a DNS outage, reaches fetch.
+    const operator = { resolve, allowPrivate: true };
+    assertEquals((await outboundRequest("https://nowhere.example/", {}, operator)).status, 200);
+    assertEquals((await safeFetch("https://nowhere.example/", {}, operator)).status, 200);
+    // ...but never the metadata: a literal address, or a name DNS resolves to one.
+    for (
+      const url of ["https://169.254.169.254/", "https://meta.example/", "https://[fd00:ec2::254]/"]
+    ) {
+      await assertRejects(() => safeFetch(url, {}, operator), OutboundBlockedError, undefined, url);
+    }
+    await assertRejects(
+      () => outboundRequest("https://nowhere.example/", {}, { ...operator, strictDns: true }),
       OutboundBlockedError,
       "does not resolve",
     );
     // localhost is loopback without asking DNS (RFC 6761).
     assertEquals(
-      (await outboundRequest("http://localhost:9/", {}, { allowPrivate: true, allowHttp: true }))
-        .status,
+      (await cloudHttpRequest({ url: "http://localhost:9/" }, {
+        allowPrivate: true,
+        allowHttp: true,
+      })).status,
       200,
     );
-    assertEquals(calls.length, 1);
+    assertEquals(calls.length, 3);
   });
 });

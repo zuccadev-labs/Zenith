@@ -286,6 +286,18 @@ export function createMongoAdapter(
       return { objectId, ...data } as ZenithObject;
     },
 
+    deleteIf: async (
+      collection: string,
+      objectId: string,
+      conditions: Record<string, unknown>,
+    ): Promise<boolean> => {
+      const r = await db.collection(collection).deleteOne({
+        ...filterOf(conditions),
+        _id: toId(objectId) as ObjectId,
+      });
+      return r.deletedCount === 1;
+    },
+
     ping: async (): Promise<void> => {
       await db.command({ ping: 1 });
     },
@@ -463,6 +475,8 @@ export const DatabaseMongoTrait = createTraitDescriptor({
           conditions: Record<string, unknown>,
           data: Partial<ZenithObject>,
         ) => adapter!.updateIf!(col, id, conditions, data),
+        deleteIf: (col: string, id: string, conditions: Record<string, unknown>) =>
+          adapter!.deleteIf!(col, id, conditions),
         listClasses: () => adapter!.listClasses!(),
         ping: () => adapter!.ping!(),
         count: (col: string, where?: Record<string, unknown>) => adapter!.count!(col, where),

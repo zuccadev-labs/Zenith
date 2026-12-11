@@ -24,7 +24,7 @@
   ids first), live in `_InboundDelivery` with a TTL index on `expiresAt` (MongoDB), and an expired claim is taken
   over atomically. `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp. They stop replays only
   when the sender signs the id or a timestamp (Standard Webhooks, Stripe, Slack); an unsigned id such as
-  `X-GitHub-Delivery` only dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`.
+  `X-GitHub-Delivery` only dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`; `db.deleteIf(class, id, conditions)` deletes atomically (MongoDB).
 - Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
   the body under the route's own limit, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401,
   code 209, not metered), and the gates then run for that customer: a suspended customer and a missing license are
@@ -39,7 +39,9 @@
   `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`, which binds every operation to the
   context `tenant:<id>`: only on a derived key (another is refused on first use; the check is redone every minute),
   and inside a request only for the request's customer (naming another throws). Jobs, schedules and an inbound
-  route's `tenantFrom` name theirs; code outside any context must pass `{ system: true }`. `VaultClient` and its Transit types are exported.
+  route's `tenantFrom` names one with the grant it receives (`{ grant: ctx.tenantGrant }`), which nested calls,
+  triggers and timers do not inherit and which closes when `tenantFrom` returns; code outside any context must pass
+  `{ system: true }`. `Zen.Cloud.run` passes only the known context fields to the function it calls. `VaultClient` and its Transit types are exported.
 - `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may reach, also in production. An exact
   origin (`http://127.0.0.1:1337`) opens that scheme, host and port, `http` and private addresses included; a host
   (`host:port`, `[ipv6]:port`) or a CIDR (at most /8 for IPv4, /32 for IPv6; wider ones are ignored with a warning)
@@ -60,8 +62,9 @@
   latter is ignored in production.
 - The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints
   (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`), even
-  with a development flag; with `ZENITH_EGRESS_ALLOW_PRIVATE` refuses names that do not resolve (`localhost` is
-  loopback); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
+  with a development flag; `Zen.Cloud.httpRequest` refuses names DNS cannot resolve even with
+  `ZENITH_EGRESS_ALLOW_PRIVATE` (`localhost` is loopback), while operator-configured targets (Prometheus, Loki,
+  webhooks and hooks with `ZENITH_WEBHOOKS_ALLOW_PRIVATE`) leave such names to `fetch` (`/etc/hosts`, DNS outages); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
   request's deadline; and its error messages no longer carry the resolved addresses (the log keeps them).
 
 ### Fixed

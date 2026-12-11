@@ -727,7 +727,8 @@ export async function cloudHttpRequest(
     result = await outboundRequest(
       target.href,
       { method: (options.method ?? "GET").toUpperCase(), headers, body },
-      { ...policy, timeoutMs, maxRedirects, maxResponseBytes },
+      // Cloud Code stays strict: a name DNS cannot resolve is refused, even in development.
+      { ...policy, strictDns: true, timeoutMs, maxRedirects, maxResponseBytes },
     );
   } catch (e) {
     // Only the host goes to the log: a query string may carry a token.
@@ -785,7 +786,7 @@ function deliveryScope(integration: string): string {
   }
   const store = zenithContext.getStore();
   // In tenantFrom the customer is not decided yet: a claim there would land in the app's own namespace.
-  if (!store?.appId || store.resolvingTenant) {
+  if (!store?.appId || store.inboundUnverified) {
     throw new Error(
       "Zen.Crypto.claimDelivery: only in a request (a route's handler, not an inbound route's tenantFrom).",
     );
@@ -977,9 +978,14 @@ export const ZenCloud: ZenCloudAPI = {
       log: functionLog(name, redact, callParams),
     };
     const appId = ctx?.appId ?? Array.from(ZenAppRegistry.keys())[0] ?? "";
+    // Only the known fields pass to the nested call: nothing else in the caller's context is inherited.
     return await zenithContext.run(
       {
-        ...(ctx ?? { appId }),
+        appId: ctx?.appId ?? appId,
+        ...(ctx?.auth ? { auth: ctx.auth } : {}),
+        ...(ctx?.masterKey ? { masterKey: ctx.masterKey } : {}),
+        ...(ctx?.job ? { job: ctx.job } : {}),
+        ...(ctx?.inboundUnverified ? { inboundUnverified: true } : {}),
         ...(tenantId ? { tenantId } : {}),
         ...(principal ? { principal } : {}),
         runDepth: depth,

@@ -1,6 +1,10 @@
 import { ZenLogger, ZenPlugins } from "../core/cloud.ts";
 import { VaultClient, type VaultConfig } from "../security/secrets/vault-client.ts";
-import { forTenantId, tenantTransit } from "../security/secrets/tenant-transit.ts";
+import {
+  forTenantId,
+  type ForTenantOptions,
+  tenantTransit,
+} from "../security/secrets/tenant-transit.ts";
 import { zenithContext } from "../core/context.ts";
 
 /**
@@ -165,8 +169,13 @@ ZenPlugins.Vault = {
     return await getClient().transitDataKey(keyName, opts);
   },
 
-  forTenant: (keyName: string, tenantId?: string, opts?: { system?: boolean }) =>
-    tenantTransit(getClient, keyName, forTenantId(zenithContext.getStore(), tenantId, opts)),
+  forTenant: (keyName: string, tenantId?: string, opts?: ForTenantOptions) =>
+    tenantTransit(
+      getClient,
+      keyName,
+      forTenantId(zenithContext.getStore(), tenantId, opts),
+      opts?.grant,
+    ),
 
   /**
    * Legacy: authenticate via CLI (kept for backward compat).

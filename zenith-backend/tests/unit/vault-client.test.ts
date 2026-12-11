@@ -19,6 +19,7 @@ import { VaultClient, type VaultLogger } from "../../src/security/secrets/vault-
 import {
   DERIVED_CHECK_TTL_MS,
   forTenantId,
+  openTenantGrant,
   tenantContext,
   tenantTransit,
 } from "../../src/security/secrets/tenant-transit.ts";
@@ -535,9 +536,18 @@ Deno.test("forTenantId: a request uses only its own customer; a job or tenantFro
   // A job (or a schedule) names the customer it works for.
   assertEquals(forTenantId({ job: "nightly" }, "globex"), "globex");
   assertEquals(forTenantId({ job: "nightly", tenantId: "acme" }), "acme");
-  // tenantFrom decides the customer, so it may name the integration's (to decrypt its webhook secret).
-  assertEquals(forTenantId({ resolvingTenant: true }, "acme"), "acme");
-  assertThrows(() => forTenantId({ resolvingTenant: true }), Error, "no customer");
+  // tenantFrom decides the customer: with its grant, open while it runs, it may name one.
+  const g = openTenantGrant();
+  assertEquals(forTenantId({}, "acme", { grant: g.grant }), "acme");
+  assertThrows(() => forTenantId({}, undefined, { grant: g.grant }), Error, "no customer");
+  g.close();
+  assertThrows(() => forTenantId({}, "acme", { grant: g.grant }), Error, "closed");
+  // Nothing in the context store grants it.
+  assertThrows(
+    () => forTenantId({ resolvingTenant: true } as never, "acme"),
+    Error,
+    "own customer",
+  );
   // With no context at all, only when the caller says it is system code.
   assertThrows(() => forTenantId(undefined, "globex"), Error, "system: true");
   assertThrows(() => forTenantId(undefined), Error, "system: true");

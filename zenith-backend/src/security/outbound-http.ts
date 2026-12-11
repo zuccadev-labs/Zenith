@@ -39,6 +39,13 @@ export interface OutboundPolicy {
    * origen exacto; los metadatos de nube, nunca.
    */
   readonly allowHosts?: readonly string[];
+  /**
+   * With `allowPrivate`, refuse a name that the DNS lookup cannot resolve instead of leaving it to `fetch`.
+   * `Zen.Cloud.httpRequest` sets it. Operator-configured targets (metrics shipping, webhooks and hooks) leave it off:
+   * `Deno.resolveDns` ignores `/etc/hosts` (Docker `extra_hosts`, Kubernetes `hostAliases`), and a transient DNS
+   * failure must not stop the boot. A name that resolves to a metadata address is refused either way.
+   */
+  readonly strictDns?: boolean;
   /** Milisegundos antes de abortar. Por defecto, 15 000. */
   readonly timeoutMs?: number;
   /** Resolutor DNS (inyectable en pruebas). */
@@ -220,8 +227,13 @@ export async function checkOutboundUrl(
     if (url.protocol === "http:" && !policy.allowHttp) {
       throw new OutboundBlockedError(`Only https URLs are allowed (got ${url.protocol}).`);
     }
-    // Development: anything that resolves but the cloud metadata.
-    await resolveChecked(url.hostname, policy, () => true, signal);
+    // Anything but the cloud metadata. A name DNS cannot resolve (only in /etc/hosts, or DNS down) is left to fetch,
+    // unless the caller is strict.
+    try {
+      await resolveChecked(url.hostname, policy, () => true, signal);
+    } catch (e) {
+      if (policy.strictDns || !(e instanceof OutboundBlockedError) || e.detail) throw e;
+    }
     return url;
   }
   // http: only with allowHttp (public destinations) or to an exact `http://` origin of the allowlist.

@@ -35,13 +35,15 @@ export interface DeliveryDb {
   delete(cls: string, filter: string | Row): Promise<unknown>;
   /** Atomic update when `conditions` hold; null when they did not. Without it, an expired claim is not reused. */
   updateIf?(cls: string, objectId: string, conditions: Row, data: Row): Promise<unknown>;
+  /** Atomic delete when `conditions` hold. Without it, release reads then deletes. */
+  deleteIf?(cls: string, objectId: string, conditions: Row): Promise<boolean>;
+  supports?(name: string): boolean;
   find?(cls: string, where: Row, opts?: { limit?: number }): Promise<Row[]>;
   createIndex?(
     cls: string,
     spec: Record<string, 1 | -1>,
     opts?: { name?: string; expireAfterSeconds?: number },
   ): Promise<unknown>;
-  supports?(name: string): boolean;
 }
 
 export interface ClaimOptions {
@@ -125,8 +127,13 @@ export async function claimDelivery(
   const record = { claim, expiresAt: dateOf(now + ttl * 1000) };
   const won: DeliveryClaim = {
     release: async () => {
-      // Only this claim: a later owner of the same id keeps theirs.
-      await db.delete(INBOUND_DELIVERY_CLASS, { objectId: id, claim });
+      // Only this claim: a later owner of the same id keeps theirs. Atomic where the database can.
+      if (
+        typeof db.deleteIf === "function" &&
+        (typeof db.supports !== "function" || db.supports("deleteIf"))
+      ) {
+        await db.deleteIf(INBOUND_DELIVERY_CLASS, id, { claim });
+      } else await db.delete(INBOUND_DELIVERY_CLASS, { objectId: id, claim });
     },
   };
   /** Takes over an expired claim, atomically: only the replica whose condition still holds wins. */

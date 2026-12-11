@@ -242,6 +242,18 @@ Deno.test({
         !!(await claimDelivery(db as any, "support:github", "delivery-1", { now: later })),
         true,
       );
+      // A stale owner's release (its claim was taken over) leaves the new claim: one atomic conditional delete.
+      const stale = await claimDelivery(db as any, "support:github", "delivery-2", {
+        ttlSeconds: 1,
+      });
+      const fresh = await claimDelivery(db as any, "support:github", "delivery-2", { now: later });
+      assertEquals(!!stale && !!fresh, true);
+      await stale!.release();
+      assertEquals(
+        await claimDelivery(db as any, "support:github", "delivery-2", { now: later }),
+        null,
+      );
+      assertEquals(db.supports("deleteIf"), true);
       // MongoDB drops expired rows itself: a TTL index on expiresAt, stored as a date.
       let ttl: any;
       for (let i = 0; i < 50 && !ttl; i++) {

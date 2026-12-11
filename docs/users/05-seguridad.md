@@ -618,6 +618,12 @@ un aviso, y vale para una IP escrita en la URL o para un nombre cuyas direccione
 `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.
 `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` relaja los hooks.
 
+Con un destino privado permitido, un nombre que el DNS no resuelve se trata distinto según quién lo pide. Los
+destinos que configura el operador (Prometheus, Loki, webhooks y hooks con `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1`) lo dejan
+resolver a `fetch`: puede estar solo en `/etc/hosts` (`extra_hosts` de Docker, `hostAliases` de Kubernetes), que
+`Deno.resolveDns` no lee, y un fallo pasajero del DNS no debe impedir el arranque. `Zen.Cloud.httpRequest` lo
+rechaza. En los dos casos, una IP de metadatos o un nombre que el DNS resuelve a una no pasan.
+
 Queda un riesgo: entre comprobar las direcciones y conectar, el DNS puede cambiar (DNS rebinding con un TTL de cero).
 Para cerrarlo, saca el tráfico por un proxy de salida que filtre los destinos, en una red aislada.
 
@@ -633,9 +639,12 @@ Con una clave derivada (`derived: true`), Vault saca una clave distinta por cont
   se pidió) o exportable, lanza un error en vez de darla por buena.
 - En una petición, `forTenant` trabaja con el cliente de la petición; nombrar otro lanza un error, para que una
   función no cifre ni descifre con la clave de un cliente que le pasan en los parámetros. Un job o una tarea
-  programada nombra el suyo: `forTenant("support-secrets", "acme")`; también el `tenantFrom` de una ruta entrante,
-  que es el código que decide el cliente (para descifrar el secreto de la integración). Fuera de todo eso (un script,
-  el arranque), nombrarlo exige `{ system: true }`: `forTenant("support-secrets", "acme", { system: true })`.
+  programada nombra el suyo: `forTenant("support-secrets", "acme")`. El `tenantFrom` de una ruta entrante, que es
+  el código que decide el cliente, lo nombra con el permiso que recibe en `ctx.tenantGrant`:
+  `forTenant("support-secrets", it.tenantId, { grant: ctx.tenantGrant })`. El permiso no está en el contexto de la
+  petición: las funciones, los triggers y los temporizadores que `tenantFrom` lanza no lo heredan, y deja de valer
+  (también para el cliente de Transit que se obtuvo con él) cuando `tenantFrom` devuelve. Fuera de todo eso (un
+  script, el arranque), nombrarlo exige `{ system: true }`: `forTenant("support-secrets", "acme", { system: true })`.
 - Que una clave es derivada se recuerda un minuto; pasado ese tiempo se vuelve a leer.
 
 ```ts title="cloud/main.ts"
