@@ -82,6 +82,36 @@ export interface CodeIndex {
   name: string;
   spec: Record<string, any>;
   unique: boolean;
+  /** Leaves out the objects without the indexed fields (a unique index then ignores them). */
+  sparse?: boolean;
+  /** Indexes (and makes unique) only the objects that match this filter. */
+  partialFilterExpression?: Record<string, unknown>;
+}
+
+const PARTIAL_OPS = new Set(["$exists", "$eq", "$gt", "$gte", "$lt", "$lte", "$type"]);
+const scalar = (v: unknown) =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+
+/** A `partialFilterExpression` MongoDB accepts: fields to a value, or to `$exists: true`, `$eq`, `$gt`… */
+function partialFilter(className: string, name: string, f: unknown): Record<string, unknown> {
+  const bad = () =>
+    schemaError(
+      ZenithErrorCode.INVALID_QUERY,
+      `${className}: index ${name}: partialFilterExpression maps fields to a value or to ` +
+        `{ $exists: true | $eq | $gt | $gte | $lt | $lte | $type }.`,
+    );
+  if (!f || typeof f !== "object" || Array.isArray(f) || !Object.keys(f).length) throw bad();
+  for (const [field, cond] of Object.entries(f as Record<string, unknown>)) {
+    if (!INDEX_FIELD.test(field)) throw bad();
+    if (scalar(cond)) continue;
+    if (!cond || typeof cond !== "object" || Array.isArray(cond)) throw bad();
+    const ops = Object.entries(cond as Record<string, unknown>);
+    if (!ops.length) throw bad();
+    for (const [op, v] of ops) {
+      if (!PARTIAL_OPS.has(op) || !scalar(v) || (op === "$exists" && v !== true)) throw bad();
+    }
+  }
+  return structuredClone(f as Record<string, unknown>);
 }
 
 /**
@@ -99,11 +129,16 @@ export function codeIndexSpecs(className: string, indexes: unknown): CodeIndex[]
     const extended = decl && typeof decl === "object" && !Array.isArray(decl) &&
       decl.fields && typeof decl.fields === "object" && !Array.isArray(decl.fields);
     if (extended) {
-      const extra = Object.keys(decl).filter((k) => k !== "fields" && k !== "unique");
-      if (extra.length || (decl.unique !== undefined && typeof decl.unique !== "boolean")) {
+      const allowed = ["fields", "unique", "sparse", "partialFilterExpression"];
+      const extra = Object.keys(decl).filter((k) => !allowed.includes(k));
+      if (
+        extra.length || (decl.unique !== undefined && typeof decl.unique !== "boolean") ||
+        (decl.sparse !== undefined && typeof decl.sparse !== "boolean") ||
+        (decl.sparse === true && decl.partialFilterExpression !== undefined)
+      ) {
         throw schemaError(
           ZenithErrorCode.INVALID_QUERY,
-          `${className}: index ${name} takes { fields, unique?: boolean }.`,
+          `${className}: index ${name} takes { fields, unique?, sparse? | partialFilterExpression? }.`,
         );
       }
     }
@@ -121,7 +156,15 @@ export function codeIndexSpecs(className: string, indexes: unknown): CodeIndex[]
         `${className}: index ${name}: a unique index takes 1 or -1 fields only.`,
       );
     }
-    out.push({ name, spec: one.spec!, unique });
+    out.push({
+      name,
+      spec: one.spec!,
+      unique,
+      ...(extended && decl.sparse === true ? { sparse: true } : {}),
+      ...(extended && decl.partialFilterExpression !== undefined
+        ? { partialFilterExpression: partialFilter(className, name, decl.partialFilterExpression) }
+        : {}),
+    });
   }
   return out;
 }
@@ -224,6 +267,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
         "_group",
         "_IdempotencyRequest",
         "_JobStatus",
+        "_JobSchedule",
       ],
 
       /**
@@ -339,7 +383,15 @@ export const SchemaManagementTrait = createTraitDescriptor({
           (typeof db.supports !== "function" || db.supports("createIndex"));
         for (const className of definedSchemaNames()) {
           const indexes = codeIndexSpecs(className, getSchemaOptions(className)?.indexes);
-          for (const { name, spec, unique } of indexes) {
+          const hasTenant = !!codeSchemaFields(className)?.tenantId;
+          for (const { name, spec, unique, sparse, partialFilterExpression } of indexes) {
+            if (unique && hasTenant && !("tenantId" in spec)) {
+              // Unique across every customer: one customer's value blocks another's, and the 137 tells them so.
+              warn(
+                `[schema] ${className}: the unique index ${name} does not include tenantId; values are unique ` +
+                  `across all customers. Put tenantId first unless that is meant.`,
+              );
+            }
             if (!canIndex) {
               if (unique) {
                 throw new Error(
@@ -353,7 +405,12 @@ export const SchemaManagementTrait = createTraitDescriptor({
               continue;
             }
             try {
-              await db.createIndex(className, spec, unique ? { name, unique: true } : { name });
+              await db.createIndex(className, spec, {
+                name,
+                ...(unique ? { unique: true } : {}),
+                ...(sparse ? { sparse: true } : {}),
+                ...(partialFilterExpression ? { partialFilterExpression } : {}),
+              });
               done.push(`${className}.${name}`);
             } catch (e) {
               const why = (e as Error)?.message ?? String(e);

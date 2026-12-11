@@ -115,14 +115,20 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
 ```
 
 - **Cliente y principal.** La función destino recibe el `tenantId` y el `principal` de la petición en la que corre
-  la llamada. Su `principal.tenantRole` llega con los nombres de la micro-app destino (`tenantRoles`), y el rol
-  guardado sigue en `tenantRoleRaw`.
+  la llamada. Su `principal.tenantRole` es el rol guardado traducido con los `tenantRoles` de la micro-app destino
+  (nunca el nombre que le daba la que llama), o el rol guardado si la destino no es de una micro-app; el guardado
+  sigue en `tenantRoleRaw`.
 - **Licencia de la destino.** Si la función es de una micro-app (`Zen.Apps.define`), el cliente necesita una
   licencia en vigor de esa micro-app, no de la que llama; sin ella, la llamada lanza un `Zen.Error` con el código 119
   (`license required: <app>`), y la destino recibe en `req.license` su propia licencia.
-- **No se cambia de cliente.** Dentro de una petición, `{ tenantId }` solo puede repetir el de la petición: otro
-  responde 119. Fuera de una petición (un job), `{ tenantId }` dice para qué cliente es la llamada, y sin cliente
+- **No se cambia de cliente.** Dentro de una petición con cliente, `{ tenantId }` solo puede repetir el suyo: otro
+  responde 119, también con `master: true`. Dentro de una petición sin cliente, nombrar uno exige `master: true` o
+  que el usuario de la sesión sea miembro de ese cliente; si no, 119. Así una función que reenvía
+  `req.params.org` no deja a nadie actuar en un cliente ajeno.
+- **Fuera de una petición** (un job o un horario), `{ tenantId }` dice para qué cliente es la llamada, y sin cliente
   solo `{ master: true }` corre una función de una micro-app con licencias.
+- **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino no corre.
+- **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o en círculo) recibe 141 en la novena.
 - **El validador de la destino no corre**, ni los scopes de la key que llamó a la primera: es una llamada del
   servidor, como en Parse, y quien decide hacerla es la función que llama. Las comprobaciones que dependen de quién
   llama, hazlas con `req.principal` en la función destino (una key trae sus `scopes`).
@@ -160,10 +166,19 @@ Lo que una función escribe con `req.log.info` o `req.log.error`, y los parámet
 los valores sensibles cambiados por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos.
 
 - **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`, `token`, `apiKey`, `authorization`,
-  `cookie`, `privateKey` o `credential`, y las que se llamen exactamente `code`, `codeVerifier`, `otp`, `pin`, `cvv`,
-  `cvc`, `cardNumber`, `iban` o `ssn`. Se comparan sin mayúsculas, `_` ni `-`: `client_secret` y `X-Api-Key`
-  cuentan; `countryCode`, no.
-- **Las tuyas**: `redact` en el validador añade nombres exactos para esa función.
+  `cookie`, `privateKey`, `privKey`, `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `otp` o `mfa`;
+  las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`, `seed`, `pin`, `cvv`, `cvc`,
+  `cardNumber`, `iban` o `ssn`; y `code` cuando su valor es texto (un código de OAuth), no cuando es un número (un
+  código de error de Parse). Se comparan sin mayúsculas, `_` ni `-`: `client_secret` y `X-Api-Key` cuentan;
+  `countryCode` y `passenger`, no.
+- **Las tuyas**: `redact` en el validador añade nombres exactos para esa función, y en las opciones de un job
+  (`Zen.Cloud.job(nombre, fn, { redact })`), para ese job.
+- **Texto suelto**: en un texto de `req.log`, en `req.message()` de un job y en el mensaje de error que guarda
+  `_JobStatus`, los valores de esos parámetros (de 4 caracteres o más) que aparezcan dentro se cambian por
+  `[redacted]`. Un secreto que no venga en los parámetros no se puede reconocer en un texto.
+- **Qué se recorre**: objetos planos y listas. Un `Error` sale como `{ name, message, stack }` más sus campos; un
+  `Map`, un `Set`, una fecha o una instancia de clase salen tal cual, sin mirar dentro. Un ciclo sale como
+  `[circular]`, un objeto repetido como `[repeated]`, y pasados 5000 nodos el resto es `[truncated]`.
 
 ```ts
 Zen.Cloud.define("vault_store", async (req) => {
@@ -174,7 +189,7 @@ Zen.Cloud.define("vault_store", async (req) => {
 
 `Zen.Cloud.redact(valor, extra?)` devuelve la misma copia para tus propios logs. Zenith no escribe los parámetros de
 una función en ningún otro sitio: ni en el log de peticiones, ni en las trazas, ni en el consumo, que solo guarda
-`fn:<nombre>`. Un texto con el valor dentro no se puede limpiar: pasa los datos como objeto.
+`fn:<nombre>`.
 
 ### Errores
 
@@ -247,23 +262,33 @@ Zen.Cloud.schedule("inv_expirations_daily", { at: "06:00", job: "inv_expirations
 Zen.Cloud.schedule("inv_sync", { every: "15m", job: "inv_sync", params: { full: false } });
 ```
 
-| Opción   | Qué hace                                                                                              |
-| -------- | ----------------------------------------------------------------------------------------------------- |
-| `every`  | Cada `<n>m`, `<n>h` o `<n>d`, de 1 minuto a 7 días, en los múltiplos desde 1970 (`15m`: :00, :15…)    |
-| `at`     | Cada día a esa hora UTC, `HH:MM`                                                                      |
-| `cron`   | Solo `*/N * * * *` (cada N minutos) y `M H * * *` (cada día a H:M UTC); otra expresión se rechaza     |
-| `job`    | El job de `Zen.Cloud.job` que corre                                                                   |
-| `params` | Lo que recibe en `req.params`                                                                         |
-| `tenant` | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido |
+| Opción   | Qué hace                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| `every`  | Cada `<n>m`, `<n>h` o `<n>d`, de 1 minuto a 7 días, en los múltiplos desde 1970 (`15m`: :00, :15…)      |
+| `at`     | Cada día a esa hora UTC, `HH:MM`                                                                        |
+| `cron`   | Solo `*/N * * * *` (cada N minutos) y `M H * * *` (cada día a H:M UTC); otra expresión se rechaza       |
+| `job`    | El job de `Zen.Cloud.job` que corre                                                                     |
+| `params` | Lo que recibe en `req.params`                                                                           |
+| `tenant` | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido   |
+| `app`    | La micro-app del job; sin él, la de su prefijo de nombre. Con `tenant`, salta los clientes sin licencia |
 
 Va exactamente una de `every`, `at` o `cron`. Una declaración que no se entiende lanza un error al cargar Cloud
 Code; repetir el nombre sustituye la anterior.
 
 - **Una instancia por turno.** Cada 15 segundos, cada instancia mira qué toca. El registro del horario en
-  `_JobSchedule` se reclama con la misma actualización condicional que la cola de trabajos: corre la instancia que
-  la gana, y las demás lo saltan.
-- **Al menos una vez.** Si la instancia cae a mitad, otra lo repite cuando vence su concesión, a la hora: el job
-  tiene que poder repetirse sin daño.
+  `_JobSchedule` (solo de la master key) se reclama con una actualización condicional sobre el turno, la concesión y
+  un contador de reclamaciones, como la cola de trabajos: corre la instancia que la gana, y las demás lo saltan. El
+  contador que escribió es su prueba de que el registro sigue siendo suyo.
+- **Concesión renovada.** Mientras el job corre, la concesión (10 minutos) se renueva cada 3; al acabar, el
+  registro pasa al turno siguiente solo si sigue siendo suyo. Una instancia que se quedó colgada y perdió el registro
+  no lo toca.
+- **Al menos una vez.** Si la instancia cae a mitad, otra lo repite cuando vence su concesión: el job tiene que
+  poder repetirse sin daño.
+- **Cada horario va por su cuenta.** Uno largo (un `tenant: "all"` con muchos clientes) no retrasa a los demás.
+- **Licencias.** Con `tenant`, un cliente sin licencia en vigor de la micro-app del job (`app`, o la del prefijo de
+  su nombre) se salta. Sin micro-app, corre para todos los clientes activos.
+- **Filtra por cliente.** Un job programado corre como el servidor, con permisos sobre todos los datos de la app:
+  filtra cada consulta por `req.tenantId` (`Zen.DB.find(…, { where: { tenantId: req.tenantId } })`).
 - **Sin solaparse ni recuperar turnos.** El siguiente turno se calcula al acabar. Un job más largo que su intervalo
   no se solapa consigo mismo, y los turnos perdidos con el servidor parado no se repiten: corre una vez y sigue.
 - **Cada ejecución deja un `_JobStatus`** con `source: "schedule"`, `schedule` y, si lo hay, `tenantId`. Corre en
@@ -349,6 +374,14 @@ Zen.Cloud.defineSchema("inv_Asset", { tenantId: { type: "String" }, fqdn: { type
 
 - Cada índice es `{ campo: 1 | -1 | "text" | "2dsphere" }`, como en `/schemas`, o
   `{ fields: { … }, unique: true }` para uno único (solo con `1` y `-1`). Hasta 8 campos; `objectId` es `_id`.
+- **Único por cliente**: pon `tenantId` primero (`{ tenantId: 1, fqdn: 1 }`). Sin él, el valor es único entre
+  todos los clientes y uno bloquea al otro; el arranque lo avisa si la clase tiene `tenantId`.
+- **Solo algunos objetos**: `sparse: true` deja fuera los que no tienen los campos, y
+  `partialFilterExpression: { campo: valor | { $exists: true } | { $eq | $gt | $gte | $lt | $lte | $type: … } }`
+  indexa solo los que cumplen el filtro (por ejemplo, `{ deletedAt: { $exists: false } }` no vale: MongoDB solo
+  admite `$exists: true`). Uno u otro, no los dos.
+- **Un duplicado** en `/classes` responde 400 con el código 137 (`A duplicate value for a field with unique values
+  was provided`), como Parse, sin el nombre del índice ni el valor. Por `Zen.DB` llega el error del controlador.
 - Se crean al arrancar, en la base de cada app. Arrancar otra vez con los mismos no cambia nada.
 - Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base no tiene índices), el log lo avisa y
   el arranque sigue.

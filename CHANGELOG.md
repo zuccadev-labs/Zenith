@@ -27,10 +27,25 @@
   `M H * * *`). One instance runs each tick through a lease on its `_JobSchedule` record (the outbox's conditional
   claim); each run leaves a `_JobStatus` with `source: "schedule"`. `tenant: "all"` runs once per active customer
   (multiTenant), `tenant: "<id>"` for one; the job gets `request.tenantId` and runs in the app's context.
-- `Zen.Cloud.define(…, { redact: [...] })` and a built-in list (keys containing password, secret, token, apiKey,
-  authorization, cookie, privateKey, credential; keys named code, codeVerifier, otp, pin, cvv…): their values are
-  replaced by `[redacted]` in `request.log` output and in the `params` that `_JobStatus` stores. `Zen.Cloud.redact()`
-  gives the same copy for a function's own logs.
+- `Zen.Cloud.define(…, { redact: [...] })`, `Zen.Cloud.job(name, fn, { redact })` and a built-in list (keys
+  containing password, secret, token, apiKey, authorization, cookie, privateKey, privKey, credential, bearer, jwt,
+  mnemonic, connectionString, otp, mfa; keys named codeVerifier, pwd, pass, auth, dsn, seed, pin, cvv…; `code` only
+  when its value is text): their values are replaced by `[redacted]` in `request.log` output and in the `params`
+  that `_JobStatus` stores, and their text values are blanked out of `request.log` strings, `req.message()` and job
+  failure messages. Errors keep `name`, `message` and `stack`; non-plain objects are not walked; cycles, repeated
+  objects and more than 5000 nodes are cut short. `Zen.Cloud.redact()` gives the same copy for a function's own logs.
+- `Zen.Cloud.schedule` takes `app` (the job's micro-app; by default the one its name's prefix belongs to): with a
+  `tenant`, customers without a licence in force for it are skipped. Claims carry a `claims` token (with the turn and
+  the lease in the condition), the 10-minute lease is renewed every 3 minutes while the job runs, the release only
+  happens while the token still matches, and each schedule runs independently of the others. `_JobSchedule` is a
+  system class.
+- Code indexes take `sparse` or `partialFilterExpression` (fields to a value, `$exists: true`, `$eq`, `$gt`, `$gte`,
+  `$lt`, `$lte`, `$type`). A unique index without `tenantId` on a class that has one logs a warning at boot.
+
+### Fixed
+
+- A unique index refusal (MongoDB E11000) on `/classes` creates and updates answers Parse's 137 (400) without the
+  index name or the value, instead of an unexpected error.
 
 ### Changed
 
@@ -38,8 +53,14 @@
   in the Cloud Code context, never a master principal), translates the principal's `tenantRole` with the target
   micro-app's `tenantRoles`, and applies the target micro-app's licence: with a customer, a licence in force for that
   app or 119 (`license required: <app>`); without one, only `master: true` runs a licensed app's function. Inside a
-  request it cannot name another customer (119). It also finds functions registered on the engine (hooks), and an
-  unknown function throws a `Zen.Error` 141 instead of a plain `Error`.
+  request with a customer it cannot name another (119); inside a request without one, naming a customer needs
+  `master: true` or a session user who is a member of it (119 otherwise); only jobs and schedules (no request) name
+  one freely. A missing customer is 101 and a suspended one 119. The principal's `tenantRole` is always the stored
+  role translated by the target app (or the stored role outside a micro-app). Calls nest at most 8 deep (141). It
+  also finds functions registered on the engine (hooks), and an unknown function throws a `Zen.Error` 141 instead of
+  a plain `Error`.
+- Jobs (`POST /jobs`, schedules) run in a job context of their own (the app and, for a scheduled run, the customer),
+  not with the identity of the request that started them.
 
 ## [0.3.6] — 2026-12-09
 

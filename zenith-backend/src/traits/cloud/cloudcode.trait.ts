@@ -22,7 +22,7 @@ import {
   zenithContext,
 } from "../../core/cloud.ts";
 import { ensureIndexes } from "../../core/gates.ts";
-import { redactParams } from "../../security/sanitize.ts";
+import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
@@ -192,7 +192,6 @@ export const CloudCodeTrait = createTraitDescriptor({
     const SCHEDULE_TICK_MS = 15_000;
     let appId: string | undefined;
     let scheduleTimer: ReturnType<typeof setInterval> | null = null;
-    let scheduleBusy = false;
     const db = () => deps.traits?.["db"];
     const scheduler = createScheduler({
       db,
@@ -206,7 +205,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           });
         // In the app's context, with the customer, so Zen.DB and Zen.Cloud.run see them.
         const started = await zenithContext.run(
-          { appId: appId ?? "", ...(tenantId ? { tenantId } : {}) },
+          { appId: appId ?? "", ...(tenantId ? { tenantId } : {}), job: sched.job },
           run,
         );
         if (!started) return false;
@@ -219,6 +218,15 @@ export const CloudCodeTrait = createTraitDescriptor({
         const all = await tenant.listTenants();
         return all.filter((t: { status?: string } | null) => t && t.status !== "suspended")
           .map((t: { tenantId: string }) => t.tenantId);
+      },
+      // A customer without a licence in force for the job's micro-app is skipped (the app given with `app`, or
+      // the one whose function prefix the job's name carries).
+      licensed: async (sched, tenantId) => {
+        const lic = deps.traits?.["licenses"];
+        if (typeof lic?.current !== "function") return true;
+        const app = sched.app ?? lic.appOfFunction?.(sched.job)?.id;
+        if (!app) return true;
+        return !!(await lic.current(tenantId, app));
       },
       tenantActive: async (tenantId) => {
         const tenant = deps.traits?.["tenant"];
@@ -271,7 +279,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
           ...(context.license ? { license: context.license as ZenEffectiveLicense } : {}),
           // Objects logged through request.log go out with sensitive params redacted (Z18).
-          log: functionLog(name, entry.validator?.redact ?? []),
+          log: functionLog(name, entry.validator?.redact ?? [], params),
         };
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
@@ -354,6 +362,10 @@ export const CloudCodeTrait = createTraitDescriptor({
       ): Promise<{ jobStatusId: string; done: Promise<void> } | null> => {
         const handler = typeof name === "string" ? _cloudCodeRegistry.getJob(name) : undefined;
         if (!handler) return null;
+        const redact = _cloudCodeRegistry.getJobOptions(name).redact ?? [];
+        // Free text (message(), an error) may repeat a secret param: those values are blanked out of it.
+        const secrets = sensitiveValues(params ?? {}, redact);
+        const clean = (text: string) => scrubText(text, secrets);
         const db = deps.traits?.["db"];
         const status = await db?.create?.("_JobStatus", {
           jobName: name,
@@ -362,7 +374,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
           status: "running",
           // The record keeps the params without secrets (password, token, apiKey…: security/sanitize.ts).
-          params: redactParams(params ?? {}),
+          params: redactParams(params ?? {}, redact),
           startedAt: new Date().toISOString(),
         });
         const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
@@ -370,27 +382,37 @@ export const CloudCodeTrait = createTraitDescriptor({
           status
             ? db.update("_JobStatus", { objectId: jobStatusId }, data).catch(() => {})
             : Promise.resolve();
-        const done = (async () => {
+        // A job is not a request: it runs as the server in the app (and the customer of a scheduled run), never
+        // with the identity of whoever started it.
+        const jobContext = {
+          appId: zenithContext.getStore()?.appId || appId || "",
+          ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
+          job: name,
+        };
+        const done = zenithContext.run(jobContext, async () => {
           // Let the response go out first, as Parse does.
           await new Promise((r) => setTimeout(r, 0));
           try {
             await handler({
               params: params ?? {},
               jobId: jobStatusId,
-              message: (msg: string) => void record({ message: String(msg) }),
+              message: (msg: string) => void record({ message: clean(String(msg)) }),
               ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
               ...(origin.schedule ? { schedule: origin.schedule } : {}),
             });
             await record({ status: "succeeded", finishedAt: new Date().toISOString() });
           } catch (e) {
-            console.error(`[CloudCode] job ${name} failed:`, e);
+            console.error(
+              `[CloudCode] job ${name} failed:`,
+              clean(String((e as Error)?.stack ?? e)),
+            );
             await record({
               status: "failed",
-              message: String((e as Error)?.message ?? e),
+              message: clean(String((e as Error)?.message ?? e)),
               finishedAt: new Date().toISOString(),
             });
           }
-        })();
+        });
         return { jobStatusId, done };
       },
 
@@ -409,16 +431,12 @@ export const CloudCodeTrait = createTraitDescriptor({
       startBackground: async () => {
         if (scheduleTimer !== null) return;
         await ensureIndexes(db(), "cloud", [[SCHEDULE_CLASS, { name: 1 }, { unique: true }]]);
-        scheduleTimer = setInterval(async () => {
-          if (scheduleBusy || !_cloudCodeRegistry.listSchedules().length) return;
-          scheduleBusy = true;
-          try {
-            await scheduler.tick();
-          } catch (e) {
-            console.warn(`[schedule] ${(e as Error)?.message ?? e}`);
-          } finally {
-            scheduleBusy = false;
-          }
+        // Not awaited: each schedule runs on its own and one still running is skipped (scheduler.ts).
+        scheduleTimer = setInterval(() => {
+          if (!_cloudCodeRegistry.listSchedules().length) return;
+          void scheduler.tick().catch((e) =>
+            console.warn(`[schedule] ${(e as Error)?.message ?? e}`)
+          );
         }, SCHEDULE_TICK_MS);
         Deno.unrefTimer(scheduleTimer);
       },

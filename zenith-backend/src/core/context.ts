@@ -20,6 +20,10 @@ export interface ZenithContext {
   tenantId?: string;
   /** Who made the request, so `Zen.Cloud.run` keeps it. */
   principal?: ZenithPrincipal;
+  /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
+  job?: string;
+  /** How many `Zen.Cloud.run` calls deep this code runs. */
+  runDepth?: number;
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();

@@ -30,7 +30,12 @@ export interface MongoExtras {
   createIndex(
     collection: string,
     spec: Record<string, 1 | -1 | "text" | "2dsphere">,
-    options?: { name?: string; unique?: boolean },
+    options?: {
+      name?: string;
+      unique?: boolean;
+      sparse?: boolean;
+      partialFilterExpression?: Record<string, unknown>;
+    },
   ): Promise<string>;
   dropIndex(collection: string, name: string): Promise<void>;
   /** Drops the collection, if it exists. */
@@ -462,7 +467,12 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         createIndex: (
           col: string,
           spec: Record<string, 1 | -1 | "text" | "2dsphere">,
-          options?: { name?: string; unique?: boolean },
+          options?: {
+            name?: string;
+            unique?: boolean;
+            sparse?: boolean;
+            partialFilterExpression?: Record<string, unknown>;
+          },
         ) => adapter!.createIndex!(col, spec, options),
         dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),
         dropClass: (col: string) => adapter!.dropClass!(col),

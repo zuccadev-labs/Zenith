@@ -31,6 +31,11 @@ import { nextRun, parseSchedule } from "../../src/core/cloud-schedule.ts";
 import { zenithContext } from "../../src/core/context.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 import { fakeDb } from "./_fake_db.ts";
+import { cloudStub, queryDb, schemaOf } from "./_query_db.ts";
+import { master as masterCtx } from "./_route_harness.ts";
+import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
+import { MAX_RUN_DEPTH } from "../../src/core/cloud.ts";
+import { scrubText, sensitiveValues } from "../../src/security/sanitize.ts";
 
 const APP = "app1";
 const uid = () => crypto.randomUUID().slice(0, 8).replace(/-/g, "");
@@ -168,6 +173,22 @@ Deno.test("defineSchema indexes: compound and unique; malformed declarations are
   assertEquals(codeIndexSpecs("T", { fqdn: { fields: { fqdn: 1 }, unique: true } }), [
     { name: "fqdn", spec: { fqdn: 1 }, unique: true },
   ]);
+  assertEquals(
+    codeIndexSpecs("T", { u: { fields: { tenantId: 1, userId: 1 }, unique: true, sparse: true } }),
+    [{ name: "u", spec: { tenantId: 1, userId: 1 }, unique: true, sparse: true }],
+  );
+  const partial = { deletedAt: { $exists: true }, status: "active", n: { $gt: 0 } };
+  assertEquals(
+    codeIndexSpecs("T", {
+      p: { fields: { tenantId: 1, fqdn: 1 }, unique: true, partialFilterExpression: partial },
+    }),
+    [{
+      name: "p",
+      spec: { tenantId: 1, fqdn: 1 },
+      unique: true,
+      partialFilterExpression: partial,
+    }],
+  );
   for (
     const bad of [
       [],
@@ -177,7 +198,16 @@ Deno.test("defineSchema indexes: compound and unique; malformed declarations are
       { x: { a: 2 } },
       { x: { "$where": 1 } },
       { x: { fields: { a: 1 }, unique: "yes" } },
-      { x: { fields: { a: 1 }, sparse: true } },
+      { x: { fields: { a: 1 }, hidden: true } },
+      { x: { fields: { a: 1 }, sparse: "yes" } },
+      { x: { fields: { a: 1 }, sparse: true, partialFilterExpression: { a: 1 } } },
+      { x: { fields: { a: 1 }, partialFilterExpression: {} } },
+      { x: { fields: { a: 1 }, partialFilterExpression: [] } },
+      { x: { fields: { a: 1 }, partialFilterExpression: { $where: "1" } } },
+      { x: { fields: { a: 1 }, partialFilterExpression: { a: { $exists: false } } } },
+      { x: { fields: { a: 1 }, partialFilterExpression: { a: { $in: [1] } } } },
+      { x: { fields: { a: 1 }, partialFilterExpression: { a: { $gt: { $x: 1 } } } } },
+      { x: { fields: { a: 1 }, partialFilterExpression: { a: { b: 1 } } } },
       { x: { fields: { a: "text" }, unique: true } },
       { x: { __op: "Delete" } },
     ]
@@ -191,7 +221,7 @@ Deno.test("defineSchema indexes: created at boot, idempotent; a failed index war
   defineSchema(cls, { tenantId: { type: "String" } }, {
     indexes: {
       byTenant: { tenantId: 1, updatedAt: -1 },
-      oneFqdn: { fields: { fqdn: 1 }, unique: true },
+      oneFqdn: { fields: { tenantId: 1, fqdn: 1 }, unique: true },
     },
   });
   const created: Array<[string, Any, Any]> = [];
@@ -221,7 +251,7 @@ Deno.test("defineSchema indexes: created at boot, idempotent; a failed index war
   const mine = created.filter(([c]) => c === cls);
   assertEquals(mine.map(([, spec, o]) => [spec, o]), [
     [{ tenantId: 1, updatedAt: -1 }, { name: "byTenant" }],
-    [{ fqdn: 1 }, { name: "oneFqdn", unique: true }],
+    [{ tenantId: 1, fqdn: 1 }, { name: "oneFqdn", unique: true }],
   ]);
   await schema.ensureCodeIndexes(warn);
   assertEquals(warns.filter((w) => w.includes(cls)), [], "the same indexes again: no change");
@@ -229,7 +259,7 @@ Deno.test("defineSchema indexes: created at boot, idempotent; a failed index war
   // /schemas shows them as Parse does: { name: { field: 1 } }.
   assertEquals(schema.getSchema(cls).indexes, {
     byTenant: { tenantId: 1, updatedAt: -1 },
-    oneFqdn: { fqdn: 1 },
+    oneFqdn: { tenantId: 1, fqdn: 1 },
   });
 
   // Another definition under an existing name: logged, the boot goes on.
@@ -251,6 +281,27 @@ Deno.test("defineSchema indexes: created at boot, idempotent; a failed index war
     Error,
     "uniqueness would not be enforced",
   );
+
+  // A unique index on a class with tenantId but without it: unique across customers, so it warns.
+  const global = `Idx${uid()}`;
+  defineSchema(global, { tenantId: { type: "String" }, email: { type: "String" } }, {
+    indexes: {
+      email: {
+        fields: { email: 1 },
+        unique: true,
+        partialFilterExpression: { email: { $exists: true } },
+      },
+    },
+  });
+  warns.length = 0;
+  await schema.ensureCodeIndexes(warn);
+  assert(warns.some((w) => w.includes(global) && w.includes("does not include tenantId")));
+  assertEquals(created.filter(([c]) => c === global).map(([, , o]) => o), [{
+    name: "email",
+    unique: true,
+    partialFilterExpression: { email: { $exists: true } },
+  }]);
+  defineSchema(global, { tenantId: { type: "String" } }, {});
 
   // A malformed declaration fails at boot too.
   defineSchema(cls, { tenantId: { type: "String" } }, { indexes: { x: { a: 5 } } });
@@ -741,4 +792,342 @@ Deno.test("redaction: request.log and _JobStatus never carry a sensitive param; 
   await new Promise((res) => setTimeout(res, 5));
   const last = e.db.rows["_JobStatus"].filter((s: Any) => s.jobName === job).at(-1);
   assertEquals(last.params, { password: REDACTED });
+});
+
+// ─── Review fixes ─────────────────────────────────────────────────────────────
+
+Deno.test("Zen.Cloud.run: inside a request without a customer, naming one needs master or membership (confused deputy)", async () => {
+  const e = await engine();
+  const fn = `cd${uid()}`;
+  let seen: Any;
+  ZenCloud.define(fn, (req) => void (seen = req));
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  await e.traits.tenant.createTenant({ tenantId: "gone", name: "Gone", status: "suspended" });
+  await e.traits.tenant.addMember("acme", "member1");
+  const inRequest = (ctx: Any, opts: Any) =>
+    e.asEngine(() =>
+      zenithContext.run({ appId: APP, ...ctx }, () => ZenCloud.run(fn, {}, opts)).catch((x) => x)
+    );
+
+  // A stranger's session, an anonymous request and a key without customer: refused.
+  for (
+    const [what, ctx] of [
+      ["a stranger", { auth: { userId: "stranger", roles: [] } }],
+      ["anonymous", {}],
+      ["a key", { principal: { kind: "apiKey", keyId: "k", scopes: ["*"], metadata: {} } }],
+    ] as const
+  ) {
+    seen = undefined;
+    const r = await inRequest(ctx, { tenantId: "acme" });
+    assertEquals(r?.code, 119, what);
+    assertEquals(seen, undefined, `${what}: the callee never runs`);
+  }
+  // A member of that customer, or master: allowed.
+  assertEquals(
+    await inRequest({ auth: { userId: "member1", roles: [] } }, { tenantId: "acme" }),
+    undefined,
+  );
+  assertEquals(seen.tenantId, "acme");
+  assertEquals(await inRequest({}, { tenantId: "acme", master: true }), undefined);
+  // A request with a customer never switches, master or not.
+  assertEquals(
+    (await inRequest({ tenantId: "acme" }, { tenantId: "beta", master: true })).code,
+    119,
+  );
+  // A job (no request) names its customer freely.
+  assertEquals(await inRequest({ job: "nightly" }, { tenantId: "acme" }), undefined);
+  // A suspended or unknown customer runs nothing.
+  assertEquals((await inRequest({ job: "nightly" }, { tenantId: "gone" })).code, 119);
+  assertEquals((await inRequest({ job: "nightly" }, { tenantId: "nope" })).code, 101);
+});
+
+Deno.test("Zen.Cloud.run: nesting stops at MAX_RUN_DEPTH; the role is the target's translation of the stored one", async () => {
+  const e = await engine();
+  const loop = `loop${uid()}`;
+  let calls = 0;
+  ZenCloud.define(loop, async () => {
+    calls++;
+    return await ZenCloud.run(loop, {});
+  });
+  const err = await ZenCloud.run(loop, {}).catch((x) => x);
+  assertEquals(err.code, 141);
+  assertEquals(calls, MAX_RUN_DEPTH);
+
+  const a = `ra${uid()}`, b = `rb${uid()}`;
+  ZenApps.define({ id: a, functions: `${a}_`, tenantRoles: { member: "agent" } });
+  ZenApps.define({ id: b, functions: `${b}_`, tenantRoles: { owner: "admin" } });
+  try {
+    await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+    await e.license("acme", b);
+    let seen: Any;
+    ZenCloud.define(`${b}_t`, (req) => void (seen = req));
+    const plain = `plain${uid()}`;
+    ZenCloud.define(plain, (req) => void (seen = req));
+    // The caller app already translated member → agent; the target's map has no "member".
+    const principal = {
+      kind: "user",
+      userId: "u1",
+      roles: [],
+      tenantId: "acme",
+      tenantRole: "agent",
+      tenantRoleRaw: "member",
+    };
+    const run = (fn: string) =>
+      e.asEngine(() =>
+        zenithContext.run(
+          { appId: APP, tenantId: "acme", principal } as Any,
+          () => ZenCloud.run(fn, {}),
+        )
+      );
+    await run(`${b}_t`);
+    assertEquals([seen.principal.tenantRole, seen.principal.tenantRoleRaw], ["member", "member"]);
+    await run(plain);
+    assertEquals(seen.principal.tenantRole, "member", "outside a micro-app: the stored role");
+  } finally {
+    MICRO_APPS.delete(a);
+    MICRO_APPS.delete(b);
+  }
+});
+
+Deno.test("redaction: errors keep name, message, stack and a numeric code; cycles and shared objects stay cheap", () => {
+  const err = Object.assign(new Error("boom"), { code: 141, token: "t0k3n" });
+  const out = redactParams({ err, parse: { code: 101 }, oauth: { code: "abc123" } }) as Any;
+  assertEquals(out.err.name, "Error");
+  assertEquals(out.err.message, "boom");
+  assert(String(out.err.stack).includes("boom"));
+  assertEquals([out.err.code, out.err.token], [141, REDACTED]);
+  assertEquals(out.parse.code, 101, "a Parse error code stays");
+  assertEquals(out.oauth.code, REDACTED, "an OAuth code goes");
+
+  const cyc: Any = { name: "a" };
+  cyc.self = cyc;
+  assertEquals(redactParams(cyc), { name: "a", self: "[circular]" });
+  const m = new Map([["password", "x"]]);
+  assertEquals((redactParams({ m }) as Any).m, m, "non-plain objects are not walked");
+
+  // A wide DAG (2^30 paths if expanded) costs one visit per object.
+  let node: Any = { leaf: 1 };
+  for (let i = 0; i < 30; i++) node = { l: node, r: node };
+  const t0 = performance.now();
+  const r = JSON.stringify(redactParams(node));
+  assert(performance.now() - t0 < 200, "bounded");
+  assert(r.includes("[repeated]"));
+  let deep: Any = {};
+  const root = deep;
+  for (let i = 0; i < 50_000; i++) deep = deep.n = {};
+  assert(JSON.stringify(redactParams(root)).includes("[truncated]"));
+
+  for (
+    const k of [
+      "pwd",
+      "pass",
+      "auth",
+      "bearerToken",
+      "jwt",
+      "dsn",
+      "connectionString",
+      "privKey",
+      "seed",
+      "mnemonic",
+      "otpCode",
+      "mfa_secret",
+      "totp",
+    ]
+  ) assert(isRedactedKey(k), k);
+  for (const k of ["passenger", "author", "seedling", "compass"]) assert(!isRedactedKey(k), k);
+
+  const secrets = sensitiveValues({
+    user: "ana",
+    password: "hunter22",
+    nested: { apiKey: "zk_123456" },
+  });
+  assertEquals(
+    scrubText("login ana with hunter22 / zk_123456", secrets),
+    `login ana with ${REDACTED} / ${REDACTED}`,
+  );
+});
+
+Deno.test("redaction: secrets repeated in free text (log strings, job messages, job errors) and a job's own redact list", async () => {
+  const e = await engine();
+  const fn = `txt${uid()}`;
+  ZenCloud.define(fn, (req) => {
+    req.log.info(`storing ${req.params.value} for ${req.params.name}`);
+    return "ok";
+  }, { requireUser: true, redact: ["value"] });
+  const k = await e.key(["functions:invoke"]);
+  const { lines } = await quiet(() =>
+    e.call("POST", `/functions/${fn}`, { key: k, body: { name: "db", value: "hunter2x" } })
+  );
+  const logged = lines.join("\n");
+  assert(!logged.includes("hunter2x") && logged.includes("for db"), logged);
+
+  const job = `jr${uid()}`;
+  ZenCloud.job(job, (req) => {
+    req.message(`using ${req.params.dbPassword} and ${req.params.recovery}`);
+    throw new Error(`login failed for ${req.params.recovery}`);
+  }, { redact: ["recovery"] });
+  const { lines: jl } = await quiet(async () => {
+    const started = await e.traits.cloud.startJob(job, {
+      dbPassword: "pw-123456",
+      recovery: "word list here",
+    });
+    await started.done;
+  });
+  const status = e.db.rows["_JobStatus"].find((x: Any) => x.jobName === job);
+  assertEquals(status.params, { dbPassword: REDACTED, recovery: REDACTED });
+  assertEquals(status.status, "failed");
+  assertEquals(status.message, `login failed for ${REDACTED}`);
+  assert(!jl.join("\n").includes("word list here"), "the error log is scrubbed too");
+  assertThrows(() => ZenCloud.job(`x${uid()}`, () => {}, { redact: [1 as never] }));
+});
+
+Deno.test("schedules: a stale owner never moves the record; the lease is renewed while a job runs", async () => {
+  const db = fakeDb();
+  let now = Date.UTC(2026, 0, 10, 10, 0, 0);
+  const warns: string[] = [];
+  const name = `cas${uid()}`;
+  const s = parseSchedule(name, { every: "15m", job: "j" });
+  let release!: () => void;
+  let started!: () => void;
+  const isRunning = new Promise<void>((r) => (started = r));
+  const sch = createScheduler({
+    db: () => db,
+    now: () => now,
+    warn: (m) => void warns.push(m),
+    leaseMs: 60_000,
+    renewMs: 5,
+    schedules: () => [s],
+    runJob: () => {
+      started();
+      return new Promise<boolean>((r) => (release = () => r(true)));
+    },
+    tenants: () => Promise.resolve([]),
+    tenantActive: () => Promise.resolve(true),
+  });
+  await sch.tick(); // creates the record
+  now = Date.UTC(2026, 0, 10, 10, 15, 1);
+  const first = sch.tick();
+  await isRunning;
+  const rec = () => db.rows[SCHEDULE_CLASS].find((r) => r.name === name)!;
+  const claimedLease = rec().leaseUntil;
+  now += 30_000;
+  await new Promise((r) => setTimeout(r, 30));
+  assert(rec().leaseUntil > claimedLease, "renewed while running");
+  assertEquals(await sch.tick(), [], "a schedule still running here is not started again");
+
+  // Another instance took the record over (this one stalled past its lease): it bumps the claim token.
+  rec().claims = rec().claims + 1;
+  rec().leaseUntil = new Date(now + 600_000).toISOString();
+  const before = structuredClone(rec());
+  release();
+  assertEquals(await first, [name]);
+  assertEquals(
+    rec().nextAttemptAt,
+    before.nextAttemptAt,
+    "the stale owner leaves the record alone",
+  );
+  assertEquals(rec().leaseUntil, before.leaseUntil);
+  assert(warns.some((w) => w.includes("changed hands")));
+});
+
+Deno.test("schedules: one long schedule never holds back another", async () => {
+  const db = fakeDb();
+  let now = Date.UTC(2026, 0, 10, 10, 0, 0);
+  const slow = parseSchedule(`slow${uid()}`, { every: "1m", job: "slow" });
+  const fast = parseSchedule(`fast${uid()}`, { every: "1m", job: "fast" });
+  const ran: string[] = [];
+  let release!: () => void;
+  const sch = createScheduler({
+    db: () => db,
+    now: () => now,
+    schedules: () => [slow, fast],
+    runJob: (s) => {
+      ran.push(s.job);
+      return s.job === "slow"
+        ? new Promise<boolean>((r) => (release = () => r(true)))
+        : Promise.resolve(true);
+    },
+    tenants: () => Promise.resolve([]),
+    tenantActive: () => Promise.resolve(true),
+  });
+  await sch.tick();
+  now += 60_000;
+  const pending = sch.tick(); // slow blocks
+  await new Promise((r) => setTimeout(r, 5));
+  now += 60_000;
+  assertEquals(await sch.tick(), [fast.name], "fast runs again while slow is still running");
+  assertEquals(ran.filter((j) => j === "slow").length, 1);
+  release();
+  await pending;
+});
+
+Deno.test("schedules: tenant all skips customers without a licence for the job's micro-app", async () => {
+  const db = fakeDb();
+  const keys = new ApiKeyManager(new InMemoryStore());
+  const traits: Record<string, Any> = { db, "api-key-manager": () => keys };
+  Object.assign(traits, (CloudCodeTrait as Any).create({ traits }));
+  Object.assign(traits, (TenantTrait as Any).create({ traits }));
+  Object.assign(traits, (LicensesTrait as Any).create({ traits }));
+  traits.cloud.configure({ appId: APP });
+  const app = `sl${uid()}`;
+  ZenApps.define({ id: app, functions: `${app}_` });
+  for (const t of ["acme", "beta", "gamma"]) {
+    await traits.tenant.createTenant({ tenantId: t, name: t });
+  }
+  await db.create("_License", { tenantId: "acme", app, plan: "p", status: "active" });
+  const byPrefix = `${app}_sweep`, explicit = `other${uid()}`;
+  const seen: Record<string, string[]> = { [byPrefix]: [], [explicit]: [] };
+  ZenCloud.job(byPrefix, (req) => void seen[byPrefix].push(req.tenantId!));
+  ZenCloud.job(explicit, (req) => void seen[explicit].push(req.tenantId!));
+  const s1 = `s${uid()}`, s2 = `s${uid()}`;
+  ZenCloud.schedule(s1, { every: "1m", job: byPrefix, tenant: "all" });
+  ZenCloud.schedule(s2, { every: "1m", job: explicit, tenant: "all", app });
+  try {
+    await traits.cloud.runSchedules();
+    for (const r of db.rows[SCHEDULE_CLASS]) {
+      r.nextAttemptAt = new Date(Date.now() - 1000).toISOString();
+    }
+    await traits.cloud.runSchedules();
+    assertEquals(seen[byPrefix], ["acme"], "app from the job's prefix");
+    assertEquals(seen[explicit], ["acme"], "app given with `app`");
+  } finally {
+    _cloudCodeRegistry.unschedule(s1);
+    _cloudCodeRegistry.unschedule(s2);
+    MICRO_APPS.delete(app);
+  }
+  assertThrows(() => ZenCloud.schedule("x", { every: "1m", job: "j", app: "Bad App" }));
+});
+
+Deno.test("CRUD: a unique index refusal answers Parse's 137 without the index name or the value", async () => {
+  const db: Any = queryDb({ Note: [{ objectId: "n1", title: "a" }] });
+  const dup = Object.assign(
+    new Error(
+      'E11000 duplicate key error collection: app.Note index: secret_idx dup key: { email: "a@b.c" }',
+    ),
+    { code: 11000 },
+  );
+  db.create = () => Promise.reject(dup);
+  db.update = () => Promise.reject(dup);
+  const schema = schemaOf({ Note: { fields: { title: { type: "String" } } } });
+  const { crud } = (RestCrudTrait as Any).create({ traits: { db, schema, cloud: cloudStub() } });
+  for (
+    const attempt of [
+      () => crud.createObject("Note", { title: "b" }, masterCtx),
+      () => crud.updateObject("Note", "n1", { title: "b" }, masterCtx),
+    ]
+  ) {
+    const e = await attempt().catch((x: unknown) => x);
+    assert(e instanceof ZenithError);
+    assertEquals([e.code, e.httpStatus], [137, 400]);
+    assert(!e.message.includes("secret_idx") && !e.message.includes("a@b.c"), e.message);
+  }
+  // Any other failure is not turned into 137.
+  db.create = () => Promise.reject(new Error("network"));
+  const other = await crud.createObject("Note", { title: "c" }, masterCtx).catch((x: unknown) => x);
+  assertEquals(other.message, "network");
+});
+
+Deno.test("_JobSchedule is a system class: master only through /classes", async () => {
+  const schema = (SchemaManagementTrait as Any).create({ traits: { db: fakeDb() } }).schema;
+  assert(schema.systemClasses.includes("_JobSchedule"));
 });

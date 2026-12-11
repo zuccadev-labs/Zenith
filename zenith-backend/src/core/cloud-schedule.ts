@@ -28,6 +28,11 @@ export interface CloudScheduleOptions {
    * customer (multiTenant piece). The job sees it in `request.tenantId`.
    */
   tenant?: "all" | string;
+  /**
+   * The micro-app the job serves (`Zen.Apps.define`). With a `tenant`, customers without a licence in force for it
+   * are skipped. Without it, the app whose function prefix the job's name carries, if any.
+   */
+  app?: string;
 }
 
 /** A schedule once validated: the period or the daily minute, in UTC. */
@@ -38,6 +43,7 @@ export interface CloudSchedule {
   job: string;
   params: Record<string, unknown>;
   tenant?: string;
+  app?: string;
   timing: ScheduleTiming;
   /** The timing as text, stored with the schedule's record: a change resets its next run. */
   signature: string;
@@ -47,6 +53,7 @@ const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
 const NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const TENANT = /^[A-Za-z0-9_-]{1,64}$/;
+const APP = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 const fail = (name: string, why: string): never => {
   throw new Error(`Zen.Cloud.schedule(${JSON.stringify(name)}): ${why}`);
@@ -106,9 +113,13 @@ export function parseSchedule(name: string, o: CloudScheduleOptions): CloudSched
   if (o.tenant !== undefined && (typeof o.tenant !== "string" || !TENANT.test(o.tenant))) {
     fail(name, `tenant: "all" or a customer's id.`);
   }
+  if (o.app !== undefined && (typeof o.app !== "string" || !APP.test(o.app))) {
+    fail(name, "app: a micro-app id (lowercase letters, digits, - and _).");
+  }
   return {
     name,
     job: o.job,
+    ...(o.app !== undefined ? { app: o.app } : {}),
     params: structuredClone(o.params ?? {}),
     ...(o.tenant !== undefined ? { tenant: o.tenant } : {}),
     timing,

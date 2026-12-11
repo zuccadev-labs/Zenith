@@ -472,6 +472,24 @@ export const RestCrudTrait = createTraitDescriptor({
       if (why) throw new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, why, 403);
     };
 
+    /**
+     * A unique index refused the write (MongoDB E11000): Parse's 137, without the index name or the value the
+     * driver's message carries. The installation path keeps the raw error: it retries on it.
+     */
+    const duplicateAs137 = (className: string) => (e: unknown): never => {
+      const err = e as { code?: number; message?: string };
+      const dup = err?.code === 11000 || err?.code === 11001 ||
+        /\bE11000\b/.test(String(err?.message ?? ""));
+      if (dup && className !== INSTALLATION) {
+        throw new ZenithError(
+          ZenithErrorCode.DUPLICATE_VALUE,
+          "A duplicate value for a field with unique values was provided",
+          400,
+        );
+      }
+      throw e;
+    };
+
     /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery, federation. */
     const insert = async (
       className: string,
@@ -486,7 +504,9 @@ export const RestCrudTrait = createTraitDescriptor({
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       validate(className, data);
-      const created = forClient(await db.create(className, data));
+      const created = forClient(
+        await db.create(className, data).catch(duplicateAs137(className)),
+      );
       if (relations.length) await applyRelations(className, created.objectId, relations);
       rolesChanged(className);
       await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
@@ -682,7 +702,9 @@ export const RestCrudTrait = createTraitDescriptor({
         // What the trigger changed is saved too (Parse Server); before, only creates kept it.
         Object.assign(store, triggerChanges(given, merged));
         validate(className, merged);
-        const updated = forClient(await db.update(className, objectId, store));
+        const updated = forClient(
+          await db.update(className, objectId, store).catch(duplicateAs137(className)),
+        );
         if (extracted.relations.length) {
           await applyRelations(className, objectId, extracted.relations);
         }

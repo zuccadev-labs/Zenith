@@ -36,7 +36,7 @@ export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
 import { translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
-import { redactParams } from "../security/sanitize.ts";
+import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
 /**
@@ -398,17 +398,35 @@ const _jobs: Map<string, CloudJobHandler> = new Map();
 /** Schedules of jobs (`Zen.Cloud.schedule`), by name. */
 const _schedules: Map<string, CloudSchedule> = new Map();
 
-/** `request.log` of a function: object arguments go out with the sensitive keys redacted. */
+/**
+ * `request.log` of a function: object arguments go out with the sensitive keys redacted, and text arguments without
+ * the sensitive values of `params` (a password repeated inside a message).
+ */
 export function functionLog(
   name: string,
   redact: readonly string[] = [],
+  params?: unknown,
 ): CloudFunctionRequest["log"] {
-  const clean = (args: unknown[]) => args.map((a) => redactParams(a, redact));
+  const secrets = params === undefined ? [] : sensitiveValues(params, redact);
+  const clean = (args: unknown[]) =>
+    args.map((a) => typeof a === "string" ? scrubText(a, secrets) : redactParams(a, redact));
   return {
     info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...clean(args)),
     error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...clean(args)),
   };
 }
+
+/** Options of a job (`Zen.Cloud.job(name, handler, options)`). */
+export interface CloudJobOptions {
+  /** Param names kept out of `_JobStatus` and its messages, besides the built-in list (as a function's `redact`). */
+  redact?: string[];
+}
+
+/** Options of each job, by name. */
+const _jobOptions: Map<string, CloudJobOptions> = new Map();
+
+/** How deep `Zen.Cloud.run` may nest (a function calling a function calling…), so a loop ends with an error. */
+export const MAX_RUN_DEPTH = 8;
 
 /** A function's `redact` list: names (non-empty strings). A wrong one is a mistake at declaration, not at a log. */
 function checkRedactList(name: string, redact: unknown): void {
@@ -494,7 +512,7 @@ export interface ZenCloudAPI {
     params?: Record<string, unknown>,
     options?: ZenCloudRunOptions,
   ): Promise<unknown>;
-  job(name: string, handler: CloudJobHandler): void;
+  job(name: string, handler: CloudJobHandler, options?: CloudJobOptions): void;
   /** Runs a job by itself, every N minutes/hours/days or daily at HH:MM UTC (core/cloud-schedule.ts). */
   schedule(name: string, options: CloudScheduleOptions): void;
   /** A copy of `value` fit for a log: sensitive keys (built-in list plus `extra`) as `[redacted]`. */
@@ -599,18 +617,55 @@ export const ZenCloud: ZenCloudAPI = {
     if (!entry) throw new ZenCloudError(141, `Invalid function: "${name}".`);
 
     const ctx = zenithContext.getStore();
+    const depth = (ctx?.runDepth ?? 0) + 1;
+    if (depth > MAX_RUN_DEPTH) {
+      throw new ZenCloudError(
+        141,
+        `Zen.Cloud.run: more than ${MAX_RUN_DEPTH} nested calls (${name}); a function calls itself?`,
+      );
+    }
     const asked = options?.tenantId;
     if (asked !== undefined && (typeof asked !== "string" || !asked)) {
       throw new ZenCloudError(142, "Zen.Cloud.run: tenantId must be a non-empty string.");
     }
-    if (ctx?.tenantId && asked !== undefined && asked !== ctx.tenantId) {
-      throw new ZenCloudError(
-        119,
-        "Zen.Cloud.run: a function cannot run for another customer than its request's.",
-      );
+    const master = options?.master === true;
+    // Inside a request (not a job or a schedule), the customer is the request's. Naming one is a confused deputy's
+    // door (a function forwarding `params.org`): only the same customer, or, when the request has none, `master:
+    // true` or a user who is a member of it.
+    const inRequest = !!ctx && !ctx.job;
+    if (inRequest && asked !== undefined && asked !== ctx!.tenantId) {
+      if (ctx!.tenantId) {
+        throw new ZenCloudError(
+          119,
+          "Zen.Cloud.run: a function cannot run for another customer than its request's.",
+        );
+      }
+      const userId = ctx!.auth?.userId ??
+        (ctx!.principal?.kind === "user" ? ctx!.principal.userId : undefined);
+      const members = engine?.["tenantManager"] as
+        | { isMember?: (t: string, u: string) => Promise<boolean> }
+        | undefined;
+      const member = !!userId && typeof members?.isMember === "function" &&
+        await members.isMember(asked, userId);
+      if (!master && !member) {
+        throw new ZenCloudError(
+          119,
+          `Zen.Cloud.run: this request may not act for customer ${asked} (master: true, or a member).`,
+        );
+      }
     }
     const tenantId = asked ?? ctx?.tenantId;
-    const master = options?.master === true;
+    // A customer that does not exist or is suspended runs nothing, as the tenant gate answers on HTTP.
+    if (tenantId) {
+      const tenants = engine?.["tenantManager"] as
+        | { getTenant?: (t: string) => Promise<{ status?: string } | null> }
+        | undefined;
+      if (typeof tenants?.getTenant === "function") {
+        const t = await tenants.getTenant(tenantId);
+        if (!t) throw new ZenCloudError(101, "Tenant not found.");
+        if (t.status === "suspended") throw new ZenCloudError(119, "This tenant is suspended.");
+      }
+    }
 
     // The target's micro-app and its licence, as the licenses gate reads them for HTTP calls.
     const licenses = engine?.["licenses"] as {
@@ -629,18 +684,22 @@ export const ZenCloud: ZenCloudAPI = {
         throw new ZenCloudError(119, `license required: ${app.id}`);
       }
     }
-    // The user's role in the customer as the target app names it (its tenantRoles); the stored one stays raw.
+    // The user's role in the customer as the TARGET app names it, from the stored role: never the caller app's
+    // translation. Outside a micro-app, the stored role.
     let principal = ctx?.principal;
-    if (
-      app?.tenantRoles && principal?.kind === "user" && typeof principal.tenantRole === "string"
-    ) {
+    if (principal?.kind === "user" && typeof principal.tenantRole === "string") {
       const raw = principal.tenantRoleRaw ?? principal.tenantRole;
-      principal = { ...principal, tenantRole: translateTenantRole(app, raw), tenantRoleRaw: raw };
+      principal = {
+        ...principal,
+        tenantRole: app ? translateTenantRole(app, raw) : raw,
+        tenantRoleRaw: raw,
+      };
     }
 
     const redact = entry.validator?.redact ?? [];
+    const callParams = { ...(params || {}) };
     const request: CloudFunctionRequest = {
-      params: { ...(params || {}) },
+      params: callParams,
       user: options?.user,
       master,
       headers: {},
@@ -648,7 +707,7 @@ export const ZenCloud: ZenCloudAPI = {
       ...(principal ? { principal } : {}),
       ...(tenantId ? { tenantId } : {}),
       ...(license ? { license } : {}),
-      log: functionLog(name, redact),
+      log: functionLog(name, redact, callParams),
     };
     const appId = ctx?.appId ?? Array.from(ZenAppRegistry.keys())[0] ?? "";
     return await zenithContext.run(
@@ -656,6 +715,7 @@ export const ZenCloud: ZenCloudAPI = {
         ...(ctx ?? { appId }),
         ...(tenantId ? { tenantId } : {}),
         ...(principal ? { principal } : {}),
+        runDepth: depth,
       },
       () => invokeCloudFunction(entry.handler, request, name),
     );
@@ -665,8 +725,10 @@ export const ZenCloud: ZenCloudAPI = {
    * Define un Background Job.
    * Equivalente a `Parse.Cloud.job()`.
    */
-  job(name: string, handler: CloudJobHandler): void {
+  job(name: string, handler: CloudJobHandler, options: CloudJobOptions = {}): void {
+    checkRedactList(name, options?.redact);
     _jobs.set(name, handler);
+    _jobOptions.set(name, { ...(options ?? {}) });
   },
 
   /**
@@ -946,6 +1008,9 @@ export const _cloudCodeRegistry = {
 
   /** Retorna un Background Job registrado o undefined */
   getJob: (name: string) => _jobs.get(name),
+
+  /** A job's options (`redact`), or an empty object. */
+  getJobOptions: (name: string): CloudJobOptions => _jobOptions.get(name) ?? {},
 
   /** Lista todas las funciones registradas */
   listFunctions: () => [..._functions.keys()],

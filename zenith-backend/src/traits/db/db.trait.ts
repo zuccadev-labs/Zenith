@@ -30,7 +30,12 @@ export interface Crud {
   createIndex?(
     collection: string,
     spec: Record<string, 1 | -1 | "text" | "2dsphere">,
-    options?: { name?: string; unique?: boolean },
+    options?: {
+      name?: string;
+      unique?: boolean;
+      sparse?: boolean;
+      partialFilterExpression?: Record<string, unknown>;
+    },
   ): Promise<string>;
   dropIndex?(collection: string, name: string): Promise<void>;
   dropClass?(collection: string): Promise<void>;
@@ -131,7 +136,12 @@ export function createDb(crud: () => Crud) {
     createIndex: (
       cls: string,
       spec: Record<string, 1 | -1 | "text" | "2dsphere">,
-      options: { name?: string; unique?: boolean } = {},
+      options: {
+        name?: string;
+        unique?: boolean;
+        sparse?: boolean;
+        partialFilterExpression?: Record<string, unknown>;
+      } = {},
     ) => {
       const x = c();
       if (!x.createIndex) throw unsupported("createIndex");
