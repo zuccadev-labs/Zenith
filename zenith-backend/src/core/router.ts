@@ -45,6 +45,12 @@ import {
   DEFAULT_MAX_BODY_BYTES,
   withBodyLimit,
 } from "./body-limit.ts";
+import {
+  INBOUND_DROPPED_CONTEXT,
+  inboundIdentity,
+  type InboundSpec,
+  withRawBody,
+} from "./inbound.ts";
 export type { RouteAccess, RouteScope };
 
 export interface RouteDefinition {
@@ -60,6 +66,8 @@ export interface RouteDefinition {
   maxBodyBytes?: BodyLimit;
   /** Clients of this route may omit the app header (route-collection.ts, TraitRoute.appIdOptional). */
   appIdOptional?: boolean;
+  /** An inbound route of a micro-app (core/inbound.ts): verified by the route, licensed and metered. */
+  inbound?: InboundSpec;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -188,13 +196,23 @@ export class ZenithRouter {
     scope?: RouteScope,
     feature?: string,
     maxBodyBytes?: BodyLimit,
-    opts: { appIdOptional?: boolean } = {},
+    opts: { appIdOptional?: boolean; inbound?: InboundSpec } = {},
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
     }
     // A streamed upload keeps its own limit however it is mounted (body-limit.ts).
     const bodyLimit = declaredBodyLimit(method, path, maxBodyBytes);
+    if (opts.inbound) {
+      // An inbound route verifies its own caller from the body, so it is public and its body is read here.
+      if (
+        access !== "public" || bodyLimit === "own" || typeof opts.inbound.tenantFrom !== "function"
+      ) {
+        throw new Error(
+          `route ${method} ${path}: an inbound route is public, reads a bounded body and has tenantFrom`,
+        );
+      }
+    }
     this.routes.push({
       method,
       pattern: new URLPattern({ pathname: path }),
@@ -204,6 +222,7 @@ export class ZenithRouter {
       ...(feature ? { feature } : {}),
       ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
       ...(opts.appIdOptional ? { appIdOptional: true } : {}),
+      ...(opts.inbound ? { inbound: opts.inbound } : {}),
     });
     return this;
   }
@@ -299,7 +318,12 @@ export class ZenithRouter {
         const g: GateContext = {
           req,
           ctx: enrichedCtx,
-          route: { method: req.method, path: route.pattern.pathname, access: route.access },
+          route: {
+            method: req.method,
+            path: route.pattern.pathname,
+            access: route.access,
+            ...(route.inbound ? { app: route.inbound.app } : {}),
+          },
           ...(route.pattern.pathname.startsWith("/functions/") && params.functionName
             ? { functionName: params.functionName }
             : {}),
@@ -316,14 +340,60 @@ export class ZenithRouter {
         };
         const refusal = denied(route.access, ctx, scopeFor(route.scope, params));
         if (refusal) return finish(refusal);
+        let read: Request | undefined;
+        if (route.inbound) {
+          // An inbound route (core/inbound.ts): the caller's own credentials do not count, only what the route
+          // verifies from the request. The body is read first, since the verification needs it.
+          for (const k of INBOUND_DROPPED_CONTEXT) delete enrichedCtx[k as string];
+          enrichedCtx.master = false;
+          try {
+            read = await withRawBody(
+              await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes),
+            );
+          } catch (e) {
+            runAfter(gates, g, { status: 413, result: "error", durationMs: 0 });
+            throw e;
+          }
+          const who = inboundIdentity(
+            await route.inbound.tenantFrom(read as Request & { rawBody: Uint8Array }, enrichedCtx),
+          );
+          if (!who) {
+            return finish(
+              new Response(
+                JSON.stringify({ code: 209, error: "The request could not be verified." }),
+                { status: 401, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          const principal: ZenithPrincipal = {
+            kind: "inbound",
+            app: route.inbound.app,
+            tenantId: who.tenantId,
+          };
+          enrichedCtx.tenantId = who.tenantId;
+          enrichedCtx.principal = principal;
+          enrichedCtx.inbound = {
+            app: route.inbound.app,
+            tenantId: who.tenantId,
+            context: who.context ?? {},
+          };
+        }
         // Gates (licenses, quotas) run after the route's access: they can refuse, never open.
         if (gates.length) {
           const cut = await runBefore(gates, g);
           if (cut) return finish(cut);
         }
+        // An inbound route runs only under a license in force of its app: without one (or without the licenses
+        // piece, which grants it) it is refused, never served unlicensed.
+        if (
+          route.inbound &&
+          (enrichedCtx.license as { app?: string } | undefined)?.app !== route.inbound.app
+        ) {
+          return finish(forbidden(`license required: ${route.inbound.app}`));
+        }
         try {
           // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
-          const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
+          const bounded = read ?? await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
           // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
           // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
           return finish(
@@ -427,7 +497,10 @@ export function buildDynamicRouter(
       route.scope,
       features?.featureOf(provider),
       route.maxBodyBytes as BodyLimit | undefined,
-      { appIdOptional: route.appIdOptional === true },
+      {
+        appIdOptional: route.appIdOptional === true,
+        ...(route.inbound ? { inbound: route.inbound as InboundSpec } : {}),
+      },
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }

@@ -578,6 +578,67 @@ en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, haz
 responda él a `OPTIONS` y sustituya `Access-Control-Allow-Origin` por el origen de la petición cuando está en tu lista
 (con `Vary: Origin`), y lo quite cuando no.
 
+## Webhooks que recibes
+
+Un servicio que te avisa (GitHub, Gitea, Shopify) no tiene credencial de Zenith: firma el cuerpo con un secreto
+compartido. Tu ruta lo comprueba sobre `req.rawBody`, el cuerpo tal como llegó, con `Zen.Crypto.verifyHmac`, que
+compara en tiempo constante y falla cerrado ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
+
+Si el webhook es de un cliente de una micro-app, declara la ruta como entrante (`app` y `tenantFrom`): el cliente
+sale de la integración cuyo secreto firma el cuerpo, nunca de una cabecera, y la licencia y las cuotas de ese
+cliente se aplican antes del `handler`. En esa ruta se ignoran la sesión, las API keys, la master key y
+`Zen-Tenant-Id` del que llama ([Webhooks de una micro-app](./20-micro-apps.md#webhooks-de-una-micro-app)).
+
+## Peticiones salientes
+
+Todo lo que sale del motor hacia una URL que no controla pasa por la misma política (`safeFetch` y
+`outboundRequest`, en `zenith-backend/src/security/outbound-http.ts`): los webhooks, los hooks de Cloud Code, la
+acción `send_webhook` de las automatizaciones y `Zen.Cloud.httpRequest`.
+
+| Regla           | Qué hace                                                                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Esquema         | Solo `https:`. Sin usuario ni contraseña en la URL                                                                                                                                                                                                      |
+| Destino         | Se resuelve el nombre y todas sus direcciones tienen que ser públicas: ni loopback, ni redes privadas, ni link-local, ni `0.0.0.0`, ni metadatos de la nube (`169.254.169.254`, `fd00:ec2::254`), en ninguna forma (decimal, hexadecimal, IPv4 en IPv6) |
+| Redirecciones   | Los webhooks y hooks no las siguen. `httpRequest` solo con `followRedirects`, hasta 10, y comprueba cada salto como el primero; no baja de `https:` a `http:` y quita `Authorization`, `Cookie` y `Proxy-Authorization` al cambiar de origen            |
+| Tiempo y tamaño | `httpRequest`: 10 s y 10 MiB de respuesta por defecto (60 s y 50 MiB como mucho)                                                                                                                                                                        |
+
+En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` relajan `httpRequest`, y
+`ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` los hooks.
+
+Queda un riesgo: entre comprobar las direcciones y conectar, el DNS puede cambiar (DNS rebinding con un TTL de cero).
+Para cerrarlo, saca el tráfico por un proxy de salida que filtre los destinos, en una red aislada.
+
+## Cifrar los datos de cada cliente con Vault
+
+Con `VAULT_ADDR`, `Zen.Plugins.Vault` habla con Transit de Vault: Zenith cifra y descifra sin ver nunca la clave.
+Con una clave derivada (`derived: true`), Vault saca una clave distinta por contexto, y `forTenant` pone como contexto
+`tenant:<id>` del cliente: lo cifrado para un cliente no se descifra con el contexto de otro.
+
+```ts title="cloud/main.ts"
+const vault = Zen.Plugins.Vault!;
+await vault.transitCreateKey("support-secrets", { derived: true }); // una vez; si existe, no cambia
+
+Zen.Cloud.define("support_save_token", async (req) => {
+  const t = vault.forTenant("support-secrets"); // el cliente de la petición; sin cliente, lanza
+  const ciphertext = await t.encrypt(req.params.token); // vault:v1:…
+  // …guarda ciphertext; más tarde: await t.decrypt(ciphertext)
+}, { requireUser: true });
+```
+
+| Llamada                                                            | Qué hace                                                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `transitCreateKey(nombre, { derived?, type?, autoRotatePeriod? })` | Crea la clave (`aes256-gcm96` por defecto), nunca exportable                    |
+| `transitRotateKey(nombre)`                                         | Versión nueva: cifra con ella y las anteriores siguen descifrando               |
+| `transitRewrap(nombre, cifrado, { context })`                      | Pasa un cifrado a la última versión sin sacar el texto de Vault                 |
+| `transitEncrypt` / `transitDecrypt` / `transitDecryptBytes`        | Con `{ context }` en una clave derivada; el texto va como UTF-8                 |
+| `transitDataKey(nombre, { context, bits?, wrappedOnly? })`         | Una clave de datos para cifrar en local: `plaintext` y su `ciphertext` envuelto |
+| `transitKeyInfo(nombre)`                                           | Tipo, si es derivada y sus versiones; nunca el material                         |
+| `forTenant(nombre, tenantId?)`                                     | Todo lo anterior atado a `tenant:<id>`; sin `tenantId`, el de la petición       |
+
+El token de Vault necesita solo las rutas de su clave (`transit/encrypt/support-secrets`,
+`transit/decrypt/support-secrets` y las que uses), no `transit/*`. `VaultClient` se exporta del paquete para tiparlo
+o usarlo fuera del motor.
+
 ## Errores
 
 | Respuesta | Cuándo                                                                                    |

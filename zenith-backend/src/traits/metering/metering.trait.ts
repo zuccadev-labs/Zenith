@@ -2,8 +2,8 @@
  * Metering of every request (ADR-022): who used what, for quotas and invoices, whatever the credential.
  *
  * - **What counts:** every request that reaches a route, except with master access: signed-in users, API keys and
- *   customers' OAuth tokens. One counter per app, customer, micro-app, subject (`user:<id>`, `key:<id>`,
- *   `oauth:<sub>`), operation (`fn:<name>` or `METHOD /route/:template`) and UTC day, split into `ok`, `error` and
+ *   customers' OAuth tokens, and requests an inbound route verified (webhooks). One counter per app, customer,
+ *   micro-app, subject (`user:<id>`, `key:<id>`, `oauth:<sub>`, `inbound:<app>`), operation (`fn:<name>` or `METHOD /route/:template`) and UTC day, split into `ok`, `error` and
  *   `denied` (gates.ts, classify). Billable is `ok` + `error`. A superadmin acting in a customer counts as
  *   `operator:<id>`: shown, never billed, outside the customer's quotas, with its own per-minute cap.
  * - **Where:** `_UsageDay`, one document per counter. Counts go to an in-memory buffer and are written every 10 s
@@ -79,6 +79,8 @@ export function subjectOf(ctx: any): string | undefined {
   if (p.kind === "user") return p.operator ? `operator:${p.userId}` : `user:${p.userId}`;
   if (p.kind === "apiKey") return `key:${p.keyId}`;
   if (p.kind === "oauth") return `oauth:${p.sub}`;
+  // A request an inbound route verified (a webhook): billed to its customer under the app's inbound subject.
+  if (p.kind === "inbound") return `inbound:${p.app}`;
   return undefined;
 }
 

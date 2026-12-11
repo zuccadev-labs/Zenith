@@ -37,6 +37,13 @@ import { zenithContext } from "./context.ts";
 import { translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
 import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
+import {
+  OutboundBlockedError,
+  outboundRequest,
+  type OutboundRequestPolicy,
+} from "../security/outbound-http.ts";
+import { secretEquals, signHmac, verifyHmac } from "../security/inbound-signature.ts";
+import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
 /**
@@ -543,10 +550,7 @@ export interface ZenCloudAPI {
   afterSaveFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   beforeDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
   afterDeleteFile(handler: CloudTriggerHandler, validator?: CloudValidator): void;
-  // deno-lint-ignore no-explicit-any
-  httpRequest(
-    options: { url: string; method?: string; headers?: Record<string, string>; body?: any },
-  ): Promise<any>;
+  httpRequest(options: CloudHttpRequestOptions): Promise<CloudHttpResponse>;
   sendEmail(
     data: { to: string; subject: string; text?: string; html?: string; from?: string },
   ): Promise<void>;
@@ -567,6 +571,173 @@ function warnNotWired(category: string): void {
     `[Zen.Cloud] ${category}: registered, but Zenith does not run this trigger yet.`,
   );
 }
+
+/** What `Zen.Cloud.httpRequest` takes. Parse's `url`, `method`, `headers`, `body`, `params` and `followRedirects`. */
+export interface CloudHttpRequestOptions {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  /** A string or bytes go as they are; anything else as JSON (with `content-type: application/json`). */
+  // deno-lint-ignore no-explicit-any
+  body?: any;
+  /** Query parameters added to `url`. */
+  params?: Record<string, string | number | boolean>;
+  /** Milliseconds for the whole exchange. Default 10 000, at most 60 000. */
+  timeoutMs?: number;
+  /** Follows redirects (each one checked again). Default `false`, as in Parse. */
+  followRedirects?: boolean;
+  /** Redirects to follow when `followRedirects` is on. Default 5, at most 10. */
+  maxRedirects?: number;
+  /** Largest response body. Default 10 MiB, at most 50 MiB. */
+  maxResponseBytes?: number;
+}
+
+/** What `Zen.Cloud.httpRequest` returns, Parse's shape plus the raw bytes. */
+export interface CloudHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  /** The body as UTF-8 text. */
+  text: string;
+  /** The body parsed as JSON, or undefined when it is not JSON (Parse's `data`). */
+  data: unknown;
+  /** The body as received. */
+  bytes: Uint8Array;
+  /** Same as `bytes` (Parse's `buffer`). */
+  buffer: Uint8Array;
+  /** The body parsed as JSON; throws when it is not JSON. */
+  json<T = unknown>(): T;
+  /** The URL that answered, after any redirects. */
+  url: string;
+  redirected: boolean;
+}
+
+const HTTP_REQUEST_DEFAULT_TIMEOUT_MS = 10_000;
+const HTTP_REQUEST_MAX_TIMEOUT_MS = 60_000;
+const HTTP_REQUEST_DEFAULT_BYTES = 10 * 1024 * 1024;
+const HTTP_REQUEST_MAX_BYTES = 50 * 1024 * 1024;
+const HTTP_REQUEST_DEFAULT_REDIRECTS = 5;
+
+function envFlag(name: string): boolean {
+  try {
+    return Deno.env.get(name) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** A positive integer option within `[1, max]`, or `fallback` when absent; anything else throws. */
+function boundedOption(name: string, value: unknown, fallback: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`Zen.Cloud.httpRequest: ${name} must be a positive integer.`);
+  }
+  return Math.min(value, max);
+}
+
+/**
+ * The egress policy of Cloud Code's requests. `ZENITH_EGRESS_ALLOW_HTTP=1` admits `http:`;
+ * `ZENITH_EGRESS_ALLOW_PRIVATE=1` admits private and loopback destinations (development only).
+ */
+function cloudEgressPolicy(): Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate"> {
+  const allowPrivate = envFlag("ZENITH_EGRESS_ALLOW_PRIVATE");
+  return { allowHttp: allowPrivate || envFlag("ZENITH_EGRESS_ALLOW_HTTP"), allowPrivate };
+}
+
+/** `Zen.Cloud.httpRequest`, with an injectable policy for tests. */
+export async function cloudHttpRequest(
+  options: CloudHttpRequestOptions,
+  policy: Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate" | "resolve"> =
+    cloudEgressPolicy(),
+): Promise<CloudHttpResponse> {
+  if (!options || typeof options.url !== "string" || !options.url) {
+    throw new Error("Zen.Cloud.httpRequest: url is required.");
+  }
+  const timeoutMs = boundedOption(
+    "timeoutMs",
+    options.timeoutMs,
+    HTTP_REQUEST_DEFAULT_TIMEOUT_MS,
+    HTTP_REQUEST_MAX_TIMEOUT_MS,
+  );
+  const maxResponseBytes = boundedOption(
+    "maxResponseBytes",
+    options.maxResponseBytes,
+    HTTP_REQUEST_DEFAULT_BYTES,
+    HTTP_REQUEST_MAX_BYTES,
+  );
+  const maxRedirects = options.followRedirects === true
+    ? boundedOption("maxRedirects", options.maxRedirects, HTTP_REQUEST_DEFAULT_REDIRECTS, 10)
+    : 0;
+  let target: URL;
+  try {
+    target = new URL(options.url);
+  } catch {
+    throw new Error("Zen.Cloud.httpRequest: url is not a valid URL.");
+  }
+  for (const [k, v] of Object.entries(options.params ?? {})) {
+    target.searchParams.append(k, String(v));
+  }
+  const headers = new Headers(options.headers ?? {});
+  const raw = options.body;
+  let body: BodyInit | undefined;
+  if (raw === undefined || raw === null) body = undefined;
+  else if (typeof raw === "string") body = raw;
+  else if (raw instanceof Uint8Array) body = raw as BodyInit;
+  else {
+    body = JSON.stringify(raw);
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  }
+  let result;
+  try {
+    result = await outboundRequest(
+      target.href,
+      { method: (options.method ?? "GET").toUpperCase(), headers, body },
+      { ...policy, timeoutMs, maxRedirects, maxResponseBytes },
+    );
+  } catch (e) {
+    // Only the host goes to the log: a query string may carry a token.
+    if (e instanceof OutboundBlockedError) {
+      ZenLogger.warn(`[Zen.Cloud.httpRequest] refused (${target.host}): ${e.message}`);
+      throw new Error(`Zen.Cloud.httpRequest: refused by the egress policy (${e.message})`);
+    }
+    if ((e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError") {
+      throw new Error(`Zen.Cloud.httpRequest: no answer within ${timeoutMs} ms.`);
+    }
+    throw e;
+  }
+  const bytes = result.body;
+  const text = new TextDecoder().decode(bytes);
+  let data: unknown = undefined;
+  try {
+    data = JSON.parse(text);
+  } catch (_e) { /* not JSON: data stays undefined */ }
+  return {
+    status: result.status,
+    headers: Object.fromEntries(result.headers.entries()),
+    text,
+    data,
+    bytes,
+    buffer: bytes,
+    json: <T = unknown>() => JSON.parse(text) as T,
+    url: result.url,
+    redirected: result.redirects > 0,
+  };
+}
+
+/**
+ * `Zen.Crypto`: checks for requests other services sign (security/inbound-signature.ts). Use them on the raw body
+ * of a route (`req.rawBody`), never on a body parsed and serialized again.
+ */
+export const ZenCrypto = {
+  /**
+   * Whether `signatureHeader` is the HMAC (`sha1`, `sha256`, `sha384`, `sha512`) of `rawBody` with `secret`:
+   * `sha256=<hex>` (GitHub), plain hex (Gitea) or base64 (Shopify). Constant-time; fails closed.
+   */
+  verifyHmac,
+  /** The HMAC of `data`, in hex or base64. */
+  signHmac,
+  /** Constant-time equality of two secrets (a shared token such as GitLab's `X-Gitlab-Token`). */
+  secretEquals,
+};
 
 export const ZenCloud: ZenCloudAPI = {
   /**
@@ -951,24 +1122,13 @@ export const ZenCloud: ZenCloudAPI = {
   },
 
   /**
-   * HTTP Request proxy from Cloud Code (Parse.Cloud.httpRequest equivalent).
+   * An HTTP request from Cloud Code (`Parse.Cloud.httpRequest`) under the engine's egress policy
+   * (security/outbound-http.ts): `https:` only, every address of the host public (no loopback, private, link-local
+   * or cloud metadata), each redirect checked again, a bounded response and a timeout. See
+   * {@link CloudHttpRequestOptions}.
    */
-  async httpRequest(
-    options: { url: string; method?: string; headers?: Record<string, string>; body?: any },
-  ): Promise<any> {
-    const res = await fetch(options.url, {
-      method: options.method || "GET",
-      headers: options.headers,
-      body: options.body
-        ? (typeof options.body === "string" ? options.body : JSON.stringify(options.body))
-        : undefined,
-    });
-    const text = await res.text();
-    let data = text;
-    try {
-      data = JSON.parse(text);
-    } catch (_e) { /* keep data=null on parse error */ }
-    return { status: res.status, headers: Object.fromEntries(res.headers.entries()), text, data };
+  async httpRequest(options: CloudHttpRequestOptions): Promise<CloudHttpResponse> {
+    return await cloudHttpRequest(options);
   },
 
   /**
@@ -2035,8 +2195,26 @@ export interface CustomRouteConfig {
     /** The user has to have one of these roles (names, with or without `role:`). */
     requireRoles?: string[];
   };
+  /**
+   * The handler. `req.rawBody` holds the body exactly as it arrived (for a signature check); `req.json()` and
+   * `req.text()` still work. On an inbound route, `ctx.inbound` is `{ app, tenantId, context }`.
+   */
   // deno-lint-ignore no-explicit-any
-  handler: (req: Request, ctx: any) => Promise<Response> | Response;
+  handler: (req: RequestWithRawBody, ctx: any) => Promise<Response> | Response;
+  /** Largest body the route reads, in bytes, if not the server's `maxBodyBytes` (1 MiB by default). */
+  maxBodyBytes?: number;
+  /**
+   * Makes the route an inbound route of this micro-app (core/inbound.ts): a webhook from another service, public,
+   * verified by `tenantFrom`, refused (403, code 119) without a license of the customer in force, and metered
+   * under that customer. Needs `tenantFrom` and `access: "public"`.
+   */
+  app?: string;
+  /**
+   * Verifies an inbound request and answers its customer (`tenantId`, or `{ tenantId, context }`), or null to
+   * refuse it (401, code 209). It runs before the handler, with `req.rawBody`. The customer must come from what it
+   * verified (the integration whose secret signs the body), never from an unauthenticated header.
+   */
+  tenantFrom?: InboundSpec["tenantFrom"];
   /** OpenAPI metadata (`summary`, `description`, `tags`…), as trait routes have. */
   _openapi?: Record<string, unknown>;
 }
@@ -2053,6 +2231,8 @@ export const customRouteTable: Array<{
   path: string;
   access: RouteAccess;
   scope?: RouteScope;
+  maxBodyBytes?: number;
+  inbound?: InboundSpec;
   // deno-lint-ignore no-explicit-any
   handler: (req: Request, ctx: any) => Promise<Response>;
   _openapi: Record<string, unknown>;
@@ -2085,9 +2265,11 @@ function guardCustomRoute(config: CustomRouteConfig) {
         );
       }
     }
-    return await config.handler(req, ctx);
+    return await config.handler(await withRawBody(req), ctx);
   };
 }
+
+const MICRO_APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 export const ZenAPI = {
   /**
@@ -2109,11 +2291,37 @@ export const ZenAPI = {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`Zen.API.defineRoute(${method} ${config.path}): unknown access ${access}`);
     }
+    const where = `Zen.API.defineRoute(${method} ${config.path})`;
+    if (
+      config.maxBodyBytes !== undefined &&
+      (!Number.isSafeInteger(config.maxBodyBytes) || config.maxBodyBytes <= 0)
+    ) {
+      throw new Error(`${where}: maxBodyBytes must be a positive integer of bytes`);
+    }
+    let inbound: InboundSpec | undefined;
+    if (config.app !== undefined || config.tenantFrom !== undefined) {
+      if (typeof config.app !== "string" || !MICRO_APP_ID.test(config.app)) {
+        throw new Error(`${where}: app must be a micro-app id`);
+      }
+      if (typeof config.tenantFrom !== "function") {
+        throw new Error(`${where}: an inbound route needs tenantFrom to verify its requests`);
+      }
+      // Explicit, so nobody opens a route by accident: the verification in tenantFrom is its access control.
+      if (config.access !== "public") {
+        throw new Error(`${where}: an inbound route is declared with access: "public"`);
+      }
+      if (config.security || config.scope) {
+        throw new Error(`${where}: an inbound route does not take security or scope`);
+      }
+      inbound = { app: config.app, tenantFrom: config.tenantFrom };
+    }
     const route = {
       method,
       path: config.path,
       access,
       ...(config.scope ? { scope: config.scope } : {}),
+      ...(config.maxBodyBytes !== undefined ? { maxBodyBytes: config.maxBodyBytes } : {}),
+      ...(inbound ? { inbound } : {}),
       handler: guardCustomRoute(config),
       _openapi: { tags: ["Custom"], summary: `${method} ${config.path}`, ...config._openapi },
     };
@@ -2125,7 +2333,11 @@ export const ZenAPI = {
       customRouteTable.push(route);
       _customRoutes.push({ ...config, method: method as CustomRouteConfig["method"] });
     }
-    ZenLogger.info(`[Zen.API] Registered custom route: ${method} ${config.path} (${access})`);
+    ZenLogger.info(
+      `[Zen.API] Registered custom route: ${method} ${config.path} (${access}${
+        inbound ? `, inbound of ${inbound.app}` : ""
+      })`,
+    );
   },
   getRoutes: (): CustomRouteConfig[] => _customRoutes,
 };
@@ -2349,6 +2561,8 @@ export const Zen = {
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,
   API: ZenAPI,
+  /** Signature checks for inbound requests (webhooks): `verifyHmac`, `signHmac`, `secretEquals`. */
+  Crypto: ZenCrypto,
   Plugins: ZenPlugins,
   Shell: ZenShell,
   Cells: ZenCells,

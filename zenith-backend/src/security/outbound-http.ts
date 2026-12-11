@@ -96,3 +96,120 @@ export async function safeFetch(
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   return await fetch(url, { ...init, redirect: "manual", signal });
 }
+
+// ─── Requests with redirects and a bounded response ─────────────────────────
+
+/** Most redirects a request may follow, whatever it asks for. */
+export const MAX_OUTBOUND_REDIRECTS = 10;
+/** Largest response body read by default: 10 MiB. */
+export const DEFAULT_OUTBOUND_RESPONSE_BYTES = 10 * 1024 * 1024;
+
+export interface OutboundRequestPolicy extends OutboundPolicy {
+  /** Redirects to follow; each hop is checked again like the first URL. 0 (default) follows none. */
+  readonly maxRedirects?: number;
+  /** Largest response body; past it the read stops with `OutboundBlockedError`. */
+  readonly maxResponseBytes?: number;
+}
+
+/** A finished outbound request: the response head and its body, read up to the limit. */
+export interface OutboundResult {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly body: Uint8Array;
+  /** The URL that answered, after any redirects. */
+  readonly url: string;
+  readonly redirects: number;
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** Headers that carry credentials: dropped when a redirect leaves the origin. */
+const CREDENTIAL_HEADERS = ["authorization", "cookie", "proxy-authorization"];
+
+/**
+ * A request to an external URL under the outbound policy, following up to `maxRedirects` redirects and reading
+ * the body up to `maxResponseBytes`. Every hop passes {@link checkOutboundUrl} again (a redirect to 127.0.0.1 or
+ * 169.254.169.254 is refused like a first URL would be); a hop from `https:` to `http:` is refused; leaving the
+ * origin drops `Authorization`, `Cookie` and `Proxy-Authorization`; a 303, or a 301/302 after a POST, continues
+ * as a GET without body. The timeout covers the whole exchange, redirects and body included.
+ */
+export async function outboundRequest(
+  raw: string,
+  init: RequestInit = {},
+  policy: OutboundRequestPolicy = {},
+): Promise<OutboundResult> {
+  const maxRedirects = Math.min(
+    Math.max(0, Math.floor(policy.maxRedirects ?? 0)),
+    MAX_OUTBOUND_REDIRECTS,
+  );
+  const maxBytes = policy.maxResponseBytes ?? DEFAULT_OUTBOUND_RESPONSE_BYTES;
+  const deadline = AbortSignal.timeout(policy.timeoutMs ?? DEFAULT_OUTBOUND_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  let url = raw;
+  let method = (init.method ?? "GET").toUpperCase();
+  let body = init.body;
+  const headers = new Headers(init.headers);
+  for (let hop = 0;; hop++) {
+    const res = await safeFetch(url, { ...init, method, headers, body, signal }, policy);
+    const location = res.headers.get("location");
+    if (!REDIRECTS.has(res.status) || !location || hop >= maxRedirects) {
+      const declared = Number(res.headers.get("content-length") ?? NaN);
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        throw new OutboundBlockedError(`The response is larger than ${maxBytes} bytes.`);
+      }
+      const bytes = await readBounded(res.body, maxBytes);
+      return { status: res.status, headers: res.headers, body: bytes, url, redirects: hop };
+    }
+    await res.body?.cancel().catch(() => {});
+    let next: URL;
+    try {
+      next = new URL(location, url);
+    } catch {
+      throw new OutboundBlockedError("The redirect target is not a valid URL.");
+    }
+    const from = new URL(url);
+    if (from.protocol === "https:" && next.protocol !== "https:") {
+      throw new OutboundBlockedError("A redirect from https to another scheme is not followed.");
+    }
+    if (next.origin !== from.origin) { for (const h of CREDENTIAL_HEADERS) headers.delete(h); }
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
+      if (method !== "HEAD") method = "GET";
+      body = undefined;
+      headers.delete("content-type");
+      headers.delete("content-length");
+    }
+    url = next.href;
+  }
+}
+
+/** The body of a response, up to `limit` bytes; past it the stream is cancelled. */
+async function readBounded(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<Uint8Array> {
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new OutboundBlockedError(`The response is larger than ${limit} bytes.`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}

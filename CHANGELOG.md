@@ -8,6 +8,40 @@
 
 ## Unreleased
 
+### Added
+
+- `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body exactly as received (`Uint8Array`), for
+  signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer).
+- `Zen.Crypto.verifyHmac(alg, secret, rawBody, signatureHeader)`: HMAC (`sha1`, `sha256`, `sha384`, `sha512`)
+  verification in constant time for `sha256=<hex>` (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A
+  prefix naming another algorithm, a digest of the wrong length or a missing header is `false`; an empty secret or an
+  unknown algorithm throws. Also `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's `X-Gitlab-Token`).
+- Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
+  the body, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401, code 209, not metered), and
+  the gates then run for that customer: a suspended customer and a missing license are refused (403, code 119), the
+  license's quotas apply, and metering counts it under the subject `inbound:<app>`. The caller's session, API key,
+  master key and `Zen-Tenant-Id` are ignored on these routes; without the licenses piece they are always refused.
+  The handler sees `ctx.inbound = { app, tenantId, context }` and a principal of kind `inbound`.
+- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable),
+  `transitRotateKey`, `transitRewrap`, `transitDataKey`, `transitKeyInfo`, `transitDecryptBytes`, and
+  `forTenant(keyName, tenantId?)`, which binds every operation to the context `tenant:<id>` (the request's customer
+  by default). `VaultClient` and its Transit types are exported from the package.
+
+### Changed
+
+- `Zen.Cloud.httpRequest` goes through the engine's egress policy: `https:` only, every resolved address public
+  (no loopback, private, link-local, `0.0.0.0` or cloud metadata, in any spelling), redirects only with
+  `followRedirects` (at most 10, each hop checked again, no https→http, credentials dropped across origins), a 10 s
+  timeout (`timeoutMs`, at most 60 s) and a 10 MiB response limit (`maxResponseBytes`, at most 50 MiB). The response
+  adds `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is `undefined` when the body is not JSON (it was
+  the text). Before, it was a plain `fetch` to any destination. `ZENITH_EGRESS_ALLOW_HTTP=1` and
+  `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development.
+
+### Fixed
+
+- Vault Transit encrypt/decrypt handle UTF-8 text: `btoa` threw on characters outside Latin-1 and decrypt returned
+  the bytes as Latin-1. Transit key names are checked (no `/` or `..`) before any request.
+
 ## [0.3.8] — 2026-12-11
 
 Also `zen` 0.4.9 (new projects depend on the engine `^0.3.8`).

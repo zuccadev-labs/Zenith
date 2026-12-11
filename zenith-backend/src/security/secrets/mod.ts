@@ -7,7 +7,11 @@
 export {
   type KvV2Response,
   type PkiIssueResponse,
+  type TransitKeyInfo,
+  type TransitKeyType,
+  type TransitOptions,
   VaultClient,
   type VaultConfig,
   type VaultLogger,
 } from "./vault-client.ts";
+export { tenantContext, tenantTransit } from "./tenant-transit.ts";

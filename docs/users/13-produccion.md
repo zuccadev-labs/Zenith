@@ -198,6 +198,7 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `WEBHOOK_SECRETS_KEY`                                                      | Cifra los secretos de los webhooks ([Webhooks](./09-webhooks-y-hooks.md)) | Secretos en claro, con aviso                         |
 | `ZENITH_WEBHOOKS_ALLOW_PRIVATE`, `ZENITH_WEBHOOKS_VERIFY`                  | Destinos privados y verificación de endpoints, para desarrollo            | Solo `https` público; verificación obligatoria       |
+| `ZENITH_EGRESS_ALLOW_HTTP`, `ZENITH_EGRESS_ALLOW_PRIVATE`                  | `http` y destinos privados en `Zen.Cloud.httpRequest`, para desarrollo    | Solo `https` público                                 |
 | `ZENITH_WEBHOOK_KEY` (o `PARSE_SERVER_WEBHOOK_KEY`), `ZENITH_HOOKS_SECRET` | Cabecera y firma de los Cloud Code Hooks                                  | Sin cabecera ni firma                                |
 | `ZENITH_LIVEQUERY_FANOUT`                                                  | `local` o `mongo`; manda sobre `liveQuery.fanout`                         | `liveQuery.fanout`                                   |
 | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENTS`           | Pieza `billing` ([Facturación](./14-facturacion.md))                      | Apagada en desarrollo; en producción no arranca      |

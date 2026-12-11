@@ -139,6 +139,38 @@ export async function hmacSha256Hex(
   return toHex(await hmacSha256(key, data));
 }
 
+/** Hash functions an HMAC may use. */
+export type HmacAlgorithm = "sha1" | "sha256" | "sha384" | "sha512";
+
+const HMAC_HASH: Record<HmacAlgorithm, string> = {
+  sha1: "SHA-1",
+  sha256: "SHA-256",
+  sha384: "SHA-384",
+  sha512: "SHA-512",
+};
+
+/** Whether `alg` names a supported HMAC hash (`sha1`, `sha256`, `sha384`, `sha512`). */
+export function isHmacAlgorithm(alg: unknown): alg is HmacAlgorithm {
+  return typeof alg === "string" && Object.hasOwn(HMAC_HASH, alg);
+}
+
+/** HMAC of `data` with `key` and the hash `alg`. */
+export async function hmac(
+  alg: HmacAlgorithm,
+  key: string | Uint8Array,
+  data: string | Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (!isHmacAlgorithm(alg)) throw new TypeError(`hmac: unsupported algorithm ${String(alg)}.`);
+  const k = await crypto.subtle.importKey(
+    "raw",
+    bytesOf(key) as BufferSource,
+    { name: "HMAC", hash: HMAC_HASH[alg] },
+    false,
+    ["sign"],
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, bytesOf(data) as BufferSource));
+}
+
 const processKeys = new Map<string, string>();
 
 /**

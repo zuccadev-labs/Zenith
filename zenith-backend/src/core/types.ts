@@ -7,6 +7,13 @@
  * deben usar estos tipos compartidos del core para mantener el desacoplamiento.
  */
 
+import type {
+  TransitKeyInfo,
+  TransitKeyType,
+  TransitOptions,
+  VaultClient,
+} from "../security/secrets/vault-client.ts";
+
 // ─── Configuración del Servidor ───────────────────────────────────────────────
 
 /**
@@ -405,6 +412,15 @@ export type ZenithPrincipal =
     readonly metadata: Readonly<Record<string, unknown>>;
   }
   | {
+    /**
+     * A request another service sent to an inbound route of a micro-app (a webhook), attributed to `tenantId` by
+     * the route's own verification (core/inbound.ts).
+     */
+    readonly kind: "inbound";
+    readonly app: string;
+    readonly tenantId: string;
+  }
+  | {
     readonly kind: "oauth";
     readonly tenantId: string;
     readonly sub: string;
@@ -609,7 +625,7 @@ export interface ZenVaultAdapter {
   /** True si Vault está activo (VAULT_ADDR configurado y cliente inicializado). */
   isActive(): boolean;
   /** Acceso directo al VaultClient HTTP. Lanza si no está activo. */
-  client(): unknown; // Tipado narrow en runtime; ver src/security/secrets/vault-client.ts
+  client(): VaultClient;
 
   // Auth
   loginAppRole(roleId: string, secretId: string, mountPath?: string): Promise<unknown>;
@@ -629,13 +645,50 @@ export interface ZenVaultAdapter {
     opts?: { altNames?: string[]; ipSans?: string[]; ttl?: string },
   ): Promise<unknown>;
 
-  // Transit
-  transitEncrypt(keyName: string, plaintext: string): Promise<string>;
-  transitDecrypt(keyName: string, ciphertext: string): Promise<string>;
+  // Transit. `context` selects the derived key of a key created with `derived: true`.
+  transitEncrypt(
+    keyName: string,
+    plaintext: string | Uint8Array,
+    opts?: TransitOptions & { keyVersion?: number },
+  ): Promise<string>;
+  transitDecrypt(keyName: string, ciphertext: string, opts?: TransitOptions): Promise<string>;
+  transitDecryptBytes(
+    keyName: string,
+    ciphertext: string,
+    opts?: TransitOptions,
+  ): Promise<Uint8Array>;
+  transitRewrap(keyName: string, ciphertext: string, opts?: TransitOptions): Promise<string>;
+  transitCreateKey(
+    keyName: string,
+    opts?: { type?: TransitKeyType; derived?: boolean; autoRotatePeriod?: string },
+  ): Promise<void>;
+  transitRotateKey(keyName: string): Promise<void>;
+  transitKeyInfo(keyName: string): Promise<TransitKeyInfo>;
+  transitDataKey(
+    keyName: string,
+    opts?: TransitOptions & { bits?: 128 | 256 | 512; wrappedOnly?: boolean },
+  ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;
+  /**
+   * Transit bound to one customer: every operation on the derived key `keyName` with the context `tenant:<id>`.
+   * Without `tenantId`, the customer of the current request; none throws.
+   */
+  forTenant(keyName: string, tenantId?: string): ZenVaultTenantTransit;
 
   // Legacy CLI
   authenticate(username: string, password: string): Promise<string>;
   readSecret(path: string): Promise<Record<string, any>>;
+}
+
+/** Transit operations bound to one customer's derived key (`Zen.Plugins.Vault.forTenant`). */
+export interface ZenVaultTenantTransit {
+  readonly tenantId: string;
+  encrypt(plaintext: string | Uint8Array): Promise<string>;
+  decrypt(ciphertext: string): Promise<string>;
+  decryptBytes(ciphertext: string): Promise<Uint8Array>;
+  rewrap(ciphertext: string): Promise<string>;
+  dataKey(
+    opts?: { bits?: 128 | 256 | 512; wrappedOnly?: boolean },
+  ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;
 }
 
 export interface ZenGitAdapter {
