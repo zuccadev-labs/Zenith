@@ -34,6 +34,7 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 /** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
+import { productionMode } from "./pipeline.ts";
 import { translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
 import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
@@ -43,6 +44,7 @@ import {
   type OutboundRequestPolicy,
 } from "../security/outbound-http.ts";
 import { secretEquals, signHmac, verifyHmac } from "../security/inbound-signature.ts";
+import { claimDelivery, type DeliveryDb, withinTolerance } from "../security/inbound-replay.ts";
 import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
@@ -598,7 +600,7 @@ export interface CloudHttpResponse {
   headers: Record<string, string>;
   /** The body as UTF-8 text. */
   text: string;
-  /** The body parsed as JSON, or undefined when it is not JSON (Parse's `data`). */
+  /** The body parsed as JSON, or the text when it is not JSON. */
   data: unknown;
   /** The body as received. */
   bytes: Uint8Array;
@@ -634,19 +636,47 @@ function boundedOption(name: string, value: unknown, fallback: number, max: numb
   return Math.min(value, max);
 }
 
+let warnedPrivateInProduction = false;
+
 /**
- * The egress policy of Cloud Code's requests. `ZENITH_EGRESS_ALLOW_HTTP=1` admits `http:`;
- * `ZENITH_EGRESS_ALLOW_PRIVATE=1` admits private and loopback destinations (development only).
+ * The egress policy of Cloud Code's requests, from the environment:
+ *
+ * - `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations the operator opens one by one (`host`, `host:port` or a
+ *   CIDR, comma-separated); they may be private and may use `http:`.
+ * - `ZENITH_EGRESS_ALLOW_HTTP=1`: `http:` to public destinations.
+ * - `ZENITH_EGRESS_ALLOW_PRIVATE=1`: any private or loopback destination, for development. Ignored in production.
+ *
+ * Cloud metadata endpoints stay closed whatever is set.
  */
-function cloudEgressPolicy(): Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate"> {
-  const allowPrivate = envFlag("ZENITH_EGRESS_ALLOW_PRIVATE");
-  return { allowHttp: allowPrivate || envFlag("ZENITH_EGRESS_ALLOW_HTTP"), allowPrivate };
+export function cloudEgressPolicy(
+  production: boolean = productionMode(),
+): Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate" | "allowHosts"> {
+  let allowPrivate = envFlag("ZENITH_EGRESS_ALLOW_PRIVATE");
+  if (allowPrivate && production) {
+    allowPrivate = false;
+    if (!warnedPrivateInProduction) {
+      warnedPrivateInProduction = true;
+      ZenLogger.warn(
+        "[Zen.Cloud.httpRequest] ZENITH_EGRESS_ALLOW_PRIVATE is ignored in production; list internal hosts in ZENITH_EGRESS_ALLOW_HOSTS.",
+      );
+    }
+  }
+  let hosts: string[] = [];
+  try {
+    hosts = (Deno.env.get("ZENITH_EGRESS_ALLOW_HOSTS") ?? "").split(",").map((h) => h.trim())
+      .filter(Boolean);
+  } catch { /* without --allow-env: none */ }
+  return {
+    allowHttp: allowPrivate || envFlag("ZENITH_EGRESS_ALLOW_HTTP"),
+    allowPrivate,
+    ...(hosts.length ? { allowHosts: hosts } : {}),
+  };
 }
 
 /** `Zen.Cloud.httpRequest`, with an injectable policy for tests. */
 export async function cloudHttpRequest(
   options: CloudHttpRequestOptions,
-  policy: Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate" | "resolve"> =
+  policy: Pick<OutboundRequestPolicy, "allowHttp" | "allowPrivate" | "allowHosts" | "resolve"> =
     cloudEgressPolicy(),
 ): Promise<CloudHttpResponse> {
   if (!options || typeof options.url !== "string" || !options.url) {
@@ -696,7 +726,11 @@ export async function cloudHttpRequest(
   } catch (e) {
     // Only the host goes to the log: a query string may carry a token.
     if (e instanceof OutboundBlockedError) {
-      ZenLogger.warn(`[Zen.Cloud.httpRequest] refused (${target.host}): ${e.message}`);
+      ZenLogger.warn(
+        `[Zen.Cloud.httpRequest] refused (${target.host}): ${e.message}${
+          e.detail ? ` [${e.detail}]` : ""
+        }`,
+      );
       throw new Error(`Zen.Cloud.httpRequest: refused by the egress policy (${e.message})`);
     }
     if ((e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError") {
@@ -706,10 +740,11 @@ export async function cloudHttpRequest(
   }
   const bytes = result.body;
   const text = new TextDecoder().decode(bytes);
-  let data: unknown = undefined;
+  // Parse's `data`: the parsed JSON, or the text when the body is not JSON (Cloud Code relies on it).
+  let data: unknown = text;
   try {
     data = JSON.parse(text);
-  } catch (_e) { /* not JSON: data stays undefined */ }
+  } catch (_e) { /* not JSON: data stays the text */ }
   return {
     status: result.status,
     headers: Object.fromEntries(result.headers.entries()),
@@ -737,6 +772,24 @@ export const ZenCrypto = {
   signHmac,
   /** Constant-time equality of two secrets (a shared token such as GitLab's `X-Gitlab-Token`). */
   secretEquals,
+  /**
+   * `true` the first time a delivery id (`X-GitHub-Delivery`) arrives for `scope`, `false` for a replay within
+   * `ttlSeconds` (one day by default). Kept in the app's database (`_InboundDelivery`), shared by replicas.
+   */
+  claimDelivery: async (
+    scope: string,
+    deliveryId: string,
+    opts: { ttlSeconds?: number } = {},
+  ): Promise<boolean> => {
+    const db = ZENITH_ENGINE.current?.["db"] as DeliveryDb | undefined;
+    if (!db) throw new Error("Zen.Crypto.claimDelivery: the engine has not started (no database).");
+    return await claimDelivery(db, scope, deliveryId, opts);
+  },
+  /** Whether a signed timestamp (seconds, milliseconds or ISO) is within `toleranceSeconds` (300) of now. */
+  withinTolerance: (
+    timestamp: number | string | null | undefined,
+    toleranceSeconds?: number,
+  ): boolean => withinTolerance(timestamp, toleranceSeconds),
 };
 
 export const ZenCloud: ZenCloudAPI = {
@@ -2270,6 +2323,8 @@ function guardCustomRoute(config: CustomRouteConfig) {
 }
 
 const MICRO_APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+/** Largest body a route of `Zen.API.defineRoute` may declare: 50 MiB, read into memory. */
+const MAX_ROUTE_BODY_BYTES = 50 * 1024 * 1024;
 
 export const ZenAPI = {
   /**
@@ -2294,9 +2349,12 @@ export const ZenAPI = {
     const where = `Zen.API.defineRoute(${method} ${config.path})`;
     if (
       config.maxBodyBytes !== undefined &&
-      (!Number.isSafeInteger(config.maxBodyBytes) || config.maxBodyBytes <= 0)
+      (!Number.isSafeInteger(config.maxBodyBytes) || config.maxBodyBytes <= 0 ||
+        config.maxBodyBytes > MAX_ROUTE_BODY_BYTES)
     ) {
-      throw new Error(`${where}: maxBodyBytes must be a positive integer of bytes`);
+      throw new Error(
+        `${where}: maxBodyBytes must be a positive integer of bytes, at most ${MAX_ROUTE_BODY_BYTES}`,
+      );
     }
     let inbound: InboundSpec | undefined;
     if (config.app !== undefined || config.tenantFrom !== undefined) {

@@ -241,8 +241,11 @@ Zen.API.defineRoute({
 
 Lo que hace Zenith con cada petición, en este orden:
 
-1. Lee el cuerpo hasta `maxBodyBytes` (413, código 116, si se pasa) y lo deja en `req.rawBody`, tal como llegó.
-2. Llama a `tenantFrom`. Si devuelve `null`, responde 401 con el código 209 y no cuenta nada: una petición sin
+1. Lee el cuerpo hasta `maxBodyBytes` de la ruta (413, código 116, si se pasa), aunque supere el límite general del
+   servidor, y lo deja en `req.rawBody` tal como llegó: no lo trata como una petición del SDK de JavaScript de Parse,
+   así que un BOM, bytes que no son UTF-8 o campos como `_SessionToken` o `_method` siguen siendo datos del cuerpo.
+2. Llama a `tenantFrom` con una copia de la petición (si lee el cuerpo, el `handler` aún puede leerlo), en la app del
+   servidor y sin sesión. Si devuelve `null`, responde 401 con el código 209 y no cuenta nada: una petición sin
    verificar no es de ningún cliente.
 3. Con el cliente que devolvió, pasa las puertas: un cliente suspendido o que no existe se rechaza, la licencia de
    `app` tiene que estar en vigor (403, código 119, `license required: support`) y las cuotas de la licencia se
@@ -259,7 +262,13 @@ Reglas de la ruta:
   ruta), comprueba que su secreto firma el cuerpo y devuelve el cliente de esa integración. Nunca lo tomes de una
   cabecera o de un campo del cuerpo sin comprobar: cualquiera podría escribir el de otro cliente.
 - **Las credenciales del que llama no cuentan.** En una ruta entrante, la sesión, la API key, la master key y
-  `Zen-Tenant-Id` se ignoran; el `handler` ve `ctx.master` en `false` y sin usuario.
+  `Zen-Tenant-Id` se ignoran; el `handler` ve `ctx.master` en `false` y sin usuario, y el Cloud Code al que llama
+  (`Zen.DB`, `Zen.Cloud.run`, los triggers) corre sin sesión, para el cliente verificado.
+- **Sin cabecera de app.** GitHub, Gitea o Shopify no mandan `X-Parse-Application-Id`: la ruta sirve a la app del
+  servidor. Si varias apps comparten la ruta de montaje, añade `?appId=<app>` a la URL que configuras en el servicio.
+- **Cada entrega, una vez.** Tras verificar la firma, `await Zen.Crypto.claimDelivery("support:github",
+  req.headers.get("x-github-delivery") ?? "")` devuelve `false` si esa entrega ya llegó: responde 200 sin repetir el
+  trabajo ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
 - **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
 - **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
   reintenta.

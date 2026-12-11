@@ -111,6 +111,9 @@ export const NON_PUBLIC_RANGES: readonly string[] = [
   "255.255.255.255/32",
   "::/128",
   "::1/128",
+  // IPv4-compatible (deprecated, ::a.b.c.d) and IPv4-mapped addresses: an IPv4 address in IPv6 dress.
+  "::/96",
+  "::ffff:0:0/96",
   "64:ff9b::/96",
   "64:ff9b:1::/48",
   "100::/64",
@@ -119,8 +122,26 @@ export const NON_PUBLIC_RANGES: readonly string[] = [
   "2002::/16",
   "fc00::/7",
   "fe80::/10",
+  // Site-local (deprecated, RFC 3879): still routed inside some networks.
+  "fec0::/10",
   "ff00::/8",
 ];
+
+/**
+ * Cloud metadata endpoints. No outbound request reaches them, whatever a development flag or an allowlist says:
+ * they hand out the machine's credentials.
+ */
+export const METADATA_RANGES: readonly string[] = [
+  "169.254.169.254/32", // AWS, GCP, Azure, DigitalOcean, OpenStack
+  "169.254.170.2/32", // AWS ECS task credentials
+  "100.100.100.200/32", // Alibaba Cloud
+  "fd00:ec2::254/128", // AWS over IPv6
+];
+
+/** Whether `ip` is a cloud metadata endpoint ({@link METADATA_RANGES}). */
+export function isMetadataAddress(ip: string): boolean {
+  return ipAllowed(ip, METADATA_RANGES);
+}
 
 /** Si `ip` es una dirección de Internet pública. Una dirección inválida no lo es. */
 export function isPublicAddress(ip: string): boolean {

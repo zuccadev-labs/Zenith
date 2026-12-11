@@ -209,3 +209,26 @@ Deno.test({
       });
     }),
 });
+
+Deno.test({
+  name: "mongo - webhook replay: concurrent claims of one delivery, exactly one wins; scopes apart",
+  ignore: !mongoUri,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () =>
+    withDb(async (db) => {
+      const { claimDelivery } = await import("../../src/security/inbound-replay.ts");
+      const wins = await Promise.all(
+        Array.from({ length: 10 }, () => claimDelivery(db as any, "support:github", "delivery-1")),
+      );
+      assertEquals(wins.filter(Boolean).length, 1);
+      assertEquals(await claimDelivery(db as any, "support:github", "delivery-1"), false);
+      assertEquals(await claimDelivery(db as any, "support:gitea", "delivery-1"), true);
+      // Expired: claimed again.
+      const later = Date.now() + 2 * 86_400_000;
+      assertEquals(
+        await claimDelivery(db as any, "support:github", "delivery-1", { now: later }),
+        true,
+      );
+    }),
+});

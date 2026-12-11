@@ -584,10 +584,14 @@ Un servicio que te avisa (GitHub, Gitea, Shopify) no tiene credencial de Zenith:
 compartido. Tu ruta lo comprueba sobre `req.rawBody`, el cuerpo tal como llegó, con `Zen.Crypto.verifyHmac`, que
 compara en tiempo constante y falla cerrado ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
 
+Una firma no impide repetir una entrega capturada: `Zen.Crypto.claimDelivery(scope, idDeEntrega)` acepta cada id una
+vez y `Zen.Crypto.withinTolerance(marca)` rechaza una marca de tiempo firmada fuera de 5 minutos.
+
 Si el webhook es de un cliente de una micro-app, declara la ruta como entrante (`app` y `tenantFrom`): el cliente
 sale de la integración cuyo secreto firma el cuerpo, nunca de una cabecera, y la licencia y las cuotas de ese
 cliente se aplican antes del `handler`. En esa ruta se ignoran la sesión, las API keys, la master key y
-`Zen-Tenant-Id` del que llama ([Webhooks de una micro-app](./20-micro-apps.md#webhooks-de-una-micro-app)).
+`Zen-Tenant-Id` del que llama, y su cuerpo no se reescribe como una petición del SDK de JavaScript de Parse
+([Webhooks de una micro-app](./20-micro-apps.md#webhooks-de-una-micro-app)).
 
 ## Peticiones salientes
 
@@ -595,15 +599,20 @@ Todo lo que sale del motor hacia una URL que no controla pasa por la misma polí
 `outboundRequest`, en `zenith-backend/src/security/outbound-http.ts`): los webhooks, los hooks de Cloud Code, la
 acción `send_webhook` de las automatizaciones y `Zen.Cloud.httpRequest`.
 
-| Regla           | Qué hace                                                                                                                                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Esquema         | Solo `https:`. Sin usuario ni contraseña en la URL                                                                                                                                                                                                      |
-| Destino         | Se resuelve el nombre y todas sus direcciones tienen que ser públicas: ni loopback, ni redes privadas, ni link-local, ni `0.0.0.0`, ni metadatos de la nube (`169.254.169.254`, `fd00:ec2::254`), en ninguna forma (decimal, hexadecimal, IPv4 en IPv6) |
-| Redirecciones   | Los webhooks y hooks no las siguen. `httpRequest` solo con `followRedirects`, hasta 10, y comprueba cada salto como el primero; no baja de `https:` a `http:` y quita `Authorization`, `Cookie` y `Proxy-Authorization` al cambiar de origen            |
-| Tiempo y tamaño | `httpRequest`: 10 s y 10 MiB de respuesta por defecto (60 s y 50 MiB como mucho)                                                                                                                                                                        |
+| Regla           | Qué hace                                                                                                                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Esquema         | Solo `https:`. Sin usuario ni contraseña en la URL                                                                                                                                                                                                                                                      |
+| Destino         | Se resuelve el nombre, dentro del plazo de la petición, y todas sus direcciones tienen que ser públicas: ni loopback, ni redes privadas, ni link-local, ni `0.0.0.0`, ni IPv4 dentro de IPv6, escritas como sea (decimal, hexadecimal)                                                                  |
+| Metadatos       | `169.254.169.254`, `169.254.170.2`, `100.100.100.200` y `fd00:ec2::254` no se alcanzan nunca, ni en desarrollo ni desde la lista de `ZENITH_EGRESS_ALLOW_HOSTS`                                                                                                                                         |
+| Redirecciones   | Los webhooks y hooks no las siguen. `httpRequest`, solo con `followRedirects`: hasta 10, cada salto comprobado como el primero, nunca de `https:` a `http:`, sin reenviar el cuerpo a otro origen y, a otro origen, solo `Accept`, `Accept-Language`, `Content-Language`, `User-Agent` y `Content-Type` |
+| Tiempo y tamaño | `httpRequest`: 10 s y 10 MiB de respuesta por defecto (60 s y 50 MiB como mucho)                                                                                                                                                                                                                        |
+| Errores         | El mensaje no dice a qué dirección resolvió el nombre; el log del servidor sí                                                                                                                                                                                                                           |
 
-En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` relajan `httpRequest`, y
-`ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` los hooks.
+Para que `httpRequest` llegue a un servicio interno, nómbralo en `ZENITH_EGRESS_ALLOW_HOSTS`: un origen exacto
+(`http://127.0.0.1:1337`) abre ese esquema, host y puerto; un host o un CIDR abren direcciones privadas solo por
+`https:` ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
+`ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.
+`ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` relaja los hooks.
 
 Queda un riesgo: entre comprobar las direcciones y conectar, el DNS puede cambiar (DNS rebinding con un TTL de cero).
 Para cerrarlo, saca el tráfico por un proxy de salida que filtre los destinos, en una red aislada.
@@ -613,6 +622,14 @@ Para cerrarlo, saca el tráfico por un proxy de salida que filtre los destinos, 
 Con `VAULT_ADDR`, `Zen.Plugins.Vault` habla con Transit de Vault: Zenith cifra y descifra sin ver nunca la clave.
 Con una clave derivada (`derived: true`), Vault saca una clave distinta por contexto, y `forTenant` pone como contexto
 `tenant:<id>` del cliente: lo cifrado para un cliente no se descifra con el contexto de otro.
+
+- `forTenant` solo acepta claves derivadas: con una clave normal Vault no separa nada y un cliente descifraría lo de
+  otro. La primera operación lee la clave y, si no es derivada, lanza un error sin cifrar nada.
+- `transitCreateKey` lee la clave después de crearla: si ya existía con otro tipo, sin derivar (o derivada cuando no
+  se pidió) o exportable, lanza un error en vez de darla por buena.
+- En una petición, `forTenant` trabaja con el cliente de la petición; nombrar otro lanza un error, para que una
+  función no cifre ni descifre con la clave de un cliente que le pasan en los parámetros. Un job o una tarea
+  programada, fuera de una petición, nombra el suyo: `forTenant("support-secrets", "acme")`.
 
 ```ts title="cloud/main.ts"
 const vault = Zen.Plugins.Vault!;
@@ -625,15 +642,15 @@ Zen.Cloud.define("support_save_token", async (req) => {
 }, { requireUser: true });
 ```
 
-| Llamada                                                            | Qué hace                                                                        |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `transitCreateKey(nombre, { derived?, type?, autoRotatePeriod? })` | Crea la clave (`aes256-gcm96` por defecto), nunca exportable                    |
-| `transitRotateKey(nombre)`                                         | Versión nueva: cifra con ella y las anteriores siguen descifrando               |
-| `transitRewrap(nombre, cifrado, { context })`                      | Pasa un cifrado a la última versión sin sacar el texto de Vault                 |
-| `transitEncrypt` / `transitDecrypt` / `transitDecryptBytes`        | Con `{ context }` en una clave derivada; el texto va como UTF-8                 |
-| `transitDataKey(nombre, { context, bits?, wrappedOnly? })`         | Una clave de datos para cifrar en local: `plaintext` y su `ciphertext` envuelto |
-| `transitKeyInfo(nombre)`                                           | Tipo, si es derivada y sus versiones; nunca el material                         |
-| `forTenant(nombre, tenantId?)`                                     | Todo lo anterior atado a `tenant:<id>`; sin `tenantId`, el de la petición       |
+| Llamada                                                            | Qué hace                                                                                                                  |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `transitCreateKey(nombre, { derived?, type?, autoRotatePeriod? })` | Crea la clave (`aes256-gcm96` por defecto), nunca exportable                                                              |
+| `transitRotateKey(nombre)`                                         | Versión nueva: cifra con ella y las anteriores siguen descifrando                                                         |
+| `transitRewrap(nombre, cifrado, { context })`                      | Pasa un cifrado a la última versión sin sacar el texto de Vault                                                           |
+| `transitEncrypt` / `transitDecrypt` / `transitDecryptBytes`        | Con `{ context }` en una clave derivada; el texto va como UTF-8 (lo cifrado como Latin-1 hasta la 0.3.8 se sigue leyendo) |
+| `transitDataKey(nombre, { context, bits?, wrappedOnly? })`         | Una clave de datos para cifrar en local: `plaintext` y su `ciphertext` envuelto                                           |
+| `transitKeyInfo(nombre)`                                           | Tipo, si es derivada y sus versiones; nunca el material                                                                   |
+| `forTenant(nombre, tenantId?)`                                     | Todo lo anterior atado a `tenant:<id>`: el cliente de la petición, o el que nombra un job                                 |
 
 El token de Vault necesita solo las rutas de su clave (`transit/encrypt/support-secrets`,
 `transit/decrypt/support-secrets` y las que uses), no `transit/*`. `VaultClient` se exporta del paquete para tiparlo

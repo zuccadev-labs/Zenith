@@ -11,36 +11,54 @@
 ### Added
 
 - `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body exactly as received (`Uint8Array`), for
-  signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer).
+  signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer,
+  at most 50 MiB).
 - `Zen.Crypto.verifyHmac(alg, secret, rawBody, signatureHeader)`: HMAC (`sha1`, `sha256`, `sha384`, `sha512`)
   verification in constant time for `sha256=<hex>` (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A
   prefix naming another algorithm, a digest of the wrong length or a missing header is `false`; an empty secret or an
   unknown algorithm throws. Also `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's `X-Gitlab-Token`).
+- Webhook replay protection: `Zen.Crypto.claimDelivery(scope, deliveryId, { ttlSeconds })` accepts a delivery id
+  once within its time to live (one day by default), recorded in `_InboundDelivery` so replicas share it and only one
+  of two concurrent claims wins; `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp.
 - Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
-  the body, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401, code 209, not metered), and
-  the gates then run for that customer: a suspended customer and a missing license are refused (403, code 119), the
-  license's quotas apply, and metering counts it under the subject `inbound:<app>`. The caller's session, API key,
-  master key and `Zen-Tenant-Id` are ignored on these routes; without the licenses piece they are always refused.
-  The handler sees `ctx.inbound = { app, tenantId, context }` and a principal of kind `inbound`.
-- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable),
-  `transitRotateKey`, `transitRewrap`, `transitDataKey`, `transitKeyInfo`, `transitDecryptBytes`, and
-  `forTenant(keyName, tenantId?)`, which binds every operation to the context `tenant:<id>` (the request's customer
-  by default). `VaultClient` and its Transit types are exported from the package.
+  the body under the route's own limit, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401,
+  code 209, not metered), and the gates then run for that customer: a suspended customer and a missing license are
+  refused (403, code 119), the license's quotas apply, and metering counts it under the subject `inbound:<app>`.
+  These routes need no app header (webhook senders cannot send one), their body is never rewritten as a Parse JS SDK
+  request, and the caller's session, API key, master key and `Zen-Tenant-Id` are ignored: the handler and the Cloud
+  Code it calls run without a session. `tenantFrom` gets a copy of the request and runs in the app with no session.
+  Without the licenses piece these routes are always refused. The handler sees `ctx.inbound = { app, tenantId,
+  context }` and a principal of kind `inbound`.
+- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable;
+  an existing key with other settings throws), `transitRotateKey`, `transitRewrap`, `transitDataKey`,
+  `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`, which binds every operation to the
+  context `tenant:<id>`: only on a derived key (another is refused on first use), and inside a request only for the
+  request's customer (naming another throws; jobs name theirs). `VaultClient` and its Transit types are exported.
+- `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may reach, also in production. An exact
+  origin (`http://127.0.0.1:1337`) opens that scheme, host and port, `http` and private addresses included; a host
+  or a CIDR opens private addresses over `https` only. Cloud metadata endpoints are never reachable, listed or not.
 
 ### Changed
 
-- `Zen.Cloud.httpRequest` goes through the engine's egress policy: `https:` only, every resolved address public
-  (no loopback, private, link-local, `0.0.0.0` or cloud metadata, in any spelling), redirects only with
-  `followRedirects` (at most 10, each hop checked again, no https→http, credentials dropped across origins), a 10 s
-  timeout (`timeoutMs`, at most 60 s) and a 10 MiB response limit (`maxResponseBytes`, at most 50 MiB). The response
-  adds `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is `undefined` when the body is not JSON (it was
-  the text). Before, it was a plain `fetch` to any destination. `ZENITH_EGRESS_ALLOW_HTTP=1` and
-  `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development.
+- **Behaviour change.** `Zen.Cloud.httpRequest` goes through the engine's egress policy. Before, it was a plain
+  `fetch` to any destination. Now: `https:` only and every resolved address public (no loopback, private,
+  link-local, `0.0.0.0`, IPv4-in-IPv6 or cloud metadata, in any spelling); redirects only with `followRedirects`, as
+  in Parse (at most 10, each hop checked again, no https→http, no body resent to another origin, and only
+  `Accept`, `Accept-Language`, `Content-Language`, `User-Agent` and `Content-Type` sent to another origin); a 10 s
+  timeout (`timeoutMs`, at most 60 s) and a 10 MiB response limit (`maxResponseBytes`, at most 50 MiB). The
+  response adds `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is still the text when the body is not
+  JSON. **If your Cloud Code calls the engine itself or internal services, set `ZENITH_EGRESS_ALLOW_HOSTS` before
+  upgrading.** `ZENITH_EGRESS_ALLOW_HTTP=1` and `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development; the
+  latter is ignored in production.
+- The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints, even
+  with a development flag; also refuses `::/96`, `::ffff:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
+  request's deadline; and its error messages no longer carry the resolved addresses (the log keeps them).
 
 ### Fixed
 
 - Vault Transit encrypt/decrypt handle UTF-8 text: `btoa` threw on characters outside Latin-1 and decrypt returned
-  the bytes as Latin-1. Transit key names are checked (no `/` or `..`) before any request.
+  the bytes as Latin-1. Ciphertexts written before (Latin-1) still decrypt to the same text. Transit key names are
+  checked (no `/` or `..`) before any request.
 
 ## [0.3.8] — 2026-12-11
 

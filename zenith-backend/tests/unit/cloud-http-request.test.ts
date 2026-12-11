@@ -7,7 +7,8 @@
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { cloudHttpRequest, Zen } from "../../src/core/cloud.ts";
-import { outboundRequest } from "../../src/security/outbound-http.ts";
+import { OutboundBlockedError, outboundRequest } from "../../src/security/outbound-http.ts";
+import { cloudEgressPolicy } from "../../src/core/cloud.ts";
 
 const PUBLIC_IP = "93.184.216.34";
 const DNS: Record<string, string[]> = {
@@ -201,7 +202,17 @@ Deno.test("httpRequest: redirect limits, credentials dropped across origins, 303
         url: "https://api.example/form",
         method: "POST",
         body: "a=1",
-        headers: { Authorization: "Bearer secret", Cookie: "s=1", "X-Keep": "yes" },
+        headers: {
+          Authorization: "Bearer secret",
+          Cookie: "s=1",
+          "X-Api-Key": "k",
+          "PRIVATE-TOKEN": "glpat",
+          "X-Parse-Master-Key": "mk",
+          "Zen-Internal-Token": "jwt",
+          "Zen-Session-Token": "r:s",
+          Accept: "application/json",
+          "User-Agent": "inv/1",
+        },
         followRedirects: true,
       }, POLICY);
       assertEquals([r.status, r.text, r.url], [200, "done", "https://other.example/done"]);
@@ -209,7 +220,8 @@ Deno.test("httpRequest: redirect limits, credentials dropped across origins, 303
       assertEquals(calls[1].body, null);
       assertEquals(calls[1].headers.get("authorization"), null);
       assertEquals(calls[1].headers.get("cookie"), null);
-      assertEquals(calls[1].headers.get("x-keep"), "yes");
+      // Another origin gets only the safelisted headers: any other may be a credential.
+      assertEquals([...calls[1].headers.keys()].sort(), ["accept", "user-agent"]);
     },
   );
   // Same origin keeps the credentials.
@@ -314,6 +326,206 @@ Deno.test({
       assertEquals([r.status, r.data, r.redirected], [200, { path: "/json" }, true]);
       const direct = await outboundRequest(`${base}/json`, {}, dev);
       assert(direct.body.length > 0);
+    } finally {
+      ac.abort();
+      await server.finished;
+    }
+  },
+});
+
+Deno.test("httpRequest: a 307/308 to another origin is not followed with the body", async () => {
+  await withFetch(
+    (_c, n) =>
+      n === 1
+        ? new Response(null, { status: 307, headers: { location: "https://other.example/x" } })
+        : new Response("got it"),
+    async (calls) => {
+      await assertRejects(
+        () =>
+          cloudHttpRequest({
+            url: "https://api.example/upload",
+            method: "POST",
+            body: { secret: "payload" },
+            followRedirects: true,
+          }, POLICY),
+        Error,
+        "resends the body",
+      );
+      assertEquals(calls.length, 1);
+    },
+  );
+});
+
+Deno.test("httpRequest: Parse's data is the text when the body is not JSON", async () => {
+  await withFetch(() => new Response("plain words"), async () => {
+    const r = await cloudHttpRequest({ url: "https://api.example/" }, POLICY);
+    assertEquals([r.text, r.data], ["plain words", "plain words"]);
+  });
+});
+
+Deno.test("httpRequest: refusals name no resolved address; the log keeps it", async () => {
+  const warn = console.warn;
+  const logged: string[] = [];
+  console.warn = (...a: unknown[]) => logged.push(a.map(String).join(" "));
+  try {
+    await withFetch(() => new Response(""), async () => {
+      const e = await assertRejects(
+        () => cloudHttpRequest({ url: "https://rebind.example/" }, POLICY),
+        Error,
+      );
+      assertEquals(e.message.includes("127.0.0.1"), false);
+    });
+  } finally {
+    console.warn = warn;
+  }
+  assert(logged.some((l) => l.includes("127.0.0.1")), "the address is in the log");
+});
+
+Deno.test("outbound: IPv4-compatible, IPv4-mapped and site-local IPv6 are not public", async () => {
+  for (const url of ["https://[::7f00:1]/", "https://[::a9fe:a9fe]/", "https://[fec0::1]/"]) {
+    await assertRejects(
+      () => outboundRequest(url, {}, POLICY),
+      OutboundBlockedError,
+      "non-public",
+      url,
+    );
+  }
+});
+
+Deno.test("outbound: the deadline bounds the DNS lookup too", async () => {
+  let aborted = false;
+  const slow = (_h: string, signal?: AbortSignal) =>
+    new Promise<string[]>((_r, rej) => {
+      signal?.addEventListener("abort", () => {
+        aborted = true;
+        rej(signal.reason);
+      });
+    });
+  const started = Date.now();
+  await assertRejects(() =>
+    outboundRequest("https://slow.example/", {}, { resolve: slow, timeoutMs: 50 })
+  );
+  assert(aborted, "the resolver got the abort");
+  assert(Date.now() - started < 2000);
+});
+
+Deno.test("outbound: cloud metadata is refused even in development or when listed", async () => {
+  for (
+    const policy of [
+      { allowPrivate: true, allowHttp: true, resolve },
+      { allowHosts: ["169.254.169.254", "http://169.254.169.254", "169.254.0.0/16"], resolve },
+      { allowHosts: ["meta.example", "http://meta.example"], resolve },
+    ]
+  ) {
+    for (
+      const url of [
+        "https://169.254.169.254/",
+        "http://169.254.169.254/",
+        "https://meta.example/",
+        "https://[fd00:ec2::254]/",
+      ]
+    ) {
+      await withFetch(() => new Response("creds"), async (calls) => {
+        await assertRejects(
+          () => outboundRequest(url, {}, policy),
+          OutboundBlockedError,
+          undefined,
+          url,
+        );
+        assertEquals(calls.length, 0);
+      });
+    }
+  }
+});
+
+Deno.test("egress policy: ALLOW_PRIVATE is ignored in production; ALLOW_HOSTS is read in both", () => {
+  const saved = ["ZENITH_EGRESS_ALLOW_PRIVATE", "ZENITH_EGRESS_ALLOW_HOSTS"].map((
+    k,
+  ) => [k, Deno.env.get(k)]);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    Deno.env.set("ZENITH_EGRESS_ALLOW_PRIVATE", "1");
+    Deno.env.set("ZENITH_EGRESS_ALLOW_HOSTS", "http://127.0.0.1:1337, rdap.internal ,10.0.4.0/24");
+    assertEquals(cloudEgressPolicy(false).allowPrivate, true);
+    const prod = cloudEgressPolicy(true);
+    assertEquals([prod.allowPrivate, prod.allowHttp], [false, false]);
+    assertEquals(prod.allowHosts, ["http://127.0.0.1:1337", "rdap.internal", "10.0.4.0/24"]);
+  } finally {
+    console.warn = warn;
+    for (const [k, v] of saved) v === undefined ? Deno.env.delete(k!) : Deno.env.set(k!, v);
+  }
+});
+
+Deno.test("egress allowlist: bare hosts and CIDRs reach private addresses over https only", async () => {
+  const dns = (h: string) =>
+    Promise.resolve(
+      ({ "rdap.internal": ["10.0.4.7"], "other.internal": ["10.0.9.9"] } as Record<
+        string,
+        string[]
+      >)[h] ?? [],
+    );
+  const policy = { resolve: dns, allowHosts: ["rdap.internal", "10.0.4.0/24"] };
+  await withFetch(() => new Response("ok"), async (calls) => {
+    assertEquals((await outboundRequest("https://rdap.internal/x", {}, policy)).status, 200);
+    assertEquals((await outboundRequest("https://10.0.4.20/", {}, policy)).status, 200);
+    for (
+      const url of [
+        "http://rdap.internal/x",
+        "http://10.0.4.20/",
+        "https://other.internal/",
+        "https://10.0.5.1/",
+      ]
+    ) {
+      await assertRejects(
+        () => outboundRequest(url, {}, policy),
+        OutboundBlockedError,
+        undefined,
+        url,
+      );
+    }
+    assertEquals(calls.length, 2);
+  });
+});
+
+Deno.test({
+  name:
+    "egress allowlist: an exact http loopback origin passes (production); another port or host does not",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ac = new AbortController();
+    const server = Deno.serve(
+      { hostname: "127.0.0.1", port: 0, signal: ac.signal, onListen: () => {} },
+      (req) =>
+        Response.json({
+          fn: new URL(req.url).pathname,
+          session: req.headers.get("x-parse-session-token"),
+        }),
+    );
+    const port = server.addr.port;
+    const origin = `http://127.0.0.1:${port}`;
+    // What the inventory micro-app does: call the engine itself with the caller's session.
+    const policy = { allowHosts: [origin] };
+    try {
+      const r = await cloudHttpRequest({
+        url: `${origin}/functions/sup_list`,
+        method: "POST",
+        headers: { "X-Parse-Session-Token": "r:caller" },
+        body: {},
+      }, policy);
+      assertEquals([r.status, r.data], [200, { fn: "/functions/sup_list", session: "r:caller" }]);
+      for (
+        const url of [
+          `http://127.0.0.1:${port + 1}/functions/x`, // another port
+          `http://localhost:${port}/functions/x`, // another host name
+          `https://127.0.0.1:${port}/functions/x`, // another scheme
+          `http://127.0.0.2:${port}/functions/x`, // another loopback address
+          `http://[::1]:${port}/functions/x`,
+        ]
+      ) {
+        await assertRejects(() => cloudHttpRequest({ url }, policy), Error, "egress policy", url);
+      }
     } finally {
       ac.abort();
       await server.finished;

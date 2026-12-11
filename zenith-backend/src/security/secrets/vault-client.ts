@@ -316,7 +316,7 @@ export class VaultClient {
     ciphertext: string,
     opts: TransitOptions = {},
   ): Promise<string> {
-    return new TextDecoder().decode(await this.transitDecryptBytes(keyName, ciphertext, opts));
+    return decodeText(await this.transitDecryptBytes(keyName, ciphertext, opts));
   }
 
   /** Decrypts Transit ciphertext as bytes. */
@@ -351,7 +351,9 @@ export class VaultClient {
 
   /**
    * Creates a Transit key. `derived: true` derives a key per `context` (one per customer). The key is never
-   * exportable from here. Creating a key that exists leaves it as it is (Vault's behaviour).
+   * exportable from here. Vault leaves an existing key as it is, so the key is read back: one that exists with
+   * another type, without derivation when asked for it (or the other way round), or exportable, throws instead of
+   * passing for what was asked.
    */
   async transitCreateKey(
     keyName: string,
@@ -376,6 +378,19 @@ export class VaultClient {
       },
       true,
     );
+    const info = await this.transitKeyInfo(keyName);
+    const wrong: string[] = [];
+    if (info.type !== type) wrong.push(`type ${info.type}`);
+    if (info.derived !== (opts.derived === true)) {
+      wrong.push(info.derived ? "derived" : "not derived");
+    }
+    if (info.exportable) wrong.push("exportable");
+    if (info.allowPlaintextBackup) wrong.push("plaintext backup allowed");
+    if (wrong.length) {
+      throw new Error(
+        `[vault] Transit key ${keyName} already exists with other settings (${wrong.join(", ")}).`,
+      );
+    }
   }
 
   /** Rotates a Transit key: new encryptions use a new version; older versions still decrypt. */
@@ -394,6 +409,8 @@ export class VaultClient {
       latestVersion: Number(d.latest_version ?? 0),
       minDecryptionVersion: Number(d.min_decryption_version ?? 0),
       minEncryptionVersion: Number(d.min_encryption_version ?? 0),
+      exportable: d.exportable === true,
+      allowPlaintextBackup: d.allow_plaintext_backup === true,
     };
   }
 
@@ -592,6 +609,8 @@ export interface TransitKeyInfo {
   latestVersion: number;
   minDecryptionVersion: number;
   minEncryptionVersion: number;
+  exportable: boolean;
+  allowPlaintextBackup: boolean;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -671,4 +690,20 @@ function positiveInt(n: number): number {
     throw new Error("[vault] key version: a positive integer");
   }
   return n;
+}
+
+/**
+ * Decrypted text: UTF-8, or Latin-1 when the bytes are not valid UTF-8. Until 0.3.8 `transitEncrypt` sent the text
+ * through `btoa`, which encoded it as Latin-1; those ciphertexts still decrypt to the same text.
+ */
+function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return out;
+  }
 }

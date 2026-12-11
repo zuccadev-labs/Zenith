@@ -670,7 +670,8 @@ export interface ZenVaultAdapter {
   ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;
   /**
    * Transit bound to one customer: every operation on the derived key `keyName` with the context `tenant:<id>`.
-   * Without `tenantId`, the customer of the current request; none throws.
+   * In a request, the request's customer (naming another throws); in a job, the one named. A key that is not
+   * derived is refused on first use.
    */
   forTenant(keyName: string, tenantId?: string): ZenVaultTenantTransit;
 

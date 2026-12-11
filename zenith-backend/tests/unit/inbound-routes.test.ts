@@ -16,6 +16,9 @@ import { MeteringTrait } from "../../src/traits/metering/metering.trait.ts";
 import { LICENSE_CLASS, LicensesTrait } from "../../src/traits/licenses/licenses.trait.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { customRouteTable, Zen } from "../../src/core/cloud.ts";
+import { zenithContext } from "../../src/core/context.ts";
+import { ServerTrait } from "../../src/core/server.trait.ts";
+import { RateLimitTrait } from "../../src/traits/security/ratelimit.trait.ts";
 import { signHmac } from "../../src/security/inbound-signature.ts";
 import { fakeDb } from "./_fake_db.ts";
 
@@ -38,51 +41,65 @@ const quiet = <T>(fn: () => T): T => {
 
 let handlerRuns = 0;
 let verifications = 0;
+let verifyStore: Record<string, unknown> | undefined;
+let handlerStore: Record<string, unknown> | undefined;
+const BIG_PATH = "/support/hooks/big/:integrationId";
 
-/** The webhook route, as OmniSoporte would declare it. */
+/** The webhook routes, as OmniSoporte would declare them: one at 4 KiB, one at 2 MiB. */
 function defineWebhook() {
-  quiet(() =>
-    Zen.API.defineRoute({
-      method: "POST",
-      path: PATH,
-      access: "public",
-      app: "support",
-      maxBodyBytes: 4096,
-      tenantFrom: async (req, ctx) => {
-        verifications++;
-        const integration = INTEGRATIONS[ctx.params.integrationId];
-        if (!integration) return null;
-        const ok = await Zen.Crypto.verifyHmac(
-          "sha256",
-          integration.secret,
-          req.rawBody,
-          req.headers.get("x-hub-signature-256"),
-        );
-        return ok
-          ? {
-            tenantId: integration.tenantId,
-            context: { integrationId: ctx.params.integrationId },
-          }
-          : null;
-      },
-      handler: async (req, ctx) => {
-        handlerRuns++;
-        const body = await req.json();
-        return Response.json({
-          tenant: ctx.inbound.tenantId,
-          app: ctx.inbound.app,
-          integration: ctx.inbound.context.integrationId,
-          action: body.action,
-          rawBytes: req.rawBody.length,
-          principal: ctx.principal,
-          master: ctx.master,
-          user: ctx.user ?? null,
-          apiKey: ctx.apiKey ?? null,
-          license: ctx.license?.plan,
-        });
-      },
-    })
-  );
+  for (const [path, maxBodyBytes] of [[PATH, 4096], [BIG_PATH, 2 * 1024 * 1024]] as const) {
+    quiet(() =>
+      Zen.API.defineRoute({
+        method: "POST",
+        path,
+        access: "public",
+        app: "support",
+        maxBodyBytes,
+        tenantFrom: async (req, ctx) => {
+          verifications++;
+          verifyStore = { ...(zenithContext.getStore() ?? {}) };
+          // Reading the body here leaves the handler's untouched (it gets a copy).
+          await req.arrayBuffer();
+          const integration = INTEGRATIONS[ctx.params.integrationId];
+          if (!integration) return null;
+          const ok = await Zen.Crypto.verifyHmac(
+            "sha256",
+            integration.secret,
+            req.rawBody,
+            req.headers.get("x-hub-signature-256"),
+          );
+          return ok
+            ? {
+              tenantId: integration.tenantId,
+              context: { integrationId: ctx.params.integrationId },
+            }
+            : null;
+        },
+        handler: async (req, ctx) => {
+          handlerRuns++;
+          handlerStore = { ...(zenithContext.getStore() ?? {}) };
+          let body: Record<string, unknown> = {};
+          try {
+            body = await req.json();
+          } catch { /* not JSON: the raw bytes still count */ }
+          return Response.json({
+            tenant: ctx.inbound.tenantId,
+            app: ctx.inbound.app,
+            integration: ctx.inbound.context.integrationId,
+            action: body.action,
+            sessionTokenInBody: body._SessionToken ?? null,
+            method: req.method,
+            rawBytes: req.rawBody.length,
+            principal: ctx.principal,
+            master: ctx.master,
+            user: ctx.user ?? null,
+            apiKey: ctx.apiKey ?? null,
+            license: ctx.license?.plan,
+          });
+        },
+      })
+    );
+  }
 }
 
 async function engine(opts: { licenses?: boolean } = {}) {
@@ -103,7 +120,12 @@ async function engine(opts: { licenses?: boolean } = {}) {
   Object.assign(traits, (MeteringTrait as any).create({ traits }));
   if (opts.licenses !== false) Object.assign(traits, (LicensesTrait as any).create({ traits }));
   const dispatch = quiet(() => buildDynamicRouter({ traits })).dispatch();
-  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const ctxStep = extractContext({
+    configMasterKey: "test-master-key",
+    apiKeyManager: keys,
+    audit: false,
+    appId: APP,
+  });
   await traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
   await traits.tenant.createTenant({ tenantId: "globex", name: "Globex" });
 
@@ -135,7 +157,18 @@ async function engine(opts: { licenses?: boolean } = {}) {
       status: "active",
       ...extra,
     });
-  return { db, traits, call, license };
+  /** The whole server (pipeline, Parse JS body handling, router), with a request as a sender makes it. */
+  const server = () => {
+    Object.assign(traits, (RateLimitTrait as any).create({ traits: {} }));
+    return quiet(() =>
+      (ServerTrait as any).create({ traits }).getHandler({
+        appId: APP,
+        masterKey: "test-master-key",
+        serverURL: "http://localhost/parse",
+      })
+    ) as (req: Request) => Promise<Response>;
+  };
+  return { db, traits, call, license, server };
 }
 
 const payload = (action = "opened") =>
@@ -243,7 +276,7 @@ Deno.test("inbound route: a suspended customer is refused even with a license", 
   await e.license("acme");
   await e.db.update(
     "_Tenant",
-    (await e.db.findOne("_Tenant", { tenantId: "acme" })).objectId,
+    (await e.db.findOne("_Tenant", { tenantId: "acme" }))!.objectId,
     { status: "suspended" },
   );
   e.traits.tenant.invalidate?.();
@@ -359,7 +392,8 @@ Deno.test("defineRoute: inbound routes are declared explicitly and completely", 
     Error,
     "micro-app id",
   );
-  for (const maxBodyBytes of [0, -1, 1.5, "own" as unknown as number]) {
+  // At most 50 MiB: the body is held in memory.
+  for (const maxBodyBytes of [0, -1, 1.5, "own" as unknown as number, 50 * 1024 * 1024 + 1]) {
     assertThrows(
       () => Zen.API.defineRoute({ ...base, maxBodyBytes }),
       Error,
@@ -411,4 +445,115 @@ Deno.test("defineRoute: req.rawBody is the body byte for byte, and req.json() st
     value: { a: 1, b: "ñ" },
   });
   assert(seen instanceof Uint8Array);
+});
+
+Deno.test("inbound route: Cloud Code it reaches never runs with the caller's session; tenantFrom runs in the app, as nobody", async () => {
+  const e = await engine();
+  await e.license("acme");
+  const body = payload();
+  verifyStore = handlerStore = undefined;
+  const r = await e.call(
+    "/support/hooks/github/int-acme",
+    body,
+    await sign("acme-webhook-secret", body),
+    { auth: { userId: "attacker", roles: ["admins"] }, sessionToken: "r:stolen" },
+  );
+  assertEquals(r.status, 200);
+  // The handler could still read the body that tenantFrom had read.
+  assertEquals(r.body.action, "opened");
+  // Assigned in the route's callbacks: TypeScript cannot see it.
+  const hs = handlerStore as Record<string, unknown> | undefined;
+  const vs = verifyStore as Record<string, unknown> | undefined;
+  assertEquals(hs?.auth, undefined);
+  assertEquals(hs?.tenantId, "acme");
+  assertEquals((hs?.principal as { kind: string }).kind, "inbound");
+  assertEquals(vs?.appId, APP);
+  assertEquals(vs?.auth, undefined);
+  assertEquals(vs?.job, undefined);
+});
+
+Deno.test({
+  name:
+    "inbound route through the whole server: no app header, its own body limit, raw bytes kept, Parse JS fields inert",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const e = await engine();
+    await e.license("acme", { limits: { requestsPerMonth: 1000 } });
+    const handler = e.server();
+    const send = async (
+      path: string,
+      body: Uint8Array | string,
+      headers: Record<string, string>,
+    ) => {
+      const req = new Request(`http://localhost${path}`, {
+        method: "POST",
+        body: body as BodyInit,
+        headers,
+      });
+      (req as any).__socketAddr = { hostname: "140.82.112.1", transport: "tcp", port: 4000 };
+      const res = await handler(req);
+      return { status: res.status, body: await res.json() };
+    };
+
+    // GitHub sends no X-Parse-Application-Id.
+    const body = payload();
+    const plain = await send("/support/hooks/github/int-acme", body, {
+      "content-type": "application/json",
+      ...(await sign("acme-webhook-secret", body)),
+    });
+    assertEquals([plain.status, plain.body.tenant], [200, "acme"], JSON.stringify(plain.body));
+
+    // Over the server's 1 MiB, within the route's 2 MiB.
+    const big = JSON.stringify({ action: "big", pad: "x".repeat(1_500_000) });
+    const large = await send("/support/hooks/big/int-acme", big, {
+      "content-type": "application/json",
+      ...(await sign("acme-webhook-secret", big)),
+    });
+    assertEquals([large.status, large.body.action], [200, "big"]);
+    // Over the route's own limit: 413.
+    const huge = "x".repeat(2 * 1024 * 1024 + 1);
+    const tooBig = await send("/support/hooks/big/int-acme", huge, {
+      ...(await sign("acme-webhook-secret", huge)),
+    });
+    assertEquals([tooBig.status, tooBig.body.code], [413, 116]);
+
+    // A BOM and bytes that are not UTF-8 reach the signature check as sent.
+    const enc = new TextEncoder();
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(payload("bom"))]);
+    const withBom = await send("/support/hooks/github/int-acme", bom, {
+      "content-type": "text/plain",
+      ...(await sign("acme-webhook-secret", bom)),
+    });
+    assertEquals([withBom.status, withBom.body.rawBytes], [200, bom.length]);
+    const binary = new Uint8Array([0xff, 0xfe, 0x7b, 0x7d]);
+    assertEquals(
+      (await send("/support/hooks/github/int-acme", binary, {
+        ...(await sign("acme-webhook-secret", binary)),
+      })).status,
+      200,
+    );
+
+    // Parse JS SDK fields in the body are data: no session, no method override, no app switch.
+    const sdk = JSON.stringify({
+      _ApplicationId: APP,
+      _SessionToken: "r:someone",
+      _MasterKey: "test-master-key",
+      _method: "GET",
+      action: "sdk",
+    });
+    const asSdk = await send("/support/hooks/github/int-acme", sdk, {
+      "content-type": "text/plain",
+      ...(await sign("acme-webhook-secret", sdk)),
+    });
+    assertEquals(asSdk.status, 200);
+    assertEquals(
+      [asSdk.body.method, asSdk.body.sessionTokenInBody, asSdk.body.user, asSdk.body.master],
+      ["POST", "r:someone", null, false],
+    );
+    assertEquals(asSdk.body.rawBytes, enc.encode(sdk).length);
+
+    // Unsigned, it is still refused without the header.
+    assertEquals((await send("/support/hooks/github/int-acme", body, {})).status, 401);
+  },
 });

@@ -46,9 +46,11 @@ import {
   withBodyLimit,
 } from "./body-limit.ts";
 import {
+  cloneWithRawBody,
   INBOUND_DROPPED_CONTEXT,
   inboundIdentity,
   type InboundSpec,
+  type RequestWithRawBody,
   withRawBody,
 } from "./inbound.ts";
 export type { RouteAccess, RouteScope };
@@ -221,7 +223,8 @@ export class ZenithRouter {
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
       ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
-      ...(opts.appIdOptional ? { appIdOptional: true } : {}),
+      // A webhook sender (GitHub, Gitea, Shopify) cannot send the app header: the route serves the server's app.
+      ...(opts.appIdOptional || opts.inbound ? { appIdOptional: true } : {}),
       ...(opts.inbound ? { inbound: opts.inbound } : {}),
     });
     return this;
@@ -290,6 +293,14 @@ export class ZenithRouter {
     return this.resolve(method, pathname)?.route.pattern.pathname;
   }
 
+  /**
+   * Whether the route of this request is an inbound route (core/inbound.ts). The server does not rewrite its body
+   * as a Parse JS SDK request: the route needs it as it came, and its own body limit applies.
+   */
+  isInbound(method: string, pathname: string): boolean {
+    return this.resolve(method, pathname)?.route.inbound !== undefined;
+  }
+
   /** Whether the route of this request lets clients omit the app header (an MCP client sends only Authorization). */
   appIdOptional(method: string, pathname: string): boolean {
     return this.resolve(method, pathname)?.route.appIdOptional === true;
@@ -354,8 +365,15 @@ export class ZenithRouter {
             runAfter(gates, g, { status: 413, result: "error", durationMs: 0 });
             throw e;
           }
+          // tenantFrom runs in the request's app and as nobody (no session): Zen.DB reads the right app, and
+          // Zen.Cloud.run there is a request's call, not a job's. It gets a copy, so the handler can read the body.
+          const inbound = route.inbound;
+          const verify = cloneWithRawBody(read as RequestWithRawBody);
           const who = inboundIdentity(
-            await route.inbound.tenantFrom(read as Request & { rawBody: Uint8Array }, enrichedCtx),
+            await zenithContext.run(
+              { appId: ctx.appId },
+              () => inbound.tenantFrom(verify, enrichedCtx),
+            ),
           );
           if (!who) {
             return finish(
@@ -400,7 +418,8 @@ export class ZenithRouter {
             await zenithContext.run(
               {
                 appId: ctx.appId,
-                auth: ctx.auth,
+                // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
+                auth: route.inbound ? undefined : ctx.auth,
                 // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
                 // principal: Cloud Code does not inherit the master key.
                 ...(typeof enrichedCtx.tenantId === "string"

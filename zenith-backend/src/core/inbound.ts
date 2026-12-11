@@ -70,8 +70,9 @@ export function inboundIdentity(answer: unknown): InboundIdentity | null {
 }
 
 /**
- * `req` with `rawBody`: the body's bytes, exactly as received. The request keeps a body of its own, so the handler
- * can still call `req.json()` or `req.text()`. A request that already has it is returned as is.
+ * `req` with `rawBody`: the body's bytes, exactly as received. The router's body limit (body-limit.ts) already
+ * leaves them there, so this only reads a body that limit did not read. The request keeps a body of its own, so the
+ * handler can still call `req.json()` or `req.text()`. A request that already has it is returned as is.
  */
 export async function withRawBody(req: Request): Promise<RequestWithRawBody> {
   if ((req as Partial<RequestWithRawBody>).rawBody instanceof Uint8Array) {
@@ -82,10 +83,11 @@ export async function withRawBody(req: Request): Promise<RequestWithRawBody> {
     return req as RequestWithRawBody;
   }
   const raw = new Uint8Array(await req.arrayBuffer());
+  // `new Request` copies the bytes it is given, so `rawBody` and the body never share a buffer.
   const copy = new Request(req.url, {
     method: req.method,
     headers: req.headers,
-    body: raw.slice() as BodyInit,
+    body: raw as BodyInit,
     signal: req.signal,
   });
   // Properties the server put on the request (`__socketAddr`) carry over, as in body-limit.ts.
@@ -94,6 +96,17 @@ export async function withRawBody(req: Request): Promise<RequestWithRawBody> {
       (req as unknown as Record<string, unknown>)[key];
   }
   Object.defineProperty(copy, "rawBody", { value: raw, enumerable: false });
+  return copy as RequestWithRawBody;
+}
+
+/** A second request with the same body and `rawBody`, so verifying it leaves the original unread. */
+export function cloneWithRawBody(req: RequestWithRawBody): RequestWithRawBody {
+  const copy = req.clone();
+  for (const key of Object.keys(req)) {
+    (copy as unknown as Record<string, unknown>)[key] =
+      (req as unknown as Record<string, unknown>)[key];
+  }
+  Object.defineProperty(copy, "rawBody", { value: req.rawBody, enumerable: false });
   return copy as RequestWithRawBody;
 }
 

@@ -16,7 +16,11 @@
  */
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { VaultClient, type VaultLogger } from "../../src/security/secrets/vault-client.ts";
-import { tenantContext, tenantTransit } from "../../src/security/secrets/tenant-transit.ts";
+import {
+  forTenantId,
+  tenantContext,
+  tenantTransit,
+} from "../../src/security/secrets/tenant-transit.ts";
 
 const silent: VaultLogger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
@@ -410,8 +414,10 @@ Deno.test("VaultClient: Transit key create, rotate, info, rewrap and datakey pat
     exportable: false,
     allow_plaintext_backup: false,
   });
+  // The key is read back after creating it.
+  assertEquals([calls[1].method, calls[1].url], ["GET", "https://vault:8200/v1/transit/keys/k1"]);
   await client.transitRotateKey("k1");
-  assertEquals([calls[1].method, calls[1].url], [
+  assertEquals([calls[2].method, calls[2].url], [
     "POST",
     "https://vault:8200/v1/transit/keys/k1/rotate",
   ]);
@@ -423,6 +429,8 @@ Deno.test("VaultClient: Transit key create, rotate, info, rewrap and datakey pat
     latestVersion: 3,
     minDecryptionVersion: 0,
     minEncryptionVersion: 0,
+    exportable: false,
+    allowPlaintextBackup: false,
   });
   assertEquals(await client.transitRewrap("k1", "vault:v1:old", { context: "c" }), "vault:v3:new");
   const dk = await client.transitDataKey("k1", { context: "tenant:acme" });
@@ -431,9 +439,9 @@ Deno.test("VaultClient: Transit key create, rotate, info, rewrap and datakey pat
     plaintext: new Uint8Array([0, 1, 2]),
     keyVersion: 1,
   });
-  assertEquals(calls[4].body, { bits: 256, context: btoa("tenant:acme") });
+  assertEquals(calls[5].body, { bits: 256, context: btoa("tenant:acme") });
   await client.transitDataKey("k1", { wrappedOnly: true, bits: 512 }).catch(() => {});
-  assertEquals(calls[5].url, "https://vault:8200/v1/transit/datakey/wrapped/k1");
+  assertEquals(calls[6].url, "https://vault:8200/v1/transit/datakey/wrapped/k1");
 });
 
 Deno.test("VaultClient: Transit refuses bad key names, contexts, ciphertexts and key types before any request", async () => {
@@ -467,27 +475,97 @@ Deno.test("VaultClient: Transit refuses bad key names, contexts, ciphertexts and
   assertEquals(calls.length, 0);
 });
 
-Deno.test("tenantTransit: binds every operation to tenant:<id>, refuses without a customer", async () => {
-  const { fetchImpl, calls } = makeMockFetch((r) =>
-    Response.json({
-      data: r.url.includes("/decrypt/") ? { plaintext: btoa("hi") } : { ciphertext: "vault:v1:c" },
-    })
-  );
-  const client = new VaultClient({
-    address: "https://vault:8200",
-    token: "t",
-    fetchImpl,
-    logger: silent,
+/** A fake Transit server: key metadata by name, ciphertext and plaintext canned. */
+function fakeTransit(keys: Record<string, Record<string, unknown>>, decrypted = btoa("hi")) {
+  return makeMockFetch((r) => {
+    const name = r.url.split("/").pop()!;
+    if (r.method === "GET") {
+      return keys[name]
+        ? Response.json({ data: { name, ...keys[name] } })
+        : Response.json({ errors: [] }, { status: 404 });
+    }
+    if (r.url.includes("/keys/")) return new Response(null, { status: 204 });
+    return Response.json({
+      data: r.url.includes("/decrypt/") ? { plaintext: decrypted } : { ciphertext: "vault:v1:c" },
+    });
   });
+}
+const clientOf = (fetchImpl: any) =>
+  new VaultClient({ address: "https://vault:8200", token: "t", fetchImpl, logger: silent });
+
+Deno.test("tenantTransit: binds every operation to tenant:<id> on a derived key, checked once", async () => {
+  const { fetchImpl, calls } = fakeTransit({
+    "tenant-data": { type: "aes256-gcm96", derived: true },
+  });
+  const client = clientOf(fetchImpl);
   const t = tenantTransit(() => client, "tenant-data", "acme");
   await t.encrypt("hi");
   assertEquals(await t.decrypt("vault:v1:c"), "hi");
   await t.rewrap("vault:v1:c");
-  for (const c of calls) assertEquals(c.body.context, btoa(tenantContext("acme")));
+  const ops = calls.filter((c) => c.method === "POST");
+  assertEquals(ops.length, 3);
+  for (const c of ops) assertEquals(c.body.context, btoa(tenantContext("acme")));
+  assertEquals(calls.filter((c) => c.method === "GET").length, 1, "the key is checked once");
   assertEquals(tenantContext("acme"), "tenant:acme");
-  for (const bad of [undefined, "", "a/b", "x".repeat(200)]) {
-    assertThrows(() => tenantTransit(() => client, "k", bad), Error, "no customer");
+  for (const bad of ["", "a/b", "x".repeat(200)]) {
+    assertThrows(() => tenantTransit(() => client, "k", bad), Error, "customer id");
   }
+});
+
+Deno.test("tenantTransit: a key that is not derived is refused before any encryption (no isolation)", async () => {
+  const { fetchImpl, calls } = fakeTransit({ shared: { type: "aes256-gcm96", derived: false } });
+  const client = clientOf(fetchImpl);
+  const t = tenantTransit(() => client, "shared", "acme");
+  await assertRejects(() => t.encrypt("secret"), Error, "not derived");
+  await assertRejects(() => t.decrypt("vault:v1:c"), Error, "not derived");
+  await assertRejects(() => t.dataKey(), Error, "not derived");
+  assertEquals(calls.filter((c) => c.method === "POST").length, 0);
+  // A key that does not exist is refused too (Vault's 404).
+  await assertRejects(() => tenantTransit(() => client, "missing", "acme").encrypt("x"));
+});
+
+Deno.test("forTenantId: a request uses only its own customer; a job names one", () => {
+  assertEquals(forTenantId({ tenantId: "acme" }), "acme");
+  assertEquals(forTenantId({ tenantId: "acme" }, "acme"), "acme");
+  // A function forwarding params.org cannot reach another customer's key.
+  assertThrows(() => forTenantId({ tenantId: "acme" }, "globex"), Error, "own customer");
+  assertThrows(() => forTenantId({}, "globex"), Error, "own customer");
+  assertThrows(() => forTenantId({}), Error, "no customer");
+  // Outside a request (a job or a schedule), the customer is named.
+  assertEquals(forTenantId({ job: "nightly" } as never, "globex"), "globex");
+  assertEquals(forTenantId(undefined, "globex"), "globex");
+  assertThrows(() => forTenantId(undefined), Error, "no customer");
+  assertThrows(() => forTenantId(undefined, "a/b"), Error, "no customer");
+});
+
+Deno.test("transitCreateKey: an existing key with other settings throws instead of passing for what was asked", async () => {
+  for (
+    const [existing, asked, why] of [
+      [{ type: "aes256-gcm96", derived: false }, { derived: true }, "not derived"],
+      [{ type: "aes256-gcm96", derived: true }, {}, "derived"],
+      [{ type: "chacha20-poly1305", derived: true }, { derived: true }, "type"],
+      [{ type: "aes256-gcm96", derived: true, exportable: true }, { derived: true }, "exportable"],
+    ] as const
+  ) {
+    const { fetchImpl } = fakeTransit({ k: existing as Record<string, unknown> });
+    await assertRejects(
+      () => clientOf(fetchImpl).transitCreateKey("k", asked as never),
+      Error,
+      why,
+    );
+  }
+  const { fetchImpl } = fakeTransit({ k: { type: "aes256-gcm96", derived: true } });
+  await clientOf(fetchImpl).transitCreateKey("k", { derived: true });
+});
+
+Deno.test("transitDecrypt: ciphertexts written before 0.3.9 (Latin-1 through btoa) still decrypt", async () => {
+  // "ñandú" as btoa encoded it: one byte per character (Latin-1), not valid UTF-8.
+  const legacy = btoa("ñandú");
+  const { fetchImpl } = fakeTransit({}, legacy);
+  assertEquals(await clientOf(fetchImpl).transitDecrypt("k", "vault:v1:old"), "ñandú");
+  const utf8 = btoa(String.fromCharCode(...new TextEncoder().encode("ñandú €")));
+  const { fetchImpl: f2 } = fakeTransit({}, utf8);
+  assertEquals(await clientOf(f2).transitDecrypt("k", "vault:v1:new"), "ñandú €");
 });
 
 // ── Retry / backoff ────────────────────────────────────────────────────────
@@ -685,5 +763,36 @@ if (!HAS_VAULT) {
     const wrapped = await acme.dataKey({ wrappedOnly: true });
     assertEquals(wrapped.plaintext, undefined);
     await assertRejects(() => globex.decryptBytes(dk.ciphertext));
+  });
+
+  Deno.test("VaultClient: a non-derived key gives no isolation, so forTenant refuses it and create does not pass it off as derived", async () => {
+    await transitMounted;
+    const client = new VaultClient({ address: TEST_ADDR!, token: TEST_TOKEN!, logger: silent });
+    const key = `zenith-test-flat-${Date.now()}`;
+    await client.transitCreateKey(key);
+    // What the review saw: with a plain key the context is ignored and one customer decrypts another's data.
+    const flat = await client.transitEncrypt(key, "acme secret");
+    assertEquals(await client.transitDecrypt(key, flat), "acme secret");
+    // forTenant refuses it on first use, before anything is encrypted.
+    await assertRejects(
+      () => tenantTransit(() => client, key, "acme").encrypt("x"),
+      Error,
+      "not derived",
+    );
+    await assertRejects(
+      () => tenantTransit(() => client, key, "globex").decrypt(flat),
+      Error,
+      "not derived",
+    );
+    // Asking for a derived key with that name does not silently succeed.
+    await assertRejects(
+      () => client.transitCreateKey(key, { derived: true }),
+      Error,
+      "other settings",
+    );
+    // Creating the same derived key again is fine.
+    const derived = `zenith-test-derived-${Date.now()}`;
+    await client.transitCreateKey(derived, { derived: true });
+    await client.transitCreateKey(derived, { derived: true });
   });
 }

@@ -237,6 +237,8 @@ export const ServerTrait = createTraitDescriptor({
         // The Parse JS SDK sends its credentials and method in the body (parse-js-body.ts): it becomes the request
         // the other SDKs send before anything else reads it. A base64 file it posts may be as large as files.maxBytes.
         return async (req: Request) => {
+          // An inbound route (a webhook) needs its body as it came and under its own limit: never rewritten.
+          if (router.isInbound(req.method, new URL(req.url).pathname)) return await served(req);
           let parsed: Request;
           try {
             parsed = await fromParseJsBody(
