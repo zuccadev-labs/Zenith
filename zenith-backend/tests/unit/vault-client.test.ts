@@ -17,6 +17,7 @@
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { VaultClient, type VaultLogger } from "../../src/security/secrets/vault-client.ts";
 import {
+  DERIVED_CHECK_TTL_MS,
   forTenantId,
   tenantContext,
   tenantTransit,
@@ -524,18 +525,49 @@ Deno.test("tenantTransit: a key that is not derived is refused before any encryp
   await assertRejects(() => tenantTransit(() => client, "missing", "acme").encrypt("x"));
 });
 
-Deno.test("forTenantId: a request uses only its own customer; a job names one", () => {
+Deno.test("forTenantId: a request uses only its own customer; a job or tenantFrom names one; nothing else does", () => {
   assertEquals(forTenantId({ tenantId: "acme" }), "acme");
   assertEquals(forTenantId({ tenantId: "acme" }, "acme"), "acme");
   // A function forwarding params.org cannot reach another customer's key.
   assertThrows(() => forTenantId({ tenantId: "acme" }, "globex"), Error, "own customer");
   assertThrows(() => forTenantId({}, "globex"), Error, "own customer");
   assertThrows(() => forTenantId({}), Error, "no customer");
-  // Outside a request (a job or a schedule), the customer is named.
-  assertEquals(forTenantId({ job: "nightly" } as never, "globex"), "globex");
-  assertEquals(forTenantId(undefined, "globex"), "globex");
-  assertThrows(() => forTenantId(undefined), Error, "no customer");
-  assertThrows(() => forTenantId(undefined, "a/b"), Error, "no customer");
+  // A job (or a schedule) names the customer it works for.
+  assertEquals(forTenantId({ job: "nightly" }, "globex"), "globex");
+  assertEquals(forTenantId({ job: "nightly", tenantId: "acme" }), "acme");
+  // tenantFrom decides the customer, so it may name the integration's (to decrypt its webhook secret).
+  assertEquals(forTenantId({ resolvingTenant: true }, "acme"), "acme");
+  assertThrows(() => forTenantId({ resolvingTenant: true }), Error, "no customer");
+  // With no context at all, only when the caller says it is system code.
+  assertThrows(() => forTenantId(undefined, "globex"), Error, "system: true");
+  assertThrows(() => forTenantId(undefined), Error, "system: true");
+  assertEquals(forTenantId(undefined, "globex", { system: true }), "globex");
+  assertThrows(() => forTenantId(undefined, undefined, { system: true }), Error, "no customer");
+  assertThrows(() => forTenantId(undefined, "a/b", { system: true }), Error, "no customer");
+});
+
+Deno.test("tenantTransit: a derived key is trusted for a minute, then read again", async () => {
+  const keys: Record<string, Record<string, unknown>> = {
+    k: { type: "aes256-gcm96", derived: true },
+  };
+  const { fetchImpl, calls } = fakeTransit(keys);
+  const client = clientOf(fetchImpl);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const t = tenantTransit(() => client, "k", "acme");
+    await t.encrypt("a");
+    await t.encrypt("b");
+    assertEquals(calls.filter((c) => c.method === "GET").length, 1);
+    // The key is replaced in Vault by a plain one: within a minute it is not seen, after it is.
+    keys.k = { type: "aes256-gcm96", derived: false };
+    now += DERIVED_CHECK_TTL_MS + 1;
+    await assertRejects(() => t.encrypt("c"), Error, "not derived");
+    assertEquals(calls.filter((c) => c.method === "GET").length, 2);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 Deno.test("transitCreateKey: an existing key with other settings throws instead of passing for what was asked", async () => {

@@ -233,7 +233,10 @@ Zen.API.defineRoute({
   handler: async (req, ctx) => {
     const { tenantId, context } = ctx.inbound; // el cliente que verificó tenantFrom
     const event = await req.json();
-    // …guardar el evento en el cliente tenantId
+    // Un reintento de GitHub con la misma entrega no repite el trabajo; si este falla, el reintento sí lo hace.
+    await Zen.Crypto.onceDelivery("github", req.headers.get("x-github-delivery") ?? "", async () => {
+      // …guardar el evento en el cliente tenantId
+    });
     return Response.json({ ok: true });
   },
 });
@@ -266,9 +269,9 @@ Reglas de la ruta:
   (`Zen.DB`, `Zen.Cloud.run`, los triggers) corre sin sesión, para el cliente verificado.
 - **Sin cabecera de app.** GitHub, Gitea o Shopify no mandan `X-Parse-Application-Id`: la ruta sirve a la app del
   servidor. Si varias apps comparten la ruta de montaje, añade `?appId=<app>` a la URL que configuras en el servicio.
-- **Cada entrega, una vez.** Tras verificar la firma, `await Zen.Crypto.claimDelivery("support:github",
-  req.headers.get("x-github-delivery") ?? "")` devuelve `false` si esa entrega ya llegó: responde 200 sin repetir el
-  trabajo ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
+- **El secreto de la integración, cifrado.** Si lo guardas con Vault, descífralo en `tenantFrom` con
+  `Zen.Plugins.Vault.forTenant("support-secrets", it.tenantId).decrypt(it.webhookSecret)`: `tenantFrom` es el código
+  que decide el cliente, así que puede nombrarlo ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
 - **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
 - **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
   reintenta.
@@ -276,6 +279,23 @@ Reglas de la ruta:
 
 GitLab no firma el cuerpo: manda el secreto en `X-Gitlab-Token`. Compáralo con
 `await Zen.Crypto.secretEquals(req.headers.get("x-gitlab-token"), it.webhookSecret)`.
+
+#### Entregas repetidas y reenvíos
+
+Una firma válida dice quién mandó el cuerpo, no que llegue por primera vez. Lo que se puede frenar depende de lo que
+firma el servicio:
+
+| Servicio                                 | Qué firma                                                                                       | Qué hacer                                                                                                                                                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standard Webhooks (Svix, Resend, Clerk…) | `webhook-id`, `webhook-timestamp` y el cuerpo                                                   | Comprueba la firma sobre los tres, rechaza la entrega si `Zen.Crypto.withinTolerance(webhook-timestamp)` es `false` y pasa `webhook-id` a `onceDelivery`: un reenvío se rechaza                                 |
+| Stripe, Slack                            | Una marca de tiempo y el cuerpo                                                                 | `withinTolerance` sobre la marca (`t=` de `Stripe-Signature`, `X-Slack-Request-Timestamp`); en Stripe, el `id` del evento (va en el cuerpo firmado) a `onceDelivery`                                            |
+| GitHub, Gitea, Shopify                   | Solo el cuerpo: `X-GitHub-Delivery`, `X-Gitea-Delivery` y `X-Shopify-Webhook-Id` van sin firmar | `onceDelivery` con ese id solo evita repetir el trabajo cuando el servicio reintenta. Quien capturó una entrega la reenvía con otro id: el `handler` tiene que poder recibir el mismo evento dos veces sin daño |
+| GitLab                                   | Nada: manda el secreto                                                                          | Como GitHub                                                                                                                                                                                                     |
+
+`Zen.Crypto.claimDelivery` y `onceDelivery` guardan el id bajo la app, la micro-app y el cliente de la petición, más
+la integración que nombras (`"github"`): un cliente no puede gastar los ids de otro. Llámalos en el `handler`, no en
+`tenantFrom`, donde aún no hay cliente. `onceDelivery` suelta la entrega si el trabajo lanza un error, para que el
+reintento del servicio no se pierda ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
 
 ## 3. Consumo y facturación
 

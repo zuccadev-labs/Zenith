@@ -470,6 +470,8 @@ Deno.test("inbound route: Cloud Code it reaches never runs with the caller's ses
   assertEquals(vs?.appId, APP);
   assertEquals(vs?.auth, undefined);
   assertEquals(vs?.job, undefined);
+  // tenantFrom decides the customer: Vault forTenant may name one there.
+  assertEquals(vs?.resolvingTenant, true);
 });
 
 Deno.test({

@@ -17,9 +17,14 @@
   verification in constant time for `sha256=<hex>` (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A
   prefix naming another algorithm, a digest of the wrong length or a missing header is `false`; an empty secret or an
   unknown algorithm throws. Also `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's `X-Gitlab-Token`).
-- Webhook replay protection: `Zen.Crypto.claimDelivery(scope, deliveryId, { ttlSeconds })` accepts a delivery id
-  once within its time to live (one day by default), recorded in `_InboundDelivery` so replicas share it and only one
-  of two concurrent claims wins; `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp.
+- Webhook delivery records: `Zen.Crypto.onceDelivery(integration, deliveryId, fn, { ttlSeconds })` runs `fn` once
+  per delivery id and releases the claim when `fn` throws, so the sender's retry is not lost;
+  `Zen.Crypto.claimDelivery(integration, deliveryId)` returns a claim with `release()`, or null for a repeat. Claims
+  are scoped to the request's app, micro-app and customer plus the integration (one customer cannot claim another's
+  ids first), live in `_InboundDelivery` with a TTL index on `expiresAt` (MongoDB), and an expired claim is taken
+  over atomically. `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp. They stop replays only
+  when the sender signs the id or a timestamp (Standard Webhooks, Stripe, Slack); an unsigned id such as
+  `X-GitHub-Delivery` only dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`.
 - Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
   the body under the route's own limit, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401,
   code 209, not metered), and the gates then run for that customer: a suspended customer and a missing license are
@@ -32,11 +37,14 @@
 - `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable;
   an existing key with other settings throws), `transitRotateKey`, `transitRewrap`, `transitDataKey`,
   `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`, which binds every operation to the
-  context `tenant:<id>`: only on a derived key (another is refused on first use), and inside a request only for the
-  request's customer (naming another throws; jobs name theirs). `VaultClient` and its Transit types are exported.
+  context `tenant:<id>`: only on a derived key (another is refused on first use; the check is redone every minute),
+  and inside a request only for the request's customer (naming another throws). Jobs, schedules and an inbound
+  route's `tenantFrom` name theirs; code outside any context must pass `{ system: true }`. `VaultClient` and its Transit types are exported.
 - `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may reach, also in production. An exact
   origin (`http://127.0.0.1:1337`) opens that scheme, host and port, `http` and private addresses included; a host
-  or a CIDR opens private addresses over `https` only. Cloud metadata endpoints are never reachable, listed or not.
+  (`host:port`, `[ipv6]:port`) or a CIDR (at most /8 for IPv4, /32 for IPv6; wider ones are ignored with a warning)
+  opens private addresses over `https` only, never link-local ones; a CIDR covers an IP literal or a name whose
+  addresses all fall in it. Cloud metadata endpoints are never reachable, listed or not.
 
 ### Changed
 
@@ -50,8 +58,10 @@
   JSON. **If your Cloud Code calls the engine itself or internal services, set `ZENITH_EGRESS_ALLOW_HOSTS` before
   upgrading.** `ZENITH_EGRESS_ALLOW_HTTP=1` and `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development; the
   latter is ignored in production.
-- The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints, even
-  with a development flag; also refuses `::/96`, `::ffff:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
+- The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints
+  (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`), even
+  with a development flag; with `ZENITH_EGRESS_ALLOW_PRIVATE` refuses names that do not resolve (`localhost` is
+  loopback); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
   request's deadline; and its error messages no longer carry the resolved addresses (the log keeps them).
 
 ### Fixed

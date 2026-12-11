@@ -7,10 +7,11 @@
  *
  * - **Only derived keys.** On a key without derivation Vault ignores nothing and isolates nothing: every customer
  *   would share one key. The first operation reads the key's metadata and refuses a key that is not derived; the
- *   answer is cached per client and key.
+ *   answer is cached per client and key for a minute, so a key replaced in Vault is seen again soon.
  * - **Only the request's customer.** Inside a request the customer is the request's: naming another one is a
- *   confused deputy's door (a function forwarding `params.org`), so it throws. A job or a schedule, outside any
- *   request, names the customer it works for.
+ *   confused deputy's door (a function forwarding `params.org`), so it throws. A job or a schedule names the customer
+ *   it works for; so does an inbound route's `tenantFrom`, which is the code that decides the customer. Code outside
+ *   any of those (a script, a startup hook) names it with `{ system: true }`.
  */
 import type { VaultClient } from "./vault-client.ts";
 import type { ZenVaultTenantTransit } from "../../core/types.ts";
@@ -26,20 +27,37 @@ export function tenantContext(tenantId: string): string {
 export interface TenantScope {
   tenantId?: string;
   job?: unknown;
+  /** Set while an inbound route's tenantFrom runs: it decides the customer, so it may name one. */
+  resolvingTenant?: boolean;
 }
 
 /**
- * The customer `forTenant` works for: the request's, or the one named outside a request. Throws when a request
- * names another customer, or when there is none.
+ * The customer `forTenant` works for. In a request, the request's (naming another throws); in a job or a
+ * tenantFrom, the one named (or the job's); with no context at all, only one named with `{ system: true }`.
  */
-export function forTenantId(store: TenantScope | undefined, explicit?: string): string {
-  const inRequest = !!store && !store.job;
-  if (inRequest && explicit !== undefined && explicit !== store!.tenantId) {
-    throw new Error(
-      "[Plugin:Vault] forTenant: a request may only use its own customer's key (name a customer only in jobs).",
-    );
+export function forTenantId(
+  store: TenantScope | undefined,
+  explicit?: string,
+  opts: { system?: boolean } = {},
+): string {
+  let tenantId: string | undefined;
+  if (!store) {
+    if (!opts.system) {
+      throw new Error(
+        "[Plugin:Vault] forTenant: outside a request or a job, name the customer with { system: true }.",
+      );
+    }
+    tenantId = explicit;
+  } else if (store.job || store.resolvingTenant) {
+    tenantId = explicit ?? store.tenantId;
+  } else {
+    if (explicit !== undefined && explicit !== store.tenantId) {
+      throw new Error(
+        "[Plugin:Vault] forTenant: a request may only use its own customer's key (name a customer only in jobs).",
+      );
+    }
+    tenantId = store.tenantId;
   }
-  const tenantId = inRequest ? store!.tenantId : explicit ?? store?.tenantId;
   if (typeof tenantId !== "string" || !TENANT_ID.test(tenantId)) {
     throw new Error(
       "[Plugin:Vault] forTenant: no customer (call it in a request of one, or name it in a job).",
@@ -48,20 +66,23 @@ export function forTenantId(store: TenantScope | undefined, explicit?: string): 
   return tenantId;
 }
 
-/** Derived keys already checked, per client. */
-const derivedKeys = new WeakMap<VaultClient, Set<string>>();
+/** How long a key found derived is trusted before it is read again. */
+export const DERIVED_CHECK_TTL_MS = 60_000;
+/** Derived keys already checked, per client: key name → when the check expires. */
+const derivedKeys = new WeakMap<VaultClient, Map<string, number>>();
 
 async function ensureDerived(client: VaultClient, keyName: string): Promise<void> {
-  const known = derivedKeys.get(client);
-  if (known?.has(keyName)) return;
+  let known = derivedKeys.get(client);
+  if ((known?.get(keyName) ?? 0) > Date.now()) return;
   const info = await client.transitKeyInfo(keyName);
   if (info.derived !== true) {
+    known?.delete(keyName);
     throw new Error(
       `[Plugin:Vault] forTenant: Transit key ${keyName} is not derived; every customer would share it. Create a key with derived: true.`,
     );
   }
-  if (known) known.add(keyName);
-  else derivedKeys.set(client, new Set([keyName]));
+  if (!known) derivedKeys.set(client, known = new Map());
+  known.set(keyName, Date.now() + DERIVED_CHECK_TTL_MS);
 }
 
 /** Transit operations on the derived key `keyName` with the context of `tenantId`. */

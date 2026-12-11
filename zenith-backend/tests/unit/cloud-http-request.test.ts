@@ -9,6 +9,14 @@ import { assert, assertEquals, assertRejects } from "@std/assert";
 import { cloudHttpRequest, Zen } from "../../src/core/cloud.ts";
 import { OutboundBlockedError, outboundRequest } from "../../src/security/outbound-http.ts";
 import { cloudEgressPolicy } from "../../src/core/cloud.ts";
+import {
+  isMetadataAddress,
+  isPublicAddress,
+  LINK_LOCAL_RANGES,
+  METADATA_RANGES,
+  NON_PUBLIC_RANGES,
+  parseCidr,
+} from "../../src/core/net.ts";
 
 const PUBLIC_IP = "93.184.216.34";
 const DNS: Record<string, string[]> = {
@@ -531,4 +539,130 @@ Deno.test({
       await server.finished;
     }
   },
+});
+
+Deno.test("net: every non-public, metadata and link-local range parses (none silently dropped)", () => {
+  for (const r of [...NON_PUBLIC_RANGES, ...METADATA_RANGES, ...LINK_LOCAL_RANGES]) {
+    assert(parseCidr(r), `${r} does not parse`);
+  }
+  // IPv4-translated (::ffff:0:a.b.c.d) is not public; new metadata endpoints are metadata.
+  assertEquals(isPublicAddress("::ffff:0:a00:1"), false);
+  for (const ip of ["169.254.170.23", "fd20:ce::254", "fd00:ec2::254", "169.254.169.254"]) {
+    assert(isMetadataAddress(ip), ip);
+  }
+});
+
+Deno.test("egress allowlist: an IPv6 host entry keeps its port apart from the address", async () => {
+  const policy = { resolve, allowHosts: ["[fd00::1]:8443"] };
+  await withFetch(() => new Response("ok"), async (calls) => {
+    assertEquals((await outboundRequest("https://[fd00::1]:8443/", {}, policy)).status, 200);
+    // fd00::1:8443 is another address; [fd00::1] on 443 is another port.
+    for (const url of ["https://[fd00::1:8443]/", "https://[fd00::1]/"]) {
+      await assertRejects(
+        () => outboundRequest(url, {}, policy),
+        OutboundBlockedError,
+        undefined,
+        url,
+      );
+    }
+    const bare = { resolve, allowHosts: ["fd00::1:8443"] };
+    assertEquals((await outboundRequest("https://[fd00::1:8443]/", {}, bare)).status, 200);
+    await assertRejects(
+      () => outboundRequest("https://[fd00::1]:8443/", {}, bare),
+      OutboundBlockedError,
+    );
+    assertEquals(calls.length, 2);
+  });
+});
+
+Deno.test("egress allowlist: wide CIDRs are ignored; a CIDR covers a name only when all its addresses fall in it", async () => {
+  const warn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (...a: unknown[]) => warnings.push(a.map(String).join(" "));
+  const dns = (h: string) =>
+    Promise.resolve(
+      ({
+        "inside.internal": ["10.0.4.7", "10.0.4.8"],
+        "half.internal": ["10.0.4.7", PUBLIC_IP],
+        "split.internal": ["10.0.4.7", "10.0.9.9"],
+      } as Record<string, string[]>)[h] ?? [],
+    );
+  try {
+    await withFetch(() => new Response("ok"), async (calls) => {
+      for (const wide of ["0.0.0.0/0", "10.0.0.0/7", "::/0", "fd00::/16"]) {
+        const url = wide.includes(":") ? "https://[fd00::9]/" : "https://10.0.4.7/";
+        await assertRejects(
+          () => outboundRequest(url, {}, { resolve: dns, allowHosts: [wide] }),
+          OutboundBlockedError,
+          undefined,
+          wide,
+        );
+        assert(warnings.some((w) => w.includes(wide)), `warned about ${wide}`);
+      }
+      const policy = { resolve: dns, allowHosts: ["10.0.4.0/24", "fd00:1::/48"] };
+      assertEquals((await outboundRequest("https://inside.internal/", {}, policy)).status, 200);
+      assertEquals((await outboundRequest("https://[fd00:1::5]/", {}, policy)).status, 200);
+      for (const url of ["https://half.internal/", "https://split.internal/"]) {
+        await assertRejects(
+          () => outboundRequest(url, {}, policy),
+          OutboundBlockedError,
+          undefined,
+          url,
+        );
+      }
+      assertEquals(calls.length, 2);
+    });
+  } finally {
+    console.warn = warn;
+  }
+});
+
+Deno.test("egress allowlist: link-local opens only with an exact origin, metadata never", async () => {
+  const dns = (h: string) =>
+    Promise.resolve(({ "ll.internal": ["169.254.10.10"] } as Record<string, string[]>)[h] ?? []);
+  await withFetch(() => new Response("ok"), async (calls) => {
+    for (
+      const [url, allowHosts] of [
+        ["https://169.254.10.10/", ["169.254.0.0/16"]],
+        ["https://169.254.10.10/", ["169.254.10.10"]],
+        ["https://ll.internal/", ["ll.internal"]],
+        ["https://[fe80::1]/", ["fe80::/10"]],
+        ["https://[fe80::1]/", ["fe80::1"]],
+        ["https://169.254.170.23/", ["https://169.254.170.23"]],
+        ["https://[fd20:ce::254]/", ["https://[fd20:ce::254]"]],
+      ] as const
+    ) {
+      await assertRejects(
+        () => outboundRequest(url, {}, { resolve: dns, allowHosts: [...allowHosts] }),
+        OutboundBlockedError,
+        undefined,
+        `${url} ${allowHosts}`,
+      );
+    }
+    assertEquals(
+      (await outboundRequest("https://169.254.10.10/", {}, {
+        resolve: dns,
+        allowHosts: ["https://169.254.10.10"],
+      })).status,
+      200,
+    );
+    assertEquals(calls.length, 1);
+  });
+});
+
+Deno.test("egress in development: a name that does not resolve is refused, not left to fetch", async () => {
+  await withFetch(() => new Response("ok"), async (calls) => {
+    await assertRejects(
+      () => outboundRequest("https://nowhere.example/", {}, { resolve, allowPrivate: true }),
+      OutboundBlockedError,
+      "does not resolve",
+    );
+    // localhost is loopback without asking DNS (RFC 6761).
+    assertEquals(
+      (await outboundRequest("http://localhost:9/", {}, { allowPrivate: true, allowHttp: true }))
+        .status,
+      200,
+    );
+    assertEquals(calls.length, 1);
+  });
 });

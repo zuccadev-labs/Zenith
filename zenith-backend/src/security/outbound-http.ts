@@ -17,7 +17,14 @@
  * eliminarlo, las entregas deben salir por un proxy de salida que filtre destinos (por ejemplo
  * smokescreen) en una red aislada, como recomienda Standard Webhooks.
  */
-import { ipAllowed, isMetadataAddress, isPublicAddress, parseCidr, parseIp } from "../core/net.ts";
+import {
+  ipAllowed,
+  isMetadataAddress,
+  isPublicAddress,
+  LINK_LOCAL_RANGES,
+  parseCidr,
+  parseIp,
+} from "../core/net.ts";
 
 export interface OutboundPolicy {
   /** Permite `http:`. Por defecto, solo `https:`. */
@@ -26,8 +33,10 @@ export interface OutboundPolicy {
   readonly allowPrivate?: boolean;
   /**
    * Destinos internos que el operador abre uno a uno. Un origen exacto (`http://127.0.0.1:1337`) vale con ese
-   * esquema, host y puerto, también por `http:` y hacia una dirección privada. `host`, `host:port` y un CIDR
-   * (`10.0.4.0/24`) admiten direcciones privadas solo por `https:`. Los metadatos de nube siguen cerrados.
+   * esquema, host y puerto, también por `http:` y hacia una dirección privada. `host`, `host:port`, `[ipv6]:port` y
+   * un CIDR (`10.0.4.0/24`, como mucho /8 en IPv4 y /32 en IPv6) admiten direcciones privadas solo por `https:`; un
+   * CIDR vale para una IP literal o para un nombre cuyas direcciones caen todas en él. Link-local solo se abre con un
+   * origen exacto; los metadatos de nube, nunca.
    */
   readonly allowHosts?: readonly string[];
   /** Milisegundos antes de abortar. Por defecto, 15 000. */
@@ -50,6 +59,8 @@ export class OutboundBlockedError extends Error {
 export const DEFAULT_OUTBOUND_TIMEOUT_MS = 15_000;
 
 async function resolveAll(host: string, signal?: AbortSignal): Promise<string[]> {
+  // RFC 6761: localhost is loopback, and DNS servers need not answer for it.
+  if (host === "localhost" || host.endsWith(".localhost")) return ["127.0.0.1", "::1"];
   const opts = signal ? { signal } : undefined;
   const [a, aaaa] = await Promise.all([
     Deno.resolveDns(host, "A", opts).catch(() => [] as string[]),
@@ -61,7 +72,29 @@ async function resolveAll(host: string, signal?: AbortSignal): Promise<string[]>
 
 const bareHost = (host: string) => host.toLowerCase().replace(/^\[|\]$/g, "");
 
-/** The allowlist split into exact origins (`http://127.0.0.1:1337`), host names (`host`, `host:port`) and CIDRs. */
+/** The widest CIDR an allowlist may name: a /8 in IPv4, a /32 in IPv6. */
+const MIN_CIDR_PREFIX = { 4: 8, 6: 32 } as const;
+const warned = new Set<string>();
+function warnOnce(entry: string, why: string): void {
+  if (warned.has(entry)) return;
+  warned.add(entry);
+  console.warn(`[egress] ZENITH_EGRESS_ALLOW_HOSTS entry "${entry}" ignored: ${why}`);
+}
+
+/** A host entry as a host and a port (`*` for any): `host`, `host:443`, `[fd00::1]:8443`, `fd00::1`. */
+function hostEntry(e: string): { host: string; port: string } | null {
+  const v6 = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(e);
+  if (v6) return parseIp(v6[1]) ? { host: v6[1], port: v6[2] ?? "*" } : null;
+  // An IPv6 literal without brackets has no port: its colons are the address's.
+  if ((e.match(/:/g) ?? []).length > 1) return parseIp(e) ? { host: e, port: "*" } : null;
+  const m = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/.exec(e);
+  return m ? { host: m[1], port: m[2] ?? "*" } : null;
+}
+
+/**
+ * The allowlist split into exact origins (`http://127.0.0.1:1337`), host entries (a host and a port, so
+ * `[fd00::1]:8443` and `fd00::1:8443` stay apart) and CIDRs no wider than /8 (IPv4) or /32 (IPv6).
+ */
 function allowlist(
   entries: readonly string[] = [],
 ): { origins: Set<string>; hosts: Set<string>; cidrs: string[] } {
@@ -76,10 +109,21 @@ function allowlist(
         const u = new URL(e);
         if ((u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password) {
           origins.add(u.origin);
-        }
-      } catch { /* not an origin: ignored */ }
-    } else if (e.includes("/") && parseCidr(e)) cidrs.push(e);
-    else hosts.add(e.startsWith("[") ? e.replace(/^\[([^\]]+)\]/, "$1") : e);
+        } else warnOnce(e, "not an http(s) origin");
+      } catch {
+        warnOnce(e, "not a valid origin");
+      }
+    } else if (e.includes("/")) {
+      const net = parseCidr(e);
+      if (!net) warnOnce(e, "not a valid CIDR");
+      else if (net.prefix < MIN_CIDR_PREFIX[net.v]) {
+        warnOnce(e, `wider than /${MIN_CIDR_PREFIX[net.v]}`);
+      } else cidrs.push(e);
+    } else {
+      const h = hostEntry(e);
+      if (h) hosts.add(`${h.host} ${h.port}`);
+      else warnOnce(e, "not a host, host:port or [ipv6]:port");
+    }
   }
   return { origins, hosts, cidrs };
 }
@@ -89,7 +133,7 @@ function hostListed(url: URL, hosts: Set<string>): boolean {
   if (hosts.size === 0) return false;
   const host = bareHost(url.hostname);
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  return hosts.has(host) || hosts.has(`${host}:${port}`);
+  return hosts.has(`${host} *`) || hosts.has(`${host} ${port}`);
 }
 
 async function addressesOf(
@@ -101,23 +145,32 @@ async function addressesOf(
   return parseIp(bare) ? [bare] : await (policy.resolve ?? resolveAll)(bare, signal);
 }
 
+function blockedError(bare: string, blocked: string[]): OutboundBlockedError {
+  // The addresses go to the log only: a client must not map the internal network through the error.
+  return new OutboundBlockedError(
+    `Host "${bare}" resolves to a non-public address.`,
+    `${bare} -> ${blocked.join(", ")}`,
+  );
+}
+
+/**
+ * The addresses of `host`, if it resolves and every address passes `allowed` (never a metadata one). `all`, when
+ * given, is a second chance for the whole set: it passes when every address meets it.
+ */
 async function resolveChecked(
   host: string,
   policy: Pick<OutboundPolicy, "resolve">,
   allowed: (address: string) => boolean,
   signal?: AbortSignal,
+  all?: (address: string) => boolean,
 ): Promise<string[]> {
   const bare = bareHost(host);
   const addresses = await addressesOf(bare, policy, signal);
   if (addresses.length === 0) throw new OutboundBlockedError(`Host "${bare}" does not resolve.`);
-  const blocked = addresses.filter((a) => isMetadataAddress(a) || !allowed(a));
-  if (blocked.length) {
-    // The addresses go to the log only: a client must not map the internal network through the error.
-    throw new OutboundBlockedError(
-      `Host "${bare}" resolves to a non-public address.`,
-      `${bare} -> ${blocked.join(", ")}`,
-    );
-  }
+  const metadata = addresses.filter(isMetadataAddress);
+  if (metadata.length) throw blockedError(bare, metadata);
+  const blocked = addresses.filter((a) => !allowed(a));
+  if (blocked.length && !(all && addresses.every(all))) throw blockedError(bare, blocked);
   return addresses;
 }
 
@@ -157,32 +210,38 @@ export async function checkOutboundUrl(
     throw new OutboundBlockedError("URLs with credentials are not allowed.");
   }
   const { origins, hosts, cidrs } = allowlist(policy.allowHosts);
-  // An exact origin of the allowlist: that scheme, host and port, private or not (never the metadata).
+  // An exact origin of the allowlist: that scheme, host and port, private or link-local (never the metadata).
   const listedOrigin = origins.has(url.origin);
-  if (policy.allowPrivate && !listedOrigin) {
+  if (listedOrigin) {
+    await resolveChecked(url.hostname, policy, () => true, signal);
+    return url;
+  }
+  if (policy.allowPrivate) {
     if (url.protocol === "http:" && !policy.allowHttp) {
       throw new OutboundBlockedError(`Only https URLs are allowed (got ${url.protocol}).`);
     }
-    // Development: anything but the cloud metadata. A name that does not resolve here is left to fetch.
-    try {
-      await resolveChecked(url.hostname, policy, () => true, signal);
-    } catch (e) {
-      if (e instanceof OutboundBlockedError && e.detail) throw e;
-    }
+    // Development: anything that resolves but the cloud metadata.
+    await resolveChecked(url.hostname, policy, () => true, signal);
     return url;
   }
   // http: only with allowHttp (public destinations) or to an exact `http://` origin of the allowlist.
-  if (url.protocol === "http:" && !policy.allowHttp && !listedOrigin) {
+  if (url.protocol === "http:" && !policy.allowHttp) {
     throw new OutboundBlockedError(`Only https URLs are allowed (got ${url.protocol}).`);
   }
-  const listedHost = listedOrigin || (url.protocol === "https:" && hostListed(url, hosts));
-  const inCidr = (a: string) =>
-    url.protocol === "https:" && cidrs.length > 0 && ipAllowed(a, cidrs);
+  const https = url.protocol === "https:";
+  // A host entry or a CIDR opens private addresses over https, never link-local ones.
+  const notLinkLocal = (a: string) => !ipAllowed(a, LINK_LOCAL_RANGES);
+  const listedHost = https && hostListed(url, hosts);
+  // A CIDR covers an IP literal, or a name only when every address it resolves to falls in it.
+  const inCidr = https && cidrs.length > 0
+    ? (a: string) => notLinkLocal(a) && ipAllowed(a, cidrs)
+    : undefined;
   await resolveChecked(
     url.hostname,
     policy,
-    (a) => isPublicAddress(a) || listedHost || inCidr(a),
+    (a) => isPublicAddress(a) || (listedHost && notLinkLocal(a)),
     signal,
+    inCidr,
   );
   return url;
 }

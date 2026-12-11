@@ -371,7 +371,7 @@ export class ZenithRouter {
           const verify = cloneWithRawBody(read as RequestWithRawBody);
           const who = inboundIdentity(
             await zenithContext.run(
-              { appId: ctx.appId },
+              { appId: ctx.appId, resolvingTenant: true },
               () => inbound.tenantFrom(verify, enrichedCtx),
             ),
           );

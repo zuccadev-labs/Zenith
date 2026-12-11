@@ -464,14 +464,19 @@ Zen.API.defineRoute({
 
 Una firma válida no impide que alguien que capturó una entrega la mande otra vez. Para eso:
 
-| Llamada                                                | Qué hace                                                                                                                             |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `Zen.Crypto.claimDelivery(scope, id, { ttlSeconds? })` | `true` la primera vez que llega el id de entrega (`X-GitHub-Delivery`); `false` si se repite en `ttlSeconds` (un día; 30 como mucho) |
-| `Zen.Crypto.withinTolerance(marca, segundos = 300)`    | Si una marca de tiempo firmada (segundos, milisegundos o ISO) está a menos de `segundos` de ahora                                    |
+| Llamada                                                  | Qué hace                                                                                                                                                                                    |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Zen.Crypto.onceDelivery(integración, id, fn, opciones)` | Ejecuta `fn` la primera vez que llega `id` y devuelve `{ first: true, result }`; si se repite en `ttlSeconds` (un día; 30 como mucho), `{ first: false }`. Si `fn` lanza, suelta la entrega |
+| `Zen.Crypto.claimDelivery(integración, id, opciones)`    | Lo mismo por partes: devuelve una reserva con `release()`, o `null` si la entrega ya llegó                                                                                                  |
+| `Zen.Crypto.withinTolerance(marca, segundos = 300)`      | Si una marca de tiempo firmada (segundos, milisegundos o ISO) está a menos de `segundos` de ahora                                                                                           |
 
-`claimDelivery` guarda cada entrega en la base de la app (`_InboundDelivery`), así que las réplicas la comparten y dos
-que la reclaman a la vez no ganan las dos. Úsalo después de comprobar la firma, con un `scope` por integración
-(`support:github`): un id sin firmar lo podría inventar cualquiera para gastar los de otro.
+- La entrega se guarda en la base de la app (`_InboundDelivery`) bajo la app, la micro-app y el cliente de la
+  petición, más la integración que nombras (`"github"`): las réplicas la comparten, dos que la reclaman a la vez no
+  ganan las dos y un cliente no gasta los ids de otro. Con MongoDB, un índice TTL borra las caducadas.
+- Solo frena un reenvío si el servicio firma el id o una marca de tiempo (Standard Webhooks, Stripe, Slack). El
+  `X-GitHub-Delivery` de GitHub va sin firmar: quien capture una entrega la reenvía con otro id, así que ahí solo evita
+  repetir el trabajo cuando GitHub reintenta. Qué hacer con cada servicio, en
+  [Entregas repetidas y reenvíos](./20-micro-apps.md#entregas-repetidas-y-reenvíos).
 
 Si el webhook es de una micro-app que cobra a sus clientes, declara la ruta como entrante, con `app` y
 `tenantFrom`: la licencia y el consumo del cliente se aplican antes del `handler`
@@ -529,17 +534,18 @@ El mensaje del error no dice a qué dirección resolvió el nombre; el log del s
 Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1337/functions/…`) o a un servicio de tu red, ábrelo con
 `ZENITH_EGRESS_ALLOW_HOSTS`, una lista separada por comas. Vale también en producción, porque abre solo lo que nombra:
 
-| Entrada                     | Qué abre                                                                                      |
-| --------------------------- | --------------------------------------------------------------------------------------------- |
-| `http://127.0.0.1:1337`     | Ese origen exacto (esquema, host y puerto), también por `http:` y hacia una dirección privada |
-| `rdap.interno`, `host:8443` | Ese host (y puerto), aunque resuelva a una dirección privada; solo por `https:`               |
-| `10.0.4.0/24`               | Las direcciones privadas de esa red; solo por `https:`                                        |
+| Entrada                                       | Qué abre                                                                                                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `http://127.0.0.1:1337`                       | Ese origen exacto (esquema, host y puerto), también por `http:` y hacia una dirección privada                                                                                                    |
+| `rdap.interno`, `host:8443`, `[fd00::1]:8443` | Ese host (y puerto), aunque resuelva a una dirección privada; solo por `https:`                                                                                                                  |
+| `10.0.4.0/24`                                 | Las direcciones privadas de esa red, solo por `https:`: una IP escrita en la URL, o un nombre cuyas direcciones caen todas en ella. Más ancha que /8 (IPv4) o /32 (IPv6), se ignora con un aviso |
 
-Otro puerto, otro nombre del mismo host (`localhost` en vez de `127.0.0.1`) u otro esquema siguen cerrados, y los
-metadatos de la nube (`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la lista.
+Otro puerto, otro nombre del mismo host (`localhost` en vez de `127.0.0.1`) u otro esquema siguen cerrados. Una
+dirección link-local (`169.254.0.0/16`, `fe80::/10`) solo se abre con un origen exacto, y los metadatos de la nube
+(`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la lista.
 
 En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` admite `http:` hacia destinos públicos y `ZENITH_EGRESS_ALLOW_PRIVATE=1`
-admite además cualquier destino privado o de loopback. En producción (`--mode=production` o `ZENITH_MODE=production`)
+admite además cualquier destino privado o de loopback (un nombre que no resuelve se rechaza; `localhost` es loopback). En producción (`--mode=production` o `ZENITH_MODE=production`)
 `ZENITH_EGRESS_ALLOW_PRIVATE` se ignora con un aviso: usa la lista.
 
 :::note[Diferente de Parse]

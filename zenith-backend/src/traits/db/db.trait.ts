@@ -35,6 +35,8 @@ export interface Crud {
       unique?: boolean;
       sparse?: boolean;
       partialFilterExpression?: Record<string, unknown>;
+      /** A TTL index: documents go this many seconds after the date in the indexed field. */
+      expireAfterSeconds?: number;
     },
   ): Promise<string>;
   dropIndex?(collection: string, name: string): Promise<void>;
@@ -141,6 +143,8 @@ export function createDb(crud: () => Crud) {
         unique?: boolean;
         sparse?: boolean;
         partialFilterExpression?: Record<string, unknown>;
+        /** A TTL index: documents go this many seconds after the date in the indexed field. */
+        expireAfterSeconds?: number;
       } = {},
     ) => {
       const x = c();

@@ -211,24 +211,46 @@ Deno.test({
 });
 
 Deno.test({
-  name: "mongo - webhook replay: concurrent claims of one delivery, exactly one wins; scopes apart",
+  name:
+    "mongo - webhook deliveries: concurrent claims and takeovers, one winner; TTL index on a BSON date; release",
   ignore: !mongoUri,
   sanitizeOps: false,
   sanitizeResources: false,
   fn: () =>
-    withDb(async (db) => {
-      const { claimDelivery } = await import("../../src/security/inbound-replay.ts");
-      const wins = await Promise.all(
+    withDb(async (db, mdb) => {
+      const { claimDelivery, INBOUND_DELIVERY_CLASS } = await import(
+        "../../src/security/inbound-replay.ts"
+      );
+      const claims = await Promise.all(
         Array.from({ length: 10 }, () => claimDelivery(db as any, "support:github", "delivery-1")),
       );
-      assertEquals(wins.filter(Boolean).length, 1);
-      assertEquals(await claimDelivery(db as any, "support:github", "delivery-1"), false);
-      assertEquals(await claimDelivery(db as any, "support:gitea", "delivery-1"), true);
-      // Expired: claimed again.
+      assertEquals(claims.filter(Boolean).length, 1);
+      assertEquals(await claimDelivery(db as any, "support:github", "delivery-1"), null);
+      assertEquals(!!(await claimDelivery(db as any, "support:gitea", "delivery-1")), true);
+      // Expired: ten replicas take it over at once, one wins.
       const later = Date.now() + 2 * 86_400_000;
+      const takeovers = await Promise.all(
+        Array.from(
+          { length: 10 },
+          () => claimDelivery(db as any, "support:github", "delivery-1", { now: later }),
+        ),
+      );
+      assertEquals(takeovers.filter(Boolean).length, 1);
+      // Released: the sender's retry claims it again.
+      await takeovers.find(Boolean)!.release();
       assertEquals(
-        await claimDelivery(db as any, "support:github", "delivery-1", { now: later }),
+        !!(await claimDelivery(db as any, "support:github", "delivery-1", { now: later })),
         true,
       );
+      // MongoDB drops expired rows itself: a TTL index on expiresAt, stored as a date.
+      let ttl: any;
+      for (let i = 0; i < 50 && !ttl; i++) {
+        const idx = await mdb.collection(INBOUND_DELIVERY_CLASS).indexes();
+        ttl = idx.find((x: any) => x.name === "expiresAt_ttl");
+        if (!ttl) await new Promise((r) => setTimeout(r, 20));
+      }
+      assertEquals([ttl?.key, ttl?.expireAfterSeconds], [{ expiresAt: 1 }, 0]);
+      const row = await mdb.collection(INBOUND_DELIVERY_CLASS).findOne({});
+      assertEquals(row.expiresAt instanceof Date, true);
     }),
 });

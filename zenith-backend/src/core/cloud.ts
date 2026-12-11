@@ -44,7 +44,13 @@ import {
   type OutboundRequestPolicy,
 } from "../security/outbound-http.ts";
 import { secretEquals, signHmac, verifyHmac } from "../security/inbound-signature.ts";
-import { claimDelivery, type DeliveryDb, withinTolerance } from "../security/inbound-replay.ts";
+import {
+  claimDelivery,
+  type DeliveryClaim,
+  type DeliveryDb,
+  onceDelivery,
+  withinTolerance,
+} from "../security/inbound-replay.ts";
 import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
@@ -762,6 +768,33 @@ export async function cloudHttpRequest(
  * `Zen.Crypto`: checks for requests other services sign (security/inbound-signature.ts). Use them on the raw body
  * of a route (`req.rawBody`), never on a body parsed and serialized again.
  */
+function deliveryDb(): DeliveryDb {
+  const db = ZENITH_ENGINE.current?.["db"] as DeliveryDb | undefined;
+  if (!db) throw new Error("Zen.Crypto.claimDelivery: the engine has not started (no database).");
+  return db;
+}
+
+const INTEGRATION = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+
+/** The app, micro-app and customer of the request, and the integration: one customer cannot claim another's ids. */
+function deliveryScope(integration: string): string {
+  if (typeof integration !== "string" || !INTEGRATION.test(integration)) {
+    throw new TypeError(
+      "Zen.Crypto.claimDelivery: integration: letters, digits, _, ., : and - (up to 128).",
+    );
+  }
+  const store = zenithContext.getStore();
+  // In tenantFrom the customer is not decided yet: a claim there would land in the app's own namespace.
+  if (!store?.appId || store.resolvingTenant) {
+    throw new Error(
+      "Zen.Crypto.claimDelivery: only in a request (a route's handler, not an inbound route's tenantFrom).",
+    );
+  }
+  const microApp = store.principal?.kind === "inbound" ? store.principal.app : "";
+  // A route without a customer (an app's own webhook) claims in the app's namespace.
+  return JSON.stringify([store.appId, microApp, store.tenantId ?? "", integration]);
+}
+
 export const ZenCrypto = {
   /**
    * Whether `signatureHeader` is the HMAC (`sha1`, `sha256`, `sha384`, `sha512`) of `rawBody` with `secret`:
@@ -773,18 +806,28 @@ export const ZenCrypto = {
   /** Constant-time equality of two secrets (a shared token such as GitLab's `X-Gitlab-Token`). */
   secretEquals,
   /**
-   * `true` the first time a delivery id (`X-GitHub-Delivery`) arrives for `scope`, `false` for a replay within
-   * `ttlSeconds` (one day by default). Kept in the app's database (`_InboundDelivery`), shared by replicas.
+   * Claims a delivery id for this request's app, micro-app and customer under `integration` (`github`): a claim the
+   * first time, null when it was already claimed within `ttlSeconds` (one day). Kept in `_InboundDelivery`, shared
+   * by replicas. Only replay protection when the sender signs the id (Standard Webhooks' `webhook-id`); an unsigned
+   * id (`X-GitHub-Delivery`) only stops the sender's own retries. Prefer {@link ZenCrypto.onceDelivery}.
    */
   claimDelivery: async (
-    scope: string,
+    integration: string,
     deliveryId: string,
     opts: { ttlSeconds?: number } = {},
-  ): Promise<boolean> => {
-    const db = ZENITH_ENGINE.current?.["db"] as DeliveryDb | undefined;
-    if (!db) throw new Error("Zen.Crypto.claimDelivery: the engine has not started (no database).");
-    return await claimDelivery(db, scope, deliveryId, opts);
-  },
+  ): Promise<DeliveryClaim | null> =>
+    await claimDelivery(deliveryDb(), deliveryScope(integration), deliveryId, opts),
+  /**
+   * Runs `fn` once per delivery (see `claimDelivery`): `{ first: false }` for a repeat, otherwise
+   * `{ first: true, result }`. If `fn` throws, the claim is released so the sender's retry does the work.
+   */
+  onceDelivery: async <T>(
+    integration: string,
+    deliveryId: string,
+    fn: () => T | Promise<T>,
+    opts: { ttlSeconds?: number } = {},
+  ): Promise<{ first: true; result: T } | { first: false }> =>
+    await onceDelivery(deliveryDb(), deliveryScope(integration), deliveryId, fn, opts),
   /** Whether a signed timestamp (seconds, milliseconds or ISO) is within `toleranceSeconds` (300) of now. */
   withinTolerance: (
     timestamp: number | string | null | undefined,

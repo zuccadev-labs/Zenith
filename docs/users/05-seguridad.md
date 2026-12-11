@@ -584,8 +584,11 @@ Un servicio que te avisa (GitHub, Gitea, Shopify) no tiene credencial de Zenith:
 compartido. Tu ruta lo comprueba sobre `req.rawBody`, el cuerpo tal como llegó, con `Zen.Crypto.verifyHmac`, que
 compara en tiempo constante y falla cerrado ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
 
-Una firma no impide repetir una entrega capturada: `Zen.Crypto.claimDelivery(scope, idDeEntrega)` acepta cada id una
-vez y `Zen.Crypto.withinTolerance(marca)` rechaza una marca de tiempo firmada fuera de 5 minutos.
+Una firma no impide repetir una entrega capturada. Si el servicio firma el id de entrega o una marca de tiempo
+(Standard Webhooks, Stripe, Slack), `Zen.Crypto.withinTolerance(marca)` rechaza la marca fuera de 5 minutos y
+`Zen.Crypto.onceDelivery(integración, id, fn)` acepta cada id una vez. Un id sin firmar (`X-GitHub-Delivery`) solo
+evita repetir el trabajo en los reintentos del servicio: no frena un reenvío
+([Entregas repetidas y reenvíos](./20-micro-apps.md#entregas-repetidas-y-reenvíos)).
 
 Si el webhook es de un cliente de una micro-app, declara la ruta como entrante (`app` y `tenantFrom`): el cliente
 sale de la integración cuyo secreto firma el cuerpo, nunca de una cabecera, y la licencia y las cuotas de ese
@@ -603,14 +606,15 @@ acción `send_webhook` de las automatizaciones y `Zen.Cloud.httpRequest`.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Esquema         | Solo `https:`. Sin usuario ni contraseña en la URL                                                                                                                                                                                                                                                      |
 | Destino         | Se resuelve el nombre, dentro del plazo de la petición, y todas sus direcciones tienen que ser públicas: ni loopback, ni redes privadas, ni link-local, ni `0.0.0.0`, ni IPv4 dentro de IPv6, escritas como sea (decimal, hexadecimal)                                                                  |
-| Metadatos       | `169.254.169.254`, `169.254.170.2`, `100.100.100.200` y `fd00:ec2::254` no se alcanzan nunca, ni en desarrollo ni desde la lista de `ZENITH_EGRESS_ALLOW_HOSTS`                                                                                                                                         |
+| Metadatos       | `169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254` y `fd20:ce::254` no se alcanzan nunca, ni en desarrollo ni desde la lista de `ZENITH_EGRESS_ALLOW_HOSTS`                                                                                                       |
 | Redirecciones   | Los webhooks y hooks no las siguen. `httpRequest`, solo con `followRedirects`: hasta 10, cada salto comprobado como el primero, nunca de `https:` a `http:`, sin reenviar el cuerpo a otro origen y, a otro origen, solo `Accept`, `Accept-Language`, `Content-Language`, `User-Agent` y `Content-Type` |
 | Tiempo y tamaño | `httpRequest`: 10 s y 10 MiB de respuesta por defecto (60 s y 50 MiB como mucho)                                                                                                                                                                                                                        |
 | Errores         | El mensaje no dice a qué dirección resolvió el nombre; el log del servidor sí                                                                                                                                                                                                                           |
 
 Para que `httpRequest` llegue a un servicio interno, nómbralo en `ZENITH_EGRESS_ALLOW_HOSTS`: un origen exacto
 (`http://127.0.0.1:1337`) abre ese esquema, host y puerto; un host o un CIDR abren direcciones privadas solo por
-`https:` ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
+`https:`, nunca link-local (`169.254.0.0/16`, `fe80::/10`). Un CIDR más ancho que /8 (IPv4) o /32 (IPv6) se ignora con
+un aviso, y vale para una IP escrita en la URL o para un nombre cuyas direcciones caen todas en él ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
 `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.
 `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` relaja los hooks.
 
@@ -629,7 +633,10 @@ Con una clave derivada (`derived: true`), Vault saca una clave distinta por cont
   se pidió) o exportable, lanza un error en vez de darla por buena.
 - En una petición, `forTenant` trabaja con el cliente de la petición; nombrar otro lanza un error, para que una
   función no cifre ni descifre con la clave de un cliente que le pasan en los parámetros. Un job o una tarea
-  programada, fuera de una petición, nombra el suyo: `forTenant("support-secrets", "acme")`.
+  programada nombra el suyo: `forTenant("support-secrets", "acme")`; también el `tenantFrom` de una ruta entrante,
+  que es el código que decide el cliente (para descifrar el secreto de la integración). Fuera de todo eso (un script,
+  el arranque), nombrarlo exige `{ system: true }`: `forTenant("support-secrets", "acme", { system: true })`.
+- Que una clave es derivada se recuerda un minuto; pasado ese tiempo se vuelve a leer.
 
 ```ts title="cloud/main.ts"
 const vault = Zen.Plugins.Vault!;
@@ -650,7 +657,7 @@ Zen.Cloud.define("support_save_token", async (req) => {
 | `transitEncrypt` / `transitDecrypt` / `transitDecryptBytes`        | Con `{ context }` en una clave derivada; el texto va como UTF-8 (lo cifrado como Latin-1 hasta la 0.3.8 se sigue leyendo) |
 | `transitDataKey(nombre, { context, bits?, wrappedOnly? })`         | Una clave de datos para cifrar en local: `plaintext` y su `ciphertext` envuelto                                           |
 | `transitKeyInfo(nombre)`                                           | Tipo, si es derivada y sus versiones; nunca el material                                                                   |
-| `forTenant(nombre, tenantId?)`                                     | Todo lo anterior atado a `tenant:<id>`: el cliente de la petición, o el que nombra un job                                 |
+| `forTenant(nombre, tenantId?, { system? })`                        | Todo lo anterior atado a `tenant:<id>`: el cliente de la petición, o el que nombra un job o un `tenantFrom`               |
 
 El token de Vault necesita solo las rutas de su clave (`transit/encrypt/support-secrets`,
 `transit/decrypt/support-secrets` y las que uses), no `transit/*`. `VaultClient` se exporta del paquete para tiparlo

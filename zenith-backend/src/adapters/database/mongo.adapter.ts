@@ -35,6 +35,8 @@ export interface MongoExtras {
       unique?: boolean;
       sparse?: boolean;
       partialFilterExpression?: Record<string, unknown>;
+      /** A TTL index: documents go this many seconds after the date in the indexed field. */
+      expireAfterSeconds?: number;
     },
   ): Promise<string>;
   dropIndex(collection: string, name: string): Promise<void>;
@@ -472,6 +474,8 @@ export const DatabaseMongoTrait = createTraitDescriptor({
             unique?: boolean;
             sparse?: boolean;
             partialFilterExpression?: Record<string, unknown>;
+            /** A TTL index: documents go this many seconds after the date in the indexed field. */
+            expireAfterSeconds?: number;
           },
         ) => adapter!.createIndex!(col, spec, options),
         dropIndex: (col: string, name: string) => adapter!.dropIndex!(col, name),

@@ -165,8 +165,8 @@ ZenPlugins.Vault = {
     return await getClient().transitDataKey(keyName, opts);
   },
 
-  forTenant: (keyName: string, tenantId?: string) =>
-    tenantTransit(getClient, keyName, forTenantId(zenithContext.getStore(), tenantId)),
+  forTenant: (keyName: string, tenantId?: string, opts?: { system?: boolean }) =>
+    tenantTransit(getClient, keyName, forTenantId(zenithContext.getStore(), tenantId, opts)),
 
   /**
    * Legacy: authenticate via CLI (kept for backward compat).
