@@ -9,6 +9,7 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
 import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
 import { type LiveQueryFanout, localFanout } from "./fanout.ts";
+import { SUPERADMIN } from "../../security/permissions.ts";
 
 /**
  * @barrits-trait ZenithRealtime
@@ -45,6 +46,13 @@ export const RealtimeTrait = createTraitDescriptor({
         const m = deps.traits["api-key-manager"]?.();
         // Without a key manager no key could have opened the socket; nothing to recheck.
         return m && typeof m.isActive === "function" ? await m.isActive(id) : true;
+      },
+      // The operator watching a customer: `superadmin` in `_Role`, as the tenant gate resolves it.
+      isOperator: async (userId: string) => {
+        const resolve = deps.traits["authentication"]?.resolveUserRoles;
+        if (typeof resolve !== "function") return false;
+        const roles = await resolve(userId);
+        return Array.isArray(roles) && roles.map(String).includes(SUPERADMIN);
       },
     });
 

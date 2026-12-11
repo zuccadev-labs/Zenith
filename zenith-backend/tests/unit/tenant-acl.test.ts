@@ -113,3 +113,60 @@ Deno.test("tenant ACL: CLP entries tenant:<id> grant that customer's members and
   // requiresAuthentication still needs a user, not a key.
   assert(!clpAllows({ find: { requiresAuthentication: true } }, "find", keyAcme));
 });
+
+Deno.test("stampTenant: a tenant-scoped write takes the request's customer and never names another", async () => {
+  const { stampTenant } = await import("../../src/security/tenant-acl.ts");
+  const d1: Record<string, unknown> = { title: "x" };
+  stampTenant(d1, { create: true, requestTenant: "acme", master: false });
+  assertEquals(d1.tenantId, "acme");
+  const code = (fn: () => void) => {
+    try {
+      fn();
+      return 0;
+    } catch (e) {
+      return (e as ZenithError).code;
+    }
+  };
+  assertEquals(
+    code(() =>
+      stampTenant({ tenantId: "globex" }, { create: true, requestTenant: "acme", master: false })
+    ),
+    119,
+  );
+  assertEquals(code(() => stampTenant({ tenantId: "acme" }, { create: true, master: false })), 119);
+  assertEquals(
+    code(() =>
+      stampTenant({ tenantId: { __op: "Delete" } }, {
+        create: false,
+        requestTenant: "acme",
+        master: false,
+      })
+    ),
+    119,
+  );
+  const upd: Record<string, unknown> = { title: "y" };
+  stampTenant(upd, { create: false, requestTenant: "acme", master: false });
+  assertEquals(upd.tenantId, undefined, "an update without tenantId leaves it as it is");
+  const m: Record<string, unknown> = { tenantId: "globex" };
+  stampTenant(m, { create: true, requestTenant: "acme", master: true });
+  assertEquals(m.tenantId, "globex", "the master key writes any customer");
+});
+
+Deno.test("normalizeCloudAcl: Zen.DB reads an ACL as Parse does; only what Parse refuses is 123", async () => {
+  const { normalizeCloudAcl } = await import("../../src/traits/rest/crud.guard.ts");
+  assertEquals(
+    normalizeCloudAcl({
+      "role:Content Editors": { read: true },
+      "legacy@id": { write: true },
+      ana: { r: true, w: true },
+      "*": { read: "yes" },
+      skip: null,
+    }),
+    { "role:Content Editors": { r: true }, "legacy@id": { w: true }, ana: { r: true, w: true } },
+  );
+  for (
+    const bad of ["x", [], { "*unresolved": { read: true } }, { "a.b": { read: true } }, { $x: {} }]
+  ) {
+    assertThrows(() => normalizeCloudAcl(bad), ZenithError, undefined, JSON.stringify(bad));
+  }
+});

@@ -44,7 +44,8 @@ await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // o solo en una ll
 
 `RESTController.request(method, path, data, { tenantId })` sirve para las rutas que el SDK no envuelve. LiveQuery manda
 el cliente en `connect` al abrir el socket: el servidor comprueba que eres miembro y solo envía los objetos de ese
-cliente (vuelve a abrir el socket tras `setTenant` para cambiar).
+cliente (vuelve a abrir el socket tras `setTenant` para cambiar). Tras un cierre con código 4001 (sesión terminada)
+o 4003 (no puede estar en ese cliente) no reconecta solo; la siguiente `subscribe()` abre un socket nuevo.
 
 ### Cuenta y traspaso de sesión
 

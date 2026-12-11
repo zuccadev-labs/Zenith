@@ -29,13 +29,18 @@
  *
  * Customers (multiTenant piece, ADR-022): a connection belongs to the customer of its upgrade request (an API key's,
  * or `Zen-Tenant-Id` checked by the tenant gate) or to the one its `connect` names (`tenantId`, checked here: the
- * user must be a member, the key must belong to it). An object with a `tenantId` field reaches only the subscribers
- * of that customer (and the master key when it chose none); a member also holds that customer's `tenant:<id>` ACL
- * entries. Removing a member (`_TenantMember` delete, carried by the fan-out) closes its sockets in that customer.
+ * user must be a member, the key must belong to it). In a class declared tenant-scoped
+ * (`Zen.Cloud.defineSchema(…, { tenantScoped: true })`) an object reaches only the subscribers of its `tenantId`
+ * (one without a customer, only those without one; the master key without a customer sees all); other classes are
+ * filtered by their ACL alone, as before. A member also holds that customer's `tenant:<id>` ACL entries. Removing a
+ * member (`_TenantMember` delete, carried by the fan-out) closes its sockets in that customer; a customer suspended or
+ * removed closes them at the next recheck. A `superadmin` may watch a customer it is not a member of when it asks
+ * (`connect` with `actAsOperator: true`, or `Zen-Act-As-Operator: 1` on the upgrade request): audited, without that
+ * customer's `tenant:<id>` entries, checked again at every recheck.
  *
- * API keys: a key in the upgrade request's headers, with scope `data:subscribe`, subscribes without a user session;
- * it sees what `/classes` shows a key (objects without an ACL, or whose ACL grants `*` or its customer). A revoked or
- * expired key, like an ended session, closes its socket at the next recheck.
+ * API keys: a key in the upgrade request's headers, with scopes `data:subscribe` and `data:read`, subscribes without
+ * a user session; it sees what `/classes` shows a key (objects without an ACL, or whose ACL grants `*` or its
+ * customer). A revoked or expired key, like an ended session, closes its socket at the next recheck.
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
@@ -63,6 +68,7 @@ import { liveQueryWhere, matchesWhere } from "./match.ts";
 import { DATA_SUBSCRIBE_SCOPE, hasScope } from "../../security/api-keys/scopes.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
+import { isTenantScoped } from "../../core/cloud-schema.ts";
 
 /** The class of customers' members (tenant.trait.ts): its deletes close the removed member's sockets. */
 export const TENANT_MEMBER_CLASS = "_TenantMember";
@@ -107,6 +113,8 @@ export interface LiveQueryDeps {
   tenants?: () => LiveQueryTenants | null | undefined;
   /** Whether an API key still works (not revoked, not expired); checked with the sessions. */
   apiKeyActive?: (keyId: string) => Promise<boolean>;
+  /** Whether a user is `superadmin` (from `_Role`, never from a token's claims): who may act as the operator. */
+  isOperator?: (userId: string) => Promise<boolean>;
   limits?: Partial<LiveQueryLimits>;
   log?: (message: string, error?: unknown) => void;
 }
@@ -137,12 +145,17 @@ interface Connection {
   headerTenant?: string;
   /** The connection's customer, fixed at `connect`. */
   tenantId?: string;
+  /** The upgrade request came as the operator (`Zen-Act-As-Operator: 1`, accepted by the tenant gate). */
+  headerOperator?: boolean;
+  /** The connection's user watches `tenantId` as the operator, not as a member. */
+  operator?: boolean;
 }
 
 const fail = (code: ZenithErrorCode, msg: string) => new ZenithError(code, msg, 400);
-/** An API key that may subscribe without a user session. */
+/** An API key that may subscribe without a user session: `data:subscribe`, and `data:read` for what it reads. */
 const subscribingKey = (c: SocketCaller) =>
-  !!c.apiKey && hasScope(c.apiKey.scopes as ApiKeyScope[], DATA_SUBSCRIBE_SCOPE);
+  !!c.apiKey && hasScope(c.apiKey.scopes as ApiKeyScope[], DATA_SUBSCRIBE_SCOPE) &&
+  hasScope(c.apiKey.scopes as ApiKeyScope[], "data:read" as ApiKeyScope);
 const isCaller = (c: SocketCaller) => c.master || c.user !== null || subscribingKey(c);
 
 export interface LiveQueryServer {
@@ -270,7 +283,11 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
    * may name any customer; a key only its own; a user only one it is a member of, and only an active customer.
    * Without the multiTenant piece no customer can be named: fail closed.
    */
-  const inTenant = async (caller: SocketCaller, tenantId: string): Promise<SocketCaller> => {
+  const inTenant = async (
+    caller: SocketCaller,
+    tenantId: string,
+    asOperator?: Connection,
+  ): Promise<SocketCaller> => {
     const tenants = deps.tenants?.() ?? null;
     if (!tenants) {
       throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, "Tenants are not enabled on this server.");
@@ -284,7 +301,15 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     if (caller.user) {
       const role = await tenants.memberRole(tenantId, caller.user.objectId);
       if (role === null || role === undefined) {
-        throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, NOT_MEMBER);
+        if (!asOperator) throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, NOT_MEMBER);
+        // The operator: `superadmin` in `_Role`, audited either way, and never the customer's `tenant:<id>`.
+        const ok = !!deps.isOperator &&
+          await deps.isOperator(caller.user.objectId).catch(() => false);
+        auditOperator(caller.user.objectId, tenantId, ok ? "success" : "failure");
+        if (!ok) throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, NOT_MEMBER);
+        asOperator.operator = true;
+        const { tenantId: _t, ...rest } = caller;
+        return rest;
       }
       return { ...caller, tenantId };
     }
@@ -296,6 +321,36 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     }
     throw fail(ZenithErrorCode.INVALID_SESSION_TOKEN, "Authentication required.");
   };
+
+  /** One JSON line per operator decision on a socket, as the tenant gate writes them (`zenith.tenant`). */
+  const auditOperator = (userId: string, tenantId: string, outcome: "success" | "failure") =>
+    console.log(JSON.stringify({
+      "@timestamp": new Date().toISOString(),
+      "log.level": outcome === "success" ? "info" : "warn",
+      "event.kind": "event",
+      "event.category": "iam",
+      "event.action": "tenant.act_as_operator",
+      "event.dataset": "zenith.tenant",
+      "event.outcome": outcome,
+      "user.id": userId,
+      "tenant.id": tenantId,
+      "url.path": "/livequery",
+      ...(outcome === "failure" ? { reason: "not_superadmin" } : {}),
+    }));
+
+  /** Whether the connection's customer still exists and is active; a failed lookup counts as no. */
+  const tenantActive = async (tenantId: string): Promise<boolean> => {
+    const tenants = deps.tenants?.() ?? null;
+    if (!tenants) return false;
+    const t = await tenants.getTenant(tenantId).catch(() => null);
+    return !!t && t.status !== "suspended";
+  };
+
+  /** Whether the user may still be in the connection: a member, or (an operator connection) still superadmin. */
+  const stillIn = async (conn: Connection, userId: string): Promise<boolean> =>
+    conn.operator && userId === (conn.caller.user?.objectId ?? "")
+      ? !!deps.isOperator && await deps.isOperator(userId).catch(() => false)
+      : await stillMember(conn.tenantId!, userId);
 
   /** Whether the user is still a member of `tenantId`; a failed lookup counts as no (fail closed). */
   const stillMember = async (tenantId: string, userId: string): Promise<boolean> => {
@@ -318,6 +373,11 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
    */
   const recheckSessions = async () => {
     for (const conn of [...connections]) {
+      // A customer suspended or removed since: its sockets close, key-only ones too (the master key's stay).
+      if (conn.tenantId && !conn.caller.master && !(await tenantActive(conn.tenantId))) {
+        shut(conn, ZenithErrorCode.OPERATION_FORBIDDEN, "This tenant is suspended.", 4003);
+        continue;
+      }
       const key = conn.caller.apiKey ?? conn.headerCaller.apiKey;
       if (key && deps.apiKeyActive) {
         const ok = await deps.apiKeyActive(key.id).catch(() => false);
@@ -341,11 +401,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         }
         const withKey = conn.headerCaller.master ? { ...c, master: true } : c;
         if (conn.tenantId && !withKey.master) {
-          if (!(await stillMember(conn.tenantId, c.user!.objectId))) {
+          if (!(await stillIn(conn, c.user!.objectId))) {
             fresh.set(t, { ...withKey, user: null, tenantId: undefined });
             continue;
           }
-          fresh.set(t, { ...withKey, tenantId: conn.tenantId });
+          const operator = conn.operator && c.user!.objectId === conn.caller.user?.objectId;
+          fresh.set(t, operator ? withKey : { ...withKey, tenantId: conn.tenantId });
         } else fresh.set(t, withKey);
       }
       if (ended) continue;
@@ -358,7 +419,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         conn.caller = c;
       } else if (conn.tenantId && conn.caller.user && !conn.caller.master) {
         // A session from the upgrade request's headers: no token to recheck, the membership still is.
-        if (!(await stillMember(conn.tenantId, conn.caller.user.objectId))) {
+        if (!(await stillIn(conn, conn.caller.user.objectId))) {
           shut(conn, ZenithErrorCode.OPERATION_FORBIDDEN, NO_LONGER_MEMBER, 4003);
           continue;
         }
@@ -427,7 +488,10 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         if (typeof tenantId !== "string" || !TENANT_ID_PATTERN.test(tenantId)) {
           throw fail(ZenithErrorCode.INVALID_QUERY, "tenantId must be a tenant id.");
         }
-        caller = await inTenant(caller, tenantId);
+        // The operator asks for it: in `connect`, or on the upgrade request the tenant gate accepted.
+        const asOperator = msg.actAsOperator === true ||
+          (conn.headerOperator === true && tenantId === conn.headerTenant);
+        caller = await inTenant(caller, tenantId, asOperator ? conn : undefined);
         conn.tenantId = tenantId;
       } catch (e) {
         const err = e instanceof ZenithError
@@ -501,7 +565,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         if (caller.apiKey) {
           throw fail(
             ZenithErrorCode.OPERATION_FORBIDDEN,
-            `This API key lacks the scope ${DATA_SUBSCRIBE_SCOPE}.`,
+            `This API key needs the scopes ${DATA_SUBSCRIBE_SCOPE} and data:read.`,
           );
         }
         throw fail(ZenithErrorCode.INVALID_SESSION_TOKEN, "Authentication required.");
@@ -608,15 +672,15 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   };
 
   /**
-   * Whether the object's customer lets `sub` see it. With the multiTenant piece, an object with a `tenantId` field
-   * reaches only the subscribers of that customer, and the master key when it chose none; without the piece, or
-   * without the field, only the ACL decides.
+   * Whether the object's customer lets `sub` see it. Only in a class declared tenant-scoped, with the multiTenant
+   * piece: an object reaches the subscribers of its `tenantId` (one without a customer, those without one), and the
+   * master key when it chose none. In any other class only the ACL decides, as before customers.
    */
   const tenantAllows = (sub: Subscription, obj: Doc): boolean => {
-    if (!deps.tenants?.()) return true;
-    const t = obj.tenantId;
-    if (t === undefined || t === null) return true;
+    if (!deps.tenants?.() || !isTenantScoped(sub.className)) return true;
     if (sub.caller.master && sub.tenantId === undefined) return true;
+    const t = obj.tenantId;
+    if (t === undefined || t === null) return sub.tenantId === undefined;
     return typeof t === "string" && t === sub.tenantId;
   };
 
@@ -723,6 +787,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     const headerTenant = typeof ctx.tenantId === "string" && ctx.tenantId
       ? ctx.tenantId
       : undefined;
+    const headerOperator = (ctx.principal as { operator?: boolean } | undefined)?.operator === true;
     const conn: Connection = {
       clientId: crypto.randomUUID(),
       socket,
@@ -732,6 +797,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       headerCaller,
       subs: new Map(),
       ...(headerTenant ? { headerTenant } : {}),
+      ...(headerOperator ? { headerOperator } : {}),
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Messages are handled one at a time, in order: a subscribe that awaits the schema is not overtaken.

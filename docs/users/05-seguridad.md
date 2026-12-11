@@ -90,7 +90,10 @@ await todo.save();
 
 Puedes mandar el ACL con `read` y `write`, como en Parse, o con las claves cortas `r` y `w`. Se guarda con las
 cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id,
-`role:<nombre>` o `tenant:<id>`, o un permiso que no es booleano) responde 400 con el código 123.
+`role:<nombre>` o `tenant:<id>`, o un permiso que no es booleano) responde 400 con el código 123. Los nombres de
+rol pueden llevar espacios, como en Parse (`role:Content Editors`). `Zen.DB` lee el ACL como Parse Server: solo
+rechaza (123) lo que Parse rechaza o no se puede guardar (algo que no es un objeto, `*unresolved`, una clave vacía,
+que empieza por `$` o lleva un `.`), y un permiso que no es `true` no concede nada.
 
 ### Los miembros de un cliente: `tenant:<id>`
 
@@ -345,7 +348,7 @@ Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las accione
 | Crear objetos                          | `data:create`                                               |
 | Cambiar objetos e incrementar          | `data:write`                                                |
 | Borrar objetos                         | `data:delete`                                               |
-| Suscribirse a LiveQuery sin sesión     | `data:subscribe`                                            |
+| Suscribirse a LiveQuery sin sesión     | `data:subscribe` y `data:read`                              |
 | Subir archivos                         | `files:write`                                               |
 | Llamar a una función con `requireUser` | `functions:invoke`                                          |
 | Llamar solo a algunas funciones        | `functions:invoke:<nombre>` o `functions:invoke:<prefijo>*` |
@@ -432,7 +435,8 @@ peticiones son siempre de ese cliente: si traen `Zen-Tenant-Id` con otro, respon
 cabecera `Zen-Tenant-Id` solo la acepta la master key o un usuario que sea miembro de ese cliente; un `superadmin`
 entra en un cliente del que no es miembro solo si lo pide con `Zen-Act-As-Operator: 1`
 ([Actuar como operador](./20-micro-apps.md#actuar-como-operador-en-un-cliente)). Una key de un cliente nunca tiene
-`*` ni `keys:manage`. Con `tenant:admin` gestiona también los miembros de su cliente (`/t/<id>/members`). Lo
+`*` ni `keys:manage`. Con `tenant:admin` gestiona también los miembros de su cliente (`/t/<id>/members`): los
+invita por email y cada usuario acepta con su sesión y su email verificado. Lo
 explica [Micro-apps](./20-micro-apps.md#1-clientes).
 
 ### Rotación

@@ -34,7 +34,12 @@ async function engine() {
   console.log = () => {};
   const dispatch = buildDynamicRouter({ traits }).dispatch();
   console.log = log;
-  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const ctxStep = extractContext({
+    apiKeyManager: keys,
+    audit: false,
+    appId: APP,
+    configMasterKey: "unit-test-master-key-0000000000000000",
+  });
   const audit: any[] = [];
   const call = async (
     method: string,
@@ -84,23 +89,49 @@ async function engine() {
   return { db, traits, call, key, audit, published };
 }
 
-Deno.test("tenant members: the customer's admin key lists, adds (by userId or email), changes roles and removes", async () => {
+const session = (userId: string) => ({ ctx: { auth: { userId, roles: [] } } });
+
+Deno.test("tenant members: the admin key invites by email; the user accepts with its session; roles and removal", async () => {
   MICRO_APPS.clear();
   const e = await engine();
+  await e.db.update("_User", "eve", { emailVerified: true });
   const admin = await e.key("acme", ["tenant:admin"]);
-  let r = await e.call("POST", "/t/acme/members", { key: admin, body: { userId: "ana" } });
-  assertEquals([r.status, r.body], [201, { userId: "ana", role: "member" }]);
-  r = await e.call("POST", "/t/acme/members", {
+  let r = await e.call("POST", "/t/acme/members", {
     key: admin,
     body: { email: " EVE@x.test ", role: "editor" },
   });
-  assertEquals([r.status, r.body], [201, { userId: "eve", role: "editor" }]);
-  r = await e.call("GET", "/t/acme/members", { key: admin });
-  assertEquals(r.status, 200);
-  assertEquals(r.body.results.map((m: any) => [m.userId, m.role]).sort(), [
-    ["ana", "member"],
-    ["eve", "editor"],
+  assertEquals(r.status, 202);
+  const inv = r.body.invitationId;
+  assert(typeof inv === "string" && r.body.role === "editor" && r.body.expiresAt);
+  assertEquals(
+    await e.traits.tenant.memberRole("acme", "eve"),
+    null,
+    "nobody joins by invitation alone",
+  );
+  r = await e.call("GET", "/t/acme/invitations", { key: admin });
+  assertEquals(r.body.results.map((i: any) => [i.invitationId, i.email, i.role]), [
+    [inv, "eve@x.test", "editor"],
   ]);
+  // Eve sees it and accepts it with her own session.
+  r = await e.call("GET", "/zen/tenant-invitations", session("eve"));
+  assertEquals(r.body.results.map((i: any) => [i.invitationId, i.tenantId, i.tenantName]), [
+    [inv, "acme", "Acme"],
+  ]);
+  r = await e.call("POST", `/zen/tenant-invitations/${inv}/accept`, session("eve"));
+  assertEquals([r.status, r.body], [200, { tenantId: "acme", tenantName: "Acme", role: "editor" }]);
+  assertEquals(await e.traits.tenant.memberRole("acme", "eve"), "editor");
+  r = await e.call("POST", `/zen/tenant-invitations/${inv}/accept`, session("eve"));
+  assertEquals(r.status, 404, "an invitation is used once");
+  // The master key may still add a user directly; that member did not consent, so no username nor email.
+  r = await e.call("POST", "/t/acme/members", {
+    ctx: { masterKey: true },
+    body: { userId: "ana" },
+  });
+  assertEquals([r.status, r.body], [201, { userId: "ana", role: "member" }]);
+  r = await e.call("GET", "/t/acme/members", { key: admin });
+  const byId = Object.fromEntries(r.body.results.map((m: any) => [m.userId, m]));
+  assertEquals([byId.eve.email, byId.eve.username, byId.eve.role], ["eve@x.test", "eve", "editor"]);
+  assertEquals([byId.ana.email, byId.ana.username], [undefined, undefined]);
   r = await e.call("PUT", "/t/acme/members/eve", { key: admin, body: { role: "viewer" } });
   assertEquals([r.status, r.body], [200, { userId: "eve", role: "viewer" }]);
   r = await e.call("DELETE", "/t/acme/members/eve", { key: admin });
@@ -110,17 +141,147 @@ Deno.test("tenant members: the customer's admin key lists, adds (by userId or em
   assertEquals(e.published.map((p) => [p.op, p.className, p.object.tenantId, p.object.userId]), [
     ["delete", "_TenantMember", "acme", "eve"],
   ]);
-  // Audited: who (the key, never its secret), which customer, which user, the outcome.
-  const actions = e.audit.map((a) => [a["event.action"], a["event.outcome"], a["user.target.id"]]);
-  assertEquals(actions, [
-    ["tenant.member.add", "success", "ana"],
-    ["tenant.member.add", "success", "eve"],
-    ["tenant.member.role", "success", "eve"],
-    ["tenant.member.remove", "success", "eve"],
-  ]);
-  assert(e.audit.every((a) => a["tenant.id"] === "acme" && /^key:/.test(a["zenith.actor"])));
+  // Audited: reads too; the role's from/to; the email only as its hash; never the key's secret.
+  const line = (action: string) => e.audit.find((a) => a["event.action"] === action);
+  assertEquals(line("tenant.member.list")?.["event.outcome"], "success");
+  assertEquals(line("tenant.member.invitations")?.["event.outcome"], "success");
+  assertEquals(line("tenant.member.invite")?.["zenith.role"], "editor");
+  assertEquals(
+    line("tenant.member.invite")?.["zenith.email_sha256"],
+    await sha256("eve@x.test"),
+  );
+  assertEquals(
+    [
+      line("tenant.member.role")?.["zenith.role.from"],
+      line("tenant.member.role")?.["zenith.role.to"],
+    ],
+    ["editor", "viewer"],
+  );
+  assertEquals(line("tenant.member.remove")?.["zenith.role"], "viewer");
+  assertEquals(line("tenant.member.add")?.["zenith.role"], "member");
+  assertEquals(line("tenant.invitation.accept")?.["tenant.id"], "acme");
   assert(!JSON.stringify(e.audit).includes(admin), "the key's secret is never logged");
-  assert(!JSON.stringify(e.audit).includes("eve@x.test"), "nor the email looked up");
+  assert(!JSON.stringify(e.audit).toLowerCase().includes("eve@x.test"), "nor the email");
+});
+
+async function sha256(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+Deno.test("tenant invitations: the same answer whether the email has an account, is a member, or nobody's", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  await e.traits.tenant.addMember("acme", "ana", "member");
+  const admin = await e.key("acme", ["tenant:admin"]);
+  const shape = (r: { status: number; body: any }) => [r.status, Object.keys(r.body).sort()];
+  const answers = [];
+  for (const email of ["bob@globex.test", "nobody@nowhere.test", "ana@acme.test"]) {
+    answers.push(shape(await e.call("POST", "/t/acme/members", { key: admin, body: { email } })));
+  }
+  assertEquals(answers[0], [202, ["expiresAt", "invitationId", "role"]]);
+  assertEquals(answers[1], answers[0]);
+  assertEquals(answers[2], answers[0]);
+  // A customer's key cannot add an existing user by id (bob of globex): it can only invite.
+  const r = await e.call("POST", "/t/acme/members", { key: admin, body: { userId: "bob" } });
+  assertEquals([r.status, r.body.code], [400, 142]);
+  assertEquals(await e.traits.tenant.memberRole("acme", "bob"), null);
+  const refused = e.audit.find((a) =>
+    a["event.action"] === "tenant.member.invite" && a["event.outcome"] === "failure"
+  );
+  assert(refused, "the refused add is audited");
+  // Unknown emails are audited by their hash only.
+  const unknown = e.audit.find((a) =>
+    a["zenith.email_sha256"] === undefined && a["event.action"] === "tenant.member.invite" &&
+    a["event.outcome"] === "success"
+  );
+  assertEquals(unknown, undefined, "every invitation line carries the email's hash");
+  assert(!JSON.stringify(e.audit).includes("nobody@nowhere.test"));
+});
+
+Deno.test("tenant invitations: only the invited user, with that email verified, before it expires, while valid", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  const invite = async (email: string, key = admin) =>
+    (await e.call("POST", "/t/acme/members", { key, body: { email } })).body.invitationId;
+  const accept = (id: string, who: string) =>
+    e.call("POST", `/zen/tenant-invitations/${id}/accept`, session(who));
+
+  const forEve = await invite("eve@x.test");
+  // Bob (another email) cannot take it, and does not learn it exists.
+  await e.db.update("_User", "bob", { emailVerified: true });
+  assertEquals((await accept(forEve, "bob")).status, 404);
+  // Eve, with her email not verified yet: refused, and her list is empty.
+  let r = await accept(forEve, "eve");
+  assertEquals([r.status, r.body.code], [403, 119]);
+  r = await e.call("GET", "/zen/tenant-invitations", session("eve"));
+  assertEquals(r.body, { results: [], emailVerified: false });
+  await e.db.update("_User", "eve", { emailVerified: true });
+  // Revoked by the admin: gone.
+  r = await e.call("DELETE", `/t/acme/invitations/${forEve}`, { key: admin });
+  assertEquals(r.status, 200);
+  assertEquals((await accept(forEve, "eve")).status, 404);
+  // Expired: gone.
+  const old = await invite("eve@x.test");
+  await e.db.update("_TenantInvitation", old, {
+    expiresAt: new Date(Date.now() - 1).toISOString(),
+  });
+  assertEquals((await accept(old, "eve")).status, 404);
+  // Sent by a key revoked since: no longer valid.
+  const temp = await e.key("acme", ["tenant:admin"]);
+  const byTemp = await invite("eve@x.test", temp);
+  const keys = e.traits["api-key-manager"]();
+  const tempId = (await keys.listByApp(APP)).find((k: any) => k.id && temp.includes(k.id))?.id ??
+    (await keys.verify(temp))?.id;
+  await keys.revoke(tempId, "test", "test");
+  r = await accept(byTemp, "eve");
+  assertEquals([r.status, r.body.code], [403, 119]);
+  // A suspended customer takes nobody in.
+  const fresh = await invite("eve@x.test");
+  await e.traits.tenant.updateTenant("acme", { status: "suspended" });
+  assertEquals((await accept(fresh, "eve")).status, 403);
+  await e.traits.tenant.updateTenant("acme", { status: "active" });
+  // An API key is not a user: the user routes refuse it.
+  r = await e.call("POST", `/zen/tenant-invitations/${fresh}/accept`, { key: admin });
+  assert(r.status === 401 || r.status === 403, `a key cannot accept (${r.status})`);
+  r = await accept(fresh, "eve");
+  assertEquals(r.status, 200);
+  // Declining: the invitation is gone and nobody joins.
+  const another = await e.call("POST", "/t/globex/members", {
+    key: await e.key("globex", ["tenant:admin"]),
+    body: { email: "eve@x.test" },
+  });
+  r = await e.call(
+    "POST",
+    `/zen/tenant-invitations/${another.body.invitationId}/decline`,
+    session("eve"),
+  );
+  assertEquals(r.status, 200);
+  assertEquals(await e.traits.tenant.memberRole("globex", "eve"), null);
+  // Another customer's admin cannot see nor revoke acme's invitations.
+  const other = await e.key("globex", ["tenant:admin"]);
+  const pending = await invite("x@y.test");
+  r = await e.call("DELETE", `/t/acme/invitations/${pending}`, { key: other });
+  assertEquals(r.status, 403);
+  r = await e.call("DELETE", `/t/globex/invitations/${pending}`, { key: other });
+  assertEquals(r.status, 404, "acme's invitation is not globex's");
+});
+
+Deno.test("tenant invitations: capped per customer (pending, and per hour)", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  let last = 0;
+  for (let i = 0; i < 31; i++) {
+    last = (await e.call("POST", "/t/acme/members", {
+      key: admin,
+      body: { email: `u${i}@x.test` },
+    })).status;
+  }
+  assertEquals(last, 429, "30 per hour");
+  const refused = e.audit.filter((a) => a["event.outcome"] === "failure");
+  assert(refused.length >= 1 && refused.every((a) => typeof a["zenith.email_sha256"] === "string"));
 });
 
 Deno.test("tenant members: refused to a user session, the anonymous, keys without tenant:admin and other customers' keys", async () => {
@@ -142,7 +303,8 @@ Deno.test("tenant members: refused to a user session, the anonymous, keys withou
     for (
       const [method, path, body] of [
         ["GET", "/t/acme/members", undefined],
-        ["POST", "/t/acme/members", { userId: "bob" }],
+        ["POST", "/t/acme/members", { email: "bob@globex.test" }],
+        ["GET", "/t/acme/invitations", undefined],
         ["PUT", "/t/acme/members/ana", { role: "member" }],
         ["DELETE", "/t/acme/members/ana", undefined],
       ] as const
@@ -171,22 +333,20 @@ Deno.test("tenant members: never touches another customer's rows", async () => {
   assertEquals(r.body.results, []);
 });
 
-Deno.test("tenant members: validation — unknown user, both or neither of userId and email, bad role, duplicate", async () => {
+Deno.test("tenant members: validation — email, role, and a new invitation replaces the pending one", async () => {
   MICRO_APPS.clear();
   const e = await engine();
   const admin = await e.key("acme", ["tenant:admin"]);
   const post = (body: unknown) => e.call("POST", "/t/acme/members", { key: admin, body });
-  assertEquals((await post({ userId: "nobody" })).status, 404);
-  assertEquals((await post({ email: "nobody@x.test" })).status, 404);
   assertEquals((await post({})).status, 400);
-  assertEquals((await post({ userId: "ana", email: "ana@acme.test" })).status, 400);
-  assertEquals((await post({ userId: "a/b" })).status, 400);
   assertEquals((await post({ email: "not-an-email" })).status, 400);
-  assertEquals((await post({ userId: "ana", role: "has space" })).status, 400);
-  assertEquals((await post({ userId: "ana", role: 7 })).status, 400);
-  assertEquals((await post({ userId: "ana" })).status, 201);
-  const dup = await post({ email: "ana@acme.test" });
-  assertEquals([dup.status, dup.body.code], [409, 137]);
+  assertEquals((await post({ email: "a@b.test", role: "has space" })).status, 400);
+  assertEquals((await post({ email: "a@b.test", role: 7 })).status, 400);
+  const first = (await post({ email: "a@b.test" })).body.invitationId;
+  const second = (await post({ email: "A@b.test", role: "editor" })).body.invitationId;
+  const r = await e.call("GET", "/t/acme/invitations", { key: admin });
+  assertEquals(r.body.results.map((i: any) => [i.invitationId, i.role]), [[second, "editor"]]);
+  assert(first !== second);
   const noRole = await e.call("PUT", "/t/acme/members/ana", { key: admin, body: {} });
   assertEquals(noRole.status, 400);
 });
@@ -210,6 +370,48 @@ Deno.test("tenant members: the last member with a micro-app's ownerRoles cannot 
     assertEquals(r.status, 200);
     r = await e.call("DELETE", "/t/acme/members/eve", { key: admin });
     assertEquals(r.status, 409, "eve is now the last owner");
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
+Deno.test("tenant members: the last owner holds when two owners are demoted or removed at once, and past 1000 members", async () => {
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "inventory", ownerRoles: ["owner"] });
+  try {
+    const e = await engine();
+    // More than 1000 members: the count has no cap (it used to read 1000 rows).
+    for (let i = 0; i < 1100; i++) {
+      await e.db.create("_TenantMember", { tenantId: "acme", userId: `m${i}`, role: "member" });
+    }
+    await e.traits.tenant.addMember("acme", "ana", "owner");
+    await e.traits.tenant.addMember("acme", "eve", "owner");
+    const admin = await e.key("acme", ["tenant:admin"]);
+    const [a, b] = await Promise.all([
+      e.call("PUT", "/t/acme/members/ana", { key: admin, body: { role: "member" } }),
+      e.call("PUT", "/t/acme/members/eve", { key: admin, body: { role: "member" } }),
+    ]);
+    const owners = async () =>
+      (await e.db.find("_TenantMember", { tenantId: "acme", role: "owner" })).length;
+    assert(await owners() >= 1, "never left without an owner");
+    assert(!(a.status === 200 && b.status === 200), "not both demoted");
+    // Now removals at once.
+    await e.traits.tenant.addMember("acme", "ana", "owner");
+    await e.traits.tenant.addMember("acme", "eve", "owner");
+    const [c, d] = await Promise.all([
+      e.call("DELETE", "/t/acme/members/ana", { key: admin }),
+      e.call("DELETE", "/t/acme/members/eve", { key: admin }),
+    ]);
+    assert(await owners() >= 1, "never left without an owner");
+    assert(!(c.status === 200 && d.status === 200), "not both removed");
+    // One owner among 1100 members: the last one, found without reading them all.
+    const left = await e.db.find("_TenantMember", { tenantId: "acme", role: "owner" });
+    for (const extra of left.slice(1)) {
+      await e.db.update("_TenantMember", { objectId: extra.objectId }, { role: "member" });
+    }
+    const r = await e.call("DELETE", `/t/acme/members/${left[0].userId}`, { key: admin });
+    assertEquals([r.status, r.body.code], [409, 119]);
+    assertEquals(await owners(), 1);
   } finally {
     MICRO_APPS.clear();
   }

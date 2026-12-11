@@ -23,15 +23,21 @@ import type {
   ZenithPrincipal,
 } from "./types.ts";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
-import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
+import {
+  applySchema,
+  checkSchemaUpdate,
+  defineSchema,
+  getSchema,
+  isTenantScoped,
+} from "./cloud-schema.ts";
 import {
   aclAllows,
   type Caller,
-  normalizeAcl,
+  normalizeCloudAcl,
   opsOnCreate,
   withReadAcl,
 } from "../traits/rest/crud.guard.ts";
-import { tenantMemberOf } from "../security/tenant-acl.ts";
+import { stampTenant, tenantMemberOf } from "../security/tenant-acl.ts";
 import {
   createZenEvents,
   createZenNotifications,
@@ -48,7 +54,7 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 /** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
-import { translateTenantRole, ZenApps } from "./micro-apps.ts";
+import { appOfFunction, translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
 import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
@@ -219,8 +225,19 @@ export async function invokeCloudFunction(
     succeeded = true;
     result = value;
   };
+  // The function's micro-app, for what it emits (Zen.Events): known from its name, never from the caller.
+  const app = appOfFunction(name)?.id;
+  const store = zenithContext.getStore();
+  const run = () => handler(request, response);
   try {
-    const out = await handler(request, response);
+    // A function of no micro-app runs as none, even when a micro-app's code called it.
+    const out = app && store
+      ? await zenithContext.run({ ...store, microApp: app }, run)
+      : app
+      ? await zenithContext.run({ appId: "", microApp: app }, run)
+      : store?.microApp
+      ? await zenithContext.run({ ...store, microApp: undefined }, run)
+      : await run();
     return succeeded ? result : out;
   } finally {
     running = false;
@@ -1259,12 +1276,36 @@ export function withoutUndefined<T>(value: T): T {
 /**
  * An `ACL` as the CRUD stores it (`{r, w}` flags), from the Parse shape (`{read, write}`) too. Before, an ACL written
  * with `Zen.DB` in the Parse shape was stored as given and then granted nothing: the readers check `r` and `w`.
- * A malformed ACL is a 123, as on `/classes`.
+ * Read as Parse reads it (normalizeCloudAcl): only what Parse refuses is a 123. `{__op: "Delete"}` removes it on an
+ * update (the object becomes public, as in Parse) and is left out of an insert.
  */
 // deno-lint-ignore no-explicit-any
-function withAcl(document: Record<string, any>): Record<string, any> {
-  if (document.ACL === undefined || document.ACL === null) return document;
-  return { ...document, ACL: normalizeAcl(document.ACL) };
+function withAcl(document: Record<string, any>, create: boolean): Record<string, any> {
+  const acl = document.ACL;
+  if (acl === undefined || acl === null) return document;
+  if (typeof acl === "object" && (acl as { __op?: unknown }).__op === "Delete") {
+    if (!create) return document;
+    const { ACL: _gone, ...rest } = document;
+    return rest;
+  }
+  return { ...document, ACL: normalizeCloudAcl(acl) };
+}
+
+/**
+ * A Zen.DB write to a class declared tenant-scoped: its `tenantId` from the request's customer (stampTenant). Code
+ * outside a request (jobs, timers) and `useMasterKey` write any customer, as the server.
+ */
+// deno-lint-ignore no-explicit-any
+function zenStampTenant(
+  className: string,
+  data: Record<string, any>,
+  create: boolean,
+  useMasterKey?: boolean,
+) {
+  if (!isTenantScoped(className)) return;
+  const store = zenithContext.getStore();
+  const server = !store || !!store.job || useMasterKey === true || store.masterKey === true;
+  stampTenant(data, { create, requestTenant: store?.tenantId, master: server });
 }
 
 const RELATION_OPS = new Set(["AddRelation", "RemoveRelation", "Batch"]);
@@ -1283,14 +1324,14 @@ function toInsert(document: Record<string, any>): Record<string, any> {
   const fields = Object.fromEntries(
     Object.entries(withoutUndefined(document)).filter(([, v]) => !isRelationOp(v)),
   );
-  return { createdAt: now, updatedAt: now, ...opsOnCreate(withAcl(fields)) };
+  return { createdAt: now, updatedAt: now, ...opsOnCreate(withAcl(fields, true)) };
 }
 
 /** The fields of an update: no undefined fields, `createdAt` untouched, the ACL normalised and `updatedAt` now. */
 // deno-lint-ignore no-explicit-any
 function toUpdate(document: Record<string, any>): Record<string, any> {
   const { createdAt: _createdAt, ...rest } = withoutUndefined(document ?? {});
-  return { ...withAcl(rest), updatedAt: new Date().toISOString() };
+  return { ...withAcl(rest, false), updatedAt: new Date().toISOString() };
 }
 
 export const ZenDB: ZenDBAPI = {
@@ -1498,7 +1539,9 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    const created = await adapter.insert(className, applySchema(className, toInsert(document)));
+    const row = toInsert(document);
+    zenStampTenant(className, row, true, options?.useMasterKey);
+    const created = await adapter.insert(className, applySchema(className, row));
     // Relations (`_Role.users` with AddRelation, as the Parse SDKs write them) once the object has its id.
     const relations = Object.fromEntries(
       Object.entries(document ?? {}).filter(([, v]) => isRelationOp(v)),
@@ -1539,6 +1582,7 @@ export const ZenDB: ZenDBAPI = {
     }
 
     const fields = toUpdate(document);
+    zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
@@ -1575,6 +1619,7 @@ export const ZenDB: ZenDBAPI = {
     }
 
     const fields = toUpdate(document);
+    zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);

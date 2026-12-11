@@ -60,7 +60,14 @@ import {
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
-import { tenantMemberOf } from "../../security/tenant-acl.ts";
+import { stampTenant, TENANT_ID_PATTERN, tenantMemberOf } from "../../security/tenant-acl.ts";
+import { isTenantScoped } from "../../core/cloud-schema.ts";
+
+/** The customer a request runs in, as the tenant gate left it (an API key's, a member's, the master's choice). */
+const tenantOfRequest = (ctx: any): string | undefined =>
+  typeof ctx?.tenantId === "string" && TENANT_ID_PATTERN.test(ctx.tenantId)
+    ? ctx.tenantId
+    : undefined;
 
 /**
  * The caller of a CRUD operation. Internal callers pass `{ master: true }`. A request with no session, no API key
@@ -669,6 +676,13 @@ export const RestCrudTrait = createTraitDescriptor({
         );
         await checkRelations(relations, caller);
         const data = opsOnCreate(fields);
+        if (isTenantScoped(className)) {
+          stampTenant(data, {
+            create: true,
+            requestTenant: tenantOfRequest(ctx),
+            master: caller.master,
+          });
+        }
         if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
         return await insert(className, data, caller, relations);
       },
@@ -698,6 +712,13 @@ export const RestCrudTrait = createTraitDescriptor({
               throw ZenithErrors.validationFailed(`${k} cannot be changed.`);
             }
           }
+        }
+        if (isTenantScoped(className)) {
+          stampTenant(fields, {
+            create: false,
+            requestTenant: tenantOfRequest(ctx),
+            master: caller.master,
+          });
         }
         const { store, result } = applyOps(existing, fields);
         const merged = { ...existing, ...result };

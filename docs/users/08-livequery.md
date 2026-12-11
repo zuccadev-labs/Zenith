@@ -64,10 +64,10 @@ suscriptor, contra el CLP de la clase y el ACL del objeto.
   cuantificadores o grupos se rechaza al suscribirse (102), porque el servidor la evaluaría con cada escritura. Un
   campo de más de 1000 caracteres no coincide nunca. `matches()` con una expresión regular de verdad sigue
   funcionando en `find`, que la resuelve la base de datos.
-- Una API key se suscribe sin sesión si tiene el scope `data:subscribe` (`data:*` y `*` lo cubren; `data:read`
-  no). Va en las cabeceras de la petición del WebSocket (`Authorization: Bearer sk_…`), así que sirve a un agente o
-  a un servidor, no a un navegador. Ve lo que `/classes` enseña a una key: objetos sin ACL, o cuyo ACL da `*` o su
-  cliente (`tenant:<id>`). Sin ese scope, `subscribe` responde 119. Una key revocada o caducada cierra su socket en la
+- Una API key se suscribe sin sesión si tiene los scopes `data:subscribe` y `data:read` (`data:*` y `*` los cubren;
+  uno solo no basta). Va en las cabeceras de la petición del WebSocket (`Authorization: Bearer sk_…`), así que sirve a
+  un agente o a un servidor, no a un navegador. Ve lo que `/classes` enseña a una key: objetos sin ACL, o cuyo ACL da
+  `*` o su cliente (`tenant:<id>`). Sin esos scopes, `subscribe` responde 119. Una key revocada o caducada cierra su socket en la
   siguiente comprobación (código 4001), como una sesión que termina. Una key con el scope `*` cuenta como master.
 
 ### Clientes
@@ -79,17 +79,29 @@ Con la pieza `multiTenant`, una conexión pertenece a un cliente:
   mandar un navegador. El SDK de Zenith manda el de `Zenith.setTenant` o `initialize({ tenantId })`. El usuario tiene que ser miembro, la key tiene que ser de ese cliente y el cliente tiene que
   existir y no estar suspendido; si no, `error` (119, o 101 si no existe) y el socket se cierra con 4003.
 
-Un objeto con el campo `tenantId` solo llega a las suscripciones de ese cliente; uno sin el campo, como siempre, según
-su ACL. La master key lo ve todo si no eligió cliente, y solo el suyo si lo eligió. En una conexión de un cliente, el
-suscriptor tiene también las entradas `tenant:<id>` de ese cliente
-([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)), y otra sesión que se suscribe en ella tiene que
-ser miembro también. Un objeto que pasa a otro cliente sale con `leave`, sin sus campos nuevos.
+En una clase declarada del cliente (`Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`), un objeto llega
+solo a las conexiones de su `tenantId`; uno sin `tenantId`, solo a las que no eligieron cliente. La master key lo ve
+todo si no eligió cliente, y solo el suyo si lo eligió. En cualquier otra clase, `tenantId` es un campo más y solo
+filtra el ACL, como antes de los clientes. En una conexión de un cliente, el suscriptor tiene también las entradas
+`tenant:<id>` de ese cliente ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)), y otra sesión que se
+suscribe en ella tiene que ser miembro también. Un objeto que pasa a otro cliente sale con `leave`, sin sus campos
+nuevos.
 
 Al quitar un miembro (`DELETE /t/<id>/members/<userId>` o `/tenants/<id>/members/<userId>`), sus sockets en ese
 cliente se cierran al momento con el error 119 (código 4003), y sus suscripciones en conexiones de otros se borran.
 El aviso pasa por el reparto entre réplicas; sin reparto, las demás réplicas lo notan en la siguiente comprobación de
-sesiones (cada 5 minutos). Sin la pieza `multiTenant`, `tenantId` es un campo más y `connect` no puede nombrar un
+sesiones (cada 5 minutos). En esa comprobación, un cliente suspendido o borrado cierra también sus sockets (4003),
+los de sus keys incluidos. Sin la pieza `multiTenant`, `tenantId` es un campo más y `connect` no puede nombrar un
 cliente.
+
+**El operador.** Un `superadmin` (de `_Role`) que no es miembro puede mirar un cliente si lo pide: `connect` con
+`tenantId` y `actAsOperator: true`, o la cabecera `Zen-Act-As-Operator: 1` en la petición del WebSocket. Cada intento
+deja una línea `tenant.act_as_operator` con `url.path: /livequery`. Ve los objetos de ese cliente que su ACL le
+deja, sin las entradas `tenant:<id>`, y si deja de ser `superadmin` su socket se cierra en la siguiente comprobación.
+
+**Cierres que no se reintentan.** 4001 (sesión terminada o key revocada) y 4003 (no puede estar en ese cliente) son
+definitivos: el SDK de Zenith no reconecta solo después de ellos, porque las mismas credenciales serían rechazadas
+otra vez. La siguiente `subscribe()` abre un socket nuevo.
 
 `original`, el objeto antes del cambio, solo llega si el suscriptor podía leerlo. Con `keys`, el objeto llega solo con
 esos campos, más `objectId`, `createdAt` y `updatedAt`.
@@ -100,7 +112,7 @@ Si no usas el SDK, estos son los mensajes:
 
 | Paso                | El cliente manda                                                               | El servidor responde                                 |
 | ------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Conectar            | `{op: "connect", applicationId, sessionToken, tenantId?}`                      | `{op: "connected", clientId}`                        |
+| Conectar            | `{op: "connect", applicationId, sessionToken, tenantId?, actAsOperator?}`      | `{op: "connected", clientId}`                        |
 | Suscribirse         | `{op: "subscribe", requestId, query: {className, where, keys}, sessionToken?}` | `{op: "subscribed", requestId}` o `{op: "error", …}` |
 | Cambiar la consulta | `{op: "update", requestId, query}`                                             | `{op: "subscribed", requestId}`                      |
 | Dejarlo             | `{op: "unsubscribe", requestId}`                                               | `{op: "unsubscribed", requestId}`                    |

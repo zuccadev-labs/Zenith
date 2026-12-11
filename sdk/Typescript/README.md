@@ -44,7 +44,8 @@ await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // or for one call 
 
 `RESTController.request(method, path, data, { tenantId })` covers routes the SDK does not wrap. LiveQuery sends the
 customer in `connect` when its socket opens: the server checks the membership and sends only that customer's objects
-(reopen the socket after `setTenant` to switch).
+(reopen the socket after `setTenant` to switch). After a close with code 4001 (session ended) or 4003 (not allowed
+in that customer) it does not reconnect by itself; the next `subscribe()` opens a new socket.
 
 ### Account and session handoff
 

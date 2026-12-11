@@ -111,11 +111,18 @@ Deno.test("ACL: normalised, malformed ones refused, creator-only by default", ()
       "*": { read: true, write: false },
       ana: { r: true, w: true },
       "role:editors": { w: true },
+      "role:Content Editors": { read: true },
     }),
-    { "*": { r: true }, ana: { r: true, w: true }, "role:editors": { w: true } },
+    {
+      "*": { r: true },
+      ana: { r: true, w: true },
+      "role:editors": { w: true },
+      "role:Content Editors": { r: true },
+    },
+    "role names with spaces, as Parse accepts them",
   );
   for (
-    const bad of [[], "x", { "*": true }, { "a.b": { r: true } }, { "role:a b": { r: true } }, {
+    const bad of [[], "x", { "*": true }, { "a.b": { r: true } }, { "role:a.b": { r: true } }, {
       "*": { r: "yes" },
     }, { "*": { admin: true } }]
   ) {

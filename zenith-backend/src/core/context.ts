@@ -26,6 +26,11 @@ export interface ZenithContext {
   runDepth?: number;
   /** How many `Zen.Events.emit` handlers deep this code runs (core/cloud-events.ts). */
   eventDepth?: number;
+  /**
+   * The micro-app whose code runs (`Zen.Apps.define`, by its `functions`): set around a function or a job of a
+   * micro-app, so `Zen.Events.emit` knows who emits and refuses another app's event names.
+   */
+  microApp?: string;
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();

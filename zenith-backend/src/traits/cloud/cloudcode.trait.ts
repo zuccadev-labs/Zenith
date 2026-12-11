@@ -22,6 +22,7 @@ import {
   zenithContext,
 } from "../../core/cloud.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
@@ -388,6 +389,8 @@ export const CloudCodeTrait = createTraitDescriptor({
           appId: zenithContext.getStore()?.appId || appId || "",
           ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
           job: name,
+          // The job's micro-app (by its name), for what it emits (Zen.Events).
+          ...(appOfFunction(name) ? { microApp: appOfFunction(name)!.id } : {}),
         };
         const done = zenithContext.run(jobContext, async () => {
           // Let the response go out first, as Parse does.

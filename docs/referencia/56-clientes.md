@@ -15,22 +15,76 @@ Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que 
 Pieza opcional: estas rutas se montan con `features.multiTenant: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                   | Ruta                                          | Acceso  |
-| --------------------------------------------------------------------------- | --------------------------------------------- | ------- |
-| [Lista las API keys de un cliente](#get-t-tenantid-keys)                    | `GET /t/{tenantId}/keys`                      | Pública |
-| [Crea una API key del cliente](#post-t-tenantid-keys)                       | `POST /t/{tenantId}/keys`                     | Pública |
-| [Revoca una API key del cliente](#delete-t-tenantid-keys-keyid)             | `DELETE /t/{tenantId}/keys/{keyId}`           | Pública |
-| [Lista los miembros de un cliente](#get-t-tenantid-members)                 | `GET /t/{tenantId}/members`                   | Pública |
-| [Añade un usuario existente a un cliente](#post-t-tenantid-members)         | `POST /t/{tenantId}/members`                  | Pública |
-| [Cambia el rol de un miembro de un cliente](#put-t-tenantid-members-userid) | `PUT /t/{tenantId}/members/{userId}`          | Pública |
-| [Quita un miembro de un cliente](#delete-t-tenantid-members-userid)         | `DELETE /t/{tenantId}/members/{userId}`       | Pública |
-| [Lista los clientes](#get-tenants)                                          | `GET /tenants`                                | Master  |
-| [Crea un cliente](#post-tenants)                                            | `POST /tenants`                               | Master  |
-| [Lee un cliente](#get-tenants-tenantid)                                     | `GET /tenants/{tenantId}`                     | Master  |
-| [Cambia un cliente](#put-tenants-tenantid)                                  | `PUT /tenants/{tenantId}`                     | Master  |
-| [Lista los usuarios de un cliente](#get-tenants-tenantid-members)           | `GET /tenants/{tenantId}/members`             | Master  |
-| [Añade un usuario a un cliente](#post-tenants-tenantid-members)             | `POST /tenants/{tenantId}/members`            | Master  |
-| [Quita un usuario de un cliente](#delete-tenants-tenantid-members-userid)   | `DELETE /tenants/{tenantId}/members/{userId}` | Master  |
+| Operación                                                                                | Ruta                                                  | Acceso  |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------- |
+| [Lista las invitaciones pendientes de un cliente](#get-t-tenantid-invitations)           | `GET /t/{tenantId}/invitations`                       | Pública |
+| [Revoca una invitación de un cliente](#delete-t-tenantid-invitations-invitationid)       | `DELETE /t/{tenantId}/invitations/{invitationId}`     | Pública |
+| [Lista las API keys de un cliente](#get-t-tenantid-keys)                                 | `GET /t/{tenantId}/keys`                              | Pública |
+| [Crea una API key del cliente](#post-t-tenantid-keys)                                    | `POST /t/{tenantId}/keys`                             | Pública |
+| [Revoca una API key del cliente](#delete-t-tenantid-keys-keyid)                          | `DELETE /t/{tenantId}/keys/{keyId}`                   | Pública |
+| [Lista los miembros de un cliente](#get-t-tenantid-members)                              | `GET /t/{tenantId}/members`                           | Pública |
+| [Invita a alguien a un cliente](#post-t-tenantid-members)                                | `POST /t/{tenantId}/members`                          | Pública |
+| [Cambia el rol de un miembro de un cliente](#put-t-tenantid-members-userid)              | `PUT /t/{tenantId}/members/{userId}`                  | Pública |
+| [Quita un miembro de un cliente](#delete-t-tenantid-members-userid)                      | `DELETE /t/{tenantId}/members/{userId}`               | Pública |
+| [Lista los clientes](#get-tenants)                                                       | `GET /tenants`                                        | Master  |
+| [Crea un cliente](#post-tenants)                                                         | `POST /tenants`                                       | Master  |
+| [Lee un cliente](#get-tenants-tenantid)                                                  | `GET /tenants/{tenantId}`                             | Master  |
+| [Cambia un cliente](#put-tenants-tenantid)                                               | `PUT /tenants/{tenantId}`                             | Master  |
+| [Lista los usuarios de un cliente](#get-tenants-tenantid-members)                        | `GET /tenants/{tenantId}/members`                     | Master  |
+| [Añade un usuario a un cliente](#post-tenants-tenantid-members)                          | `POST /tenants/{tenantId}/members`                    | Master  |
+| [Quita un usuario de un cliente](#delete-tenants-tenantid-members-userid)                | `DELETE /tenants/{tenantId}/members/{userId}`         | Master  |
+| [Lista mis invitaciones a clientes](#get-zen-tenant-invitations)                         | `GET /zen/tenant-invitations`                         | Usuario |
+| [Acepta una invitación a un cliente](#post-zen-tenant-invitations-invitationid-accept)   | `POST /zen/tenant-invitations/{invitationId}/accept`  | Usuario |
+| [Rechaza una invitación a un cliente](#post-zen-tenant-invitations-invitationid-decline) | `POST /zen/tenant-invitations/{invitationId}/decline` | Usuario |
+
+## Lista las invitaciones pendientes de un cliente {#get-t-tenantid-invitations}
+
+`GET /t/{tenantId}/invitations`
+
+**Acceso:** pública, sin credenciales.
+
+Con una key del cliente con scope tenant:admin. invitationId, email, role, expiresAt e invitedBy.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/t/<tenantId>/invitations" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Revoca una invitación de un cliente {#delete-t-tenantid-invitations-invitationid}
+
+`DELETE /t/{tenantId}/invitations/{invitationId}`
+
+**Acceso:** pública, sin credenciales.
+
+Con una key del cliente con scope tenant:admin.
+
+**Parámetros**
+
+| Nombre         | En   | Tipo     | Requerido |
+| -------------- | ---- | -------- | --------- |
+| `tenantId`     | ruta | `string` | Sí        |
+| `invitationId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/t/<tenantId>/invitations/<invitationId>" \
+  -H "X-Parse-Application-Id: miapp"
+```
 
 ## Lista las API keys de un cliente {#get-t-tenantid-keys}
 
@@ -113,7 +167,7 @@ curl -X DELETE "http://localhost:1337/t/<tenantId>/keys/<keyId>" \
 
 **Acceso:** pública, sin credenciales.
 
-Con una key del cliente con scope tenant:admin. userId, role y, si el usuario existe, username y email.
+Con una key del cliente con scope tenant:admin. userId y role; username y email solo de quienes entraron aceptando una invitación.
 
 **Parámetros**
 
@@ -131,13 +185,13 @@ curl "http://localhost:1337/t/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Añade un usuario existente a un cliente {#post-t-tenantid-members}
+## Invita a alguien a un cliente {#post-t-tenantid-members}
 
 `POST /t/{tenantId}/members`
 
 **Acceso:** pública, sin credenciales.
 
-Con una key del cliente con scope tenant:admin. userId o email (uno de los dos) y role (member por defecto). 404 si el usuario no existe, 409 si ya es miembro.
+Con una key del cliente con scope tenant:admin: email y role (member por defecto). Responde 202 con la invitación, exista o no una cuenta con ese email; el usuario la acepta con su sesión en /zen/tenant-invitations. Con la master key, userId añade a un usuario directamente.
 
 **Parámetros**
 
@@ -400,3 +454,74 @@ curl -X DELETE "http://localhost:1337/tenants/<tenantId>/members/<userId>" \
 :::info
 La master key solo se acepta desde localhost.
 :::
+
+## Lista mis invitaciones a clientes {#get-zen-tenant-invitations}
+
+`GET /zen/tenant-invitations`
+
+**Acceso:** usuario con sesión.
+
+Las invitaciones pendientes al email del usuario, solo si lo tiene verificado (emailVerified: false si no).
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/zen/tenant-invitations" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Acepta una invitación a un cliente {#post-zen-tenant-invitations-invitationid-accept}
+
+`POST /zen/tenant-invitations/{invitationId}/accept`
+
+**Acceso:** usuario con sesión.
+
+Con la sesión del usuario invitado y su email verificado e igual al invitado. 404 si no es suya o caducó.
+
+**Parámetros**
+
+| Nombre         | En   | Tipo     | Requerido |
+| -------------- | ---- | -------- | --------- |
+| `invitationId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/tenant-invitations/<invitationId>/accept" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Rechaza una invitación a un cliente {#post-zen-tenant-invitations-invitationid-decline}
+
+`POST /zen/tenant-invitations/{invitationId}/decline`
+
+**Acceso:** usuario con sesión.
+
+**Parámetros**
+
+| Nombre         | En   | Tipo     | Requerido |
+| -------------- | ---- | -------- | --------- |
+| `invitationId` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/zen/tenant-invitations/<invitationId>/decline" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```

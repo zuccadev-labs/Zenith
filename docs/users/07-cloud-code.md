@@ -357,6 +357,11 @@ Zen.Cloud.defineSchema("Todo", {
   desde entonces manda lo guardado.
 - **Si la defines dos veces** con campos distintos, gana la última y el log lo avisa.
 - **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver abajo).
+- **`tenantScoped: true`** (con la pieza `multiTenant`): cada objeto es de un cliente, en su campo `tenantId`. Una
+  escritura desde la petición de un cliente lo lleva aunque no lo mande, y no puede nombrar otro, cambiarlo ni
+  quitarlo (119), por `/classes` y por `Zen.DB`; sin cliente, no puede escribir uno. La master key, `useMasterKey` y
+  el código fuera de una petición (un job) escriben cualquiera. LiveQuery manda cada objeto solo a las conexiones de
+  su cliente ([LiveQuery](./08-livequery.md#clientes)). Sin esta opción, `tenantId` es un campo más.
 - **Si el nombre es de una pieza del motor** (`Contact`, `Note`…), el arranque falla y el error nombra la pieza:
   renombra tu clase o apaga esa pieza. Las clases de cada pieza están en
   [Acceso por pieza](../development/11-acceso-por-pieza.md).
@@ -473,8 +478,9 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 - En un `insert`, las operaciones de Parse quedan como su valor, como en Parse: `Increment` es su cantidad y `Add`,
   la lista. `AddRelation` se escribe en cuanto el objeto existe: `_Role.users` con
   `{ __op: "AddRelation", objects: [puntero] }` da el rol, en `insert` y en `update`.
-- Un `Pointer` se guarda siempre con sus claves en el orden de los SDK (`__type`, `className`, `objectId`), así que
-  una consulta por puntero encuentra lo que Cloud Code escribió en otro orden.
+- Un `Pointer` se guarda siempre con sus claves en el orden de los SDK (`__type`, `className`, `objectId`). Las
+  consultas por puntero (igualdad, `$eq`, `$ne`, `$in`, `$nin`) y `Remove` buscan sus seis órdenes, así que también
+  encuentran los que Cloud Code guardó en otro orden antes de esta versión, sin migrar nada.
 
 ### Operadores comprobados con MongoDB
 
@@ -561,12 +567,15 @@ await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
 
 // compras: escucha
 Zen.Events.on("inventory.item.low", async (event) => {
-  // event: { id, name, payload, tenantId?, appId, emittedAt, durable, principal? }
+  // event: { id, name, payload, tenantId?, appId, app?, emittedAt, durable, principal? }
   await Zen.DB.insert("PurchaseRequest", { itemId: event.payload.itemId, tenantId: event.tenantId });
 });
 ```
 
 - **Nombres** `<app>.<entidad>.<acción>`: la app en minúsculas, como en `Zen.Apps.define`; si no, 142.
+- **Cada micro-app emite lo suyo:** el código de una micro-app (sus funciones y sus jobs, por los `functions` de
+  `Zen.Apps.define`) solo emite nombres que empiezan por su id (119 si no), y `event.app` dice qué micro-app lo
+  emitió. El código que no es de ninguna micro-app no tiene esa restricción ni `event.app`.
 - **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y `emit` nunca espera ni falla por ellos.
 - **En el cliente del que emite:** cada manejador corre con la app, el cliente (`tenantId`), el principal y el
   usuario de quien emitió, así que `Zen.DB` aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una
@@ -586,6 +595,15 @@ reintenta con espera creciente (`maxAttempts`, 5 por defecto, de 1 a 20) y **tod
 descarta los repetidos por `event.id`, que es el mismo en cada intento. Lo ejecuta la réplica que lo reclama, con los
 manejadores que tenga registrados; Cloud Code es el mismo en todas.
 
+Un evento duradero se entrega más tarde, quizá cuando quien lo emitió ya no tiene los mismos permisos. Al
+entregarlo se comprueba otra vez:
+
+- el cliente tiene que existir y estar activo; si no, el trabajo falla con ese motivo y no corre ningún manejador;
+- los roles del usuario se leen otra vez de `_Role` (los grupos del directorio se quitan);
+- las entradas `tenant:<id>`, solo si sigue siendo miembro, con el rol que tenga ahora;
+- el operador, solo si sigue siendo `superadmin`; una API key, solo si sigue activa; un principal de OAuth, cuyo token
+  ya no está, se quita.
+
 ## Avisos a un usuario: `Zen.Notifications`
 
 ```ts
@@ -597,10 +615,16 @@ Guarda la notificación en `Notification` y la entrega al momento: a las pestañ
 `notifications`.
 
 - **Dentro de la petición de un cliente, solo a sus miembros** (119 si no lo es), y la notificación guarda ese
-  `tenantId`. Fuera de una petición (un job), a cualquier usuario.
+  `tenantId`.
+- **Sin cliente, con la pieza `multiTenant`**, el código tiene que decir que quiere avisar a cualquier usuario del
+  servidor: `send(userId, { body, anyUser: true })`; si no, 119. Cada envío así deja una línea
+  `notifications.send_any_user` (`event.dataset: zenith.tenant`). Sin la pieza `multiTenant`, a cualquier usuario,
+  como antes.
 - `body` hasta 2000 caracteres, `title` hasta 200, `type` (`info` por defecto, `success`, `warning`, `error`,
   `mention`, `task` o `comment`), `targetClassName` y `targetId`.
-- `link` es una ruta de la app (`/…`) o una URL `http(s)`; `javascript:`, `data:` o `//otro` responden 142.
+- `link` es una ruta de la app (`/…`, que se queda en el mismo origen) o una URL que empieza por `http://` o
+  `https://`. `javascript:`, `data:`, `//otro`, `http:otro`, `https:/otro`, las barras invertidas, los espacios y los
+  caracteres de control responden 142.
 - El SSE vive en cada réplica: con varias, el aviso en vivo llega a las pestañas conectadas a la réplica que lo manda,
   y las demás lo ven en `GET /zen/notifications`.
 

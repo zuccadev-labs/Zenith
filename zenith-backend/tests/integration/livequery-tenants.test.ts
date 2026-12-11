@@ -8,12 +8,19 @@ import { assert, assertEquals } from "@std/assert";
 import { createLiveQueryServer, type LiveQueryDeps } from "../../src/traits/realtime/livequery.ts";
 import type { SocketCaller } from "../../src/core/ws.ts";
 import { serve, wsClient } from "./_ws.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
+
+// Note is declared tenant-scoped: its objects reach only their customer's connections. Memo is not (ACL only).
+defineSchema("Note", {}, { tenantScoped: true });
 
 const ANA: SocketCaller = { master: false, user: { objectId: "ana", roles: [] } };
 const BOB: SocketCaller = { master: false, user: { objectId: "bob", roles: [] } };
 const EVE: SocketCaller = { master: false, user: { objectId: "eve", roles: [] } };
 const SESSIONS: Record<string, SocketCaller> = { "t-ana": ANA, "t-bob": BOB, "t-eve": EVE };
-const SCHEMAS: Record<string, any> = { Note: { className: "Note" } };
+const SCHEMAS: Record<string, any> = {
+  Note: { className: "Note" },
+  Memo: { className: "Memo" },
+};
 
 /** ana: acme (owner); bob: globex; eve: acme and globex. */
 function membersRig() {
@@ -39,7 +46,8 @@ function membersRig() {
 
 /** API keys by query parameter `key`: their scopes and customer, as the pipeline leaves them on ctx.apiKey. */
 const KEYS: Record<string, { id: string; scopes: string[]; tenantId?: string }> = {
-  agent: { id: "k-agent", scopes: ["data:subscribe"], tenantId: "acme" },
+  agent: { id: "k-agent", scopes: ["data:subscribe", "data:read"], tenantId: "acme" },
+  subOnly: { id: "k-sub", scopes: ["data:subscribe"], tenantId: "acme" },
   reader: { id: "k-reader", scopes: ["data:read"], tenantId: "acme" },
   free: { id: "k-free", scopes: ["data:*"] },
 };
@@ -100,8 +108,12 @@ const note = (id: string, fields: Record<string, unknown>) => ({
   ...fields,
 });
 
-const subscribe = async (c: Awaited<ReturnType<ReturnType<typeof rig>["client"]>>, id = 1) => {
-  c.send({ op: "subscribe", requestId: id, query: { className: "Note", where: {} } });
+const subscribe = async (
+  c: Awaited<ReturnType<ReturnType<typeof rig>["client"]>>,
+  id = 1,
+  className = "Note",
+) => {
+  c.send({ op: "subscribe", requestId: id, query: { className, where: {} } });
   return await c.next();
 };
 
@@ -131,11 +143,11 @@ Deno.test("livequery tenants: an object with tenantId reaches only that customer
     );
     assert(await eve.silent(), "a member of both acting in globex hears nothing of acme");
 
-    // Without tenantId, the ACL alone decides, as before.
+    // Without tenantId, in a tenant-scoped class: no customer's connection hears it.
     await r.lq.publish("create", "Note", note("n2", { ACL: { "*": { r: true } } }));
-    assertEquals((await ana.nextOf("create")).object.objectId, "n2");
-    assertEquals((await bob.nextOf("create")).object.objectId, "n2");
-    assertEquals((await eve.nextOf("create")).object.objectId, "n2");
+    assert(await ana.silent());
+    assert(await bob.silent());
+    assert(await eve.silent());
 
     // A tenantId that is not a string matches nobody (fail closed).
     await r.lq.publish("create", "Note", note("n3", { tenantId: 7, ACL: { "*": { r: true } } }));
@@ -151,18 +163,18 @@ Deno.test("livequery tenants: tenant:<id> ACL entries are read by that customer'
   try {
     const ana = await r.client({ sessionToken: "t-ana", tenantId: "acme" });
     await ana.nextOf("connected");
-    await subscribe(ana);
+    await subscribe(ana, 1, "Memo");
     const eveAcme = await r.client({ sessionToken: "t-eve", tenantId: "acme" });
     await eveAcme.nextOf("connected");
-    await subscribe(eveAcme);
+    await subscribe(eveAcme, 1, "Memo");
     const eveNoTenant = await r.client({ sessionToken: "t-eve" });
     await eveNoTenant.nextOf("connected");
-    await subscribe(eveNoTenant);
+    await subscribe(eveNoTenant, 1, "Memo");
     const bob = await r.client({ sessionToken: "t-bob", tenantId: "globex" });
     await bob.nextOf("connected");
-    await subscribe(bob);
+    await subscribe(bob, 1, "Memo");
 
-    await r.lq.publish("create", "Note", note("s1", { ACL: { "tenant:acme": { r: true } } }));
+    await r.lq.publish("create", "Memo", note("s1", { ACL: { "tenant:acme": { r: true } } }));
     assertEquals((await ana.nextOf("create")).object.objectId, "s1");
     assertEquals((await eveAcme.nextOf("create")).object.objectId, "s1");
     assert(await eveNoTenant.silent(), "a member that chose no customer holds no tenant:<id>");
@@ -233,9 +245,17 @@ Deno.test("livequery keys: data:subscribe opens subscriptions without a session,
     assertEquals((await agent.nextOf("create")).object.objectId, "a1");
     await r.lq.publish("create", "Note", note("a2", { tenantId: "globex" }));
     assert(await agent.silent(), "a key never hears another customer's objects");
-    await r.lq.publish("create", "Note", note("a3", { ACL: { ana: { r: true } } }));
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("a3", { tenantId: "acme", ACL: { ana: { r: true } } }),
+    );
     assert(await agent.silent(), "nor objects whose ACL does not name it");
-    await r.lq.publish("create", "Note", note("a4", { ACL: { "tenant:acme": { r: true } } }));
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("a4", { tenantId: "acme", ACL: { "tenant:acme": { r: true } } }),
+    );
     assertEquals((await agent.nextOf("create")).object.objectId, "a4");
 
     // A key cannot name another customer.
@@ -252,6 +272,13 @@ Deno.test("livequery keys: data:subscribe opens subscriptions without a session,
 Deno.test("livequery keys: a key without data:subscribe, or no credential, cannot subscribe", async () => {
   const r = rig();
   try {
+    // data:subscribe alone reads nothing: it needs data:read too.
+    const subOnly = await r.client({}, "&key=subOnly");
+    await subOnly.nextOf("connected");
+    const e0 = await subscribe(subOnly);
+    assertEquals([e0.op, e0.code], ["error", 119]);
+    assert(String(e0.error).includes("data:read"));
+    await subOnly.close();
     const reader = await r.client({}, "&key=reader");
     await reader.nextOf("connected");
     const err = await subscribe(reader);
@@ -410,6 +437,122 @@ Deno.test("livequery tenants: without the multiTenant piece, tenantId is an ordi
     assert(await ana.silent(), "and nobody holds tenant:<id>");
     await ana.close();
   } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery tenants: a class not declared tenant-scoped keeps the ACL as its only filter", async () => {
+  const r = rig();
+  try {
+    const ana = await r.client({ sessionToken: "t-ana", tenantId: "acme" });
+    await ana.nextOf("connected");
+    await subscribe(ana, 1, "Memo");
+    const bob = await r.client({ sessionToken: "t-bob" });
+    await bob.nextOf("connected");
+    await subscribe(bob, 1, "Memo");
+    // A field named tenantId means nothing in Memo: the public ACL lets both see it, as before customers.
+    await r.lq.publish(
+      "create",
+      "Memo",
+      note("p1", { tenantId: "globex", ACL: { "*": { r: true } } }),
+    );
+    assertEquals((await ana.nextOf("create")).object.objectId, "p1");
+    assertEquals((await bob.nextOf("create")).object.objectId, "p1");
+    // And in the tenant-scoped Note, a subscriber without a customer still hears objects without one.
+    await subscribe(bob, 2, "Note");
+    await r.lq.publish("create", "Note", note("p2", { ACL: { "*": { r: true } } }));
+    assertEquals((await bob.nextOf("create")).object.objectId, "p2");
+    await Promise.all([ana.close(), bob.close()]);
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery tenants: a customer suspended since closes its sockets at the recheck, key-only ones too", async () => {
+  const tenants: Record<string, { status: string }> = { acme: { status: "active" } };
+  const r = rig({
+    limits: { sessionRecheckMs: 50 },
+    tenants: () => ({
+      getTenant: async (t: string) => tenants[t] ?? null,
+      memberRole: async (t: string, u: string) => (t === "acme" && u === "ana" ? "owner" : null),
+    }),
+  });
+  try {
+    const agent = await r.client({}, "&key=agent");
+    await agent.nextOf("connected");
+    await subscribe(agent);
+    const ana = await r.client({ sessionToken: "t-ana", tenantId: "acme" });
+    await ana.nextOf("connected");
+    await subscribe(ana);
+    tenants.acme.status = "suspended";
+    assertEquals((await agent.nextOf("error", 3000)).code, 119);
+    assertEquals((await agent.closed).code, 4003);
+    assertEquals((await ana.nextOf("error", 3000)).code, 119);
+    assertEquals((await ana.closed).code, 4003);
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("livequery tenants: the operator watches a customer when it asks, audited; not a superadmin is refused", async () => {
+  const supers = new Set(["bob"]);
+  const r = rig({
+    limits: { sessionRecheckMs: 50 },
+    isOperator: async (u: string) => supers.has(u),
+  });
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (l: string) => void lines.push(l);
+  try {
+    // eve is no superadmin: refused, and audited.
+    const eve = await r.client({ sessionToken: "t-eve", tenantId: "frozen", actAsOperator: true });
+    assertEquals((await eve.nextOf("error")).code, 119);
+    const notMember = await r.client({
+      sessionToken: "t-ana",
+      tenantId: "globex",
+      actAsOperator: true,
+    });
+    assertEquals((await notMember.nextOf("error")).code, 119);
+    assertEquals((await notMember.closed).code, 4003);
+    // Without asking, bob (superadmin, not a member of acme) is refused as before.
+    const plain = await r.client({ sessionToken: "t-bob", tenantId: "acme" });
+    assertEquals((await plain.nextOf("error")).code, 119);
+    const op = await r.client({ sessionToken: "t-bob", tenantId: "acme", actAsOperator: true });
+    await op.nextOf("connected");
+    assertEquals((await subscribe(op)).op, "subscribed");
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("op1", { tenantId: "acme", ACL: { "*": { r: true } } }),
+    );
+    assertEquals((await op.nextOf("create")).object.objectId, "op1");
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("op2", { tenantId: "globex", ACL: { "*": { r: true } } }),
+    );
+    assert(await op.silent(), "only the customer it watches");
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("op3", { tenantId: "acme", ACL: { "tenant:acme": { r: true } } }),
+    );
+    assert(await op.silent(), "the operator does not hold the customer's tenant:<id>");
+    const audit = lines.map((l) => {
+      try {
+        return JSON.parse(l);
+      } catch {
+        return null;
+      }
+    }).filter((j) => j?.["event.action"] === "tenant.act_as_operator");
+    assert(audit.some((a) => a["user.id"] === "bob" && a["event.outcome"] === "success"));
+    assert(audit.some((a) => a["user.id"] === "ana" && a["event.outcome"] === "failure"));
+    // No longer superadmin: closed at the recheck.
+    supers.delete("bob");
+    assertEquals((await op.nextOf("error", 3000)).code, 119);
+    assertEquals((await op.closed).code, 4003);
+  } finally {
+    console.log = log;
     await r.stop();
   }
 });

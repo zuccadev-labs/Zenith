@@ -14,6 +14,7 @@
  * multiTenant piece nobody holds one (nothing sets `tenantRole`), so such entries grant nothing: fail closed.
  */
 import type { ZenithPrincipal } from "../core/types.ts";
+import { ZenithError, ZenithErrorCode } from "../core/errors.ts";
 
 /** A customer's id, as the multiTenant piece accepts it (tenant.trait.ts). */
 export const TENANT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -43,4 +44,38 @@ export function tenantMemberOf(
       : undefined;
   }
   return undefined;
+}
+
+/**
+ * The `tenantId` of a write to a class declared tenant-scoped (`defineSchema(…, { tenantScoped: true })`), checked
+ * against the customer of the request that writes (`requestTenant`). The master key may write any; anyone else:
+ *
+ * - on create, an absent `tenantId` becomes the request's customer, and a different one is refused (119);
+ * - on update, a `tenantId` in the change (a value or `{__op: "Delete"}`) must be the request's customer (119).
+ *
+ * A request without a customer cannot write one. Other classes are untouched: `tenantId` is a field like any other.
+ * Changes `data` in place.
+ */
+export function stampTenant(
+  data: Record<string, unknown>,
+  opts: { create: boolean; requestTenant?: string; master: boolean },
+): void {
+  const has = Object.hasOwn(data, "tenantId") && data.tenantId !== undefined;
+  if (opts.master) {
+    if (opts.create && !has && opts.requestTenant) data.tenantId = opts.requestTenant;
+    return;
+  }
+  if (!has) {
+    if (opts.create && opts.requestTenant) data.tenantId = opts.requestTenant;
+    return;
+  }
+  if (typeof data.tenantId !== "string" || data.tenantId !== opts.requestTenant) {
+    throw new ZenithError(
+      ZenithErrorCode.OPERATION_FORBIDDEN,
+      opts.requestTenant
+        ? `tenantId must be this request's customer (${opts.requestTenant}).`
+        : "tenantId needs a request of that customer (Zen-Tenant-Id).",
+      403,
+    );
+  }
 }

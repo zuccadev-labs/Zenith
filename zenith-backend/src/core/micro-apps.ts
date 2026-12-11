@@ -47,6 +47,17 @@ export function ownerRoles(): Set<string> {
   return out;
 }
 
+/** The micro-app whose `functions` (a prefix or the exact names) claim the Cloud Code function `name`, if any. */
+export function appOfFunction(name: string): MicroApp | undefined {
+  for (const app of MICRO_APPS.values()) {
+    const f = app.functions;
+    if (typeof f === "string" ? name.startsWith(f) : Array.isArray(f) && f.includes(name)) {
+      return app;
+    }
+  }
+  return undefined;
+}
+
 /** A user's role in a customer as `app` names it: its `tenantRoles` entry, or the role itself. */
 export function translateTenantRole(app: MicroApp | undefined, role: string): string {
   const map = app?.tenantRoles;

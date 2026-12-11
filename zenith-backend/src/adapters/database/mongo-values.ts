@@ -75,6 +75,30 @@ const isBarePointer = (v: Doc): boolean =>
   v.__type === "Pointer" && typeof v.className === "string" && typeof v.objectId === "string" &&
   Object.keys(v).length === 3;
 
+const POINTER_ORDERS = [
+  ["__type", "className", "objectId"],
+  ["__type", "objectId", "className"],
+  ["className", "__type", "objectId"],
+  ["className", "objectId", "__type"],
+  ["objectId", "__type", "className"],
+  ["objectId", "className", "__type"],
+] as const;
+
+/**
+ * A pointer in every key order. Before pointers were stored in one order (`__type`, `className`, `objectId`), Cloud
+ * Code could store them in any; a query or a `Remove` matches all of them, so no stored document is stranded.
+ */
+export function pointerForms(v: Doc): Doc[] {
+  return POINTER_ORDERS.map((order) => Object.fromEntries(order.map((k) => [k, v[k]])));
+}
+
+/** Whether `v` is a bare Parse Pointer (`__type`, `className`, `objectId` and nothing else). */
+export const isPointerValue = (v: unknown): v is Doc => isPlain(v) && isBarePointer(v);
+
+/** A query value: a bare pointer is every order of it, anything else one stored value. */
+const queryForms = (v: unknown, one: (x: unknown) => unknown): unknown[] =>
+  isPointerValue(v) ? pointerForms(v) : [one(v)];
+
 /**
  * A value as MongoDB stores it: Parse Dates become dates, GeoPoints GeoJSON points, and a Pointer always has its keys
  * in the order the Parse SDKs send them (`__type`, `className`, `objectId`): MongoDB compares embedded documents
@@ -176,6 +200,7 @@ const polygon = (ring: [number, number][]) => {
  */
 function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
   const value = (v: unknown) => key === "objectId" ? idValue(v) : storedField(key, v);
+  if (isPointerValue(cond)) return { $in: pointerForms(cond) };
   if (!isPlain(cond) || !Object.keys(cond).some((k) => k.startsWith("$"))) return value(cond);
   const out: Doc = {};
   for (const [op, v] of Object.entries(cond)) {
@@ -227,6 +252,11 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
       out[op] = v;
     } else if (key === "objectId" && ID_OPS.has(op)) {
       out[op] = Array.isArray(v) ? v.map(idValue) : idValue(v);
+    } else if ((op === "$in" || op === "$nin") && Array.isArray(v)) {
+      out[op] = v.flatMap((x) => queryForms(x, value));
+    } else if ((op === "$eq" || op === "$ne") && isPointerValue(v)) {
+      // Equal to any order of the pointer (not equal to all of them).
+      out[op === "$eq" ? "$in" : "$nin"] = pointerForms(v);
     } else {
       out[op] = Array.isArray(v) ? v.map(value) : value(v);
     }

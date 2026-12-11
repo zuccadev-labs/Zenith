@@ -137,25 +137,56 @@ Las reglas protegen al cliente de sí mismo:
 
 ### Los miembros de un cliente
 
-Con la misma key con `tenant:admin`, el cliente gestiona quién es de los suyos:
+Con la misma key con `tenant:admin`, el cliente gestiona quién es de los suyos. Nunca añade a un usuario por su
+cuenta: lo invita por su email, y el usuario decide.
 
-| Ruta                              | Qué hace                                                                          |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| `GET /t/acme/members`             | Lista sus miembros: `userId`, `role`, `username` y `email`                        |
-| `POST /t/acme/members`            | Añade un usuario que ya existe, por `userId` o por `email`, con `role` (`member`) |
-| `PUT /t/acme/members/<userId>`    | Le cambia el `role`                                                               |
-| `DELETE /t/acme/members/<userId>` | Lo quita; sus conexiones de LiveQuery en `acme` se cierran al momento             |
+| Ruta                                        | Qué hace                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /t/acme/members`                       | Lista sus miembros: `userId` y `role`; `username` y `email` de quien aceptó |
+| `POST /t/acme/members`                      | Invita a un `email` con un `role` (`member`): 202 con `invitationId`        |
+| `GET /t/acme/invitations`                   | Lista las invitaciones pendientes                                           |
+| `DELETE /t/acme/invitations/<invitationId>` | Revoca una invitación                                                       |
+| `PUT /t/acme/members/<userId>`              | Le cambia el `role`                                                         |
+| `DELETE /t/acme/members/<userId>`           | Lo quita; sus conexiones de LiveQuery en `acme` se cierran al momento       |
 
-- Solo ve y toca las filas de su cliente: un miembro de otro responde 404, y una key de otro cliente, 403.
-- Un usuario que no existe responde 404; uno que ya es miembro, 409. El rol lleva letras, dígitos, `-` y `_`.
+El usuario invitado, con su propia sesión (una API key no sirve):
+
+| Ruta                                                  | Qué hace                                                   |
+| ----------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /zen/tenant-invitations`                         | Sus invitaciones pendientes, con `tenantId` y `tenantName` |
+| `POST /zen/tenant-invitations/<invitationId>/accept`  | Entra en el cliente con el `role` de la invitación         |
+| `POST /zen/tenant-invitations/<invitationId>/decline` | La rechaza                                                 |
+
+- **La misma respuesta siempre.** `POST /t/acme/members` responde 202 tanto si hay una cuenta con ese email como si
+  no, y tanto si ya es miembro como si no: el cliente no averigua quién tiene cuenta en el servidor.
+- **Solo con el email verificado.** La invitación se acepta con una sesión cuyo email es el invitado y tiene
+  `emailVerified: true`; si no, `GET /zen/tenant-invitations` devuelve `{ results: [], emailVerified: false }` y
+  aceptar responde 403. La invitación de otro responde 404.
+- **Caducan a los 7 días**, sirven una sola vez (dos aceptaciones a la vez: una entra, la otra recibe 404) y dejan de
+  valer si se revoca la key que la mandó o el cliente está suspendido. Una invitación nueva al mismo email sustituye
+  a la pendiente.
+- **Topes por cliente:** 100 invitaciones pendientes y 30 por hora en cada réplica; pasado el tope, 429 (código
+  155).
+- **Lo que ve el cliente de sus miembros:** `username` y `email` solo de quienes entraron aceptando una invitación.
+  De los demás, `userId` y `role`.
+- **La master key** sigue pudiendo añadir a un usuario directamente con `POST /t/acme/members` y `userId` (para las
+  herramientas del operador). Una key del cliente que manda `userId` recibe 400.
+- Solo ve y toca las filas de su cliente: un miembro de otro responde 404, y una key de otro cliente, 403. El rol
+  lleva letras, dígitos, `-` y `_`.
 - Si una micro-app declara `ownerRoles` (`Zen.Apps.define({ id: "crm", ownerRoles: ["owner"] })`), el último miembro
-  con uno de esos roles no se puede quitar ni bajar de rol (409), para que el cliente no se quede sin dueño.
-- Cada cambio, y cada intento rechazado, deja una línea `tenant.member.add`, `tenant.member.role` o
-  `tenant.member.remove` (`event.dataset: zenith.tenant`) con la key, el cliente y el usuario; nunca el email.
+  con uno de esos roles no se puede quitar ni bajar de rol (409), para que el cliente no se quede sin dueño. Se
+  comprueba otra vez después de escribir: si dos administradores lo intentan a la vez, se deshace (409) y el cliente
+  conserva un dueño.
+- **Auditoría** (`event.dataset: zenith.tenant`): cada lectura, cambio y rechazo deja una línea con la key, el
+  cliente y el usuario: `tenant.member.list`, `tenant.member.invite` (con `zenith.role`),
+  `tenant.member.invitations`, `tenant.member.revoke_invitation`, `tenant.member.add`, `tenant.member.role` (con
+  `zenith.role.from` y `zenith.role.to`), `tenant.member.remove` (con `zenith.role`), y del usuario
+  `tenant.invitation.accept` y `tenant.invitation.decline`. El email nunca aparece: solo su SHA-256
+  (`zenith.email_sha256`), también en las invitaciones rechazadas.
 
-:::caution
-Añadir por `email` le dice al administrador del cliente si existe una cuenta con ese email en el servidor (404 o
-201). Queda en el log de auditoría; si no lo quieres, añade por `userId` desde tu propio flujo de invitación.
+:::note
+Las rutas del usuario no llevan `Zen-Tenant-Id`: con esa cabecera, la compuerta del cliente comprobaría que ya es
+miembro y respondería 403. El SDK la manda si llamaste a `Zenith.setTenant`; usa `setTenant(null)` antes de aceptar.
 :::
 
 `metadata` es tuyo y de tus micro-apps. Zenith no lo interpreta, y Cloud Code lo recibe en `request.principal`.
@@ -188,8 +219,13 @@ await Zen.DB.insert("Plan", { tenantId: "acme", title: "Q1", ACL: { "tenant:acme
 
 - La entrada la tienen los miembros que actúan en ese cliente y sus keys
   ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)); vale también en el CLP de una clase.
-- En LiveQuery, un objeto con `tenantId` solo llega a las conexiones de ese cliente, y al quitar a un miembro sus
-  conexiones se cierran ([LiveQuery](./08-livequery.md#clientes)).
+- Declara la clase como del cliente con `Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`. Entonces una
+  escritura desde la petición de un cliente lleva su `tenantId` aunque no lo mande, y no puede nombrar otro ni
+  quitarlo (119), por `/classes` y por `Zen.DB`. La master key, `useMasterKey` y el código fuera de una petición (un
+  job) escriben cualquiera.
+- En LiveQuery, un objeto de una clase así solo llega a las conexiones de su cliente, y al quitar a un miembro sus
+  conexiones se cierran ([LiveQuery](./08-livequery.md#clientes)). En las demás clases, `tenantId` es un campo más y
+  solo filtra el ACL.
 - Las micro-apps se avisan entre ellas con `Zen.Events`, en el mismo cliente, y a un usuario con
   `Zen.Notifications` ([Cloud Code](./07-cloud-code.md#eventos-entre-micro-apps-zenevents)).
 

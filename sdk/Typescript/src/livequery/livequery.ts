@@ -128,10 +128,16 @@ export class ZenithLiveQueryClient {
       }
     };
 
-    this._ws.onclose = () => {
+    this._ws.onclose = (evt?: CloseEvent) => {
       this._isConnected = false;
       // Notify all subs
       this._subscriptions.forEach(sub => sub._emitLifecycle("close"));
+      // The server refused this session or customer (4001: session ended, 4003: not allowed here): reconnecting
+      // with the same credentials would be refused again, in a loop. The next subscribe() opens a new socket.
+      if (evt && (evt.code === 4001 || evt.code === 4003)) {
+        this._ws = null;
+        return;
+      }
       // Exponential backoff reconnect
       setTimeout(() => {
         this._reconnectDelay = Math.min(this._reconnectDelay * 2, 30_000);

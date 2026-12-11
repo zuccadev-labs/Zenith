@@ -208,6 +208,119 @@ Deno.test("Zen.Events: durable events are queue jobs; the worker runs every hand
   );
 });
 
+Deno.test("Zen.Events: a durable event's handlers run with the rights its emitter has now, not at emit time", async () => {
+  const jobs: any[] = [];
+  const members = new Map([["acme:ana", "admin"]]);
+  const roles = new Map<string, string[]>([["ana", ["staff"]]]);
+  const keysActive = new Set(["k1"]);
+  const tenants: Record<string, { status: string }> = { acme: { status: "active" } };
+  const { ev } = events({
+    queue: { enqueue: async (_t: string, data: unknown) => void jobs.push(structuredClone(data)) },
+    tenantManager: {
+      getTenant: async (t: string) => tenants[t] ?? null,
+      memberRole: async (t: string, u: string) => members.get(`${t}:${u}`) ?? null,
+    },
+    authentication: { resolveUserRoles: async (u: string) => roles.get(u) ?? [] },
+    "api-key-manager": () => ({ isActive: async (id: string) => keysActive.has(id) }),
+  });
+  const seen: any[] = [];
+  ev.on("orders.order.placed", (e) => {
+    const ctx = zenithContext.getStore();
+    seen.push({ principal: e.principal, ctxPrincipal: ctx?.principal, roles: ctx?.auth?.roles });
+  });
+  const user = {
+    kind: "user",
+    userId: "ana",
+    roles: ["staff", "admin"],
+    tenantId: "acme",
+    tenantRole: "admin",
+    tenantRoleRaw: "admin",
+  };
+  await inRequest(
+    { tenantId: "acme", auth: { userId: "ana", roles: ["staff", "admin"] }, principal: user },
+    () => ev.emit("orders.order.placed", {}, { durable: true }),
+  );
+  // Since: ana left acme and lost the admin role.
+  members.delete("acme:ana");
+  await ev.runStored(jobs[0]);
+  assertEquals(seen[0].roles, ["staff"], "roles come from _Role again");
+  assertEquals(seen[0].ctxPrincipal.tenantRole, undefined, "no tenant:<id> for a former member");
+  assertEquals(seen[0].ctxPrincipal.tenantId, undefined);
+  assertEquals(seen[0].principal.roles, ["staff"]);
+  // A member still: the role it has now.
+  members.set("acme:ana", "viewer");
+  await ev.runStored(jobs[0]);
+  assertEquals([seen[1].ctxPrincipal.tenantId, seen[1].ctxPrincipal.tenantRole], [
+    "acme",
+    "viewer",
+  ]);
+  // A key revoked since: its principal is dropped.
+  await inRequest(
+    {
+      tenantId: "acme",
+      principal: { kind: "apiKey", keyId: "k1", tenantId: "acme", scopes: [], metadata: {} },
+    },
+    () => ev.emit("orders.order.placed", {}, { durable: true }),
+  );
+  keysActive.delete("k1");
+  await ev.runStored(jobs[1]);
+  assertEquals(seen[2].ctxPrincipal, undefined, "a revoked key's principal is gone");
+  // An operator who is no longer superadmin loses the operator mark.
+  await inRequest(
+    {
+      tenantId: "acme",
+      principal: { kind: "user", userId: "op", roles: [], tenantId: "acme", operator: true },
+    },
+    () => ev.emit("orders.order.placed", {}, { durable: true }),
+  );
+  await ev.runStored(jobs[2]);
+  assertEquals(seen[3].ctxPrincipal.operator, undefined);
+  // A customer suspended since: the job fails with the reason, and nothing runs.
+  tenants.acme.status = "suspended";
+  await assertRejects(() => ev.runStored(jobs[0]), Error, "suspended");
+  assertEquals(seen.length, 4);
+});
+
+Deno.test("Zen.Events: a micro-app's code emits only its own names, and the event says which app", async () => {
+  const { ev } = events();
+  const seen: ZenEvent[] = [];
+  ev.on("inventory.item.low", (e) => void seen.push(e));
+  const refused = await inRequest(
+    { microApp: "crm" },
+    () => ev.emit("inventory.item.low", {}).then(() => null, (e) => e),
+  );
+  assertEquals((refused as ZenithError).code, 119, "crm cannot emit inventory's events");
+  await inRequest({ microApp: "inventory" }, () => ev.emit("inventory.item.low", {}));
+  await ev.idle();
+  assertEquals(seen.map((e) => e.app), ["inventory"]);
+  // Code of no micro-app (platform code) is not restricted.
+  await ev.emit("inventory.item.low", {});
+  await ev.idle();
+  assertEquals(seen.length, 2);
+  assertEquals(seen[1].app, undefined);
+});
+
+Deno.test("Zen.Events: a micro-app's Cloud function runs as that app (Zen.Cloud.run)", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "crm", functions: "crm_" });
+  try {
+    let app: string | undefined;
+    Zen.Cloud.define("crm_probe", () => {
+      app = zenithContext.getStore()?.microApp;
+      return Zen.Events.emit("inventory.item.low", {}).then(() => "emitted", (e) => e.code);
+    });
+    const r = await inRequest(
+      { masterKey: true },
+      () => Zen.Cloud.run("crm_probe", {}, { master: true } as never),
+    );
+    assertEquals(app, "crm");
+    assertEquals(r, 119);
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
 Deno.test("Zen.Events: the namespace is on Zen, backed by the engine's instance", async () => {
   let got: unknown;
   const off = Zen.Events.on("test.zen.events", (e) => void (got = e.payload));
@@ -254,9 +367,34 @@ Deno.test("Zen.Notifications: stores and streams at once; in a customer's reques
   );
   assertEquals((refused as ZenithError).code, 119, "bob is not a member of acme");
   assertEquals((n.db.rows.Notification ?? []).length, 1, "nothing stored for him");
-  // Outside a customer's request (a job, the server), any user.
-  const out = await n.api.send("bob", { body: "hi" });
+  // Without a customer, with customers on: only when the code says it means any user, and audited.
+  const noTenant = await n.api.send("bob", { body: "hi" }).then(() => null, (e) => e);
+  assertEquals((noTenant as ZenithError).code, 119, "no customer and no anyUser: refused");
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (l: string) => void lines.push(l);
+  let out: Record<string, unknown>;
+  try {
+    out = await n.api.send("bob", { body: "hi", anyUser: true });
+  } finally {
+    console.log = log;
+  }
   assertEquals(out.tenantId, undefined);
+  const audit = lines.map((l) => JSON.parse(l)).find((j) =>
+    j["event.action"] === "notifications.send_any_user"
+  );
+  assertEquals(audit?.["user.target.id"], "bob", "the send to any user is audited");
+});
+
+Deno.test("Zen.Notifications: without the multiTenant piece, any user as before (no anyUser needed)", async () => {
+  const db = fakeDb();
+  // deno-lint-ignore no-explicit-any
+  const traits: Record<string, any> = { db };
+  Object.assign(traits, (NotificationsTrait as any).create({ traits }));
+  const api = createZenNotifications({
+    engine: () => ({ notifications: traits.notifications }) as never,
+  });
+  assertEquals((await api.send("bob", { body: "hi" })).userId, "bob");
 });
 
 Deno.test("Zen.Notifications: validation — body, lengths, type and links a client may open", async () => {
@@ -273,12 +411,26 @@ Deno.test("Zen.Notifications: validation — body, lengths, type and links a cli
     ["ana", { body: "x", link: "//evil.test/x" }],
     ["ana", { body: "x", link: "data:text/html,hi" }],
     ["ana", { body: "x", link: "/\\evil.test" }],
+    ["ana", { body: "x", link: "http:evil.test" }],
+    ["ana", { body: "x", link: "https:/evil.test" }],
+    ["ana", { body: "x", link: "https:/\\evil.test" }],
+    ["ana", { body: "x", link: "java\tscript:alert(1)" }],
+    ["ana", { body: "x", link: "/ok\u0000" }],
+    ["ana", { body: "x", link: "/a b" }],
+    ["ana", { body: "x", link: "\u0001https://evil.test" }],
+    ["ana", { body: "x", link: "/\t/evil.test" }],
+    ["ana", { body: "x", link: "https:///evil.test" }],
   ];
   for (const [userId, draft] of bad) {
-    await assertRejects(() => n.api.send(userId, draft as never), ZenithError);
+    await assertRejects(
+      () => n.api.send(userId, { ...(draft as object), anyUser: true } as never),
+      ZenithError,
+      undefined,
+      JSON.stringify(draft),
+    );
   }
   for (const link of ["/orders/42", "https://app.test/x", "http://localhost:3000/y"]) {
-    assertEquals((await n.api.send("ana", { body: "x", link })).link, link);
+    assertEquals((await n.api.send("ana", { body: "x", link, anyUser: true })).link, link);
   }
 });
 

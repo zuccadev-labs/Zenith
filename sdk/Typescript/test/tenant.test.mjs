@@ -78,3 +78,37 @@ test("LiveQuery sends the customer in connect", async () => {
     globalThis.WebSocket = Original;
   }
 });
+
+test("LiveQuery does not reconnect by itself after a 4003 or 4001 close", async () => {
+  const { LiveQueryClient } = await import("../dist/index.js");
+  let opened = 0;
+  const sockets = [];
+  const Original = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    readyState = 0;
+    constructor() {
+      opened++;
+      sockets.push(this);
+    }
+    send() {}
+    close() {}
+  };
+  try {
+    Zenith.initialize({ appId: "t", serverURL: "http://zenith.invalid" });
+    for (const code of [4003, 4001]) {
+      const before = opened;
+      LiveQueryClient.open();
+      const ws = sockets[sockets.length - 1];
+      ws.readyState = 3;
+      ws.onclose?.({ code });
+      await new Promise((r) => setTimeout(r, 1200));
+      assert.equal(opened, before + 1, `no reconnect after ${code}`);
+    }
+  } finally {
+    globalThis.WebSocket = Original;
+  }
+});

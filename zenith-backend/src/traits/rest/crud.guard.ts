@@ -48,7 +48,8 @@ const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 /** A dotted path into nested objects, as in Parse queries and `order`. */
 const FIELD_PATH = /^[A-Za-z][A-Za-z0-9_]{0,127}(\.[A-Za-z0-9_]{1,128}){0,7}$/;
-const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+/** A role name as Parse accepts it: letters, digits, `_`, `-` and spaces. */
+const ROLE_NAME = /^[A-Za-z0-9_\- ]{1,128}$/;
 const SERVER_FIELDS = new Set(["objectId", "createdAt", "updatedAt"]);
 
 export const MAX_LIMIT = 1000;
@@ -349,6 +350,31 @@ export function normalizeAcl(acl: unknown): Acl {
       }
       if (v) e[k[0] as "r" | "w"] = true;
     }
+    if (e.r || e.w) out[who] = e;
+  }
+  return out;
+}
+
+/**
+ * An ACL from Cloud Code (`Zen.DB`), read as Parse Server reads one: an entry is any key (a user id, `role:<name>`,
+ * `tenant:<id>`, `*`), a permission grants only with `true` under `read`/`write` (or the stored `r`/`w`), and
+ * anything else in it grants nothing. Refused (123) only what Parse refuses or cannot be stored: a non-object, the
+ * SDK's `*unresolved` placeholder, and keys that are empty, start with `$` or hold a `.`.
+ */
+export function normalizeCloudAcl(acl: unknown): Acl {
+  if (!acl || typeof acl !== "object" || Array.isArray(acl)) {
+    throw fail(ZenithErrorCode.INVALID_ACL, "ACL must be an object.");
+  }
+  const out: Acl = {};
+  for (const [who, perm] of Object.entries(acl as Doc)) {
+    if (!who || who === "*unresolved" || who.startsWith("$") || who.includes(".")) {
+      throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
+    }
+    if (!perm || typeof perm !== "object" || Array.isArray(perm)) continue;
+    const p = perm as Doc;
+    const e: { r?: true; w?: true } = {};
+    if (p.read === true || p.r === true) e.r = true;
+    if (p.write === true || p.w === true) e.w = true;
     if (e.r || e.w) out[who] = e;
   }
   return out;

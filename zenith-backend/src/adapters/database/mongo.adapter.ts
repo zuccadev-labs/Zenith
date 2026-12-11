@@ -14,8 +14,10 @@ import {
   fromStoredDoc,
   GeoQueryError,
   isMissingGeoIndex,
+  isPointerValue,
   mongoFilter,
   nearFields,
+  pointerForms,
   storedField,
   TIMESTAMPS,
   toId,
@@ -123,7 +125,10 @@ export function createMongoAdapter(
             $addToSet[key] = { $each: toStored(val.objects) };
             break;
           case "Remove":
-            $pullAll[key] = toStored(val.objects);
+            // Every key order of a pointer: one stored before pointers had a single order is removed too.
+            $pullAll[key] = (Array.isArray(val.objects) ? val.objects : []).flatMap((o: unknown) =>
+              isPointerValue(o) ? pointerForms(o) : [toStored(o)]
+            );
             break;
           case "Delete":
             $unset[key] = "";

@@ -10,49 +10,80 @@
 
 ### Added
 
-- `/t/:tenantId/members` (multiTenant): a customer's admin (its key with scope `tenant:admin`, or the master key)
-  lists its members, adds an existing user by `userId` or `email` (404 if none, 409 if already a member), changes a
-  member's `role` and removes one. Only that customer's rows (another's member is a 404). A micro-app's new
-  `ownerRoles` (`Zen.Apps.define({ ownerRoles: ["owner"] })`) keeps the last member holding one of those roles (409
-  on removing or demoting it). Every change and every refusal is audited (`tenant.member.add|role|remove`,
-  `event.dataset: zenith.tenant`), never with the email looked up.
+- `/t/:tenantId/members` and `/t/:tenantId/invitations` (multiTenant), for a customer's admin (its key with scope
+  `tenant:admin`, or the master key). A customer never adds a user by itself: `POST /t/:tenantId/members` with
+  `{ email, role }` creates an invitation and always answers 202 with its id, whether an account has that email or
+  not and whether it is already a member. The user accepts or declines it with its own session through
+  `/zen/tenant-invitations` (list, `/:invitationId/accept`, `/:invitationId/decline`), only when its email is
+  verified and equals the invited one. Invitations expire after 7 days, are used once (claimed with a conditional
+  write), can be revoked, stop working when the key that sent them is revoked or the customer is suspended, and are
+  capped per customer (100 pending, 30 per hour per replica; 429/155). The list of members shows `username` and
+  `email` only of members who joined by accepting. Changing a role, removing a member and listing are also there;
+  the master key may still add a user directly by `userId`. A micro-app's new `ownerRoles`
+  (`Zen.Apps.define({ ownerRoles: ["owner"] })`) keeps the last member holding one of those roles: counted without
+  a cap and checked again after the write, which is undone (409) when two admins demote or remove the last owners at
+  once. Every read, change and refusal is audited (`tenant.member.*`, `tenant.invitation.*`,
+  `event.dataset: zenith.tenant`): the role on add and remove, `from`/`to` on a role change, and emails only as their
+  SHA-256.
 - ACL and CLP entries `tenant:<id>`: the members of that customer. Held by a user acting in that customer
   (`Zen-Tenant-Id`) whose `_TenantMember` row the tenant gate found, and by that customer's API keys; never by the
   anonymous, a key of no customer, the operator acting as one, or a member acting in another customer. Applied by
   `/classes`, `Zen.DB` and LiveQuery. Without the multiTenant piece nobody holds one.
+- `Zen.Cloud.defineSchema(…, { tenantScoped: true })`: each object belongs to the customer in its `tenantId`. Writes
+  from a customer's request (`/classes` and `Zen.DB`) get that customer's id when they send none and cannot name,
+  change or remove another (119); a request without a customer cannot write one. The master key, `useMasterKey` and
+  code outside a request write any.
 - LiveQuery and customers: a connection belongs to its upgrade request's customer or to the one `connect` names
   (`tenantId`, checked: member, the key's own customer, existing and active; otherwise `error` 119/101 and close
-  4003). With the multiTenant piece, an object with a `tenantId` field reaches only that customer's subscribers (the
-  master key without a chosen customer sees all). Removing a member (`/t/:tenantId/members` or
+  4003). In a class declared `tenantScoped`, an object reaches only its customer's connections (one without
+  `tenantId`, only connections without a customer; the master key without a chosen customer sees all); other
+  classes keep the ACL as their only filter, as before. Removing a member (`/t/:tenantId/members` or
   `/tenants/:tenantId/members`) publishes a `_TenantMember` delete through the fan-out, which closes the member's
-  sockets in that customer and drops its subscriptions in others' connections; the session recheck also drops
-  members who left.
+  sockets in that customer and drops its subscriptions in others' connections. The session recheck also drops members
+  who left and closes every socket of a customer suspended or removed since, key-only ones included. A `superadmin`
+  may watch a customer it is not a member of when it asks (`connect` with `actAsOperator: true`, or
+  `Zen-Act-As-Operator: 1` on the upgrade request): audited (`tenant.act_as_operator`), without the customer's
+  `tenant:<id>` entries, and closed at the recheck once it is no longer `superadmin`.
 - API key scope `data:subscribe`: LiveQuery subscriptions with a key in the upgrade request's headers and no user
-  session (agents). `data:*` and `*` cover it, `data:read` does not. The key sees what `/classes` shows a key; a
-  revoked or expired key closes its socket at the session recheck (`ApiKeyManager.isActive`).
+  session (agents), together with `data:read` (one without the other subscribes to nothing). `data:*` and `*` cover
+  both. The key sees what `/classes` shows a key; a revoked or expired key closes its socket at the session recheck
+  (`ApiKeyManager.isActive`).
 - `Zen.Events.emit(name, payload, { durable?, tenantId?, maxAttempts? })` and `Zen.Events.on(name, handler)`: events
   `<app>.<entity>.<action>` between micro-apps. Handlers run after `emit` returns, isolated (one failing is logged and
-  reaches nobody), in the emitter's app, customer, principal and user. In process by default (at most once, this
-  replica); `durable: true` stores a `zen.event` job in the durable queue (at least once, any replica, every handler
-  runs again on a retry: dedupe by `event.id`). A request cannot emit for another customer; nesting stops at 8;
-  payloads are JSON up to 64 KiB.
-- `Zen.Notifications.send(userId, { title, body, link, type?, targetClassName?, targetId? })`: stored in
+  reaches nobody), in the emitter's app, customer, principal and user. Code of a micro-app (its functions and jobs)
+  emits only its own names (119 otherwise), and `event.app` records which app emitted. In process by default (at most
+  once, this replica); `durable: true` stores a `zen.event` job in the durable queue (at least once, any replica,
+  every handler runs again on a retry: dedupe by `event.id`). When a durable event runs, the emitter is checked
+  again: the customer must exist and be active (else the job fails with that reason), roles are read from `_Role`
+  again (directory groups dropped), `tenant:<id>` only for a member still, the operator only while `superadmin`, a key
+  only while active, and an OAuth principal is dropped. A request cannot emit for another customer; nesting stops at
+  8; payloads are JSON up to 64 KiB.
+- `Zen.Notifications.send(userId, { title, body, link, type?, targetClassName?, targetId?, anyUser? })`: stored in
   `Notification` and delivered at once through the notifications piece (SSE stream, engine-push). In a customer's
-  request only to its members (119), and the notification keeps that `tenantId`. `link` is an app path or an
-  http(s) URL.
+  request only to its members (119), and the notification keeps that `tenantId`. With the multiTenant piece, code
+  without a customer must pass `anyUser: true` (119 otherwise), and each such send is audited
+  (`notifications.send_any_user`). `link` is an app path that stays on the app's origin, or a URL written as
+  `http://` or `https://`; control characters, spaces, backslashes, `http:host` and `https:/host` are refused.
 - Client SDK (`@zuccadev-labs/zenith-client`): `LiveQueryClient` sends the chosen customer (`Zenith.setTenant`,
-  `initialize({ tenantId })`) as `tenantId` in `connect`.
+  `initialize({ tenantId })`) as `tenantId` in `connect`, and no longer reconnects by itself after a close with code
+  4001 (session ended, key revoked) or 4003 (not allowed in that customer), which would be refused again in a loop;
+  the next `subscribe()` opens a new socket.
 
 ### Fixed
 
 - `Zen.DB` writes an `ACL` in the Parse shape (`read`/`write`) as the CRUD stores it (`r`/`w`). Before, it was stored
-  as given and then granted nothing. A malformed ACL is now a 123.
+  as given and then granted nothing. It is read as Parse Server reads one: any entry key Parse keeps (role names with
+  spaces, any user id), a permission grants only with `true`, `{ __op: "Delete" }` removes the ACL on an update, and
+  only what Parse refuses or cannot be stored is a 123 (a non-object, `*unresolved`, an empty key, one starting with
+  `$` or holding a `.`).
+- `/classes` accepts ACL entries for role names with spaces (`role:Content Editors`), as Parse does.
 - `Zen.DB.insert` applies Parse operations as Parse does on create (`Increment` → its amount, `Add` → the array) and
   writes `AddRelation`/`RemoveRelation` once the object exists, so a `_Role` created with
   `users: { __op: "AddRelation", … }` gives the role. Before, the operations were stored as literal objects.
-- MongoDB: a `Pointer` is stored with its keys in the SDKs' order (`__type`, `className`, `objectId`). Before, a
-  pointer Cloud Code wrote in another key order never matched an equality or `$in` query on it (MongoDB compares
-  embedded documents key by key).
+- MongoDB: a `Pointer` is stored with its keys in the SDKs' order (`__type`, `className`, `objectId`), and queries on a
+  pointer (equality, `$eq`, `$ne`, `$in`, `$nin`) and `Remove` match all six key orders. Before, a pointer Cloud Code
+  wrote in another key order never matched a query from an SDK. Pointers stored by earlier releases need no
+  migration: they keep matching.
 
 ## [0.3.8] — 2026-12-11
 
