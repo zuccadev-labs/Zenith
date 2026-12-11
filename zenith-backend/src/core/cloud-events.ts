@@ -107,8 +107,16 @@ const refuse = (code: number, message: string) =>
 const safePrincipal = (p: ZenithPrincipal | undefined) => p && p.kind !== "master" ? p : undefined;
 
 export interface ZenEventsAPI {
-  /** Calls `handler` for every event named `name`; returns the function that stops it. */
-  on<T = unknown>(name: string, handler: ZenEventHandler<T>): () => void;
+  /**
+   * Calls `handler` for every event named `name`; returns the function that stops it. The handler runs as the
+   * micro-app whose code registers it; code of no micro-app (a module's top level) may say `{ app }` for a name of
+   * that declared app (`inventory.*` with `{ app: "inventory" }`), and otherwise its handler runs as no app.
+   */
+  on<T = unknown>(
+    name: string,
+    handler: ZenEventHandler<T>,
+    options?: { app?: string },
+  ): () => void;
   /** Emits an event; resolves once it is scheduled (in process) or stored (durable), never after the handlers. */
   emit(
     name: string,
@@ -256,7 +264,7 @@ export function createZenEvents(deps: {
   };
 
   const api: ZenEventsInternals = {
-    on(name, handler) {
+    on(name, handler, options = {}) {
       checkName(name);
       if (typeof handler !== "function") throw new TypeError("Zen.Events.on(name, handler)");
       let set = handlers.get(name);
@@ -265,7 +273,21 @@ export function createZenEvents(deps: {
         throw new Error(`Zen.Events.on: at most ${MAX_HANDLERS_PER_EVENT} handlers for ${name}.`);
       }
       // The registering code's micro-app (a function, job or route of it): the handler runs, and emits, as that app.
-      const app = zenithContext.getStore()?.microApp;
+      const current = zenithContext.getStore()?.microApp;
+      let app = current;
+      if (options.app !== undefined) {
+        const prefix = name.slice(0, name.indexOf("."));
+        if (
+          typeof options.app !== "string" || !MICRO_APPS.has(options.app) ||
+          options.app !== prefix || (current !== undefined && current !== options.app)
+        ) {
+          throw refuse(
+            119,
+            `Zen.Events.on(${name}): { app } names the declared micro-app the event belongs to, from no other app's code.`,
+          );
+        }
+        app = options.app;
+      }
       const h = { fn: handler as ZenEventHandler, ...(app ? { app } : {}) };
       set.add(h);
       return () => {

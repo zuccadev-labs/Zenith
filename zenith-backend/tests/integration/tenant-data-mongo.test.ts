@@ -30,6 +30,8 @@ import { EVENT_JOB_TYPE } from "../../src/core/cloud-events.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
 import { zenithContext } from "../../src/core/context.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { createLiveQueryServer } from "../../src/traits/realtime/livequery.ts";
+import { serve, wsClient } from "./_ws.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -627,6 +629,61 @@ it("mongo - pointers: $all matches any key order; AddUnique keeps one copy whate
         ["__type,className,objectId", "u3"],
       ],
     );
+  }));
+
+it("mongo - Zen.DB update/updateIf publish the whole row: a LiveQuery subscriber who cannot read it hears nothing", () =>
+  withEngine(async (e) => {
+    const cls = `Lq${uid()}`;
+    const users: Record<string, Any> = {
+      "t-ana": { master: false, user: { objectId: "ana", roles: [] } },
+      "t-bob": { master: false, user: { objectId: "bob", roles: [] } },
+    };
+    const lq = createLiveQueryServer({
+      schema: { resolve: async (c: string) => (c === cls ? { className: c } : null) },
+      authenticate: async (t: string) => users[t] ?? null,
+      runTrigger: async () => ({ ran: false }),
+      log: () => {},
+    } as Any);
+    const srv = serve((req) => lq.handleUpgrade(req, { appId: APP } as Any));
+    ZenAppRegistry.set(APP, { db: e.adapter, liveQuery: lq } as Any);
+    const client = async (token: string) => {
+      const c = await wsClient(srv.url(`/livequery?appId=${APP}`));
+      c.send({ op: "connect", applicationId: APP, sessionToken: token });
+      await c.nextOf("connected");
+      c.send({ op: "subscribe", requestId: 1, query: { className: cls, where: {} } });
+      await c.nextOf("subscribed");
+      return c;
+    };
+    try {
+      const ana = await client("t-ana");
+      const bob = await client("t-bob");
+      const acl = { ana: { read: true, write: true } };
+      const obj = await master(() => ZenDB.insert(cls, { title: "a", n: 1, ACL: acl }));
+      assertEquals((await ana.nextOf("create")).object.objectId, obj.objectId);
+      assert(await bob.silent(), "bob cannot read it");
+      // An update: the published object is the row read back (with its ACL), never the partial change.
+      const out = await master(() =>
+        ZenDB.update(cls, obj.objectId, { title: "secret", n: { __op: "Increment", amount: 2 } })
+      );
+      assertEquals([out.title, out.n, out.ACL !== undefined], ["secret", 3, true]);
+      const upd = await ana.nextOf("update");
+      assertEquals([upd.object.title, upd.object.n], ["secret", 3]);
+      assert(await bob.silent(), "no enter for a subscriber who cannot read the object");
+      // updateIf the same.
+      const won = await master(() => ZenDB.updateIf(cls, obj.objectId, { n: 3 }, { title: "s2" }));
+      assertEquals(won.title, "s2");
+      assertEquals((await ana.nextOf("update")).object.title, "s2");
+      assert(await bob.silent());
+      // A delete reaches only those who could read it.
+      await master(() => ZenDB.delete(cls, obj.objectId));
+      assertEquals((await ana.nextOf("delete")).object.objectId, obj.objectId);
+      assert(await bob.silent());
+      await Promise.all([ana.close(), bob.close()]);
+    } finally {
+      ZenAppRegistry.set(APP, { db: e.adapter } as Any);
+      lq.closeAll();
+      await srv.server.shutdown();
+    }
   }));
 
 it("mongo - Zen.DB: _Role.users written with AddRelation (insert and update) gives the role", () =>

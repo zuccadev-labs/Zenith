@@ -1455,6 +1455,16 @@ function publishLiveQuery(
   );
 }
 
+/**
+ * The whole row after a write, read back: what Zen.DB returns and what LiveQuery gets. An adapter's update answers
+ * only the changed fields (no ACL, operations as sent); published as is, a subscriber who cannot read the object
+ * would get them, since an object without an ACL is public. Null when the row is gone.
+ */
+// deno-lint-ignore no-explicit-any
+async function afterWrite(adapter: any, className: string, id: string): Promise<any> {
+  return (await adapter.findOne(className, { where: { objectId: id } })) ?? null;
+}
+
 /** The object before a write, only when LiveQuery needs it for enter/leave/delete events. */
 // deno-lint-ignore no-explicit-any
 async function beforeWrite(
@@ -1897,13 +1907,14 @@ export const ZenDB: ZenDBAPI = {
       if (!await updateInTenant(adapter, className, id, scope, fields)) {
         throw ZenithErrors.notFound(className, id);
       }
-      updated = { objectId: id, ...fields };
     } else {
       updated = await adapter.update(className, id, fields);
     }
     rolesChanged(className);
-    publishLiveQuery(options, "update", className, updated, original);
-    return updated;
+    // The whole row, as /classes does (db.read): never the partial change, which has no ACL.
+    const full = await afterWrite(adapter, className, id);
+    if (full) publishLiveQuery(options, "update", className, full, original);
+    return full ?? updated ?? { objectId: id, ...fields };
   },
 
   /**
@@ -1947,8 +1958,10 @@ export const ZenDB: ZenDBAPI = {
       fields,
     );
     rolesChanged(className);
-    if (updated) publishLiveQuery(options, "update", className, updated, original);
-    return updated;
+    if (!updated) return null;
+    const full = await afterWrite(adapter, className, id);
+    if (full) publishLiveQuery(options, "update", className, full, original);
+    return full ?? updated;
   },
 
   /**
@@ -2214,7 +2227,7 @@ export const zenEventsEngine: ZenEventsInternals = createZenEvents({
  * await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
  */
 export const ZenEvents: ZenEventsAPI = {
-  on: (name, handler) => zenEventsEngine.on(name, handler),
+  on: (name, handler, options) => zenEventsEngine.on(name, handler, options),
   emit: (name, payload, options) => zenEventsEngine.emit(name, payload, options),
 };
 
@@ -2629,6 +2642,18 @@ export const ZenAPI = {
       }
       if (config.security || config.scope) {
         throw new Error(`${where}: an inbound route does not take security or scope`);
+      }
+      // The app whose license and quotas it spends: the one owning its path (Zen.Apps.define routes, declared
+      // before), or the micro-app whose code defines it. Never one it merely names.
+      const owner = appOfPath(config.path)?.id;
+      const defining = zenithContext.getStore()?.microApp;
+      if (config.app !== owner && config.app !== defining) {
+        throw new Error(
+          `${where}: app ${config.app} must own the path (Zen.Apps.define({ id: "${config.app}", routes: [...] }) ` +
+            `before the route) or define the route from its own code${
+              owner ? `; the path belongs to ${owner}` : ""
+            }`,
+        );
       }
       inbound = { app: config.app, tenantFrom: config.tenantFrom };
     }

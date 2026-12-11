@@ -14,7 +14,6 @@ import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { fakeDb } from "./_fake_db.ts";
 
 const APP = "app1";
-const AUDIT_SECRET = "unit-test-master-key-0000000000000000";
 
 async function engine() {
   const db = fakeDb();
@@ -31,7 +30,6 @@ async function engine() {
   };
   Object.assign(traits, (CloudCodeTrait as any).create({ traits }));
   Object.assign(traits, (TenantTrait as any).create({ traits }));
-  traits.tenant.configure({ auditSecret: AUDIT_SECRET });
   const log = console.log;
   console.log = () => {};
   const dispatch = buildDynamicRouter({ traits }).dispatch();
@@ -150,7 +148,7 @@ Deno.test("tenant members: the admin key invites by email; the user accepts with
   assertEquals(line("tenant.member.invite")?.["zenith.role"], "editor");
   assertEquals(
     line("tenant.member.invite")?.["zenith.email_hmac"],
-    await auditHmac("eve@x.test"),
+    await auditHmac(e.db, "eve@x.test"),
   );
   assert(
     line("tenant.member.invite")?.["zenith.email_hmac"] !== await sha256("eve@x.test"),
@@ -170,27 +168,13 @@ Deno.test("tenant members: the admin key invites by email; the user accepts with
   assert(!JSON.stringify(e.audit).toLowerCase().includes("eve@x.test"), "nor the email");
 });
 
-/** The audit hash as the server computes it: HMAC-SHA256 under HKDF(master key, fixed label). */
-async function auditHmac(text: string): Promise<string> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(AUDIT_SECRET),
-    "HKDF",
-    false,
-    ["deriveKey"],
-  );
-  const key = await crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(0),
-      info: new TextEncoder().encode("zenith/tenant/audit-email-hmac/v1"),
-    },
-    base,
-    { name: "HMAC", hash: "SHA-256", length: 256 },
-    false,
-    ["sign"],
-  );
+/** The audit hash as the server computes it: HMAC-SHA256 under the key stored in `_AuditKey`. */
+async function auditHmac(db: any, text: string): Promise<string> {
+  const row = await db.read("_AuditKey", "tenant-email-hmac");
+  const raw = Uint8Array.from(atob(row.key), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
   const d = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -531,4 +515,45 @@ Deno.test("micro-apps: ownerRoles must be a list of role names", () => {
     assert(threw, JSON.stringify(bad));
   }
   MICRO_APPS.clear();
+});
+
+Deno.test("tenant invitations: the audit key is its own random secret, stored once, or ZENITH_AUDIT_HMAC_KEY", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  await e.call("POST", "/t/acme/members", { key: admin, body: { email: "eve@x.test" } });
+  const row = await e.db.read("_AuditKey", "tenant-email-hmac");
+  assertEquals(atob(row.key).length, 32, "32 random bytes, created on first use");
+  assertEquals(row.ACL, {}, "master key only");
+  await e.call("POST", "/t/acme/members", { key: admin, body: { email: "eve2@x.test" } });
+  assertEquals((await e.db.find("_AuditKey", {})).length, 1, "created once");
+  assertEquals((await e.db.read("_AuditKey", "tenant-email-hmac")).key, row.key);
+  const hashes = e.audit.filter((a) => a["event.action"] === "tenant.member.invite")
+    .map((a) => a["zenith.email_hmac"]);
+  assertEquals(hashes[0], await auditHmac(e.db, "eve@x.test"));
+  assert(!JSON.stringify(e.audit).includes(row.key), "the key is never logged");
+  // With ZENITH_AUDIT_HMAC_KEY, that key and no stored row.
+  const secret = "audit-key-for-tests-0123456789abcdef";
+  Deno.env.set("ZENITH_AUDIT_HMAC_KEY", secret);
+  try {
+    const f = await engine();
+    const k = await f.key("acme", ["tenant:admin"]);
+    await f.call("POST", "/t/acme/members", { key: k, body: { email: "eve@x.test" } });
+    assertEquals(await f.db.read("_AuditKey", "tenant-email-hmac"), null);
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const d = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("eve@x.test"));
+    const want = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    assertEquals(
+      f.audit.find((a) => a["event.action"] === "tenant.member.invite")?.["zenith.email_hmac"],
+      want,
+    );
+  } finally {
+    Deno.env.delete("ZENITH_AUDIT_HMAC_KEY");
+  }
 });

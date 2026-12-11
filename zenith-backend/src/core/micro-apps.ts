@@ -58,13 +58,25 @@ export function appOfFunction(name: string): MicroApp | undefined {
   return undefined;
 }
 
-/** The micro-app whose `routes` (path prefixes) claim `path`, if any. */
+/**
+ * Whether `path` is under the route prefix `prefix`, on a segment boundary: `/memory` and `/memory/` hold
+ * `/memory/x`, never `/memoryx` (a prefix `/mem` does not claim `/memory/…`).
+ */
+export function pathUnder(path: string, prefix: string): boolean {
+  const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  return path === base || path.startsWith(`${base}/`);
+}
+
+/** The micro-app whose `routes` (path prefixes, by whole segments) claim `path`, if any. */
 export function appOfPath(path: string): MicroApp | undefined {
   for (const app of MICRO_APPS.values()) {
-    if (app.routes?.some((p) => path.startsWith(p))) return app;
+    if (app.routes?.some((p) => pathUnder(path, p))) return app;
   }
   return undefined;
 }
+
+/** Whether two route prefixes can claim the same path (one holds the other, by whole segments). */
+const routesOverlap = (a: string, b: string) => pathUnder(a, b) || pathUnder(b, a);
 
 /**
  * Whether two `functions` declarations can claim the same function name: two prefixes where one starts the other,
@@ -128,6 +140,18 @@ export const ZenApps: {
       throw new Error(
         `Zen.Apps.define(${app.id}): routes are path prefixes like "/memory/", never "/".`,
       );
+    }
+    // One path, one micro-app: its license, its quotas and the events its routes emit.
+    for (const other of MICRO_APPS.values()) {
+      if (other.id === app.id) continue;
+      const clash = (app.routes ?? []).find((r) =>
+        (other.routes ?? []).some((o) => routesOverlap(r, o))
+      );
+      if (clash) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): its route ${clash} overlaps the routes of ${other.id}; one path belongs to one app.`,
+        );
+      }
     }
     if (app.tenantRoles !== undefined) {
       const m = app.tenantRoles;

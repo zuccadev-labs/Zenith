@@ -85,53 +85,74 @@ const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** An email as an invitation keeps it: trimmed, lowercase, one `@`, at most 254 characters. */
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}$/;
 
-/** The HKDF label of the audit e-mail key: fixed, so a server's hashes stay comparable across restarts. */
-const EMAIL_HASH_INFO = "zenith/tenant/audit-email-hmac/v1";
+/** Where the audit trail's e-mail key is kept when `ZENITH_AUDIT_HMAC_KEY` is not set: a server class (master only). */
+export const AUDIT_KEY_CLASS = "_AuditKey";
+/** The row of the invitations' e-mail key in AUDIT_KEY_CLASS. */
+export const AUDIT_KEY_ID = "tenant-email-hmac";
+
+const hmacKey = (raw: Uint8Array<ArrayBuffer>) =>
+  crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /**
- * The key of the audit trail's e-mail hashes: HKDF-SHA256 of a server secret (the master key, which the boot passes
- * in `configure`) with a fixed label, so the key is never the secret itself and is never logged. Without a secret, a
- * random key per process: hashes then tell invitations apart within one process only.
+ * The key of the audit trail's e-mail hashes: a secret of its own, never derived from another one (a hash keyed by the
+ * master key would let whoever reads the logs and holds that key test guesses offline), and never logged.
+ *
+ * 1. `ZENITH_AUDIT_HMAC_KEY` when it is set (at least 32 characters);
+ * 2. otherwise 32 random bytes kept in `_AuditKey` (master key only), created by the first replica that needs it: a
+ *    replica that loses the race reads the winner's;
+ * 3. without a database, a random key per process: hashes then compare within that process only.
  */
-async function emailHashKey(secret: string | undefined): Promise<CryptoKey> {
-  const hmac = { name: "HMAC", hash: "SHA-256", length: 256 } as const;
-  if (!secret) {
-    return await crypto.subtle.importKey(
-      "raw",
-      crypto.getRandomValues(new Uint8Array(32)),
-      hmac,
-      false,
-      ["sign"],
-    );
+async function loadAuditKey(db: any): Promise<CryptoKey> {
+  const fromEnv = Deno.env.get("ZENITH_AUDIT_HMAC_KEY");
+  if (fromEnv) {
+    if (fromEnv.length < 32) {
+      throw new Error("ZENITH_AUDIT_HMAC_KEY must be at least 32 characters.");
+    }
+    return await hmacKey(new TextEncoder().encode(fromEnv));
   }
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    "HKDF",
-    false,
-    ["deriveKey"],
-  );
-  return await crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(0),
-      info: new TextEncoder().encode(EMAIL_HASH_INFO),
-    },
-    base,
-    hmac,
-    false,
-    ["sign"],
-  );
+  if (typeof db?.read !== "function" || typeof db?.create !== "function") {
+    return await hmacKey(crypto.getRandomValues(new Uint8Array(32)));
+  }
+  const stored = async () => {
+    const row = await db.read(AUDIT_KEY_CLASS, AUDIT_KEY_ID);
+    return typeof row?.key === "string" ? unb64(row.key) : null;
+  };
+  let raw = await stored();
+  if (!raw) {
+    try {
+      await db.create(AUDIT_KEY_CLASS, {
+        objectId: AUDIT_KEY_ID,
+        key: b64(crypto.getRandomValues(new Uint8Array(32))),
+        ACL: {},
+      });
+    } catch (_e) {
+      // Another replica created it first: its key is the one.
+    }
+    raw = await stored();
+    if (!raw) throw new Error("The audit e-mail key could not be stored.");
+  }
+  return await hmacKey(raw);
 }
 
 /**
  * HMAC-SHA256 (hex) of a normalised email under the server's audit key: the audit trail tells invitations apart
  * without keeping the address, and a reader of the logs cannot test guesses without the key.
  */
-async function emailHash(key: Promise<CryptoKey>, email: string): Promise<string> {
-  const d = await crypto.subtle.sign("HMAC", await key, new TextEncoder().encode(email));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function emailHash(
+  key: () => Promise<CryptoKey>,
+  email: string,
+): Promise<string | undefined> {
+  try {
+    const d = await crypto.subtle.sign("HMAC", await key(), new TextEncoder().encode(email));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) {
+    // The audit line goes without the hash rather than failing the request; the key itself is never in the log.
+    console.error("[ZenithTenant] audit e-mail key unavailable:", (e as Error)?.message ?? "error");
+    return undefined;
+  }
 }
 
 /**
@@ -200,8 +221,13 @@ export const TenantTrait = createTraitDescriptor({
     let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
       Promise.resolve(undefined);
     let publicServerURL: string | undefined;
-    /** The audit e-mail hashes' key: random per process until the boot passes the server's secret (configure). */
-    let auditKey: Promise<CryptoKey> = emailHashKey(undefined);
+    /** The audit e-mail hashes' key, loaded on first use (loadAuditKey); a failed load is tried again next time. */
+    let auditKeyLoad: Promise<CryptoKey> | null = null;
+    const auditKey = (): Promise<CryptoKey> =>
+      auditKeyLoad ??= loadAuditKey(db).catch((e) => {
+        auditKeyLoad = null;
+        throw e;
+      });
     let oidc = new OidcVerifier();
     const manager = (): ApiKeyManager | null =>
       (deps.traits["api-key-manager"] as (() => ApiKeyManager | null) | undefined)?.() ?? null;
@@ -890,11 +916,9 @@ export const TenantTrait = createTraitDescriptor({
       },
       /** The public URL of the server, for resource URLs behind a proxy (the boot sets it). */
       configure: (
-        opts: { publicServerURL?: string; fetch?: typeof fetch; auditSecret?: string },
+        opts: { publicServerURL?: string; fetch?: typeof fetch },
       ) => {
         publicServerURL = opts.publicServerURL;
-        // The audit trail's e-mail hashes: keyed from the server's secret (never logged, never the secret itself).
-        if (opts.auditSecret) auditKey = emailHashKey(opts.auditSecret);
         // How the identity providers' keys are fetched (tests).
         if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
       },
@@ -1012,7 +1036,8 @@ export const TenantTrait = createTraitDescriptor({
             return await guarded("invite", async (_r, c, ex) => {
               // The email only as its hash, also when it is refused (even malformed).
               const raw = typeof b.email === "string" ? (emailOf(b.email) ?? b.email.trim()) : "";
-              if (raw) ex["zenith.email_hmac"] = await emailHash(auditKey, raw);
+              const hash = raw ? await emailHash(auditKey, raw) : undefined;
+              if (hash) ex["zenith.email_hmac"] = hash;
               if (typeof b.role === "string") ex["zenith.role"] = b.role;
               if (b.userId !== undefined && b.userId !== null) {
                 ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
@@ -1061,7 +1086,8 @@ export const TenantTrait = createTraitDescriptor({
               ctx.params.tenantId,
               String(ctx.params.invitationId),
             );
-            ex["zenith.email_hmac"] = await emailHash(auditKey, r.email);
+            const hash = await emailHash(auditKey, r.email);
+            if (hash) ex["zenith.email_hmac"] = hash;
             return json({ ok: true });
           }),
         },

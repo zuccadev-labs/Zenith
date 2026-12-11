@@ -368,6 +368,8 @@ Zen.Cloud.defineSchema("Todo", {
     119, y también cualquier operación sobre `tenantId` (`AddRelation`, `Add`, `Increment`…).
   - **Sin cliente** (una petición sin `Zen-Tenant-Id` ni key de un cliente, o el servidor sin la pieza
     `multiTenant`), no se escribe nada: ni filas sin `tenantId` ni cambios (119).
+  - **Lo que cuelga de un registro** (notas, comentarios, adjuntos, timeline, favoritos y etiquetas) sigue la misma
+    regla: un registro de otro cliente responde 404.
   - **El servidor no cambia:** la master key, `useMasterKey` y el código fuera de una petición (un job) leen y
     escriben cualquier cliente.
 
@@ -622,7 +624,9 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 
 - `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de la escritura, en ISO. Un
   `createdAt` que pasas tú se respeta (sirve para importar datos).
-- `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases.
+- `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases. Devuelven el objeto entero, leído
+  después de escribir (con su ACL y las operaciones ya aplicadas), y eso es lo que llega a LiveQuery: un suscriptor
+  que no puede leer el objeto no recibe nada.
 - Un campo con valor `undefined` no se escribe, ni arriba ni dentro de un objeto: no se guarda como `null`. En un
   `update`, deja el valor que había. Para borrar un campo, usa `{ __op: "Delete" }`; para vaciarlo, `null`.
 - En un `insert`, las operaciones de Parse quedan como su valor, como en Parse: `Increment` es su cantidad y `Add`,
@@ -733,9 +737,11 @@ Zen.Events.on("inventory.item.low", async (event) => {
   - sus rutas de `Zen.API.defineRoute`: las que nombran la app (`app`) o caen bajo uno de sus `routes`;
   - los manejadores de `Zen.Events.on` registrados desde ese código, que corren como esa app aunque emita otra.
 
-  El código que no es de ninguna micro-app (los triggers, un manejador registrado al cargar el módulo) solo emite
-  nombres que no empiezan por el id de una micro-app declarada. Dos micro-apps no pueden reclamar la misma función:
-  `Zen.Apps.define` falla si sus `functions` se solapan.
+  El código que no es de ninguna micro-app solo emite nombres que no empiezan por el id de una micro-app declarada.
+  Eso incluye los triggers y los manejadores registrados al cargar el módulo (fuera de una función), que corren como
+  ninguna app. Para que un manejador así corra como su micro-app, nómbrala:
+  `Zen.Events.on("inventory.item.low", handler, { app: "inventory" })`. Solo vale para un evento de esa micro-app,
+  declarada, y no desde el código de otra (119). Dos micro-apps no pueden reclamar la misma función ni la misma ruta.
 - **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y `emit` nunca espera ni falla por ellos.
 - **En el cliente del que emite:** cada manejador corre con la app, el cliente (`tenantId`), el principal y el
   usuario de quien emitió, así que `Zen.DB` aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una

@@ -8,7 +8,9 @@
  * 1. a Parse class name and objectId; classes starting with `_` are the server's (master key only);
  * 2. a class defined in the schema; the traits' own collections are closed (CLP for the master key only);
  * 3. the CLP `get` of that class;
- * 4. the read ACL of the object.
+ * 4. the read ACL of the object;
+ * 5. in a tenant-scoped class (`defineSchema(…, { tenantScoped: true })`), the object's customer must be the
+ *    request's (`caller.requestTenant`; none without one).
  *
  * The business records of crm, erp, calendarSync and emailSync are closed to `/classes` and have their own rule
  * (rest/owned-records.ts: the record's ACL or its workspace); for those classes that rule decides.
@@ -16,7 +18,7 @@
  * Cloud Code `beforeFind`/`afterFind` triggers do not run: this is a permission check, not a read.
  */
 import { ZenithErrors } from "../../core/errors.ts";
-import { aclAllows, type Caller, clpAllows, isServerClass } from "./crud.guard.ts";
+import { aclAllows, type Caller, clpAllows, isServerClass, tenantRowAllows } from "./crud.guard.ts";
 import { canRead, OWNED_RECORD_CLASSES, workspacesOf } from "./owned-records.ts";
 
 const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -72,5 +74,5 @@ export async function canReadRecord(
   const def = await deps.schema.resolve(className);
   if (!def || !clpAllows(def.clp, "get", caller)) return false;
   const obj = await deps.db.read(className, objectId);
-  return !!obj && aclAllows(obj.ACL, "r", caller);
+  return !!obj && aclAllows(obj.ACL, "r", caller) && tenantRowAllows(className, obj, caller);
 }

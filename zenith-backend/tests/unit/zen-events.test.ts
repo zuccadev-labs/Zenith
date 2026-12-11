@@ -415,6 +415,92 @@ Deno.test("Zen.Apps.define: two micro-apps cannot claim the same functions", asy
   }
 });
 
+Deno.test("micro-app routes: prefixes claim whole segments, and two apps cannot claim one path", async () => {
+  const { ZenApps, MICRO_APPS, appOfPath, pathUnder } = await import(
+    "../../src/core/micro-apps.ts"
+  );
+  MICRO_APPS.clear();
+  try {
+    assert(pathUnder("/memory/x", "/memory/") && pathUnder("/memory/x", "/memory"));
+    assert(!pathUnder("/memoryx/y", "/memory") && !pathUnder("/memory/x", "/mem"));
+    ZenApps.define({ id: "memory", routes: ["/memory/"] });
+    assertEquals(appOfPath("/memory/search")?.id, "memory");
+    ZenApps.define({ id: "mem", routes: ["/mem"] }); // a sibling segment: no overlap
+    assertEquals(appOfPath("/memory/search")?.id, "memory", "/mem does not claim /memory/…");
+    assertEquals(appOfPath("/mem/x")?.id, "mem");
+    assertThrows(() => ZenApps.define({ id: "m2", routes: ["/memory/sub/"] }), Error, "overlaps");
+    assertThrows(() => ZenApps.define({ id: "m3", routes: ["/memory"] }), Error, "overlaps");
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
+Deno.test("inbound routes: app must own the path or define the route from its own code", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  const { customRouteTable } = await import("../../src/core/cloud.ts");
+  MICRO_APPS.clear();
+  const route = (path: string, app: string) => ({
+    method: "POST" as const,
+    path,
+    access: "public" as const,
+    app,
+    tenantFrom: async () => null,
+    handler: () => new Response("{}"),
+  });
+  const log = console.log;
+  console.log = () => {};
+  try {
+    ZenApps.define({ id: "support", routes: ["/support/"] });
+    ZenApps.define({ id: "billing", routes: ["/billing/"] });
+    Zen.API.defineRoute(route("/support/hooks/a", "support"));
+    assertThrows(
+      () => Zen.API.defineRoute(route("/support/hooks/b", "billing")),
+      Error,
+      "belongs to support",
+    );
+    assertThrows(() => Zen.API.defineRoute(route("/elsewhere/hook", "billing")), Error, "own");
+    // From billing's own code (a function of billing defining it), a path of no app is fine.
+    await inRequest({ microApp: "billing" }, async () => {
+      Zen.API.defineRoute(route("/elsewhere/hook", "billing"));
+    });
+  } finally {
+    console.log = log;
+    MICRO_APPS.clear();
+    for (const p of ["/support/hooks/a", "/elsewhere/hook"]) {
+      const at = customRouteTable.findIndex((r) => r.path === p);
+      if (at >= 0) customRouteTable.splice(at, 1);
+    }
+  }
+});
+
+Deno.test("Zen.Events.on: top-level code runs as no app unless { app } names the event's declared app", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "inventory", functions: "inventory_" });
+  try {
+    const { ev } = events();
+    const ran: Array<string | undefined> = [];
+    ev.on("billing.invoice.paid", () => void ran.push(zenithContext.getStore()?.microApp));
+    ev.on(
+      "inventory.item.low",
+      () => void ran.push(zenithContext.getStore()?.microApp),
+      { app: "inventory" },
+    );
+    // Refused: another app's name, an undeclared app, or from another app's code.
+    assertThrows(() => ev.on("billing.invoice.paid", () => {}, { app: "inventory" }), ZenithError);
+    assertThrows(() => ev.on("ghost.item.x", () => {}, { app: "ghost" }), ZenithError);
+    await inRequest({ microApp: "crm" }, async () => {
+      assertThrows(() => ev.on("inventory.item.low", () => {}, { app: "inventory" }), ZenithError);
+    });
+    await ev.emit("billing.invoice.paid", {});
+    await inRequest({ microApp: "inventory" }, () => ev.emit("inventory.item.low", {}));
+    await ev.idle();
+    assertEquals(ran, [undefined, "inventory"]);
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
 Deno.test("Zen.Events: the namespace is on Zen, backed by the engine's instance", async () => {
   let got: unknown;
   const off = Zen.Events.on("test.zen.events", (e) => void (got = e.payload));

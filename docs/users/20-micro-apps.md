@@ -167,6 +167,7 @@ El usuario invitado, con su propia sesión (una API key no sirve):
   a la pendiente.
 - **Topes por cliente:** 100 invitaciones pendientes y 30 por hora, contadas en la base de datos (todas las
   réplicas, aunque se revocaran después); pasado el tope, 429 (código 155). Una petición rechazada no gasta cupo.
+  Varias invitaciones a la vez pueden pasar el tope por unas pocas: se cuenta antes de escribir.
 - **El email se compara tal cual se guarda:** sin espacios alrededor, en NFKC y con las letras ASCII en minúscula. Un
   email con caracteres no ASCII que NFKC cambia (el signo Kelvin, U+212A, que se parece a una `K`; las letras de ancho completo) se rechaza (142),
   tanto al invitar como en el perfil de quien acepta, para que dos direcciones distintas nunca cuenten como una.
@@ -185,9 +186,10 @@ El usuario invitado, con su propia sesión (una API key no sirve):
   `tenant.member.invitations`, `tenant.member.revoke_invitation`, `tenant.member.add`, `tenant.member.role` (con
   `zenith.role.from` y `zenith.role.to`), `tenant.member.remove` (con `zenith.role`), y del usuario
   `tenant.invitation.accept` y `tenant.invitation.decline`. El email nunca aparece: solo su HMAC-SHA256
-  (`zenith.email_hmac`), también en las invitaciones rechazadas. La clave sale de la master key por HKDF con una
-  etiqueta fija: no es la master key ni se registra, y quien lee los logs no puede probar emails sin ella. Sin master
-  key (pruebas), cada proceso usa una clave al azar y sus hashes solo se comparan dentro de ese proceso.
+  (`zenith.email_hmac`), también en las invitaciones rechazadas. La clave es un secreto propio, que no sale de la
+  master key ni de otro secreto y nunca se registra: `ZENITH_AUDIT_HMAC_KEY` si la pones (32 caracteres como mínimo),
+  o 32 bytes al azar que la primera réplica guarda en `_AuditKey` (solo la master key la lee). Quien lee los logs
+  no puede probar emails sin ella.
 
 :::note
 Las rutas del usuario no llevan `Zen-Tenant-Id`: con esa cabecera, la compuerta del cliente comprobaría que ya es
@@ -250,6 +252,7 @@ Zen.Apps.define({
   id: "memory",
   name: "Memoria para agentes",
   functions: "memory_", // o una lista con los nombres exactos
+  routes: ["/memory/"], // prefijos de sus rutas, por segmentos enteros
   plans: {
     starter: { requestsPerMonth: 100_000, requestsPerMinute: 300, maxKeys: 10, maxRecords: 50_000 },
     pro: { requestsPerMonth: 2_000_000, requestsPerMinute: 3_000, maxKeys: 100 },
@@ -258,6 +261,9 @@ Zen.Apps.define({
     requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
 });
 ```
+
+Una función o una ruta es de una sola micro-app: `Zen.Apps.define` falla si sus `functions` o sus `routes` se solapan
+con las de otra. Un prefijo de ruta reclama segmentos enteros: `/mem` no reclama `/memory/…`.
 
 Después das licencias a tus clientes:
 
@@ -361,6 +367,9 @@ Reglas de la ruta:
   `tenantFrom` es el código que decide el cliente, y `ctx.tenantGrant` le deja nombrarlo mientras se ejecuta; lo que
   lance (funciones, triggers, temporizadores) no lo hereda
   ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
+- **`app` es la dueña de la ruta.** La ruta tiene que caer bajo los `routes` de esa micro-app, declarada antes con
+  `Zen.Apps.define`, o definirse desde el código de esa misma micro-app; si no, `defineRoute` falla. Así una ruta no
+  gasta la licencia ni la cuota de otra micro-app por nombrarla.
 - **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
 - **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
   reintenta.

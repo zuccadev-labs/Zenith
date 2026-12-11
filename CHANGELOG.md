@@ -27,8 +27,9 @@
   a cap and checked again after the write, which is undone (409) when two admins demote or remove the last owners at
   once. Every read, change and refusal is audited (`tenant.member.*`, `tenant.invitation.*`,
   `event.dataset: zenith.tenant`): the role on add and remove, `from`/`to` on a role change, and emails only as their
-  HMAC-SHA256 (`zenith.email_hmac`), keyed by HKDF from the master key with a fixed label (never logged; a random key
-  per process when there is no master key).
+  HMAC-SHA256 (`zenith.email_hmac`) under a secret of its own, never derived from another and never logged:
+  `ZENITH_AUDIT_HMAC_KEY` (at least 32 characters) or 32 random bytes the first replica stores in `_AuditKey`. The
+  hourly cap is checked before the write, so concurrent invitations may pass it by a few.
 - ACL and CLP entries `tenant:<id>`: the members of that customer. Held by a user acting in that customer
   (`Zen-Tenant-Id`) whose `_TenantMember` row the tenant gate found, and by that customer's API keys; never by the
   anonymous, a key of no customer, the operator acting as one, or a member acting in another customer. Applied by
@@ -40,7 +41,8 @@
   where the adapter can (`updateIf`/`deleteIf` on MongoDB); another customer's row answers 101. Creates get the
   customer's id when they send none and cannot name, change or remove another, nor apply any operation to
   `tenantId` (relations included) (119). A request without a customer writes nothing (119). The ACL and CLP still
-  apply on top. The master key, `useMasterKey` and code outside a request (jobs) read and write any customer. The
+  apply on top, and records hung off a record (notes, comments, attachments, timeline, favorites, tags) follow the
+  same rule. The master key, `useMasterKey` and code outside a request (jobs) read and write any customer. The
   option is set in code only (`/schemas` does not change it), and Cloud Code loads before the server listens.
 - LiveQuery and customers: a connection belongs to its upgrade request's customer or to the one `connect` names
   (`tenantId`, checked: member, the key's own customer, existing and active; otherwise `error` 119/101 and close
@@ -63,8 +65,11 @@
   reaches nobody), in the emitter's customer, principal and user, and as the micro-app whose code registered the
   handler. Code of a micro-app (its functions, jobs, routes it names with `app` or under its `routes`, and handlers it
   registered) emits only its own names (119 otherwise), and `event.app` records which app emitted; code of no
-  micro-app (triggers included) emits only names no declared micro-app claims. `Zen.Apps.define` refuses two
-  micro-apps whose `functions` overlap. In process by default (at most
+  micro-app (triggers and handlers registered at a module's top level included) emits only names no declared
+  micro-app claims; `Zen.Events.on(name, handler, { app })` runs such a handler as the declared micro-app the name
+  belongs to. `Zen.Apps.define` refuses two micro-apps whose `functions` or `routes` overlap, and a route prefix
+  claims whole segments (`/mem` does not claim `/memory/…`). An inbound route's `app` must own the route's path or
+  define the route from its own code. In process by default (at most
   once, this replica); `durable: true` stores a `zen.event` job in the durable queue (at least once, any replica,
   every handler runs again on a retry: dedupe by `event.id`). When a durable event runs, the emitter is checked
   again: the customer must exist and be active (else the job fails with that reason), roles are read from `_Role`
@@ -141,6 +146,9 @@
 
 ### Fixed
 
+- **Security.** `Zen.DB.update` and `Zen.DB.updateIf` published to LiveQuery the adapter's partial result (the
+  changed fields, without the ACL), which every subscriber of the class could read: one who could not read the object
+  got an `enter` with the changed fields. They now read the row back and publish, and return, the whole object.
 - `Zen.DB` writes an `ACL` in the Parse shape (`read`/`write`) as the CRUD stores it (`r`/`w`). Before, it was stored
   as given and then granted nothing. It is read as Parse Server reads one: any entry key Parse keeps (role names with
   spaces, any user id), a permission grants only with `true`, `{ __op: "Delete" }` removes the ACL on an update, and

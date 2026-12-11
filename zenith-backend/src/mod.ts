@@ -749,13 +749,9 @@ export async function createZenithApp(
 
     // Micro-apps on one Zenith (ADR-022): each piece takes its configuration only when it is on.
     const tenantCap = engineCaps["tenant"] as {
-      configure?: (o: { publicServerURL?: string; auditSecret?: string }) => void;
+      configure?: (o: { publicServerURL?: string }) => void;
     } | undefined;
-    // The master key only seeds the audit trail's e-mail key through HKDF (tenant.trait.ts); it is never logged.
-    tenantCap?.configure?.({
-      publicServerURL: config.publicServerURL,
-      ...(config.masterKey ? { auditSecret: config.masterKey } : {}),
-    });
+    tenantCap?.configure?.({ publicServerURL: config.publicServerURL });
     // Scheduled Cloud Code jobs run in this app's context (Zen.Cloud.schedule).
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
