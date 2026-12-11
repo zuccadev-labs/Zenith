@@ -171,3 +171,59 @@ Deno.test("engine-auth facade: a verifier that throws (ZutoolError) is a 503 on 
   assertEquals(res.status, 503);
   assertEquals((await res.json()).code, 100);
 });
+
+Deno.test("sign-up: the profile starts unverified (a client cannot set it) and, with the account flows on, the link is sent; a failed mail or an unknown address never undoes the sign-up", async () => {
+  const { userRoutes } = await import("../../src/traits/auth/engine-auth.ts");
+  const mk = () => {
+    const { f, db } = facade();
+    const sent: string[] = [];
+    let fail = false;
+    const flows = {
+      requestVerification: (b: { email?: string }) => {
+        if (fail) return Promise.reject(new Error("SES down"));
+        sent.push(String(b.email));
+        return Promise.resolve({});
+      },
+    };
+    const route = userRoutes(() => f, () => flows as never).find((r) =>
+      r.path === "/users" && r.method === "POST"
+    )!;
+    const call = (body: unknown, ctx: Record<string, unknown>) =>
+      route.handler(
+        new Request("http://z/users", { method: "POST", body: JSON.stringify(body) }),
+        ctx as never,
+      );
+    return { db, sent, call, setFail: () => void (fail = true) };
+  };
+  const a = mk();
+  const ok = await a.call(
+    { email: "a@example.com", password: "Str0ng!Pass", emailVerified: true },
+    {
+      clientIp: "203.0.113.1",
+      clientIpSource: "socket",
+    },
+  );
+  assertEquals(ok.status, 201);
+  assertEquals(a.sent, ["a@example.com"]);
+  assertEquals(
+    (a.db.tables["_User"] ?? [])[0].emailVerified,
+    false,
+    "emailVerified: true from the client is ignored",
+  );
+  const b = mk();
+  b.setFail();
+  assertEquals(
+    (await b.call({ email: "b@example.com", password: "Str0ng!Pass" }, {
+      clientIp: "203.0.113.2",
+      clientIpSource: "socket",
+    })).status,
+    201,
+  );
+  const c = mk();
+  assertEquals(
+    (await c.call({ email: "c@example.com", password: "Str0ng!Pass" }, {})).status,
+    201,
+    "unknown client address",
+  );
+  assertEquals(c.sent, []);
+});

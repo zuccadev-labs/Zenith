@@ -327,6 +327,8 @@ export class EngineAuthFacade {
     const profile = await this.#ensureProfile(id.sub, {
       username: username || email,
       email: email.toLowerCase(),
+      // Proven only by the verification link (account flows); a client can never set it (RESERVED).
+      emailVerified: false,
       ...extra,
     });
     const sessionToken = await this.#createSession(id, tokens, "signup", installationId);
@@ -1116,7 +1118,21 @@ export function userRoutes(
       },
       handler: async (req: Request, ctx: Ctx) => {
         try {
-          return json(await facade().signUp(await readJson(req), ip(ctx), ctx.installationId), 201);
+          const body = await readJson(req);
+          const created = await facade().signUp(body, ip(ctx), ctx.installationId);
+          // With the account flows on, the new address gets its verification link at once. Best effort: a mail that
+          // cannot be sent (or a limit) never undoes the sign-up; the user can ask again (/verificationEmailRequest).
+          const flows = account();
+          if (flows) {
+            try {
+              await flows.requestVerification({ email: body.email }, limitIp(ctx));
+            } catch (e) {
+              console.warn(
+                `[engine-auth] sign-up verification mail not sent: ${(e as Error)?.message ?? e}`,
+              );
+            }
+          }
+          return json(created, 201);
         } catch (e) {
           return fail(e);
         }
