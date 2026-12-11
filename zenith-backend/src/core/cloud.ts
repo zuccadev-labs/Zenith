@@ -22,7 +22,7 @@ import type {
   ZenithPluginsRegistry,
   ZenithPrincipal,
 } from "./types.ts";
-import { ZenithError, ZenithErrorCode } from "./errors.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
 import {
   applySchema,
   checkSchemaUpdate,
@@ -37,7 +37,13 @@ import {
   opsOnCreate,
   withReadAcl,
 } from "../traits/rest/crud.guard.ts";
-import { stampTenant, tenantMemberOf } from "../security/tenant-acl.ts";
+import {
+  deleteInTenant,
+  requireRequestTenant,
+  stampTenant,
+  tenantMemberOf,
+  updateInTenant,
+} from "../security/tenant-acl.ts";
 import {
   createZenEvents,
   createZenNotifications,
@@ -55,7 +61,7 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
 import { productionMode } from "./pipeline.ts";
-import { appOfFunction, translateTenantRole, ZenApps } from "./micro-apps.ts";
+import { appOfFunction, appOfPath, translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
 import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
 import {
@@ -1566,8 +1572,32 @@ function zenStampTenant(
 ) {
   if (!isTenantScoped(className)) return;
   const store = zenithContext.getStore();
-  const server = !store || !!store.job || useMasterKey === true || store.masterKey === true;
-  stampTenant(data, { create, requestTenant: store?.tenantId, master: server });
+  stampTenant(data, { create, requestTenant: store?.tenantId, master: zenServer(useMasterKey) });
+}
+
+/** Whether a Zen.DB call runs as the server: outside a request (jobs, timers), with the master key or useMasterKey. */
+function zenServer(useMasterKey?: boolean): boolean {
+  const store = zenithContext.getStore();
+  return !store || !!store.job || useMasterKey === true || store.masterKey === true;
+}
+
+/**
+ * The customer a Zen.DB call on a tenant-scoped class is bound to: the request's, for a call that does not run as
+ * the server; undefined when it runs as the server or the class is not tenant-scoped. A call of a request without a
+ * customer is bound to none: it reads nothing (`NO_TENANT`) and writes nothing (119).
+ */
+function zenScope(className: string, useMasterKey?: boolean): string | null | undefined {
+  if (!isTenantScoped(className) || zenServer(useMasterKey)) return undefined;
+  const tenantId = zenithContext.getStore()?.tenantId;
+  return typeof tenantId === "string" && tenantId ? tenantId : null;
+}
+
+/** A read filter narrowed to a tenant-scoped class's customer (zenScope); `null` matches nothing. */
+// deno-lint-ignore no-explicit-any
+function scopedWhere(where: Record<string, any>, scope: string | null | undefined) {
+  if (scope === undefined) return where;
+  const own = scope === null ? { tenantId: { $in: [] } } : { tenantId: scope };
+  return Object.keys(where).length ? { $and: [where, own] } : own;
 }
 
 const RELATION_OPS = new Set(["AddRelation", "RemoveRelation", "Batch"]);
@@ -1718,7 +1748,10 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      where: scopedWhere(
+        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+        zenScope(className, options?.useMasterKey),
+      ),
     };
 
     return adapter.find(className, query);
@@ -1749,7 +1782,10 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      where: scopedWhere(
+        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+        zenScope(className, options?.useMasterKey),
+      ),
     };
 
     return adapter.findOne(className, query);
@@ -1776,7 +1812,10 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
     checkQuery("count", className, query);
-    const where = ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options));
+    const where = scopedWhere(
+      ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      zenScope(className, options?.useMasterKey),
+    );
     if (typeof adapter.count === "function") return await adapter.count(className, where);
     return (await adapter.find(className, { where })).length;
   },
@@ -1801,8 +1840,10 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    const row = toInsert(document);
-    zenStampTenant(className, row, true, options?.useMasterKey);
+    // On the fields as given, relation operations included: an operation on tenantId is refused, not dropped.
+    const given = { ...(document ?? {}) };
+    zenStampTenant(className, given, true, options?.useMasterKey);
+    const row = toInsert(given);
     const created = await adapter.insert(className, applySchema(className, row));
     // Relations (`_Role.users` with AddRelation, as the Parse SDKs write them) once the object has its id.
     const relations = Object.fromEntries(
@@ -1843,12 +1884,23 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     const fields = toUpdate(document);
     zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.update(className, id, fields);
+    let updated;
+    if (scope) {
+      // Only while the row is still this customer's (101 otherwise, as a missing object).
+      if (!await updateInTenant(adapter, className, id, scope, fields)) {
+        throw ZenithErrors.notFound(className, id);
+      }
+      updated = { objectId: id, ...fields };
+    } else {
+      updated = await adapter.update(className, id, fields);
+    }
     rolesChanged(className);
     publishLiveQuery(options, "update", className, updated, original);
     return updated;
@@ -1880,12 +1932,20 @@ export const ZenDB: ZenDBAPI = {
       );
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     const fields = toUpdate(document);
     zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.updateIf(className, id, conditions, fields);
+    // A tenant-scoped row of another customer does not meet the conditions: null, as when they do not hold.
+    const updated = await adapter.updateIf(
+      className,
+      id,
+      scope ? { $and: [conditions ?? {}, { tenantId: scope }] } : conditions,
+      fields,
+    );
     rolesChanged(className);
     if (updated) publishLiveQuery(options, "update", className, updated, original);
     return updated;
@@ -1911,9 +1971,17 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    await adapter.delete(className, id);
+    if (scope) {
+      if (!await deleteInTenant(adapter, className, id, scope)) {
+        throw ZenithErrors.notFound(className, id);
+      }
+    } else {
+      await adapter.delete(className, id);
+    }
     rolesChanged(className);
     if (original) publishLiveQuery(options, "delete", className, original);
   },
@@ -2503,7 +2571,13 @@ function guardCustomRoute(config: CustomRouteConfig) {
         );
       }
     }
-    return await config.handler(await withRawBody(req), ctx);
+    // The micro-app the route belongs to: the one it names (inbound routes, `app`), else the one whose path prefix
+    // (Zen.Apps.define routes) holds it. Its handler runs as that app: what it emits is its own.
+    const app = config.app ?? appOfPath(config.path)?.id;
+    const store = zenithContext.getStore();
+    const run = async () => config.handler(await withRawBody(req), ctx);
+    if (!store || store.microApp === app) return await run();
+    return await zenithContext.run({ ...store, microApp: app }, run);
   };
 }
 

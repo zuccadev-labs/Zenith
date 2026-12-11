@@ -152,6 +152,83 @@ Deno.test("stampTenant: a tenant-scoped write takes the request's customer and n
   assertEquals(m.tenantId, "globex", "the master key writes any customer");
 });
 
+Deno.test("stampTenant: no customer, no write; tenantId takes no operation (relations included)", async () => {
+  const { stampTenant } = await import("../../src/security/tenant-acl.ts");
+  const code = (fn: () => void) => {
+    try {
+      fn();
+      return 0;
+    } catch (e) {
+      return (e as ZenithError).code;
+    }
+  };
+  // A request without a customer writes nothing of a tenant-scoped class: no untagged rows, no updates.
+  assertEquals(code(() => stampTenant({ title: "x" }, { create: true, master: false })), 119);
+  assertEquals(code(() => stampTenant({ title: "x" }, { create: false, master: false })), 119);
+  const ops = [
+    {
+      __op: "AddRelation",
+      objects: [{ __type: "Pointer", className: "Tenant", objectId: "acme" }],
+    },
+    { __op: "RemoveRelation", objects: [] },
+    { __op: "Add", objects: ["acme"] },
+    { __op: "AddUnique", objects: ["acme"] },
+    { __op: "Increment", amount: 1 },
+    { __op: "Batch", ops: [] },
+    { __op: "Delete" },
+    { not: "a string" },
+    ["acme"],
+  ];
+  for (const op of ops) {
+    for (const create of [true, false]) {
+      assertEquals(
+        code(() => stampTenant({ tenantId: op }, { create, requestTenant: "acme", master: false })),
+        119,
+        JSON.stringify(op),
+      );
+    }
+    if ((op as { __op?: string }).__op !== "Delete") {
+      assertEquals(
+        code(() => stampTenant({ tenantId: op }, { create: false, master: true })),
+        119,
+        `master: ${JSON.stringify(op)}`,
+      );
+    }
+  }
+  // The master key may still remove it, and write untagged rows.
+  assertEquals(
+    code(() => stampTenant({ tenantId: { __op: "Delete" } }, { create: false, master: true })),
+    0,
+  );
+  assertEquals(code(() => stampTenant({ title: "x" }, { create: true, master: true })), 0);
+});
+
+Deno.test("tenant-scoped reads: filtered by the request's customer; none without one; the master key unfiltered", async () => {
+  const { tenantScopeFilter, tenantRowAllows } = await import(
+    "../../src/traits/rest/crud.guard.ts"
+  );
+  const { defineSchema } = await import("../../src/core/cloud-schema.ts");
+  defineSchema("ScopedUnit", {}, { tenantScoped: true });
+  try {
+    const member = { master: false, user: { objectId: "ana", roles: [] }, requestTenant: "acme" };
+    const none = { master: false, user: { objectId: "ana", roles: [] } };
+    assertEquals(tenantScopeFilter("ScopedUnit", {}, member as never), { tenantId: "acme" });
+    assertEquals(tenantScopeFilter("ScopedUnit", { a: 1 }, member as never), {
+      $and: [{ a: 1 }, { tenantId: "acme" }],
+    });
+    assertEquals(tenantScopeFilter("ScopedUnit", {}, none as never), { tenantId: { $in: [] } });
+    assertEquals(tenantScopeFilter("ScopedUnit", { a: 1 }, { master: true, user: null }), { a: 1 });
+    assertEquals(tenantScopeFilter("OtherUnit", { a: 1 }, none as never), { a: 1 });
+    assert(tenantRowAllows("ScopedUnit", { tenantId: "acme" }, member as never));
+    assert(!tenantRowAllows("ScopedUnit", { tenantId: "globex" }, member as never));
+    assert(!tenantRowAllows("ScopedUnit", {}, member as never));
+    assert(!tenantRowAllows("ScopedUnit", { tenantId: "acme" }, none as never));
+    assert(tenantRowAllows("OtherUnit", {}, none as never));
+  } finally {
+    defineSchema("ScopedUnit", {}, {});
+  }
+});
+
 Deno.test("normalizeCloudAcl: Zen.DB reads an ACL as Parse does; only what Parse refuses is 123", async () => {
   const { normalizeCloudAcl } = await import("../../src/traits/rest/crud.guard.ts");
   assertEquals(

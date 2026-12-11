@@ -48,34 +48,99 @@ export function tenantMemberOf(
 
 /**
  * The `tenantId` of a write to a class declared tenant-scoped (`defineSchema(…, { tenantScoped: true })`), checked
- * against the customer of the request that writes (`requestTenant`). The master key may write any; anyone else:
+ * against the customer of the request that writes (`requestTenant`). A tenant-scoped class is isolated per customer:
+ * besides this check, reads see only the request's customer and updates and deletes match only its rows
+ * (rest/crud.guard.ts tenantScopeFilter, core/cloud.ts Zen.DB). The master key may write any customer; anyone else:
  *
+ * - needs a request of a customer: without one nothing is written (119);
  * - on create, an absent `tenantId` becomes the request's customer, and a different one is refused (119);
- * - on update, a `tenantId` in the change (a value or `{__op: "Delete"}`) must be the request's customer (119).
+ * - on update, a `tenantId` in the change must be the request's customer (119).
  *
- * A request without a customer cannot write one. Other classes are untouched: `tenantId` is a field like any other.
- * Changes `data` in place.
+ * `tenantId` takes plain values only: an operation on it (`Delete`, `AddRelation`, `Add`…) is refused (119), the
+ * master key's `Delete` excepted. Callers pass the fields as sent, before relation operations are taken out of them.
+ * Other classes are untouched: `tenantId` is a field like any other. Changes `data` in place.
  */
 export function stampTenant(
   data: Record<string, unknown>,
   opts: { create: boolean; requestTenant?: string; master: boolean },
 ): void {
   const has = Object.hasOwn(data, "tenantId") && data.tenantId !== undefined;
+  const value = data.tenantId as { __op?: unknown } | undefined;
+  if (has && value !== null && typeof value === "object") {
+    if (!(opts.master && value.__op === "Delete")) {
+      throw forbiddenTenant("tenantId takes a customer's id, not an operation.");
+    }
+  }
   if (opts.master) {
     if (opts.create && !has && opts.requestTenant) data.tenantId = opts.requestTenant;
     return;
   }
-  if (!has) {
-    if (opts.create && opts.requestTenant) data.tenantId = opts.requestTenant;
-    return;
-  }
-  if (typeof data.tenantId !== "string" || data.tenantId !== opts.requestTenant) {
-    throw new ZenithError(
-      ZenithErrorCode.OPERATION_FORBIDDEN,
-      opts.requestTenant
-        ? `tenantId must be this request's customer (${opts.requestTenant}).`
-        : "tenantId needs a request of that customer (Zen-Tenant-Id).",
-      403,
+  if (!opts.requestTenant) {
+    throw forbiddenTenant(
+      "This class is tenant-scoped: write it from a request of a customer (Zen-Tenant-Id).",
     );
   }
+  if (!has) {
+    if (opts.create) data.tenantId = opts.requestTenant;
+    return;
+  }
+  if (data.tenantId !== opts.requestTenant) {
+    throw forbiddenTenant(`tenantId must be this request's customer (${opts.requestTenant}).`);
+  }
+}
+
+const forbiddenTenant = (message: string) =>
+  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 403);
+
+/**
+ * Whether a write of the request's caller to a row of a tenant-scoped class may go on: a caller other than the
+ * master key needs a request of a customer (119 otherwise, before anything is read).
+ */
+export function requireRequestTenant(requestTenant: string | undefined, master: boolean): void {
+  if (!master && !requestTenant) {
+    throw forbiddenTenant(
+      "This class is tenant-scoped: write it from a request of a customer (Zen-Tenant-Id).",
+    );
+  }
+}
+
+/** The adapter calls a write to one row of a tenant-scoped class needs. */
+// deno-lint-ignore no-explicit-any
+type RowWriter = any;
+
+/**
+ * Updates `objectId` of `className` only while its `tenantId` is `tenantId`: in the same database operation when the
+ * adapter has conditional writes that take Parse operations (`deleteIf`, MongoDB), otherwise read and then written.
+ * False when no such row exists (the caller answers 101, as Parse does for a missing object).
+ */
+export async function updateInTenant(
+  adapter: RowWriter,
+  className: string,
+  objectId: string,
+  tenantId: string,
+  data: Record<string, unknown>,
+): Promise<boolean> {
+  if (typeof adapter.deleteIf === "function" && typeof adapter.updateIf === "function") {
+    return !!(await adapter.updateIf(className, objectId, { tenantId }, data));
+  }
+  const row = await adapter.findOne(className, { where: { objectId, tenantId } });
+  if (!row) return false;
+  await adapter.update(className, objectId, data);
+  return true;
+}
+
+/** Deletes `objectId` of `className` only while its `tenantId` is `tenantId` (as updateInTenant). */
+export async function deleteInTenant(
+  adapter: RowWriter,
+  className: string,
+  objectId: string,
+  tenantId: string,
+): Promise<boolean> {
+  if (typeof adapter.deleteIf === "function") {
+    return !!(await adapter.deleteIf(className, objectId, { tenantId }));
+  }
+  const row = await adapter.findOne(className, { where: { objectId, tenantId } });
+  if (!row) return false;
+  await adapter.delete(className, objectId);
+  return true;
 }

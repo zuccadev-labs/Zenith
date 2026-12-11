@@ -45,12 +45,14 @@ import {
   joinClass,
   MAX_BATCH,
   opsOnCreate,
+  readFilter,
   type RelationChange,
   relationClassOf,
   relationOps,
+  rowReadable,
+  tenantRowAllows,
   triggerChanges,
   undeclaredFields,
-  withReadAcl,
 } from "./crud.guard.ts";
 import {
   INSTALLATION,
@@ -60,7 +62,14 @@ import {
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
-import { stampTenant, TENANT_ID_PATTERN, tenantMemberOf } from "../../security/tenant-acl.ts";
+import {
+  deleteInTenant,
+  requireRequestTenant,
+  stampTenant,
+  TENANT_ID_PATTERN,
+  tenantMemberOf,
+  updateInTenant,
+} from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
 
 /** The customer a request runs in, as the tenant gate left it (an API key's, a member's, the master's choice). */
@@ -82,11 +91,13 @@ export function callerOf(ctx: any): Caller {
     : null;
   const anonymous = !master && !user && !ctx?.apiKey;
   const tenantId = anonymous ? undefined : tenantMemberOf(ctx?.tenantId, ctx?.principal);
+  const requestTenant = tenantOfRequest(ctx);
   return {
     master,
     user,
     ...(anonymous ? { anonymous: true } : {}),
     ...(tenantId ? { tenantId } : {}),
+    ...(requestTenant ? { requestTenant } : {}),
   };
 }
 
@@ -257,11 +268,13 @@ export const RestCrudTrait = createTraitDescriptor({
             className,
             self
               ? { objectId: { $in: [...ids] } }
-              : withReadAcl({ objectId: { $in: [...ids] } }, caller),
+              : readFilter(className, { objectId: { $in: [...ids] } }, caller),
             { limit: ids.size },
           );
           for (const r of rows) {
-            const readable = self ? isOwnProfile(r, "r", caller) : aclAllows(r.ACL, "r", caller);
+            const readable = self
+              ? isOwnProfile(r, "r", caller)
+              : rowReadable(className, r, caller);
             if (readable) {
               found.set(`${className}$${r.objectId}`, {
                 ...(self ? publicProfile(r) : r),
@@ -317,11 +330,11 @@ export const RestCrudTrait = createTraitDescriptor({
         const ids = [...new Set(r.add)];
         const rows: Doc[] = await db.find(
           r.className,
-          withReadAcl({ objectId: { $in: ids } }, caller),
+          readFilter(r.className, { objectId: { $in: ids } }, caller),
           { limit: ids.length },
         );
         const readable = new Set(
-          rows.filter((x) => aclAllows(x.ACL, "r", caller)).map((x) => String(x.objectId)),
+          rows.filter((x) => rowReadable(r.className, x, caller)).map((x) => String(x.objectId)),
         );
         const missing = ids.find((id) => !readable.has(id));
         if (missing) throw ZenithErrors.notFound(r.className, missing);
@@ -371,6 +384,19 @@ export const RestCrudTrait = createTraitDescriptor({
     };
 
     /** Reads `objectId` if the caller may: otherwise 101, whether it exists or not. */
+    /** The db trait as security/tenant-acl.ts's scoped writes call an adapter. */
+    const rowWriter = () => ({
+      ...(db.supports?.("deleteIf") && db.supports?.("updateIf")
+        ? {
+          deleteIf: (c: string, id: string, w: Doc) => db.deleteIf(c, id, w),
+          updateIf: (c: string, id: string, w: Doc, d: Doc) => db.updateIf(c, id, w, d),
+        }
+        : {}),
+      findOne: (c: string, q: { where: Doc }) => db.findOne(c, q.where),
+      update: (c: string, id: string, d: Doc) => db.update(c, id, d),
+      delete: (c: string, id: string) => db.delete(c, id),
+    });
+
     const readFor = async (
       className: string,
       objectId: string,
@@ -386,7 +412,8 @@ export const RestCrudTrait = createTraitDescriptor({
           ? installationAllows(obj, perm, caller, ctx?.installationId)
           : className === USER && !caller.master
           ? isOwnProfile(obj, perm, caller)
-          : aclAllows(obj.ACL, perm, caller));
+          : aclAllows(obj.ACL, perm, caller)) &&
+        tenantRowAllows(className, obj, caller);
       if (!allowed) {
         throw ZenithErrors.notFound(className, objectId);
       }
@@ -457,14 +484,14 @@ export const RestCrudTrait = createTraitDescriptor({
       const className = sub?.className;
       await classFor(className, "find", caller);
       const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
-      const filter = withReadAcl(await resolveSubqueries(inner, caller, budget), caller);
+      const filter = readFilter(className, await resolveSubqueries(inner, caller, budget), caller);
       const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
         throw ZenithErrors.invalidQuery(
           `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,
         );
       }
-      return rows.filter((r) => aclAllows(r.ACL, "r", caller)).map((r) => String(r.objectId));
+      return rows.filter((r) => rowReadable(className, r, caller)).map((r) => String(r.objectId));
     };
 
     /**
@@ -554,11 +581,11 @@ export const RestCrudTrait = createTraitDescriptor({
           ...hooks(caller),
         });
 
-        const filter = withReadAcl(await resolveSubqueries(where, caller), caller);
+        const filter = readFilter(className, await resolveSubqueries(where, caller), caller);
         let results: Doc[] = limit === 0
           ? []
           : await db.find(className, filter, { limit, skip, order });
-        results = results.filter((r) => aclAllows(r.ACL, "r", caller)); // defence in depth
+        results = results.filter((r) => rowReadable(className, r, caller)); // defence in depth
         await expandAll(results, includes, caller);
         results = results.map((r) => forClient(project(r, keys)));
         await signFiles(results, caller, ctx);
@@ -568,7 +595,9 @@ export const RestCrudTrait = createTraitDescriptor({
           // Counted by the database with the same read-ACL filter; without a count in the adapter, by reading.
           response.count = typeof db.count === "function"
             ? await db.count(className, filter)
-            : (await db.find(className, filter)).filter((r: Doc) => aclAllows(r.ACL, "r", caller))
+            : (await db.find(className, filter)).filter((r: Doc) =>
+              rowReadable(className, r, caller)
+            )
               .length;
         }
         await cloud.runAfterFind(className, { results, ...hooks(caller) });
@@ -670,19 +699,20 @@ export const RestCrudTrait = createTraitDescriptor({
         const def = checked ?? await schema.resolve?.(className);
         const given = clientFields(body);
         mayAddFields(className, checked, Object.keys(given), caller);
+        // Before relation operations are taken out: an operation on tenantId is refused, not dropped.
+        if (isTenantScoped(className)) {
+          stampTenant(given, {
+            create: true,
+            requestTenant: tenantOfRequest(ctx),
+            master: caller.master,
+          });
+        }
         const { data: fields, relations } = relationOps(
           given,
           (k) => relationClassOf(null, def, k),
         );
         await checkRelations(relations, caller);
         const data = opsOnCreate(fields);
-        if (isTenantScoped(className)) {
-          stampTenant(data, {
-            create: true,
-            requestTenant: tenantOfRequest(ctx),
-            master: caller.master,
-          });
-        }
         if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
         return await insert(className, data, caller, relations);
       },
@@ -697,9 +727,18 @@ export const RestCrudTrait = createTraitDescriptor({
         const caller = callerOf(ctx);
         const checked = await classFor(className, "update", caller);
         const def = checked ?? await schema.resolve?.(className);
+        const scoped = isTenantScoped(className) && !caller.master;
+        if (scoped) requireRequestTenant(caller.requestTenant, false);
         const existing = await readFor(className, objectId, "w", caller, ctx);
         const sent = clientFields(body);
         mayAddFields(className, checked, Object.keys(sent), caller);
+        if (isTenantScoped(className)) {
+          stampTenant(sent, {
+            create: false,
+            requestTenant: tenantOfRequest(ctx),
+            master: caller.master,
+          });
+        }
         const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
         let fields = extracted.data;
         await checkRelations(extracted.relations, caller);
@@ -713,13 +752,6 @@ export const RestCrudTrait = createTraitDescriptor({
             }
           }
         }
-        if (isTenantScoped(className)) {
-          stampTenant(fields, {
-            create: false,
-            requestTenant: tenantOfRequest(ctx),
-            master: caller.master,
-          });
-        }
         const { store, result } = applyOps(existing, fields);
         const merged = { ...existing, ...result };
         validate(className, merged);
@@ -732,8 +764,22 @@ export const RestCrudTrait = createTraitDescriptor({
         // What the trigger changed is saved too (Parse Server); before, only creates kept it.
         Object.assign(store, triggerChanges(given, merged));
         validate(className, merged);
+        if (scoped) {
+          // Only while the row is still this customer's, in the same database operation where the adapter can.
+          const done = await updateInTenant(
+            rowWriter(),
+            className,
+            objectId,
+            caller.requestTenant!,
+            store,
+          )
+            .catch(duplicateAs137(className));
+          if (!done) throw ZenithErrors.notFound(className, objectId);
+        }
         const updated = forClient(
-          await db.update(className, objectId, store).catch(duplicateAs137(className)),
+          scoped
+            ? await db.read(className, objectId)
+            : await db.update(className, objectId, store).catch(duplicateAs137(className)),
         );
         if (extracted.relations.length) {
           await applyRelations(className, objectId, extracted.relations);
@@ -755,9 +801,17 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "delete", className);
         const caller = callerOf(ctx);
         await classFor(className, "delete", caller);
+        const scoped = isTenantScoped(className) && !caller.master;
+        if (scoped) requireRequestTenant(caller.requestTenant, false);
         const existing = forClient(await readFor(className, objectId, "w", caller));
         await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
-        await db.delete(className, objectId);
+        if (scoped) {
+          if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
+            throw ZenithErrors.notFound(className, objectId);
+          }
+        } else {
+          await db.delete(className, objectId);
+        }
         rolesChanged(className);
         await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
         deps.traits["events"]?.emit?.(`${className}.deleted`, existing);

@@ -80,8 +80,8 @@ Con la pieza `multiTenant`, una conexión pertenece a un cliente:
   existir y no estar suspendido; si no, `error` (119, o 101 si no existe) y el socket se cierra con 4003.
 
 En una clase declarada del cliente (`Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`), un objeto llega
-solo a las conexiones de su `tenantId`; uno sin `tenantId`, solo a las que no eligieron cliente. La master key lo ve
-todo si no eligió cliente, y solo el suyo si lo eligió. En cualquier otra clase, `tenantId` es un campo más y solo
+solo a las conexiones de su `tenantId`. Una conexión sin cliente no recibe ninguno, y un objeto sin `tenantId` solo lo
+ve la master key. La master key lo ve todo si no eligió cliente, y solo el suyo si lo eligió. En cualquier otra clase, `tenantId` es un campo más y solo
 filtra el ACL, como antes de los clientes. En una conexión de un cliente, el suscriptor tiene también las entradas
 `tenant:<id>` de ese cliente ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)), y otra sesión que se
 suscribe en ella tiene que ser miembro también. Un objeto que pasa a otro cliente sale con `leave`, sin sus campos
@@ -96,7 +96,7 @@ cliente.
 
 **El operador.** Un `superadmin` (de `_Role`) que no es miembro puede mirar un cliente si lo pide: `connect` con
 `tenantId` y `actAsOperator: true`, o la cabecera `Zen-Act-As-Operator: 1` en la petición del WebSocket. Cada intento
-deja una línea `tenant.act_as_operator` con `url.path: /livequery`. Ve los objetos de ese cliente que su ACL le
+deja una línea `tenant.act_as_operator` con `url.path: /livequery` y la IP del cliente (`client.ip`). Ve los objetos de ese cliente que su ACL le
 deja, sin las entradas `tenant:<id>`, y si deja de ser `superadmin` su socket se cierra en la siguiente comprobación.
 
 **Cierres que no se reintentan.** 4001 (sesión terminada o key revocada) y 4003 (no puede estar en ese cliente) son

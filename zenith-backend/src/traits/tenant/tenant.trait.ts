@@ -85,16 +85,68 @@ const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** An email as an invitation keeps it: trimmed, lowercase, one `@`, at most 254 characters. */
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}$/;
 
-/** SHA-256 (hex) of a normalised email: the audit trail tells invitations apart without keeping the address. */
-async function emailHash(email: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email));
+/** The HKDF label of the audit e-mail key: fixed, so a server's hashes stay comparable across restarts. */
+const EMAIL_HASH_INFO = "zenith/tenant/audit-email-hmac/v1";
+
+/**
+ * The key of the audit trail's e-mail hashes: HKDF-SHA256 of a server secret (the master key, which the boot passes
+ * in `configure`) with a fixed label, so the key is never the secret itself and is never logged. Without a secret, a
+ * random key per process: hashes then tell invitations apart within one process only.
+ */
+async function emailHashKey(secret: string | undefined): Promise<CryptoKey> {
+  const hmac = { name: "HMAC", hash: "SHA-256", length: 256 } as const;
+  if (!secret) {
+    return await crypto.subtle.importKey(
+      "raw",
+      crypto.getRandomValues(new Uint8Array(32)),
+      hmac,
+      false,
+      ["sign"],
+    );
+  }
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
+  return await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode(EMAIL_HASH_INFO),
+    },
+    base,
+    hmac,
+    false,
+    ["sign"],
+  );
+}
+
+/**
+ * HMAC-SHA256 (hex) of a normalised email under the server's audit key: the audit trail tells invitations apart
+ * without keeping the address, and a reader of the logs cannot test guesses without the key.
+ */
+async function emailHash(key: Promise<CryptoKey>, email: string): Promise<string> {
+  const d = await crypto.subtle.sign("HMAC", await key, new TextEncoder().encode(email));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** An email from a body: trimmed and lowercase, or undefined if it is not one. */
-const emailOf = (v: unknown): string | undefined => {
+/**
+ * An email from a body or a profile, as invitations compare it: trimmed, NFKC, ASCII letters lowercased; undefined if
+ * it is not one. An address with non-ASCII characters that NFKC changes (the Kelvin sign `\u212A`, full-width
+ * letters) is refused, so two different strings never compare as one; other non-ASCII stays as it is and only
+ * matches itself.
+ */
+export const emailOf = (v: unknown): string | undefined => {
   if (typeof v !== "string") return undefined;
-  const e = v.trim().toLowerCase();
+  const t = v.trim();
+  const n = t.normalize("NFKC");
+  // deno-lint-ignore no-control-regex
+  if (n !== t && /[^\x00-\x7f]/.test(t)) return undefined;
+  const e = n.replace(/[A-Z]/g, (c) => c.toLowerCase());
   return e.length <= 254 && EMAIL.test(e) ? e : undefined;
 };
 const CACHE_MS = 30_000;
@@ -148,6 +200,8 @@ export const TenantTrait = createTraitDescriptor({
     let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
       Promise.resolve(undefined);
     let publicServerURL: string | undefined;
+    /** The audit e-mail hashes' key: random per process until the boot passes the server's secret (configure). */
+    let auditKey: Promise<CryptoKey> = emailHashKey(undefined);
     let oidc = new OidcVerifier();
     const manager = (): ApiKeyManager | null =>
       (deps.traits["api-key-manager"] as (() => ApiKeyManager | null) | undefined)?.() ?? null;
@@ -477,16 +531,24 @@ export const TenantTrait = createTraitDescriptor({
     const pendingOf = async (tenantId: string) =>
       (await db.find(INVITATION_CLASS, { tenantId, status: "pending" }) as Record<string, any>[])
         .filter((i) => Date.parse(i.expiresAt) > Date.now());
-    /** Invitations sent per customer in the last hour, on this replica. */
+    /**
+     * Whether `tenantId` may send one more invitation this hour: counted in the database (every replica's, whatever
+     * their status since), after a fast check of this replica's own. Nothing is counted for a refused request: a slot
+     * is the invitation row itself.
+     */
     const sent = new Map<string, number[]>();
-    const underRate = (tenantId: string): boolean => {
+    const underRate = async (tenantId: string): Promise<boolean> => {
       const since = Date.now() - 60 * 60_000;
       const list = (sent.get(tenantId) ?? []).filter((t) => t > since);
       sent.set(tenantId, list);
       if (list.length >= INVITATIONS_PER_HOUR) return false;
-      list.push(Date.now());
-      return true;
+      const recent = await db.count(INVITATION_CLASS, {
+        tenantId,
+        createdAt: { $gte: new Date(since).toISOString() },
+      });
+      return recent < INVITATIONS_PER_HOUR;
     };
+    const countSent = (tenantId: string) => sent.get(tenantId)?.push(Date.now());
     /** An invitation as its customer's admin sees it. */
     const invitationView = (i: Record<string, any>) => ({
       invitationId: i.objectId,
@@ -528,7 +590,7 @@ export const TenantTrait = createTraitDescriptor({
         if (pending.length - same.length >= MAX_PENDING_INVITATIONS) {
           throw keyError(429, 155, `At most ${MAX_PENDING_INVITATIONS} pending invitations.`);
         }
-        if (!underRate(tenantId)) {
+        if (!(await underRate(tenantId))) {
           throw keyError(429, 155, `At most ${INVITATIONS_PER_HOUR} invitations per hour.`);
         }
         for (const old of same) {
@@ -543,6 +605,7 @@ export const TenantTrait = createTraitDescriptor({
           invitedBy,
           expiresAt,
         });
+        countSent(tenantId);
         return { invitationId: String(row.objectId), role, expiresAt };
       },
       invitations: async (tenantId: string) => (await pendingOf(tenantId)).map(invitationView),
@@ -826,8 +889,12 @@ export const TenantTrait = createTraitDescriptor({
         keyLimit = fn;
       },
       /** The public URL of the server, for resource URLs behind a proxy (the boot sets it). */
-      configure: (opts: { publicServerURL?: string; fetch?: typeof fetch }) => {
+      configure: (
+        opts: { publicServerURL?: string; fetch?: typeof fetch; auditSecret?: string },
+      ) => {
         publicServerURL = opts.publicServerURL;
+        // The audit trail's e-mail hashes: keyed from the server's secret (never logged, never the secret itself).
+        if (opts.auditSecret) auditKey = emailHashKey(opts.auditSecret);
         // How the identity providers' keys are fetched (tests).
         if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
       },
@@ -944,8 +1011,8 @@ export const TenantTrait = createTraitDescriptor({
             }
             return await guarded("invite", async (_r, c, ex) => {
               // The email only as its hash, also when it is refused (even malformed).
-              const raw = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
-              if (raw) ex["zenith.email_sha256"] = await emailHash(raw);
+              const raw = typeof b.email === "string" ? (emailOf(b.email) ?? b.email.trim()) : "";
+              if (raw) ex["zenith.email_hmac"] = await emailHash(auditKey, raw);
               if (typeof b.role === "string") ex["zenith.role"] = b.role;
               if (b.userId !== undefined && b.userId !== null) {
                 ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
@@ -994,7 +1061,7 @@ export const TenantTrait = createTraitDescriptor({
               ctx.params.tenantId,
               String(ctx.params.invitationId),
             );
-            ex["zenith.email_sha256"] = await emailHash(r.email);
+            ex["zenith.email_hmac"] = await emailHash(auditKey, r.email);
             return json({ ok: true });
           }),
         },

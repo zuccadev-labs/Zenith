@@ -58,6 +58,27 @@ export function appOfFunction(name: string): MicroApp | undefined {
   return undefined;
 }
 
+/** The micro-app whose `routes` (path prefixes) claim `path`, if any. */
+export function appOfPath(path: string): MicroApp | undefined {
+  for (const app of MICRO_APPS.values()) {
+    if (app.routes?.some((p) => path.startsWith(p))) return app;
+  }
+  return undefined;
+}
+
+/**
+ * Whether two `functions` declarations can claim the same function name: two prefixes where one starts the other,
+ * a prefix that starts a listed name, or a name listed by both.
+ */
+function functionsOverlap(a: MicroApp["functions"], b: MicroApp["functions"]): boolean {
+  if (a === undefined || b === undefined) return false;
+  const names = (x: string | string[]) => typeof x === "string" ? [] : x;
+  if (typeof a === "string" && typeof b === "string") return a.startsWith(b) || b.startsWith(a);
+  if (typeof a === "string") return names(b).some((n) => n.startsWith(a));
+  if (typeof b === "string") return names(a).some((n) => n.startsWith(b));
+  return a.some((n) => b.includes(n));
+}
+
 /** A user's role in a customer as `app` names it: its `tenantRoles` entry, or the role itself. */
 export function translateTenantRole(app: MicroApp | undefined, role: string): string {
   const map = app?.tenantRoles;
@@ -86,6 +107,22 @@ export const ZenApps: {
       throw new Error(
         `Zen.Apps.define(${app.id}): an empty function prefix would claim every function.`,
       );
+    }
+    if (
+      app.functions !== undefined && typeof app.functions !== "string" &&
+      (!Array.isArray(app.functions) || app.functions.some((f) => typeof f !== "string" || !f))
+    ) {
+      throw new Error(
+        `Zen.Apps.define(${app.id}): functions is a name prefix or a list of function names.`,
+      );
+    }
+    // One function, one micro-app: the app a function runs as (and the events it may emit) is never ambiguous.
+    for (const other of MICRO_APPS.values()) {
+      if (other.id !== app.id && functionsOverlap(app.functions, other.functions)) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): its functions overlap those of ${other.id}; one function belongs to one app.`,
+        );
+      }
     }
     if (app.routes?.some((r) => typeof r !== "string" || !r.startsWith("/") || r === "/")) {
       throw new Error(

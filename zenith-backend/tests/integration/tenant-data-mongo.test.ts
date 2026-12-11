@@ -480,6 +480,155 @@ it("mongo - tenant-scoped classes: writes take the request's customer and cannot
     }
   }));
 
+it("mongo - tenant-scoped classes are isolated: reads, updates and deletes see only the request's customer", () =>
+  withEngine(async (e) => {
+    const cls = `Iso${uid()}`;
+    const open = { "*": true };
+    defineSchema(cls, { tenantId: { type: "String" }, title: { type: "String" } }, {
+      tenantScoped: true,
+      clp: { create: open, update: open, delete: open, find: open, get: open, count: open },
+    });
+    const pub = { "*": { read: true, write: true } };
+    try {
+      await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+      await e.traits.tenant.createTenant({ tenantId: "globex", name: "Globex" });
+      await e.traits.tenant.addMember("acme", "ana", "member");
+      const A = (await master(() => ZenDB.insert(cls, { title: "a", tenantId: "acme", ACL: pub })))
+        .objectId;
+      const G = (await master(() =>
+        ZenDB.insert(cls, { title: "g", tenantId: "globex", ACL: pub })
+      ))
+        .objectId;
+      await master(() => ZenDB.insert(cls, { title: "u", ACL: pub })); // untagged (master only)
+      const ana = {
+        ctx: { auth: { userId: "ana", roles: [] } },
+        headers: { "Zen-Tenant-Id": "acme" },
+      };
+      const noCustomer = { ctx: { auth: { userId: "ana", roles: [] } } };
+      // Reads: only acme's row, despite the public ACLs.
+      let r = await e.call("GET", `/classes/${cls}?count=1`, ana);
+      assertEquals(r.body.results.map((o: Any) => o.title), ["a"]);
+      assertEquals(r.body.count, 1);
+      r = await e.call("GET", `/classes/${cls}/${G}`, ana);
+      assertEquals([r.status, r.body.code], [404, 101], "another customer's row is not found");
+      // Updates and deletes of another customer's row: 101, and the row is untouched.
+      r = await e.call("PUT", `/classes/${cls}/${G}`, { ...ana, body: { title: "hacked" } });
+      assertEquals([r.status, r.body.code], [404, 101]);
+      r = await e.call("DELETE", `/classes/${cls}/${G}`, ana);
+      assertEquals([r.status, r.body.code], [404, 101]);
+      assertEquals((await e.db.read(cls, G))!.title, "g");
+      // Through /batch too.
+      r = await e.call("POST", "/batch", {
+        ...ana,
+        body: {
+          requests: [
+            { method: "PUT", path: `/classes/${cls}/${G}`, body: { title: "b" } },
+            { method: "DELETE", path: `/classes/${cls}/${G}` },
+            { method: "PUT", path: `/classes/${cls}/${A}`, body: { title: "a2" } },
+          ],
+        },
+      });
+      assertEquals(r.body.map((x: Any) => x.error?.code ?? "ok"), [101, 101, "ok"]);
+      assertEquals((await e.db.read(cls, G))!.title, "g");
+      assertEquals((await e.db.read(cls, A))!.title, "a2");
+      // A request without a customer sees none and writes none (119).
+      r = await e.call("GET", `/classes/${cls}`, noCustomer);
+      assertEquals(r.body.results, []);
+      r = await e.call("PUT", `/classes/${cls}/${A}`, { ...noCustomer, body: { title: "x" } });
+      assertEquals([r.status, r.body.code], [403, 119]);
+      r = await e.call("DELETE", `/classes/${cls}/${A}`, noCustomer);
+      assertEquals([r.status, r.body.code], [403, 119]);
+      r = await e.call("POST", `/classes/${cls}`, { ...noCustomer, body: { title: "x" } });
+      assertEquals([r.status, r.body.code], [403, 119], "no untagged rows");
+      // N2: no operation on tenantId, relations included.
+      const rel = {
+        __op: "AddRelation",
+        objects: [{ __type: "Pointer", className: "_User", objectId: "ana" }],
+      };
+      r = await e.call("POST", `/classes/${cls}`, { ...ana, body: { title: "r", tenantId: rel } });
+      assertEquals([r.status, r.body.code], [403, 119]);
+      r = await e.call("PUT", `/classes/${cls}/${A}`, { ...ana, body: { tenantId: rel } });
+      assertEquals([r.status, r.body.code], [403, 119]);
+      // The master key is unchanged: every row.
+      r = await e.call("GET", `/classes/${cls}`, { ctx: { masterKey: true } });
+      assertEquals(r.body.results.length, 3);
+
+      // Zen.DB in a member's request: the same isolation.
+      const inAcme = <T>(fn: () => Promise<T>) =>
+        zenithContext.run({
+          appId: APP,
+          auth: { userId: "ana", roles: [] } as Any,
+          tenantId: "acme",
+        }, fn);
+      const err = (p: Promise<unknown>) => p.then(() => null, (x) => (x as ZenithError).code);
+      assertEquals((await inAcme(() => ZenDB.find(cls, {}))).map((o: Any) => o.title), ["a2"]);
+      assertEquals(await inAcme(() => ZenDB.count(cls, {})), 1);
+      assertEquals(await inAcme(() => ZenDB.findOne(cls, { where: { objectId: G } })), null);
+      assertEquals(await inAcme(() => err(ZenDB.update(cls, G, { title: "z" }))), 101);
+      assertEquals(await inAcme(() => err(ZenDB.delete(cls, G))), 101);
+      assertEquals(await inAcme(() => ZenDB.updateIf(cls, G, {}, { title: "z" })), null);
+      assertEquals((await e.db.read(cls, G))!.title, "g");
+      await inAcme(() => ZenDB.update(cls, A, { title: "a3" }));
+      assertEquals((await e.db.read(cls, A))!.title, "a3");
+      assertEquals(
+        await inAcme(() => err(ZenDB.insert(cls, { title: "r", tenantId: rel }))),
+        119,
+        "a relation op on tenantId in Zen.DB insert",
+      );
+      const noTenant = <T>(fn: () => Promise<T>) =>
+        zenithContext.run({ appId: APP, auth: { userId: "ana", roles: [] } as Any }, fn);
+      assertEquals(await noTenant(() => ZenDB.find(cls, {})), []);
+      assertEquals(await noTenant(() => err(ZenDB.update(cls, A, { title: "z" }))), 119);
+      assertEquals(await noTenant(() => err(ZenDB.delete(cls, A))), 119);
+      assertEquals(await noTenant(() => err(ZenDB.insert(cls, { title: "z" }))), 119);
+      // useMasterKey and jobs are unchanged.
+      assertEquals((await noTenant(() => ZenDB.find(cls, {}, { useMasterKey: true }))).length, 3);
+      assertEquals(
+        (await zenithContext.run({ appId: APP, job: "nightly" }, () => ZenDB.find(cls, {}))).length,
+        3,
+      );
+      // The write itself is conditional: a row that moved customers between the check and the write is not touched.
+      const { updateInTenant, deleteInTenant } = await import("../../src/security/tenant-acl.ts");
+      assertEquals(await updateInTenant(e.adapter, cls, G, "acme", { title: "late" }), false);
+      assertEquals(await deleteInTenant(e.adapter, cls, G, "acme"), false);
+      assertEquals((await e.db.read(cls, G))!.title, "g");
+      assertEquals(await deleteInTenant(e.adapter, cls, G, "globex"), true);
+    } finally {
+      defineSchema(cls, {}, {});
+    }
+  }));
+
+it("mongo - pointers: $all matches any key order; AddUnique keeps one copy whatever order was stored", () =>
+  withEngine(async (e) => {
+    const cls = `All${uid()}`;
+    await e.mdb.collection(cls).insertMany([
+      {
+        _id: "w1",
+        title: "a",
+        watchers: [{ objectId: "u1", __type: "Pointer", className: "_User" }, ptr("u2")],
+      },
+      { _id: "w2", title: "b", watchers: [ptr("u1")] },
+    ] as Any);
+    const titles = async (where: Any) =>
+      (await master(() => ZenDB.find(cls, { where }))).map((o: Any) => o.title).sort();
+    assertEquals(await titles({ watchers: { $all: [ptr("u1"), ptr("u2")] } }), ["a"]);
+    assertEquals(await titles({ watchers: { $all: [ptr("u1")] } }), ["a", "b"]);
+    // AddUnique of a pointer stored in another order: one copy, in the SDKs' order.
+    await master(() =>
+      ZenDB.update(cls, "w1", { watchers: { __op: "AddUnique", objects: [ptr("u1"), ptr("u3")] } })
+    );
+    const raw = await e.mdb.collection(cls).findOne({ _id: "w1" } as Any) as Any;
+    assertEquals(raw.watchers.length, 3, JSON.stringify(raw.watchers));
+    assertEquals(
+      raw.watchers.map((w: Any) => [Object.keys(w).join(), w.objectId]).sort(),
+      [
+        ["__type,className,objectId", "u1"],
+        ["__type,className,objectId", "u2"],
+        ["__type,className,objectId", "u3"],
+      ],
+    );
+  }));
+
 it("mongo - Zen.DB: _Role.users written with AddRelation (insert and update) gives the role", () =>
   withEngine(async () => {
     const role = await master(() =>

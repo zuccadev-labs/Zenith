@@ -165,8 +165,11 @@ El usuario invitado, con su propia sesión (una API key no sirve):
 - **Caducan a los 7 días**, sirven una sola vez (dos aceptaciones a la vez: una entra, la otra recibe 404) y dejan de
   valer si se revoca la key que la mandó o el cliente está suspendido. Una invitación nueva al mismo email sustituye
   a la pendiente.
-- **Topes por cliente:** 100 invitaciones pendientes y 30 por hora en cada réplica; pasado el tope, 429 (código
-  155).
+- **Topes por cliente:** 100 invitaciones pendientes y 30 por hora, contadas en la base de datos (todas las
+  réplicas, aunque se revocaran después); pasado el tope, 429 (código 155). Una petición rechazada no gasta cupo.
+- **El email se compara tal cual se guarda:** sin espacios alrededor, en NFKC y con las letras ASCII en minúscula. Un
+  email con caracteres no ASCII que NFKC cambia (el signo Kelvin, U+212A, que se parece a una `K`; las letras de ancho completo) se rechaza (142),
+  tanto al invitar como en el perfil de quien acepta, para que dos direcciones distintas nunca cuenten como una.
 - **Lo que ve el cliente de sus miembros:** `username` y `email` solo de quienes entraron aceptando una invitación.
   De los demás, `userId` y `role`.
 - **La master key** sigue pudiendo añadir a un usuario directamente con `POST /t/acme/members` y `userId` (para las
@@ -181,8 +184,10 @@ El usuario invitado, con su propia sesión (una API key no sirve):
   cliente y el usuario: `tenant.member.list`, `tenant.member.invite` (con `zenith.role`),
   `tenant.member.invitations`, `tenant.member.revoke_invitation`, `tenant.member.add`, `tenant.member.role` (con
   `zenith.role.from` y `zenith.role.to`), `tenant.member.remove` (con `zenith.role`), y del usuario
-  `tenant.invitation.accept` y `tenant.invitation.decline`. El email nunca aparece: solo su SHA-256
-  (`zenith.email_sha256`), también en las invitaciones rechazadas.
+  `tenant.invitation.accept` y `tenant.invitation.decline`. El email nunca aparece: solo su HMAC-SHA256
+  (`zenith.email_hmac`), también en las invitaciones rechazadas. La clave sale de la master key por HKDF con una
+  etiqueta fija: no es la master key ni se registra, y quien lee los logs no puede probar emails sin ella. Sin master
+  key (pruebas), cada proceso usa una clave al azar y sus hashes solo se comparan dentro de ese proceso.
 
 :::note
 Las rutas del usuario no llevan `Zen-Tenant-Id`: con esa cabecera, la compuerta del cliente comprobaría que ya es
@@ -219,10 +224,17 @@ await Zen.DB.insert("Plan", { tenantId: "acme", title: "Q1", ACL: { "tenant:acme
 
 - La entrada la tienen los miembros que actúan en ese cliente y sus keys
   ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)); vale también en el CLP de una clase.
-- Declara la clase como del cliente con `Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`. Entonces una
-  escritura desde la petición de un cliente lleva su `tenantId` aunque no lo mande, y no puede nombrar otro ni
-  quitarlo (119), por `/classes` y por `Zen.DB`. La master key, `useMasterKey` y el código fuera de una petición (un
-  job) escriben cualquiera.
+- Declara la clase como del cliente con `Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`, en el código
+  (`/schemas` no lo cambia). Entonces la clase queda aislada por cliente, por `/classes`, `/batch`, `Zen.DB` y
+  LiveQuery: una petición solo lee, cambia y borra filas de su cliente (las de otro responden 101), un alta lleva su
+  `tenantId` aunque no lo mande y no puede nombrar otro ni quitarlo (119), y una petición sin cliente no ve ni escribe
+  ninguna. El ACL se aplica encima: dentro del cliente, cada miembro ve lo que su ACL le deja. La master key,
+  `useMasterKey` y el código fuera de una petición (un job) leen y escriben cualquiera
+  ([Cloud Code](./07-cloud-code.md)).
+- **Un job no es una petición del cliente.** Corre como el servidor, y su `tenantId` sale de lo que el código decida.
+  Si un job arma el cliente con sus `params` (`Zen.DB.insert("Plan", { tenantId: params.tenantId })`), quien puede
+  lanzarlo por HTTP (`POST /jobs/<nombre>` con la master key o una key de la app con `jobs:invoke`) elige el cliente:
+  no des esa key a nadie que no deba escribir en todos. La key de un cliente no lanza jobs (403, 119).
 - En LiveQuery, un objeto de una clase así solo llega a las conexiones de su cliente, y al quitar a un miembro sus
   conexiones se cierran ([LiveQuery](./08-livequery.md#clientes)). En las demás clases, `tenantId` es un campo más y
   solo filtra el ACL.

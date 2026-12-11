@@ -19,6 +19,7 @@
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
+import { isTenantScoped } from "../../core/cloud-schema.ts";
 
 export type Doc = Record<string, any>;
 export type Acl = Record<string, { r?: true; w?: true }>;
@@ -38,6 +39,11 @@ export interface Caller {
    * caller.
    */
   tenantId?: string;
+  /**
+   * The customer the request runs in (as the tenant gate left it), whatever the caller's standing in it: what a
+   * tenant-scoped class (`defineSchema(…, { tenantScoped: true })`) filters and checks writes by.
+   */
+  requestTenant?: string;
 }
 
 const fail = (code: ZenithErrorCode, msg: string, status = 400) =>
@@ -753,3 +759,34 @@ export function forClient<T extends Doc | null>(obj: T): T {
   }
   return out as T;
 }
+
+// ─── Tenant-scoped classes ───────────────────────────────────────────────────
+
+/**
+ * A read filter of `className` narrowed to the request's customer when the class is tenant-scoped: a caller other
+ * than the master key sees only rows whose `tenantId` is its request's customer, and none without a customer. The
+ * ACL still applies on top (withReadAcl). Other classes are untouched.
+ */
+export function tenantScopeFilter(className: string, filter: Doc, caller: Caller): Doc {
+  if (caller.master || !isTenantScoped(className)) return filter;
+  const own = caller.requestTenant ? { tenantId: caller.requestTenant } : { tenantId: { $in: [] } };
+  return Object.keys(filter).length ? { $and: [filter, own] } : own;
+}
+
+/** Whether a row of `className` belongs to the caller's request customer (always, outside tenant-scoped classes). */
+export function tenantRowAllows(
+  className: string,
+  row: Doc | null | undefined,
+  caller: Caller,
+): boolean {
+  if (caller.master || !isTenantScoped(className)) return true;
+  return !!row && !!caller.requestTenant && row.tenantId === caller.requestTenant;
+}
+
+/** The read filter of `className` for `caller`: its read ACL and, in a tenant-scoped class, its customer. */
+export const readFilter = (className: string, filter: Doc, caller: Caller): Doc =>
+  tenantScopeFilter(className, withReadAcl(filter, caller), caller);
+
+/** Whether `caller` may read `row` of `className`: its ACL and, in a tenant-scoped class, its customer. */
+export const rowReadable = (className: string, row: Doc, caller: Caller): boolean =>
+  aclAllows(row.ACL, "r", caller) && tenantRowAllows(className, row, caller);

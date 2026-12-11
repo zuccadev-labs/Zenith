@@ -119,6 +119,18 @@ export const UserManagementTrait = createTraitDescriptor({
        */
       resolveUserRoles: (userId: string) =>
         roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
+      /**
+       * Whether `userId` still has its profile (`_User`): work that runs later on a user's behalf (durable events)
+       * drops the user when it is gone. An account disabled in engine-auth keeps its profile; its sessions end at
+       * their next refresh.
+       */
+      userExists: async (userId: string): Promise<boolean> => {
+        const crud = caps["database-crud"] as
+          | { findOne(c: string, q: { where: Record<string, unknown> }): Promise<unknown> }
+          | undefined;
+        if (!crud || typeof userId !== "string" || !userId) return false;
+        return !!(await crud.findOne("_User", { where: { objectId: userId } }));
+      },
     };
 
     const routes = userRoutes(current, () => account, () => handoff).map((r) => ({

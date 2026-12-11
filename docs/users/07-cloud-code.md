@@ -357,11 +357,28 @@ Zen.Cloud.defineSchema("Todo", {
   desde entonces manda lo guardado.
 - **Si la defines dos veces** con campos distintos, gana la última y el log lo avisa.
 - **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver abajo).
-- **`tenantScoped: true`** (con la pieza `multiTenant`): cada objeto es de un cliente, en su campo `tenantId`. Una
-  escritura desde la petición de un cliente lo lleva aunque no lo mande, y no puede nombrar otro, cambiarlo ni
-  quitarlo (119), por `/classes` y por `Zen.DB`; sin cliente, no puede escribir uno. La master key, `useMasterKey` y
-  el código fuera de una petición (un job) escriben cualquiera. LiveQuery manda cada objeto solo a las conexiones de
-  su cliente ([LiveQuery](./08-livequery.md#clientes)). Sin esta opción, `tenantId` es un campo más.
+- **`tenantScoped: true`**: cada objeto es de un cliente, en su campo `tenantId`, y la clase queda **aislada por
+  cliente**. Vale para `/classes` (también dentro de `/batch`), `Zen.DB` sin `useMasterKey` y LiveQuery:
+  - **Lecturas** (`find`, `get`, `count`, `include`, subconsultas y LiveQuery): solo las filas del cliente de la
+    petición. Una petición sin cliente no ve ninguna.
+  - **Cambios y borrados:** solo de una fila del cliente de la petición. Se comprueba en la misma operación de la
+    base de datos (`{objectId, tenantId}`), así que una fila que cambió de cliente entretanto no se toca. Una fila de
+    otro cliente responde 101, como si no existiera.
+  - **Altas:** la fila lleva el cliente de la petición aunque no lo mande. Nombrar otro, cambiarlo o quitarlo responde
+    119, y también cualquier operación sobre `tenantId` (`AddRelation`, `Add`, `Increment`…).
+  - **Sin cliente** (una petición sin `Zen-Tenant-Id` ni key de un cliente, o el servidor sin la pieza
+    `multiTenant`), no se escribe nada: ni filas sin `tenantId` ni cambios (119).
+  - **El servidor no cambia:** la master key, `useMasterKey` y el código fuera de una petición (un job) leen y
+    escriben cualquier cliente.
+
+  El ACL y el CLP se siguen aplicando encima: dentro de su cliente, un miembro ve y cambia lo que su ACL le deja
+  ([LiveQuery](./08-livequery.md#clientes)). Sin esta opción, `tenantId` es un campo más y solo filtra el ACL.
+
+  `tenantScoped` se declara solo en el código, con `defineSchema`: `/schemas` no lo pone ni lo quita. Cloud Code se
+  carga antes de que el servidor acepte peticiones, así que ninguna llega a una clase antes de que esté aislada.
+
+  En MongoDB, la comprobación en la misma operación usa `deleteIf` y `updateIf` del adaptador. Con un adaptador sin
+  ellos, se lee la fila y después se escribe.
 - **Si el nombre es de una pieza del motor** (`Contact`, `Note`…), el arranque falla y el error nombra la pieza:
   renombra tu clase o apaga esa pieza. Las clases de cada pieza están en
   [Acceso por pieza](../development/11-acceso-por-pieza.md).
@@ -612,8 +629,12 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
   la lista. `AddRelation` se escribe en cuanto el objeto existe: `_Role.users` con
   `{ __op: "AddRelation", objects: [puntero] }` da el rol, en `insert` y en `update`.
 - Un `Pointer` se guarda siempre con sus claves en el orden de los SDK (`__type`, `className`, `objectId`). Las
-  consultas por puntero (igualdad, `$eq`, `$ne`, `$in`, `$nin`) y `Remove` buscan sus seis órdenes, así que también
-  encuentran los que Cloud Code guardó en otro orden antes de esta versión, sin migrar nada.
+  consultas por puntero (igualdad, `$eq`, `$ne`, `$in`, `$nin`, `$all`) y `Remove` buscan sus seis órdenes, así que
+  también encuentran los que Cloud Code guardó en otro orden antes de esta versión, sin migrar nada. `AddUnique` de un
+  puntero deja una sola copia: quita las del mismo puntero en otro orden.
+- Un índice único ve dos órdenes de un mismo puntero como valores distintos. Si una clase tiene un índice único sobre
+  un campo de punteros que se escribieron en otro orden antes de esta versión, reescribe esas filas (un `update` del
+  campo lo guarda en el orden de los SDK) antes de fiarte del índice. Zenith no lo migra al arrancar.
 
 ### Operadores comprobados con MongoDB
 
@@ -706,9 +727,15 @@ Zen.Events.on("inventory.item.low", async (event) => {
 ```
 
 - **Nombres** `<app>.<entidad>.<acción>`: la app en minúsculas, como en `Zen.Apps.define`; si no, 142.
-- **Cada micro-app emite lo suyo:** el código de una micro-app (sus funciones y sus jobs, por los `functions` de
-  `Zen.Apps.define`) solo emite nombres que empiezan por su id (119 si no), y `event.app` dice qué micro-app lo
-  emitió. El código que no es de ninguna micro-app no tiene esa restricción ni `event.app`.
+- **Cada micro-app emite lo suyo:** el código de una micro-app solo emite nombres que empiezan por su id (119 si no),
+  y `event.app` dice qué micro-app lo emitió. Es código de una micro-app:
+  - sus funciones y sus jobs, por los `functions` de `Zen.Apps.define`;
+  - sus rutas de `Zen.API.defineRoute`: las que nombran la app (`app`) o caen bajo uno de sus `routes`;
+  - los manejadores de `Zen.Events.on` registrados desde ese código, que corren como esa app aunque emita otra.
+
+  El código que no es de ninguna micro-app (los triggers, un manejador registrado al cargar el módulo) solo emite
+  nombres que no empiezan por el id de una micro-app declarada. Dos micro-apps no pueden reclamar la misma función:
+  `Zen.Apps.define` falla si sus `functions` se solapan.
 - **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y `emit` nunca espera ni falla por ellos.
 - **En el cliente del que emite:** cada manejador corre con la app, el cliente (`tenantId`), el principal y el
   usuario de quien emitió, así que `Zen.DB` aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una
@@ -735,7 +762,9 @@ entregarlo se comprueba otra vez:
 - los roles del usuario se leen otra vez de `_Role` (los grupos del directorio se quitan);
 - las entradas `tenant:<id>`, solo si sigue siendo miembro, con el rol que tenga ahora;
 - el operador, solo si sigue siendo `superadmin`; una API key, solo si sigue activa; un principal de OAuth, cuyo token
-  ya no está, se quita.
+  ya no está, se quita;
+- el usuario tiene que seguir existiendo (su perfil `_User`); si se borró, los manejadores corren sin usuario. Una
+  cuenta desactivada en engine-auth conserva su perfil: sus sesiones acaban en la siguiente renovación.
 
 ## Avisos a un usuario: `Zen.Notifications`
 
@@ -750,7 +779,9 @@ Guarda la notificación en `Notification` y la entrega al momento: a las pestañ
 - **Dentro de la petición de un cliente, solo a sus miembros** (119 si no lo es), y la notificación guarda ese
   `tenantId`.
 - **Sin cliente, con la pieza `multiTenant`**, el código tiene que decir que quiere avisar a cualquier usuario del
-  servidor: `send(userId, { body, anyUser: true })`; si no, 119. Cada envío así deja una línea
+  servidor en las opciones, `send(userId, { body }, { anyUser: true })`; si no, 119. `anyUser` dentro del borrador no
+  vale: el borrador puede venir de lo que mandó un cliente, y Zenith solo lee de él sus campos conocidos. Cada envío
+  así deja una línea
   `notifications.send_any_user` (`event.dataset: zenith.tenant`). Sin la pieza `multiTenant`, a cualquier usuario,
   como antes.
 - `body` hasta 2000 caracteres, `title` hasta 200, `type` (`info` por defecto, `success`, `warning`, `error`,

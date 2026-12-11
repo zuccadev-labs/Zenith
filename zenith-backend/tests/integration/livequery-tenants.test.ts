@@ -70,6 +70,7 @@ function rig(extra: Partial<LiveQueryDeps> = {}, opts: { tenants?: boolean } = {
     const tenantId = key?.tenantId ?? q.get("tenant") ?? undefined;
     return lq.handleUpgrade(req, {
       appId: "app",
+      clientIp: "203.0.113.9",
       ...(q.get("master") === "1" ? { masterKey: true } : {}),
       ...(key
         ? {
@@ -302,8 +303,13 @@ Deno.test("livequery keys: data:* covers data:subscribe; a key without a custome
     assertEquals((await subscribe(free)).op, "subscribed");
     await r.lq.publish("create", "Note", note("f1", { tenantId: "acme" }));
     assert(await free.silent());
+    // Nor untagged ones of a tenant-scoped class: without a customer, it sees none of the class.
     await r.lq.publish("create", "Note", note("f2", {}));
-    assertEquals((await free.nextOf("create")).object.objectId, "f2");
+    assert(await free.silent());
+    // A class that is not tenant-scoped: the key sees what its ACL lets it.
+    await subscribe(free, 2, "Memo");
+    await r.lq.publish("create", "Memo", note("f3", {}));
+    assertEquals((await free.nextOf("create")).object.objectId, "f3");
     await free.close();
   } finally {
     await r.stop();
@@ -421,20 +427,29 @@ Deno.test("livequery tenants: the master key sees every customer unless it chose
   }
 });
 
-Deno.test("livequery tenants: without the multiTenant piece, tenantId is an ordinary field", async () => {
+Deno.test("livequery tenants: without the multiTenant piece, tenantId is an ordinary field; scoped classes stay closed", async () => {
   const r = rig({}, { tenants: false });
   try {
     const ana = await r.client({ sessionToken: "t-ana" });
     await ana.nextOf("connected");
-    await subscribe(ana);
+    await subscribe(ana, 1, "Memo");
+    await subscribe(ana, 2, "Note");
     await r.lq.publish(
       "create",
-      "Note",
+      "Memo",
       note("o1", { tenantId: "acme", ACL: { ana: { r: true } } }),
     );
     assertEquals((await ana.nextOf("create")).object.objectId, "o1");
-    await r.lq.publish("create", "Note", note("o2", { ACL: { "tenant:acme": { r: true } } }));
+    await r.lq.publish("create", "Memo", note("o2", { ACL: { "tenant:acme": { r: true } } }));
     assert(await ana.silent(), "and nobody holds tenant:<id>");
+    // A tenant-scoped class with no customer to act in: no connection hears it (fail closed), as /classes.
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("o3", { tenantId: "acme", ACL: { "*": { r: true } } }),
+    );
+    await r.lq.publish("create", "Note", note("o4", { ACL: { "*": { r: true } } }));
+    assert(await ana.silent());
     await ana.close();
   } finally {
     await r.stop();
@@ -458,10 +473,15 @@ Deno.test("livequery tenants: a class not declared tenant-scoped keeps the ACL a
     );
     assertEquals((await ana.nextOf("create")).object.objectId, "p1");
     assertEquals((await bob.nextOf("create")).object.objectId, "p1");
-    // And in the tenant-scoped Note, a subscriber without a customer still hears objects without one.
+    // In the tenant-scoped Note, a subscriber without a customer hears nothing, with or without a tenantId.
     await subscribe(bob, 2, "Note");
     await r.lq.publish("create", "Note", note("p2", { ACL: { "*": { r: true } } }));
-    assertEquals((await bob.nextOf("create")).object.objectId, "p2");
+    await r.lq.publish(
+      "create",
+      "Note",
+      note("p3", { tenantId: "globex", ACL: { "*": { r: true } } }),
+    );
+    assert(await bob.silent(), "a connection without a customer sees none of a scoped class");
     await Promise.all([ana.close(), bob.close()]);
   } finally {
     await r.stop();
@@ -546,6 +566,7 @@ Deno.test("livequery tenants: the operator watches a customer when it asks, audi
       }
     }).filter((j) => j?.["event.action"] === "tenant.act_as_operator");
     assert(audit.some((a) => a["user.id"] === "bob" && a["event.outcome"] === "success"));
+    assert(audit.every((a) => a["client.ip"] === "203.0.113.9"), "with the client's address");
     assert(audit.some((a) => a["user.id"] === "ana" && a["event.outcome"] === "failure"));
     // No longer superadmin: closed at the recheck.
     supers.delete("bob");

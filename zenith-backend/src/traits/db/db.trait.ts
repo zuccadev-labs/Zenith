@@ -21,6 +21,10 @@ export interface Crud {
     conditions: Where,
     data: Doc,
   ): Promise<Doc | null>;
+  /**
+   * Deletes only while `conditions` hold, in one step. Tenant-scoped writes (security/tenant-acl.ts) take an adapter
+   * with it as one whose `updateIf` also applies Parse operations (MongoDB).
+   */
   deleteIf?(collection: string, objectId: string, conditions: Where): Promise<boolean>;
   delete(collection: string, objectId: string): Promise<void>;
   listClasses?(): Promise<string[]>;

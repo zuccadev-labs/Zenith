@@ -26,10 +26,12 @@
  * **Notifications** (`Zen.Notifications.send(userId, { title, body, link })`): stored in `Notification` and delivered
  * at once by the notifications piece (its SSE stream, `/zen/notifications/stream`, and engine-push when configured).
  * Inside a customer's request only to its members. With the multiTenant piece, code without a customer must say so
- * (`{ anyUser: true }`), and each such send is audited.
+ * in the options (`send(userId, draft, { anyUser: true })`, never in the draft), and each such send is audited. The
+ * draft's other keys are dropped.
  */
 import { ZenithError, type ZenithErrorCode } from "./errors.ts";
 import { type ZenithContext, zenithContext } from "./context.ts";
+import { MICRO_APPS } from "./micro-apps.ts";
 import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
 import { TENANT_ID_PATTERN } from "../security/tenant-acl.ts";
 import { SUPERADMIN } from "../security/permissions.ts";
@@ -88,7 +90,10 @@ interface EngineLike {
     isMember?: (t: string, u: string) => Promise<boolean>;
     memberRole?: (t: string, u: string) => Promise<string | null>;
   };
-  authentication?: { resolveUserRoles?: (userId: string) => Promise<unknown> };
+  authentication?: {
+    resolveUserRoles?: (userId: string) => Promise<unknown>;
+    userExists?: (userId: string) => Promise<boolean>;
+  };
   "api-key-manager"?: () => { isActive?: (id: string) => Promise<boolean> } | null;
   notifications?: {
     create?: (userId: string, data: Record<string, unknown>) => Promise<unknown>;
@@ -126,7 +131,8 @@ export function createZenEvents(deps: {
   defaultAppId: () => string | undefined;
   log?: (message: string, error?: unknown) => void;
 }): ZenEventsInternals {
-  const handlers = new Map<string, Set<ZenEventHandler>>();
+  /** Each handler with the micro-app whose code registered it (the context of `on`), which it runs as. */
+  const handlers = new Map<string, Set<{ fn: ZenEventHandler; app?: string }>>();
   const inFlight = new Set<Promise<void>>();
   const log = deps.log ?? ((m: string, e?: unknown) => console.error(`[Zen.Events] ${m}`, e ?? ""));
 
@@ -154,17 +160,19 @@ export function createZenEvents(deps: {
   /** Runs every handler of `event` in `ctx`, each isolated; how many failed. */
   const runHandlers = async (event: ZenEvent, ctx: ZenithContext): Promise<number> => {
     const list = [...(handlers.get(event.name) ?? [])];
-    const results = await Promise.all(list.map((h) =>
-      zenithContext.run(ctx, async () => {
-        try {
-          await h(structuredClone(event));
-          return true;
-        } catch (e) {
-          log(`handler of ${event.name} (${event.id}) failed`, e);
-          return false;
-        }
-      })
-    ));
+    const results = await Promise.all(
+      list.map((h) =>
+        zenithContext.run({ ...ctx, microApp: h.app }, async () => {
+          try {
+            await h.fn(structuredClone(event));
+            return true;
+          } catch (e) {
+            log(`handler of ${event.name} (${event.id}) failed`, e);
+            return false;
+          }
+        })
+      ),
+    );
     return results.filter((ok) => !ok).length;
   };
 
@@ -194,6 +202,15 @@ export function createZenEvents(deps: {
     const userId = e.auth?.userId ??
       (e.principal?.kind === "user" ? e.principal.userId : undefined);
     if (userId) {
+      // A user deleted since (or that cannot be checked): its handlers run without it, never as it.
+      const exists = engine?.authentication?.userExists;
+      const still = typeof exists === "function" ? await exists(userId).catch(() => false) : false;
+      if (!still) {
+        const p = safePrincipal(e.principal);
+        return p?.kind === "apiKey" ? await standingKey(p) : {};
+      }
+    }
+    if (userId) {
       const resolve = engine?.authentication?.resolveUserRoles;
       try {
         const r = typeof resolve === "function" ? await resolve(userId) : null;
@@ -222,13 +239,20 @@ export function createZenEvents(deps: {
           : fresh;
       } else principal = fresh;
     } else if (p?.kind === "apiKey") {
-      const keys = engine?.["api-key-manager"]?.();
-      const ok = typeof keys?.isActive === "function"
-        ? await keys.isActive(p.keyId).catch(() => false)
-        : false;
-      principal = ok ? p : undefined;
+      principal = (await standingKey(p)).principal;
     }
     return { ...(auth ? { auth } : {}), ...(principal ? { principal } : {}) };
+  };
+
+  /** A key principal, only while the key is active. */
+  const standingKey = async (
+    p: ZenithPrincipal & { kind: "apiKey" },
+  ): Promise<{ principal?: ZenithPrincipal }> => {
+    const keys = deps.engine()?.["api-key-manager"]?.();
+    const ok = typeof keys?.isActive === "function"
+      ? await keys.isActive(p.keyId).catch(() => false)
+      : false;
+    return ok ? { principal: p } : {};
   };
 
   const api: ZenEventsInternals = {
@@ -240,7 +264,9 @@ export function createZenEvents(deps: {
       if (set.size >= MAX_HANDLERS_PER_EVENT) {
         throw new Error(`Zen.Events.on: at most ${MAX_HANDLERS_PER_EVENT} handlers for ${name}.`);
       }
-      const h = handler as ZenEventHandler;
+      // The registering code's micro-app (a function, job or route of it): the handler runs, and emits, as that app.
+      const app = zenithContext.getStore()?.microApp;
+      const h = { fn: handler as ZenEventHandler, ...(app ? { app } : {}) };
       set.add(h);
       return () => {
         handlers.get(name)?.delete(h);
@@ -250,12 +276,20 @@ export function createZenEvents(deps: {
     async emit(name, payload, options = {}) {
       checkName(name);
       const ctx = zenithContext.getStore();
-      // A micro-app's code emits its own events only: `inventory.item.low` comes from inventory.
+      // A micro-app's code emits its own events only: `inventory.item.low` comes from inventory. Code of no
+      // micro-app (or of one not known here) may not emit names a declared micro-app claims.
       const app = ctx?.microApp;
-      if (app && name.slice(0, name.indexOf(".")) !== app) {
+      const prefix = name.slice(0, name.indexOf("."));
+      if (app && prefix !== app) {
         throw refuse(
           119,
           `Zen.Events: ${app} cannot emit ${name} (its events start with ${app}.).`,
+        );
+      }
+      if (!app && MICRO_APPS.has(prefix)) {
+        throw refuse(
+          119,
+          `Zen.Events: ${name} belongs to the micro-app ${prefix}; only its code emits it.`,
         );
       }
       const depth = (ctx?.eventDepth ?? 0) + 1;
@@ -407,6 +441,10 @@ export interface ZenNotificationDraft {
   /** The record it is about. */
   targetClassName?: string;
   targetId?: string;
+}
+
+/** How `Zen.Notifications.send` may deliver: what the caller says, never read from the draft. */
+export interface ZenNotificationOptions {
   /**
    * With the multiTenant piece, code with no customer (a job for every customer, a platform function) must say it
    * means any user: each such send is audited. Inside a customer's request it changes nothing.
@@ -447,16 +485,21 @@ const text = (what: string, v: unknown, max: number, required = false): string |
 export interface ZenNotificationsAPI {
   /**
    * Stores a notification for `userId` and delivers it now: the user's open SSE streams and, when engine-push is
-   * configured, its devices. Inside a customer's request, only to a member of that customer.
+   * configured, its devices. Inside a customer's request, only to a member of that customer. Only the draft's known
+   * keys are read; `anyUser` goes in `options`.
    */
-  send(userId: string, draft: ZenNotificationDraft): Promise<Record<string, unknown>>;
+  send(
+    userId: string,
+    draft: ZenNotificationDraft,
+    options?: ZenNotificationOptions,
+  ): Promise<Record<string, unknown>>;
 }
 
 export function createZenNotifications(deps: {
   engine: () => EngineLike | null;
 }): ZenNotificationsAPI {
   return {
-    async send(userId, draft) {
+    async send(userId, draft, options) {
       if (typeof userId !== "string" || !USER_ID.test(userId)) {
         throw refuse(142, "Zen.Notifications: userId is a user's objectId.");
       }
@@ -495,10 +538,11 @@ export function createZenNotifications(deps: {
         }
       } else if (engine?.tenantManager) {
         // Customers are on and this code has none: any user of the server, only when it says so (audited).
-        if (draft.anyUser !== true) {
+        // From the options alone: a draft built from a client's input cannot carry it.
+        if (options?.anyUser !== true) {
           throw refuse(
             119,
-            "Zen.Notifications: no customer here; pass { anyUser: true } to notify any user of the server.",
+            "Zen.Notifications: no customer here; pass send(userId, draft, { anyUser: true }) to notify any user.",
           );
         }
         console.log(JSON.stringify({

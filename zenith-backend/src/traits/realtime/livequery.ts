@@ -149,6 +149,8 @@ interface Connection {
   headerOperator?: boolean;
   /** The connection's user watches `tenantId` as the operator, not as a member. */
   operator?: boolean;
+  /** The client's address as the pipeline resolved it for the upgrade request (`ctx.clientIp`), for audit lines. */
+  clientIp?: string;
 }
 
 const fail = (code: ZenithErrorCode, msg: string) => new ZenithError(code, msg, 400);
@@ -305,7 +307,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         // The operator: `superadmin` in `_Role`, audited either way, and never the customer's `tenant:<id>`.
         const ok = !!deps.isOperator &&
           await deps.isOperator(caller.user.objectId).catch(() => false);
-        auditOperator(caller.user.objectId, tenantId, ok ? "success" : "failure");
+        auditOperator(
+          caller.user.objectId,
+          tenantId,
+          ok ? "success" : "failure",
+          asOperator.clientIp,
+        );
         if (!ok) throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, NOT_MEMBER);
         asOperator.operator = true;
         const { tenantId: _t, ...rest } = caller;
@@ -323,7 +330,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   };
 
   /** One JSON line per operator decision on a socket, as the tenant gate writes them (`zenith.tenant`). */
-  const auditOperator = (userId: string, tenantId: string, outcome: "success" | "failure") =>
+  const auditOperator = (
+    userId: string,
+    tenantId: string,
+    outcome: "success" | "failure",
+    clientIp?: string,
+  ) =>
     console.log(JSON.stringify({
       "@timestamp": new Date().toISOString(),
       "log.level": outcome === "success" ? "info" : "warn",
@@ -335,6 +347,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       "user.id": userId,
       "tenant.id": tenantId,
       "url.path": "/livequery",
+      ...(clientIp ? { "client.ip": clientIp } : {}),
       ...(outcome === "failure" ? { reason: "not_superadmin" } : {}),
     }));
 
@@ -672,16 +685,16 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   };
 
   /**
-   * Whether the object's customer lets `sub` see it. Only in a class declared tenant-scoped, with the multiTenant
-   * piece: an object reaches the subscribers of its `tenantId` (one without a customer, those without one), and the
-   * master key when it chose none. In any other class only the ACL decides, as before customers.
+   * Whether the object's customer lets `sub` see it. Only in a class declared tenant-scoped: an object reaches the
+   * subscribers of its `tenantId`, and the master key when it chose none; a connection without a customer sees none
+   * of the class. In any other class only the ACL decides, as before customers.
    */
   const tenantAllows = (sub: Subscription, obj: Doc): boolean => {
-    if (!deps.tenants?.() || !isTenantScoped(sub.className)) return true;
+    if (!isTenantScoped(sub.className)) return true;
     if (sub.caller.master && sub.tenantId === undefined) return true;
+    // Only the connection's customer; a connection without one sees none (as /classes and Zen.DB).
     const t = obj.tenantId;
-    if (t === undefined || t === null) return sub.tenantId === undefined;
-    return typeof t === "string" && t === sub.tenantId;
+    return sub.tenantId !== undefined && typeof t === "string" && t === sub.tenantId;
   };
 
   /** Whether `sub` may read `obj`: its customer and its ACL. */
@@ -798,6 +811,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       subs: new Map(),
       ...(headerTenant ? { headerTenant } : {}),
       ...(headerOperator ? { headerOperator } : {}),
+      ...(typeof ctx.clientIp === "string" && ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Messages are handled one at a time, in order: a subscribe that awaits the schema is not overtaken.

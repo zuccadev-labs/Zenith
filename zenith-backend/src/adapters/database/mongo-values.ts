@@ -252,6 +252,14 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
       out[op] = v;
     } else if (key === "objectId" && ID_OPS.has(op)) {
       out[op] = Array.isArray(v) ? v.map(idValue) : idValue(v);
+    } else if (op === "$all" && Array.isArray(v) && v.some(isPointerValue)) {
+      // Contains each of them: a pointer in any of its key orders.
+      // MongoDB wants every item of such an `$all` as an `$elemMatch`.
+      out.$all = v.map((x) =>
+        isPointerValue(x)
+          ? { $elemMatch: { $in: pointerForms(x) } }
+          : { $elemMatch: { $eq: value(x) } }
+      );
     } else if ((op === "$in" || op === "$nin") && Array.isArray(v)) {
       out[op] = v.flatMap((x) => queryForms(x, value));
     } else if ((op === "$eq" || op === "$ne") && isPointerValue(v)) {

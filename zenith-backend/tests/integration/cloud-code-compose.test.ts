@@ -74,6 +74,43 @@ Zen.Cloud.define("beta_ping", () => "beta");`,
   },
 });
 
+Deno.test({
+  name: "compose: defineSchema options (tenantScoped) are in force before the app's handler exists",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const dir = await Deno.makeTempDir();
+    try {
+      const cls = `Ledger${Date.now()}`;
+      const a = await microApp(
+        dir,
+        "ledger",
+        `Zen.Cloud.defineSchema(${
+          JSON.stringify(cls)
+        }, { amount: "Number" }, { tenantScoped: true });`,
+      );
+      const { isTenantScoped } = await import("../../src/core/cloud-schema.ts");
+      assertEquals(isTenantScoped(cls), false);
+      const appId = `scoped${Date.now()}`;
+      const { handler } = await createZenithApp({
+        appId,
+        masterKey: crypto.randomUUID() + crypto.randomUUID(),
+        serverURL: "http://localhost:1/parse",
+        port: 1,
+        databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        cloudCodePath: [a],
+        features: {},
+      } as any);
+      assert(handler);
+      // The handler is what a listener serves: by the time it exists, the class is isolated per customer.
+      assert(isTenantScoped(cls));
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  },
+});
+
 Deno.test("compose: a second engine copy in the process stops the boot", async () => {
   const copies =
     (globalThis as Record<symbol, string[]>)[Symbol.for("@zuccadev-labs/zenith/engine-copies")];

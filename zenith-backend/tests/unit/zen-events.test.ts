@@ -163,7 +163,7 @@ Deno.test("Zen.Events: durable events are queue jobs; the worker runs every hand
       return {};
     },
   };
-  const { ev } = events({ queue });
+  const { ev } = events({ queue, authentication: { userExists: async () => true } });
   const seen: Array<{ tenantId?: string; user?: string; attempt: number }> = [];
   let fail = true;
   ev.on("orders.order.placed", () => {
@@ -214,13 +214,17 @@ Deno.test("Zen.Events: a durable event's handlers run with the rights its emitte
   const roles = new Map<string, string[]>([["ana", ["staff"]]]);
   const keysActive = new Set(["k1"]);
   const tenants: Record<string, { status: string }> = { acme: { status: "active" } };
+  const users = new Set(["ana", "op"]);
   const { ev } = events({
     queue: { enqueue: async (_t: string, data: unknown) => void jobs.push(structuredClone(data)) },
     tenantManager: {
       getTenant: async (t: string) => tenants[t] ?? null,
       memberRole: async (t: string, u: string) => members.get(`${t}:${u}`) ?? null,
     },
-    authentication: { resolveUserRoles: async (u: string) => roles.get(u) ?? [] },
+    authentication: {
+      resolveUserRoles: async (u: string) => roles.get(u) ?? [],
+      userExists: async (u: string) => users.has(u),
+    },
     "api-key-manager": () => ({ isActive: async (id: string) => keysActive.has(id) }),
   });
   const seen: any[] = [];
@@ -275,10 +279,18 @@ Deno.test("Zen.Events: a durable event's handlers run with the rights its emitte
   );
   await ev.runStored(jobs[2]);
   assertEquals(seen[3].ctxPrincipal.operator, undefined);
+  // A user deleted since: its handlers run without it (no user, no session roles), never as it.
+  users.delete("ana");
+  members.set("acme:ana", "admin");
+  await ev.runStored(jobs[0]);
+  assertEquals(seen[4].ctxPrincipal, undefined, "a deleted user's principal is gone");
+  assertEquals(seen[4].roles, undefined, "and so is its auth");
+  assertEquals(seen[4].principal, undefined);
+  users.add("ana");
   // A customer suspended since: the job fails with the reason, and nothing runs.
   tenants.acme.status = "suspended";
   await assertRejects(() => ev.runStored(jobs[0]), Error, "suspended");
-  assertEquals(seen.length, 4);
+  assertEquals(seen.length, 5);
 });
 
 Deno.test("Zen.Events: a micro-app's code emits only its own names, and the event says which app", async () => {
@@ -316,6 +328,88 @@ Deno.test("Zen.Events: a micro-app's Cloud function runs as that app (Zen.Cloud.
     );
     assertEquals(app, "crm");
     assertEquals(r, 119);
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
+Deno.test("Zen.Events: a declared micro-app's names come only from its code; handlers run as the app that registered them", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "inventory", functions: "inventory_" });
+  try {
+    const { ev } = events();
+    // Platform code (no micro-app) cannot emit a name a declared micro-app claims; unclaimed names it can.
+    const platform = await ev.emit("inventory.item.low", {}).then(() => null, (e) => e);
+    assertEquals((platform as ZenithError).code, 119, "inventory.* belongs to inventory");
+    await ev.emit("billing.invoice.paid", {});
+    // A handler registered by inventory's code runs as inventory, so it may emit inventory's events…
+    const ran: Array<string | undefined> = [];
+    await inRequest({ microApp: "inventory" }, async () => {
+      ev.on("billing.invoice.paid", async () => {
+        ran.push(zenithContext.getStore()?.microApp);
+        await ev.emit("inventory.item.restock", {});
+      });
+    });
+    // …and one registered by platform code runs as none, whoever emitted.
+    ev.on("billing.invoice.paid", () => void ran.push(zenithContext.getStore()?.microApp));
+    const restocked: Array<string | undefined> = [];
+    ev.on("inventory.item.restock", (e) => void restocked.push(e.app));
+    await ev.emit("billing.invoice.paid", {});
+    for (let i = 0; i < 3; i++) await ev.idle();
+    assertEquals(ran.sort(), ["inventory", undefined].sort());
+    assertEquals(restocked, ["inventory"]);
+  } finally {
+    MICRO_APPS.clear();
+  }
+});
+
+Deno.test("Zen.API.defineRoute: a route under a micro-app's path prefix runs as that app; others as none", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  const { customRouteTable } = await import("../../src/core/cloud.ts");
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "memory", functions: "memory_", routes: ["/memory/"] });
+  try {
+    const seen: Array<string | undefined> = [];
+    const probe = async () => {
+      seen.push(zenithContext.getStore()?.microApp);
+      return new Response("{}");
+    };
+    Zen.API.defineRoute({ method: "GET", path: "/memory/probe", access: "master", handler: probe });
+    Zen.API.defineRoute({ method: "GET", path: "/plain/probe", access: "master", handler: probe });
+    const call = (path: string) =>
+      inRequest({ microApp: "crm" }, () =>
+        customRouteTable.find((r) => r.path === path)!.handler(
+          new Request(`http://x${path}`),
+          { master: true } as never,
+        ));
+    await call("/memory/probe");
+    await call("/plain/probe");
+    assertEquals(seen, ["memory", undefined], "never the caller's app");
+  } finally {
+    MICRO_APPS.clear();
+    for (const path of ["/memory/probe", "/plain/probe"]) {
+      const at = customRouteTable.findIndex((r) => r.path === path);
+      if (at >= 0) customRouteTable.splice(at, 1);
+    }
+  }
+});
+
+Deno.test("Zen.Apps.define: two micro-apps cannot claim the same functions", async () => {
+  const { ZenApps, MICRO_APPS } = await import("../../src/core/micro-apps.ts");
+  MICRO_APPS.clear();
+  try {
+    ZenApps.define({ id: "mem", functions: "memory_" });
+    assertThrows(() => ZenApps.define({ id: "mem2", functions: "memory_x" }), Error, "overlap");
+    assertThrows(() => ZenApps.define({ id: "mem3", functions: "mem" }), Error, "overlap");
+    assertThrows(() => ZenApps.define({ id: "mem4", functions: ["memory_get"] }), Error, "overlap");
+    ZenApps.define({ id: "crm", functions: ["crm_a", "crm_b"] });
+    assertThrows(() => ZenApps.define({ id: "crm2", functions: ["crm_b"] }), Error, "overlap");
+    assertThrows(() => ZenApps.define({ id: "crm3", functions: "crm_" }), Error, "overlap");
+    // Redefining the same app, and disjoint ones, are fine.
+    ZenApps.define({ id: "mem", functions: "memory_" });
+    ZenApps.define({ id: "notes", functions: "notes_" });
+    assertEquals(MICRO_APPS.size, 3);
   } finally {
     MICRO_APPS.clear();
   }
@@ -370,16 +464,25 @@ Deno.test("Zen.Notifications: stores and streams at once; in a customer's reques
   // Without a customer, with customers on: only when the code says it means any user, and audited.
   const noTenant = await n.api.send("bob", { body: "hi" }).then(() => null, (e) => e);
   assertEquals((noTenant as ZenithError).code, 119, "no customer and no anyUser: refused");
+  // anyUser in the draft (a draft built from a client's input) is dropped, not obeyed: only the options say it.
+  const inDraft = await n.api.send("bob", { body: "hi", anyUser: true } as never).then(
+    () => null,
+    (e) => e,
+  );
+  assertEquals((inDraft as ZenithError).code, 119, "anyUser in the draft is not obeyed");
+  assertEquals((n.db.rows.Notification ?? []).length, 1, "nothing stored for him");
   const lines: string[] = [];
   const log = console.log;
   console.log = (l: string) => void lines.push(l);
   let out: Record<string, unknown>;
   try {
-    out = await n.api.send("bob", { body: "hi", anyUser: true });
+    out = await n.api.send("bob", { body: "hi", extra: "dropped" } as never, { anyUser: true });
   } finally {
     console.log = log;
   }
   assertEquals(out.tenantId, undefined);
+  assertEquals(out.extra, undefined, "unknown draft keys are dropped");
+  assertEquals(out.anyUser, undefined);
   const audit = lines.map((l) => JSON.parse(l)).find((j) =>
     j["event.action"] === "notifications.send_any_user"
   );
@@ -423,14 +526,14 @@ Deno.test("Zen.Notifications: validation — body, lengths, type and links a cli
   ];
   for (const [userId, draft] of bad) {
     await assertRejects(
-      () => n.api.send(userId, { ...(draft as object), anyUser: true } as never),
+      () => n.api.send(userId, draft as never, { anyUser: true }),
       ZenithError,
       undefined,
       JSON.stringify(draft),
     );
   }
   for (const link of ["/orders/42", "https://app.test/x", "http://localhost:3000/y"]) {
-    assertEquals((await n.api.send("ana", { body: "x", link, anyUser: true })).link, link);
+    assertEquals((await n.api.send("ana", { body: "x", link }, { anyUser: true })).link, link);
   }
 });
 

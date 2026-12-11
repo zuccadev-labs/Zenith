@@ -14,6 +14,7 @@ import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { fakeDb } from "./_fake_db.ts";
 
 const APP = "app1";
+const AUDIT_SECRET = "unit-test-master-key-0000000000000000";
 
 async function engine() {
   const db = fakeDb();
@@ -30,6 +31,7 @@ async function engine() {
   };
   Object.assign(traits, (CloudCodeTrait as any).create({ traits }));
   Object.assign(traits, (TenantTrait as any).create({ traits }));
+  traits.tenant.configure({ auditSecret: AUDIT_SECRET });
   const log = console.log;
   console.log = () => {};
   const dispatch = buildDynamicRouter({ traits }).dispatch();
@@ -147,8 +149,12 @@ Deno.test("tenant members: the admin key invites by email; the user accepts with
   assertEquals(line("tenant.member.invitations")?.["event.outcome"], "success");
   assertEquals(line("tenant.member.invite")?.["zenith.role"], "editor");
   assertEquals(
-    line("tenant.member.invite")?.["zenith.email_sha256"],
-    await sha256("eve@x.test"),
+    line("tenant.member.invite")?.["zenith.email_hmac"],
+    await auditHmac("eve@x.test"),
+  );
+  assert(
+    line("tenant.member.invite")?.["zenith.email_hmac"] !== await sha256("eve@x.test"),
+    "keyed: a plain hash of a guessed address does not match",
   );
   assertEquals(
     [
@@ -163,6 +169,31 @@ Deno.test("tenant members: the admin key invites by email; the user accepts with
   assert(!JSON.stringify(e.audit).includes(admin), "the key's secret is never logged");
   assert(!JSON.stringify(e.audit).toLowerCase().includes("eve@x.test"), "nor the email");
 });
+
+/** The audit hash as the server computes it: HMAC-SHA256 under HKDF(master key, fixed label). */
+async function auditHmac(text: string): Promise<string> {
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(AUDIT_SECRET),
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode("zenith/tenant/audit-email-hmac/v1"),
+    },
+    base,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    false,
+    ["sign"],
+  );
+  const d = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 async function sha256(text: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -192,7 +223,7 @@ Deno.test("tenant invitations: the same answer whether the email has an account,
   assert(refused, "the refused add is audited");
   // Unknown emails are audited by their hash only.
   const unknown = e.audit.find((a) =>
-    a["zenith.email_sha256"] === undefined && a["event.action"] === "tenant.member.invite" &&
+    a["zenith.email_hmac"] === undefined && a["event.action"] === "tenant.member.invite" &&
     a["event.outcome"] === "success"
   );
   assertEquals(unknown, undefined, "every invitation line carries the email's hash");
@@ -281,7 +312,67 @@ Deno.test("tenant invitations: capped per customer (pending, and per hour)", asy
   }
   assertEquals(last, 429, "30 per hour");
   const refused = e.audit.filter((a) => a["event.outcome"] === "failure");
-  assert(refused.length >= 1 && refused.every((a) => typeof a["zenith.email_sha256"] === "string"));
+  assert(refused.length >= 1 && refused.every((a) => typeof a["zenith.email_hmac"] === "string"));
+});
+
+Deno.test("tenant invitations: the hourly cap counts the database (every replica), and refusals use no slot", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  // 29 sent in the last hour by other replicas (only in the database), now revoked or replaced: they still count.
+  for (let i = 0; i < 29; i++) {
+    await e.db.create("_TenantInvitation", {
+      tenantId: "acme",
+      email: `r${i}@x.test`,
+      role: "member",
+      status: i % 2 ? "revoked" : "replaced",
+      invitedBy: "other-replica",
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+  }
+  // Refused requests (a malformed email, a bad role) take no slot.
+  for (let i = 0; i < 5; i++) {
+    const r = await e.call("POST", "/t/acme/members", { key: admin, body: { email: "nope" } });
+    assertEquals(r.status, 400);
+  }
+  let r = await e.call("POST", "/t/acme/members", { key: admin, body: { email: "a@x.test" } });
+  assertEquals(r.status, 202, "the 30th of the hour");
+  r = await e.call("POST", "/t/acme/members", { key: admin, body: { email: "b@x.test" } });
+  assertEquals([r.status, r.body.code], [429, 155], "the 31st, counted across replicas");
+  // Another customer has its own budget.
+  const other = await e.key("globex", ["tenant:admin"]);
+  r = await e.call("POST", "/t/globex/members", { key: other, body: { email: "a@x.test" } });
+  assertEquals(r.status, 202);
+});
+
+Deno.test("tenant invitations: emails compare after NFKC, and addresses NFKC changes are refused (Kelvin sign)", async () => {
+  MICRO_APPS.clear();
+  const { emailOf } = await import("../../src/traits/tenant/tenant.trait.ts");
+  assertEquals(emailOf("  Ana@ACME.test "), "ana@acme.test");
+  // U+212A KELVIN SIGN lowercases to an ASCII "k": it must never match kim@…, so it is refused outright.
+  assertEquals(emailOf("\u212Aim@acme.test"), undefined);
+  assertEquals(emailOf("kim@\uFF41cme.test"), undefined, "full-width a");
+  // Non-ASCII NFKC keeps stays as it is (no Unicode lowercasing): it only matches itself.
+  assertEquals(emailOf("Jos\u00E9@acme.test"), "jos\u00E9@acme.test");
+  assertEquals(emailOf("JOS\u00C9@acme.test"), "jos\u00C9@acme.test");
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  let r = await e.call("POST", "/t/acme/members", {
+    key: admin,
+    body: { email: "\u212Aim@acme.test" },
+  });
+  assertEquals([r.status, r.body.code], [400, 142], "the Kelvin-sign address is not an email here");
+  // An invitation to kim@acme.test is never seen by a profile whose (verified) email uses the Kelvin sign.
+  r = await e.call("POST", "/t/acme/members", { key: admin, body: { email: "kim@acme.test" } });
+  assertEquals(r.status, 202);
+  await e.db.create("_User", {
+    objectId: "kel",
+    username: "kel",
+    email: "\u212Aim@acme.test",
+    emailVerified: true,
+  });
+  r = await e.call("GET", "/zen/tenant-invitations", session("kel"));
+  assertEquals(r.body.results ?? [], [], "no invitation for the look-alike address");
 });
 
 Deno.test("tenant members: refused to a user session, the anonymous, keys without tenant:admin and other customers' keys", async () => {
