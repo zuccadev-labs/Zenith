@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.7] — 2026-12-11
+
+Also `zen` 0.4.8 (new projects depend on the engine `^0.3.7`).
+
 ### Added
 
 - Sign-up sends the e-mail verification link when the account flows are configured (best effort: a mail that cannot be
