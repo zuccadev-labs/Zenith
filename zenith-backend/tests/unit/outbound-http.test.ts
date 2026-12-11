@@ -60,12 +60,15 @@ Deno.test("outbound: https only, no credentials, no private or metadata destinat
     OutboundBlockedError,
     "non-public",
   );
-  await assertRejects(
+  // Every address must be public. The message never names the resolved address (it may reach a client); the
+  // detail, for the log, does.
+  const mixed = await assertRejects(
     () => checkOutboundUrl("https://mixed.example/", { resolve }),
     OutboundBlockedError,
-    "127.0.0.1",
-    "every address must be public",
+    "non-public",
   );
+  assertEquals(mixed.message.includes("127.0.0.1"), false);
+  assertEquals(mixed.detail, "mixed.example -> 127.0.0.1");
   await assertRejects(
     () => checkOutboundUrl("https://169.254.169.254/latest/meta-data/", { resolve }),
     OutboundBlockedError,

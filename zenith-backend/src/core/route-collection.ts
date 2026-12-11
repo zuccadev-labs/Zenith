@@ -10,6 +10,7 @@
  */
 
 import type { ApiKeyScope } from "../security/api-keys/types.ts";
+import type { InboundSpec } from "./inbound.ts";
 
 /** Who may call a route. Unset means "master": closed unless the trait opens it. */
 export type RouteAccess = "public" | "user" | "master";
@@ -34,6 +35,8 @@ export interface TraitRoute {
    * the header, the request is the server's app. Access is still the route's.
    */
   appIdOptional?: boolean;
+  /** An inbound route of a micro-app: verified by `tenantFrom`, licensed and metered (core/inbound.ts). */
+  inbound?: InboundSpec;
   _openapi?: Record<string, unknown>;
   [key: string]: unknown;
 }

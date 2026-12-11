@@ -10,6 +10,7 @@
 import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { zenithContext } from "./context.ts";
+import { openTenantGrant } from "../security/secrets/tenant-transit.ts";
 import {
   classify,
   collectGates,
@@ -45,6 +46,14 @@ import {
   DEFAULT_MAX_BODY_BYTES,
   withBodyLimit,
 } from "./body-limit.ts";
+import {
+  cloneWithRawBody,
+  INBOUND_DROPPED_CONTEXT,
+  inboundIdentity,
+  type InboundSpec,
+  type RequestWithRawBody,
+  withRawBody,
+} from "./inbound.ts";
 export type { RouteAccess, RouteScope };
 
 export interface RouteDefinition {
@@ -60,6 +69,8 @@ export interface RouteDefinition {
   maxBodyBytes?: BodyLimit;
   /** Clients of this route may omit the app header (route-collection.ts, TraitRoute.appIdOptional). */
   appIdOptional?: boolean;
+  /** An inbound route of a micro-app (core/inbound.ts): verified by the route, licensed and metered. */
+  inbound?: InboundSpec;
 }
 
 const isMaster = (ctx: ZenithRequestContext) =>
@@ -188,13 +199,23 @@ export class ZenithRouter {
     scope?: RouteScope,
     feature?: string,
     maxBodyBytes?: BodyLimit,
-    opts: { appIdOptional?: boolean } = {},
+    opts: { appIdOptional?: boolean; inbound?: InboundSpec } = {},
   ): this {
     if (!["public", "user", "master"].includes(access)) {
       throw new Error(`route ${method} ${path}: unknown access ${JSON.stringify(access)}`);
     }
     // A streamed upload keeps its own limit however it is mounted (body-limit.ts).
     const bodyLimit = declaredBodyLimit(method, path, maxBodyBytes);
+    if (opts.inbound) {
+      // An inbound route verifies its own caller from the body, so it is public and its body is read here.
+      if (
+        access !== "public" || bodyLimit === "own" || typeof opts.inbound.tenantFrom !== "function"
+      ) {
+        throw new Error(
+          `route ${method} ${path}: an inbound route is public, reads a bounded body and has tenantFrom`,
+        );
+      }
+    }
     this.routes.push({
       method,
       pattern: new URLPattern({ pathname: path }),
@@ -203,7 +224,9 @@ export class ZenithRouter {
       ...(scope ? { scope } : {}),
       ...(feature ? { feature } : {}),
       ...(bodyLimit !== undefined ? { maxBodyBytes: bodyLimit } : {}),
-      ...(opts.appIdOptional ? { appIdOptional: true } : {}),
+      // A webhook sender (GitHub, Gitea, Shopify) cannot send the app header: the route serves the server's app.
+      ...(opts.appIdOptional || opts.inbound ? { appIdOptional: true } : {}),
+      ...(opts.inbound ? { inbound: opts.inbound } : {}),
     });
     return this;
   }
@@ -271,6 +294,14 @@ export class ZenithRouter {
     return this.resolve(method, pathname)?.route.pattern.pathname;
   }
 
+  /**
+   * Whether the route of this request is an inbound route (core/inbound.ts). The server does not rewrite its body
+   * as a Parse JS SDK request: the route needs it as it came, and its own body limit applies.
+   */
+  isInbound(method: string, pathname: string): boolean {
+    return this.resolve(method, pathname)?.route.inbound !== undefined;
+  }
+
   /** Whether the route of this request lets clients omit the app header (an MCP client sends only Authorization). */
   appIdOptional(method: string, pathname: string): boolean {
     return this.resolve(method, pathname)?.route.appIdOptional === true;
@@ -299,7 +330,12 @@ export class ZenithRouter {
         const g: GateContext = {
           req,
           ctx: enrichedCtx,
-          route: { method: req.method, path: route.pattern.pathname, access: route.access },
+          route: {
+            method: req.method,
+            path: route.pattern.pathname,
+            access: route.access,
+            ...(route.inbound ? { app: route.inbound.app } : {}),
+          },
           ...(route.pattern.pathname.startsWith("/functions/") && params.functionName
             ? { functionName: params.functionName }
             : {}),
@@ -316,21 +352,82 @@ export class ZenithRouter {
         };
         const refusal = denied(route.access, ctx, scopeFor(route.scope, params));
         if (refusal) return finish(refusal);
+        let read: Request | undefined;
+        if (route.inbound) {
+          // An inbound route (core/inbound.ts): the caller's own credentials do not count, only what the route
+          // verifies from the request. The body is read first, since the verification needs it.
+          for (const k of INBOUND_DROPPED_CONTEXT) delete enrichedCtx[k as string];
+          enrichedCtx.master = false;
+          try {
+            read = await withRawBody(
+              await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes),
+            );
+          } catch (e) {
+            runAfter(gates, g, { status: 413, result: "error", durationMs: 0 });
+            throw e;
+          }
+          // tenantFrom runs in the request's app and as nobody (no session): Zen.DB reads the right app, and
+          // Zen.Cloud.run there is a request's call, not a job's. It gets a copy, so the handler can read the body.
+          const inbound = route.inbound;
+          const verify = cloneWithRawBody(read as RequestWithRawBody);
+          // The leave to name a customer (Vault forTenant) is a grant in tenantFrom's ctx, not an ambient flag:
+          // calls, triggers and timers tenantFrom starts do not inherit it, and it closes when tenantFrom returns.
+          const grant = openTenantGrant();
+          let answer: unknown;
+          try {
+            answer = await zenithContext.run(
+              { appId: ctx.appId, inboundUnverified: true },
+              () => inbound.tenantFrom(verify, { ...enrichedCtx, tenantGrant: grant.grant }),
+            );
+          } finally {
+            grant.close();
+          }
+          const who = inboundIdentity(answer);
+          if (!who) {
+            return finish(
+              new Response(
+                JSON.stringify({ code: 209, error: "The request could not be verified." }),
+                { status: 401, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          const principal: ZenithPrincipal = {
+            kind: "inbound",
+            app: route.inbound.app,
+            tenantId: who.tenantId,
+          };
+          enrichedCtx.tenantId = who.tenantId;
+          enrichedCtx.principal = principal;
+          enrichedCtx.inbound = {
+            app: route.inbound.app,
+            tenantId: who.tenantId,
+            context: who.context ?? {},
+          };
+        }
         // Gates (licenses, quotas) run after the route's access: they can refuse, never open.
         if (gates.length) {
           const cut = await runBefore(gates, g);
           if (cut) return finish(cut);
         }
+        // An inbound route runs only under a license in force of its app: without one (or without the licenses
+        // piece, which grants it) it is refused, never served unlicensed.
+        if (
+          route.inbound &&
+          (enrichedCtx.license as { app?: string } | undefined)?.app !== route.inbound.app
+        ) {
+          return finish(forbidden(`license required: ${route.inbound.app}`));
+        }
         try {
           // Read the body up to the route's limit before the handler sees it: a 413 (code 116) past it.
-          const bounded = await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
+          const bounded = read ?? await withBodyLimit(req, route.maxBodyBytes ?? this.maxBodyBytes);
           // Cloud Code reached from this request (functions, triggers, Zen.DB) sees its app and its user; never the
           // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
           return finish(
             await zenithContext.run(
               {
                 appId: ctx.appId,
-                auth: ctx.auth,
+                // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
+                auth: route.inbound ? undefined : ctx.auth,
                 // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
                 // principal: Cloud Code does not inherit the master key.
                 ...(typeof enrichedCtx.tenantId === "string"
@@ -427,7 +524,10 @@ export function buildDynamicRouter(
       route.scope,
       features?.featureOf(provider),
       route.maxBodyBytes as BodyLimit | undefined,
-      { appIdOptional: route.appIdOptional === true },
+      {
+        appIdOptional: route.appIdOptional === true,
+        ...(route.inbound ? { inbound: route.inbound as InboundSpec } : {}),
+      },
     );
     mounted.set(provider, (mounted.get(provider) ?? 0) + 1);
   }

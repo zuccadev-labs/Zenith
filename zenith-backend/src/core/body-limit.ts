@@ -88,5 +88,8 @@ export async function withBodyLimit(req: Request, limit: BodyLimit): Promise<Req
     (bounded as unknown as Record<string, unknown>)[key] =
       (req as unknown as Record<string, unknown>)[key];
   }
+  // The bytes as they arrived, for a signature check (core/inbound.ts, `req.rawBody`): `new Request` copied them
+  // into its body, so they are not shared with it. Not enumerable, so nothing copies them by accident.
+  Object.defineProperty(bounded, "rawBody", { value: bytes, enumerable: false });
   return bounded;
 }

@@ -1,5 +1,11 @@
 import { ZenLogger, ZenPlugins } from "../core/cloud.ts";
 import { VaultClient, type VaultConfig } from "../security/secrets/vault-client.ts";
+import {
+  forTenantId,
+  type ForTenantOptions,
+  tenantTransit,
+} from "../security/secrets/tenant-transit.ts";
+import { zenithContext } from "../core/context.ts";
 
 /**
  * HashiCorp Vault Adapter (HTTP API).
@@ -131,13 +137,45 @@ ZenPlugins.Vault = {
 
   // ── Transit (proxy) ─────────────────────────────────────────────────────
 
-  transitEncrypt: async (keyName: string, plaintext: string) => {
-    return await getClient().transitEncrypt(keyName, plaintext);
+  transitEncrypt: async (keyName, plaintext, opts) => {
+    return await getClient().transitEncrypt(keyName, plaintext, opts);
   },
 
-  transitDecrypt: async (keyName: string, ciphertext: string) => {
-    return await getClient().transitDecrypt(keyName, ciphertext);
+  transitDecrypt: async (keyName, ciphertext, opts) => {
+    return await getClient().transitDecrypt(keyName, ciphertext, opts);
   },
+
+  transitDecryptBytes: async (keyName, ciphertext, opts) => {
+    return await getClient().transitDecryptBytes(keyName, ciphertext, opts);
+  },
+
+  transitRewrap: async (keyName, ciphertext, opts) => {
+    return await getClient().transitRewrap(keyName, ciphertext, opts);
+  },
+
+  transitCreateKey: async (keyName, opts) => {
+    return await getClient().transitCreateKey(keyName, opts);
+  },
+
+  transitRotateKey: async (keyName) => {
+    return await getClient().transitRotateKey(keyName);
+  },
+
+  transitKeyInfo: async (keyName) => {
+    return await getClient().transitKeyInfo(keyName);
+  },
+
+  transitDataKey: async (keyName, opts) => {
+    return await getClient().transitDataKey(keyName, opts);
+  },
+
+  forTenant: (keyName: string, tenantId?: string, opts?: ForTenantOptions) =>
+    tenantTransit(
+      getClient,
+      keyName,
+      forTenantId(zenithContext.getStore(), tenantId, opts),
+      opts?.grant,
+    ),
 
   /**
    * Legacy: authenticate via CLI (kept for backward compat).
