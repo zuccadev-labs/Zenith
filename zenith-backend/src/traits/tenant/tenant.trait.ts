@@ -8,6 +8,9 @@
  * - **Customers' own keys:** `/t/:tenantId/keys`, for a key of that customer with scope `tenant:admin`. New keys
  *   belong to the same customer, never widen their creator's scopes, and pass the micro-apps' `keyPolicy`
  *   (licenses piece). The last `tenant:admin` key cannot be revoked.
+ * - **Customers' own members:** `/t/:tenantId/members`, for the same keys: list, add (an existing user, by userId or
+ *   email), change a role, remove. The last member holding a micro-app's `ownerRoles` stays. Every change and every
+ *   refusal is audited (`zenith.tenant`), and a removed member's LiveQuery sockets in that customer close.
  * - **The operator** (`superadmin` from `_Role`) acts in a customer it is not a member of only when it asks, with
  *   `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`: its principal says `operator: true` (no `tenantRole`), the
  *   customer's licences still apply, and every such request is audited (`zenith.tenant`).
@@ -20,6 +23,7 @@ import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
+import { ownerRoles } from "../../core/micro-apps.ts";
 
 export const TENANT_CLASS = "_Tenant";
 export const MEMBER_CLASS = "_TenantMember";
@@ -61,6 +65,10 @@ export type KeyPolicy = (
 
 /** Letters, digits, `-` and `_`: a slug or a Parse objectId. */
 const TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** A member's role: letters, digits, `-` and `_`, 1 to 64. */
+const MEMBER_ROLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** A `_User` objectId as a path or body value. */
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CACHE_MS = 30_000;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -399,6 +407,123 @@ export const TenantTrait = createTraitDescriptor({
       return refuse(err.status, err.code, err.message ?? "");
     };
 
+    /**
+     * A member left: LiveQuery (realtime piece, read at call time: it composes after this one) closes the member's
+     * sockets in this customer. A `_TenantMember` delete goes through the fan-out, so every replica hears it.
+     */
+    const memberLeft = (tenantId: string, userId: string, objectId?: string) => {
+      const lq = deps.traits["liveQuery"] as
+        | { publish?: (op: string, c: string, o: unknown) => Promise<void> }
+        | undefined;
+      if (typeof lq?.publish !== "function") return;
+      void lq.publish("delete", MEMBER_CLASS, {
+        objectId: objectId ?? `${tenantId}:${userId}`,
+        tenantId,
+        userId,
+      }).catch((e) => console.error("[ZenithTenant] LiveQuery member removal failed:", e));
+    };
+
+    /** Whether `row` is the customer's last member holding an owner-like role (micro-apps' `ownerRoles`). */
+    const isLastOwner = async (tenantId: string, row: { role?: string }) => {
+      const owners = ownerRoles();
+      if (!owners.has(row.role ?? "member")) return false;
+      const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 }) as {
+        role?: string;
+      }[];
+      return rows.filter((r) => owners.has(r.role ?? "member")).length <= 1;
+    };
+
+    /** A role from a body: absent is `member`; anything else must be a role name. */
+    const roleOf = (v: unknown): string => {
+      if (v === undefined || v === null) return "member";
+      if (typeof v !== "string" || !MEMBER_ROLE.test(v)) {
+        throw keyError(400, 142, "role: letters, digits, - and _ (1 to 64).");
+      }
+      return v;
+    };
+
+    /**
+     * A customer's own members, for `/t/:tenantId/members`: always scoped to `tenantId`, so a customer never reads or
+     * changes another's rows. Refusals carry their HTTP status and Parse code (keyError).
+     */
+    const tenantMembers = {
+      list: async (tenantId: string) => await traitApi.listMembers(tenantId),
+      add: async (
+        tenantId: string,
+        draft: { userId?: unknown; email?: unknown; role?: unknown },
+      ) => {
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
+        const byId = draft.userId !== undefined && draft.userId !== null;
+        const byEmail = draft.email !== undefined && draft.email !== null;
+        if (byId === byEmail) throw keyError(400, 142, "Send userId or email (one of them).");
+        const role = roleOf(draft.role);
+        let user: { objectId?: string } | null = null;
+        if (byId) {
+          if (typeof draft.userId !== "string" || !USER_ID.test(draft.userId)) {
+            throw keyError(400, 142, "userId: a user's objectId.");
+          }
+          user = await db.read("_User", draft.userId).catch(() => null);
+        } else {
+          const email = typeof draft.email === "string" ? draft.email.trim().toLowerCase() : "";
+          if (!email || email.length > 254 || !email.includes("@")) {
+            throw keyError(400, 142, "email: an email address.");
+          }
+          user = await db.findOne("_User", { email }).catch(() => null);
+        }
+        if (!user?.objectId) throw keyError(404, 101, "User not found.");
+        const userId = String(user.objectId);
+        if (await membership(tenantId, userId)) {
+          throw keyError(409, 137, "This user is already a member.");
+        }
+        await db.create(MEMBER_CLASS, { tenantId, userId, role });
+        return { userId, role };
+      },
+      setRole: async (tenantId: string, userId: string, rawRole: unknown) => {
+        if (rawRole === undefined || rawRole === null) {
+          throw keyError(400, 142, "role is required.");
+        }
+        const role = roleOf(rawRole);
+        const row = await membership(tenantId, userId);
+        if (!row) throw keyError(404, 101, "Member not found.");
+        if (!ownerRoles().has(role) && await isLastOwner(tenantId, row)) {
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        await db.update(MEMBER_CLASS, { tenantId, userId }, { role });
+        return { userId, role };
+      },
+      remove: async (tenantId: string, userId: string) => {
+        const row = await membership(tenantId, userId);
+        if (!row) throw keyError(404, 101, "Member not found.");
+        if (await isLastOwner(tenantId, row)) {
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        await traitApi.removeMember(tenantId, userId);
+      },
+    };
+
+    /** One JSON line per change (or refusal) of a customer's members (`event.dataset: zenith.tenant`). */
+    const auditMember = (
+      ctx: any,
+      req: Request,
+      action: string,
+      outcome: "success" | "failure",
+      extra: Record<string, unknown> = {},
+    ) =>
+      console.log(JSON.stringify({
+        "@timestamp": new Date().toISOString(),
+        "log.level": outcome === "success" ? "info" : "warn",
+        "event.kind": "event",
+        "event.category": "iam",
+        "event.action": `tenant.member.${action}`,
+        "event.dataset": "zenith.tenant",
+        "event.outcome": outcome,
+        "tenant.id": ctx.params?.tenantId ?? null,
+        "zenith.actor": ctx.apiKey ? `key:${ctx.apiKey.id}` : isMaster(ctx) ? "master" : null,
+        "http.request.method": req.method,
+        "client.ip": ctx.clientIp ?? null,
+        ...extra,
+      }));
+
     const traitApi = {
       getTenant,
       isMember: async (tenantId: string, userId: string) => !!(await membership(tenantId, userId)),
@@ -449,8 +574,14 @@ export const TenantTrait = createTraitDescriptor({
       addMember: async (tenantId: string, userId: string, role = "member") => {
         await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
       },
-      removeMember: (tenantId: string, userId: string) =>
-        db.delete(MEMBER_CLASS, { tenantId, userId }),
+      /** Removes a member; its LiveQuery sockets in this customer close, on every replica (the fan-out). */
+      removeMember: async (tenantId: string, userId: string) => {
+        const row = await db.findOne(MEMBER_CLASS, { tenantId, userId }) as
+          | { objectId?: string }
+          | null;
+        await db.delete(MEMBER_CLASS, { tenantId, userId });
+        memberLeft(tenantId, userId, row?.objectId);
+      },
       /** A customer's members, with the username and email of each `_User` that still exists. */
       listMembers: async (tenantId: string) => {
         const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 });
@@ -481,6 +612,8 @@ export const TenantTrait = createTraitDescriptor({
       resourceUrl: (req: Request, path: string) => resourceUrl(req, path, publicServerURL),
       /** Customers' own keys for Cloud Code (`Zen.Keys`), with the rules of `/t/:tenantId/keys`. */
       keys: tenantKeys,
+      /** Customers' own members, with the rules of `/t/:tenantId/members`. */
+      members: tenantMembers,
     };
 
     const body = async (req: Request) => {
@@ -496,6 +629,112 @@ export const TenantTrait = createTraitDescriptor({
       return refuse(code === 137 ? 409 : 400, code, err.message ?? "Failed.");
     };
     const tidParam = { name: "tenantId", in: "path", required: true, schema: { type: "string" } };
+    const uidParam = { name: "userId", in: "path", required: true, schema: { type: "string" } };
+
+    /**
+     * `/t/:tenantId/members`: a customer's admin (its key with scope `tenant:admin`, or the master key) manages its
+     * own members. Every write and every refusal is audited; another customer's key is refused by the gate and here.
+     */
+    const memberRoutes = () => {
+      /** Runs `fn` for the customer's admin; the refusal (audited) otherwise. */
+      const guarded = (
+        action: string,
+        fn: (req: Request, ctx: any) => Promise<Response>,
+        audit = true,
+      ) =>
+      async (req: Request, ctx: any): Promise<Response> => {
+        const target = () => ctx.params?.userId ? { "user.target.id": ctx.params.userId } : {};
+        const no = keyAdmin(ctx, ctx.params.tenantId);
+        if (no) {
+          auditMember(ctx, req, action, "failure", { ...target(), reason: "not_tenant_admin" });
+          return no;
+        }
+        if (ctx.params?.userId !== undefined && !USER_ID.test(ctx.params.userId)) {
+          return refuse(404, 101, "Member not found.");
+        }
+        try {
+          const res = await fn(req, ctx);
+          if (audit) auditMember(ctx, req, action, "success", target());
+          return res;
+        } catch (e) {
+          const err = e as { status?: number; code?: number; message?: string };
+          if (typeof err?.status === "number") {
+            auditMember(ctx, req, action, "failure", { ...target(), reason: err.message });
+          }
+          return keyRefusal(e);
+        }
+      };
+      return [
+        {
+          method: "GET" as const,
+          path: "/t/:tenantId/members",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Lista los miembros de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. userId, role y, si el usuario existe, username y email.",
+            parameters: [tidParam],
+          },
+          handler: guarded(
+            "list",
+            async (_req, ctx) => json({ results: await tenantMembers.list(ctx.params.tenantId) }),
+            false,
+          ),
+        },
+        {
+          method: "POST" as const,
+          path: "/t/:tenantId/members",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Añade un usuario existente a un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. userId o email (uno de los dos) y role (member por defecto). 404 si el usuario no existe, 409 si ya es miembro.",
+            parameters: [tidParam],
+          },
+          handler: guarded("add", async (req, ctx) => {
+            const added = await tenantMembers.add(ctx.params.tenantId, await body(req));
+            ctx.params = { ...ctx.params, userId: added.userId };
+            return json(added, 201);
+          }),
+        },
+        {
+          method: "PUT" as const,
+          path: "/t/:tenantId/members/:userId",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Cambia el rol de un miembro de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. role. El último miembro con un rol de ownerRoles no deja de serlo (409).",
+            parameters: [tidParam, uidParam],
+          },
+          handler: guarded("role", async (req, ctx) => {
+            const b = await body(req);
+            return json(
+              await tenantMembers.setRole(ctx.params.tenantId, ctx.params.userId, b.role),
+            );
+          }),
+        },
+        {
+          method: "DELETE" as const,
+          path: "/t/:tenantId/members/:userId",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Quita un miembro de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. Cierra sus conexiones de LiveQuery en ese cliente. El último miembro con un rol de ownerRoles no se puede quitar (409).",
+            parameters: [tidParam, uidParam],
+          },
+          handler: guarded("remove", async (_req, ctx) => {
+            await tenantMembers.remove(ctx.params.tenantId, ctx.params.userId);
+            return json({ ok: true });
+          }),
+        },
+      ];
+    };
 
     const tenant_routes = [
       {
@@ -681,6 +920,7 @@ export const TenantTrait = createTraitDescriptor({
           return json({ ok: true });
         },
       },
+      ...memberRoutes(),
     ];
 
     return {

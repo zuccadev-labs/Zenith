@@ -46,3 +46,35 @@ test("setTenant switches it, null removes it, and a call can override it", async
   assert.deepEqual(await capture(() => ZenithCloud.run("f", {})), [undefined]);
   Zenith.setTenant(undefined);
 });
+
+test("LiveQuery sends the customer in connect", async () => {
+  const { LiveQueryClient } = await import("../dist/index.js");
+  const sent = [];
+  const Original = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    constructor() {
+      queueMicrotask(() => {
+        this.readyState = 1;
+        this.onopen?.();
+      });
+    }
+    send(m) {
+      sent.push(JSON.parse(m));
+    }
+    close() {}
+  };
+  try {
+    Zenith.initialize({ appId: "t", serverURL: "http://zenith.invalid", tenantId: "acme" });
+    Zenith.setTenant(undefined);
+    LiveQueryClient.open();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sent[0].op, "connect");
+    assert.equal(sent[0].tenantId, "acme");
+  } finally {
+    LiveQueryClient.close?.();
+    globalThis.WebSocket = Original;
+  }
+});

@@ -24,6 +24,8 @@ export interface ZenithContext {
   job?: string;
   /** How many `Zen.Cloud.run` calls deep this code runs. */
   runDepth?: number;
+  /** How many `Zen.Events.emit` handlers deep this code runs (core/cloud-events.ts). */
+  eventDepth?: number;
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();

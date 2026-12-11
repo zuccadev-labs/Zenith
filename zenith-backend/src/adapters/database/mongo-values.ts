@@ -70,12 +70,23 @@ function lngLat(p: unknown): [number, number] {
 /** A geo condition that cannot be run: the CRUD answers it as 102 (invalid query). */
 export class GeoQueryError extends Error {}
 
-/** A value as MongoDB stores it: Parse Dates become dates, GeoPoints GeoJSON points; the rest is walked. */
+/** A bare Parse Pointer: exactly `__type`, `className` and `objectId`, in any order. */
+const isBarePointer = (v: Doc): boolean =>
+  v.__type === "Pointer" && typeof v.className === "string" && typeof v.objectId === "string" &&
+  Object.keys(v).length === 3;
+
+/**
+ * A value as MongoDB stores it: Parse Dates become dates, GeoPoints GeoJSON points, and a Pointer always has its keys
+ * in the order the Parse SDKs send them (`__type`, `className`, `objectId`): MongoDB compares embedded documents
+ * field by field in order, so `{objectId, className, __type}` written by Cloud Code never matched a query sent by an
+ * SDK, nor the other way round. The rest is walked.
+ */
 export function toStored(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(toStored);
   if (!isPlain(v)) return v;
   if (v.__type === "Date") return isoDate(v.iso) ?? v;
   if (isGeoPoint(v)) return { type: "Point", coordinates: [v.longitude, v.latitude] };
+  if (isBarePointer(v)) return { __type: "Pointer", className: v.className, objectId: v.objectId };
   const out: Doc = {};
   for (const [k, x] of Object.entries(v)) out[k] = toStored(x);
   return out;

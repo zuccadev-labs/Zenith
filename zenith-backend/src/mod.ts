@@ -74,8 +74,10 @@ import {
   _cloudCodeRegistry,
   loadedEngineCopies,
   ZenAppRegistry,
+  zenEventsEngine,
   ZENITH_ENGINE,
 } from "./core/cloud.ts";
+import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
   liveQueryEventTtlMs,
   type LiveQueryFanout,
@@ -766,6 +768,11 @@ export async function createZenithApp(
       const embedder = embedderFromConfig(config.vectordb?.embedder);
       if (embedder) vectordb.setEmbedder(embedder);
     }
+
+    // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
+    (engineCaps["queue"] as
+      | { registerWorker?: (t: string, fn: (d: unknown) => unknown) => void }
+      | undefined)?.registerWorker?.(EVENT_JOB_TYPE, (data) => zenEventsEngine.runStored(data));
 
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);

@@ -14,9 +14,11 @@
  *   crud.trait.ts), and the database never sees them.
  * - Writes accept Parse field names only; `objectId`, `createdAt` and `updatedAt` belong to the
  *   server.
- * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`.
+ * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`, plus `tenant:<id>`: the
+ *   members of that customer (security/tenant-acl.ts).
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 
 export type Doc = Record<string, any>;
 export type Acl = Record<string, { r?: true; w?: true }>;
@@ -30,6 +32,12 @@ export interface Caller {
    * objects whose ACL grants `*` read, and writes only where the CLP grants `*` on purpose (see clpAllows).
    */
   anonymous?: boolean;
+  /**
+   * The customer whose `tenant:<id>` ACL and CLP entries the caller holds: its request's customer, when it is a
+   * member of it or its API key belongs to it (security/tenant-acl.ts, tenantMemberOf). Never set for an anonymous
+   * caller.
+   */
+  tenantId?: string;
 }
 
 const fail = (code: ZenithErrorCode, msg: string, status = 400) =>
@@ -323,7 +331,11 @@ export function normalizeAcl(acl: unknown): Acl {
   const out: Acl = {};
   for (const [who, perm] of Object.entries(acl as Doc)) {
     const okWho = who === "*" ||
-      (who.startsWith("role:") ? ROLE_NAME.test(who.slice(5)) : /^[A-Za-z0-9_-]{1,128}$/.test(who));
+      (who.startsWith("role:")
+        ? ROLE_NAME.test(who.slice(5))
+        : who.startsWith(TENANT_ACL_PREFIX)
+        ? isTenantEntry(who)
+        : /^[A-Za-z0-9_-]{1,128}$/.test(who));
     if (!okWho || !perm || typeof perm !== "object" || Array.isArray(perm)) {
       throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
     }
@@ -351,15 +363,26 @@ export function defaultAcl(caller: Caller): Acl {
   throw fail(ZenithErrorCode.INVALID_ACL, "An ACL is required when there is no user session.");
 }
 
-/** Who `caller` is for an ACL: `*`, its objectId and `role:<name>` for each of its roles. */
+/** `tenant:<id>` of the caller's customer, when it holds one (never for an anonymous caller). */
+const tenantPrincipal = (caller: Caller): string[] =>
+  !caller.anonymous && typeof caller.tenantId === "string" &&
+    TENANT_ID_PATTERN.test(caller.tenantId)
+    ? [`${TENANT_ACL_PREFIX}${caller.tenantId}`]
+    : [];
+
+/**
+ * Who `caller` is for an ACL: `*`, its objectId, `role:<name>` for each of its roles, and `tenant:<id>` of the
+ * customer it acts in as a member (or as that customer's API key).
+ */
 export const callerPrincipals = (caller: Caller): string[] =>
   caller.user
     ? [
       "*",
       caller.user.objectId,
       ...caller.user.roles.filter((r) => ROLE_NAME.test(r)).map((r) => `role:${r}`),
+      ...tenantPrincipal(caller),
     ]
-    : ["*"];
+    : ["*", ...tenantPrincipal(caller)];
 
 /**
  * Does `caller` hold `perm` on an object with `acl`? No ACL means public to every signed-in user and API key, as
@@ -443,7 +466,10 @@ export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): bool
   const rule = clp?.[op];
   if (!rule) return true;
   if (rule["*"] === true) return true;
-  if (!caller.user) return false;
+  if (!caller.user) {
+    // An API key without a user: only a `tenant:<id>` entry of its own customer names it.
+    return tenantPrincipal(caller).some((p) => rule[p] === true);
+  }
   if (rule.requiresAuthentication === true) return true;
   return callerPrincipals(caller).some((p) => p !== "*" && rule[p] === true);
 }

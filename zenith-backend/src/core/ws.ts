@@ -10,14 +10,19 @@
  * accepts the request the server received, so the boot attaches it as `__upgradeSource`.
  */
 import { resolveAuthentication } from "./pipeline.ts";
-import { callerFields } from "./router.ts";
-import type { ZenithRequestContext } from "./types.ts";
+import { callerFields, principalOf } from "./router.ts";
+import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
+import { tenantMemberOf } from "../security/tenant-acl.ts";
 import { wireJson } from "./trait-utils.ts";
 
 /** The caller of a socket, in the shape the CRUD guard (`aclAllows`, `clpAllows`) reads. */
 export interface SocketCaller {
   master: boolean;
   user: { objectId: string; roles: string[] } | null;
+  /** The customer whose `tenant:<id>` entries the caller holds (security/tenant-acl.ts). */
+  tenantId?: string;
+  /** The API key of the upgrade request, when it came with one (never its secret). */
+  apiKey?: { id: string; scopes: readonly string[]; tenantId?: string };
 }
 
 /** Limits shared by the socket servers. */
@@ -58,9 +63,22 @@ export const jsonResponse = (status: number, code: number, error: string) =>
 /** The caller the pipeline resolved from the request headers (master key, `*` API key, session header). */
 export function callerOfContext(ctx: ZenithRequestContext & Record<string, unknown>): SocketCaller {
   const f = callerFields(ctx);
+  const principal = (ctx.principal as ZenithPrincipal | undefined) ?? principalOf(ctx);
+  const tenantId = tenantMemberOf(ctx.tenantId, principal);
+  const key = ctx.apiKey;
   return {
     master: f.master,
     user: f.user ? { objectId: f.user.objectId, roles: f.user.roles } : null,
+    ...(tenantId ? { tenantId } : {}),
+    ...(key
+      ? {
+        apiKey: {
+          id: key.id,
+          scopes: [...key.scopes],
+          ...(key.tenantId ? { tenantId: key.tenantId } : {}),
+        },
+      }
+      : {}),
   };
 }
 

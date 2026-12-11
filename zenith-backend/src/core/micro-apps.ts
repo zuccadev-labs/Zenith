@@ -33,6 +33,18 @@ export interface MicroApp {
    * stored one; a role not listed passes unchanged. Needs the licenses piece, which tells the app of a request.
    */
   tenantRoles?: Record<string, string>;
+  /**
+   * Stored roles (`_TenantMember.role`) a customer must always keep one member in, such as `["owner"]`: the members
+   * routes (`/t/:tenantId/members`) refuse to remove or demote the last member holding one of them (409).
+   */
+  ownerRoles?: string[];
+}
+
+/** The owner-like roles every declared micro-app protects (`ownerRoles`), together. */
+export function ownerRoles(): Set<string> {
+  const out = new Set<string>();
+  for (const app of MICRO_APPS.values()) for (const r of app.ownerRoles ?? []) out.add(r);
+  return out;
 }
 
 /** A user's role in a customer as `app` names it: its `tenantRoles` entry, or the role itself. */
@@ -81,6 +93,15 @@ export const ZenApps: {
       }
       // A plain copy: no prototype keys (constructor, __proto__) can match a role.
       app = { ...app, tenantRoles: Object.assign(Object.create(null), m) };
+    }
+    if (app.ownerRoles !== undefined) {
+      const r = app.ownerRoles;
+      if (!Array.isArray(r) || r.some((x) => typeof x !== "string" || !x)) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): ownerRoles is a list of non-empty role names.`,
+        );
+      }
+      app = { ...app, ownerRoles: [...r] };
     }
     MICRO_APPS.set(app.id, app);
     return app;

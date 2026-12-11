@@ -32,7 +32,8 @@ const NOTIFICATION_SCHEMA = {
     link: { type: "String" }, // URL o path a navegar al hacer click
     targetClassName: { type: "String" }, // Clase del record relacionado
     targetId: { type: "String" }, // objectId del record relacionado
-    source: { type: "String", defaultValue: "system" }, // system|agent|user|webhook
+    source: { type: "String", defaultValue: "system" }, // system|agent|user|webhook|cloud
+    tenantId: { type: "String" }, // the customer it belongs to (Zen.Notifications.send in a customer's request)
     isRead: { type: "Boolean", defaultValue: false },
     readAt: { type: "Date" },
   },
@@ -164,6 +165,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
             targetClassName: string;
             targetId: string;
             source: string;
+            tenantId: string;
           }
         >,
       ) {

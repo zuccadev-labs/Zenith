@@ -4559,6 +4559,104 @@
           "response": []
         },
         {
+          "name": "Lista los miembros de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Añade un usuario existente a un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el rol de un miembro de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members",
+                ":userId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita un miembro de un cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members",
+                ":userId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Crea un cliente",
           "request": {
             "method": "POST",

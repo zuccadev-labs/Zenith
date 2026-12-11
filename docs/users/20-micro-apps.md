@@ -135,6 +135,29 @@ Las reglas protegen al cliente de sí mismo:
 - La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
 - Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
 
+### Los miembros de un cliente
+
+Con la misma key con `tenant:admin`, el cliente gestiona quién es de los suyos:
+
+| Ruta                              | Qué hace                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `GET /t/acme/members`             | Lista sus miembros: `userId`, `role`, `username` y `email`                        |
+| `POST /t/acme/members`            | Añade un usuario que ya existe, por `userId` o por `email`, con `role` (`member`) |
+| `PUT /t/acme/members/<userId>`    | Le cambia el `role`                                                               |
+| `DELETE /t/acme/members/<userId>` | Lo quita; sus conexiones de LiveQuery en `acme` se cierran al momento             |
+
+- Solo ve y toca las filas de su cliente: un miembro de otro responde 404, y una key de otro cliente, 403.
+- Un usuario que no existe responde 404; uno que ya es miembro, 409. El rol lleva letras, dígitos, `-` y `_`.
+- Si una micro-app declara `ownerRoles` (`Zen.Apps.define({ id: "crm", ownerRoles: ["owner"] })`), el último miembro
+  con uno de esos roles no se puede quitar ni bajar de rol (409), para que el cliente no se quede sin dueño.
+- Cada cambio, y cada intento rechazado, deja una línea `tenant.member.add`, `tenant.member.role` o
+  `tenant.member.remove` (`event.dataset: zenith.tenant`) con la key, el cliente y el usuario; nunca el email.
+
+:::caution
+Añadir por `email` le dice al administrador del cliente si existe una cuenta con ese email en el servidor (404 o
+201). Queda en el log de auditoría; si no lo quieres, añade por `userId` desde tu propio flujo de invitación.
+:::
+
 `metadata` es tuyo y de tus micro-apps. Zenith no lo interpreta, y Cloud Code lo recibe en `request.principal`.
 Conviene agruparlo por micro-app (`{ "memory": { "mode": "agent" } }`) para que una key pueda llevar datos de
 varias.
@@ -153,6 +176,22 @@ const { key, record } = await Zen.Keys.create("acme", {
 const keys = await Zen.Keys.list("acme"); // sin hash ni secreto
 await Zen.Keys.revoke("acme", record.id);
 ```
+
+### Los datos de un cliente
+
+Para que todos los miembros de un cliente lean un objeto, y nadie de fuera, dale la entrada `tenant:<id>` en su ACL y
+el campo `tenantId`:
+
+```ts
+await Zen.DB.insert("Plan", { tenantId: "acme", title: "Q1", ACL: { "tenant:acme": { read: true, write: true } } });
+```
+
+- La entrada la tienen los miembros que actúan en ese cliente y sus keys
+  ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)); vale también en el CLP de una clase.
+- En LiveQuery, un objeto con `tenantId` solo llega a las conexiones de ese cliente, y al quitar a un miembro sus
+  conexiones se cierran ([LiveQuery](./08-livequery.md#clientes)).
+- Las micro-apps se avisan entre ellas con `Zen.Events`, en el mismo cliente, y a un usuario con
+  `Zen.Notifications` ([Cloud Code](./07-cloud-code.md#eventos-entre-micro-apps-zenevents)).
 
 ## 2. Licencias
 

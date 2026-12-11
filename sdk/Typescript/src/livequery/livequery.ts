@@ -107,12 +107,15 @@ export class ZenithLiveQueryClient {
 
     this._ws.onopen = () => {
       this._reconnectDelay = 1000;
-      // Send connect handshake
+      // Send connect handshake. The customer (Zenith.setTenant / initialize({ tenantId })) scopes the socket: the
+      // server checks the membership and sends only that customer's objects.
+      const tenantId = Zenith.tenantId;
       this._ws!.send(JSON.stringify({
         op: "connect",
         applicationId: config.appId,
         sessionToken: Zenith.sessionToken,
         clientVersion: "1.0.0",
+        ...(tenantId ? { tenantId } : {}),
       }));
     };
 

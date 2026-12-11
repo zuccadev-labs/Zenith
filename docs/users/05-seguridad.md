@@ -61,7 +61,8 @@ La REST API key de Parse no es una credencial en Zenith: un valor en `X-Parse-RE
 ## ACL
 
 El **ACL** (lista de control de acceso) de un objeto dice quién puede leerlo y quién cambiarlo o borrarlo. Cada
-entrada es un usuario (su `objectId`), un rol (`role:<nombre>`) o todo el mundo (`*`):
+entrada es un usuario (su `objectId`), un rol (`role:<nombre>`), los miembros de un cliente (`tenant:<id>`, con la
+pieza `multiTenant`) o todo el mundo (`*`):
 
 ```ts title="SDK"
 const todo = new ZenithObject("Todo");
@@ -88,8 +89,26 @@ await todo.save();
   las API keys, como en Parse, pero no las peticiones anónimas.
 
 Puedes mandar el ACL con `read` y `write`, como en Parse, o con las claves cortas `r` y `w`. Se guarda con las
-cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id o
-`role:<nombre>`, o un permiso que no es booleano) responde 400 con el código 123.
+cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id,
+`role:<nombre>` o `tenant:<id>`, o un permiso que no es booleano) responde 400 con el código 123.
+
+### Los miembros de un cliente: `tenant:<id>`
+
+Con la pieza `multiTenant`, la entrada `tenant:acme` vale para los miembros del cliente `acme`
+([Micro-apps](./20-micro-apps.md#los-datos-de-un-cliente)), en el ACL de un objeto y en el CLP de una clase:
+
+```json title="JSON"
+{ "ACL": { "tenant:acme": { "read": true }, "<id de alice>": { "read": true, "write": true } } }
+```
+
+- **La tiene quien actúa en ese cliente siendo suyo:** un usuario que eligió `acme` con `Zen-Tenant-Id` y es miembro
+  (la compuerta del cliente lo comprobó en `_TenantMember`), o una API key de `acme`.
+- **Nunca dos clientes a la vez.** Un miembro de `acme` y `globex` que actúa en `globex` no lee lo de `acme`; sin
+  `Zen-Tenant-Id` no tiene ninguna.
+- **No la tienen** las peticiones anónimas, una key sin cliente, ni el operador que actúa en un cliente del que no es
+  miembro (`Zen-Act-As-Operator`).
+- **Sin la pieza `multiTenant`** nadie la tiene: una entrada `tenant:<id>` no concede nada.
+- `Zen.DB`, LiveQuery y `/classes` la aplican igual.
 
 :::note[Diferente de Parse]
 En Parse Server un objeto que llega sin ACL es público. En Zenith es privado de su creador: olvidar el ACL nunca
@@ -326,6 +345,7 @@ Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las accione
 | Crear objetos                          | `data:create`                                               |
 | Cambiar objetos e incrementar          | `data:write`                                                |
 | Borrar objetos                         | `data:delete`                                               |
+| Suscribirse a LiveQuery sin sesión     | `data:subscribe`                                            |
 | Subir archivos                         | `files:write`                                               |
 | Llamar a una función con `requireUser` | `functions:invoke`                                          |
 | Llamar solo a algunas funciones        | `functions:invoke:<nombre>` o `functions:invoke:<prefijo>*` |
@@ -412,7 +432,8 @@ peticiones son siempre de ese cliente: si traen `Zen-Tenant-Id` con otro, respon
 cabecera `Zen-Tenant-Id` solo la acepta la master key o un usuario que sea miembro de ese cliente; un `superadmin`
 entra en un cliente del que no es miembro solo si lo pide con `Zen-Act-As-Operator: 1`
 ([Actuar como operador](./20-micro-apps.md#actuar-como-operador-en-un-cliente)). Una key de un cliente nunca tiene
-`*` ni `keys:manage`. Lo explica [Micro-apps](./20-micro-apps.md#1-clientes).
+`*` ni `keys:manage`. Con `tenant:admin` gestiona también los miembros de su cliente (`/t/<id>/members`). Lo
+explica [Micro-apps](./20-micro-apps.md#1-clientes).
 
 ### Rotación
 

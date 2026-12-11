@@ -470,12 +470,38 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 - `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases.
 - Un campo con valor `undefined` no se escribe, ni arriba ni dentro de un objeto: no se guarda como `null`. En un
   `update`, deja el valor que había. Para borrar un campo, usa `{ __op: "Delete" }`; para vaciarlo, `null`.
+- En un `insert`, las operaciones de Parse quedan como su valor, como en Parse: `Increment` es su cantidad y `Add`,
+  la lista. `AddRelation` se escribe en cuanto el objeto existe: `_Role.users` con
+  `{ __op: "AddRelation", objects: [puntero] }` da el rol, en `insert` y en `update`.
+- Un `Pointer` se guarda siempre con sus claves en el orden de los SDK (`__type`, `className`, `objectId`), así que
+  una consulta por puntero encuentra lo que Cloud Code escribió en otro orden.
+
+### Operadores comprobados con MongoDB
+
+`tests/integration/tenant-data-mongo.test.ts` los prueba contra MongoDB 9.0.8:
+
+| Consulta                                                      | Cómo se comporta                                                                   |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `$in`, `$nin`                                                 | Con valores y con punteros                                                         |
+| `$regex` con `^…` o `…$`, `$options: "i"`                     | Anclado y sensible a mayúsculas salvo `i`                                          |
+| `$exists`                                                     | Un campo guardado como `null` existe, como en MongoDB y Parse                      |
+| `$ne`, `$lt`, `$lte`, `$gt`, `$gte`                           | Con números y con fechas `{ __type: "Date", iso }`; `createdAt` también con un ISO |
+| Un puntero, `"owner.objectId"`, campos con punto (`"a.b"`)    | Igualdad sobre el objeto anidado                                                   |
+| `order: "cat,-qty,name"`, `order: "-meta.rank"`               | Varios campos y campos con punto                                                   |
+| `limit` y `skip`                                              | Sin `limit` devuelve todo: en Cloud Code no hay límite por defecto ni máximo       |
+| `updateIf(cls, id, { qty: { $gte: 1 } }, { qty: Increment })` | Atómico: devuelve `null` cuando la condición ya no se cumple                       |
+
+:::note[Diferente de Parse]
+En Parse Server una consulta de Cloud Code devuelve 100 objetos si no pide otro `limit`. `Zen.DB` devuelve todos los
+que cumplen el filtro: pon `limit` en las consultas que pueden crecer.
+:::
 
 :::caution
 
 `Zen.DB` no pasa por `/classes`: no comprueba el CLP, no pone un ACL por defecto ni corre los triggers. Un `insert`
-sin `ACL` crea un objeto público, y el ACL se escribe con las claves cortas con que se guarda (`r` y `w`, no `read` y
-`write`). Las respuestas a los clientes lo devuelven con `read` y `write`.
+sin `ACL` crea un objeto público. El ACL se puede escribir como en Parse (`read` y `write`) o con las claves cortas
+(`r` y `w`): se guarda con las cortas, como lo guarda `/classes`, y uno mal formado responde 123. Las respuestas a los
+clientes lo devuelven con `read` y `write`.
 
 :::
 
@@ -524,6 +550,59 @@ Zen.Cloud.define("org_members", async (req) => {
   return await Zen.Tenants.members(tenantId);
 }, { requireUser: true });
 ```
+
+## Eventos entre micro-apps: `Zen.Events`
+
+Una micro-app avisa a otras del mismo cliente sin llamar a sus funciones:
+
+```ts title="cloud/main.ts"
+// inventario: avisa
+await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
+
+// compras: escucha
+Zen.Events.on("inventory.item.low", async (event) => {
+  // event: { id, name, payload, tenantId?, appId, emittedAt, durable, principal? }
+  await Zen.DB.insert("PurchaseRequest", { itemId: event.payload.itemId, tenantId: event.tenantId });
+});
+```
+
+- **Nombres** `<app>.<entidad>.<acción>`: la app en minúsculas, como en `Zen.Apps.define`; si no, 142.
+- **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y `emit` nunca espera ni falla por ellos.
+- **En el cliente del que emite:** cada manejador corre con la app, el cliente (`tenantId`), el principal y el
+  usuario de quien emitió, así que `Zen.DB` aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una
+  petición no se puede emitir para otro cliente (119); un job o código fuera de una petición puede nombrar uno con
+  `{ tenantId }`, que tiene que existir y no estar suspendido.
+- **Aislados:** el error de un manejador se registra en el log y no llega a quien emite ni a los demás. Cada uno
+  recibe su copia del `payload`, que es JSON de hasta 64 KiB (142 si no).
+- **Sin bucles:** un manejador que emite, cuyo manejador emite… se corta a los 8 niveles.
+
+| Entrega                                  | Garantía                                                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| En proceso (por defecto)                 | Como mucho una vez, en la réplica que emite. Un proceso que se para pierde lo que no entregó   |
+| `emit(name, payload, { durable: true })` | Al menos una vez, en cualquier réplica: es un trabajo `zen.event` de la cola duradera (`_Job`) |
+
+Un evento duradero necesita la pieza `queue` (si no, `emit` lanza un error). Si un manejador falla, el trabajo se
+reintenta con espera creciente (`maxAttempts`, 5 por defecto, de 1 a 20) y **todos** sus manejadores vuelven a correr:
+descarta los repetidos por `event.id`, que es el mismo en cada intento. Lo ejecuta la réplica que lo reclama, con los
+manejadores que tenga registrados; Cloud Code es el mismo en todas.
+
+## Avisos a un usuario: `Zen.Notifications`
+
+```ts
+await Zen.Notifications.send(userId, { title: "Stock bajo", body: "Tornillos: quedan 2", link: "/items/42" });
+```
+
+Guarda la notificación en `Notification` y la entrega al momento: a las pestañas del usuario que escuchan
+`GET /zen/notifications/stream` (SSE) y, con `enginePush` configurado, a sus dispositivos. Necesita la pieza
+`notifications`.
+
+- **Dentro de la petición de un cliente, solo a sus miembros** (119 si no lo es), y la notificación guarda ese
+  `tenantId`. Fuera de una petición (un job), a cualquier usuario.
+- `body` hasta 2000 caracteres, `title` hasta 200, `type` (`info` por defecto, `success`, `warning`, `error`,
+  `mention`, `task` o `comment`), `targetClassName` y `targetId`.
+- `link` es una ruta de la app (`/…`) o una URL `http(s)`; `javascript:`, `data:` o `//otro` responden 142.
+- El SSE vive en cada réplica: con varias, el aviso en vivo llega a las pestañas conectadas a la réplica que lo manda,
+  y las demás lo ven en `GET /zen/notifications`.
 
 ## Relacionado
 

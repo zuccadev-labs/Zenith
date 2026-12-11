@@ -42,8 +42,9 @@ Zenith.setTenant("globex");                                 // switch customer; 
 await ZenithCloud.run("inv_list", {}, { tenantId: "acme" }); // or for one call only
 ```
 
-`RESTController.request(method, path, data, { tenantId })` covers routes the SDK does not wrap. LiveQuery is not
-scoped by customer yet.
+`RESTController.request(method, path, data, { tenantId })` covers routes the SDK does not wrap. LiveQuery sends the
+customer in `connect` when its socket opens: the server checks the membership and sends only that customer's objects
+(reopen the socket after `setTenant` to switch).
 
 ### Account and session handoff
 

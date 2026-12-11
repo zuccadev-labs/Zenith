@@ -1,0 +1,481 @@
+/**
+ * Against a real MongoDB: the `Zen.DB` operators Cloud Code relies on (and that must behave as in Parse), `tenant:<id>`
+ * ACL entries through `/classes` with the tenant gate, the customers' members routes, and durable `Zen.Events` through
+ * the durable queue. The Mongo adapter, the `db` layer, the router and the pipeline step, as the server composes them.
+ *
+ * Runs only with ZENITH_TEST_MONGO_URI (for example mongodb://127.0.0.1:27017/?directConnection=true).
+ */
+import { assert, assertEquals } from "@std/assert";
+import { MongoClient } from "mongodb";
+import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
+import { createDb } from "../../src/traits/db/db.trait.ts";
+import { buildDynamicRouter } from "../../src/core/router.ts";
+import { extractContext } from "../../src/core/pipeline.ts";
+import { MICRO_APPS } from "../../src/core/micro-apps.ts";
+import { ApiKeyManager } from "../../src/security/api-keys/manager.ts";
+import { InMemoryStore } from "../../src/security/api-keys/store.ts";
+import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
+import { SchemaManagementTrait } from "../../src/traits/schema/schema.trait.ts";
+import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
+import { TenantTrait } from "../../src/traits/tenant/tenant.trait.ts";
+import { createJobQueueTrait } from "../../src/traits/queue/job.queue.trait.ts";
+import {
+  Zen,
+  ZenAppRegistry,
+  ZenDB,
+  zenEventsEngine,
+  ZENITH_ENGINE,
+} from "../../src/core/cloud.ts";
+import { EVENT_JOB_TYPE } from "../../src/core/cloud-events.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
+import { zenithContext } from "../../src/core/context.ts";
+import { ZenithError } from "../../src/core/errors.ts";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+
+const mongoUri = Deno.env.get("ZENITH_TEST_MONGO_URI");
+const APP = "tdapp";
+const uid = () => crypto.randomUUID().slice(0, 8);
+const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const { log, warn, error } = console;
+  console.log = console.warn = console.error = () => {};
+  try {
+    return await fn();
+  } finally {
+    Object.assign(console, { log, warn, error });
+  }
+};
+
+async function withEngine(run: (e: Awaited<ReturnType<typeof compose>>) => Promise<void>) {
+  const client = new MongoClient(mongoUri!);
+  await client.connect();
+  const mdb = client.db(`zenith_td_${uid()}`);
+  try {
+    await run(await compose(mdb));
+  } finally {
+    ZenAppRegistry.delete(APP);
+    await mdb.dropDatabase();
+    await client.close();
+  }
+}
+
+async function compose(mdb: Any) {
+  const adapter = createMongoAdapter(mdb);
+  const db = createDb(() => adapter as Any);
+  const keys = new ApiKeyManager(new InMemoryStore());
+  const traits: Record<string, Any> = { db, "api-key-manager": () => keys };
+  Object.assign(traits, (SchemaManagementTrait as Any).create({ traits }));
+  Object.assign(traits, (CloudCodeTrait as Any).create({ traits }));
+  Object.assign(traits, (RestCrudTrait as Any).create({ traits }));
+  Object.assign(traits, (TenantTrait as Any).create({ traits }));
+  Object.assign(traits, (createJobQueueTrait({ intervalMs: 50 }) as Any).create({ traits }));
+  traits.cloud.configure({ appId: APP });
+  ZenAppRegistry.set(APP, { db: adapter });
+  const router = await quiet(() => Promise.resolve(buildDynamicRouter({ traits })));
+  const dispatch = router.dispatch();
+  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const call = async (
+    method: string,
+    path: string,
+    init: {
+      key?: string;
+      body?: unknown;
+      ctx?: Record<string, unknown>;
+      headers?: Record<string, string>;
+    } = {},
+  ) => {
+    const req = new Request(`http://localhost${path}`, {
+      method,
+      headers: {
+        "X-Parse-Application-Id": APP,
+        "content-type": "application/json",
+        ...(init.key ? { Authorization: `Bearer ${init.key}` } : {}),
+        ...(init.headers ?? {}),
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+    (req as Any).__socketAddr = { hostname: "203.0.113.5" };
+    try {
+      const base = await ctxStep(req.clone(), { appId: APP } as never);
+      const res = await quiet(() => dispatch(req, { ...base, ...(init.ctx ?? {}) } as never));
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch (err) {
+      if (!(err instanceof ZenithError)) throw err;
+      return { status: err.httpStatus, body: { code: err.code, error: err.message } };
+    }
+  };
+  const key = async (scopes: string[], tenantId?: string) =>
+    (await keys.create({
+      appId: APP,
+      prefix: "sk",
+      env: "live",
+      scopes: scopes as never,
+      name: "k",
+      createdBy: "test",
+      ...(tenantId ? { tenantId } : {}),
+    })).plaintext;
+  const asEngine = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const before = ZENITH_ENGINE.current;
+    ZENITH_ENGINE.current = traits;
+    try {
+      return await fn();
+    } finally {
+      ZENITH_ENGINE.current = before;
+    }
+  };
+  return { mdb, adapter, db, traits, call, key, asEngine };
+}
+
+const it = (name: string, fn: () => Promise<void>) =>
+  Deno.test({ name, ignore: !mongoUri, sanitizeOps: false, sanitizeResources: false, fn });
+const master = <T>(fn: () => Promise<T>) => zenithContext.run({ appId: APP, masterKey: true }, fn);
+const asUser = <T>(userId: string, fn: () => Promise<T>) =>
+  zenithContext.run({ appId: APP, auth: { userId, roles: [] } as Any }, fn);
+const date = (iso: string) => ({ __type: "Date", iso });
+const ptr = (objectId: string) => ({ __type: "Pointer", className: "_User", objectId });
+
+// ─── Zen.DB operators ────────────────────────────────────────────────────────
+
+it("mongo - Zen.DB operators: $in, $nin, anchored $regex, $exists, $ne, dates, multi-field order, limit and skip", () =>
+  withEngine(async () => {
+    const cls = `Op${uid()}`;
+    const rows = [
+      { name: "bolt", cat: "a", qty: 5, due: date("2026-01-10T00:00:00.000Z"), note: "x" },
+      { name: "Bolt XL", cat: "a", qty: 9, due: date("2026-02-10T00:00:00.000Z") },
+      { name: "nut", cat: "b", qty: 5, due: date("2026-03-10T00:00:00.000Z"), note: null },
+      { name: "screw", cat: "b", qty: 1, due: date("2026-04-10T00:00:00.000Z") },
+      { name: "washer", cat: "a", qty: 0 },
+    ];
+    await master(async () => {
+      for (const r of rows) await ZenDB.insert(cls, r);
+    });
+    const names = async (q: Any) =>
+      (await master(() => ZenDB.find(cls, q))).map((o: Any) => o.name);
+    assertEquals((await names({ where: { name: { $in: ["nut", "screw", "nope"] } } })).sort(), [
+      "nut",
+      "screw",
+    ]);
+    assertEquals((await names({ where: { cat: { $nin: ["a"] } } })).sort(), ["nut", "screw"]);
+    assertEquals(await names({ where: { name: { $regex: "^bo" } } }), ["bolt"], "anchored, case");
+    assertEquals(
+      (await names({ where: { name: { $regex: "^bo", $options: "i" } } })).sort(),
+      ["Bolt XL", "bolt"],
+    );
+    assertEquals(await names({ where: { name: { $regex: "XL$" } } }), ["Bolt XL"]);
+    // $exists: Parse treats a stored null as existing, as MongoDB does.
+    assertEquals((await names({ where: { note: { $exists: true } } })).sort(), ["bolt", "nut"]);
+    assertEquals(await names({ where: { due: { $exists: false } } }), ["washer"]);
+    assertEquals((await names({ where: { qty: { $ne: 5 } } })).sort(), [
+      "Bolt XL",
+      "screw",
+      "washer",
+    ]);
+    assertEquals((await names({ where: { cat: { $ne: "a" }, qty: { $gte: 1 } } })).sort(), [
+      "nut",
+      "screw",
+    ]);
+    // Dates: Parse Dates compare as dates, and come back as Date objects.
+    assertEquals(
+      (await names({
+        where: {
+          due: { $gte: date("2026-02-01T00:00:00.000Z"), $lt: date("2026-04-01T00:00:00.000Z") },
+        },
+      })).sort(),
+      ["Bolt XL", "nut"],
+    );
+    const [first] = await master(() => ZenDB.find(cls, { where: { name: "bolt" } }));
+    assert(first.due instanceof Date);
+    assertEquals(typeof first.createdAt, "string");
+    // createdAt compares with an ISO string or a Parse Date.
+    const all = await names({
+      where: { createdAt: { $lte: new Date(Date.now() + 1000).toISOString() } },
+    });
+    assertEquals(all.length, 5);
+    assertEquals(
+      (await names({ where: { createdAt: { $gt: date("2000-01-01T00:00:00.000Z") } } })).length,
+      5,
+    );
+    // Order by several fields: cat ascending, then qty descending, then name.
+    assertEquals(await names({ order: "cat,-qty,name" }), [
+      "Bolt XL",
+      "bolt",
+      "washer",
+      "nut",
+      "screw",
+    ]);
+    assertEquals(await names({ order: "-qty,name", limit: 2 }), ["Bolt XL", "bolt"]);
+    assertEquals(await names({ order: "-qty,name", limit: 2, skip: 2 }), ["nut", "screw"]);
+    // No default limit and no cap in Cloud Code (Zen.DB is the server): every row.
+    const many = `Many${uid()}`;
+    await master(async () => {
+      await (ZenAppRegistry.get(APP)!.db as Any).insert(many, { i: -1 });
+    });
+    await master(async () => {
+      for (let i = 0; i < 1050; i++) await ZenDB.insert(many, { i });
+    });
+    assertEquals((await master(() => ZenDB.find(many, {}))).length, 1051);
+    assertEquals((await master(() => ZenDB.find(many, { limit: 1000 }))).length, 1000);
+    assertEquals(await master(() => ZenDB.count(many, {})), 1051);
+  }));
+
+it("mongo - Zen.DB: pointers match whatever key order Cloud Code wrote them in; $in of pointers; dotted fields", () =>
+  withEngine(async () => {
+    const cls = `Ptr${uid()}`;
+    await master(async () => {
+      // Written in another key order than the SDKs send: stored canonically.
+      await ZenDB.insert(cls, {
+        title: "a",
+        owner: { objectId: "u1", className: "_User", __type: "Pointer" },
+        meta: { color: "red", rank: 2 },
+      });
+      await ZenDB.insert(cls, { title: "b", owner: ptr("u2"), meta: { color: "blue", rank: 1 } });
+      await ZenDB.insert(cls, { title: "c", owner: ptr("u1"), meta: { color: "red", rank: 3 } });
+    });
+    const titles = async (q: Any) =>
+      (await master(() => ZenDB.find(cls, q))).map((o: Any) => o.title).sort();
+    assertEquals(await titles({ where: { owner: ptr("u1") } }), ["a", "c"]);
+    assertEquals(
+      await titles({ where: { owner: { objectId: "u1", className: "_User", __type: "Pointer" } } }),
+      ["a", "c"],
+      "a query in another key order matches too",
+    );
+    assertEquals(await titles({ where: { owner: { $in: [ptr("u2"), ptr("zz")] } } }), ["b"]);
+    assertEquals(await titles({ where: { "owner.objectId": "u2" } }), ["b"]);
+    assertEquals(await titles({ where: { "meta.color": "red" } }), ["a", "c"]);
+    const ordered = (await master(() => ZenDB.find(cls, { order: "-meta.rank" }))).map((o: Any) =>
+      o.title
+    );
+    assertEquals(ordered, ["c", "a", "b"]);
+  }));
+
+it("mongo - Zen.DB: updateIf is atomic; Increment and Add apply on insert; ACL in the Parse shape is enforced", () =>
+  withEngine(async () => {
+    const cls = `Upd${uid()}`;
+    const stock = await master(() =>
+      ZenDB.insert(cls, {
+        sku: "s1",
+        qty: { __op: "Increment", amount: 2 },
+        tags: { __op: "Add", objects: ["x"] },
+      })
+    );
+    assertEquals([stock.qty, stock.tags], [2, ["x"]], "operations become their values on insert");
+    const take = () =>
+      master(() =>
+        ZenDB.updateIf(cls, stock.objectId, { qty: { $gte: 1 } }, {
+          qty: { __op: "Increment", amount: -1 },
+        })
+      );
+    assert(await take());
+    assert(await take());
+    assertEquals(await take(), null, "the third take finds no stock");
+    const [row] = await master(() => ZenDB.find(cls, { where: { sku: "s1" } }));
+    assertEquals(row.qty, 0);
+
+    // An ACL written in the Parse shape ({read, write}) is stored as the CRUD stores it and enforced.
+    const doc = await master(() =>
+      ZenDB.insert(cls, { sku: "private", ACL: { ana: { read: true, write: true } } })
+    );
+    assertEquals(
+      (await asUser("ana", () => ZenDB.find(cls, { where: { sku: "private" } }))).length,
+      1,
+    );
+    assertEquals(
+      (await asUser("bob", () => ZenDB.find(cls, { where: { sku: "private" } }))).length,
+      0,
+    );
+    await master(() =>
+      ZenDB.update(cls, doc.objectId, { ACL: { bob: { read: true }, ana: { read: true } } })
+    );
+    assertEquals(
+      (await asUser("bob", () => ZenDB.find(cls, { where: { sku: "private" } }))).length,
+      1,
+    );
+    const denied = await asUser(
+      "bob",
+      () => ZenDB.update(cls, doc.objectId, { sku: "stolen" }).then(() => null, (e) => e),
+    );
+    assert(denied instanceof Error, "bob may read but not write");
+    const stored = await (ZenAppRegistry.get(APP)!.db as Any).findOne(cls, {
+      where: { objectId: doc.objectId },
+    });
+    assertEquals(stored.ACL, { bob: { r: true }, ana: { r: true } });
+    // A malformed ACL is refused (123), never stored.
+    const bad = await master(() =>
+      ZenDB.update(cls, doc.objectId, { ACL: { "*": { read: "yes" } } }).then(() => null, (e) => e)
+    );
+    assertEquals((bad as ZenithError).code, 123);
+  }));
+
+it("mongo - Zen.DB: _Role.users written with AddRelation (insert and update) gives the role", () =>
+  withEngine(async () => {
+    const role = await master(() =>
+      ZenDB.insert("_Role", {
+        name: `staff${uid()}`,
+        ACL: { "*": { read: true } },
+        users: { __op: "AddRelation", objects: [ptr("u1")] },
+      })
+    );
+    assertEquals(role.users, { __type: "Relation", className: "_User" });
+    let roles = await master(() => ZenDB._getUserRoles("u1"));
+    assert(roles.includes(`role:${role.name}`), JSON.stringify(roles));
+    await master(() =>
+      ZenDB.update("_Role", role.objectId, {
+        users: { __op: "AddRelation", objects: [ptr("u2")] },
+      })
+    );
+    roles = await master(() => ZenDB._getUserRoles("u2"));
+    assert(roles.includes(`role:${role.name}`));
+    // A role-only object is read by the role's members through Zen.DB.
+    const cls = `Rl${uid()}`;
+    await master(() => ZenDB.insert(cls, { v: 1, ACL: { [`role:${role.name}`]: { read: true } } }));
+    assertEquals((await asUser("u2", () => ZenDB.find(cls, {}))).length, 1);
+    assertEquals((await asUser("u3", () => ZenDB.find(cls, {}))).length, 0);
+  }));
+
+// ─── tenant:<id> through /classes ─────────────────────────────────────────────
+
+it("mongo - tenant ACL: /classes shows tenant:<id> objects to that customer's members and keys only", () =>
+  withEngine(async (e) => {
+    const cls = `Td${uid()}`;
+    defineSchema(cls, { tenantId: { type: "String" }, title: { type: "String" } }, {
+      clp: { find: { "*": true }, get: { "*": true }, count: { "*": true } },
+    });
+    try {
+      await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+      await e.traits.tenant.createTenant({ tenantId: "globex", name: "Globex" });
+      await e.traits.tenant.addMember("acme", "ana", "member");
+      await e.traits.tenant.addMember("globex", "bob", "member");
+      await e.traits.tenant.addMember("acme", "eve", "member");
+      await e.traits.tenant.addMember("globex", "eve", "member");
+      const shared = await master(() =>
+        ZenDB.insert(cls, {
+          title: "acme plan",
+          tenantId: "acme",
+          ACL: { "tenant:acme": { read: true } },
+        })
+      );
+      const session = (userId: string) => ({ ctx: { auth: { userId, roles: [] } } });
+      const inTenant = (t: string) => ({ headers: { "Zen-Tenant-Id": t } });
+      const list = async (init: Any) => {
+        const r = await e.call("GET", `/classes/${cls}`, init);
+        return [r.status, (r.body?.results ?? []).map((o: Any) => o.title)];
+      };
+      assertEquals(await list({ ...session("ana"), ...inTenant("acme") }), [200, ["acme plan"]]);
+      assertEquals(await list(session("ana")), [200, []], "a member that chose no customer");
+      assertEquals(
+        await list({ ...session("eve"), ...inTenant("globex") }),
+        [200, []],
+        "acting elsewhere",
+      );
+      assertEquals(await list({ ...session("eve"), ...inTenant("acme") }), [200, ["acme plan"]]);
+      assertEquals(
+        (await list({ ...session("bob"), ...inTenant("acme") }))[0],
+        403,
+        "not a member",
+      );
+      assertEquals(await list({ ...session("bob"), ...inTenant("globex") }), [200, []]);
+      assertEquals(await list({}), [200, []], "the anonymous");
+      const acmeKey = await e.key(["data:read"], "acme");
+      const globexKey = await e.key(["data:read"], "globex");
+      const freeKey = await e.key(["data:read"]);
+      assertEquals(await list({ key: acmeKey }), [200, ["acme plan"]], "the customer's key");
+      assertEquals(await list({ key: globexKey }), [200, []]);
+      assertEquals(await list({ key: freeKey }), [200, []], "a key of no customer");
+      // GET by id: 404 to whoever does not hold the entry.
+      const one = (init: Any) => e.call("GET", `/classes/${cls}/${shared.objectId}`, init);
+      assertEquals((await one({ ...session("ana"), ...inTenant("acme") })).status, 200);
+      assertEquals((await one({ ...session("bob"), ...inTenant("globex") })).status, 404);
+      // Zen.DB in a member's request applies the same entry.
+      const asMember = (userId: string, tenantId: string, role?: string) =>
+        zenithContext.run({
+          appId: APP,
+          auth: { userId, roles: [] } as Any,
+          tenantId,
+          principal: {
+            kind: "user",
+            userId,
+            roles: [],
+            tenantId,
+            ...(role ? { tenantRole: role, tenantRoleRaw: role } : {}),
+          },
+        }, () => ZenDB.find(cls, {}));
+      assertEquals((await asMember("ana", "acme", "member")).length, 1);
+      assertEquals((await asMember("ana", "acme")).length, 0, "no gate-checked membership");
+      assertEquals((await asMember("bob", "globex", "member")).length, 0);
+      // A client writes a tenant:<id> entry like any other; a malformed one is 123.
+      const bad = await e.call("POST", `/classes/${cls}`, {
+        ctx: { masterKey: true },
+        body: { title: "x", ACL: { "tenant:../x": { read: true } } },
+      });
+      assertEquals(bad.body.code, 123);
+    } finally {
+      defineSchema(cls, { tenantId: { type: "String" } }, {});
+    }
+  }));
+
+it("mongo - tenant members routes: add by email, role change, removal, with the unique index of _TenantMember", () =>
+  withEngine(async (e) => {
+    MICRO_APPS.clear();
+    await e.traits.tenant.startBackground();
+    await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+    await e.mdb.collection("_User").insertOne(
+      { _id: "ana1", username: "ana", email: "ana@acme.test" } as Any,
+    );
+    const admin = await e.key(["tenant:admin"], "acme");
+    let r = await e.call("POST", "/t/acme/members", {
+      key: admin,
+      body: { email: "ANA@acme.test" },
+    });
+    assertEquals([r.status, r.body], [201, { userId: "ana1", role: "member" }]);
+    r = await e.call("POST", "/t/acme/members", { key: admin, body: { userId: "ana1" } });
+    assertEquals(r.status, 409);
+    r = await e.call("PUT", "/t/acme/members/ana1", { key: admin, body: { role: "admin" } });
+    assertEquals(r.status, 200);
+    r = await e.call("GET", "/t/acme/members", { key: admin });
+    assertEquals(r.body.results.map((m: Any) => [m.userId, m.role, m.email]), [
+      ["ana1", "admin", "ana@acme.test"],
+    ]);
+    r = await e.call("DELETE", "/t/acme/members/ana1", { key: admin });
+    assertEquals(r.status, 200);
+    assertEquals(await e.mdb.collection("_TenantMember").countDocuments({ tenantId: "acme" }), 0);
+  }));
+
+// ─── Durable events through the durable queue ─────────────────────────────────
+
+it("mongo - Zen.Events durable: stored as a _Job, run by the queue in the emitter's customer, retried until it succeeds", () =>
+  withEngine(async (e) => {
+    e.traits.queue.registerWorker(EVENT_JOB_TYPE, (d: unknown) => zenEventsEngine.runStored(d));
+    let failures = 1;
+    const seen: Any[] = [];
+    const name = `it${uid()}.order.placed`;
+    const off = Zen.Events.on(name, (ev) => {
+      if (failures-- > 0) throw new Error("not yet");
+      seen.push({ payload: ev.payload, tenantId: zenithContext.getStore()?.tenantId, id: ev.id });
+    });
+    try {
+      const out = await e.asEngine(() =>
+        zenithContext.run(
+          { appId: APP, tenantId: "acme" },
+          () => Zen.Events.emit(name, { orderId: 7 }, { durable: true }),
+        )
+      );
+      const [job] = await e.mdb.collection("_Job").find({ type: EVENT_JOB_TYPE }).toArray();
+      assertEquals(job.idempotencyKey, out.id);
+      assertEquals(job.data.tenantId, "acme");
+      await quiet(() => e.traits.queue.processDue());
+      assertEquals(seen.length, 0, "the first attempt failed");
+      const retried = await e.mdb.collection("_Job").findOne({ _id: job._id });
+      assertEquals([retried!.status, retried!.attempts], ["pending", 1]);
+      // Make it due now and run it again.
+      await e.mdb.collection("_Job").updateOne({ _id: job._id }, {
+        $set: { nextAttemptAt: new Date(0).toISOString() },
+      });
+      await quiet(() => e.traits.queue.processDue());
+      assertEquals(seen, [{ payload: { orderId: 7 }, tenantId: "acme", id: out.id }]);
+      const done = await e.mdb.collection("_Job").findOne({ _id: job._id });
+      assertEquals(done!.status, "completed");
+    } finally {
+      off();
+    }
+  }));

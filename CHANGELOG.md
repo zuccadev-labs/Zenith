@@ -8,6 +8,52 @@
 
 ## Unreleased
 
+### Added
+
+- `/t/:tenantId/members` (multiTenant): a customer's admin (its key with scope `tenant:admin`, or the master key)
+  lists its members, adds an existing user by `userId` or `email` (404 if none, 409 if already a member), changes a
+  member's `role` and removes one. Only that customer's rows (another's member is a 404). A micro-app's new
+  `ownerRoles` (`Zen.Apps.define({ ownerRoles: ["owner"] })`) keeps the last member holding one of those roles (409
+  on removing or demoting it). Every change and every refusal is audited (`tenant.member.add|role|remove`,
+  `event.dataset: zenith.tenant`), never with the email looked up.
+- ACL and CLP entries `tenant:<id>`: the members of that customer. Held by a user acting in that customer
+  (`Zen-Tenant-Id`) whose `_TenantMember` row the tenant gate found, and by that customer's API keys; never by the
+  anonymous, a key of no customer, the operator acting as one, or a member acting in another customer. Applied by
+  `/classes`, `Zen.DB` and LiveQuery. Without the multiTenant piece nobody holds one.
+- LiveQuery and customers: a connection belongs to its upgrade request's customer or to the one `connect` names
+  (`tenantId`, checked: member, the key's own customer, existing and active; otherwise `error` 119/101 and close
+  4003). With the multiTenant piece, an object with a `tenantId` field reaches only that customer's subscribers (the
+  master key without a chosen customer sees all). Removing a member (`/t/:tenantId/members` or
+  `/tenants/:tenantId/members`) publishes a `_TenantMember` delete through the fan-out, which closes the member's
+  sockets in that customer and drops its subscriptions in others' connections; the session recheck also drops
+  members who left.
+- API key scope `data:subscribe`: LiveQuery subscriptions with a key in the upgrade request's headers and no user
+  session (agents). `data:*` and `*` cover it, `data:read` does not. The key sees what `/classes` shows a key; a
+  revoked or expired key closes its socket at the session recheck (`ApiKeyManager.isActive`).
+- `Zen.Events.emit(name, payload, { durable?, tenantId?, maxAttempts? })` and `Zen.Events.on(name, handler)`: events
+  `<app>.<entity>.<action>` between micro-apps. Handlers run after `emit` returns, isolated (one failing is logged and
+  reaches nobody), in the emitter's app, customer, principal and user. In process by default (at most once, this
+  replica); `durable: true` stores a `zen.event` job in the durable queue (at least once, any replica, every handler
+  runs again on a retry: dedupe by `event.id`). A request cannot emit for another customer; nesting stops at 8;
+  payloads are JSON up to 64 KiB.
+- `Zen.Notifications.send(userId, { title, body, link, type?, targetClassName?, targetId? })`: stored in
+  `Notification` and delivered at once through the notifications piece (SSE stream, engine-push). In a customer's
+  request only to its members (119), and the notification keeps that `tenantId`. `link` is an app path or an
+  http(s) URL.
+- Client SDK (`@zuccadev-labs/zenith-client`): `LiveQueryClient` sends the chosen customer (`Zenith.setTenant`,
+  `initialize({ tenantId })`) as `tenantId` in `connect`.
+
+### Fixed
+
+- `Zen.DB` writes an `ACL` in the Parse shape (`read`/`write`) as the CRUD stores it (`r`/`w`). Before, it was stored
+  as given and then granted nothing. A malformed ACL is now a 123.
+- `Zen.DB.insert` applies Parse operations as Parse does on create (`Increment` → its amount, `Add` → the array) and
+  writes `AddRelation`/`RemoveRelation` once the object exists, so a `_Role` created with
+  `users: { __op: "AddRelation", … }` gives the role. Before, the operations were stored as literal objects.
+- MongoDB: a `Pointer` is stored with its keys in the SDKs' order (`__type`, `className`, `objectId`). Before, a
+  pointer Cloud Code wrote in another key order never matched an equality or `$in` query on it (MongoDB compares
+  embedded documents key by key).
+
 ## [0.3.8] — 2026-12-11
 
 Also `zen` 0.4.9 (new projects depend on the engine `^0.3.8`).

@@ -24,7 +24,21 @@ import type {
 } from "./types.ts";
 import { ZenithError, ZenithErrorCode } from "./errors.ts";
 import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
-import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
+import {
+  aclAllows,
+  type Caller,
+  normalizeAcl,
+  opsOnCreate,
+  withReadAcl,
+} from "../traits/rest/crud.guard.ts";
+import { tenantMemberOf } from "../security/tenant-acl.ts";
+import {
+  createZenEvents,
+  createZenNotifications,
+  type ZenEventsAPI,
+  type ZenEventsInternals,
+  type ZenNotificationsAPI,
+} from "./cloud-events.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
@@ -1101,13 +1115,17 @@ export interface ZenDBAPI {
  * roles and directory groups of its context plus `roles` (`role:Name` or `Name`).
  */
 function zenCaller(roles: string[] = []): Caller {
-  const auth = zenithContext.getStore()?.auth as
+  const store = zenithContext.getStore();
+  const auth = store?.auth as
     | { userId?: string; roles?: string[]; groups?: string[] }
     | undefined;
-  if (!auth?.userId) return { master: false, user: null };
+  // `tenant:<id>` entries: the request's customer, when the caller is a member of it or its API key belongs to it.
+  const tenantId = tenantMemberOf(store?.tenantId, store?.principal);
+  const tenant = tenantId ? { tenantId } : {};
+  if (!auth?.userId) return { master: false, user: null, ...tenant };
   const names = [...(auth.roles ?? []), ...(auth.groups ?? []), ...roles]
     .map((r) => String(r).replace(/^role:/, ""));
-  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] } };
+  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] }, ...tenant };
 }
 
 /** The read options with the user's `_Role` roles resolved, unless the master key bypasses the ACL. */
@@ -1238,18 +1256,41 @@ export function withoutUndefined<T>(value: T): T {
   return out as T;
 }
 
-/** A document to insert: no undefined fields, and `createdAt`/`updatedAt` as the CRUD sets them (ISO strings). */
+/**
+ * An `ACL` as the CRUD stores it (`{r, w}` flags), from the Parse shape (`{read, write}`) too. Before, an ACL written
+ * with `Zen.DB` in the Parse shape was stored as given and then granted nothing: the readers check `r` and `w`.
+ * A malformed ACL is a 123, as on `/classes`.
+ */
+// deno-lint-ignore no-explicit-any
+function withAcl(document: Record<string, any>): Record<string, any> {
+  if (document.ACL === undefined || document.ACL === null) return document;
+  return { ...document, ACL: normalizeAcl(document.ACL) };
+}
+
+const RELATION_OPS = new Set(["AddRelation", "RemoveRelation", "Batch"]);
+// deno-lint-ignore no-explicit-any
+const isRelationOp = (v: any): boolean =>
+  !!v && typeof v === "object" && typeof v.__op === "string" && RELATION_OPS.has(v.__op);
+
+/**
+ * A document to insert: no undefined fields, `createdAt`/`updatedAt` as the CRUD sets them (ISO strings), the ACL
+ * normalised, and Parse operations as their values (`Increment` → its amount, `Add` → the array), as Parse applies
+ * them on create. Relation operations are left out: `insert` writes them once the object exists.
+ */
 // deno-lint-ignore no-explicit-any
 function toInsert(document: Record<string, any>): Record<string, any> {
   const now = new Date().toISOString();
-  return { createdAt: now, updatedAt: now, ...withoutUndefined(document) };
+  const fields = Object.fromEntries(
+    Object.entries(withoutUndefined(document)).filter(([, v]) => !isRelationOp(v)),
+  );
+  return { createdAt: now, updatedAt: now, ...opsOnCreate(withAcl(fields)) };
 }
 
-/** The fields of an update: no undefined fields, `createdAt` untouched and `updatedAt` now. */
+/** The fields of an update: no undefined fields, `createdAt` untouched, the ACL normalised and `updatedAt` now. */
 // deno-lint-ignore no-explicit-any
 function toUpdate(document: Record<string, any>): Record<string, any> {
   const { createdAt: _createdAt, ...rest } = withoutUndefined(document ?? {});
-  return { ...rest, updatedAt: new Date().toISOString() };
+  return { ...withAcl(rest), updatedAt: new Date().toISOString() };
 }
 
 export const ZenDB: ZenDBAPI = {
@@ -1458,6 +1499,17 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
     const created = await adapter.insert(className, applySchema(className, toInsert(document)));
+    // Relations (`_Role.users` with AddRelation, as the Parse SDKs write them) once the object has its id.
+    const relations = Object.fromEntries(
+      Object.entries(document ?? {}).filter(([, v]) => isRelationOp(v)),
+    );
+    if (Object.keys(relations).length) {
+      await adapter.update(className, created.objectId, relations);
+      for (const [k, v] of Object.entries(relations)) {
+        const first = (v.__op === "Batch" ? v.ops?.[0] : v)?.objects?.[0];
+        created[k] = { __type: "Relation", className: String(first?.className ?? "") };
+      }
+    }
     rolesChanged(className);
     publishLiveQuery(options, "create", className, created);
     return created;
@@ -1762,6 +1814,45 @@ export const ZenTenants: {
     return opts.role === undefined ? all : all.filter((m) => m.role === opts.role);
   },
 };
+
+// ─── Events and notifications (Zen.Events, Zen.Notifications) ─
+
+/**
+ * The engine's side of `Zen.Events`: the durable queue's worker (`runStored`, registered at boot) and `idle` for
+ * tests. Cloud Code uses {@link ZenEvents}.
+ */
+export const zenEventsEngine: ZenEventsInternals = createZenEvents({
+  engine: () => ZENITH_ENGINE.current as never,
+  defaultAppId: () => Array.from(ZenAppRegistry.keys())[0],
+});
+
+/**
+ * Events between micro-apps of the same customer: `Zen.Events.emit("inventory.item.low", payload)` and
+ * `Zen.Events.on("inventory.item.low", (event) => …)`. Handlers run after `emit` returns, in the emitter's customer,
+ * each isolated. In process by default (at most once, this replica); `{ durable: true }` goes through the durable
+ * queue (at least once, any replica): dedupe by `event.id`. See core/cloud-events.ts.
+ *
+ * @example
+ * Zen.Events.on("inventory.item.low", async (e) => {
+ *   await Zen.Notifications.send(e.payload.ownerId, { title: "Low stock", body: e.payload.name });
+ * });
+ * await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
+ */
+export const ZenEvents: ZenEventsAPI = {
+  on: (name, handler) => zenEventsEngine.on(name, handler),
+  emit: (name, payload, options) => zenEventsEngine.emit(name, payload, options),
+};
+
+/**
+ * `Zen.Notifications.send(userId, { title, body, link })`: stored in `Notification` and delivered at once (SSE
+ * stream, engine-push). Inside a customer's request only to its members (notifications piece).
+ *
+ * @example
+ * await Zen.Notifications.send(req.user.objectId, { title: "Export ready", body: "42 rows", link: "/exports/7" });
+ */
+export const ZenNotifications: ZenNotificationsAPI = createZenNotifications({
+  engine: () => ZENITH_ENGINE.current as never,
+});
 
 // ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
 
@@ -2345,6 +2436,10 @@ export const Zen = {
   Keys: ZenKeys,
   /** Customers' members and roles (multiTenant piece), as the server. */
   Tenants: ZenTenants,
+  /** Events between micro-apps of a customer (`<app>.<entity>.<action>`). */
+  Events: ZenEvents,
+  /** Notifications stored and delivered at once (notifications piece). */
+  Notifications: ZenNotifications,
   Federation: ZenFederation,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,

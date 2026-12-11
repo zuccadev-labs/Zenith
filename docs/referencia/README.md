@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 369 rutas con todas las piezas: 273 se montan con las piezas por defecto y 96 son de piezas opcionales, marcadas en su página.
+Documenta 373 rutas con todas las piezas: 273 se montan con las piezas por defecto y 100 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 162 son master, 159 son de usuario y 48 son públicas.
+De ellas, 162 son master, 159 son de usuario y 52 son públicas.
 
 ## Errores
 
@@ -97,7 +97,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Federación](./53-federacion.md)                           | 2     | Los pares conocidos y las rondas de gossip entre servidores.                                                       |
 | [IoT](./54-iot.md)                                         | 6     | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
 | [Push](./55-push.md)                                       | 1     | Enviar notificaciones push.                                                                                        |
-| [Clientes](./56-clientes.md)                               | 10    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
+| [Clientes](./56-clientes.md)                               | 14    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
 | [Licencias](./57-licencias.md)                             | 5     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
 | [Consumo](./58-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
 | [MCP](./59-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
@@ -127,7 +127,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `licenses`    | 5     | [Licencias](./57-licencias.md)                                           |
 | `mcp`         | 5     | [MCP](./59-mcp.md)                                                       |
 | `metering`    | 2     | [Consumo](./58-consumo.md)                                               |
-| `multiTenant` | 10    | [Clientes](./56-clientes.md)                                             |
+| `multiTenant` | 14    | [Clientes](./56-clientes.md)                                             |
 | `push`        | 1     | [Push](./55-push.md)                                                     |
 | `saas`        | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
 | `timeseries`  | 3     | [Series temporales](./60-series-temporales.md)                           |

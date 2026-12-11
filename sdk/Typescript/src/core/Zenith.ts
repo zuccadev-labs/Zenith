@@ -105,7 +105,7 @@ class ZenithCore {
 
   /**
    * EN: Chooses the customer (tenant) sent as `Zen-Tenant-Id` on the next requests; `null` sends none and
-   * `undefined` goes back to `initialize({ tenantId })`. LiveQuery is not scoped by customer yet.
+   * `undefined` goes back to `initialize({ tenantId })`. LiveQuery sends it in `connect` when its socket opens.
    */
   public setTenant(tenantId: string | null | undefined): void {
     this.ctx.tenantId = tenantId;

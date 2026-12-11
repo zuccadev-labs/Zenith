@@ -60,10 +60,12 @@ import {
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
+import { tenantMemberOf } from "../../security/tenant-acl.ts";
 
 /**
  * The caller of a CRUD operation. Internal callers pass `{ master: true }`. A request with no session, no API key
- * and no master key is `anonymous`: Parse's public reads (crud.guard.ts, aclAllows and clpAllows).
+ * and no master key is `anonymous`: Parse's public reads (crud.guard.ts, aclAllows and clpAllows). A member of the
+ * request's customer (or that customer's API key) also holds its `tenant:<id>` entries (security/tenant-acl.ts).
  */
 export function callerOf(ctx: any): Caller {
   const master = ctx?.master === true || ctx?.masterKey === true;
@@ -71,7 +73,14 @@ export function callerOf(ctx: any): Caller {
   const user = u?.objectId
     ? { objectId: String(u.objectId), roles: (u.roles ?? []).map(String) }
     : null;
-  return { master, user, ...(!master && !user && !ctx?.apiKey ? { anonymous: true } : {}) };
+  const anonymous = !master && !user && !ctx?.apiKey;
+  const tenantId = anonymous ? undefined : tenantMemberOf(ctx?.tenantId, ctx?.principal);
+  return {
+    master,
+    user,
+    ...(anonymous ? { anonymous: true } : {}),
+    ...(tenantId ? { tenantId } : {}),
+  };
 }
 
 /**
