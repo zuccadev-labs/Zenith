@@ -134,6 +134,7 @@ const DEFAULT_COLLECTION = "api_keys";
 const INDEX_NAME_ID = "idx_id_unique";
 const INDEX_NAME_APP = "idx_appId";
 const INDEX_NAME_EXPIRES = "idx_expiresAt_ttl";
+/** Created by earlier versions; dropped at init (rotated-out records are kept, see below). */
 const INDEX_NAME_ROTATION = "idx_rotationExpiresAt_ttl";
 
 /**
@@ -147,7 +148,10 @@ const INDEX_NAME_ROTATION = "idx_rotationExpiresAt_ttl";
  *       - `id` UNIQUE (lookup por id en O(log n))
  *       - `appId` (listByApp en O(log n))
  *       - `expiresAt` TTL (MongoDB borra keys expiradas automáticamente)
- *       - `rotationExpiresAt` TTL (idem para grace period)
+ *   - **Rotated-out keys are kept.** There is no TTL on `rotationExpiresAt`: the record of a key replaced by
+ *     rotation stays after its grace, because the keys:manage revocation cascade (ADR-024) follows the
+ *     `rotatedFrom` chain through it. Past its grace, `ApiKeyManager.verify` refuses it (`rotationExpiresAt` is
+ *     checked on every verification); a revocation clears the field ($unset).
  *   - **Change streams** (opcional): notifica a todos los nodos del cluster
  *     cuando una key se crea/actualiza/revoca en otra instancia. Latencia
  *     de propagación: <1s (típicamente 50-200ms). Requiere replica set.
@@ -214,18 +218,16 @@ export class MongoDBStore implements IApiKeyStore {
     // Crear índices (idempotente)
     await this.collection.createIndex({ id: 1 }, { unique: true, name: INDEX_NAME_ID });
     await this.collection.createIndex({ appId: 1 }, { name: INDEX_NAME_APP });
-    // TTL indexes: MongoDB borra automáticamente los docs cuyo campo
-    // `expiresAt` o `rotationExpiresAt` sea una fecha en el pasado.
-    // Usamos `expireAfterSeconds: 0` para que MongoDB borre inmediatamente
-    // cuando el timestamp expira.
+    // TTL index: MongoDB deletes a key once its `expiresAt` (a Date) has passed.
     await this.collection.createIndex(
       { expiresAt: 1 },
       { name: INDEX_NAME_EXPIRES, expireAfterSeconds: 0, sparse: true },
     );
-    await this.collection.createIndex(
-      { rotationExpiresAt: 1 },
-      { name: INDEX_NAME_ROTATION, expireAfterSeconds: 0, sparse: true },
-    );
+    // No TTL on `rotationExpiresAt`: a rotated-out record must outlive its grace for the revocation cascade
+    // (verify refuses it after the grace). Earlier versions created one; drop it so it can never delete them.
+    await this.collection.dropIndex(INDEX_NAME_ROTATION).catch((e: { codeName?: string }) => {
+      if (e?.codeName !== "IndexNotFound" && e?.codeName !== "NamespaceNotFound") throw e;
+    });
 
     this.initialized = true;
     this.cfg.logger.info("[api-keys] MongoDBStore connected", {
@@ -378,10 +380,9 @@ export class MongoDBStore implements IApiKeyStore {
   // ── Serialization helpers ───────────────────────────────────────────────
 
   /**
-   * Convierte `ApiKeyRecord` a documento MongoDB. Los campos `expiresAt`,
-   * `rotationExpiresAt`, `lastUsedAt` se convierten a `Date` para que el
-   * TTL index funcione correctamente (MongoDB TTL solo opera sobre `Date`,
-   * no sobre `string`).
+   * `ApiKeyRecord` to a MongoDB document. `expiresAt` is stored as a `Date` so the TTL index deletes it (MongoDB
+   * TTL only works on `Date`). `rotationExpiresAt` and `lastUsedAt` are converted too, but no TTL index reads them:
+   * `update()` (rotation) writes them as ISO strings, and `deserialize()` accepts both.
    */
   private serialize(rec: ApiKeyRecord): Record<string, unknown> {
     const doc: Record<string, unknown> = { ...rec };

@@ -8,6 +8,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- `.githooks/pre-push`: gitleaks now scans the history from a git worktree too (it mounts the common git dir; before,
+  it scanned 0 commits there and passed), and the hook fails when a scan reports no commits.
+- API keys on MongoDB: the store no longer creates a TTL index on `rotationExpiresAt` and drops the one earlier
+  versions created. It never matched (rotation stores the date as a string). Rotated-out key records are kept on
+  purpose, since the `keys:manage` revocation cascade follows them, and are refused at verification after their
+  grace. The store's docs no longer promise their automatic deletion.
+
+### Added
+
+- Integration tests against MongoDB: the LiveQuery fan-out's timed pruning under live replicas, the API key store's
+  `$unset` when a revocation clears `rotationExpiresAt`, and the `keys:manage` cap of 100 minted keys under
+  concurrent creations.
+
 ## [0.3.7] — 2026-12-11
 
 Also `zen` 0.4.8 (new projects depend on the engine `^0.3.7`).
