@@ -328,7 +328,19 @@ export class ZenithRouter {
           // master key, which a Cloud Code query asks for with useMasterKey (core/context.ts).
           return finish(
             await zenithContext.run(
-              { appId: ctx.appId, auth: ctx.auth },
+              {
+                appId: ctx.appId,
+                auth: ctx.auth,
+                // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
+                // principal: Cloud Code does not inherit the master key.
+                ...(typeof enrichedCtx.tenantId === "string"
+                  ? { tenantId: enrichedCtx.tenantId }
+                  : {}),
+                ...(enrichedCtx.principal &&
+                    (enrichedCtx.principal as ZenithPrincipal).kind !== "master"
+                  ? { principal: enrichedCtx.principal as ZenithPrincipal }
+                  : {}),
+              },
               () => route.handler(bounded, enrichedCtx as unknown as ZenithRequestContext),
             ),
           );

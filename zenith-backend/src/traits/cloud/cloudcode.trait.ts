@@ -16,11 +16,17 @@ import {
   _cloudCodeRegistry,
   type CustomRouteConfig,
   customRouteTable,
+  functionLog,
   invokeCloudFunction,
   ZenAPI,
+  zenithContext,
 } from "../../core/cloud.ts";
+import { ensureIndexes } from "../../core/gates.ts";
+import { redactParams } from "../../security/sanitize.ts";
+import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
+import { functionScope } from "../../security/api-keys/scopes.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { ZenithError } from "../../core/errors.ts";
@@ -60,6 +66,7 @@ export interface FileTriggerSet {
  * @barrits-summary ZenithCloudCode
  * @barrits-provides cloudcode-routes, custom-routes, cloud, triggers, cloud-functions
  * @barrits-consumes acl, db, schema
+ * @barrits-tags uses:tenant
  * @barrits-state registeredFunctions, beforeFindTriggers, afterFindTriggers
  * @barrits-stability stable
  * @barrits-runtime deno
@@ -68,6 +75,8 @@ export const CloudCodeTrait = createTraitDescriptor({
   name: "ZenithCloudCode",
   provides: ["cloudcode-routes", "custom-routes", "cloud", "triggers", "cloud-functions"],
   consumes: ["acl", "db", "schema"],
+  // Scheduled jobs for every customer (`tenant: "all"`) list them when multiTenant is on.
+  tags: ["uses:tenant"],
   state: ["registeredFunctions", "beforeFindTriggers", "afterFindTriggers"],
   runtimes: ["deno"],
   summary:
@@ -179,6 +188,46 @@ export const CloudCodeTrait = createTraitDescriptor({
       });
     };
 
+    // ─── Scheduled jobs (Zen.Cloud.schedule) ───
+    const SCHEDULE_TICK_MS = 15_000;
+    let appId: string | undefined;
+    let scheduleTimer: ReturnType<typeof setInterval> | null = null;
+    let scheduleBusy = false;
+    const db = () => deps.traits?.["db"];
+    const scheduler = createScheduler({
+      db,
+      schedules: () => _cloudCodeRegistry.listSchedules(),
+      runJob: async (sched, tenantId) => {
+        const run = () =>
+          traitApi.startJob(sched.job, structuredClone(sched.params), {
+            source: "schedule",
+            schedule: sched.name,
+            ...(tenantId ? { tenantId } : {}),
+          });
+        // In the app's context, with the customer, so Zen.DB and Zen.Cloud.run see them.
+        const started = await zenithContext.run(
+          { appId: appId ?? "", ...(tenantId ? { tenantId } : {}) },
+          run,
+        );
+        if (!started) return false;
+        await started.done;
+        return true;
+      },
+      tenants: async () => {
+        const tenant = deps.traits?.["tenant"];
+        if (typeof tenant?.listTenants !== "function") return undefined;
+        const all = await tenant.listTenants();
+        return all.filter((t: { status?: string } | null) => t && t.status !== "suspended")
+          .map((t: { tenantId: string }) => t.tenantId);
+      },
+      tenantActive: async (tenantId) => {
+        const tenant = deps.traits?.["tenant"];
+        if (typeof tenant?.getTenant !== "function") return false;
+        const t = await tenant.getTenant(tenantId);
+        return !!t && t.status !== "suspended";
+      },
+    });
+
     const traitApi = {
       define: (name: string, fn: CloudFunctionHandler, validator?: CloudValidator) => {
         if (typeof name !== "string" || typeof fn !== "function") {
@@ -221,10 +270,8 @@ export const CloudCodeTrait = createTraitDescriptor({
           ...(context.principal ? { principal: context.principal as ZenithPrincipal } : {}),
           ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
           ...(context.license ? { license: context.license as ZenEffectiveLicense } : {}),
-          log: {
-            info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...args),
-            error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...args),
-          },
+          // Objects logged through request.log go out with sensitive params redacted (Z18).
+          log: functionLog(name, entry.validator?.redact ?? []),
         };
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
@@ -303,15 +350,19 @@ export const CloudCodeTrait = createTraitDescriptor({
       startJob: async (
         name: string,
         params: Record<string, unknown> = {},
+        origin: { source?: "api" | "schedule"; schedule?: string; tenantId?: string } = {},
       ): Promise<{ jobStatusId: string; done: Promise<void> } | null> => {
         const handler = typeof name === "string" ? _cloudCodeRegistry.getJob(name) : undefined;
         if (!handler) return null;
         const db = deps.traits?.["db"];
         const status = await db?.create?.("_JobStatus", {
           jobName: name,
-          source: "api",
+          source: origin.source ?? "api",
+          ...(origin.schedule ? { schedule: origin.schedule } : {}),
+          ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
           status: "running",
-          params,
+          // The record keeps the params without secrets (password, token, apiKey…: security/sanitize.ts).
+          params: redactParams(params ?? {}),
           startedAt: new Date().toISOString(),
         });
         const jobStatusId = String(status?.objectId ?? crypto.randomUUID());
@@ -327,6 +378,8 @@ export const CloudCodeTrait = createTraitDescriptor({
               params: params ?? {},
               jobId: jobStatusId,
               message: (msg: string) => void record({ message: String(msg) }),
+              ...(origin.tenantId ? { tenantId: origin.tenantId } : {}),
+              ...(origin.schedule ? { schedule: origin.schedule } : {}),
             });
             await record({ status: "succeeded", finishedAt: new Date().toISOString() });
           } catch (e) {
@@ -339,6 +392,39 @@ export const CloudCodeTrait = createTraitDescriptor({
           }
         })();
         return { jobStatusId, done };
+      },
+
+      /** The app this engine serves (mod.ts): scheduled jobs run in its context. */
+      configure: (o: { appId?: string } = {}) => {
+        if (typeof o.appId === "string" && o.appId) appId = o.appId;
+      },
+
+      /** Runs the job schedules that are due (`Zen.Cloud.schedule`); the names that ran here. */
+      runSchedules: () => scheduler.tick(),
+
+      /**
+       * Every `SCHEDULE_TICK_MS` (15 s), the schedules that are due, one instance per tick. Without schedules it
+       * reads nothing. Also the unique index on `_JobSchedule.name`.
+       */
+      startBackground: async () => {
+        if (scheduleTimer !== null) return;
+        await ensureIndexes(db(), "cloud", [[SCHEDULE_CLASS, { name: 1 }, { unique: true }]]);
+        scheduleTimer = setInterval(async () => {
+          if (scheduleBusy || !_cloudCodeRegistry.listSchedules().length) return;
+          scheduleBusy = true;
+          try {
+            await scheduler.tick();
+          } catch (e) {
+            console.warn(`[schedule] ${(e as Error)?.message ?? e}`);
+          } finally {
+            scheduleBusy = false;
+          }
+        }, SCHEDULE_TICK_MS);
+        Deno.unrefTimer(scheduleTimer);
+      },
+      stopBackground: () => {
+        if (scheduleTimer !== null) clearInterval(scheduleTimer);
+        scheduleTimer = null;
       },
 
       /** A function and its validator, local or global (mcp reads the tool declarations). */
@@ -491,7 +577,7 @@ export const CloudCodeTrait = createTraitDescriptor({
           },
         },
         // Who may call it is decided per function (validator.ts, functionAccess): master-only unless its
-        // validator opens it. API keys need functions:invoke for functions open to users.
+        // validator opens it. API keys need functions:invoke, or functions:invoke:<name|prefix*> covering this one.
         access: "public" as const,
         handler: async (
           req: Request,
@@ -502,7 +588,11 @@ export const CloudCodeTrait = createTraitDescriptor({
           const entry = functionEntry(functionName);
           // An unknown function answers like a master-only one: a caller without the master key cannot tell
           // which functions exist.
-          const refusal = denied(functionAccess(entry?.validator), ctx ?? {}, "functions:invoke");
+          const refusal = denied(
+            functionAccess(entry?.validator),
+            ctx ?? {},
+            functionScope(functionName),
+          );
           if (refusal) return refusal;
           const body = await req.json().catch(() => ({}));
           const json = (status: number, payload: unknown) =>

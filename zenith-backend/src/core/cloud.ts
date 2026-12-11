@@ -34,7 +34,9 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 /** The request context Cloud Code runs in (core/context.ts); re-exported for existing imports. */
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
-import { ZenApps } from "./micro-apps.ts";
+import { translateTenantRole, ZenApps } from "./micro-apps.ts";
+import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
+import { redactParams } from "../security/sanitize.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
 
 /**
@@ -286,7 +288,15 @@ export type CloudAfterFindHandler = (
 
 /** Handler de un Background Job */
 export type CloudJobHandler = (
-  request: { params: Record<string, unknown>; message: (msg: string) => void; jobId?: string },
+  request: {
+    params: Record<string, unknown>;
+    message: (msg: string) => void;
+    jobId?: string;
+    /** The customer a scheduled run is for (`Zen.Cloud.schedule(…, { tenant })`). */
+    tenantId?: string;
+    /** The schedule that started this run, if one did. */
+    schedule?: string;
+  },
 ) => Promise<void> | void;
 
 /** How a Cloud Code function shows as an MCP tool. */
@@ -321,6 +331,12 @@ export interface CloudValidator {
    * call them is still the function's own access.
    */
   mcp?: CloudMcpTool;
+  /**
+   * Functions only: param names whose values never reach a log or a record in clear (`request.log`, `_JobStatus`),
+   * besides the built-in list (password, secret, token, apiKey, authorization, code, codeVerifier…; see
+   * security/sanitize.ts). Names match at any depth, ignoring case, `_` and `-`.
+   */
+  redact?: string[];
   fields?: Record<string, {
     required?: boolean;
     type?: string;
@@ -379,6 +395,31 @@ const _triggers: Map<
 /** Registro de Background Jobs */
 const _jobs: Map<string, CloudJobHandler> = new Map();
 
+/** Schedules of jobs (`Zen.Cloud.schedule`), by name. */
+const _schedules: Map<string, CloudSchedule> = new Map();
+
+/** `request.log` of a function: object arguments go out with the sensitive keys redacted. */
+export function functionLog(
+  name: string,
+  redact: readonly string[] = [],
+): CloudFunctionRequest["log"] {
+  const clean = (args: unknown[]) => args.map((a) => redactParams(a, redact));
+  return {
+    info: (...args: unknown[]) => console.log(`[Cloud:${name}]`, ...clean(args)),
+    error: (...args: unknown[]) => console.error(`[Cloud:${name}]`, ...clean(args)),
+  };
+}
+
+/** A function's `redact` list: names (non-empty strings). A wrong one is a mistake at declaration, not at a log. */
+function checkRedactList(name: string, redact: unknown): void {
+  if (redact === undefined) return;
+  if (
+    !Array.isArray(redact) || redact.some((r) => typeof r !== "string" || !r || r.length > 128)
+  ) {
+    throw new Error(`Zen.Cloud.define(${JSON.stringify(name)}): redact is a list of param names.`);
+  }
+}
+
 // Inicializar categorías de triggers
 for (
   const cat of [
@@ -429,6 +470,19 @@ for (
  * });
  * ```
  */
+/** What `Zen.Cloud.run(name, params, options)` takes. */
+export interface ZenCloudRunOptions {
+  user?: { objectId: string; username?: string };
+  /** Run as the server. It never skips the target micro-app's licence when a customer is named. */
+  master?: boolean;
+  installationId?: string;
+  /**
+   * The customer to run for. Inside a request it defaults to the request's and cannot name another one (119);
+   * outside one (a job) it says whose run this is.
+   */
+  tenantId?: string;
+}
+
 /** `Zen.Cloud`: cloud functions, jobs and triggers (Parse `Parse.Cloud` parity). */
 export interface ZenCloudAPI {
   /** Declares a class schema (see cloud-schema.ts). */
@@ -438,13 +492,13 @@ export interface ZenCloudAPI {
   run(
     name: string,
     params?: Record<string, unknown>,
-    options?: {
-      user?: { objectId: string; username?: string };
-      master?: boolean;
-      installationId?: string;
-    },
+    options?: ZenCloudRunOptions,
   ): Promise<unknown>;
   job(name: string, handler: CloudJobHandler): void;
+  /** Runs a job by itself, every N minutes/hours/days or daily at HH:MM UTC (core/cloud-schedule.ts). */
+  schedule(name: string, options: CloudScheduleOptions): void;
+  /** A copy of `value` fit for a log: sensitive keys (built-in list plus `extra`) as `[redacted]`. */
+  redact(value: unknown, extra?: readonly string[]): unknown;
   beforeSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
   afterSave(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
   beforeDelete(className: string, handler: CloudTriggerHandler, validator?: CloudValidator): void;
@@ -506,6 +560,7 @@ export const ZenCloud: ZenCloudAPI = {
    * @param validator - Reglas opcionales de validación
    */
   define(name: string, handler: CloudFunctionHandler, validator?: CloudValidator): void {
+    checkRedactList(name, validator?.redact);
     _functions.set(name, { handler, validator });
   },
 
@@ -520,37 +575,90 @@ export const ZenCloud: ZenCloudAPI = {
   getSchema,
 
   /**
-   * Invoca programáticamente una Cloud Function local.
-   * Equivalente a `Parse.Cloud.run()`.
+   * Runs a Cloud Code function from the server (`Parse.Cloud.run`), also one of another micro-app. The call keeps the
+   * caller's customer and principal (the request it runs in), and the target's micro-app licence applies: with a
+   * customer, it needs a licence in force for that app, else 119 (`license required: <app>`); without one, only
+   * `master: true` may run a licensed app's function. The function's validator is not run (server call).
+   *
+   * @example
+   * // In a function of "inventory", for the same customer:
+   * const ticket = await Zen.Cloud.run("sup_open_ticket", { title }, {});
    */
   async run(
     name: string,
     params?: Record<string, unknown>,
-    options?: {
-      user?: { objectId: string; username?: string };
-      master?: boolean;
-      installationId?: string;
-    },
+    options?: ZenCloudRunOptions,
   ): Promise<unknown> {
-    const entry = _functions.get(name);
-    if (!entry) throw new Error(`Invalid function: "${name}".`);
+    const engine = ZENITH_ENGINE.current;
+    const local = _functions.get(name);
+    const fromEngine = local ? undefined : (engine?.["cloud"] as {
+      entry?: (n: string) => { fn: CloudFunctionHandler; validator?: CloudValidator } | undefined;
+    } | undefined)?.entry?.(name);
+    const entry = local ??
+      (fromEngine ? { handler: fromEngine.fn, validator: fromEngine.validator } : undefined);
+    if (!entry) throw new ZenCloudError(141, `Invalid function: "${name}".`);
 
-    // El request manual
+    const ctx = zenithContext.getStore();
+    const asked = options?.tenantId;
+    if (asked !== undefined && (typeof asked !== "string" || !asked)) {
+      throw new ZenCloudError(142, "Zen.Cloud.run: tenantId must be a non-empty string.");
+    }
+    if (ctx?.tenantId && asked !== undefined && asked !== ctx.tenantId) {
+      throw new ZenCloudError(
+        119,
+        "Zen.Cloud.run: a function cannot run for another customer than its request's.",
+      );
+    }
+    const tenantId = asked ?? ctx?.tenantId;
+    const master = options?.master === true;
+
+    // The target's micro-app and its licence, as the licenses gate reads them for HTTP calls.
+    const licenses = engine?.["licenses"] as {
+      appOfFunction?: (
+        n: string,
+      ) => { id: string; tenantRoles?: Record<string, string> } | undefined;
+      current?: (t: string, a: string) => Promise<unknown>;
+      effective?: (l: unknown) => ZenEffectiveLicense;
+    } | undefined;
+    const app = licenses?.appOfFunction?.(name);
+    let license: ZenEffectiveLicense | undefined;
+    if (app) {
+      const found = tenantId ? await licenses!.current!(tenantId, app.id) : null;
+      if (found) license = licenses!.effective!(found);
+      else if (tenantId || !master) {
+        throw new ZenCloudError(119, `license required: ${app.id}`);
+      }
+    }
+    // The user's role in the customer as the target app names it (its tenantRoles); the stored one stays raw.
+    let principal = ctx?.principal;
+    if (
+      app?.tenantRoles && principal?.kind === "user" && typeof principal.tenantRole === "string"
+    ) {
+      const raw = principal.tenantRoleRaw ?? principal.tenantRole;
+      principal = { ...principal, tenantRole: translateTenantRole(app, raw), tenantRoleRaw: raw };
+    }
+
+    const redact = entry.validator?.redact ?? [];
     const request: CloudFunctionRequest = {
-      params: params || {},
+      params: { ...(params || {}) },
       user: options?.user,
-      master: !!options?.master,
+      master,
       headers: {},
       installationId: options?.installationId,
-      log: {
-        info: (msg: string) => console.log(`[Cloud][INFO] ${msg}`),
-        error: (msg: string) => console.log(`[Cloud][ERROR] ${msg}`),
-      },
+      ...(principal ? { principal } : {}),
+      ...(tenantId ? { tenantId } : {}),
+      ...(license ? { license } : {}),
+      log: functionLog(name, redact),
     };
-
-    // Validation is usually done by CloudCodeTrait on HTTP, but if called programmatically we could do it too,
-    // although for simplicity we will bypass it since it's an internal call (often master key).
-    return invokeCloudFunction(entry.handler, request, name);
+    const appId = ctx?.appId ?? Array.from(ZenAppRegistry.keys())[0] ?? "";
+    return await zenithContext.run(
+      {
+        ...(ctx ?? { appId }),
+        ...(tenantId ? { tenantId } : {}),
+        ...(principal ? { principal } : {}),
+      },
+      () => invokeCloudFunction(entry.handler, request, name),
+    );
   },
 
   /**
@@ -559,6 +667,27 @@ export const ZenCloud: ZenCloudAPI = {
    */
   job(name: string, handler: CloudJobHandler): void {
     _jobs.set(name, handler);
+  },
+
+  /**
+   * Runs the job `options.job` by itself: `every: "15m"` (a fixed interval, 1 minute to 7 days), `at: "03:30"`
+   * (daily, UTC) or the same as `cron` (`"*\/15 * * * *"`, `"30 3 * * *"`; nothing else). With several instances,
+   * one runs each tick (a lease on its `_JobSchedule` record); each run leaves a `_JobStatus` with
+   * `source: "schedule"`. `tenant: "all"` runs it once per active customer, `tenant: "<id>"` for that one. A
+   * declaration it cannot read throws; declaring the same name again replaces it.
+   *
+   * @example
+   * Zen.Cloud.job("inv_expirations", async (req) => { … req.tenantId … });
+   * Zen.Cloud.schedule("inv_expirations_daily", { at: "06:00", job: "inv_expirations", tenant: "all" });
+   */
+  schedule(name: string, options: CloudScheduleOptions): void {
+    const parsed = parseSchedule(name, options);
+    _schedules.set(parsed.name, parsed);
+  },
+
+  /** A copy of `value` fit for a log: the sensitive keys (built-in list plus `extra`) as `[redacted]`. */
+  redact(value: unknown, extra: readonly string[] = []): unknown {
+    return redactParams(value, extra);
   },
 
   /**
@@ -824,6 +953,12 @@ export const _cloudCodeRegistry = {
   /** Lista todos los jobs registrados */
   listJobs: () => [..._jobs.keys()],
 
+  /** Every job schedule (`Zen.Cloud.schedule`). */
+  listSchedules: (): CloudSchedule[] => [..._schedules.values()],
+
+  /** Removes a schedule (tests). */
+  unschedule: (name: string) => _schedules.delete(name),
+
   /** Lista todos los triggers de una categoría */
   listTriggers: (category: TriggerCategory) => [...(_triggers.get(category)?.keys() || [])],
 } as const;
@@ -861,6 +996,13 @@ export interface ZenDBAPI {
     query: Record<string, any>,
     options?: { targetAppId?: string; useMasterKey?: boolean },
   ): Promise<any>;
+  /** How many objects `{ where }` matches that the caller may read (the ACL applies, as in `find`). */
+  count(
+    className: string,
+    // deno-lint-ignore no-explicit-any
+    query?: Record<string, any>,
+    options?: { targetAppId?: string; useMasterKey?: boolean },
+  ): Promise<number>;
   // deno-lint-ignore no-explicit-any
   insert(
     className: string,
@@ -1202,6 +1344,32 @@ export const ZenDB: ZenDBAPI = {
     };
 
     return adapter.findOne(className, query);
+  },
+
+  /**
+   * Counts the objects of a class that match `query.where` and that the caller may read: the same query checks as
+   * `find` (a filter at the top level is a 102) and the same ACL filter. `limit`, `skip`, `order`, `keys` and
+   * `include` do not change a count and are ignored. The database counts when its adapter can (MongoDB);
+   * otherwise the matches are read and counted.
+   *
+   * @example
+   * const open = await Zen.DB.count("Ticket", { where: { tenantId, status: "open" } });
+   */
+  count: async (
+    className: string,
+    query: Record<string, any> = {},
+    options?: { targetAppId?: string; useMasterKey?: boolean },
+  ): Promise<number> => {
+    const adapter = options?.targetAppId
+      ? ZenAppRegistry.get(options.targetAppId)?.db
+      : ZenDB.getAdapter();
+    if (!adapter) {
+      throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
+    }
+    checkQuery("count", className, query);
+    const where = ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options));
+    if (typeof adapter.count === "function") return await adapter.count(className, where);
+    return (await adapter.find(className, { where })).length;
   },
 
   /**

@@ -18,14 +18,24 @@
  * revés; un `data` suelto no cubre `data:delete`:
  *   - hasScope(["jobs:invoke"], "jobs:invoke:nightly") → true
  *   - hasScope(["jobs:invoke:nightly"], "jobs:invoke") → false
+ *
+ * `functions:invoke:<pattern>` limits a key to some Cloud Code functions: a function name, or a name prefix ending in
+ * `*` (`functions:invoke:inv_*`). The `*` is only a trailing prefix marker, never a wildcard on its own:
+ *   - hasScope(["functions:invoke"], "functions:invoke:inv_list")       → true
+ *   - hasScope(["functions:invoke:inv_*"], "functions:invoke:inv_list") → true
+ *   - hasScope(["functions:invoke:inv_*"], "functions:invoke:crm_list") → false
+ *   - hasScope(["functions:invoke:inv_list"], "functions:invoke:inv_listAll") → false
  */
 
 import type { ApiKeyScope } from "./types.ts";
 
 /** Scopes whose sub-levels they cover (`jobs:invoke` covers `jobs:invoke:<job>`). No other scope does. */
-export const HIERARCHICAL_SCOPES: ReadonlySet<string> = new Set(["jobs:invoke"]);
+export const HIERARCHICAL_SCOPES: ReadonlySet<string> = new Set([
+  "jobs:invoke",
+  "functions:invoke",
+]);
 
-/** Every scope a key may hold, besides `jobs:invoke:<job>`. */
+/** Every scope a key may hold, besides `jobs:invoke:<job>` and `functions:invoke:<pattern>`. */
 export const KNOWN_SCOPES: ReadonlySet<string> = new Set([
   "*",
   "admin:*",
@@ -62,9 +72,39 @@ export const KNOWN_SCOPES: ReadonlySet<string> = new Set([
 /** A job's own scope: letters, digits, `_`, `.`, `-` and `%` (route parameters are percent-encoded). */
 const JOB_SCOPE = /^jobs:invoke:[A-Za-z0-9_.%-]{1,128}$/;
 
+/**
+ * A function's own scope: `functions:invoke:<name>`, or `functions:invoke:<prefix>*` for every function whose name
+ * starts with `<prefix>`. The prefix is never empty (`functions:invoke:*` is refused: `functions:invoke` says that)
+ * and `*` only ends it.
+ */
+const FUNCTION_SCOPE = /^functions:invoke:[A-Za-z0-9_.-]{1,128}\*?$/;
+
+/** The scope an API key needs to run the Cloud Code function `name` (`functions:invoke` covers them all). */
+export function functionScope(name: string): ApiKeyScope {
+  return `functions:invoke:${name}` as ApiKeyScope;
+}
+
+/**
+ * Whether `scopes` let a key run at least one function (`functions:invoke`, a `functions:invoke:<pattern>`,
+ * `functions:*` or `*`): the door of an endpoint that lists or runs functions, each of which checks its own scope.
+ */
+export function invokesSomeFunction(scopes: readonly string[]): boolean {
+  return hasScope(scopes as ApiKeyScope[], "functions:invoke") ||
+    scopes.some((s) => FUNCTION_SCOPE.test(s));
+}
+
 /** Whether `scope` is one a key may hold; the first unknown one of `scopes`, or undefined. */
 export function unknownScope(scopes: readonly string[]): string | undefined {
-  return scopes.find((s) => !KNOWN_SCOPES.has(s) && !JOB_SCOPE.test(s));
+  return scopes.find((s) => !KNOWN_SCOPES.has(s) && !JOB_SCOPE.test(s) && !FUNCTION_SCOPE.test(s));
+}
+
+/**
+ * Whether the granted `functions:invoke:<prefix>*` covers `required`: the scope of a function whose name starts
+ * with the prefix, or a narrower pattern. Only a well-formed pattern counts; anything else covers nothing.
+ */
+function functionPatternCovers(granted: string, required: string): boolean {
+  if (!granted.endsWith("*") || !FUNCTION_SCOPE.test(granted)) return false;
+  return required.startsWith(granted.slice(0, -1));
 }
 
 /**
@@ -77,6 +117,10 @@ export function hasScope(granted: readonly ApiKeyScope[], required: ApiKeyScope)
     // Only a scope documented as hierarchical covers its sub-levels (`jobs:invoke` → `jobs:invoke:<job>`). For any
     // other scope a bare `data` must never read as `data:delete`.
     if (HIERARCHICAL_SCOPES.has(g) && required.startsWith(g + ":")) return true;
+    if (g.startsWith("functions:invoke:")) {
+      if (functionPatternCovers(g, required)) return true;
+      continue;
+    }
     if (g.endsWith(":*")) {
       const resource = g.slice(0, -2);
       if (required.startsWith(resource + ":") || required === resource) return true;

@@ -31,13 +31,13 @@ Zen.Cloud.define("countOpenTodos", async (req) => {
 }, { requireUser: true });
 ```
 
-| Validador                                    | Quién la llama                                        |
-| -------------------------------------------- | ----------------------------------------------------- |
-| Ninguno, o solo `fields`                     | La master key                                         |
-| `requireUser: true`                          | Usuarios con sesión y API keys con `functions:invoke` |
-| `requireAnyUserRoles`, `requireAllUserRoles` | Usuarios con esos roles                               |
-| `public: true`                               | Cualquiera, sin sesión                                |
-| `requireMaster: true`                        | La master key                                         |
+| Validador                                    | Quién la llama                                                                                      |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Ninguno, o solo `fields`                     | La master key                                                                                       |
+| `requireUser: true`                          | Usuarios con sesión y API keys con `functions:invoke` o un `functions:invoke:<patrón>` que la cubra |
+| `requireAnyUserRoles`, `requireAllUserRoles` | Usuarios con esos roles                                                                             |
+| `public: true`                               | Cualquiera, sin sesión                                                                              |
+| `requireMaster: true`                        | La master key                                                                                       |
 
 Una función que no existe responde igual que una cerrada, así que nadie averigua cuáles tienes. Una API key nunca
 pasa un requisito de roles: representa un servicio, no a un usuario.
@@ -102,6 +102,32 @@ curl -X POST http://localhost:1337/functions/countOpenTodos \
 
 `ZenithCloud.run(nombre, params, { sessionToken, useMasterKey })` devuelve directamente `result`.
 
+### Llamar a otra función desde el servidor
+
+`Zen.Cloud.run(nombre, params, opciones)` corre una función desde Cloud Code, también una de otra micro-app del mismo
+servidor, sin pasar por HTTP:
+
+```ts title="cloud/main.ts de inventario"
+Zen.Cloud.define("inv_report_incident", async (req) => {
+  // Mismo cliente y mismo principal que la petición que llegó a inv_report_incident.
+  return await Zen.Cloud.run("sup_open_ticket", { title: req.params.title });
+}, { requireUser: true });
+```
+
+- **Cliente y principal.** La función destino recibe el `tenantId` y el `principal` de la petición en la que corre
+  la llamada. Su `principal.tenantRole` llega con los nombres de la micro-app destino (`tenantRoles`), y el rol
+  guardado sigue en `tenantRoleRaw`.
+- **Licencia de la destino.** Si la función es de una micro-app (`Zen.Apps.define`), el cliente necesita una
+  licencia en vigor de esa micro-app, no de la que llama; sin ella, la llamada lanza un `Zen.Error` con el código 119
+  (`license required: <app>`), y la destino recibe en `req.license` su propia licencia.
+- **No se cambia de cliente.** Dentro de una petición, `{ tenantId }` solo puede repetir el de la petición: otro
+  responde 119. Fuera de una petición (un job), `{ tenantId }` dice para qué cliente es la llamada, y sin cliente
+  solo `{ master: true }` corre una función de una micro-app con licencias.
+- **El validador de la destino no corre**, ni los scopes de la key que llamó a la primera: es una llamada del
+  servidor, como en Parse, y quien decide hacerla es la función que llama. Las comprobaciones que dependen de quién
+  llama, hazlas con `req.principal` en la función destino (una key trae sus `scopes`).
+- Una función que no existe lanza un `Zen.Error` con el código 141.
+
 ### Validar los parámetros
 
 `fields` comprueba los parámetros de una función, o los campos del objeto en un trigger, como en Parse Server.
@@ -127,6 +153,28 @@ Zen.Cloud.define("addComment", async (req) => {/* … */}, {
 
 Si falla, responde 400 con el código 142 y el texto «Validation failed. …». La master key se salta el validador,
 salvo con `validateMasterKey: true`.
+
+### Parámetros sensibles en el log
+
+Lo que una función escribe con `req.log.info` o `req.log.error`, y los parámetros que guarda `_JobStatus`, salen con
+los valores sensibles cambiados por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos.
+
+- **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`, `token`, `apiKey`, `authorization`,
+  `cookie`, `privateKey` o `credential`, y las que se llamen exactamente `code`, `codeVerifier`, `otp`, `pin`, `cvv`,
+  `cvc`, `cardNumber`, `iban` o `ssn`. Se comparan sin mayúsculas, `_` ni `-`: `client_secret` y `X-Api-Key`
+  cuentan; `countryCode`, no.
+- **Las tuyas**: `redact` en el validador añade nombres exactos para esa función.
+
+```ts
+Zen.Cloud.define("vault_store", async (req) => {
+  req.log.info("guardando", req.params); // { name: "db", value: "[redacted]" }
+  // …
+}, { requireUser: true, redact: ["value"] });
+```
+
+`Zen.Cloud.redact(valor, extra?)` devuelve la misma copia para tus propios logs. Zenith no escribe los parámetros de
+una función en ningún otro sitio: ni en el log de peticiones, ni en las trazas, ni en el consumo, que solo guarda
+`fn:<nombre>`. Un texto con el valor dentro no se puede limpiar: pasa los datos como objeto.
 
 ### Errores
 
@@ -183,7 +231,47 @@ Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
 id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
 pasa de `running` a `succeeded` o `failed`, `message` guarda el último `req.message()` (o el error) y `finishedAt`,
 cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job (tampoco una
-función de `Zen.Cloud.define`) responde 400 con el código 141.
+función de `Zen.Cloud.define`) responde 400 con el código 141. Los `params` de `_JobStatus` se guardan sin los
+valores sensibles ([Parámetros sensibles en el log](#parámetros-sensibles-en-el-log)); el job los recibe enteros.
+
+### Jobs programados
+
+`Zen.Cloud.schedule` lanza un job solo, sin un temporizador de fuera:
+
+```ts title="cloud/main.ts"
+Zen.Cloud.job("inv_expirations", async (req) => {
+  // req.tenantId: el cliente de esta ejecución; req.schedule: "inv_expirations_daily"
+});
+
+Zen.Cloud.schedule("inv_expirations_daily", { at: "06:00", job: "inv_expirations", tenant: "all" });
+Zen.Cloud.schedule("inv_sync", { every: "15m", job: "inv_sync", params: { full: false } });
+```
+
+| Opción   | Qué hace                                                                                              |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `every`  | Cada `<n>m`, `<n>h` o `<n>d`, de 1 minuto a 7 días, en los múltiplos desde 1970 (`15m`: :00, :15…)    |
+| `at`     | Cada día a esa hora UTC, `HH:MM`                                                                      |
+| `cron`   | Solo `*/N * * * *` (cada N minutos) y `M H * * *` (cada día a H:M UTC); otra expresión se rechaza     |
+| `job`    | El job de `Zen.Cloud.job` que corre                                                                   |
+| `params` | Lo que recibe en `req.params`                                                                         |
+| `tenant` | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido |
+
+Va exactamente una de `every`, `at` o `cron`. Una declaración que no se entiende lanza un error al cargar Cloud
+Code; repetir el nombre sustituye la anterior.
+
+- **Una instancia por turno.** Cada 15 segundos, cada instancia mira qué toca. El registro del horario en
+  `_JobSchedule` se reclama con la misma actualización condicional que la cola de trabajos: corre la instancia que
+  la gana, y las demás lo saltan.
+- **Al menos una vez.** Si la instancia cae a mitad, otra lo repite cuando vence su concesión, a la hora: el job
+  tiene que poder repetirse sin daño.
+- **Sin solaparse ni recuperar turnos.** El siguiente turno se calcula al acabar. Un job más largo que su intervalo
+  no se solapa consigo mismo, y los turnos perdidos con el servidor parado no se repiten: corre una vez y sigue.
+- **Cada ejecución deja un `_JobStatus`** con `source: "schedule"`, `schedule` y, si lo hay, `tenantId`. Corre en
+  el contexto de la app y del cliente, así que `Zen.DB` y `Zen.Cloud.run` los ven.
+- **Si algo falta**, no corre y el log lo avisa una vez: un job que no existe, un cliente que no existe o está
+  suspendido, o `tenant: "all"` sin la pieza `multiTenant`.
+- Una expresión cron completa (días de la semana, listas, rangos) no está: para eso, un temporizador de fuera con
+  una key `jobs:invoke:<job>`, como arriba.
 
 ## Triggers
 
@@ -243,9 +331,31 @@ Zen.Cloud.defineSchema("Todo", {
 - **`/schemas`** la lista con `definedBy: "cloud"`. Un campo o un CLP que añadas después por `/schemas` se guarda, y
   desde entonces manda lo guardado.
 - **Si la defines dos veces** con campos distintos, gana la última y el log lo avisa.
+- **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver abajo).
 - **Si el nombre es de una pieza del motor** (`Contact`, `Note`…), el arranque falla y el error nombra la pieza:
   renombra tu clase o apaga esa pieza. Las clases de cada pieza están en
   [Acceso por pieza](../development/11-acceso-por-pieza.md).
+
+### Índices
+
+```ts
+Zen.Cloud.defineSchema("inv_Asset", { tenantId: { type: "String" }, fqdn: { type: "String" } }, {
+  indexes: {
+    byTenant: { tenantId: 1, updatedAt: -1 }, // compuesto, en este orden
+    oneFqdn: { fields: { tenantId: 1, fqdn: 1 }, unique: true },
+  },
+});
+```
+
+- Cada índice es `{ campo: 1 | -1 | "text" | "2dsphere" }`, como en `/schemas`, o
+  `{ fields: { … }, unique: true }` para uno único (solo con `1` y `-1`). Hasta 8 campos; `objectId` es `_id`.
+- Se crean al arrancar, en la base de cada app. Arrancar otra vez con los mismos no cambia nada.
+- Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base no tiene índices), el log lo avisa y
+  el arranque sigue.
+- **Uno `unique` que no se puede crear detiene el arranque**: hay duplicados, otro índice con ese nombre o una base
+  sin índices (ScyllaDB, SurrealDB). Tu código cuenta con esa unicidad; sin ella, no arranca.
+- Una declaración mal formada también detiene el arranque, con el error 105 o 102 que dice cuál.
+- Quitar un índice del código no lo borra de la base: bórralo con `PUT /schemas/<clase>` y `{"__op": "Delete"}`.
 
 ## Rutas HTTP propias
 
@@ -291,12 +401,20 @@ await Zen.DB.update("Todo", todo.objectId, { done: true }); // comprueba el ACL 
 await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 ```
 
-`find`, `findOne`, `insert`, `update`, `updateIf` y `delete` toman un tercer argumento con `useMasterKey` y
-`targetAppId` (otra app del mismo servidor). Sus escrituras avisan a LiveQuery.
+`find`, `findOne`, `count`, `insert`, `update`, `updateIf` y `delete` toman un tercer argumento con `useMasterKey`
+y `targetAppId` (otra app del mismo servidor). Sus escrituras avisan a LiveQuery.
 
-### La consulta de `find` y `findOne`
+```ts
+const open = await Zen.DB.count("Ticket", { where: { tenantId, status: "open" } }); // un número
+```
 
-`find` y `findOne` toman una consulta de Parse: el filtro va en `where`, y a su lado solo las opciones `order`,
+`count` cuenta lo que el usuario puede leer, con el mismo filtro de ACL que `find`. Lo cuenta la base cuando su
+adaptador sabe (MongoDB); si no, se leen las coincidencias y se cuentan. `limit`, `skip`, `order` y `keys` no
+cambian la cuenta.
+
+### La consulta de `find`, `findOne` y `count`
+
+`find`, `findOne` y `count` toman una consulta de Parse: el filtro va en `where`, y a su lado solo las opciones `order`,
 `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, `readPreference`, `includeReadPreference`,
 `subqueryReadPreference`, `hint` y `explain`. Cualquier otra clave responde con un error 102 que la nombra:
 

@@ -77,6 +77,64 @@ export function indexSpecs(
   return out;
 }
 
+/** An index a class declares in code (`Zen.Cloud.defineSchema(…, { indexes })`). */
+export interface CodeIndex {
+  name: string;
+  spec: Record<string, any>;
+  unique: boolean;
+}
+
+/**
+ * The `indexes` of `Zen.Cloud.defineSchema`, validated: Parse's form (`{ name: { field: 1 } }`) or
+ * `{ name: { fields: { field: 1, other: -1 }, unique: true } }` for a unique one. Up to 8 fields each (compound
+ * indexes keep the order given). Dropping (`{__op: "Delete"}`) is for `/schemas`, not for code. 105/102 otherwise.
+ */
+export function codeIndexSpecs(className: string, indexes: unknown): CodeIndex[] {
+  if (indexes === undefined || indexes === null) return [];
+  if (typeof indexes !== "object" || Array.isArray(indexes)) {
+    throw schemaError(ZenithErrorCode.INVALID_QUERY, `${className}: indexes must be an object.`);
+  }
+  const out: CodeIndex[] = [];
+  for (const [name, decl] of Object.entries(indexes as Record<string, any>)) {
+    const extended = decl && typeof decl === "object" && !Array.isArray(decl) &&
+      decl.fields && typeof decl.fields === "object" && !Array.isArray(decl.fields);
+    if (extended) {
+      const extra = Object.keys(decl).filter((k) => k !== "fields" && k !== "unique");
+      if (extra.length || (decl.unique !== undefined && typeof decl.unique !== "boolean")) {
+        throw schemaError(
+          ZenithErrorCode.INVALID_QUERY,
+          `${className}: index ${name} takes { fields, unique?: boolean }.`,
+        );
+      }
+    }
+    if (!extended && decl?.__op !== undefined) {
+      throw schemaError(
+        ZenithErrorCode.INVALID_QUERY,
+        `${className}: index ${name}: indexes declared in code cannot be dropped from code.`,
+      );
+    }
+    const [one] = indexSpecs({ [name]: extended ? decl.fields : decl });
+    const unique = !!extended && decl.unique === true;
+    if (unique && Object.values(one.spec!).some((k) => k === "text" || k === "2dsphere")) {
+      throw schemaError(
+        ZenithErrorCode.INVALID_QUERY,
+        `${className}: index ${name}: a unique index takes 1 or -1 fields only.`,
+      );
+    }
+    out.push({ name, spec: one.spec!, unique });
+  }
+  return out;
+}
+
+/** The indexes of a code-defined class as Parse shows them in `/schemas`: `{ name: { field: 1 } }`. */
+function wireIndexes(className: string, indexes: unknown): Record<string, unknown> {
+  try {
+    return Object.fromEntries(codeIndexSpecs(className, indexes).map((i) => [i.name, i.spec]));
+  } catch (_e) {
+    return {};
+  }
+}
+
 /** A schema record as Parse answers it: `classLevelPermissions` (and `clp`, Zenith's older name, too). */
 export function parseSchema(schema: any): any {
   if (!schema) return schema;
@@ -108,7 +166,7 @@ function codeRecord(
       ...structuredClone(fields),
     },
     clp: { ...CLOSED_CLP, ...(clp ?? {}) },
-    indexes: indexes ?? {},
+    indexes: wireIndexes(className, indexes),
     definedBy,
   };
 }
@@ -264,6 +322,52 @@ export const SchemaManagementTrait = createTraitDescriptor({
         for (const [field, def] of Object.entries<any>(fields)) {
           if (def?.type === "GeoPoint") await db.createIndex(className, { [field]: "2dsphere" });
         }
+      },
+
+      /**
+       * Creates the indexes that classes defined with `Zen.Cloud.defineSchema` declare, once Cloud Code has loaded
+       * (mod.ts, at boot). Idempotent: an index that already exists with the same fields and name is left alone. A
+       * failure (an index of that name with other fields, a database without indexes) is logged and the boot goes
+       * on, except for a `unique` index, which the code relies on: then it throws and the boot stops. A malformed
+       * declaration throws too. Returns the names created or confirmed, as `Class.name`.
+       */
+      ensureCodeIndexes: async (
+        warn: (m: string) => void = console.warn,
+      ): Promise<string[]> => {
+        const done: string[] = [];
+        const canIndex = typeof db?.createIndex === "function" &&
+          (typeof db.supports !== "function" || db.supports("createIndex"));
+        for (const className of definedSchemaNames()) {
+          const indexes = codeIndexSpecs(className, getSchemaOptions(className)?.indexes);
+          for (const { name, spec, unique } of indexes) {
+            if (!canIndex) {
+              if (unique) {
+                throw new Error(
+                  `[schema] ${className}: the unique index ${name} cannot be created: this database adapter ` +
+                    `has no indexes, so uniqueness would not be enforced.`,
+                );
+              }
+              warn(
+                `[schema] ${className}: index ${name} not created (the database has no indexes).`,
+              );
+              continue;
+            }
+            try {
+              await db.createIndex(className, spec, unique ? { name, unique: true } : { name });
+              done.push(`${className}.${name}`);
+            } catch (e) {
+              const why = (e as Error)?.message ?? String(e);
+              if (unique) {
+                throw new Error(
+                  `[schema] ${className}: the unique index ${name} could not be created: ${why}. Remove the ` +
+                    `duplicates (or the conflicting index) before starting.`,
+                );
+              }
+              warn(`[schema] ${className}: index ${name} not created: ${why}`);
+            }
+          }
+        }
+        return done;
       },
 
       /**

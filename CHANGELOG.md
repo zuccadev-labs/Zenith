@@ -8,6 +8,39 @@
 
 ## Unreleased
 
+### Added
+
+- `Zen.DB.count(className, { where }, options?)`: how many objects match that the caller may read, with the same
+  query checks as `find` (a filter outside `where` is a 102) and the same ACL filter. The adapter counts when it can
+  (MongoDB); otherwise the matches are read and counted.
+- `Zen.Cloud.defineSchema(…, { indexes })` creates the declared indexes at boot, after Cloud Code loads: Parse's form
+  (`{ name: { field: 1 } }`, compound in the given order) or `{ name: { fields, unique: true } }`. Idempotent. An index
+  that cannot be created is logged; a `unique` one that cannot be created (duplicates, a conflicting index, a
+  database without indexes) or a malformed declaration stops the boot. `/schemas` shows them in Parse's form.
+- API key scope `functions:invoke:<pattern>`: one function (`functions:invoke:inv_list`) or a name prefix ending in
+  `*` (`functions:invoke:inv_*`), on `POST /functions/:name` and MCP (`tools/list` shows only the covered tools).
+  `functions:invoke` and `functions:*` still cover every function. `functions:invoke:*`, a `*` not at the end, two
+  `*` and other characters than letters, digits, `_`, `.` and `-` are refused with 142. `/zen/api-keys`,
+  `/t/:tenantId/keys` and `Zen.Keys` accept them within the creator's own scopes.
+- `Zen.Cloud.schedule(name, { every | at | cron, job, params?, tenant? })`: scheduled Cloud Code jobs run by the
+  engine, every `<n>m|h|d` (1 minute to 7 days) or daily at `HH:MM` UTC (`cron` takes only `*/N * * * *` and
+  `M H * * *`). One instance runs each tick through a lease on its `_JobSchedule` record (the outbox's conditional
+  claim); each run leaves a `_JobStatus` with `source: "schedule"`. `tenant: "all"` runs once per active customer
+  (multiTenant), `tenant: "<id>"` for one; the job gets `request.tenantId` and runs in the app's context.
+- `Zen.Cloud.define(…, { redact: [...] })` and a built-in list (keys containing password, secret, token, apiKey,
+  authorization, cookie, privateKey, credential; keys named code, codeVerifier, otp, pin, cvv…): their values are
+  replaced by `[redacted]` in `request.log` output and in the `params` that `_JobStatus` stores. `Zen.Cloud.redact()`
+  gives the same copy for a function's own logs.
+
+### Changed
+
+- `Zen.Cloud.run(name, params, { tenantId? })` keeps the request's customer and principal (the router now puts them
+  in the Cloud Code context, never a master principal), translates the principal's `tenantRole` with the target
+  micro-app's `tenantRoles`, and applies the target micro-app's licence: with a customer, a licence in force for that
+  app or 119 (`license required: <app>`); without one, only `master: true` runs a licensed app's function. Inside a
+  request it cannot name another customer (119). It also finds functions registered on the engine (hooks), and an
+  unknown function throws a `Zen.Error` 141 instead of a plain `Error`.
+
 ## [0.3.6] — 2026-12-09
 
 Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENITH_HOSTNAME`) and

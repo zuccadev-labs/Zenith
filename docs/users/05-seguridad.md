@@ -320,25 +320,34 @@ queda en el propio prefijo (`sk_test_…`).
 
 Un scope tiene la forma `recurso:acción`. `recurso:*` concede todas las acciones de un recurso, y `*`, todo.
 
-| Operación                              | Scope que pide     |
-| -------------------------------------- | ------------------ |
-| Leer objetos                           | `data:read`        |
-| Crear objetos                          | `data:create`      |
-| Cambiar objetos e incrementar          | `data:write`       |
-| Borrar objetos                         | `data:delete`      |
-| Subir archivos                         | `files:write`      |
-| Llamar a una función con `requireUser` | `functions:invoke` |
-| Usar el servidor MCP                   | `functions:invoke` |
-| Leer el consumo de su cliente          | `analytics:read`   |
-| Gestionar las keys de su cliente       | `tenant:admin`     |
-| Lanzar un job (`POST /jobs/<nombre>`)  | `jobs:invoke`      |
-| Gestionar las keys de la app           | `keys:manage`      |
+| Operación                              | Scope que pide                                              |
+| -------------------------------------- | ----------------------------------------------------------- |
+| Leer objetos                           | `data:read`                                                 |
+| Crear objetos                          | `data:create`                                               |
+| Cambiar objetos e incrementar          | `data:write`                                                |
+| Borrar objetos                         | `data:delete`                                               |
+| Subir archivos                         | `files:write`                                               |
+| Llamar a una función con `requireUser` | `functions:invoke`                                          |
+| Llamar solo a algunas funciones        | `functions:invoke:<nombre>` o `functions:invoke:<prefijo>*` |
+| Usar el servidor MCP                   | `functions:invoke`                                          |
+| Leer el consumo de su cliente          | `analytics:read`                                            |
+| Gestionar las keys de su cliente       | `tenant:admin`                                              |
+| Lanzar un job (`POST /jobs/<nombre>`)  | `jobs:invoke`                                               |
+| Gestionar las keys de la app           | `keys:manage`                                               |
 
-- Solo `jobs:invoke` cubre sus subniveles: `jobs:invoke` cubre `jobs:invoke:<job>`, y no al revés. Una key con
-  `jobs:invoke:nightly` solo lanza el job `nightly`. Ningún otro scope cubre nada por debajo: un `data` suelto no
-  da `data:delete`.
-- Una key solo se crea con scopes de la lista de arriba (y sus `recurso:*`), `*` o `jobs:invoke:<job>`. Otro
-  nombre responde 400 con el código 142, por cualquier camino: `/zen/api-keys`, `/t/<cliente>/keys` y `Zen.Keys`.
+- Solo `jobs:invoke` y `functions:invoke` cubren sus subniveles, y no al revés. Una key con `jobs:invoke:nightly`
+  solo lanza el job `nightly`. Ningún otro scope cubre nada por debajo: un `data` suelto no da `data:delete`.
+- `functions:invoke:<patrón>` limita una key a unas funciones: un nombre (`functions:invoke:inv_list`, solo esa) o
+  un prefijo que acaba en `*` (`functions:invoke:inv_*`, las que empiezan por `inv_`). El `*` solo cierra un prefijo
+  de al menos un carácter: `functions:invoke:*`, un `*` en medio, dos `*` u otro comodín se rechazan con 142. El
+  nombre o prefijo lleva letras, dígitos, `_`, `.` y `-`. `functions:invoke` y `functions:*` siguen cubriendo
+  todas. Vale en `POST /functions/<nombre>` y en MCP, donde `tools/list` solo muestra las que cubre; una función
+  `public: true` sigue abierta a cualquiera.
+- Una key solo se crea con scopes de la lista de arriba (y sus `recurso:*`), `*`, `jobs:invoke:<job>` o
+  `functions:invoke:<patrón>`. Otro nombre responde 400 con el código 142, por cualquier camino: `/zen/api-keys`,
+  `/t/<cliente>/keys` y `Zen.Keys`. Quien crea una key solo da patrones dentro de los suyos: con
+  `functions:invoke:inv_*` puede dar `functions:invoke:inv_report*` o `functions:invoke:inv_list`, nunca
+  `functions:invoke:in*` ni `functions:invoke`.
 - `/batch` comprueba el scope de cada operación del lote.
 - Una ruta `user` que no declara scope no acepta API keys: responde 403.
 - Una función de Cloud Code que pide roles no acepta nunca una API key sin sesión.

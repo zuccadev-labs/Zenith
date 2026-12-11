@@ -737,6 +737,10 @@ export async function createZenithApp(
       configure?: (o: { publicServerURL?: string }) => void;
     } | undefined;
     tenantCap?.configure?.({ publicServerURL: config.publicServerURL });
+    // Scheduled Cloud Code jobs run in this app's context (Zen.Cloud.schedule).
+    (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
+      appId: config.appId,
+    });
     (engineCaps["mcp"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.mcp ?? {},
     );
@@ -922,6 +926,13 @@ export async function createZenithApp(
         );
       }
     }
+
+    // The indexes Cloud Code classes declare (Zen.Cloud.defineSchema): a unique one that cannot be created stops
+    // the boot; any other failure is logged.
+    const schemaCap = engine["schema"] as
+      | { ensureCodeIndexes?: () => Promise<string[]> }
+      | undefined;
+    if (schemaCap?.ensureCodeIndexes) await schemaCap.ensureCodeIndexes();
 
     if (engine.buildSchema) await engine.buildSchema();
 

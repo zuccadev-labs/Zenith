@@ -18,7 +18,12 @@ Deno.test("router: each request runs in its own context (app and user, never mas
     call({ appId: "a1", auth: { userId: "ana", roles: [] } }),
     call({ appId: "a2", masterKey: true }),
   ]);
-  assertEquals(ana, { appId: "a1", auth: { userId: "ana", roles: [] } });
+  // The principal rides along (Zen.Cloud.run keeps it); never a master one.
+  assertEquals(ana, {
+    appId: "a1",
+    auth: { userId: "ana", roles: [] },
+    principal: { kind: "user", userId: "ana", roles: [] },
+  });
   assertEquals(master, { appId: "a2" });
   assertEquals(zenithContext.getStore(), undefined, "nothing leaks outside the request");
 });
