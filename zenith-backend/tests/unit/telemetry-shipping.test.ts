@@ -200,3 +200,28 @@ Deno.test("lifecycle: stopBackground waits for each stop once, and does not hang
   assertEquals([n, stops], [2, 1]);
   assert(warnings[0].includes("did not stop"));
 });
+
+Deno.test("shipping: a target DNS cannot resolve (only in /etc/hosts, or DNS down) does not stop the boot; metadata does", async () => {
+  const base = { appId: "a", metrics: emptyMetrics(), logs: new LogBuffer(), logger: silent };
+  const env = (vars: Record<string, string>) => (n: string) => vars[n];
+  // `.invalid` never resolves through DNS (RFC 6761), as a name only in /etc/hosts does not for Deno.resolveDns.
+  const s = await configureShipping({
+    ...base,
+    production: true,
+    env: env({
+      PROMETHEUS_REMOTE_WRITE_URL: "https://mimir.zenith-hosts-only.invalid/api/v1/push",
+      LOKI_URL: "https://loki.zenith-hosts-only.invalid",
+    }),
+  });
+  assertEquals(s.targets.length, 2);
+  await s.stop();
+  await assertRejects(
+    () =>
+      configureShipping({
+        ...base,
+        production: false,
+        env: env({ LOKI_URL: "http://169.254.169.254/latest" }),
+      }),
+    Error,
+  );
+});

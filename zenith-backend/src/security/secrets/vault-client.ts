@@ -288,33 +288,160 @@ export class VaultClient {
   // ── Transit (envelope encryption) ────────────────────────────────────────
 
   /**
-   * Encrypta plaintext usando una key de Transit. Retorna el ciphertext
-   * (incluye `vault:v1:` prefix que indica el key version).
-   * @param keyName Nombre de la key en Transit
-   * @param plaintext Texto plano (string) o bytes (base64)
+   * Encrypts with a Transit key. Returns the ciphertext (`vault:v<N>:…`, the prefix names the key version). A string
+   * is encrypted as its UTF-8 bytes. With a derived key (`derived: true`), `context` is required and selects the
+   * derived key: pass the customer's id so one customer's ciphertext never decrypts under another's context.
    */
-  async transitEncrypt(keyName: string, plaintext: string): Promise<string> {
+  async transitEncrypt(
+    keyName: string,
+    plaintext: string | Uint8Array,
+    opts: TransitOptions & { keyVersion?: number } = {},
+  ): Promise<string> {
     const res = await this.rawRequest(
       "POST",
-      `/v1/${this.cfg.transitMountPath}/encrypt/${encodeURIComponent(keyName)}`,
-      { plaintext: btoa(plaintext) },
+      this.transitPath("encrypt", keyName),
+      {
+        plaintext: bytesToBase64(utf8(plaintext)),
+        ...contextField(opts.context),
+        ...(opts.keyVersion !== undefined ? { key_version: positiveInt(opts.keyVersion) } : {}),
+      },
+      true,
+    );
+    return res.data.ciphertext as string;
+  }
+
+  /** Decrypts Transit ciphertext as UTF-8 text. `context` as in {@link transitEncrypt}. */
+  async transitDecrypt(
+    keyName: string,
+    ciphertext: string,
+    opts: TransitOptions = {},
+  ): Promise<string> {
+    return decodeText(await this.transitDecryptBytes(keyName, ciphertext, opts));
+  }
+
+  /** Decrypts Transit ciphertext as bytes. */
+  async transitDecryptBytes(
+    keyName: string,
+    ciphertext: string,
+    opts: TransitOptions = {},
+  ): Promise<Uint8Array> {
+    const res = await this.rawRequest(
+      "POST",
+      this.transitPath("decrypt", keyName),
+      { ciphertext: ciphertextOf(ciphertext), ...contextField(opts.context) },
+      true,
+    );
+    return base64ToBytes(res.data.plaintext as string);
+  }
+
+  /** Re-encrypts ciphertext under the key's latest version, without the plaintext leaving Vault. */
+  async transitRewrap(
+    keyName: string,
+    ciphertext: string,
+    opts: TransitOptions = {},
+  ): Promise<string> {
+    const res = await this.rawRequest(
+      "POST",
+      this.transitPath("rewrap", keyName),
+      { ciphertext: ciphertextOf(ciphertext), ...contextField(opts.context) },
       true,
     );
     return res.data.ciphertext as string;
   }
 
   /**
-   * Decrypta ciphertext de Transit.
+   * Creates a Transit key. `derived: true` derives a key per `context` (one per customer). The key is never
+   * exportable from here. Vault leaves an existing key as it is, so the key is read back: one that exists with
+   * another type, without derivation when asked for it (or the other way round), or exportable, throws instead of
+   * passing for what was asked.
    */
-  async transitDecrypt(keyName: string, ciphertext: string): Promise<string> {
-    const res = await this.rawRequest(
+  async transitCreateKey(
+    keyName: string,
+    opts: { type?: TransitKeyType; derived?: boolean; autoRotatePeriod?: string } = {},
+  ): Promise<void> {
+    const type = opts.type ?? "aes256-gcm96";
+    if (!TRANSIT_KEY_TYPES.has(type)) {
+      throw new Error(`[vault] unsupported Transit key type ${type}`);
+    }
+    if (opts.autoRotatePeriod !== undefined && !/^\d+[smhd]?$/.test(opts.autoRotatePeriod)) {
+      throw new Error("[vault] autoRotatePeriod: a duration such as 720h");
+    }
+    await this.rawRequest(
       "POST",
-      `/v1/${this.cfg.transitMountPath}/decrypt/${encodeURIComponent(keyName)}`,
-      { ciphertext },
+      this.transitPath("keys", keyName),
+      {
+        type,
+        ...(opts.derived ? { derived: true } : {}),
+        ...(opts.autoRotatePeriod ? { auto_rotate_period: opts.autoRotatePeriod } : {}),
+        exportable: false,
+        allow_plaintext_backup: false,
+      },
       true,
     );
-    const decoded = atob(res.data.plaintext as string);
-    return decoded;
+    const info = await this.transitKeyInfo(keyName);
+    const wrong: string[] = [];
+    if (info.type !== type) wrong.push(`type ${info.type}`);
+    if (info.derived !== (opts.derived === true)) {
+      wrong.push(info.derived ? "derived" : "not derived");
+    }
+    if (info.exportable) wrong.push("exportable");
+    if (info.allowPlaintextBackup) wrong.push("plaintext backup allowed");
+    if (wrong.length) {
+      throw new Error(
+        `[vault] Transit key ${keyName} already exists with other settings (${wrong.join(", ")}).`,
+      );
+    }
+  }
+
+  /** Rotates a Transit key: new encryptions use a new version; older versions still decrypt. */
+  async transitRotateKey(keyName: string): Promise<void> {
+    await this.rawRequest("POST", `${this.transitPath("keys", keyName)}/rotate`, {}, true);
+  }
+
+  /** A Transit key's metadata (never its material): type, whether derived, and its versions. */
+  async transitKeyInfo(keyName: string): Promise<TransitKeyInfo> {
+    const res = await this.rawRequest("GET", this.transitPath("keys", keyName), undefined, true);
+    const d = res.data ?? {};
+    return {
+      name: String(d.name ?? keyName),
+      type: String(d.type ?? ""),
+      derived: d.derived === true,
+      latestVersion: Number(d.latest_version ?? 0),
+      minDecryptionVersion: Number(d.min_decryption_version ?? 0),
+      minEncryptionVersion: Number(d.min_encryption_version ?? 0),
+      exportable: d.exportable === true,
+      allowPlaintextBackup: d.allow_plaintext_backup === true,
+    };
+  }
+
+  /**
+   * A new data key for envelope encryption: encrypt locally with `plaintext`, store `ciphertext` (the data key
+   * wrapped by the Transit key) next to the data, and drop `plaintext` from memory once done. `wrapped` returns only
+   * the ciphertext.
+   */
+  async transitDataKey(
+    keyName: string,
+    opts: TransitOptions & { bits?: 128 | 256 | 512; wrappedOnly?: boolean } = {},
+  ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }> {
+    const bits = opts.bits ?? 256;
+    if (![128, 256, 512].includes(bits)) throw new Error("[vault] datakey bits: 128, 256 or 512");
+    const kind = opts.wrappedOnly ? "wrapped" : "plaintext";
+    const res = await this.rawRequest(
+      "POST",
+      `/v1/${this.cfg.transitMountPath}/datakey/${kind}/${transitKeyName(keyName)}`,
+      { bits, ...contextField(opts.context) },
+      true,
+    );
+    const d = res.data ?? {};
+    return {
+      ciphertext: d.ciphertext as string,
+      ...(typeof d.plaintext === "string" ? { plaintext: base64ToBytes(d.plaintext) } : {}),
+      ...(typeof d.key_version === "number" ? { keyVersion: d.key_version } : {}),
+    };
+  }
+
+  private transitPath(op: "encrypt" | "decrypt" | "rewrap" | "keys", keyName: string): string {
+    return `/v1/${this.cfg.transitMountPath}/${op}/${transitKeyName(keyName)}`;
   }
 
   // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -461,6 +588,31 @@ export interface PkiIssueResponse {
   expiration: number; // Unix seconds
 }
 
+/** Options of a Transit operation on a key. */
+export interface TransitOptions {
+  /**
+   * The derivation context of a derived key (`derived: true`): a customer's id, for instance. A string is taken as
+   * UTF-8. Required by derived keys, refused by the others (Vault's rule).
+   */
+  context?: string | Uint8Array;
+}
+
+/** Key types `transitCreateKey` accepts: the symmetric ones Transit encrypts with. */
+export type TransitKeyType = "aes256-gcm96" | "aes128-gcm96" | "chacha20-poly1305";
+const TRANSIT_KEY_TYPES = new Set<string>(["aes256-gcm96", "aes128-gcm96", "chacha20-poly1305"]);
+
+/** What `transitKeyInfo` returns. */
+export interface TransitKeyInfo {
+  name: string;
+  type: string;
+  derived: boolean;
+  latestVersion: number;
+  minDecryptionVersion: number;
+  minEncryptionVersion: number;
+  exportable: boolean;
+  allowPlaintextBackup: boolean;
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function validateHttpsUrl(url: string, field: string): void {
@@ -486,4 +638,72 @@ function defaultVaultLogger(): VaultLogger {
     error: (msg, meta) => console.error(`[vault] ${msg}`, meta ?? ""),
     debug: () => {},
   };
+}
+
+const TRANSIT_KEY_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/** A Transit key name, checked: letters, digits, `_`, `.` and `-`, never a path. */
+function transitKeyName(name: string): string {
+  if (typeof name !== "string" || !TRANSIT_KEY_NAME.test(name) || name.includes("..")) {
+    throw new Error("[vault] Transit key name: letters, digits, _, . and -");
+  }
+  return name;
+}
+
+function utf8(v: string | Uint8Array): Uint8Array {
+  if (typeof v === "string") return new TextEncoder().encode(v);
+  if (v instanceof Uint8Array) return v;
+  throw new Error("[vault] expected a string or bytes");
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function contextField(context: string | Uint8Array | undefined): { context?: string } {
+  if (context === undefined) return {};
+  const bytes = utf8(context);
+  if (bytes.length === 0) throw new Error("[vault] Transit context must not be empty");
+  return { context: bytesToBase64(bytes) };
+}
+
+function ciphertextOf(c: string): string {
+  if (typeof c !== "string" || !c.startsWith("vault:v")) {
+    throw new Error("[vault] not Transit ciphertext (vault:v<N>:…)");
+  }
+  return c;
+}
+
+function positiveInt(n: number): number {
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new Error("[vault] key version: a positive integer");
+  }
+  return n;
+}
+
+/**
+ * Decrypted text: UTF-8, or Latin-1 when the bytes are not valid UTF-8. Until 0.3.8 `transitEncrypt` sent the text
+ * through `btoa`, which encoded it as Latin-1; those ciphertexts still decrypt to the same text.
+ */
+function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return out;
+  }
 }

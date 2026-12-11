@@ -19,6 +19,8 @@ export interface GateRoute {
   /** The route template (`/classes/:className`), not the concrete path. */
   path: string;
   access: RouteAccess;
+  /** The micro-app an inbound route belongs to (core/inbound.ts); it wins over the apps' path prefixes. */
+  app?: string;
 }
 
 export interface GateContext {

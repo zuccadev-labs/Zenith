@@ -106,3 +106,163 @@ Deno.test({
       assertEquals(indexes.some((k: any) => k.tenantId === 1), true);
     }),
 });
+
+Deno.test({
+  name:
+    "mongo - inbound route: a signed webhook is licensed and metered under its customer; unsigned or unlicensed ones are not",
+  ignore: !mongoUri,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () =>
+    withDb(async (db) => {
+      const { buildDynamicRouter } = await import("../../src/core/router.ts");
+      const { CloudCodeTrait } = await import("../../src/traits/cloud/cloudcode.trait.ts");
+      const { customRouteTable, Zen } = await import("../../src/core/cloud.ts");
+      const { signHmac } = await import("../../src/security/inbound-signature.ts");
+      MICRO_APPS.clear();
+      customRouteTable.length = 0;
+      ZenApps.define({ id: "support", plans: { basic: { requestsPerMonth: 100 } } });
+      // The integrations live in the database, as a micro-app keeps them.
+      await db.create("SupportIntegration", {
+        objectId: "intacme",
+        tenantId: "acme",
+        secret: "acme-secret",
+      });
+      await db.create("SupportIntegration", {
+        objectId: "intglobex",
+        tenantId: "globex",
+        secret: "globex-secret",
+      });
+      const log = console.log;
+      console.log = () => {};
+      try {
+        Zen.API.defineRoute({
+          method: "POST",
+          path: "/support/hooks/:id",
+          access: "public",
+          app: "support",
+          tenantFrom: async (req, ctx) => {
+            const it = await db.read("SupportIntegration", ctx.params.id);
+            if (!it) return null;
+            const ok = await Zen.Crypto.verifyHmac(
+              "sha256",
+              it.secret,
+              req.rawBody,
+              req.headers.get("x-hub-signature-256"),
+            );
+            return ok ? { tenantId: it.tenantId, context: { integration: it.objectId } } : null;
+          },
+          handler: (_req, ctx) => Response.json({ tenant: ctx.inbound.tenantId }),
+        });
+      } finally {
+        console.log = log;
+      }
+      // deno-lint-ignore no-explicit-any
+      const traits: Record<string, any> = { db };
+      Object.assign(traits, (CloudCodeTrait as any).create({ traits }));
+      Object.assign(traits, (TenantTrait as any).create({ traits }));
+      Object.assign(traits, (MeteringTrait as any).create({ traits }));
+      Object.assign(traits, (LicensesTrait as any).create({ traits }));
+      await traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+      await traits.tenant.createTenant({ tenantId: "globex", name: "Globex" });
+      await db.create(LICENSE_CLASS, {
+        tenantId: "acme",
+        app: "support",
+        plan: "basic",
+        status: "active",
+      });
+      console.log = () => {};
+      const dispatch = buildDynamicRouter({ traits }).dispatch();
+      console.log = log;
+      const post = async (id: string, body: string, sig?: string) => {
+        const res = await dispatch(
+          new Request(`http://x/support/hooks/${id}`, {
+            method: "POST",
+            body,
+            headers: sig ? { "x-hub-signature-256": sig } : {},
+          }),
+          { appId: "a" } as never,
+        );
+        return { status: res.status, body: await res.json() };
+      };
+      const body = JSON.stringify({ action: "opened" });
+      const sig = (secret: string) => signHmac("sha256", secret, body).then((h) => `sha256=${h}`);
+
+      assertEquals(await post("intacme", body, await sig("acme-secret")), {
+        status: 200,
+        body: { tenant: "acme" },
+      });
+      assertEquals((await post("intacme", body, await sig("globex-secret"))).status, 401);
+      assertEquals((await post("intacme", body)).status, 401);
+      const unlicensed = await post("intglobex", body, await sig("globex-secret"));
+      assertEquals([unlicensed.status, unlicensed.body.code], [403, 119]);
+
+      await traits.metering.flush();
+      await traits.metering.stopBackground();
+      const rows = await db.find(USAGE_DAY_CLASS, {});
+      const byTenant = Object.fromEntries(
+        rows.map((r: any) => [r.tenantId, [r.subject, r.microApp, r.ok, r.denied]]),
+      );
+      assertEquals(byTenant, {
+        acme: ["inbound:support", "support", 1, 0],
+        globex: ["inbound:support", "support", 0, 1],
+      });
+    }),
+});
+
+Deno.test({
+  name:
+    "mongo - webhook deliveries: concurrent claims and takeovers, one winner; TTL index on a BSON date; release",
+  ignore: !mongoUri,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () =>
+    withDb(async (db, mdb) => {
+      const { claimDelivery, INBOUND_DELIVERY_CLASS } = await import(
+        "../../src/security/inbound-replay.ts"
+      );
+      const claims = await Promise.all(
+        Array.from({ length: 10 }, () => claimDelivery(db as any, "support:github", "delivery-1")),
+      );
+      assertEquals(claims.filter(Boolean).length, 1);
+      assertEquals(await claimDelivery(db as any, "support:github", "delivery-1"), null);
+      assertEquals(!!(await claimDelivery(db as any, "support:gitea", "delivery-1")), true);
+      // Expired: ten replicas take it over at once, one wins.
+      const later = Date.now() + 2 * 86_400_000;
+      const takeovers = await Promise.all(
+        Array.from(
+          { length: 10 },
+          () => claimDelivery(db as any, "support:github", "delivery-1", { now: later }),
+        ),
+      );
+      assertEquals(takeovers.filter(Boolean).length, 1);
+      // Released: the sender's retry claims it again.
+      await takeovers.find(Boolean)!.release();
+      assertEquals(
+        !!(await claimDelivery(db as any, "support:github", "delivery-1", { now: later })),
+        true,
+      );
+      // A stale owner's release (its claim was taken over) leaves the new claim: one atomic conditional delete.
+      const stale = await claimDelivery(db as any, "support:github", "delivery-2", {
+        ttlSeconds: 1,
+      });
+      const fresh = await claimDelivery(db as any, "support:github", "delivery-2", { now: later });
+      assertEquals(!!stale && !!fresh, true);
+      await stale!.release();
+      assertEquals(
+        await claimDelivery(db as any, "support:github", "delivery-2", { now: later }),
+        null,
+      );
+      assertEquals(db.supports("deleteIf"), true);
+      // MongoDB drops expired rows itself: a TTL index on expiresAt, stored as a date.
+      let ttl: any;
+      for (let i = 0; i < 50 && !ttl; i++) {
+        const idx = await mdb.collection(INBOUND_DELIVERY_CLASS).indexes();
+        ttl = idx.find((x: any) => x.name === "expiresAt_ttl");
+        if (!ttl) await new Promise((r) => setTimeout(r, 20));
+      }
+      assertEquals([ttl?.key, ttl?.expireAfterSeconds], [{ expiresAt: 1 }, 0]);
+      const row = await mdb.collection(INBOUND_DELIVERY_CLASS).findOne({});
+      assertEquals(row.expiresAt instanceof Date, true);
+    }),
+});

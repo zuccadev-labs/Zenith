@@ -107,8 +107,13 @@ export const LicensesTrait = createTraitDescriptor({
       return undefined;
     };
     /** The micro-app a request belongs to, if any. */
-    const appOf = (g: GateContext): MicroApp | undefined =>
-      g.functionName ? appOfFunction(g.functionName) : appOfPath(new URL(g.req.url).pathname);
+    const appOf = (g: GateContext): MicroApp | undefined => {
+      // An inbound route names its app (core/inbound.ts). An app nobody declared has no license to grant.
+      if (g.route.app) return apps.get(g.route.app);
+      return g.functionName
+        ? appOfFunction(g.functionName)
+        : appOfPath(new URL(g.req.url).pathname);
+    };
 
     const strip = (d: Record<string, unknown> | null) => {
       if (!d) return null;

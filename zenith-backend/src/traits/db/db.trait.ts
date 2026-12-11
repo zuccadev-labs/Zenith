@@ -21,6 +21,7 @@ export interface Crud {
     conditions: Where,
     data: Doc,
   ): Promise<Doc | null>;
+  deleteIf?(collection: string, objectId: string, conditions: Where): Promise<boolean>;
   delete(collection: string, objectId: string): Promise<void>;
   listClasses?(): Promise<string[]>;
   /** A cheap round trip to the database (readiness). */
@@ -35,6 +36,8 @@ export interface Crud {
       unique?: boolean;
       sparse?: boolean;
       partialFilterExpression?: Record<string, unknown>;
+      /** A TTL index: documents go this many seconds after the date in the indexed field. */
+      expireAfterSeconds?: number;
     },
   ): Promise<string>;
   dropIndex?(collection: string, name: string): Promise<void>;
@@ -106,6 +109,14 @@ export function createDb(crud: () => Crud) {
       }
       return x.updateIf(cls, objectId, conditions, data);
     },
+    /** Deletes the object only if it meets `conditions`, in one atomic step; whether it did. */
+    deleteIf: (cls: string, objectId: string, conditions: Where) => {
+      const x = c();
+      if (!x.deleteIf) {
+        throw new Error("db.deleteIf: this database adapter has no conditional deletes");
+      }
+      return x.deleteIf(cls, objectId, conditions);
+    },
     delete: async (cls: string, filter: Where | string) => {
       const targets = typeof filter === "string" ? [filter] : await ids(cls, filter);
       for (const id of targets) await c().delete(cls, id);
@@ -141,6 +152,8 @@ export function createDb(crud: () => Crud) {
         unique?: boolean;
         sparse?: boolean;
         partialFilterExpression?: Record<string, unknown>;
+        /** A TTL index: documents go this many seconds after the date in the indexed field. */
+        expireAfterSeconds?: number;
       } = {},
     ) => {
       const x = c();

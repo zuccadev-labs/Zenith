@@ -123,12 +123,25 @@ export {
   verifyInternalToken,
 } from "./security/internal-token.ts";
 export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
+// Vault's HTTP client (`Zen.Plugins.Vault.client()`), to type it or build one outside the engine.
+export { VaultClient } from "./security/secrets/vault-client.ts";
+export type {
+  TransitKeyInfo,
+  TransitKeyType,
+  TransitOptions,
+  VaultConfig,
+} from "./security/secrets/vault-client.ts";
+export type { ZenVaultAdapter, ZenVaultTenantTransit } from "./core/types.ts";
+// Inbound routes of micro-apps (Zen.API.defineRoute with app and tenantFrom).
+export type { InboundIdentity, RequestWithRawBody } from "./core/inbound.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
 export type {
   CloudFunctionHandler,
   CloudFunctionRequest,
   CloudFunctionResponse,
+  CloudHttpRequestOptions,
+  CloudHttpResponse,
   CloudLiveQueryEventRequest,
   CloudMediaPublishRequest,
   CloudStreamEventRequest,

@@ -68,6 +68,62 @@
   `initialize({ tenantId })`) as `tenantId` in `connect`, and no longer reconnects by itself after a close with code
   4001 (session ended, key revoked) or 4003 (not allowed in that customer), which would be refused again in a loop;
   the next `subscribe()` opens a new socket.
+- `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body exactly as received (`Uint8Array`), for
+  signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer,
+  at most 50 MiB).
+- `Zen.Crypto.verifyHmac(alg, secret, rawBody, signatureHeader)`: HMAC (`sha1`, `sha256`, `sha384`, `sha512`)
+  verification in constant time for `sha256=<hex>` (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A
+  prefix naming another algorithm, a digest of the wrong length or a missing header is `false`; an empty secret or an
+  unknown algorithm throws. Also `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's `X-Gitlab-Token`).
+- Webhook delivery records: `Zen.Crypto.onceDelivery(integration, deliveryId, fn, { ttlSeconds })` runs `fn` once
+  per delivery id and releases the claim when `fn` throws, so the sender's retry is not lost;
+  `Zen.Crypto.claimDelivery(integration, deliveryId)` returns a claim with `release()`, or null for a repeat. Claims
+  are scoped to the request's app, micro-app and customer plus the integration (one customer cannot claim another's
+  ids first), live in `_InboundDelivery` with a TTL index on `expiresAt` (MongoDB), and an expired claim is taken
+  over atomically. `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp. They stop replays only
+  when the sender signs the id or a timestamp (Standard Webhooks, Stripe, Slack); an unsigned id such as
+  `X-GitHub-Delivery` only dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`; `db.deleteIf(class, id, conditions)` deletes atomically (MongoDB).
+- Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
+  the body under the route's own limit, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401,
+  code 209, not metered), and the gates then run for that customer: a suspended customer and a missing license are
+  refused (403, code 119), the license's quotas apply, and metering counts it under the subject `inbound:<app>`.
+  These routes need no app header (webhook senders cannot send one), their body is never rewritten as a Parse JS SDK
+  request, and the caller's session, API key, master key and `Zen-Tenant-Id` are ignored: the handler and the Cloud
+  Code it calls run without a session. `tenantFrom` gets a copy of the request and runs in the app with no session.
+  Without the licenses piece these routes are always refused. The handler sees `ctx.inbound = { app, tenantId,
+  context }` and a principal of kind `inbound`.
+- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable;
+  an existing key with other settings throws), `transitRotateKey`, `transitRewrap`, `transitDataKey`,
+  `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`, which binds every operation to the
+  context `tenant:<id>`: only on a derived key (another is refused on first use; the check is redone every minute),
+  and inside a request only for the request's customer (naming another throws). Jobs, schedules and an inbound
+  route's `tenantFrom` names one with the grant it receives (`{ grant: ctx.tenantGrant }`), which nested calls,
+  triggers and timers do not inherit and which closes when `tenantFrom` returns; code outside any context must pass
+  `{ system: true }`. `Zen.Cloud.run` passes only the known context fields to the function it calls. `VaultClient` and its Transit types are exported.
+- `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may reach, also in production. An exact
+  origin (`http://127.0.0.1:1337`) opens that scheme, host and port, `http` and private addresses included; a host
+  (`host:port`, `[ipv6]:port`) or a CIDR (at most /8 for IPv4, /32 for IPv6; wider ones are ignored with a warning)
+  opens private addresses over `https` only, never link-local ones; a CIDR covers an IP literal or a name whose
+  addresses all fall in it. Cloud metadata endpoints are never reachable, listed or not.
+
+### Changed
+
+- **Behaviour change.** `Zen.Cloud.httpRequest` goes through the engine's egress policy. Before, it was a plain
+  `fetch` to any destination. Now: `https:` only and every resolved address public (no loopback, private,
+  link-local, `0.0.0.0`, IPv4-in-IPv6 or cloud metadata, in any spelling); redirects only with `followRedirects`, as
+  in Parse (at most 10, each hop checked again, no https→http, no body resent to another origin, and only
+  `Accept`, `Accept-Language`, `Content-Language`, `User-Agent` and `Content-Type` sent to another origin); a 10 s
+  timeout (`timeoutMs`, at most 60 s) and a 10 MiB response limit (`maxResponseBytes`, at most 50 MiB). The
+  response adds `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is still the text when the body is not
+  JSON. **If your Cloud Code calls the engine itself or internal services, set `ZENITH_EGRESS_ALLOW_HOSTS` before
+  upgrading.** `ZENITH_EGRESS_ALLOW_HTTP=1` and `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development; the
+  latter is ignored in production.
+- The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints
+  (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`), even
+  with a development flag; `Zen.Cloud.httpRequest` refuses names DNS cannot resolve even with
+  `ZENITH_EGRESS_ALLOW_PRIVATE` (`localhost` is loopback), while operator-configured targets (Prometheus, Loki,
+  webhooks and hooks with `ZENITH_WEBHOOKS_ALLOW_PRIVATE`) leave such names to `fetch` (`/etc/hosts`, DNS outages); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
+  request's deadline; and its error messages no longer carry the resolved addresses (the log keeps them).
 
 ### Fixed
 
@@ -84,6 +140,9 @@
   pointer (equality, `$eq`, `$ne`, `$in`, `$nin`) and `Remove` match all six key orders. Before, a pointer Cloud Code
   wrote in another key order never matched a query from an SDK. Pointers stored by earlier releases need no
   migration: they keep matching.
+- Vault Transit encrypt/decrypt handle UTF-8 text: `btoa` threw on characters outside Latin-1 and decrypt returned
+  the bytes as Latin-1. Ciphertexts written before (Latin-1) still decrypt to the same text. Transit key names are
+  checked (no `/` or `..`) before any request.
 
 ## [0.3.8] — 2026-12-11
 

@@ -22,6 +22,11 @@ export interface ZenithContext {
   principal?: ZenithPrincipal;
   /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
   job?: string;
+  /**
+   * Set while an inbound route's tenantFrom runs, before there is a customer. It only restricts (no delivery claim
+   * there), so inheriting it is harmless.
+   */
+  inboundUnverified?: boolean;
   /** How many `Zen.Cloud.run` calls deep this code runs. */
   runDepth?: number;
   /** How many `Zen.Events.emit` handlers deep this code runs (core/cloud-events.ts). */

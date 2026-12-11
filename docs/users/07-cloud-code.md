@@ -409,15 +409,20 @@ Zen.API.defineRoute({
 });
 ```
 
-| Campo                    | Qué hace                                                  |
-| ------------------------ | --------------------------------------------------------- |
-| `access`                 | `public`, `user` o `master` (por defecto)                 |
-| `scope`                  | El scope que necesita una API key                         |
-| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol |
-| `security.requireApiKey` | Además, tiene que venir con una API key                   |
-| `_openapi`               | `summary` y `description` para `/openapi.json`            |
+| Campo                    | Qué hace                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `access`                 | `public`, `user` o `master` (por defecto)                                     |
+| `scope`                  | El scope que necesita una API key                                             |
+| `security.requireRoles`  | Además, uno de esos roles: 401 sin sesión, 403 sin el rol                     |
+| `security.requireApiKey` | Además, tiene que venir con una API key                                       |
+| `maxBodyBytes`           | El cuerpo más grande que lee, en bytes (1 MiB por defecto; 50 MiB como mucho) |
+| `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                          |
+| `_openapi`               | `summary` y `description` para `/openapi.json`                                |
 
 - El `handler` recibe la `Request` y el contexto: `ctx.params`, `ctx.user` (con `roles`) y `ctx.master`.
+- `req.rawBody` es el cuerpo tal como llegó, en bytes (`Uint8Array`), para comprobar una firma. `req.json()` y
+  `req.text()` siguen funcionando. Un cuerpo mayor que `maxBodyBytes` recibe 413 (código 116) sin llegar al
+  `handler`.
 - Tus rutas se montan después de las del motor: si coinciden, gana la del motor.
 - Valen para todas las apps del proceso y se leen al arrancar: una ruta definida más tarde no se sirve hasta
   reiniciar. Definir otra vez el mismo método y ruta sustituye a la anterior.
@@ -427,6 +432,134 @@ El atajo `express.get`, `post`, `put` y `delete` de la capacidad `cloud` hace lo
 `access`, `scope`, `requireRoles` y `requireApiKey`, y el manejador recibe `{ params, query, user, master, request }`
 (en `POST` y `PUT`, `params` es el cuerpo JSON más los parámetros de la ruta). Lo que devuelve sale como JSON, o tal
 cual si es una `Response`.
+
+### Firmas de otros servicios: `Zen.Crypto`
+
+Un webhook de GitHub, Gitea o Shopify firma el cuerpo con un HMAC. Compruébalo sobre `req.rawBody`, nunca sobre el
+JSON leído y vuelto a serializar: un espacio de diferencia cambia la firma.
+
+```ts title="cloud/main.ts"
+Zen.API.defineRoute({
+  method: "POST",
+  path: "/hooks/github",
+  access: "public",
+  handler: async (req) => {
+    const secret = Deno.env.get("GITHUB_WEBHOOK_SECRET")!;
+    const sig = req.headers.get("x-hub-signature-256");
+    if (!(await Zen.Crypto.verifyHmac("sha256", secret, req.rawBody, sig))) {
+      return Response.json({ code: 209, error: "Bad signature." }, { status: 401 });
+    }
+    const event = await req.json();
+    return Response.json({ received: event.action });
+  },
+});
+```
+
+| Llamada                                              | Qué hace                                                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `Zen.Crypto.verifyHmac(alg, secret, rawBody, firma)` | `true` si `firma` es el HMAC de `rawBody`; `alg` es `sha1`, `sha256`, `sha384` o `sha512`    |
+| `Zen.Crypto.signHmac(alg, secret, datos, "hex")`     | El HMAC en hexadecimal (o `"base64"`)                                                        |
+| `Zen.Crypto.secretEquals(a, b)`                      | Compara dos secretos en tiempo constante: el `X-Gitlab-Token` de GitLab, que no es una firma |
+
+- Acepta `sha256=<hex>` (GitHub), el hexadecimal solo (Gitea, Forgejo) y base64 o base64url (Shopify).
+- Un prefijo de otro algoritmo no vale: con `sha256`, `sha1=…` es `false`.
+- Falla cerrado: sin cabecera, con una firma mal formada o de otra longitud, `false`. Un secreto vacío o un
+  algoritmo desconocido lanzan un error, porque son un fallo del código.
+- La comparación tarda lo mismo sea cual sea el byte que difiere.
+
+Una firma válida no impide que alguien que capturó una entrega la mande otra vez. Para eso:
+
+| Llamada                                                  | Qué hace                                                                                                                                                                                    |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Zen.Crypto.onceDelivery(integración, id, fn, opciones)` | Ejecuta `fn` la primera vez que llega `id` y devuelve `{ first: true, result }`; si se repite en `ttlSeconds` (un día; 30 como mucho), `{ first: false }`. Si `fn` lanza, suelta la entrega |
+| `Zen.Crypto.claimDelivery(integración, id, opciones)`    | Lo mismo por partes: devuelve una reserva con `release()`, o `null` si la entrega ya llegó                                                                                                  |
+| `Zen.Crypto.withinTolerance(marca, segundos = 300)`      | Si una marca de tiempo firmada (segundos, milisegundos o ISO) está a menos de `segundos` de ahora                                                                                           |
+
+- La entrega se guarda en la base de la app (`_InboundDelivery`) bajo la app, la micro-app y el cliente de la
+  petición, más la integración que nombras (`"github"`): las réplicas la comparten, dos que la reclaman a la vez no
+  ganan las dos y un cliente no gasta los ids de otro. Con MongoDB, un índice TTL borra las caducadas.
+- Solo frena un reenvío si el servicio firma el id o una marca de tiempo (Standard Webhooks, Stripe, Slack). El
+  `X-GitHub-Delivery` de GitHub va sin firmar: quien capture una entrega la reenvía con otro id, así que ahí solo evita
+  repetir el trabajo cuando GitHub reintenta. Qué hacer con cada servicio, en
+  [Entregas repetidas y reenvíos](./20-micro-apps.md#entregas-repetidas-y-reenvíos).
+
+Si el webhook es de una micro-app que cobra a sus clientes, declara la ruta como entrante, con `app` y
+`tenantFrom`: la licencia y el consumo del cliente se aplican antes del `handler`
+([Webhooks de una micro-app](./20-micro-apps.md#webhooks-de-una-micro-app)).
+
+## Peticiones a otros servicios: `Zen.Cloud.httpRequest`
+
+`Zen.Cloud.httpRequest` es el `Parse.Cloud.httpRequest` de Zenith, con la política de salida del motor: la misma
+que usan los webhooks salientes y los hooks.
+
+```ts
+const res = await Zen.Cloud.httpRequest({
+  url: "https://api.github.com/repos/acme/app/issues",
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  body: { title: "Ticket 42" }, // un objeto sale como JSON
+  timeoutMs: 10_000,
+});
+if (res.status !== 201) throw new Zen.Error(141, "GitHub no creó la incidencia.");
+const issue = res.json<{ number: number }>();
+```
+
+| Opción             | Por defecto | Qué hace                                                                      |
+| ------------------ | ----------- | ----------------------------------------------------------------------------- |
+| `url`              | —           | Solo `https:`                                                                 |
+| `method`           | `GET`       |                                                                               |
+| `headers`          | —           |                                                                               |
+| `body`             | —           | Una cadena o bytes van tal cual; lo demás, como JSON                          |
+| `params`           | —           | Parámetros que se añaden a la consulta de `url`                               |
+| `timeoutMs`        | 10 000      | Para todo el intercambio, redirecciones y cuerpo incluidos; 60 000 como mucho |
+| `followRedirects`  | `false`     | Como en Parse. Con `true`, sigue hasta `maxRedirects` (5; 10 como mucho)      |
+| `maxResponseBytes` | 10 MiB      | El cuerpo de respuesta más grande; 50 MiB como mucho                          |
+
+La respuesta trae `status`, `headers`, `text` (el cuerpo como texto), `data` (el JSON, o el texto si no lo es),
+`bytes` (el cuerpo tal cual; `buffer` es lo mismo), `json()`, `url` (la que respondió) y `redirected`. Una respuesta
+4xx o 5xx no lanza: mira `status`.
+
+Lo que rechaza, con un error que dice por qué:
+
+- Una URL que no es `https:`, o que lleva usuario y contraseña.
+- Un destino que no es Internet pública: loopback (`127.0.0.1`, `[::1]`), redes privadas, link-local, `0.0.0.0` y los
+  metadatos de la nube (`169.254.169.254`), escritos como sea (`2130706433`, `0x7f000001`, `[::ffff:127.0.0.1]`).
+  Un nombre se resuelve y todas sus direcciones tienen que ser públicas.
+- Una redirección hacia cualquiera de esos destinos: cada salto se comprueba otra vez, y uno de `https:` a `http:`
+  no se sigue.
+- Una redirección a otro origen que reenviaría el cuerpo (307 o 308). A otro origen, además, solo pasan `Accept`,
+  `Accept-Language`, `Content-Language`, `User-Agent` y `Content-Type`: cualquier otra cabecera (`Authorization`,
+  `X-Api-Key`, `X-Parse-Session-Token`…) puede ser una credencial y se quita.
+- Un cuerpo de respuesta mayor que `maxResponseBytes`, y un servidor que no responde en `timeoutMs`.
+
+El mensaje del error no dice a qué dirección resolvió el nombre; el log del servidor sí.
+
+### Servicios internos
+
+Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1337/functions/…`) o a un servicio de tu red, ábrelo con
+`ZENITH_EGRESS_ALLOW_HOSTS`, una lista separada por comas. Vale también en producción, porque abre solo lo que nombra:
+
+| Entrada                                       | Qué abre                                                                                                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `http://127.0.0.1:1337`                       | Ese origen exacto (esquema, host y puerto), también por `http:` y hacia una dirección privada                                                                                                    |
+| `rdap.interno`, `host:8443`, `[fd00::1]:8443` | Ese host (y puerto), aunque resuelva a una dirección privada; solo por `https:`                                                                                                                  |
+| `10.0.4.0/24`                                 | Las direcciones privadas de esa red, solo por `https:`: una IP escrita en la URL, o un nombre cuyas direcciones caen todas en ella. Más ancha que /8 (IPv4) o /32 (IPv6), se ignora con un aviso |
+
+Otro puerto, otro nombre del mismo host (`localhost` en vez de `127.0.0.1`) u otro esquema siguen cerrados. Una
+dirección link-local (`169.254.0.0/16`, `fe80::/10`) solo se abre con un origen exacto, y los metadatos de la nube
+(`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la lista.
+
+En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` admite `http:` hacia destinos públicos y `ZENITH_EGRESS_ALLOW_PRIVATE=1`
+admite además cualquier destino privado o de loopback (en `httpRequest`, un nombre que el DNS no resuelve se rechaza; `localhost` es loopback). En producción (`--mode=production` o `ZENITH_MODE=production`)
+`ZENITH_EGRESS_ALLOW_PRIVATE` se ignora con un aviso: usa la lista.
+
+:::note[Diferente de Parse]
+
+`Parse.Cloud.httpRequest` rechaza la promesa con una respuesta 4xx o 5xx, llega a cualquier destino y sigue
+redirecciones con `followRedirects`. Aquí una respuesta con error se devuelve como las demás, los destinos privados se
+rechazan salvo los de `ZENITH_EGRESS_ALLOW_HOSTS` y una redirección a otro origen no lleva tus cabeceras.
+
+:::
 
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
@@ -631,6 +764,7 @@ Guarda la notificación en `Notification` y la entrega al momento: a las pestañ
 ## Relacionado
 
 - [Webhooks y hooks](./09-webhooks-y-hooks.md): que una URL externa resuelva una función o un trigger.
+- [Micro-apps](./20-micro-apps.md#webhooks-de-una-micro-app): webhooks con licencia y consumo del cliente.
 - [Errores](./18-errores.md): los códigos.
 - [ADR-013](../investigations/adr/13-composition-and-access.md): acceso por defecto.
 - Código: `zenith-backend/src/core/cloud.ts` y `zenith-backend/src/traits/cloud/`.

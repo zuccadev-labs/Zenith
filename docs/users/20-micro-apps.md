@@ -276,13 +276,112 @@ Fuera de una petición de la micro-app (un panel, un job), `Zen.Apps.license(ten
 de un cliente como la ve `request.license` (`{ app, plan, status, limits, expiresAt? }`), o `null` si no tiene. Usa
 la misma caché de 30 s que la puerta.
 
+### Webhooks de una micro-app
+
+Un webhook de GitHub, GitLab o Gitea no trae una key del cliente: lo envía otro servicio, firmado con el secreto de
+la integración que el cliente configuró. Declara su ruta como **entrante** de la micro-app, con `app` y
+`tenantFrom`, y Zenith le aplica la licencia y el consumo de ese cliente como a cualquier otra petición suya.
+
+```ts title="cloud/main.ts"
+Zen.API.defineRoute({
+  method: "POST",
+  path: "/support/hooks/github/:integrationId",
+  access: "public", // obligatorio: la firma es su control de acceso
+  app: "support",
+  maxBodyBytes: 5 * 1024 * 1024, // GitHub envía hasta 25 MB; acepta solo lo que necesites
+  tenantFrom: async (req, ctx) => {
+    // 1. La integración, por el id de la ruta. 2. Su secreto firma el cuerpo. 3. Su cliente.
+    const it = await Zen.DB.findOne(
+      "SupportIntegration",
+      { where: { objectId: ctx.params.integrationId } },
+      { useMasterKey: true },
+    );
+    if (!it) return null;
+    const ok = await Zen.Crypto.verifyHmac(
+      "sha256",
+      it.webhookSecret,
+      req.rawBody,
+      req.headers.get("x-hub-signature-256"),
+    );
+    return ok ? { tenantId: it.tenantId, context: { integrationId: it.objectId } } : null;
+  },
+  handler: async (req, ctx) => {
+    const { tenantId, context } = ctx.inbound; // el cliente que verificó tenantFrom
+    const event = await req.json();
+    // Un reintento de GitHub con la misma entrega no repite el trabajo; si este falla, el reintento sí lo hace.
+    await Zen.Crypto.onceDelivery("github", req.headers.get("x-github-delivery") ?? "", async () => {
+      // …guardar el evento en el cliente tenantId
+    });
+    return Response.json({ ok: true });
+  },
+});
+```
+
+Lo que hace Zenith con cada petición, en este orden:
+
+1. Lee el cuerpo hasta `maxBodyBytes` de la ruta (413, código 116, si se pasa), aunque supere el límite general del
+   servidor, y lo deja en `req.rawBody` tal como llegó: no lo trata como una petición del SDK de JavaScript de Parse,
+   así que un BOM, bytes que no son UTF-8 o campos como `_SessionToken` o `_method` siguen siendo datos del cuerpo.
+2. Llama a `tenantFrom` con una copia de la petición (si lee el cuerpo, el `handler` aún puede leerlo), en la app del
+   servidor y sin sesión. Si devuelve `null`, responde 401 con el código 209 y no cuenta nada: una petición sin
+   verificar no es de ningún cliente.
+3. Con el cliente que devolvió, pasa las puertas: un cliente suspendido o que no existe se rechaza, la licencia de
+   `app` tiene que estar en vigor (403, código 119, `license required: support`) y las cuotas de la licencia se
+   aplican (429, código 155).
+4. Llama al `handler` con `ctx.inbound` = `{ app, tenantId, context }` y `ctx.principal` =
+   `{ kind: "inbound", app, tenantId }`.
+
+`metering` lo cuenta en ese cliente y esa micro-app con el sujeto `inbound:<app>`, de modo que el consumo de los
+webhooks aparece en el CSV junto al resto.
+
+Reglas de la ruta:
+
+- **El cliente sale de lo que verificas.** `tenantFrom` busca la integración por algo de la petición (el id de la
+  ruta), comprueba que su secreto firma el cuerpo y devuelve el cliente de esa integración. Nunca lo tomes de una
+  cabecera o de un campo del cuerpo sin comprobar: cualquiera podría escribir el de otro cliente.
+- **Las credenciales del que llama no cuentan.** En una ruta entrante, la sesión, la API key, la master key y
+  `Zen-Tenant-Id` se ignoran; el `handler` ve `ctx.master` en `false` y sin usuario, y el Cloud Code al que llama
+  (`Zen.DB`, `Zen.Cloud.run`, los triggers) corre sin sesión, para el cliente verificado.
+- **Sin cabecera de app.** GitHub, Gitea o Shopify no mandan `X-Parse-Application-Id`: la ruta sirve a la app del
+  servidor. Si varias apps comparten la ruta de montaje, añade `?appId=<app>` a la URL que configuras en el servicio.
+- **El secreto de la integración, cifrado.** Si lo guardas con Vault, descífralo en `tenantFrom` con
+  `Zen.Plugins.Vault.forTenant("support-secrets", it.tenantId, { grant: ctx.tenantGrant }).decrypt(it.webhookSecret)`:
+  `tenantFrom` es el código que decide el cliente, y `ctx.tenantGrant` le deja nombrarlo mientras se ejecuta; lo que
+  lance (funciones, triggers, temporizadores) no lo hereda
+  ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
+- **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
+- **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
+  reintenta.
+- `app` sin `tenantFrom`, o sin `access: "public"`, o con `security` o `scope`, detiene el arranque con un error.
+
+GitLab no firma el cuerpo: manda el secreto en `X-Gitlab-Token`. Compáralo con
+`await Zen.Crypto.secretEquals(req.headers.get("x-gitlab-token"), it.webhookSecret)`.
+
+#### Entregas repetidas y reenvíos
+
+Una firma válida dice quién mandó el cuerpo, no que llegue por primera vez. Lo que se puede frenar depende de lo que
+firma el servicio:
+
+| Servicio                                 | Qué firma                                                                                       | Qué hacer                                                                                                                                                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standard Webhooks (Svix, Resend, Clerk…) | `webhook-id`, `webhook-timestamp` y el cuerpo                                                   | Comprueba la firma sobre los tres, rechaza la entrega si `Zen.Crypto.withinTolerance(webhook-timestamp)` es `false` y pasa `webhook-id` a `onceDelivery`: un reenvío se rechaza                                 |
+| Stripe, Slack                            | Una marca de tiempo y el cuerpo                                                                 | `withinTolerance` sobre la marca (`t=` de `Stripe-Signature`, `X-Slack-Request-Timestamp`); en Stripe, el `id` del evento (va en el cuerpo firmado) a `onceDelivery`                                            |
+| GitHub, Gitea, Shopify                   | Solo el cuerpo: `X-GitHub-Delivery`, `X-Gitea-Delivery` y `X-Shopify-Webhook-Id` van sin firmar | `onceDelivery` con ese id solo evita repetir el trabajo cuando el servicio reintenta. Quien capturó una entrega la reenvía con otro id: el `handler` tiene que poder recibir el mismo evento dos veces sin daño |
+| GitLab                                   | Nada: manda el secreto                                                                          | Como GitHub                                                                                                                                                                                                     |
+
+`Zen.Crypto.claimDelivery` y `onceDelivery` guardan el id bajo la app, la micro-app y el cliente de la petición, más
+la integración que nombras (`"github"`): un cliente no puede gastar los ids de otro. Llámalos en el `handler`, no en
+`tenantFrom`, donde aún no hay cliente. `onceDelivery` suelta la entrega si el trabajo lanza un error, para que el
+reintento del servicio no se pierda ([Cloud Code](./07-cloud-code.md#firmas-de-otros-servicios-zencrypto)).
+
 ## 3. Consumo y facturación
 
 `metering` cuenta cada petición que llega a una ruta, sea de un usuario, de una API key o de un token OAuth. Las
 peticiones con la master key no cuentan. Cada contador separa:
 
 - el cliente y la micro-app;
-- quién llama: `user:<id>`, `key:<id>` u `oauth:<sub>`;
+- quién llama: `user:<id>`, `key:<id>`, `oauth:<sub>` o `inbound:<app>` (un webhook verificado por una ruta
+  entrante);
 - la operación: `fn:memory_search`, o el método y la ruta (`GET /classes/:className`);
 - el día, en UTC;
 - el resultado: `ok`, `error` o `denied`. Es `denied` un 401, un 403, un 429 o una función que lanza el código 119,

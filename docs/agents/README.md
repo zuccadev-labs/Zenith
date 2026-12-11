@@ -25,7 +25,7 @@ componen. La identidad (contraseñas, OAuth, MFA) vive en engine-auth, un motor 
 | `zenith-backend/src/core/`                                             | `router.ts` (`access`, `scope`, límite del cuerpo), `pipeline.ts` (credenciales, master key, cabeceras de seguridad), `route-collection.ts`, `body-limit.ts`, `errors.ts`, `crypto.ts`, `trait-utils.ts`, `fields.ts`, `feature-catalog.ts` |
 | `zenith-backend/src/traits/catalog.ts`                                 | El catálogo de piezas: la única lista de lo que se compone                                                                                                                                                                                  |
 | `zenith-backend/src/traits/<área>/`                                    | Una pieza por carpeta. `rest/` es el CRUD de Parse (`crud.trait.ts`, `crud.guard.ts` con CLP y ACL, `record-access.ts`)                                                                                                                     |
-| `zenith-backend/src/security/`                                         | `api-keys/`, `internal-token.ts`, `roles.ts` (`_Role` y `_Join`), `outbound-http.ts`, `webhook-signature.ts`, `sanitize.ts`, `secrets/`, `plugin-signing/`                                                                                  |
+| `zenith-backend/src/security/`                                         | `api-keys/`, `internal-token.ts`, `roles.ts` (`_Role` y `_Join`), `outbound-http.ts` (`safeFetch`, `outboundRequest`), `webhook-signature.ts`, `inbound-signature.ts`, `sanitize.ts`, `secrets/`, `plugin-signing/`                         |
 | `zenith-backend/src/adapters/`                                         | Bases de datos (`database/mongo.adapter.ts`, `mongo-values.ts`, `scylla.adapter.ts`…), almacenamiento, caché, correo, push                                                                                                                  |
 | `zenith-backend/src/migrations/`                                       | Las migraciones del motor (`001_initial_schema.ts`, `002_parse_values_as_bson.ts`)                                                                                                                                                          |
 | `zenith-backend/tests/unit/`, `tests/integration/`                     | Pruebas. Ayudas: `_route_harness.ts` (rutas por el router real sobre una base en memoria), `_fake_db.ts`, `integration/_engine_auth_lab.ts`                                                                                                 |
@@ -75,7 +75,8 @@ componen. La identidad (contraseñas, OAuth, MFA) vive en engine-auth, un motor 
    genérico y el detalle va al log: al cliente solo llega un `ZenithError` o un código de Parse.
 6. **Ningún secreto con valor por defecto en producción.** Si falta, el arranque falla o lo avisa.
 7. **Reutiliza lo que hay:** `core/crypto.ts` (aleatorios, hashes, HMAC, comparación en tiempo constante),
-   `safeFetch` de `security/outbound-http.ts` (salidas a URL de fuera), `security/webhook-signature.ts`,
+   `safeFetch` y `outboundRequest` de `security/outbound-http.ts` (salidas a URL de fuera),
+   `security/webhook-signature.ts`, `security/inbound-signature.ts` (firmas HMAC que recibes),
    `core/trait-utils.ts` (`jsonRes`, `errRes`, `pathParams`), `core/fields.ts` y el bus de eventos.
 8. **Una pieza, una entrada del catálogo.** Nada se registra fuera de `catalog.ts`. Lo opcional se declara con
    `uses:<capacidad>` en `tags`, nunca con `consumes`.
