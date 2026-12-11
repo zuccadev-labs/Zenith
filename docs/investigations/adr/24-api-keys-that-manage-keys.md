@@ -1,11 +1,13 @@
 ---
 description: "Una API key con scope keys:manage gestiona las keys de la app sin la master key, solo las que crea y siempre más estrechas que ella."
 tipo: adr
-estado: propuesta
-fecha: 2026-12-09
+estado: aceptada
+fecha: 2026-12-11
 ---
 
 # ADR-024 — API keys que gestionan keys (`keys:manage`)
+
+Propuesta el 2026-12-09 y aceptada el 2026-12-11. Salió en Zenith 0.3.6.
 
 ## Contexto
 
@@ -94,16 +96,18 @@ responde 403.
   revocación definitiva, los scopes desconocidos, `metadata.minted`, la cascada falsa y el tope con altas
   simultáneas.
 - **`zenith-cli/tests/cli.test.ts`:** `--api-key` y `ZENITH_API_KEY`, sin mandar nunca las dos credenciales.
+- **`tests/integration/api-keys-mint-cap.test.ts`:** contra MongoDB, una key gestora con 99 keys y doce altas a la
+  vez: nunca quedan más de 100 activas, cada alta que responde 201 sigue activa y las rechazadas no dejan key activa.
+- **`tests/integration/api-key-store-unset.test.ts`:** contra MongoDB, revocar una key en su gracia de rotación quita
+  `rotationExpiresAt` del documento (`$unset`), no lo deja en `null`, y conserva los demás campos.
 
 ## Lo que no he comprobado
 
-- Una key gestora contra MongoDB de punta a punta: `tests/integration/api-keys-http.test.ts` pasa con este cambio
-  (la key `*` sigue sin gestionar keys), pero no tiene un caso de `keys:manage`. La revocación en cascada recorre
-  `listByApp`, una consulta por app; con miles de keys en una app no he medido su coste.
-- El tope de 100 con altas simultáneas en varias réplicas contra MongoDB: la prueba es en memoria. El recuento
-  posterior es correcto entre réplicas, pero si varias se pasan a la vez pueden revocar todas la suya (se queda por
-  debajo del tope, nunca por encima).
-- `$unset` de `rotationExpiresAt` en MongoDB (`store.update` con un campo `undefined`) no tiene prueba propia.
+- Una key gestora de punta a punta con su revocación en cascada contra MongoDB: la cascada recorre `listByApp`, una
+  consulta por app; con miles de keys en una app no he medido su coste.
+- El tope de 100 con altas simultáneas desde varias réplicas: la prueba contra MongoDB usa una sola instancia del
+  motor. El recuento posterior es el mismo entre réplicas, pero si varias se pasan a la vez pueden revocar todas la
+  suya (se queda por debajo del tope, nunca por encima).
 
 ## Referencias
 

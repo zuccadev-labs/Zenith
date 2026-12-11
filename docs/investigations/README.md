@@ -43,7 +43,7 @@ estado dice cuánto se sostienen hoy.
 | [021](./adr/21-master-key-off-in-production.md)      | La master key apagada por defecto en producción                     | Aceptada                                                                                                                                                      |
 | [022](./adr/22-micro-apps-on-one-zenith.md)          | Micro-apps vendibles sobre un solo Zenith                           | Aceptada                                                                                                                                                      |
 | [023](./adr/23-admin-role-over-the-network.md)       | Administrar con una sesión de administrador                         | Aceptada                                                                                                                                                      |
-| [024](./adr/24-api-keys-that-manage-keys.md)         | API keys que gestionan keys (`keys:manage`)                         | Propuesta; implementada                                                                                                                                       |
+| [024](./adr/24-api-keys-that-manage-keys.md)         | API keys que gestionan keys (`keys:manage`)                         | Aceptada; en Zenith 0.3.6                                                                                                                                     |
 
 ## Investigaciones previas
 

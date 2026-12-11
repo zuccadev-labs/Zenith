@@ -421,6 +421,10 @@ anterior sigue valiendo durante el periodo de gracia: 24 h por defecto, 30 días
 sigue cumpliendo su caducidad y su lista de IP. Revocar es definitivo: una key revocada no vale aunque estuviera en
 su periodo de gracia, y la revocación lo anula.
 
+Pasada la gracia, la key anterior no autentica, pero su registro se queda: MongoDB no lo borra. La revocación en
+cascada de una key con `keys:manage` recorre las keys de las que se rotó, y sin ese registro las que creó la vieja
+quedarían fuera. Lo que MongoDB borra solo es la key que pasa su `expiresAt`.
+
 `metadata.rotatedFrom` lo escribe solo el servidor al rotar: si llega en una petición, se descarta.
 
 Con MongoDB, las keys se guardan en la base y las comparten todas las instancias. Con otra base de datos viven en

@@ -39,7 +39,9 @@ En `src/security/api-keys/store.ts`:
   - `id` UNIQUE (búsqueda O(log n));
   - `appId` (`listByApp` O(log n));
   - `expiresAt` TTL (`expireAfterSeconds: 0`): MongoDB borra las keys caducadas;
-  - `rotationExpiresAt` TTL: lo mismo para el periodo de gracia de una rotación.
+  - `rotationExpiresAt` TTL: lo mismo para el periodo de gracia de una rotación. **Nota del 2026-12-11:** ese
+    índice nunca borró nada (la rotación guarda la fecha como cadena) y desde entonces `init()` lo quita: el registro
+    de una key rotada se conserva para la revocación en cascada de [ADR-024](./24-api-keys-that-manage-keys.md).
 - **Change streams** opcionales (`enableChangeStream: true`) que avisan a los otros nodos cuando una key se crea,
   se actualiza o se revoca. Necesitan un replica set.
 - **Write concern** `majority` y **retryable writes** activados.

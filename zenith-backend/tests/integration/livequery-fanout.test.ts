@@ -181,6 +181,70 @@ Deno.test({
 
 Deno.test({
   name:
+    "livequery fan-out over MongoDB: the timed pruning runs under live replicas without losing their cursors",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const client = new MongoClient(MONGO!);
+    await client.connect();
+    const db = client.db(`zenith_fanout_prune_${Date.now()}`);
+    const col = db.collection("_LiveQueryEvent");
+    // A short life and a fast pruning round, so the timer (not a direct prune() call) does the deleting.
+    const lost: unknown[] = [];
+    const opts = (replicaId: string) => ({
+      replicaId,
+      ttlMs: 400,
+      pruneEveryMs: 100,
+      retryMs: 50,
+      log: (m: string, e?: unknown) => void lost.push([m, e]),
+    });
+    const a = mongoFanout(db, opts("a"));
+    const b = mongoFanout(db, opts("b"));
+    const gotB: LiveQueryEvent[] = [];
+    const until = async (cond: () => boolean, ms = 5000) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+      assert(cond(), "timed out");
+    };
+    try {
+      await a.start(() => {});
+      await b.start((e) => void gotB.push(e));
+      for (let i = 0; i < 5; i++) {
+        await a.publish({ op: "create", className: "Note", object: { objectId: `old${i}` } });
+      }
+      await until(() => gotB.length === 5);
+
+      // Past the life of those entries and a few rounds: the timer deletes them.
+      const oldLeft = () => col.countDocuments({ c: "Note", "o.objectId": /^old/ });
+      for (const end = Date.now() + 5000; (await oldLeft()) > 0 && Date.now() < end;) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assertEquals(await oldLeft(), 0, "expired events are pruned on the timer");
+      assert((await col.countDocuments({})) >= 1, "the newest entry stays for the cursors");
+
+      // The cursors survived the deletions: new events still reach the other replica, once.
+      await a.publish({ op: "create", className: "Note", object: { objectId: "fresh" } });
+      await until(() => gotB.length === 6);
+      assertEquals(gotB[5].object, { objectId: "fresh" });
+      await new Promise((r) => setTimeout(r, 300));
+      assertEquals(gotB.length, 6, "nothing delivered twice after a resume");
+      assertEquals(
+        gotB.map((e) => e.object.objectId),
+        ["old0", "old1", "old2", "old3", "old4", "fresh"],
+      );
+      assertEquals(lost.length, 0, `no cursor lost, no pruning failure: ${JSON.stringify(lost)}`);
+    } finally {
+      await a.stop();
+      await b.stop();
+      await db.dropDatabase();
+      await client.close();
+    }
+  },
+});
+
+Deno.test({
+  name:
     "livequery fan-out over MongoDB: a collection that exists and is not capped stops the start",
   ignore: !MONGO,
   sanitizeResources: false,

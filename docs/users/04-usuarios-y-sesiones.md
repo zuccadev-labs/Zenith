@@ -215,6 +215,9 @@ Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, q
 | `POST /account/email`            | `email`, `currentPassword`    | Cambia el correo; el nuevo queda sin verificar y recibe el enlace, y el anterior, un aviso |
 | `POST /account/username`         | `username`                    | Cambia el nombre de usuario (3 a 64 letras, dígitos, `.`, `_` o `-`)                       |
 
+- **Al darse de alta** (`POST /users`), si las cuentas están configuradas, el usuario recibe ya el enlace de
+  verificación. El perfil nace con `emailVerified: false`, y el cliente no puede ponerlo a `true`. Si el correo no
+  sale, el alta se hace igual y el usuario puede pedirlo de nuevo con `POST /verificationEmailRequest`.
 - **Los enlaces** apuntan a páginas de tu app (`accountLinks` en [Producción](./13-produccion.md)), con el código y el
   correo en la URL. La página los envía a `/account/resetPassword` o `/account/verifyEmail`. El código sirve una vez:
   15 minutos para la contraseña y 24 horas para el correo, con un número limitado de intentos.

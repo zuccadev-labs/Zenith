@@ -205,15 +205,42 @@ if (!HAS_MONGO) {
       const ttl = indexes.find((i: any) => i.name === "idx_expiresAt_ttl");
       assert(ttl, "TTL index on expiresAt must exist");
       assertEquals((ttl as any).expireAfterSeconds, 0);
-      const ttlRot = indexes.find((i: any) => i.name === "idx_rotationExpiresAt_ttl");
-      assert(ttlRot, "TTL index on rotationExpiresAt must exist");
-      assertEquals((ttlRot as any).expireAfterSeconds, 0);
+      assert(
+        !indexes.some((i: any) => i.name === "idx_rotationExpiresAt_ttl"),
+        "no TTL on rotationExpiresAt: rotated-out records are kept for the revocation cascade",
+      );
       const idIdx = indexes.find((i: any) => i.name === "idx_id_unique");
       assert(idIdx, "Unique index on id must exist");
       assertEquals((idIdx as any).unique, true);
       await client.close();
     } finally {
       await store.close();
+    }
+  });
+
+  Deno.test("MongoDBStore: init drops the rotationExpiresAt TTL index of earlier versions", async () => {
+    const { MongoClient } = await import("mongodb");
+    const client = new MongoClient(TEST_URI!);
+    await client.connect();
+    const coll = client.db(TEST_DB).collection("api_keys_legacy_ttl");
+    const store = new MongoDBStore({
+      uri: TEST_URI!,
+      dbName: TEST_DB,
+      collectionName: "api_keys_legacy_ttl",
+      logger: silent,
+    });
+    try {
+      await coll.createIndex(
+        { rotationExpiresAt: 1 },
+        { name: "idx_rotationExpiresAt_ttl", expireAfterSeconds: 0, sparse: true },
+      );
+      await store.init();
+      const names = (await coll.indexes()).map((i: any) => i.name);
+      assert(!names.includes("idx_rotationExpiresAt_ttl"), names.join(","));
+    } finally {
+      await store.close();
+      await coll.drop().catch(() => {});
+      await client.close();
     }
   });
 
