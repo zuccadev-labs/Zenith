@@ -55,8 +55,9 @@ pasa por todas las comprobaciones.
 
 ### Scopes con nombre conocido
 
-`hasScope` solo trata como jerárquico `jobs:invoke`. Al crear una key, por cualquier camino, un scope que no está en
-`KNOWN_SCOPES` ni es `jobs:invoke:<job>` responde 142. Antes no se validaban los nombres: una key creada con la
+`hasScope` solo trata como jerárquicos `jobs:invoke` y, desde los scopes por función (2026-12), `functions:invoke` (que cubre
+`functions:invoke:<nombre>` y `functions:invoke:<prefijo>*`). Al crear una key, por cualquier camino, un scope que
+no está en `KNOWN_SCOPES` ni es `jobs:invoke:<job>` o `functions:invoke:<patrón>` responde 142. Antes no se validaban los nombres: una key creada con la
 master key puede tener scopes sueltos (`data`), que no cubrían nada y siguen sin cubrir nada.
 
 ### Solo ve y toca lo suyo

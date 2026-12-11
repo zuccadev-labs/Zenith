@@ -129,6 +129,8 @@ Con esa key, el cliente gestiona las suyas sin pasar por ti:
 Las reglas protegen al cliente de sí mismo:
 
 - Una key nueva nunca tiene más scopes que la que la crea, y nunca `*`, `keys:*` ni `keys:manage`.
+- Una key puede quedarse en las funciones de una micro-app: `functions:invoke:inv_*` solo llama a las que empiezan
+  por `inv_`, también por MCP ([Scopes](./05-seguridad.md#scopes)).
 - El número de keys activas tiene el tope `maxKeys` de sus licencias.
 - La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
 - Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
@@ -357,6 +359,12 @@ El rol se da con la master key, en la máquina del servidor: crea el rol `supera
 relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).
 
 ## 8. Varias micro-apps en un Zenith
+
+Una micro-app llama a otra con `Zen.Cloud.run`, sin HTTP: la destino recibe el cliente y el principal de la petición
+y exige su propia licencia (119 sin ella). Dentro de una petición no se cambia de cliente, y sin cliente solo un
+miembro o `master: true` nombran uno. Un job programado con `tenant: "all"` salta los clientes sin licencia de su
+micro-app y tiene que filtrar sus consultas por `req.tenantId`. Los detalles, en
+[Cloud Code](./07-cloud-code.md#llamar-a-otra-función-desde-el-servidor).
 
 Cada micro-app vive en su propio repositorio, con su `cloud/main.ts`. Para servirlas juntas, monta un proyecto
 anfitrión que las reúne como miembros de un

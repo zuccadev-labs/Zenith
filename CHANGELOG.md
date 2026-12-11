@@ -8,7 +8,63 @@
 
 ## Unreleased
 
+### Added
+
+- `Zen.DB.count(className, { where }, options?)`: how many objects match that the caller may read, with the same
+  query checks as `find` (a filter outside `where` is a 102) and the same ACL filter. The adapter counts when it can
+  (MongoDB); otherwise the matches are read and counted.
+- `Zen.Cloud.defineSchema(…, { indexes })` creates the declared indexes at boot, after Cloud Code loads: Parse's form
+  (`{ name: { field: 1 } }`, compound in the given order) or `{ name: { fields, unique: true } }`. Idempotent. An index
+  that cannot be created is logged; a `unique` one that cannot be created (duplicates, a conflicting index, a
+  database without indexes) or a malformed declaration stops the boot. `/schemas` shows them in Parse's form.
+- API key scope `functions:invoke:<pattern>`: one function (`functions:invoke:inv_list`) or a name prefix ending in
+  `*` (`functions:invoke:inv_*`), on `POST /functions/:name` and MCP (`tools/list` shows only the covered tools).
+  `functions:invoke` and `functions:*` still cover every function. `functions:invoke:*`, a `*` not at the end, two
+  `*` and other characters than letters, digits, `_`, `.` and `-` are refused with 142. `/zen/api-keys`,
+  `/t/:tenantId/keys` and `Zen.Keys` accept them within the creator's own scopes.
+- `Zen.Cloud.schedule(name, { every | at | cron, job, params?, tenant? })`: scheduled Cloud Code jobs run by the
+  engine, every `<n>m|h|d` (1 minute to 7 days) or daily at `HH:MM` UTC (`cron` takes only `*/N * * * *` and
+  `M H * * *`). One instance runs each tick through a lease on its `_JobSchedule` record (the outbox's conditional
+  claim); each run leaves a `_JobStatus` with `source: "schedule"`. `tenant: "all"` runs once per active customer
+  (multiTenant), `tenant: "<id>"` for one; the job gets `request.tenantId` and runs in the app's context.
+- `Zen.Cloud.define(…, { redact: [...] })`, `Zen.Cloud.job(name, fn, { redact })` and a built-in list (keys
+  containing password, secret, token, apiKey, authorization, cookie, privateKey, privKey, credential, bearer, jwt,
+  mnemonic, connectionString, otp, mfa; keys named codeVerifier, pwd, pass, auth, dsn, seed, pin, cvv…; `code` only
+  when its value is text): their values are replaced by `[redacted]` in `request.log` output and in the `params`
+  that `_JobStatus` stores, and their text values are blanked out of `request.log` strings, `req.message()` and job
+  failure messages. Errors keep `name`, `message` and `stack`; non-plain objects are not walked; cycles, repeated
+  objects and more than 5000 nodes are cut short. `Zen.Cloud.redact()` gives the same copy for a function's own logs.
+- `Zen.Cloud.schedule` takes `app` (the job's micro-app; by default the one its name's prefix belongs to): with a
+  `tenant`, customers without a licence in force for it are skipped. Claims carry a `claims` token (with the turn and
+  the lease in the condition), the 10-minute lease is renewed every 3 minutes while the job runs, the release only
+  happens while the token still matches, and each schedule runs independently of the others. `_JobSchedule` is a
+  system class.
+- Code indexes take `sparse` or `partialFilterExpression` (fields to a value, `$exists: true`, `$eq`, `$gt`, `$gte`,
+  `$lt`, `$lte`, `$type`). A unique index without `tenantId` on a class that has one logs a warning at boot.
+
+- Integration tests against MongoDB: the LiveQuery fan-out's timed pruning under live replicas, the API key store's
+  `$unset` when a revocation clears `rotationExpiresAt`, and the `keys:manage` cap of 100 minted keys under
+  concurrent creations.
+
+### Changed
+
+- `Zen.Cloud.run(name, params, { tenantId? })` keeps the request's customer and principal (the router now puts them
+  in the Cloud Code context, never a master principal), translates the principal's `tenantRole` with the target
+  micro-app's `tenantRoles`, and applies the target micro-app's licence: with a customer, a licence in force for that
+  app or 119 (`license required: <app>`); without one, only `master: true` runs a licensed app's function. Inside a
+  request with a customer it cannot name another (119); inside a request without one, naming a customer needs
+  `master: true` or a session user who is a member of it (119 otherwise); only jobs and schedules (no request) name
+  one freely. A missing customer is 101 and a suspended one 119. The principal's `tenantRole` is always the stored
+  role translated by the target app (or the stored role outside a micro-app). Calls nest at most 8 deep (141). It
+  also finds functions registered on the engine (hooks), and an unknown function throws a `Zen.Error` 141 instead of
+  a plain `Error`.
+- Jobs (`POST /jobs`, schedules) run in a job context of their own (the app and, for a scheduled run, the customer),
+  not with the identity of the request that started them.
+
 ### Fixed
+
+- A unique index refusal (MongoDB E11000) on `/classes` creates and updates answers Parse's 137 (400) without the
+  index name or the value, instead of an unexpected error.
 
 - `.githooks/pre-push`: gitleaks now scans the history from a git worktree too (it mounts the common git dir; before,
   it scanned 0 commits there and passed), and the hook fails when a scan reports no commits.
@@ -16,12 +72,6 @@
   versions created. It never matched (rotation stores the date as a string). Rotated-out key records are kept on
   purpose, since the `keys:manage` revocation cascade follows them, and are refused at verification after their
   grace. The store's docs no longer promise their automatic deletion.
-
-### Added
-
-- Integration tests against MongoDB: the LiveQuery fan-out's timed pruning under live replicas, the API key store's
-  `$unset` when a revocation clears `rotationExpiresAt`, and the `keys:manage` cap of 100 minted keys under
-  concurrent creations.
 
 ## [0.3.7] — 2026-12-11
 

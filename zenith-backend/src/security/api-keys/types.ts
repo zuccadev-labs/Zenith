@@ -34,6 +34,8 @@ export type ApiKeyScope =
   | "users:write"
   | "functions:*"
   | "functions:invoke"
+  /** One function (`functions:invoke:inv_list`) or a name prefix ending in `*` (`functions:invoke:inv_*`). */
+  | `functions:invoke:${string}`
   | "functions:deploy"
   | "files:*"
   | "files:read"

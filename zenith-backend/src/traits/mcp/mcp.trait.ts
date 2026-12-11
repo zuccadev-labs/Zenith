@@ -5,7 +5,8 @@
  * - **Transport:** Streamable HTTP without state: `POST /mcp` and `POST /t/:tenantId/mcp` answer each JSON-RPC
  *   message with JSON (no SSE, no sessions); `GET` answers 405. Methods: `initialize`, `ping`, `tools/list` and
  *   `tools/call`; notifications get 202.
- * - **Credentials:** an API key with `functions:invoke`, a session, or, on `/t/:tenantId/mcp`, a token of the
+ * - **Credentials:** an API key with `functions:invoke` (or `functions:invoke:<name|prefix*>`, which shows and runs
+ *   only the tools it covers), a session, or, on `/t/:tenantId/mcp`, a token of the
  *   customer's identity provider (multiTenant). Without one: 401 with `WWW-Authenticate` naming the RFC 9728
  *   metadata (`/.well-known/oauth-protected-resource/t/:tenantId/mcp`).
  * - **Tools:** a function is a tool only if its validator declares `mcp`. `tools/list` shows what the caller may
@@ -20,7 +21,7 @@ import type { CloudMcpTool, CloudValidator } from "../../core/cloud.ts";
 import type { GateContext } from "../../core/gates.ts";
 import { outcomeOfCode } from "../../core/gates.ts";
 import { functionAccess } from "../cloud/validator.ts";
-import { hasScope } from "../../security/api-keys/scopes.ts";
+import { functionScope, hasScope, invokesSomeFunction } from "../../security/api-keys/scopes.ts";
 
 /** Protocol revisions this server speaks; the first is the one it offers when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -120,11 +121,15 @@ export const McpTrait = createTraitDescriptor({
 
     /** Why the caller may not run this function (access only), or null. */
     // deno-lint-ignore no-explicit-any
-    const accessRefusal = (ctx: any, validator: CloudValidator): string | null => {
+    const accessRefusal = (ctx: any, name: string, validator: CloudValidator): string | null => {
       const access = functionAccess(validator);
       if (isMaster(ctx)) return null;
       if (access === "master") return "this tool needs master access";
       if (access === "public") return null;
+      // As on POST /functions/:name: a key reaches only the functions its scopes cover.
+      if (ctx.apiKey && !hasScope(ctx.apiKey.scopes ?? [], functionScope(name))) {
+        return "this API key's scopes do not cover this tool";
+      }
       if (ctx.user || ctx.apiKey || ctx.principal?.kind === "oauth") return null;
       return "this tool needs a credential";
     };
@@ -141,7 +146,7 @@ export const McpTrait = createTraitDescriptor({
     const listTools = async (req: Request, ctx: any) => {
       const tools = [];
       for (const { name, tool, validator } of declared()) {
-        if (accessRefusal(ctx, validator)) continue;
+        if (accessRefusal(ctx, name, validator)) continue;
         const licenses = deps.traits["licenses"];
         if (licenses?.check && await licenses.check(gateFor(req, ctx, name, validator))) continue;
         tools.push({
@@ -178,7 +183,7 @@ export const McpTrait = createTraitDescriptor({
         metering?.record?.(g, result);
         return reply(id, body);
       };
-      const why = accessRefusal(ctx, found.validator);
+      const why = accessRefusal(ctx, name, found.validator);
       if (why) return done("denied", toolText(`forbidden: ${why}`, true));
       for (const gate of [deps.traits["licenses"], metering]) {
         const cut = gate?.check ? await gate.check(g) : undefined;
@@ -244,7 +249,7 @@ export const McpTrait = createTraitDescriptor({
       const tenantId: string | undefined = ctx.params?.tenantId;
       const identified = isMaster(ctx) || ctx.user || ctx.apiKey || ctx.principal?.kind === "oauth";
       if (!identified) return unauthorized(req, tenantId);
-      if (ctx.apiKey && !isMaster(ctx) && !hasScope(ctx.apiKey.scopes, "functions:invoke")) {
+      if (ctx.apiKey && !isMaster(ctx) && !invokesSomeFunction(ctx.apiKey.scopes ?? [])) {
         return new Response(
           JSON.stringify({ code: 119, error: "This API key needs scope functions:invoke." }),
           { status: 403, headers: JSON_HEADERS },

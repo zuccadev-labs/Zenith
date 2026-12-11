@@ -10,12 +10,20 @@
  * back to the first registered app, anonymous.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ZenithAuthContext } from "./types.ts";
+import type { ZenithAuthContext, ZenithPrincipal } from "./types.ts";
 
 export interface ZenithContext {
   appId: string;
   auth?: ZenithAuthContext;
   masterKey?: boolean;
+  /** The request's customer (multiTenant), so `Zen.Cloud.run` keeps it. */
+  tenantId?: string;
+  /** Who made the request, so `Zen.Cloud.run` keeps it. */
+  principal?: ZenithPrincipal;
+  /** Set while a job runs (its name): not a request, so `Zen.Cloud.run` may name a customer. */
+  job?: string;
+  /** How many `Zen.Cloud.run` calls deep this code runs. */
+  runDepth?: number;
 }
 
 export const zenithContext = new AsyncLocalStorage<ZenithContext>();
