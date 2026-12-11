@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+### Added
+
+- Sign-up sends the e-mail verification link when the account flows are configured (best effort: a mail that cannot be
+  sent never undoes the sign-up). New profiles start with `emailVerified: false`.
+
 ## [0.3.6] — 2026-12-09
 
 Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENITH_HOSTNAME`) and
