@@ -95,7 +95,7 @@ rol pueden llevar espacios, como en Parse (`role:Content Editors`). `Zen.DB` lee
 rechaza (123) lo que Parse rechaza o no se puede guardar (algo que no es un objeto, `*unresolved`, una clave vacía,
 que empieza por `$` o lleva un `.`), y un permiso que no es `true` no concede nada.
 
-### Los miembros de un cliente: `tenant:<id>`
+### Los miembros de un cliente (`tenant`)
 
 Con la pieza `multiTenant`, la entrada `tenant:acme` vale para los miembros del cliente `acme`
 ([Micro-apps](./20-micro-apps.md#los-datos-de-un-cliente)), en el ACL de un objeto y en el CLP de una clase:

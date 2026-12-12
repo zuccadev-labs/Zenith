@@ -20,12 +20,20 @@ on:
       - "docs/**"
       - "site/**"
       - ".github/workflows/pages.yml"
+  # En cada pull request se compila igual (sin publicar): un enlace o un ancla rota se ve antes de fusionar, no
+  # después en main.
+  pull_request:
+    paths:
+      - "docs/**"
+      - "site/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
-# Un despliegue a la vez; el que está en curso termina, para no dejar el sitio a medias.
+# Un despliegue a la vez; el que está en curso termina, para no dejar el sitio a medias. Las pull requests van
+# en su propio grupo y una nueva cancela la anterior de la misma rama.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -104,7 +112,7 @@ jobs:
       - name: Compilar con zudocs
         run: node .zuix/zudocs/bin/zudocs.mjs build --strict --config site/zudocs.config.json
       # Con origen "GitHub Actions" el artefacto se publica tal cual: Jekyll no interviene.
-      - if: steps.pages.outputs.enabled == 'true'
+      - if: steps.pages.outputs.enabled == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/build
@@ -113,7 +121,8 @@ jobs:
     name: Publicar en GitHub Pages
     needs: build
     # Sin Pages activado no hay dónde publicar: el trabajo se omite y la ejecución termina en verde, con el aviso.
-    if: needs.build.outputs.pages == 'true'
+    # En una pull request solo se compila.
+    if: needs.build.outputs.pages == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Los dos permisos que pide actions/deploy-pages: escribir en Pages y un token OIDC que prueba el origen.
