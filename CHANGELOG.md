@@ -10,6 +10,10 @@
 
 ### Added
 
+- `ctx.actor`: the caller as an audit record names it (`master`, `user:<id>`, `key:<public id>`, `inbound:<app>`,
+  `oauth:<sub>`), set by the router from the principal (`actorOf`). Audit records read it instead of `ctx.apiKey`,
+  so no log line is built from the credential object.
+
 - `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body exactly as received (`Uint8Array`), for
   signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer,
   at most 50 MiB).

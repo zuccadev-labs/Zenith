@@ -355,6 +355,11 @@ export interface ZenithRequestContext {
   readonly requestedTenantId?: string;
   /** Who calls, whatever the credential (router.ts, principalOf); absent for an anonymous request. */
   readonly principal?: ZenithPrincipal;
+  /**
+   * Who calls, as an audit log writes it (router.ts, actorOf): `master`, `user:<id>`, `key:<public id>`,
+   * `inbound:<app>` or `oauth:<sub>`. Never a secret. Audit records read this field, not `apiKey`.
+   */
+  readonly actor?: string;
   readonly workspaceId?: string;
   readonly sessionToken?: string;
   readonly clientVersion?: string;

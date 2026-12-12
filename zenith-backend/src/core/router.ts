@@ -117,6 +117,22 @@ export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefi
   return undefined;
 }
 
+/** The label an audit record gives the caller (`ctx.actor`): only public identifiers, never a credential. */
+export function actorOf(principal: ZenithPrincipal): string {
+  switch (principal.kind) {
+    case "master":
+      return "master";
+    case "user":
+      return `user:${principal.userId}`;
+    case "apiKey":
+      return `key:${principal.keyId}`;
+    case "inbound":
+      return `inbound:${principal.app}`;
+    case "oauth":
+      return `oauth:${principal.sub}`;
+  }
+}
+
 const forbidden = (error: string): Response =>
   new Response(JSON.stringify({ code: 119, error }), {
     status: 403,
@@ -325,7 +341,7 @@ export class ZenithRouter {
           ...ctx,
           params,
           ...callerFields(ctx),
-          ...(principal ? { principal } : {}),
+          ...(principal ? { principal, actor: actorOf(principal) } : {}),
         };
         const g: GateContext = {
           req,
@@ -398,6 +414,7 @@ export class ZenithRouter {
           };
           enrichedCtx.tenantId = who.tenantId;
           enrichedCtx.principal = principal;
+          enrichedCtx.actor = actorOf(principal);
           enrichedCtx.inbound = {
             app: route.inbound.app,
             tenantId: who.tenantId,
