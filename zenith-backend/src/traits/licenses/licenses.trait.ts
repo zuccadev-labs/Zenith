@@ -30,6 +30,7 @@ import { ensureIndexes, type GateContext, type RequestGate } from "../../core/ga
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
 import {
   type LicenseLimits,
+  LIMIT_KEY,
   type LimitSpec,
   limitsSchemaOf,
   MICRO_APPS,
@@ -82,6 +83,16 @@ export interface EffectiveLicense {
   expiresAt?: string;
 }
 
+/** Who asks `Zen.Licenses.set` for a change, and whether a lift is allowed. */
+export interface SetOptions {
+  /** Who asks (a user id, a job…): audited. */
+  by: string;
+  /** The calling function, audited. */
+  fn?: string;
+  /** Lifting a cap (unlimited, null, a number above every declared plan) is refused without it. */
+  allowLift?: boolean;
+}
+
 /** What `Zen.Licenses.set` changes in a customer's license of an app. */
 export interface LicensePatch {
   plan?: string;
@@ -96,18 +107,87 @@ const CACHE_MS = 30_000;
 /** How often a replica checks the shared generation, with an external cache. */
 const GENERATION_CHECK_MS = 2_000;
 
+/** Above this, a limit no plan names is a lift (plans:manage), not a number to move. */
+export const UNDECLARED_LIMIT_CEILING = 1_000_000_000;
+
+/** A limit that caps something: Zenith's, the app's schema, `max*`/`requests*`, or a number in a declared plan. */
+export function isCapKey(app: MicroApp | undefined, key: string): boolean {
+  if (Object.hasOwn(limitsSchemaOf(app), key)) return true;
+  if (/^(max|requests)[A-Z0-9_]/.test(key)) return true;
+  return Object.values(app?.plans ?? {}).some((p) => typeof p?.[key] === "number");
+}
+
+/** Whether a key is something the app declares: in its schema or in one of its plans. */
+function declaredKey(app: MicroApp | undefined, key: string): boolean {
+  if (Object.hasOwn(limitsSchemaOf(app), key)) return true;
+  return Object.values(app?.plans ?? {}).some((p) => !!p && Object.hasOwn(p, key));
+}
+
+/** The largest value any declared plan of the app gives `key`, or undefined if none gives a number. */
+function largestDeclared(app: MicroApp | undefined, key: string): number | undefined {
+  let max: number | undefined;
+  for (const p of Object.values(app?.plans ?? {})) {
+    const v = p?.[key];
+    if (typeof v === "number") max = Math.max(max ?? -Infinity, v);
+  }
+  return max;
+}
+
 /**
- * Whether a license body lifts a cap the license (`existing`, when it is a change) still has: `unlimited: true`, or
- * a limit set to `null`. One already lifted may stay as it is. Only `plans:manage` may lift one through `/admin`
- * (admin.trait.ts).
+ * Whether a license body lifts a cap: `unlimited: true`; a limit set to `null`; or a number above the largest any
+ * declared plan of the app gives that limit (above {@link UNDECLARED_LIMIT_CEILING} when no plan names it). What the
+ * license (`existing`) already has may stay as it is, unless the license is revoked or expired and the body brings it
+ * back (status or dates): then everything it lifts counts as new. Only `plans:manage` may lift one through `/admin`
+ * (admin.trait.ts) or `Zen.Licenses.set` without `allowLift`.
  */
-export function grantsUnlimited(b: unknown, existing?: Partial<License> | null): boolean {
+export function grantsUnlimited(
+  b: unknown,
+  existing?: Partial<License> | null,
+  app?: MicroApp,
+  now = Date.now(),
+): boolean {
   if (!b || typeof b !== "object") return false;
-  const body = b as { unlimited?: unknown; limits?: unknown };
-  if (body.unlimited === true && !existing?.unlimited) return true;
+  const body = b as Record<string, unknown> & { unlimited?: unknown; limits?: unknown };
+  const appDef = app ?? (typeof body.app === "string" ? MICRO_APPS.get(body.app) : undefined) ??
+    (existing?.app ? MICRO_APPS.get(existing.app) : undefined);
+  const dead = !!existing && (existing.status === "revoked" ||
+    (!!existing.expiresAt && new Date(existing.expiresAt).getTime() <= now));
+  const revives = dead &&
+    (body.status !== undefined || body.startsAt !== undefined || body.expiresAt !== undefined);
+  // A license brought back has nothing lifted yet: what it keeps counts as a new lift.
+  const had = revives ? null : existing;
+  if (revives) {
+    if (existing?.unlimited && body.unlimited !== false) return true;
+    if (
+      body.limits === undefined && Object.values(existing?.limits ?? {}).some((v) => v === null)
+    ) {
+      return true;
+    }
+  }
+  if (body.unlimited === true && !had?.unlimited) return true;
   const l = body.limits;
-  return !!l && typeof l === "object" &&
-    Object.entries(l).some(([k, v]) => v === null && existing?.limits?.[k] !== null);
+  if (!l || typeof l !== "object") {
+    return revives && body.limits === undefined &&
+      Object.entries(existing?.limits ?? {}).some(([k, v]) => liftsNumber(appDef, k, v, null));
+  }
+  return Object.entries(l).some(([k, v]) => {
+    if (v === null) return had?.limits?.[k] !== null;
+    return liftsNumber(appDef, k, v, had);
+  });
+}
+
+/** A number above what any declared plan gives (or the ceiling), unless the license already had it that high. */
+function liftsNumber(
+  app: MicroApp | undefined,
+  key: string,
+  v: unknown,
+  had: Partial<License> | null | undefined,
+): boolean {
+  if (typeof v !== "number" || !isCapKey(app, key)) return false;
+  const top = largestDeclared(app, key) ?? UNDECLARED_LIMIT_CEILING;
+  if (v <= top) return false;
+  const before = had?.limits?.[key];
+  return !(before === null || (typeof before === "number" && v <= before));
 }
 
 /** Why a limit's value is wrong for its spec, or null: a non-negative number (an integer unless said), or null. */
@@ -272,12 +352,16 @@ export const LicensesTrait = createTraitDescriptor({
       return license && inForce(license) ? license : null;
     };
 
-    /** Plan, override, then the license's own limits; an unlimited license reads every numeric limit as null. */
+    /**
+     * Plan, override, then the license's own limits. An unlimited license reads its caps as null: Zenith's and the
+     * app's `limitsSchema`, never `feature_*` flags or keys the schema does not name (a flag of 1 grants a feature).
+     */
     const effective = (l: License): EffectiveLicense => {
       const limits: LicenseLimits = { ...planLimits(l.app, l.plan), ...(l.limits ?? {}) };
       if (l.unlimited) {
-        for (const k of Object.keys(limitsSchemaOf(apps.get(l.app)))) limits[k] = null;
-        for (const [k, v] of Object.entries(limits)) if (typeof v === "number") limits[k] = null;
+        for (const k of Object.keys(limitsSchemaOf(apps.get(l.app)))) {
+          if (!k.startsWith("feature_")) limits[k] = null;
+        }
       }
       return {
         app: l.app,
@@ -359,6 +443,14 @@ export const LicensesTrait = createTraitDescriptor({
       }
       if (!partial || b.plan !== undefined) {
         if (typeof b.plan !== "string" || !b.plan) return "plan is required.";
+        // A declared plan (own keys only): an unknown one would have no caps at all. An app that declares no plans
+        // has no caps to escape, so any name is a label there.
+        const declares = Object.keys(apps.get(String(b.app))?.plans ?? {}).length > 0;
+        if (typeof b.app === "string" && declares && !hasPlan(b.app, b.plan)) {
+          return `plan: one of ${b.app}'s declared plans (${
+            Object.keys(apps.get(b.app)?.plans ?? {}).join(", ")
+          }).`;
+        }
       }
       if (
         b.status !== undefined && !["active", "suspended", "revoked"].includes(String(b.status))
@@ -374,13 +466,17 @@ export const LicensesTrait = createTraitDescriptor({
         if (!b.limits || typeof b.limits !== "object" || Array.isArray(b.limits)) {
           return "limits: an object.";
         }
-        // Zenith's own limits and the app's declared ones are caps: a number or null. Others are the app's own.
+        // A cap (Zenith's, the schema's, max*/requests*, or a number in a plan): a finite number or null. Anything
+        // else only if the app declares it: an app reads a non-number as no limit.
         const app = apps.get(String(b.app ?? ""));
         const schema = limitsSchemaOf(app);
         for (const [k, v] of Object.entries(b.limits as Record<string, unknown>)) {
-          if (v === null || Object.hasOwn(schema, k)) {
+          if (!LIMIT_KEY.test(k)) return `limits.${k}: not a limit name.`;
+          if (v === null || isCapKey(app, k)) {
             const why = limitProblem(k, v, schema[k]);
             if (why) return why;
+          } else if (!declaredKey(app, k)) {
+            return `limits.${k}: not a limit of ${b.app}.`;
           }
         }
       }
@@ -403,13 +499,27 @@ export const LicensesTrait = createTraitDescriptor({
     // deno-lint-ignore no-explicit-any
     const actorOf = (ctx: any) => ctx?.adminUserId ?? ctx?.auth?.userId ?? "master";
 
-    /** Customers holding a license in force on an app's plan: who a plan change reaches. */
-    const affected = async (app: string, plan: string): Promise<number> => {
-      const rows = await db.find(LICENSE_CLASS, { app, plan, status: "active" }, {
-        limit: 100_000,
-      }) as License[];
-      return new Set(rows.filter((l) => inForce(l)).map((l) => l.tenantId)).size;
-    };
+    /**
+     * Active licenses on an app's plan, counted by the database: who a plan change reaches. It may include some that
+     * have not started or have expired; a customer has one license per app.
+     */
+    const affected = async (app: string, plan: string): Promise<number> =>
+      typeof db.count === "function"
+        ? await db.count(LICENSE_CLASS, { app, plan, status: "active" })
+        : (await db.find(LICENSE_CLASS, { app, plan, status: "active" }, { limit: 10_000 }))
+          .length;
+    /** What an audit line shows of a license: never more than these fields. */
+    const shown = (l: Partial<License> | null | undefined) =>
+      l
+        ? {
+          plan: l.plan ?? null,
+          limits: l.limits ?? {},
+          unlimited: !!l.unlimited,
+          status: l.status ?? null,
+          startsAt: l.startsAt ?? null,
+          expiresAt: l.expiresAt ?? null,
+        }
+        : null;
 
     const forget = async (tenantId?: string, app?: string) => {
       if (tenantId && app) cache.delete(`${tenantId}\0${app}`);
@@ -479,8 +589,16 @@ export const LicensesTrait = createTraitDescriptor({
       return { ...after, before: before.override };
     };
 
-    /** Creates or changes a customer's license of an app (the newest one); the license as stored. */
-    const set = async (tenantId: string, app: string, patch: LicensePatch, by = "master") => {
+    /**
+     * Creates or changes a customer's license of an app (the newest one); the license as stored. `by` is who asked
+     * (audited, with `fn`, the calling function); lifting a cap needs `allowLift`, as `plans:manage` does in `/admin`.
+     */
+    const set = async (tenantId: string, app: string, patch: LicensePatch, opts: SetOptions) => {
+      if (!opts || typeof opts.by !== "string" || !opts.by) {
+        throw new Error(
+          "Zen.Licenses.set: { by } is required: who asks for the change, for the audit.",
+        );
+      }
       const why = validate({ ...patch, tenantId, app }, true);
       if (why) throw new Error(`Zen.Licenses.set: ${why}`);
       const rows = (await db.find(LICENSE_CLASS, { tenantId, app }, { limit: 50 })).map(
@@ -488,6 +606,11 @@ export const LicensesTrait = createTraitDescriptor({
       ) as License[];
       const existing = rows.find((l) => inForce(l)) ??
         rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
+      if (!opts.allowLift && grantsUnlimited(patch, existing ?? null, apps.get(app))) {
+        throw new Error(
+          "Zen.Licenses.set: this lifts a cap (unlimited, null, or above every declared plan): pass { allowLift: true } after checking who asks.",
+        );
+      }
       const dates = (k: "startsAt" | "expiresAt") =>
         patch[k] === undefined
           ? {}
@@ -516,12 +639,13 @@ export const LicensesTrait = createTraitDescriptor({
         const created = await db.create(LICENSE_CLASS, license);
         out = { ...license, objectId: created?.objectId };
       }
-      if (patch.unlimited !== undefined && patch.unlimited !== !!existing?.unlimited) {
-        audit(patch.unlimited ? "licenses.unlimited" : "licenses.limited", {
-          "user.id": by,
-          "zenith.license": { id: out.objectId, tenantId, app },
-        });
-      }
+      audit("licenses.set", {
+        "user.id": opts.by,
+        "zenith.function": opts.fn ?? null,
+        "zenith.license": { id: out.objectId, tenantId, app },
+        "zenith.before": shown(existing),
+        "zenith.after": shown(out),
+      });
       await forget(tenantId, app);
       return out;
     };
@@ -693,12 +817,12 @@ export const LicensesTrait = createTraitDescriptor({
             createdAt: new Date().toISOString(),
           };
           const created = await db.create(LICENSE_CLASS, license);
-          if (license.unlimited) {
-            audit("licenses.unlimited", {
-              "user.id": actorOf(ctx),
-              "zenith.license": { id: created?.objectId, tenantId: b.tenantId, app: b.app },
-            });
-          }
+          audit(license.unlimited ? "licenses.unlimited" : "licenses.create", {
+            "user.id": actorOf(ctx),
+            "zenith.license": { id: created?.objectId, tenantId: b.tenantId, app: b.app },
+            "zenith.before": null,
+            "zenith.after": shown(license),
+          });
           await forget(b.tenantId, b.app);
           return json({ ...license, objectId: created?.objectId }, 201);
         },
@@ -730,18 +854,23 @@ export const LicensesTrait = createTraitDescriptor({
             if (b[k] !== undefined) patch[k] = b[k] === null ? null : new Date(b[k]).toISOString();
           }
           await db.update(LICENSE_CLASS, ctx.params.id, patch);
-          if (b.unlimited !== undefined && b.unlimited !== !!existing.unlimited) {
-            audit(b.unlimited ? "licenses.unlimited" : "licenses.limited", {
+          const after = strip(await db.read(LICENSE_CLASS, ctx.params.id));
+          const flipped = b.unlimited !== undefined && b.unlimited !== !!existing.unlimited;
+          audit(
+            flipped ? (b.unlimited ? "licenses.unlimited" : "licenses.limited") : "licenses.update",
+            {
               "user.id": actorOf(ctx),
               "zenith.license": {
                 id: ctx.params.id,
                 tenantId: existing.tenantId,
                 app: existing.app,
               },
-            });
-          }
+              "zenith.before": shown(existing),
+              "zenith.after": shown(after),
+            },
+          );
           await forget(existing.tenantId, existing.app);
-          return json(strip(await db.read(LICENSE_CLASS, ctx.params.id)));
+          return json(after);
         },
       },
       {

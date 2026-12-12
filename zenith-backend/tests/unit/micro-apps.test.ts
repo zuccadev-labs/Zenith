@@ -44,7 +44,12 @@ async function engine(opts: { metering?: boolean; licenses?: boolean } = {}) {
   Object.assign(traits, (McpTrait as any).create({ traits }));
   const router = quiet(() => buildDynamicRouter({ traits }));
   const dispatch = router.dispatch();
-  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const ctxStep = extractContext({
+    configMasterKey: "test-master-key",
+    apiKeyManager: keys,
+    audit: false,
+    appId: APP,
+  });
   /** A request through extractContext and the router, as the server runs it. */
   const call = async (
     method: string,
@@ -109,7 +114,12 @@ Deno.test("customers: a key's tenant fixes ctx.tenantId; a header naming another
   const e = await engine();
   await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
   const k = await e.tenantKey("acme", ["functions:invoke"]);
-  const step = extractContext({ apiKeyManager: e.keys, audit: false, appId: APP });
+  const step = extractContext({
+    configMasterKey: "test-master-key",
+    apiKeyManager: e.keys,
+    audit: false,
+    appId: APP,
+  });
   const req = (h: Record<string, string>) => {
     const r = new Request("http://localhost/x", {
       headers: { "X-Parse-Application-Id": APP, ...h },
@@ -561,7 +571,12 @@ Deno.test("mcp clients send only Authorization: the key names the app; MCP route
   const router = quiet(() => buildDynamicRouter({ traits: e.traits }));
   const handler = createRequestHandler(
     [
-      extractContext({ apiKeyManager: e.keys, audit: false, appId: APP }),
+      extractContext({
+        configMasterKey: "test-master-key",
+        apiKeyManager: e.keys,
+        audit: false,
+        appId: APP,
+      }),
       validateAppId(APP, (req) => router.appIdOptional(req.method, new URL(req.url).pathname)),
     ],
     router.dispatch(),

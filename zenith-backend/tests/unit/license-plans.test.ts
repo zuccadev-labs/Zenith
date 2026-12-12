@@ -22,6 +22,7 @@ import {
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { AdminTrait } from "../../src/traits/admin/admin.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { grants } from "../../src/security/permissions.ts";
 import { Zen, ZENITH_ENGINE } from "../../src/core/cloud.ts";
 import { fakeDb } from "./_fake_db.ts";
 
@@ -59,7 +60,12 @@ async function engine(opts: { cache?: unknown; safetyRps?: number } = {}) {
   const router = buildDynamicRouter({ traits });
   console.log = log;
   const dispatch = router.dispatch();
-  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const ctxStep = extractContext({
+    configMasterKey: "test-master-key",
+    apiKeyManager: keys,
+    audit: false,
+    appId: APP,
+  });
   const call = async (
     method: string,
     path: string,
@@ -92,6 +98,7 @@ async function engine(opts: { cache?: unknown; safetyRps?: number } = {}) {
 }
 
 const MASTER = { ctx: { masterKey: true } };
+const BY = { by: "test", fn: "license_test" };
 const bearer = (k: string) => ({ Authorization: `Bearer ${k}` });
 
 function defineMemory() {
@@ -337,16 +344,20 @@ Deno.test("Zen.Licenses: effective, plans, set and invalidate, as the server", a
   ZENITH_ENGINE.current = e.traits as never;
   try {
     assertEquals(await Zen.Licenses.effective("acme", "memory"), null);
-    await assertRejects(() => Zen.Licenses.set("acme", "memory", {}), Error, "plan is required");
     await assertRejects(
-      () => Zen.Licenses.set("acme", "memory", { plan: "starter", limits: { maxRecords: -1 } }),
+      () => Zen.Licenses.set("acme", "memory", {}, BY),
+      Error,
+      "plan is required",
+    );
+    await assertRejects(
+      () => Zen.Licenses.set("acme", "memory", { plan: "starter", limits: { maxRecords: -1 } }, BY),
       Error,
       "limits.maxRecords",
     );
-    await Zen.Licenses.set("acme", "memory", { plan: "starter", limits: { maxRecords: 20 } });
-    assertEquals((await Zen.Licenses.effective("acme", "memory"))?.limits.maxRecords, 20);
+    await Zen.Licenses.set("acme", "memory", { plan: "starter", limits: { maxRecords: 8 } }, BY);
+    assertEquals((await Zen.Licenses.effective("acme", "memory"))?.limits.maxRecords, 8);
     // The same license changes; no second row.
-    await Zen.Licenses.set("acme", "memory", { plan: "pro" });
+    await Zen.Licenses.set("acme", "memory", { plan: "pro" }, BY);
     assertEquals((await e.db.find("_License", { tenantId: "acme" })).length, 1);
     assertEquals((await Zen.Licenses.effective("acme", "memory"))?.plan, "pro");
     assertEquals((await Zen.Licenses.plans("memory")).starter.maxRecords, 10);
@@ -467,4 +478,268 @@ Deno.test("admin: plans need plans:manage; licenses:manage moves numbers but nev
   assertEquals(grantsUnlimited({ limits: { a: 1 } }), false);
   assertEquals(grantsUnlimited({ unlimited: false }), false);
   assertEquals(grantsUnlimited({ limits: { a: null } }), true);
+});
+
+// ── Review of #67 ────────────────────────────────────────────────────────────
+
+function defineRich() {
+  MICRO_APPS.clear();
+  ZenApps.define({
+    id: "memory",
+    functions: "memory_",
+    plans: {
+      starter: { requestsPerMonth: 1000, maxKeys: 2, maxRecords: 10, feature_snapshots: 0 },
+      pro: { requestsPerMonth: 100_000, maxKeys: 10, feature_snapshots: 1, tier: "gold" },
+    },
+    limitsSchema: { maxRecords: { label: "Recuerdos", min: 1 } },
+  });
+}
+
+Deno.test("review: a license needs a declared plan (own keys only), on POST, PUT and Zen.Licenses.set", async () => {
+  defineRich();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  for (const plan of ["ghost", "constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    const r = await e.call("POST", "/licenses", {
+      ...MASTER,
+      body: { tenantId: "acme", app: "memory", plan },
+    });
+    assertEquals(r.status, 400, plan);
+    assertStringIncludes((await r.json()).error, "declared plans");
+  }
+  const ok = await logged(() =>
+    e.call("POST", "/licenses", {
+      ...MASTER,
+      body: { tenantId: "acme", app: "memory", plan: "starter" },
+    })
+  );
+  const id = (await ok.value.json()).objectId;
+  for (const plan of ["constructor", "ghost"]) {
+    const r = await e.call("PUT", `/licenses/${id}`, { ...MASTER, body: { plan } });
+    assertEquals(r.status, 400, plan);
+  }
+  const before = ZENITH_ENGINE.current;
+  ZENITH_ENGINE.current = e.traits as never;
+  try {
+    for (const plan of ["ghost", "constructor", "__proto__", "toString"]) {
+      await assertRejects(
+        () => Zen.Licenses.set("acme", "memory", { plan }, BY),
+        Error,
+        "declared plans",
+      );
+    }
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
+});
+
+Deno.test("review: limits are finite numbers when they cap; other keys only if the app declares them", async () => {
+  defineRich();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const post = (limits: Record<string, unknown>) =>
+    e.call("POST", "/licenses", {
+      ...MASTER,
+      body: { tenantId: "acme", app: "memory", plan: "starter", limits },
+    });
+  for (
+    const limits of [
+      { maxRecords: "lots" },
+      { maxWidgets: "many" },
+      { requestsPerDay: true },
+      { feature_snapshots: "yes" },
+      { somethingElse: 1 },
+      { "bad-key": 1 },
+    ]
+  ) {
+    assertEquals((await post(limits)).status, 400, JSON.stringify(limits));
+  }
+  // Declared by a plan (tier), a number for a cap, a feature flag the plans name.
+  for (const limits of [{ tier: "silver" }, { maxWidgets: 3 }, { feature_snapshots: 1 }]) {
+    assertEquals((await logged(() => post(limits))).value.status, 201, JSON.stringify(limits));
+  }
+});
+
+Deno.test("review: a number above every declared plan's, or above the ceiling, lifts a cap", () => {
+  defineRich();
+  const memory = MICRO_APPS.get("memory");
+  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 100_000 } }), false);
+  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 100_001 } }), true);
+  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 1e300 } }), true);
+  assertEquals(grantsUnlimited({ limits: { maxWidgets: 1e9 } }, null, memory), false);
+  assertEquals(grantsUnlimited({ limits: { maxWidgets: 1e9 + 1 } }, null, memory), true);
+  // What the license already has may stay.
+  assertEquals(
+    grantsUnlimited({ limits: { requestsPerMonth: 5e6 } }, {
+      app: "memory",
+      status: "active",
+      limits: { requestsPerMonth: 5e6 },
+    }),
+    false,
+  );
+  assertEquals(grantsUnlimited({ limits: { tier: "platinum" } }, null, memory), false);
+});
+
+Deno.test("review: admin with licenses:manage cannot lift through a huge number; *:manage never gives plans:manage", async () => {
+  defineRich();
+  assertEquals(grants("*:manage", "plans:manage"), false);
+  assertEquals(grants("*", "plans:manage"), true);
+  assertEquals(grants("plans:*", "plans:manage"), true);
+  assertEquals(grants("*:manage", "licenses:manage"), true);
+  const echo = () => Promise.resolve(Response.json({ ok: true }));
+  const traits: Record<string, unknown> = {
+    "licenses-routes": [
+      { method: "POST", path: "/licenses", handler: echo },
+      { method: "PUT", path: "/plans/:app/:plan", handler: echo },
+    ],
+    permissions: {
+      of: (roles: string[]) =>
+        Promise.resolve(
+          roles.includes("billing")
+            ? ["licenses:*"]
+            : roles.includes("managers")
+            ? ["*:manage", "*:read"]
+            : [],
+        ),
+    },
+  };
+  const caps = (AdminTrait as any).create({ traits });
+  const router = new ZenithRouter();
+  for (const r of caps["admin-routes"]) router.on(r.method, r.path, r.handler, r.access, r.scope);
+  const dispatch = router.dispatch();
+  const call = async (role: string, method: string, path: string, body?: unknown) =>
+    (await dispatch(
+      new Request(`http://api.test${path}`, {
+        method,
+        ...(body
+          ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
+          : {}),
+      }),
+      { appId: "a", auth: { userId: role, roles: [role] }, clientIp: "203.0.113.5" } as never,
+    ).catch((e) => Response.json({}, { status: (e as ZenithError).httpStatus }))).status;
+  const lic = (limits: Record<string, unknown>) => ({
+    tenantId: "a",
+    app: "memory",
+    plan: "starter",
+    limits,
+  });
+  const { value } = await logged(async () => [
+    await call("billing", "POST", "/admin/licenses", lic({ requestsPerMonth: 1e300 })),
+    await call("billing", "POST", "/admin/licenses", lic({ requestsPerMonth: 50_000 })),
+    await call("managers", "PUT", "/admin/plans/memory/starter", { limits: { maxKeys: 3 } }),
+    await call("managers", "POST", "/admin/licenses", lic({ maxKeys: null })),
+  ]);
+  assertEquals(value, [403, 200, 403, 403]);
+});
+
+Deno.test("review: unlimited nulls the caps only; feature flags and the app's other keys stay", async () => {
+  defineRich();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  await logged(() =>
+    e.call("POST", "/licenses", {
+      ...MASTER,
+      body: { tenantId: "acme", app: "memory", plan: "pro", unlimited: true },
+    })
+  );
+  const l = e.traits.licenses.effective(await e.traits.licenses.current("acme", "memory"));
+  assertEquals(l.limits.feature_snapshots, 1, "a flag of 1 still grants the feature");
+  assertEquals(l.limits.tier, "gold");
+  assertEquals(l.limits.maxKeys, null);
+  assertEquals(l.limits.maxRecords, null);
+  assertEquals(l.limits.requestsPerSecond, null);
+});
+
+Deno.test("review: bringing back a revoked or expired license that lifts caps is a new lift", () => {
+  defineRich();
+  const revoked = { app: "memory", status: "revoked" as const, unlimited: true };
+  assertEquals(grantsUnlimited({ status: "active" }, revoked), true);
+  assertEquals(grantsUnlimited({ status: "active", unlimited: false }, revoked), false);
+  const expired = {
+    app: "memory",
+    status: "active" as const,
+    limits: { maxKeys: null },
+    expiresAt: "2020-01-01T00:00:00.000Z",
+  };
+  assertEquals(grantsUnlimited({ expiresAt: null }, expired), true);
+  assertEquals(grantsUnlimited({ expiresAt: null, limits: { maxKeys: 5 } }, expired), false);
+  const big = { app: "memory", status: "revoked" as const, limits: { requestsPerMonth: 9e9 } };
+  assertEquals(grantsUnlimited({ status: "active" }, big), true);
+  // In force: what it already lifts may stay while the status or dates change.
+  assertEquals(
+    grantsUnlimited({ expiresAt: "2099-01-01" }, { ...revoked, status: "active" }),
+    false,
+  );
+});
+
+Deno.test("review: Zen.Licenses.set needs { by }, refuses lifts without allowLift and audits before and after", async () => {
+  defineRich();
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const before = ZENITH_ENGINE.current;
+  ZENITH_ENGINE.current = e.traits as never;
+  try {
+    await assertRejects(
+      () => Zen.Licenses.set("acme", "memory", { plan: "starter" }, undefined as never),
+      Error,
+      "{ by }",
+    );
+    await logged(() => Zen.Licenses.set("acme", "memory", { plan: "starter" }, BY));
+    for (
+      const patch of [{ unlimited: true }, { limits: { maxKeys: null } }, {
+        limits: { requestsPerMonth: 1e12 },
+      }]
+    ) {
+      await assertRejects(
+        () => Zen.Licenses.set("acme", "memory", patch, BY),
+        Error,
+        "allowLift",
+        JSON.stringify(patch),
+      );
+    }
+    const { lines } = await logged(() =>
+      Zen.Licenses.set("acme", "memory", { unlimited: true }, { ...BY, allowLift: true })
+    );
+    const line = lines.find((l) => l["event.action"] === "licenses.set");
+    assertEquals(line["user.id"], "test");
+    assertEquals(line["zenith.function"], "license_test");
+    assertEquals(line["zenith.before"].unlimited, false);
+    assertEquals(line["zenith.after"].unlimited, true);
+    assertEquals(line["zenith.after"].plan, "starter");
+  } finally {
+    ZENITH_ENGINE.current = before;
+  }
+  // The routes audit before and after too.
+  const [row] = await e.db.find("_License", { tenantId: "acme" });
+  const { lines } = await logged(() =>
+    e.call("PUT", `/licenses/${row.objectId}`, {
+      ctx: { masterKey: true, adminUserId: "boss" },
+      body: { plan: "pro", limits: { maxKeys: 7 } },
+    })
+  );
+  const upd = lines.find((l) => l["event.action"] === "licenses.update");
+  assertEquals(upd["user.id"], "boss");
+  assertEquals(upd["zenith.before"].plan, "starter");
+  assertEquals(upd["zenith.after"].plan, "pro");
+  assertEquals(upd["zenith.after"].limits, { maxKeys: 7 });
+});
+
+Deno.test("review: the safety cap's local windows are swept once finished", async () => {
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "memory", functions: "memory_", plans: { free: {} } });
+  const e = await engine({ safetyRps: 50 });
+  e.traits.cloud.define("memory_ping", () => "pong", { requireUser: true });
+  for (const t of ["a1", "a2", "a3"]) {
+    await e.traits.tenant.createTenant({ tenantId: t, name: t });
+    await logged(() =>
+      e.call("POST", "/licenses", { ...MASTER, body: { tenantId: t, app: "memory", plan: "free" } })
+    );
+    const k = await e.tenantKey(t, ["functions:invoke"]);
+    await e.call("POST", "/functions/memory_ping", { headers: bearer(k), body: {} });
+  }
+  assertEquals(e.traits.metering.localWindowCount(), 3);
+  await new Promise((r) => setTimeout(r, 1_050));
+  e.traits.metering.sweepLocal();
+  assertEquals(e.traits.metering.localWindowCount(), 0);
+  await e.traits.metering.stopBackground();
 });

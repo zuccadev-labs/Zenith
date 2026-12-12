@@ -95,9 +95,16 @@ export const BASE_ROLES: ReadonlyArray<
 
 const PERMISSION = /^(\*|\*:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*:(\*|[a-z][a-z0-9-]*))$/;
 
+/**
+ * Permissions only `*` (superadmin), the exact name or their own namespace (`plans:*`) give: a pattern like
+ * `*:manage` does not, so a role that manages everything else does not lift caps.
+ */
+export const EXPLICIT_PERMISSIONS: ReadonlySet<string> = new Set(["plans:manage"]);
+
 /** Whether `granted` (one permission or pattern) gives `wanted`. */
 export function grants(granted: string, wanted: string): boolean {
   if (granted === "*" || granted === wanted) return true;
+  if (EXPLICIT_PERMISSIONS.has(wanted) && granted.startsWith("*:")) return false;
   const [gNs, gAct] = granted.split(":");
   const [wNs, wAct] = wanted.split(":");
   return (gAct === "*" && gNs === wNs) || (gNs === "*" && gAct === wAct);

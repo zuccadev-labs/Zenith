@@ -262,17 +262,29 @@ export const MeteringTrait = createTraitDescriptor({
       return ++w.n;
     };
 
-    /** Fixed windows counted in this process: the safety cap, and quotas when there is no ratelimit store. */
-    const localWindows = new Map<string, { start: number; n: number }>();
+    /**
+     * Fixed windows counted in this process: the safety cap, and quotas when there is no ratelimit store. Monotonic
+     * time (performance.now), O(1) per hit; finished windows are swept every few seconds by an unref'd timer.
+     */
+    const localWindows = new Map<string, { start: number; ms: number; n: number }>();
+    let sweeper: ReturnType<typeof setInterval> | undefined;
+    const sweepLocal = () => {
+      const now = performance.now();
+      for (const [k, w] of localWindows) if (now - w.start >= w.ms) localWindows.delete(k);
+      if (!localWindows.size && sweeper !== undefined) {
+        clearInterval(sweeper);
+        sweeper = undefined;
+      }
+    };
     const localHit = (key: string, windowMs: number): number => {
-      const now = cfg.now();
+      const now = performance.now();
       const w = localWindows.get(key);
       if (w && now - w.start < windowMs) return ++w.n;
-      // Drop finished windows now and then, so customers that went quiet do not stay in memory.
-      if (localWindows.size > 10_000) {
-        for (const [k, v] of localWindows) if (now - v.start >= 60_000) localWindows.delete(k);
+      localWindows.set(key, { start: now, ms: windowMs, n: 1 });
+      if (sweeper === undefined) {
+        sweeper = setInterval(sweepLocal, 5_000);
+        Deno.unrefTimer(sweeper);
       }
-      localWindows.set(key, { start: now, n: 1 });
       return 1;
     };
 
@@ -546,9 +558,15 @@ export const MeteringTrait = createTraitDescriptor({
           timer = t;
         }
       },
+      /** Windows the safety cap and local quotas hold now (tests, diagnostics). */
+      localWindowCount: () => localWindows.size,
+      /** Drops finished local windows now, as the timer does. */
+      sweepLocal,
       stopBackground: async () => {
         if (timer !== undefined) clearInterval(timer);
         timer = undefined;
+        if (sweeper !== undefined) clearInterval(sweeper);
+        sweeper = undefined;
         await flush();
       },
     };

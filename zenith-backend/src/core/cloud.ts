@@ -2433,11 +2433,24 @@ interface LicensesPiece {
     tenantId: string,
     app: string,
     patch: ZenLicensePatch,
-    by?: string,
+    opts: ZenLicenseSetOptions,
   ): Promise<Record<string, unknown>>;
   invalidate(tenantId?: string, app?: string): Promise<void>;
 }
 const licensesPiece = (api: string) => enginePiece<LicensesPiece>(api, "licenses", "licenses");
+
+/** Who asks `Zen.Licenses.set` for a change (audited), and whether it may lift a cap. */
+export interface ZenLicenseSetOptions {
+  /** Who asks: a user id, a job name… Required. */
+  by: string;
+  /** The calling function's name, for the audit. */
+  fn?: string;
+  /**
+   * Needed to lift a cap: `unlimited: true`, a limit set to `null`, or a number above every declared plan's. Check
+   * who asks first (only a superadmin should).
+   */
+  allowLift?: boolean;
+}
 
 /** What `Zen.Licenses.set` changes: any of these fields; `null` dates remove them. */
 export interface ZenLicensePatch {
@@ -2456,8 +2469,9 @@ export interface ZenLicensePatch {
  * - `effective(tenantId, app)`: the license in force with its effective limits (declared plan, the operator's
  *   override, the license's own; `null` = no limit), or null. Cached for 30 s, as the gate reads it.
  * - `plans(app)`: the app's plans as they read now, overrides applied.
- * - `set(tenantId, app, patch)`: changes the customer's license of the app (the one in force, else the newest), or
- *   creates it (then `plan` is required). Runs as the server: whoever calls it checks who may.
+ * - `set(tenantId, app, patch, { by, fn?, allowLift? })`: changes the customer's license of the app (the one in
+ *   force, else the newest), or creates it (then `plan` is required, and a declared one). Runs as the server: whoever
+ *   calls it checks who may. Audited with before and after; lifting a cap throws without `allowLift`.
  * - `invalidate(tenantId?, app?)`: drops cached licenses here and, with `REDIS_URI`, in every replica.
  *
  * @example
@@ -2472,8 +2486,18 @@ export const ZenLicenses = {
   },
   plans: (app: string): Promise<Record<string, Record<string, unknown>>> =>
     licensesPiece("Zen.Licenses.plans").plans(app),
-  set: (tenantId: string, app: string, patch: ZenLicensePatch): Promise<Record<string, unknown>> =>
-    licensesPiece("Zen.Licenses.set").set(tenantId, app, patch, "cloud"),
+  set: (
+    tenantId: string,
+    app: string,
+    patch: ZenLicensePatch,
+    opts: ZenLicenseSetOptions,
+  ): Promise<Record<string, unknown>> => {
+    const store = zenithContext.getStore();
+    return licensesPiece("Zen.Licenses.set").set(tenantId, app, patch, {
+      ...opts,
+      fn: opts?.fn ?? store?.job ?? store?.microApp,
+    });
+  },
   invalidate: (tenantId?: string, app?: string): Promise<void> =>
     licensesPiece("Zen.Licenses.invalidate").invalidate(tenantId, app),
 };
