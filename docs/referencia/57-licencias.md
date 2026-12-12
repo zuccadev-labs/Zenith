@@ -21,6 +21,9 @@ Pieza opcional: estas rutas se montan con `features.licenses: true` en `zen.conf
 | [Crea una licencia](#post-licenses)                                | `POST /licenses`             | Master  |
 | [Cambia una licencia](#put-licenses-id)                            | `PUT /licenses/{id}`         | Master  |
 | [Lista las micro-apps declaradas y sus planes](#get-licenses-apps) | `GET /licenses/apps`         | Master  |
+| [Lee un plan](#get-plans-app-plan)                                 | `GET /plans/{app}/{plan}`    | Master  |
+| [Cambia los límites de un plan](#put-plans-app-plan)               | `PUT /plans/{app}/{plan}`    | Master  |
+| [Devuelve un plan a lo declarado](#delete-plans-app-plan)          | `DELETE /plans/{app}/{plan}` | Master  |
 | [Licencias de un cliente](#get-t-tenantid-licenses)                | `GET /t/{tenantId}/licenses` | Pública |
 
 ## Lista las licencias {#get-licenses}
@@ -57,7 +60,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-tenantId, app, plan, y opcionalmente limits, status, startsAt y expiresAt.
+tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.
 
 La especificación no describe el cuerpo.
 
@@ -82,7 +85,7 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-plan, limits, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.
+plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.
 
 **Parámetros**
 
@@ -113,6 +116,8 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
+Con limitsSchema (los límites que se pueden fijar), plans (con los cambios del operador), declaredPlans y overrides.
+
 **Respuestas**
 
 - `200`: correcto.
@@ -120,6 +125,96 @@ La master key solo se acepta desde localhost.
 
 ```bash
 curl "http://localhost:1337/licenses/apps" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Lee un plan {#get-plans-app-plan}
+
+`GET /plans/{app}/{plan}`
+
+**Acceso:** master key.
+
+Lee un plan: declarado, cambio del operador, efectivo y clientes afectados
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/plans/<app>/<plan>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia los límites de un plan {#put-plans-app-plan}
+
+`PUT /plans/{app}/{plan}`
+
+**Acceso:** master key.
+
+`{ limits }`: por límite, un número o null (sin límite); el que falta hereda lo declarado. Sustituye el cambio anterior entero y alcanza a todos los clientes del plan en 30 s como mucho.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/plans/<app>/<plan>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Devuelve un plan a lo declarado {#delete-plans-app-plan}
+
+`DELETE /plans/{app}/{plan}`
+
+**Acceso:** master key.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

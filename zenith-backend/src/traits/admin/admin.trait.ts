@@ -8,8 +8,10 @@
  *
  * - **Who.** A user session (API keys are refused: the routes are `user` without a scope) holding the permission
  *   each route needs (RBAC, security/permissions.ts): `tenants:read`/`tenants:manage`, `licenses:read`/
- *   `licenses:manage`, `usage:read`, `users:read`, `roles:read`/`roles:manage`. `superadmin` holds them all, and so
- *   does `admin.role` if it is set to another role.
+ *   `licenses:manage`, `plans:manage`, `usage:read`, `users:read`, `roles:read`/`roles:manage`. `superadmin` holds
+ *   them all, and so does `admin.role` if it is set to another role. `plans:manage` (no base role but superadmin
+ *   holds it) changes plans and is also what a license body that lifts a limit needs (`unlimited: true`, or a limit
+ *   set to `null`): `licenses:manage` only moves numbers.
  * - **From where.** `admin.allowedIps`, when set, limits the callers' addresses (the pipeline's client address, so
  *   behind `trustedProxies` the real client).
  * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers and their members, licenses and the micro-app
@@ -36,6 +38,7 @@ import {
   validPermissions,
 } from "../../security/permissions.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
+import { grantsUnlimited } from "../licenses/licenses.trait.ts";
 
 export interface AdminConfig {
   /** A `_Role` whose holders get every permission in `/admin`, besides `superadmin`. Default `superadmin`. */
@@ -123,6 +126,24 @@ export const ADMIN_ROUTES: Array<
   },
   {
     method: "GET",
+    path: "/admin/plans/:app/:plan",
+    summary: "Lee un plan: declarado, cambio del operador, efectivo y clientes afectados",
+    target: { capability: "licenses-routes", method: "GET", path: "/plans/:app/:plan" },
+  },
+  {
+    method: "PUT",
+    path: "/admin/plans/:app/:plan",
+    summary: "Cambia los límites de un plan",
+    target: { capability: "licenses-routes", method: "PUT", path: "/plans/:app/:plan" },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/plans/:app/:plan",
+    summary: "Devuelve un plan a lo declarado",
+    target: { capability: "licenses-routes", method: "DELETE", path: "/plans/:app/:plan" },
+  },
+  {
+    method: "GET",
     path: "/admin/usage",
     summary: "Consumo por cliente y micro-app",
     target: { capability: "metering-routes", method: "GET", path: "/metering/usage" },
@@ -170,7 +191,8 @@ export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
     case "tenant-routes":
       return read ? "tenants:read" : "tenants:manage";
     case "licenses-routes":
-      return read ? "licenses:read" : "licenses:manage";
+      if (read) return "licenses:read";
+      return r.target.path.startsWith("/plans/") ? "plans:manage" : "licenses:manage";
     case "metering-routes":
       return "usage:read";
     default:
@@ -255,7 +277,20 @@ export const AdminTrait = createTraitDescriptor({
       handler: async (req: Request, ctx: any) => {
         let userId: string;
         try {
-          userId = (await check(ctx, permissionOf(r))).userId;
+          const { userId: who, held } = await check(ctx, permissionOf(r));
+          userId = who;
+          // An unlimited license, or a limit lifted with null, is plans:manage's, not licenses:manage's.
+          if (
+            r.target.capability === "licenses-routes" && r.method !== "GET" &&
+            r.target.path.startsWith("/licenses") && !can(held, "plans:manage") &&
+            grantsUnlimited(await req.clone().json().catch(() => null))
+          ) {
+            throw deny(
+              403,
+              ZenithErrorCode.OPERATION_FORBIDDEN,
+              "The permission plans:manage is required to lift a limit (unlimited or null).",
+            );
+          }
         } catch (e) {
           audit({
             "event.action": "admin.denied",

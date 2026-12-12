@@ -11,15 +11,27 @@
  *   access passes. It leaves `ctx.microApp` and `ctx.license` (plan and effective limits) for metering and Cloud
  *   Code (`request.license`), and translates the user's `principal.tenantRole` with the app's `tenantRoles`
  *   (the stored role stays in `principal.tenantRoleRaw`).
- * - **Quotas:** with the metering piece on, `requestsPerMonth` and `requestsPerMinute` of the license are enforced
- *   there. Other limits (`maxRecords`, `maxBytes`…) are the micro-app's to apply, reading `request.license`.
- * - **Keys:** a customer's cap on active keys is the largest `maxKeys` of its active licenses.
+ * - **Quotas:** with the metering piece on, `requestsPerMonth`, `requestsPerMinute` and `requestsPerSecond` of the
+ *   license are enforced there. Other limits (`maxRecords`, `maxBytes`…) are the micro-app's to apply, reading
+ *   `request.license`.
+ * - **Keys:** a customer's cap on active keys is the largest `maxKeys` of its active licenses; a license in force
+ *   whose `maxKeys` is `null` (unlimited) lifts it.
+ * - **Plan overrides** (`_PlanOverride`, `PUT /plans/:app/:plan`): the operator changes a declared plan's limits
+ *   without a deploy, field by field: a number replaces the plan's, `null` lifts the cap, an absent field inherits
+ *   the declaration. Effective limits: the declared plan, then the override, then the license's own `limits`.
+ * - **Unlimited licenses** (`unlimited: true`): every numeric limit of the app reads `null`. Usage is still
+ *   recorded, and the engine's per-customer safety cap (metering, `ZENITH_TENANT_SAFETY_RPS`) still applies.
+ * - **Caches:** a license and the overrides are read at most every 30 s per process, and a write clears this
+ *   process's copy at once. With an external cache (`REDIS_URI`), a write also bumps a generation there that every
+ *   replica checks every 2 s, so the others follow within that.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
 import {
   type LicenseLimits,
+  type LimitSpec,
+  limitsSchemaOf,
   MICRO_APPS,
   type MicroApp,
   pathUnder,
@@ -29,6 +41,21 @@ import {
 export type { LicenseLimits, MicroApp };
 
 export const LICENSE_CLASS = "_License";
+/** An operator's change to a declared plan: `{ app, plan, limits, updatedBy }`. */
+export const PLAN_OVERRIDE_CLASS = "_PlanOverride";
+
+/** The shared-cache key whose value changes on every write of a license or a plan (cross-replica invalidation). */
+export const LICENSES_GENERATION_KEY = "zenith:licenses:generation";
+
+/** A plan override: per limit, a number, or `null` for no limit. */
+export interface PlanOverride {
+  objectId?: string;
+  app: string;
+  plan: string;
+  limits: Record<string, number | null>;
+  updatedAt?: string;
+  updatedBy?: string;
+}
 
 export interface License {
   objectId?: string;
@@ -36,6 +63,8 @@ export interface License {
   app: string;
   plan: string;
   limits?: LicenseLimits;
+  /** Every numeric limit lifted (`null`). Usage is still recorded; the engine's safety cap still applies. */
+  unlimited?: boolean;
   status: "active" | "suspended" | "revoked";
   startsAt?: string;
   expiresAt?: string;
@@ -48,10 +77,49 @@ export interface EffectiveLicense {
   plan: string;
   status: License["status"];
   limits: LicenseLimits;
+  /** Present, and true, on an unlimited license. */
+  unlimited?: true;
   expiresAt?: string;
 }
 
+/** What `Zen.Licenses.set` changes in a customer's license of an app. */
+export interface LicensePatch {
+  plan?: string;
+  limits?: LicenseLimits;
+  unlimited?: boolean;
+  status?: License["status"];
+  startsAt?: string | null;
+  expiresAt?: string | null;
+}
+
 const CACHE_MS = 30_000;
+/** How often a replica checks the shared generation, with an external cache. */
+const GENERATION_CHECK_MS = 2_000;
+
+/**
+ * Whether a license body lifts a cap: `unlimited: true` or a limit set to `null`. Only `plans:manage` may send that
+ * through `/admin` (admin.trait.ts).
+ */
+export function grantsUnlimited(b: unknown): boolean {
+  if (!b || typeof b !== "object") return false;
+  const body = b as { unlimited?: unknown; limits?: unknown };
+  if (body.unlimited === true) return true;
+  const l = body.limits;
+  return !!l && typeof l === "object" && Object.values(l).some((v) => v === null);
+}
+
+/** Why a limit's value is wrong for its spec, or null: a non-negative number (an integer unless said), or null. */
+function limitProblem(key: string, v: unknown, spec?: LimitSpec): string | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    return `limits.${key}: a number, or null for no limit.`;
+  }
+  if (v < (spec?.min ?? 0)) return `limits.${key}: at least ${spec?.min ?? 0}.`;
+  if ((spec?.type ?? "integer") === "integer" && !Number.isInteger(v)) {
+    return `limits.${key}: a whole number.`;
+  }
+  return null;
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -70,7 +138,7 @@ export function inForce(l: License, now = Date.now()): boolean {
  * @barrits-summary ZenithLicenses
  * @barrits-provides licenses, licenses-gate, licenses-routes
  * @barrits-consumes db
- * @barrits-tags uses:tenant, uses:metering
+ * @barrits-tags uses:tenant, uses:metering, uses:cache
  * @barrits-state apps
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -80,7 +148,7 @@ export const LicensesTrait = createTraitDescriptor({
   provides: ["licenses", "licenses-gate", "licenses-routes"],
   consumes: ["db"],
   // Customers come from keys that belong to one (core) or from multiTenant when it is on.
-  tags: ["uses:tenant", "uses:metering"],
+  tags: ["uses:tenant", "uses:metering", "uses:cache"],
   state: ["apps"],
   runtimes: ["deno"],
   summary:
@@ -122,8 +190,72 @@ export const LicensesTrait = createTraitDescriptor({
       return rest as unknown as License;
     };
 
+    // ── Overrides of plans, and the shared generation that tells replicas to drop what they hold.
+    let overrides = new Map<string, PlanOverride>();
+    let overridesAt = -Infinity;
+    let generation: unknown = null;
+    let generationAt = -Infinity;
+    // deno-lint-ignore no-explicit-any
+    const shared = (): any => {
+      const c = deps.traits["cache"];
+      return c?.adapter ? c : null;
+    };
+    /** With an external cache: drops this process's copies when another replica wrote (checked every 2 s). */
+    const followGeneration = async () => {
+      const c = shared();
+      if (!c || Date.now() - generationAt < GENERATION_CHECK_MS) return;
+      generationAt = Date.now();
+      try {
+        const g = await c.get(LICENSES_GENERATION_KEY);
+        if (g !== generation) {
+          generation = g;
+          cache.clear();
+          overridesAt = -Infinity;
+        }
+      } catch (_e) {
+        // Unreachable: the 30 s expiry still bounds what this process serves.
+      }
+    };
+    const bumpGeneration = async () => {
+      const c = shared();
+      if (!c) return;
+      try {
+        generation = crypto.randomUUID();
+        await c.set(LICENSES_GENERATION_KEY, generation, { ttlMs: 30 * 24 * 3600_000 });
+      } catch (e) {
+        console.warn(`[licenses] could not tell other replicas: ${(e as Error).message}`);
+      }
+    };
+    const loadOverrides = async () => {
+      await followGeneration();
+      if (Date.now() - overridesAt < CACHE_MS) return overrides;
+      const rows = await db.find(PLAN_OVERRIDE_CLASS, {}, { limit: 10_000 }) as PlanOverride[];
+      overrides = new Map(rows.map((o) => [`${o.app}\0${o.plan}`, o]));
+      overridesAt = Date.now();
+      return overrides;
+    };
+    /** Whether `app` declares `plan` (own keys only: never `constructor` and friends). */
+    const hasPlan = (app: string, plan: string) => {
+      const p = apps.get(app)?.plans;
+      return !!p && Object.hasOwn(p, plan);
+    };
+    /** A plan's limits now: as declared, then the operator's override (`null` lifts a cap). */
+    const planLimits = (app: string, plan: string): LicenseLimits => ({
+      ...(hasPlan(app, plan) ? apps.get(app)!.plans![plan] : {}),
+      ...(overrides.get(`${app}\0${plan}`)?.limits ?? {}),
+    });
+    /** Every declared plan of an app, with the overrides applied. */
+    const plans = async (app: string): Promise<Record<string, LicenseLimits>> => {
+      await loadOverrides();
+      const out: Record<string, LicenseLimits> = {};
+      for (const plan of Object.keys(apps.get(app)?.plans ?? {})) out[plan] = planLimits(app, plan);
+      return out;
+    };
+
     /** The license in force of a customer for an app, or null. */
     const current = async (tenantId: string, app: string): Promise<License | null> => {
+      // effective() reads the overrides this keeps fresh.
+      await loadOverrides();
       const key = `${tenantId}\0${app}`;
       const hit = cache.get(key);
       let license: License | null;
@@ -138,13 +270,22 @@ export const LicensesTrait = createTraitDescriptor({
       return license && inForce(license) ? license : null;
     };
 
-    const effective = (l: License): EffectiveLicense => ({
-      app: l.app,
-      plan: l.plan,
-      status: l.status,
-      limits: { ...(apps.get(l.app)?.plans?.[l.plan] ?? {}), ...(l.limits ?? {}) },
-      ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}),
-    });
+    /** Plan, override, then the license's own limits; an unlimited license reads every numeric limit as null. */
+    const effective = (l: License): EffectiveLicense => {
+      const limits: LicenseLimits = { ...planLimits(l.app, l.plan), ...(l.limits ?? {}) };
+      if (l.unlimited) {
+        for (const k of Object.keys(limitsSchemaOf(apps.get(l.app)))) limits[k] = null;
+        for (const [k, v] of Object.entries(limits)) if (typeof v === "number") limits[k] = null;
+      }
+      return {
+        app: l.app,
+        plan: l.plan,
+        status: l.status,
+        limits,
+        ...(l.unlimited ? { unlimited: true as const } : {}),
+        ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}),
+      };
+    };
 
     // deno-lint-ignore no-explicit-any
     const isMaster = (ctx: any) =>
@@ -184,12 +325,14 @@ export const LicensesTrait = createTraitDescriptor({
         return typeof v === "number" ? v : undefined;
       },
     );
-    // A customer's cap on active keys: the largest maxKeys of its licenses in force.
+    // A customer's cap on active keys: the largest maxKeys of its licenses in force. One that lifts it (null: an
+    // unlimited license, or an override) lifts it for the customer; a license whose plan says nothing adds no cap.
     tenant?.setKeyLimit?.(async (tenantId: string) => {
       let max: number | undefined;
       for (const id of apps.keys()) {
         const l = await current(tenantId, id);
         const v = l ? effective(l).limits.maxKeys : undefined;
+        if (v === null) return undefined;
         if (typeof v === "number") max = Math.max(max ?? 0, v);
       }
       return max;
@@ -225,10 +368,160 @@ export const LicensesTrait = createTraitDescriptor({
           return `${k}: an ISO date.`;
         }
       }
-      if (b.limits !== undefined && (typeof b.limits !== "object" || Array.isArray(b.limits))) {
-        return "limits: an object.";
+      if (b.limits !== undefined) {
+        if (!b.limits || typeof b.limits !== "object" || Array.isArray(b.limits)) {
+          return "limits: an object.";
+        }
+        // Zenith's own limits and the app's declared ones are caps: a number or null. Others are the app's own.
+        const app = apps.get(String(b.app ?? ""));
+        const schema = limitsSchemaOf(app);
+        for (const [k, v] of Object.entries(b.limits as Record<string, unknown>)) {
+          if (v === null || Object.hasOwn(schema, k)) {
+            const why = limitProblem(k, v, schema[k]);
+            if (why) return why;
+          }
+        }
+      }
+      if (b.unlimited !== undefined && typeof b.unlimited !== "boolean") {
+        return "unlimited: true or false.";
       }
       return null;
+    };
+    /** One line of the admin audit (event.dataset zenith.admin), as admin.trait.ts writes them. */
+    const audit = (action: string, fields: Record<string, unknown>) =>
+      console.log(JSON.stringify({
+        "@timestamp": new Date().toISOString(),
+        "log.level": "info",
+        "event.kind": "event",
+        "event.category": "configuration",
+        "event.dataset": "zenith.admin",
+        "event.action": action,
+        ...fields,
+      }));
+    // deno-lint-ignore no-explicit-any
+    const actorOf = (ctx: any) => ctx?.adminUserId ?? ctx?.auth?.userId ?? "master";
+
+    /** Customers holding a license in force on an app's plan: who a plan change reaches. */
+    const affected = async (app: string, plan: string): Promise<number> => {
+      const rows = await db.find(LICENSE_CLASS, { app, plan, status: "active" }, {
+        limit: 100_000,
+      }) as License[];
+      return new Set(rows.filter((l) => inForce(l)).map((l) => l.tenantId)).size;
+    };
+
+    const forget = async (tenantId?: string, app?: string) => {
+      if (tenantId && app) cache.delete(`${tenantId}\0${app}`);
+      else if (tenantId) {
+        for (const k of cache.keys()) if (k.startsWith(`${tenantId}\0`)) cache.delete(k);
+      } else {
+        cache.clear();
+        overridesAt = -Infinity;
+      }
+      await bumpGeneration();
+    };
+
+    /** A plan as the operator sees it: declared, override, resolved, and who holds it. */
+    const planView = async (app: string, plan: string) => {
+      await loadOverrides();
+      return {
+        app,
+        plan,
+        declared: hasPlan(app, plan) ? apps.get(app)!.plans![plan] : {},
+        override: overrides.get(`${app}\0${plan}`)?.limits ?? null,
+        limits: planLimits(app, plan),
+        affected: await affected(app, plan),
+      };
+    };
+    /** Why a plan override is wrong, or null: a declared plan, and the app's limits as numbers or null. */
+    const overrideProblem = (app: string, plan: string, limits: unknown): string | null => {
+      const a = apps.get(app);
+      if (!a || !hasPlan(app, plan)) return `plan: one of ${app}'s declared plans.`;
+      if (!limits || typeof limits !== "object" || Array.isArray(limits)) {
+        return "limits: an object.";
+      }
+      const schema = limitsSchemaOf(a);
+      for (const [k, v] of Object.entries(limits as Record<string, unknown>)) {
+        if (!Object.hasOwn(schema, k)) {
+          return `limits.${k}: not a limit of ${app} (${Object.keys(schema).join(", ")}).`;
+        }
+        const why = limitProblem(k, v, schema[k]);
+        if (why) return why;
+      }
+      return null;
+    };
+    /** Sets (or, with no field, removes) a plan's override; the plan before and after. */
+    const setPlan = async (
+      app: string,
+      plan: string,
+      limits: Record<string, number | null> | null,
+      by: string,
+    ) => {
+      const before = await planView(app, plan);
+      const row = await db.findOne(PLAN_OVERRIDE_CLASS, { app, plan });
+      if (!limits || !Object.keys(limits).length) {
+        if (row) await db.delete(PLAN_OVERRIDE_CLASS, row.objectId);
+      } else {
+        const data = { app, plan, limits, updatedBy: by };
+        if (row) await db.update(PLAN_OVERRIDE_CLASS, row.objectId, data);
+        else await db.create(PLAN_OVERRIDE_CLASS, data);
+      }
+      await forget();
+      const after = await planView(app, plan);
+      audit(limits && Object.keys(limits).length ? "plans.set" : "plans.reset", {
+        "user.id": by,
+        "zenith.plan": { app, plan },
+        "zenith.before": before.override,
+        "zenith.after": after.override,
+        "zenith.affected": after.affected,
+      });
+      return { ...after, before: before.override };
+    };
+
+    /** Creates or changes a customer's license of an app (the newest one); the license as stored. */
+    const set = async (tenantId: string, app: string, patch: LicensePatch, by = "master") => {
+      const why = validate({ ...patch, tenantId, app }, true);
+      if (why) throw new Error(`Zen.Licenses.set: ${why}`);
+      const rows = (await db.find(LICENSE_CLASS, { tenantId, app }, { limit: 50 })).map(
+        strip,
+      ) as License[];
+      const existing = rows.find((l) => inForce(l)) ??
+        rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
+      const dates = (k: "startsAt" | "expiresAt") =>
+        patch[k] === undefined
+          ? {}
+          : { [k]: patch[k] === null ? null : new Date(patch[k]!).toISOString() };
+      let out: License;
+      if (existing?.objectId) {
+        const changes: Record<string, unknown> = { ...dates("startsAt"), ...dates("expiresAt") };
+        for (const k of ["plan", "limits", "status", "unlimited"] as const) {
+          if (patch[k] !== undefined) changes[k] = patch[k];
+        }
+        await db.update(LICENSE_CLASS, existing.objectId, changes);
+        out = strip(await db.read(LICENSE_CLASS, existing.objectId))!;
+      } else {
+        if (!patch.plan) throw new Error("Zen.Licenses.set: plan is required for a new license.");
+        const license: License = {
+          tenantId,
+          app,
+          plan: patch.plan,
+          limits: patch.limits ?? {},
+          ...(patch.unlimited ? { unlimited: true } : {}),
+          status: patch.status ?? "active",
+          ...(patch.startsAt ? { startsAt: new Date(patch.startsAt).toISOString() } : {}),
+          ...(patch.expiresAt ? { expiresAt: new Date(patch.expiresAt).toISOString() } : {}),
+          createdAt: new Date().toISOString(),
+        };
+        const created = await db.create(LICENSE_CLASS, license);
+        out = { ...license, objectId: created?.objectId };
+      }
+      if (patch.unlimited !== undefined && patch.unlimited !== !!existing?.unlimited) {
+        audit(patch.unlimited ? "licenses.unlimited" : "licenses.limited", {
+          "user.id": by,
+          "zenith.license": { id: out.objectId, tenantId, app },
+        });
+      }
+      await forget(tenantId, app);
+      return out;
     };
     const body = async (req: Request) => {
       try {
@@ -241,25 +534,110 @@ export const LicensesTrait = createTraitDescriptor({
     const api = {
       /** Declares a micro-app (Zen.Apps.define). Declaring the same id again replaces it. */
       defineApp: (app: MicroApp) => ZenApps.define(app),
-      listApps: () => [...apps.values()].map(({ keyPolicy: _k, ...a }) => a),
+      /** The declared apps, with their limits schema and their plans as they read now (overrides applied). */
+      listApps: async () => {
+        await loadOverrides();
+        return [...apps.values()].map(({ keyPolicy: _k, ...a }) => {
+          const resolved: Record<string, LicenseLimits> = {};
+          const changed: Record<string, Record<string, number | null>> = {};
+          for (const plan of Object.keys(a.plans ?? {})) {
+            resolved[plan] = planLimits(a.id, plan);
+            const o = overrides.get(`${a.id}\0${plan}`);
+            if (o) changed[plan] = o.limits;
+          }
+          return {
+            ...a,
+            limitsSchema: limitsSchemaOf(a),
+            plans: resolved,
+            declaredPlans: a.plans ?? {},
+            overrides: changed,
+          };
+        });
+      },
       current,
       effective,
+      plans,
+      planView,
+      setPlan,
+      set,
       appOfFunction,
-      invalidate: () => cache.clear(),
-      /** Indexes of `_License`, once the database is connected (core/lifecycle.ts). */
+      /** Drops cached licenses (one customer's, one license, or all and the plans), here and, with REDIS_URI, in every replica. */
+      invalidate: (tenantId?: string, app?: string) => forget(tenantId, app),
+      /** Indexes of `_License` and `_PlanOverride`, once the database is connected (core/lifecycle.ts). */
       startBackground: () =>
-        ensureIndexes(db, "licenses", [[LICENSE_CLASS, { tenantId: 1, app: 1 }]]),
+        ensureIndexes(db, "licenses", [
+          [LICENSE_CLASS, { tenantId: 1, app: 1 }],
+          [LICENSE_CLASS, { app: 1, plan: 1, status: 1 }],
+          [PLAN_OVERRIDE_CLASS, { app: 1, plan: 1 }],
+        ]),
       /** The gate's check for a function run outside the router (mcp): the refusal, or nothing. */
       check: (g: GateContext) => gate.before!(g),
     };
 
     const idParam = { name: "id", in: "path", required: true, schema: { type: "string" } };
+    const appParam = { name: "app", in: "path", required: true, schema: { type: "string" } };
+    const planParam = { name: "plan", in: "path", required: true, schema: { type: "string" } };
     const routes = [
       {
         method: "GET" as const,
         path: "/licenses/apps",
-        _openapi: { tag: "Licenses", summary: "Lista las micro-apps declaradas y sus planes" },
-        handler: () => json({ results: api.listApps() }),
+        _openapi: {
+          tag: "Licenses",
+          summary: "Lista las micro-apps declaradas y sus planes",
+          description:
+            "Con limitsSchema (los límites que se pueden fijar), plans (con los cambios del operador), declaredPlans y overrides.",
+        },
+        handler: async () => json({ results: await api.listApps() }),
+      },
+      {
+        method: "GET" as const,
+        path: "/plans/:app/:plan",
+        _openapi: {
+          tag: "Licenses",
+          summary: "Lee un plan: declarado, cambio del operador, efectivo y clientes afectados",
+          parameters: [appParam, planParam],
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: async (_req: Request, ctx: any) => {
+          const { app, plan } = ctx.params;
+          if (!hasPlan(app, plan)) return refuse(404, 101, "Plan not found.");
+          return json(await planView(app, plan));
+        },
+      },
+      {
+        method: "PUT" as const,
+        path: "/plans/:app/:plan",
+        _openapi: {
+          tag: "Licenses",
+          summary: "Cambia los límites de un plan",
+          description:
+            "{ limits }: por límite, un número o null (sin límite); el que falta hereda lo declarado. Sustituye el cambio anterior entero y alcanza a todos los clientes del plan en 30 s como mucho.",
+          parameters: [appParam, planParam],
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
+          const { app, plan } = ctx.params;
+          const b = await body(req);
+          if (!hasPlan(app, plan)) return refuse(404, 101, "Plan not found.");
+          const why = overrideProblem(app, plan, b.limits);
+          if (why) return refuse(400, 142, why);
+          return json(await setPlan(app, plan, b.limits, actorOf(ctx)));
+        },
+      },
+      {
+        method: "DELETE" as const,
+        path: "/plans/:app/:plan",
+        _openapi: {
+          tag: "Licenses",
+          summary: "Devuelve un plan a lo declarado",
+          parameters: [appParam, planParam],
+        },
+        // deno-lint-ignore no-explicit-any
+        handler: async (_req: Request, ctx: any) => {
+          const { app, plan } = ctx.params;
+          if (!hasPlan(app, plan)) return refuse(404, 101, "Plan not found.");
+          return json(await setPlan(app, plan, null, actorOf(ctx)));
+        },
       },
       {
         method: "GET" as const,
@@ -287,9 +665,11 @@ export const LicensesTrait = createTraitDescriptor({
         _openapi: {
           tag: "Licenses",
           summary: "Crea una licencia",
-          description: "tenantId, app, plan, y opcionalmente limits, status, startsAt y expiresAt.",
+          description:
+            "tenantId, app, plan, y opcionalmente limits (un número o null por límite), unlimited, status, startsAt y expiresAt.",
         },
-        handler: async (req: Request) => {
+        // deno-lint-ignore no-explicit-any
+        handler: async (req: Request, ctx: any) => {
           const b = await body(req);
           const why = validate(b);
           if (why) return refuse(400, 142, why);
@@ -301,13 +681,20 @@ export const LicensesTrait = createTraitDescriptor({
             app: b.app,
             plan: b.plan,
             limits: b.limits ?? {},
+            ...(b.unlimited === true ? { unlimited: true } : {}),
             status: b.status ?? "active",
             ...(b.startsAt ? { startsAt: new Date(b.startsAt).toISOString() } : {}),
             ...(b.expiresAt ? { expiresAt: new Date(b.expiresAt).toISOString() } : {}),
             createdAt: new Date().toISOString(),
           };
           const created = await db.create(LICENSE_CLASS, license);
-          cache.delete(`${b.tenantId}\0${b.app}`);
+          if (license.unlimited) {
+            audit("licenses.unlimited", {
+              "user.id": actorOf(ctx),
+              "zenith.license": { id: created?.objectId, tenantId: b.tenantId, app: b.app },
+            });
+          }
+          await forget(b.tenantId, b.app);
           return json({ ...license, objectId: created?.objectId }, 201);
         },
       },
@@ -318,7 +705,7 @@ export const LicensesTrait = createTraitDescriptor({
           tag: "Licenses",
           summary: "Cambia una licencia",
           description:
-            "plan, limits, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.",
+            "plan, limits, unlimited, status (active, suspended, revoked), startsAt y expiresAt. Efecto en 30 s como mucho.",
           parameters: [idParam],
         },
         // deno-lint-ignore no-explicit-any
@@ -327,16 +714,28 @@ export const LicensesTrait = createTraitDescriptor({
           if (!existing) return refuse(404, 101, "License not found.");
           const b = await body(req);
           delete b.tenantId;
+          const why = validate({ ...b, app: existing.app }, true);
           delete b.app;
-          const why = validate(b, true);
           if (why) return refuse(400, 142, why);
           const patch: Record<string, unknown> = {};
-          for (const k of ["plan", "limits", "status"]) if (b[k] !== undefined) patch[k] = b[k];
+          for (const k of ["plan", "limits", "status", "unlimited"]) {
+            if (b[k] !== undefined) patch[k] = b[k];
+          }
           for (const k of ["startsAt", "expiresAt"]) {
             if (b[k] !== undefined) patch[k] = b[k] === null ? null : new Date(b[k]).toISOString();
           }
           await db.update(LICENSE_CLASS, ctx.params.id, patch);
-          cache.delete(`${existing.tenantId}\0${existing.app}`);
+          if (b.unlimited !== undefined && b.unlimited !== !!existing.unlimited) {
+            audit(b.unlimited ? "licenses.unlimited" : "licenses.limited", {
+              "user.id": actorOf(ctx),
+              "zenith.license": {
+                id: ctx.params.id,
+                tenantId: existing.tenantId,
+                app: existing.app,
+              },
+            });
+          }
+          await forget(existing.tenantId, existing.app);
           return json(strip(await db.read(LICENSE_CLASS, ctx.params.id)));
         },
       },

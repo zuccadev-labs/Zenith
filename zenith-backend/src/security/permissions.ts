@@ -41,6 +41,11 @@ registerPermissions([
   },
   { name: "licenses:read", description: "Ver licencias y el catálogo de micro-apps" },
   { name: "licenses:manage", description: "Dar, cambiar, suspender y revocar licencias" },
+  {
+    name: "plans:manage",
+    description:
+      "Cambiar los límites de los planes y dar licencias ilimitadas (o con límites en null). Por defecto, solo superadmin.",
+  },
   { name: "usage:read", description: "Ver el consumo y descargar el CSV de facturación" },
   { name: "users:read", description: "Buscar y ver usuarios" },
   { name: "users:manage", description: "Gestionar usuarios" },

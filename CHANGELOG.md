@@ -8,6 +8,41 @@
 
 ## Unreleased
 
+### Added
+
+- Plan overrides: `PUT /plans/:app/:plan` (`{ limits }`, per limit a number or
+  `null` for no limit; an absent limit inherits the declaration),
+  `GET /plans/:app/:plan` (declared, override, effective and the number of
+  customers with a license in force on it) and `DELETE /plans/:app/:plan`,
+  master-only, also under `/admin/plans/…`. Stored in `_PlanOverride`; reach
+  every customer of the plan within 30 s; each change is an admin audit line
+  (`plans.set`/`plans.reset`) with before, after and the affected count.
+- Unlimited licenses: `unlimited: true` on a `_License` reads every numeric
+  limit of the app as `null`. Usage is still recorded and the per-customer
+  safety cap still applies. A license in force whose `maxKeys` is `null` lifts
+  the customer's key cap; a plan that says nothing about `maxKeys` does not.
+- RBAC permission `plans:manage`, held by no base role but `superadmin`: needed
+  for `/admin/plans/…` and for a license body sent through `/admin/licenses`
+  that lifts a limit (`unlimited: true` or a `null` limit). `licenses:manage`
+  keeps covering numeric changes.
+- `requestsPerSecond` quota in metering, enforced only when the plan or license
+  sets it.
+- Per-customer safety cap, `ZENITH_TENANT_SAFETY_RPS` (default 300 requests per
+  second per customer and replica, counted in memory): applies whatever the
+  license, unlimited ones included; not part of any plan. 429 with code 155.
+- `limitsSchema` in `Zen.Apps.define` (the app's own numeric limits, with a
+  label, so a panel can offer them); `GET /licenses/apps` now returns each app's
+  `limitsSchema` (Zenith's own limits included), `plans` with the overrides
+  applied, `declaredPlans` and `overrides`.
+- `Zen.Licenses.{effective, plans, set, invalidate}`: one place that resolves a
+  customer's limits. With an external cache (`REDIS_URI`), writes to licenses
+  and plans bump a shared generation that every replica checks every 2 s.
+
+### Changed
+
+- `GET /licenses/apps` returns `plans` with the operator's overrides applied;
+  the declared ones moved to `declaredPlans`.
+
 ### Security
 
 - A function chain started by an API key keeps that key's scopes: when a key

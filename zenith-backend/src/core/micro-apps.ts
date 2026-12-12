@@ -7,12 +7,52 @@
  */
 import type { KeyPolicy } from "../traits/tenant/tenant.trait.ts";
 
-/** Limits of a plan or a license. Absent = no limit. Other fields are the micro-app's own. */
+/**
+ * Limits of a plan or a license. A number caps; `null` is "no limit", said on purpose (an unlimited license, or a
+ * plan override that lifts a cap); absent is no limit as well, except for `maxKeys`, where only a `null` lifts the
+ * cap other licenses of the customer set. Other fields are the micro-app's own.
+ */
 export interface LicenseLimits {
-  requestsPerMonth?: number;
-  requestsPerMinute?: number;
-  maxKeys?: number;
+  requestsPerMonth?: number | null;
+  requestsPerMinute?: number | null;
+  requestsPerSecond?: number | null;
+  maxKeys?: number | null;
   [field: string]: unknown;
+}
+
+/** How a panel shows and validates one limit of a micro-app (`limitsSchema`). */
+export interface LimitSpec {
+  /** `integer` (the default) or `number`. A limit is a cap: anything else is the app's own setting. */
+  type?: "integer" | "number";
+  /** Its name in the panel, in the operator's language. */
+  label: string;
+  /** What it counts, shown under the field. */
+  description?: string;
+  /** Unit shown next to the value: `requests`, `MB`… */
+  unit?: string;
+  /** Smallest value; 0 by default. */
+  min?: number;
+}
+
+/** The limits Zenith itself enforces, for every micro-app: quotas in metering, keys in the tenant piece. */
+export const BUILTIN_LIMITS: Readonly<Record<string, LimitSpec>> = Object.freeze({
+  requestsPerMonth: {
+    label: "Peticiones al mes",
+    description: "Cuota mensual; al pasarla, 429 hasta el mes siguiente.",
+    unit: "peticiones",
+  },
+  requestsPerMinute: { label: "Peticiones por minuto", unit: "peticiones" },
+  requestsPerSecond: {
+    label: "Peticiones por segundo",
+    description: "Ráfaga por segundo del cliente en la app.",
+    unit: "peticiones",
+  },
+  maxKeys: { label: "Claves activas", description: "Las API keys activas del cliente." },
+});
+
+/** A micro-app's limits as a panel shows them: Zenith's own, then the app's (`limitsSchema`). */
+export function limitsSchemaOf(app: MicroApp | undefined): Record<string, LimitSpec> {
+  return { ...BUILTIN_LIMITS, ...(app?.limitsSchema ?? {}) };
 }
 
 export interface MicroApp {
@@ -23,8 +63,13 @@ export interface MicroApp {
   functions?: string | string[];
   /** Path prefixes of its routes (`/memory/`). */
   routes?: string[];
-  /** Plans by name, with their limits. */
+  /** Plans by name, with their limits. An operator can override them (`PUT /plans/:app/:plan`). */
   plans?: Record<string, LicenseLimits>;
+  /**
+   * The app's own numeric limits (`maxRecords`, `maxBytes`…), so a panel can offer them: name → {@link LimitSpec}.
+   * Zenith's own ({@link BUILTIN_LIMITS}) are always there.
+   */
+  limitsSchema?: Record<string, LimitSpec>;
   /** Veto over a customer's new keys (tenant.trait.ts, KeyPolicy). */
   keyPolicy?: KeyPolicy;
   /**
@@ -98,6 +143,8 @@ export function translateTenantRole(app: MicroApp | undefined, role: string): st
 }
 
 const APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+/** A limit's name: an identifier (`maxRecords`). */
+export const LIMIT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /** Every declared micro-app, by id. */
 export const MICRO_APPS = new Map<string, MicroApp>();
@@ -174,6 +221,22 @@ export const ZenApps: {
         );
       }
       app = { ...app, ownerRoles: [...r] };
+    }
+    if (app.limitsSchema !== undefined) {
+      const m = app.limitsSchema;
+      const bad = !m || typeof m !== "object" || Array.isArray(m)
+        ? "(the schema)"
+        : Object.entries(m).find(([k, v]) =>
+          !LIMIT_KEY.test(k) || !v || typeof v.label !== "string" || !v.label ||
+          (v.type !== undefined && v.type !== "integer" && v.type !== "number") ||
+          (v.min !== undefined && typeof v.min !== "number")
+        )?.[0];
+      if (bad) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): limitsSchema ${bad}: a name and { label, type?: "integer" | "number", min? }.`,
+        );
+      }
+      app = { ...app, limitsSchema: Object.assign(Object.create(null), m) };
     }
     MICRO_APPS.set(app.id, app);
     return app;

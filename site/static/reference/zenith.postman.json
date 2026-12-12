@@ -726,6 +726,93 @@
           "response": []
         },
         {
+          "name": "Lee un plan: declarado, cambio del operador, efectivo y clientes afectados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "plans",
+                ":app",
+                ":plan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia los límites de un plan",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "plans",
+                ":app",
+                ":plan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Devuelve un plan a lo declarado",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "plans",
+                ":app",
+                ":plan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Lista los roles, sus permisos y sus usuarios",
           "request": {
             "method": "GET",
@@ -3461,6 +3548,90 @@
               "path": [
                 "licenses",
                 ":id"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee un plan: declarado, cambio del operador, efectivo y clientes afectados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":app",
+                ":plan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia los límites de un plan",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":app",
+                ":plan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Devuelve un plan a lo declarado",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/:app/:plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                ":app",
+                ":plan"
               ]
             }
           },
