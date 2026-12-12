@@ -129,7 +129,7 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
   solo `{ master: true }` corre una función de una micro-app con licencias.
 - **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino no corre.
 - **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o en círculo) recibe 141 en la novena.
-- **Una cadena que empezó una API key conserva sus scopes.** Cuando una key llama a una función
+- **Una cadena que empezó una API key conserva sus scopes.** Cuando una key llama a una función que no es pública
   (`POST /functions/:nombre` o `tools/call` de MCP, también con una sesión al lado), cada `Zen.Cloud.run` de esa
   cadena, en cualquier nivel de anidación, necesita que la key cubra la función destino
   (`functions:invoke:<nombre>`). Si no, la llamada lanza un `Zen.Error` con el código 119 y un mensaje genérico
@@ -137,9 +137,13 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
   servidor, y la destino no corre. Así una key con `functions:invoke:inv_*` que llama a `inv_report` no llega a
   `vault_*` a través de ella. Un nombre que no existe responde igual, salvo que los scopes lo cubran (entonces, 141).
   `master: true` no lo salta.
-- **Una función pública no necesita scope,** como por HTTP: una key sin `functions:invoke` la corre también dentro
-  de una cadena.
-- **Lo que no empieza una cadena:** los triggers (de una escritura en `/classes`), las rutas propias
+- **Dentro de una cadena se mira el scope de la key, no el acceso de la destino.** Una key con `functions:invoke`
+  llega a través de la cadena a una función auxiliar solo para master (sin validador), igual que llegan las
+  funciones internas; por HTTP directo no llegaría.
+- **Una función destino pública no necesita scope:** una key sin `functions:invoke` la corre también dentro de una
+  cadena.
+- **Lo que no empieza una cadena:** una función pública llamada con una key (atiende a la key como a un anónimo,
+  también en sus auxiliares), los triggers (de una escritura en `/classes`), las rutas propias
   (`Zen.API.defineRoute`), LiveQuery, los jobs y los handlers de `Zen.Events`. Un handler de evento nunca hereda la
   cadena de quien emitió, ni en proceso ni durable; un evento durable corre con los scopes que la key tiene al
   entregarse, no los que tenía al emitirse. Las sesiones de usuario, la master key y los tokens OAuth de un cliente

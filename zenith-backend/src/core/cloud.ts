@@ -984,9 +984,11 @@ export const ZenCloud: ZenCloudAPI = {
    * customer, it needs a licence in force for that app, else 119 (`license required: <app>`); without one, only
    * `master: true` may run a licensed app's function. The function's validator is not run (server call).
    *
-   * A function chain started by an API key (`POST /functions/:name`, MCP `tools/call`) keeps that key's scopes: every
-   * call of the chain must be covered (`functions:invoke:<name>`) unless the target is public, as on HTTP, else 119
-   * with a generic message. Triggers, custom routes, LiveQuery and event handlers start no chain. `asServer: true`
+   * A function chain started by an API key (`POST /functions/:name`, MCP `tools/call` of a function that is not
+   * public) keeps that key's scopes: every call of the chain must be covered (`functions:invoke:<name>`) unless the
+   * target is public, else 119 with a generic message. Inside a chain the key's scope is checked, not the target's
+   * access: a key with `functions:invoke` reaches a master-only helper through a chain, as internal helpers are
+   * reached. A public entry function, triggers, custom routes, LiveQuery and event handlers start no chain. `asServer: true`
    * skips the check after the caller's own authorization; `master: true` does not. With the metering piece, a call
    * into another micro-app inside a request is counted as `fn:<name>` for the target's micro-app (ok, error or
    * denied) and is subject to that micro-app's quotas (155), as the same call over HTTP.
@@ -1029,7 +1031,8 @@ export const ZenCloud: ZenCloudAPI = {
       crossApp ? runMeter(engine, ctx!, name, t, targetApp) : undefined;
 
     // A chain an API key started (core/context.ts keyChain) reaches only what the key's scopes cover, at every
-    // depth, as POST /functions/:name does: a public function needs no scope. An unknown name answers as an
+    // depth; a public target needs no scope. The key's scope is checked, not the target's access (a master-only
+    // helper is reachable when the key covers it). An unknown name answers as an
     // uncovered one unless the scopes cover it, so a key cannot probe which functions exist. Only `asServer`
     // skips it; `master` is about licences.
     const chain = ctx?.keyChain;

@@ -560,10 +560,11 @@ relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-
 Una micro-app llama a otra con `Zen.Cloud.run`, sin HTTP: la destino recibe el cliente y el principal de la petición
 y exige su propia licencia (119 sin ella). Una cadena de funciones que empezó una API key conserva sus scopes: cada
 llamada necesita que la key cubra la destino, salvo que sea pública (119 si no; `asServer: true` lo salta tras tu
-propia comprobación). Los handlers de eventos, los triggers y las rutas propias no empiezan cadena. `metering` cuenta
-la llamada a otra micro-app como `fn:<nombre>` de la destino. Dentro de una petición no se cambia de cliente, y sin cliente
-solo un miembro o `master: true` nombran uno. Un job programado con `tenant: "all"` salta los clientes sin licencia de su
-micro-app y tiene que filtrar sus consultas por `req.tenantId`. Los detalles, en
+propia comprobación). Una función pública, los handlers de eventos, los triggers y las rutas propias no empiezan
+cadena. `metering` cuenta la llamada a otra micro-app como `fn:<nombre>` de la destino. Dentro de una petición no
+se cambia de cliente, y sin cliente solo un miembro o `master: true` nombran uno. Un job programado con
+`tenant: "all"` salta los clientes sin licencia de su micro-app y tiene que filtrar sus consultas por
+`req.tenantId`. Los detalles, en
 [Cloud Code](./07-cloud-code.md#llamar-a-otra-función-desde-el-servidor).
 
 Cada micro-app vive en su propio repositorio, con su `cloud/main.ts`. Para servirlas juntas, monta un proyecto

@@ -1018,7 +1018,7 @@ Deno.test("Zen.Cloud.run: a chain an API key started keeps its scopes at every d
   );
 });
 
-Deno.test("Zen.Cloud.run: a public target needs no function scope, as on HTTP", async () => {
+Deno.test("Zen.Cloud.run: a public target needs no function scope; a public entry starts no chain", async () => {
   const e = await engine();
   const u = uid();
   ZenCloud.define(`pubhelper${u}`, () => "helped", { public: true });
@@ -1036,6 +1036,41 @@ Deno.test("Zen.Cloud.run: a public target needs no function scope, as on HTTP", 
   assertEquals((await call(`pubouter${u}`, dataOnly)).body, { result: "helped" });
   const narrow = await e.key([`functions:invoke:inv${u}_*`]);
   assertEquals((await call(`inv${u}_x`, narrow)).body, { result: "helped" });
+
+  // A public function called with a key starts no chain: it uses its master-only helpers (no validator) as it does
+  // for an anonymous caller, over HTTP and over MCP.
+  ZenCloud.define(`impl${u}`, () => "impl");
+  ZenCloud.define(`pubimpl${u}`, async () => await ZenCloud.run(`impl${u}`, {}), {
+    public: true,
+    mcp: { description: "public with a helper" },
+  });
+  assertEquals((await call(`pubimpl${u}`, dataOnly)).body, { result: "impl" });
+  const anon = await e.asEngine(() =>
+    quiet(() => e.call("POST", `/functions/pubimpl${u}`, { body: {} }))
+  );
+  assertEquals(anon.value.body, { result: "impl" });
+  // The MCP door needs some function scope; none covers the public tool or its helper.
+  const mcpKey = await e.key(["functions:invoke:other_*"]);
+  const tool = await e.asEngine(() =>
+    quiet(() =>
+      e.call("POST", "/mcp", {
+        key: mcpKey,
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: `pubimpl${u}`, arguments: {} },
+        },
+      })
+    )
+  ).then((x) => x.value.body.result);
+  assertEquals([tool.isError, tool.content[0].text], [false, '"impl"']);
+  // Inside a chain the key's scope is checked, not the target's access: a covered master-only helper runs.
+  ZenCloud.define(`inv${u}_y`, async () => await ZenCloud.run(`inv${u}_impl`, {}), {
+    requireUser: true,
+  });
+  ZenCloud.define(`inv${u}_impl`, () => "covered helper");
+  assertEquals((await call(`inv${u}_y`, narrow)).body, { result: "covered helper" });
 });
 
 Deno.test("Zen.Cloud.run: custom routes and triggers in a key's request start no chain", async () => {

@@ -11,10 +11,14 @@
 ### Security
 
 - A function chain started by an API key keeps that key's scopes: when a key
-  invokes a function (`POST /functions/:name` or MCP `tools/call`, also with a
-  session alongside), every `Zen.Cloud.run` in that chain, at any depth, needs
-  the key to cover the target (`functions:invoke:<name>`) unless the target is
-  public, as on HTTP; otherwise it throws 119 with a generic message (the
+  invokes a function that is not public (`POST /functions/:name` or MCP
+  `tools/call`, also with a session alongside), every `Zen.Cloud.run` in that
+  chain, at any depth, needs the key to cover the target
+  (`functions:invoke:<name>`) unless the target is public. The key's scope is
+  checked, not the target's access: a key with `functions:invoke` reaches a
+  master-only helper through a chain, as internal helpers are reached. A public
+  entry function starts no chain, so it serves a key as it serves an anonymous
+  caller. Otherwise it throws 119 with a generic message (the
   function's name is only logged) and the target does not run. An unknown
   name answers the same 119 unless the scopes cover it (then 141). Before, a
   key limited to `functions:invoke:inv_*` could reach `vault_*` through an

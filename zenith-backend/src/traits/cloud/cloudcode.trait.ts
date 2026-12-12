@@ -286,9 +286,12 @@ export const CloudCodeTrait = createTraitDescriptor({
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
         const keyScopes = context.keyScopes;
-        if (!Array.isArray(keyScopes)) return await invokeCloudFunction(fn, request, name);
+        // A public function starts no chain: it serves an API key as it serves an anonymous caller, helpers included.
+        if (!Array.isArray(keyScopes) || functionAccess(entry.validator) === "public") {
+          return await invokeCloudFunction(fn, request, name);
+        }
         // An API key invoked this function: the chain it starts keeps the key's scopes, so every Zen.Cloud.run in
-        // it reaches only what the key covers (core/context.ts keyChain).
+        // it reaches only what the key covers (core/context.ts keyChain). HTTP and MCP both run through here.
         const store = zenithContext.getStore();
         return await zenithContext.run(
           {
