@@ -20,6 +20,12 @@ export interface CloudSchemaField {
 export interface CloudSchemaOptions {
   clp?: Record<string, unknown>;
   indexes?: Record<string, unknown>;
+  /**
+   * Each object belongs to one customer (multiTenant), in its `tenantId` field: writes from a customer's request get
+   * that customer's id and cannot name another (119), and LiveQuery sends an object only to its customer's
+   * connections. Off by default: other classes keep their ACL as the only filter.
+   */
+  tenantScoped?: boolean;
   [hint: string]: unknown;
 }
 
@@ -102,6 +108,11 @@ export function getSchema(className: string): Record<string, CloudSchemaField> |
 /** The options a class was defined with, if it was. */
 export function getSchemaOptions(className: string): CloudSchemaOptions | undefined {
   return schemas.get(className)?.options;
+}
+
+/** Whether `className` was declared tenant-scoped (`defineSchema(…, { tenantScoped: true })`). */
+export function isTenantScoped(className: string): boolean {
+  return schemas.get(className)?.options?.tenantScoped === true;
 }
 
 /** Every class defined so far, by name. */

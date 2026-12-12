@@ -14,8 +14,10 @@ import {
   fromStoredDoc,
   GeoQueryError,
   isMissingGeoIndex,
+  isPointerValue,
   mongoFilter,
   nearFields,
+  pointerForms,
   storedField,
   TIMESTAMPS,
   toId,
@@ -98,6 +100,23 @@ export function createMongoAdapter(
     }
   };
 
+  /**
+   * After an `AddUnique` of pointers: the same pointers stored in another key order (before pointers had one order)
+   * are taken out, so the field keeps one copy, in the SDKs' order. `$addToSet` and `$pull` cannot touch one field in
+   * the same update, hence a second one.
+   */
+  const legacyPulls = (data: Partial<ZenithObject>): Record<string, unknown> | null => {
+    const pull: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(data as Record<string, any>)) {
+      if (val?.__op !== "AddUnique" || !Array.isArray(val.objects)) continue;
+      const others = val.objects.filter(isPointerValue).flatMap((p: any) =>
+        pointerForms(p).slice(1)
+      );
+      if (others.length) pull[key] = { $in: others };
+    }
+    return Object.keys(pull).length ? { $pull: pull } : null;
+  };
+
   const buildUpdatePayload = (data: Partial<ZenithObject>, relations?: RelationWrite[]) => {
     const $set: Record<string, any> = {};
     const $inc: Record<string, any> = {};
@@ -125,7 +144,10 @@ export function createMongoAdapter(
             $addToSet[key] = { $each: toStored(val.objects) };
             break;
           case "Remove":
-            $pullAll[key] = toStored(val.objects);
+            // Every key order of a pointer: one stored before pointers had a single order is removed too.
+            $pullAll[key] = (Array.isArray(val.objects) ? val.objects : []).flatMap((o: unknown) =>
+              isPointerValue(o) ? pointerForms(o) : [toStored(o)]
+            );
             break;
           case "Delete":
             $unset[key] = "";
@@ -266,6 +288,10 @@ export function createMongoAdapter(
         buildUpdatePayload(data, relations),
       );
       if (r.matchedCount) await writeRelations(collection, objectId, relations);
+      const pull = r.matchedCount ? legacyPulls(data) : null;
+      if (pull) {
+        await db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull);
+      }
       // Parse returns the updated fields; the db layer reads the object back when it needs it.
       return { objectId, ...data } as ZenithObject;
     },
@@ -283,6 +309,10 @@ export function createMongoAdapter(
       );
       if (result.matchedCount === 0) return null;
       await writeRelations(collection, objectId, relations);
+      const pull = legacyPulls(data);
+      if (pull) {
+        await db.collection(collection).updateOne({ _id: toId(objectId) as ObjectId }, pull);
+      }
       return { objectId, ...data } as ZenithObject;
     },
 

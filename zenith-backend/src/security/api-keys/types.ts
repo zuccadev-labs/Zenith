@@ -29,6 +29,8 @@ export type ApiKeyScope =
   | "data:write"
   | "data:create"
   | "data:delete"
+  /** LiveQuery subscriptions without a user session (`GET /livequery` with the key in the headers). */
+  | "data:subscribe"
   | "users:*"
   | "users:read"
   | "users:write"

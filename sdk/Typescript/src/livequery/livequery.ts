@@ -107,12 +107,15 @@ export class ZenithLiveQueryClient {
 
     this._ws.onopen = () => {
       this._reconnectDelay = 1000;
-      // Send connect handshake
+      // Send connect handshake. The customer (Zenith.setTenant / initialize({ tenantId })) scopes the socket: the
+      // server checks the membership and sends only that customer's objects.
+      const tenantId = Zenith.tenantId;
       this._ws!.send(JSON.stringify({
         op: "connect",
         applicationId: config.appId,
         sessionToken: Zenith.sessionToken,
         clientVersion: "1.0.0",
+        ...(tenantId ? { tenantId } : {}),
       }));
     };
 
@@ -125,10 +128,16 @@ export class ZenithLiveQueryClient {
       }
     };
 
-    this._ws.onclose = () => {
+    this._ws.onclose = (evt?: CloseEvent) => {
       this._isConnected = false;
       // Notify all subs
       this._subscriptions.forEach(sub => sub._emitLifecycle("close"));
+      // The server refused this session or customer (4001: session ended, 4003: not allowed here): reconnecting
+      // with the same credentials would be refused again, in a loop. The next subscribe() opens a new socket.
+      if (evt && (evt.code === 4001 || evt.code === 4003)) {
+        this._ws = null;
+        return;
+      }
       // Exponential backoff reconnect
       setTimeout(() => {
         this._reconnectDelay = Math.min(this._reconnectDelay * 2, 30_000);

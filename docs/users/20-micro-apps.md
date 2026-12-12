@@ -135,6 +135,67 @@ Las reglas protegen al cliente de sí mismo:
 - La última key con `tenant:admin` no se puede revocar (409), para que nadie se quede fuera.
 - Cada micro-app puede vetar una key con su `keyPolicy`; por ejemplo, para que nadie se dé más permisos.
 
+### Los miembros de un cliente
+
+Con la misma key con `tenant:admin`, el cliente gestiona quién es de los suyos. Nunca añade a un usuario por su
+cuenta: lo invita por su email, y el usuario decide.
+
+| Ruta                                        | Qué hace                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /t/acme/members`                       | Lista sus miembros: `userId` y `role`; `username` y `email` de quien aceptó |
+| `POST /t/acme/members`                      | Invita a un `email` con un `role` (`member`): 202 con `invitationId`        |
+| `GET /t/acme/invitations`                   | Lista las invitaciones pendientes                                           |
+| `DELETE /t/acme/invitations/<invitationId>` | Revoca una invitación                                                       |
+| `PUT /t/acme/members/<userId>`              | Le cambia el `role`                                                         |
+| `DELETE /t/acme/members/<userId>`           | Lo quita; sus conexiones de LiveQuery en `acme` se cierran al momento       |
+
+El usuario invitado, con su propia sesión (una API key no sirve):
+
+| Ruta                                                  | Qué hace                                                   |
+| ----------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /zen/tenant-invitations`                         | Sus invitaciones pendientes, con `tenantId` y `tenantName` |
+| `POST /zen/tenant-invitations/<invitationId>/accept`  | Entra en el cliente con el `role` de la invitación         |
+| `POST /zen/tenant-invitations/<invitationId>/decline` | La rechaza                                                 |
+
+- **La misma respuesta siempre.** `POST /t/acme/members` responde 202 tanto si hay una cuenta con ese email como si
+  no, y tanto si ya es miembro como si no: el cliente no averigua quién tiene cuenta en el servidor.
+- **Solo con el email verificado.** La invitación se acepta con una sesión cuyo email es el invitado y tiene
+  `emailVerified: true`; si no, `GET /zen/tenant-invitations` devuelve `{ results: [], emailVerified: false }` y
+  aceptar responde 403. La invitación de otro responde 404.
+- **Caducan a los 7 días**, sirven una sola vez (dos aceptaciones a la vez: una entra, la otra recibe 404) y dejan de
+  valer si se revoca la key que la mandó o el cliente está suspendido. Una invitación nueva al mismo email sustituye
+  a la pendiente.
+- **Topes por cliente:** 100 invitaciones pendientes y 30 por hora, contadas en la base de datos (todas las
+  réplicas, aunque se revocaran después); pasado el tope, 429 (código 155). Una petición rechazada no gasta cupo.
+  Varias invitaciones a la vez pueden pasar el tope por unas pocas: se cuenta antes de escribir.
+- **El email se compara tal cual se guarda:** sin espacios alrededor, en NFKC y con las letras ASCII en minúscula. Un
+  email con caracteres no ASCII que NFKC cambia (el signo Kelvin, U+212A, que se parece a una `K`; las letras de ancho completo) se rechaza (142),
+  tanto al invitar como en el perfil de quien acepta, para que dos direcciones distintas nunca cuenten como una.
+- **Lo que ve el cliente de sus miembros:** `username` y `email` solo de quienes entraron aceptando una invitación.
+  De los demás, `userId` y `role`.
+- **La master key** sigue pudiendo añadir a un usuario directamente con `POST /t/acme/members` y `userId` (para las
+  herramientas del operador). Una key del cliente que manda `userId` recibe 400.
+- Solo ve y toca las filas de su cliente: un miembro de otro responde 404, y una key de otro cliente, 403. El rol
+  lleva letras, dígitos, `-` y `_`.
+- Si una micro-app declara `ownerRoles` (`Zen.Apps.define({ id: "crm", ownerRoles: ["owner"] })`), el último miembro
+  con uno de esos roles no se puede quitar ni bajar de rol (409), para que el cliente no se quede sin dueño. Se
+  comprueba otra vez después de escribir: si dos administradores lo intentan a la vez, se deshace (409) y el cliente
+  conserva un dueño.
+- **Auditoría** (`event.dataset: zenith.tenant`): cada lectura, cambio y rechazo deja una línea con la key, el
+  cliente y el usuario: `tenant.member.list`, `tenant.member.invite` (con `zenith.role`),
+  `tenant.member.invitations`, `tenant.member.revoke_invitation`, `tenant.member.add`, `tenant.member.role` (con
+  `zenith.role.from` y `zenith.role.to`), `tenant.member.remove` (con `zenith.role`), y del usuario
+  `tenant.invitation.accept` y `tenant.invitation.decline`. El email nunca aparece: solo su HMAC-SHA256
+  (`zenith.email_hmac`), también en las invitaciones rechazadas. La clave es un secreto propio, que no sale de la
+  master key ni de otro secreto y nunca se registra: `ZENITH_AUDIT_HMAC_KEY` si la pones (32 caracteres como mínimo),
+  o 32 bytes al azar que la primera réplica guarda en `_AuditKey` (solo la master key la lee). Quien lee los logs
+  no puede probar emails sin ella.
+
+:::note
+Las rutas del usuario no llevan `Zen-Tenant-Id`: con esa cabecera, la compuerta del cliente comprobaría que ya es
+miembro y respondería 403. El SDK la manda si llamaste a `Zenith.setTenant`; usa `setTenant(null)` antes de aceptar.
+:::
+
 `metadata` es tuyo y de tus micro-apps. Zenith no lo interpreta, y Cloud Code lo recibe en `request.principal`.
 Conviene agruparlo por micro-app (`{ "memory": { "mode": "agent" } }`) para que una key pueda llevar datos de
 varias.
@@ -154,6 +215,34 @@ const keys = await Zen.Keys.list("acme"); // sin hash ni secreto
 await Zen.Keys.revoke("acme", record.id);
 ```
 
+### Los datos de un cliente
+
+Para que todos los miembros de un cliente lean un objeto, y nadie de fuera, dale la entrada `tenant:<id>` en su ACL y
+el campo `tenantId`:
+
+```ts
+await Zen.DB.insert("Plan", { tenantId: "acme", title: "Q1", ACL: { "tenant:acme": { read: true, write: true } } });
+```
+
+- La entrada la tienen los miembros que actúan en ese cliente y sus keys
+  ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)); vale también en el CLP de una clase.
+- Declara la clase como del cliente con `Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`, en el código
+  (`/schemas` no lo cambia). Entonces la clase queda aislada por cliente, por `/classes`, `/batch`, `Zen.DB` y
+  LiveQuery: una petición solo lee, cambia y borra filas de su cliente (las de otro responden 101), un alta lleva su
+  `tenantId` aunque no lo mande y no puede nombrar otro ni quitarlo (119), y una petición sin cliente no ve ni escribe
+  ninguna. El ACL se aplica encima: dentro del cliente, cada miembro ve lo que su ACL le deja. La master key,
+  `useMasterKey` y el código fuera de una petición (un job) leen y escriben cualquiera
+  ([Cloud Code](./07-cloud-code.md)).
+- **Un job no es una petición del cliente.** Corre como el servidor, y su `tenantId` sale de lo que el código decida.
+  Si un job arma el cliente con sus `params` (`Zen.DB.insert("Plan", { tenantId: params.tenantId })`), quien puede
+  lanzarlo por HTTP (`POST /jobs/<nombre>` con la master key o una key de la app con `jobs:invoke`) elige el cliente:
+  no des esa key a nadie que no deba escribir en todos. La key de un cliente no lanza jobs (403, 119).
+- En LiveQuery, un objeto de una clase así solo llega a las conexiones de su cliente, y al quitar a un miembro sus
+  conexiones se cierran ([LiveQuery](./08-livequery.md#clientes)). En las demás clases, `tenantId` es un campo más y
+  solo filtra el ACL.
+- Las micro-apps se avisan entre ellas con `Zen.Events`, en el mismo cliente, y a un usuario con
+  `Zen.Notifications` ([Cloud Code](./07-cloud-code.md#eventos-entre-micro-apps-zenevents)).
+
 ## 2. Licencias
 
 Una micro-app se declara una vez en Cloud Code: qué funciones y rutas son suyas y qué planes tiene.
@@ -163,6 +252,7 @@ Zen.Apps.define({
   id: "memory",
   name: "Memoria para agentes",
   functions: "memory_", // o una lista con los nombres exactos
+  routes: ["/memory/"], // prefijos de sus rutas, por segmentos enteros
   plans: {
     starter: { requestsPerMonth: 100_000, requestsPerMinute: 300, maxKeys: 10, maxRecords: 50_000 },
     pro: { requestsPerMonth: 2_000_000, requestsPerMinute: 3_000, maxKeys: 100 },
@@ -171,6 +261,9 @@ Zen.Apps.define({
     requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
 });
 ```
+
+Una función o una ruta es de una sola micro-app: `Zen.Apps.define` falla si sus `functions` o sus `routes` se solapan
+con las de otra. Un prefijo de ruta reclama segmentos enteros: `/mem` no reclama `/memory/…`.
 
 Después das licencias a tus clientes:
 
@@ -274,6 +367,9 @@ Reglas de la ruta:
   `tenantFrom` es el código que decide el cliente, y `ctx.tenantGrant` le deja nombrarlo mientras se ejecuta; lo que
   lance (funciones, triggers, temporizadores) no lo hereda
   ([Seguridad](./05-seguridad.md#cifrar-los-datos-de-cada-cliente-con-vault)).
+- **`app` es la dueña de la ruta.** La ruta tiene que caer bajo los `routes` de esa micro-app, declarada antes con
+  `Zen.Apps.define`, o definirse desde el código de esa misma micro-app; si no, `defineRoute` falla. Así una ruta no
+  gasta la licencia ni la cuota de otra micro-app por nombrarla.
 - **Sin la pieza `licenses`, la ruta no se sirve:** responde 403 siempre. Una ruta entrante nunca corre sin licencia.
 - **Si `tenantFrom` lanza** (la base no responde), la respuesta es 500 y el servicio que envió el webhook lo
   reintenta.

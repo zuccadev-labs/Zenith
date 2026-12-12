@@ -8,6 +8,14 @@
  * - **Customers' own keys:** `/t/:tenantId/keys`, for a key of that customer with scope `tenant:admin`. New keys
  *   belong to the same customer, never widen their creator's scopes, and pass the micro-apps' `keyPolicy`
  *   (licenses piece). The last `tenant:admin` key cannot be revoked.
+ * - **Customers' own members:** `/t/:tenantId/members`, for the same keys: list, invite (by email), change a role,
+ *   remove. A customer never adds a user by itself: it invites an email, always answered the same (202) whether an
+ *   account has it or not, and the user joins by accepting with its own session (`/zen/tenant-invitations`), only
+ *   with that email verified. Invitations expire (7 days), can be revoked, and are capped per customer. The list
+ *   shows the username and email only of members who joined by accepting. The master key may still add a user
+ *   directly (operator tooling). The last member holding a micro-app's `ownerRoles` stays, checked again after the
+ *   write. Every read, change and refusal is audited (`zenith.tenant`; emails only as a SHA-256), and a removed
+ *   member's LiveQuery sockets in that customer close.
  * - **The operator** (`superadmin` from `_Role`) acts in a customer it is not a member of only when it asks, with
  *   `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`: its principal says `operator: true` (no `tenantRole`), the
  *   customer's licences still apply, and every such request is audited (`zenith.tenant`).
@@ -20,9 +28,18 @@ import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
+import { ownerRoles } from "../../core/micro-apps.ts";
 
 export const TENANT_CLASS = "_Tenant";
 export const MEMBER_CLASS = "_TenantMember";
+export const INVITATION_CLASS = "_TenantInvitation";
+
+/** How long an invitation can be accepted. */
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60_000;
+/** Pending invitations a customer may have at once. */
+export const MAX_PENDING_INVITATIONS = 100;
+/** Invitations a customer may send per hour, per replica. */
+export const INVITATIONS_PER_HOUR = 30;
 
 /** How a customer's identity provider signs its users in (OAuth 2.0 / OIDC access tokens). */
 export interface TenantOAuth {
@@ -61,6 +78,98 @@ export type KeyPolicy = (
 
 /** Letters, digits, `-` and `_`: a slug or a Parse objectId. */
 const TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** A member's role: letters, digits, `-` and `_`, 1 to 64. */
+const MEMBER_ROLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** A `_User` objectId as a path or body value. */
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** An email as an invitation keeps it: trimmed, lowercase, one `@`, at most 254 characters. */
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}$/;
+
+/** Where the audit trail's e-mail key is kept when `ZENITH_AUDIT_HMAC_KEY` is not set: a server class (master only). */
+export const AUDIT_KEY_CLASS = "_AuditKey";
+/** The row of the invitations' e-mail key in AUDIT_KEY_CLASS. */
+export const AUDIT_KEY_ID = "tenant-email-hmac";
+
+const hmacKey = (raw: Uint8Array<ArrayBuffer>) =>
+  crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/**
+ * The key of the audit trail's e-mail hashes: a secret of its own, never derived from another one (a hash keyed by the
+ * master key would let whoever reads the logs and holds that key test guesses offline), and never logged.
+ *
+ * 1. `ZENITH_AUDIT_HMAC_KEY` when it is set (at least 32 characters);
+ * 2. otherwise 32 random bytes kept in `_AuditKey` (master key only), created by the first replica that needs it: a
+ *    replica that loses the race reads the winner's;
+ * 3. without a database, a random key per process: hashes then compare within that process only.
+ */
+async function loadAuditKey(db: any): Promise<CryptoKey> {
+  const fromEnv = Deno.env.get("ZENITH_AUDIT_HMAC_KEY");
+  if (fromEnv) {
+    if (fromEnv.length < 32) {
+      throw new Error("ZENITH_AUDIT_HMAC_KEY must be at least 32 characters.");
+    }
+    return await hmacKey(new TextEncoder().encode(fromEnv));
+  }
+  if (typeof db?.read !== "function" || typeof db?.create !== "function") {
+    return await hmacKey(crypto.getRandomValues(new Uint8Array(32)));
+  }
+  const stored = async () => {
+    const row = await db.read(AUDIT_KEY_CLASS, AUDIT_KEY_ID);
+    return typeof row?.key === "string" ? unb64(row.key) : null;
+  };
+  let raw = await stored();
+  if (!raw) {
+    try {
+      await db.create(AUDIT_KEY_CLASS, {
+        objectId: AUDIT_KEY_ID,
+        key: b64(crypto.getRandomValues(new Uint8Array(32))),
+        ACL: {},
+      });
+    } catch (_e) {
+      // Another replica created it first: its key is the one.
+    }
+    raw = await stored();
+    if (!raw) throw new Error("The audit e-mail key could not be stored.");
+  }
+  return await hmacKey(raw);
+}
+
+/**
+ * HMAC-SHA256 (hex) of a normalised email under the server's audit key: the audit trail tells invitations apart
+ * without keeping the address, and a reader of the logs cannot test guesses without the key.
+ */
+async function emailHash(
+  key: () => Promise<CryptoKey>,
+  email: string,
+): Promise<string | undefined> {
+  try {
+    const d = await crypto.subtle.sign("HMAC", await key(), new TextEncoder().encode(email));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) {
+    // The audit line goes without the hash rather than failing the request; the key itself is never in the log.
+    console.error("[ZenithTenant] audit e-mail key unavailable:", (e as Error)?.message ?? "error");
+    return undefined;
+  }
+}
+
+/**
+ * An email from a body or a profile, as invitations compare it: trimmed, NFKC, ASCII letters lowercased; undefined if
+ * it is not one. An address with non-ASCII characters that NFKC changes (the Kelvin sign `\u212A`, full-width
+ * letters) is refused, so two different strings never compare as one; other non-ASCII stays as it is and only
+ * matches itself.
+ */
+export const emailOf = (v: unknown): string | undefined => {
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  const n = t.normalize("NFKC");
+  // deno-lint-ignore no-control-regex
+  if (n !== t && /[^\x00-\x7f]/.test(t)) return undefined;
+  const e = n.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return e.length <= 254 && EMAIL.test(e) ? e : undefined;
+};
 const CACHE_MS = 30_000;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -112,6 +221,13 @@ export const TenantTrait = createTraitDescriptor({
     let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
       Promise.resolve(undefined);
     let publicServerURL: string | undefined;
+    /** The audit e-mail hashes' key, loaded on first use (loadAuditKey); a failed load is tried again next time. */
+    let auditKeyLoad: Promise<CryptoKey> | null = null;
+    const auditKey = (): Promise<CryptoKey> =>
+      auditKeyLoad ??= loadAuditKey(db).catch((e) => {
+        auditKeyLoad = null;
+        throw e;
+      });
     let oidc = new OidcVerifier();
     const manager = (): ApiKeyManager | null =>
       (deps.traits["api-key-manager"] as (() => ApiKeyManager | null) | undefined)?.() ?? null;
@@ -399,6 +515,322 @@ export const TenantTrait = createTraitDescriptor({
       return refuse(err.status, err.code, err.message ?? "");
     };
 
+    /**
+     * A member left: LiveQuery (realtime piece, read at call time: it composes after this one) closes the member's
+     * sockets in this customer. A `_TenantMember` delete goes through the fan-out, so every replica hears it.
+     */
+    const memberLeft = (tenantId: string, userId: string, objectId?: string) => {
+      const lq = deps.traits["liveQuery"] as
+        | { publish?: (op: string, c: string, o: unknown) => Promise<void> }
+        | undefined;
+      if (typeof lq?.publish !== "function") return;
+      void lq.publish("delete", MEMBER_CLASS, {
+        objectId: objectId ?? `${tenantId}:${userId}`,
+        tenantId,
+        userId,
+      }).catch((e) => console.error("[ZenithTenant] LiveQuery member removal failed:", e));
+    };
+
+    /** Members of a customer holding an owner-like role (micro-apps' `ownerRoles`), counted without a cap. */
+    const ownerCount = async (tenantId: string): Promise<number> => {
+      let n = 0;
+      for (const role of ownerRoles()) {
+        n += typeof db.count === "function"
+          ? await db.count(MEMBER_CLASS, { tenantId, role })
+          : (await db.find(MEMBER_CLASS, { tenantId, role })).length;
+      }
+      return n;
+    };
+    /** Whether `row` is the customer's last member holding an owner-like role (micro-apps' `ownerRoles`). */
+    const isLastOwner = async (tenantId: string, row: { role?: string }) =>
+      ownerRoles().has(row.role ?? "member") && await ownerCount(tenantId) <= 1;
+
+    /** A role from a body: absent is `member`; anything else must be a role name. */
+    const roleOf = (v: unknown): string => {
+      if (v === undefined || v === null) return "member";
+      if (typeof v !== "string" || !MEMBER_ROLE.test(v)) {
+        throw keyError(400, 142, "role: letters, digits, - and _ (1 to 64).");
+      }
+      return v;
+    };
+
+    const pendingOf = async (tenantId: string) =>
+      (await db.find(INVITATION_CLASS, { tenantId, status: "pending" }) as Record<string, any>[])
+        .filter((i) => Date.parse(i.expiresAt) > Date.now());
+    /**
+     * Whether `tenantId` may send one more invitation this hour: counted in the database (every replica's, whatever
+     * their status since), after a fast check of this replica's own. Nothing is counted for a refused request: a slot
+     * is the invitation row itself.
+     */
+    const sent = new Map<string, number[]>();
+    const underRate = async (tenantId: string): Promise<boolean> => {
+      const since = Date.now() - 60 * 60_000;
+      const list = (sent.get(tenantId) ?? []).filter((t) => t > since);
+      sent.set(tenantId, list);
+      if (list.length >= INVITATIONS_PER_HOUR) return false;
+      const recent = await db.count(INVITATION_CLASS, {
+        tenantId,
+        createdAt: { $gte: new Date(since).toISOString() },
+      });
+      return recent < INVITATIONS_PER_HOUR;
+    };
+    const countSent = (tenantId: string) => sent.get(tenantId)?.push(Date.now());
+    /** An invitation as its customer's admin sees it. */
+    const invitationView = (i: Record<string, any>) => ({
+      invitationId: i.objectId,
+      email: i.email,
+      role: i.role,
+      expiresAt: i.expiresAt,
+      invitedBy: i.invitedBy,
+      ...(i.createdAt ? { createdAt: i.createdAt } : {}),
+    });
+
+    /**
+     * A customer's own members, for `/t/:tenantId/members`: always scoped to `tenantId`, so a customer never reads or
+     * changes another's rows. Refusals carry their HTTP status and Parse code (keyError).
+     */
+    const tenantMembers = {
+      /** Members; `username` and `email` only of those who joined by accepting an invitation (they consented). */
+      list: async (tenantId: string) =>
+        (await traitApi.listMembers(tenantId)).map((m: Record<string, any>) => {
+          if (m.accepted === true) return m;
+          const { username: _u, email: _e, ...rest } = m;
+          return rest;
+        }),
+      /**
+       * Invites `email` with `role`: answered the same whether an account has that email or not, and whether it is
+       * already a member (the invitation then simply cannot be used). A new invitation to the same email replaces
+       * the pending one.
+       */
+      invite: async (
+        tenantId: string,
+        draft: { email?: unknown; role?: unknown },
+        invitedBy: string,
+      ) => {
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
+        const email = emailOf(draft.email);
+        if (!email) throw keyError(400, 142, "email: an email address.");
+        const role = roleOf(draft.role);
+        const pending = await pendingOf(tenantId);
+        const same = pending.filter((i) => i.email === email);
+        if (pending.length - same.length >= MAX_PENDING_INVITATIONS) {
+          throw keyError(429, 155, `At most ${MAX_PENDING_INVITATIONS} pending invitations.`);
+        }
+        if (!(await underRate(tenantId))) {
+          throw keyError(429, 155, `At most ${INVITATIONS_PER_HOUR} invitations per hour.`);
+        }
+        for (const old of same) {
+          await db.update(INVITATION_CLASS, { objectId: old.objectId }, { status: "replaced" });
+        }
+        const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
+        const row = await db.create(INVITATION_CLASS, {
+          tenantId,
+          email,
+          role,
+          status: "pending",
+          invitedBy,
+          expiresAt,
+        });
+        countSent(tenantId);
+        return { invitationId: String(row.objectId), role, expiresAt };
+      },
+      invitations: async (tenantId: string) => (await pendingOf(tenantId)).map(invitationView),
+      revokeInvitation: async (tenantId: string, invitationId: string) => {
+        const inv = await db.findOne(INVITATION_CLASS, {
+          objectId: invitationId,
+          tenantId,
+          status: "pending",
+        });
+        if (!inv) throw keyError(404, 101, "Invitation not found.");
+        await db.update(INVITATION_CLASS, { objectId: invitationId }, { status: "revoked" });
+        return { email: String(inv.email) };
+      },
+      /** The master key only (operator tooling): adds an existing user without an invitation. */
+      add: async (tenantId: string, draft: { userId?: unknown; role?: unknown }) => {
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
+        if (typeof draft.userId !== "string" || !USER_ID.test(draft.userId)) {
+          throw keyError(400, 142, "userId: a user's objectId.");
+        }
+        const role = roleOf(draft.role);
+        const user = await db.read("_User", draft.userId).catch(() => null);
+        if (!user?.objectId) throw keyError(404, 101, "User not found.");
+        const userId = String(user.objectId);
+        if (await membership(tenantId, userId)) {
+          throw keyError(409, 137, "This user is already a member.");
+        }
+        await db.create(MEMBER_CLASS, { tenantId, userId, role });
+        return { userId, role };
+      },
+      /** Changes a role; the last owner stays, checked again after the write (two demotions at once). */
+      setRole: async (tenantId: string, userId: string, rawRole: unknown) => {
+        if (rawRole === undefined || rawRole === null) {
+          throw keyError(400, 142, "role is required.");
+        }
+        const role = roleOf(rawRole);
+        const row = await membership(tenantId, userId);
+        if (!row) throw keyError(404, 101, "Member not found.");
+        const from = row.role ?? "member";
+        const demotes = ownerRoles().has(from) && !ownerRoles().has(role);
+        if (demotes && await isLastOwner(tenantId, row)) {
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        await db.update(MEMBER_CLASS, { tenantId, userId }, { role });
+        if (demotes && await ownerCount(tenantId) < 1) {
+          await db.update(MEMBER_CLASS, { tenantId, userId }, { role: from });
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        return { userId, role, from };
+      },
+      /** Removes a member; the last owner stays, checked again after the delete (two removals at once). */
+      remove: async (tenantId: string, userId: string) => {
+        const row = await db.findOne(MEMBER_CLASS, { tenantId, userId }) as
+          | Record<string, any>
+          | null;
+        if (!row) throw keyError(404, 101, "Member not found.");
+        if (await isLastOwner(tenantId, row)) {
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        await db.delete(MEMBER_CLASS, { tenantId, userId });
+        if (ownerRoles().has(row.role ?? "member") && await ownerCount(tenantId) < 1) {
+          const { objectId: _o, createdAt: _c, updatedAt: _u, ...back } = row;
+          await db.create(MEMBER_CLASS, back);
+          throw keyError(409, 119, "This is the tenant's last owner.");
+        }
+        memberLeft(tenantId, userId, row.objectId);
+        return { role: row.role ?? "member" };
+      },
+    };
+
+    /**
+     * A user's own invitations (`/zen/tenant-invitations`): those sent to its email, only once that email is
+     * verified, so an account that merely claims an address never sees nor takes its seats.
+     */
+    const myInvitations = {
+      /** The user's email, when verified; undefined otherwise. */
+      verifiedEmail: async (userId: string): Promise<string | undefined> => {
+        const u = await db.read("_User", userId).catch(() => null) as Record<string, any> | null;
+        if (!u || u.emailVerified !== true) return undefined;
+        return emailOf(u.email);
+      },
+      list: async (userId: string) => {
+        const email = await myInvitations.verifiedEmail(userId);
+        if (!email) return { results: [], emailVerified: false };
+        const rows = (await db.find(INVITATION_CLASS, { email, status: "pending" }) as Record<
+          string,
+          any
+        >[]).filter((i) => Date.parse(i.expiresAt) > Date.now());
+        const results = [];
+        for (const i of rows) {
+          const t = await getTenant(i.tenantId);
+          if (!t || t.status === "suspended") continue;
+          results.push({
+            invitationId: i.objectId,
+            tenantId: i.tenantId,
+            tenantName: t.name,
+            role: i.role,
+            expiresAt: i.expiresAt,
+          });
+        }
+        return { results, emailVerified: true };
+      },
+      /** The pending invitation `id` addressed to the user, or the refusal (404 for anyone else's). */
+      mine: async (userId: string, id: string) => {
+        const inv = await db.read(INVITATION_CLASS, id).catch(() => null) as
+          | Record<string, any>
+          | null;
+        const u = await db.read("_User", userId).catch(() => null) as Record<string, any> | null;
+        const email = emailOf(u?.email);
+        if (
+          !inv || inv.status !== "pending" || !(Date.parse(inv.expiresAt) > Date.now()) ||
+          !email || email !== inv.email
+        ) {
+          throw keyError(404, 101, "Invitation not found or expired.");
+        }
+        // The invitation goes to an address: only someone who proved they own it may take the seat.
+        if (u?.emailVerified !== true) {
+          throw keyError(403, 119, "Verify your email first (POST /verificationEmailRequest).");
+        }
+        return inv;
+      },
+      accept: async (userId: string, id: string) => {
+        const inv = await myInvitations.mine(userId, id);
+        const t = await getTenant(inv.tenantId);
+        if (!t) throw keyError(404, 101, "Tenant not found.");
+        if (t.status === "suspended") throw keyError(403, 119, "This tenant is suspended.");
+        // Whoever sent it must still be able to: a key revoked since takes its invitations with it.
+        const by = String(inv.invitedBy ?? "");
+        if (by.startsWith("key:")) {
+          const m = manager();
+          const ok = m && typeof m.isActive === "function"
+            ? await m.isActive(by.slice(4)).catch(() => false)
+            : false;
+          if (!ok) {
+            await db.update(INVITATION_CLASS, { objectId: id }, { status: "revoked" });
+            throw keyError(403, 119, "This invitation is no longer valid: ask for a new one.");
+          }
+        }
+        if (await membership(inv.tenantId, userId)) {
+          throw keyError(409, 137, "You are already a member of this tenant.");
+        }
+        // Claimed once: two accepts at the same time cannot both take it.
+        const done = {
+          status: "accepted",
+          acceptedBy: userId,
+          acceptedAt: new Date().toISOString(),
+        };
+        let claimed: unknown;
+        try {
+          claimed = await db.updateIf(INVITATION_CLASS, id, { status: "pending" }, done);
+        } catch (e) {
+          // A database without conditional updates: the plain write (the race is then possible).
+          if (!/no conditional updates/.test(String((e as Error)?.message))) throw e;
+          claimed = await db.update(INVITATION_CLASS, { objectId: id }, done);
+        }
+        if (!claimed) throw keyError(404, 101, "Invitation not found or expired.");
+        try {
+          await db.create(MEMBER_CLASS, {
+            tenantId: inv.tenantId,
+            userId,
+            role: inv.role ?? "member",
+            accepted: true,
+            invitationId: id,
+          });
+        } catch (e) {
+          await db.update(INVITATION_CLASS, { objectId: id }, { status: "pending" });
+          throw e;
+        }
+        return { tenantId: inv.tenantId, tenantName: t.name, role: inv.role ?? "member" };
+      },
+      decline: async (userId: string, id: string) => {
+        const inv = await myInvitations.mine(userId, id);
+        await db.update(INVITATION_CLASS, { objectId: id }, { status: "declined" });
+        return { tenantId: inv.tenantId };
+      },
+    };
+
+    /** One JSON line per change (or refusal) of a customer's members (`event.dataset: zenith.tenant`). */
+    const auditMember = (
+      ctx: any,
+      req: Request,
+      action: string,
+      outcome: "success" | "failure",
+      extra: Record<string, unknown> = {},
+    ) =>
+      console.log(JSON.stringify({
+        "@timestamp": new Date().toISOString(),
+        "log.level": outcome === "success" ? "info" : "warn",
+        "event.kind": "event",
+        "event.category": "iam",
+        "event.action": `tenant.member.${action}`,
+        "event.dataset": "zenith.tenant",
+        "event.outcome": outcome,
+        "tenant.id": ctx.params?.tenantId ?? null,
+        "zenith.actor": ctx.actor ?? null, // core/router.ts actorOf: public identifiers only
+        "http.request.method": req.method,
+        "client.ip": ctx.clientIp ?? null,
+        ...extra,
+      }));
+
     const traitApi = {
       getTenant,
       isMember: async (tenantId: string, userId: string) => !!(await membership(tenantId, userId)),
@@ -412,6 +844,9 @@ export const TenantTrait = createTraitDescriptor({
         ensureIndexes(db, "tenant", [
           [TENANT_CLASS, { tenantId: 1 }, { unique: true }],
           [MEMBER_CLASS, { tenantId: 1, userId: 1 }, { unique: true }],
+          [MEMBER_CLASS, { tenantId: 1, role: 1 }],
+          [INVITATION_CLASS, { tenantId: 1, status: 1 }],
+          [INVITATION_CLASS, { email: 1, status: 1 }],
         ]),
       /** Creates a customer; its id is lowercase letters, digits, `-` and `_`. */
       createTenant: async (t: Partial<Tenant> & { tenantId: string; name: string }) => {
@@ -449,8 +884,14 @@ export const TenantTrait = createTraitDescriptor({
       addMember: async (tenantId: string, userId: string, role = "member") => {
         await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
       },
-      removeMember: (tenantId: string, userId: string) =>
-        db.delete(MEMBER_CLASS, { tenantId, userId }),
+      /** Removes a member; its LiveQuery sockets in this customer close, on every replica (the fan-out). */
+      removeMember: async (tenantId: string, userId: string) => {
+        const row = await db.findOne(MEMBER_CLASS, { tenantId, userId }) as
+          | { objectId?: string }
+          | null;
+        await db.delete(MEMBER_CLASS, { tenantId, userId });
+        memberLeft(tenantId, userId, row?.objectId);
+      },
       /** A customer's members, with the username and email of each `_User` that still exists. */
       listMembers: async (tenantId: string) => {
         const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 });
@@ -459,6 +900,7 @@ export const TenantTrait = createTraitDescriptor({
           return {
             userId: m.userId,
             role: m.role ?? "member",
+            ...(m.accepted === true ? { accepted: true } : {}),
             ...(m.createdAt ? { createdAt: m.createdAt } : {}),
             ...(u ? { username: u.username ?? null, email: u.email ?? null } : { missing: true }),
           };
@@ -473,7 +915,9 @@ export const TenantTrait = createTraitDescriptor({
         keyLimit = fn;
       },
       /** The public URL of the server, for resource URLs behind a proxy (the boot sets it). */
-      configure: (opts: { publicServerURL?: string; fetch?: typeof fetch }) => {
+      configure: (
+        opts: { publicServerURL?: string; fetch?: typeof fetch },
+      ) => {
         publicServerURL = opts.publicServerURL;
         // How the identity providers' keys are fetched (tests).
         if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
@@ -481,6 +925,10 @@ export const TenantTrait = createTraitDescriptor({
       resourceUrl: (req: Request, path: string) => resourceUrl(req, path, publicServerURL),
       /** Customers' own keys for Cloud Code (`Zen.Keys`), with the rules of `/t/:tenantId/keys`. */
       keys: tenantKeys,
+      /** Customers' own members, with the rules of `/t/:tenantId/members`. */
+      members: tenantMembers,
+      /** A user's own invitations, with the rules of `/zen/tenant-invitations`. */
+      invitations: myInvitations,
     };
 
     const body = async (req: Request) => {
@@ -496,6 +944,277 @@ export const TenantTrait = createTraitDescriptor({
       return refuse(code === 137 ? 409 : 400, code, err.message ?? "Failed.");
     };
     const tidParam = { name: "tenantId", in: "path", required: true, schema: { type: "string" } };
+    const uidParam = { name: "userId", in: "path", required: true, schema: { type: "string" } };
+
+    const iidParam = {
+      name: "invitationId",
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    };
+    const actorOf = (ctx: any) =>
+      ctx.apiKey ? `key:${ctx.apiKey.id}` : isMaster(ctx) ? "master" : "unknown";
+
+    /**
+     * `/t/:tenantId/members` and `/t/:tenantId/invitations`: a customer's admin (its key with scope `tenant:admin`,
+     * or the master key) manages its own members. Every read, write and refusal is audited; another customer's key
+     * is refused by the gate and here.
+     */
+    const memberRoutes = () => {
+      /**
+       * Runs `fn` for the customer's admin; the refusal otherwise. `fn` returns the response and what the audit line
+       * adds (the target, the role, the email's hash); a refusal it throws is audited with what it had set in `ex`.
+       */
+      const guarded = (
+        action: string,
+        fn: (req: Request, ctx: any, ex: Record<string, unknown>) => Promise<Response>,
+      ) =>
+      async (req: Request, ctx: any): Promise<Response> => {
+        const ex: Record<string, unknown> = ctx.params?.userId
+          ? { "user.target.id": ctx.params.userId }
+          : {};
+        const no = keyAdmin(ctx, ctx.params.tenantId);
+        if (no) {
+          auditMember(ctx, req, action, "failure", { ...ex, reason: "not_tenant_admin" });
+          return no;
+        }
+        if (ctx.params?.userId !== undefined && !USER_ID.test(ctx.params.userId)) {
+          auditMember(ctx, req, action, "failure", { ...ex, reason: "not_found" });
+          return refuse(404, 101, "Member not found.");
+        }
+        try {
+          const res = await fn(req, ctx, ex);
+          auditMember(ctx, req, action, "success", ex);
+          return res;
+        } catch (e) {
+          const err = e as { status?: number; code?: number; message?: string };
+          if (typeof err?.status === "number") {
+            auditMember(ctx, req, action, "failure", { ...ex, reason: err.message });
+          }
+          return keyRefusal(e);
+        }
+      };
+      return [
+        {
+          method: "GET" as const,
+          path: "/t/:tenantId/members",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Lista los miembros de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. userId y role; username y email solo de quienes entraron aceptando una invitación.",
+            parameters: [tidParam],
+          },
+          handler: guarded(
+            "list",
+            async (_req, ctx) => json({ results: await tenantMembers.list(ctx.params.tenantId) }),
+          ),
+        },
+        {
+          method: "POST" as const,
+          path: "/t/:tenantId/members",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Invita a alguien a un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin: email y role (member por defecto). Responde 202 con la invitación, exista o no una cuenta con ese email; el usuario la acepta con su sesión en /zen/tenant-invitations. Con la master key, userId añade a un usuario directamente.",
+            parameters: [tidParam],
+          },
+          handler: async (req: Request, ctx: any) => {
+            const b = await body(req);
+            // The master key may still add an existing user directly (operator tooling).
+            if (isMaster(ctx) && b.userId !== undefined && b.userId !== null) {
+              return await guarded("add", async (_r, c, ex) => {
+                ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
+                const added = await tenantMembers.add(c.params.tenantId, b);
+                ex["zenith.role"] = added.role;
+                return json(added, 201);
+              })(req, ctx);
+            }
+            return await guarded("invite", async (_r, c, ex) => {
+              // The email only as its hash, also when it is refused (even malformed).
+              const raw = typeof b.email === "string" ? (emailOf(b.email) ?? b.email.trim()) : "";
+              const hash = raw ? await emailHash(auditKey, raw) : undefined;
+              if (hash) ex["zenith.email_hmac"] = hash;
+              if (typeof b.role === "string") ex["zenith.role"] = b.role;
+              if (b.userId !== undefined && b.userId !== null) {
+                ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
+                throw keyError(
+                  400,
+                  142,
+                  "Invite by email: a customer cannot add a user by itself.",
+                );
+              }
+              const inv = await tenantMembers.invite(c.params.tenantId, b, actorOf(c));
+              ex["zenith.invitation.id"] = inv.invitationId;
+              return json(inv, 202);
+            })(req, ctx);
+          },
+        },
+        {
+          method: "GET" as const,
+          path: "/t/:tenantId/invitations",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Lista las invitaciones pendientes de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. invitationId, email, role, expiresAt e invitedBy.",
+            parameters: [tidParam],
+          },
+          handler: guarded(
+            "invitations",
+            async (_req, ctx) =>
+              json({ results: await tenantMembers.invitations(ctx.params.tenantId) }),
+          ),
+        },
+        {
+          method: "DELETE" as const,
+          path: "/t/:tenantId/invitations/:invitationId",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Revoca una invitación de un cliente",
+            description: "Con una key del cliente con scope tenant:admin.",
+            parameters: [tidParam, iidParam],
+          },
+          handler: guarded("revoke_invitation", async (_req, ctx, ex) => {
+            ex["zenith.invitation.id"] = ctx.params.invitationId;
+            const r = await tenantMembers.revokeInvitation(
+              ctx.params.tenantId,
+              String(ctx.params.invitationId),
+            );
+            const hash = await emailHash(auditKey, r.email);
+            if (hash) ex["zenith.email_hmac"] = hash;
+            return json({ ok: true });
+          }),
+        },
+        {
+          method: "PUT" as const,
+          path: "/t/:tenantId/members/:userId",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Cambia el rol de un miembro de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. role. El último miembro con un rol de ownerRoles no deja de serlo (409).",
+            parameters: [tidParam, uidParam],
+          },
+          handler: guarded("role", async (req, ctx, ex) => {
+            const b = await body(req);
+            if (typeof b.role === "string") ex["zenith.role.to"] = b.role;
+            const changed = await tenantMembers.setRole(
+              ctx.params.tenantId,
+              ctx.params.userId,
+              b.role,
+            );
+            ex["zenith.role.from"] = changed.from;
+            return json({ userId: changed.userId, role: changed.role });
+          }),
+        },
+        {
+          method: "DELETE" as const,
+          path: "/t/:tenantId/members/:userId",
+          access: "public" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Quita un miembro de un cliente",
+            description:
+              "Con una key del cliente con scope tenant:admin. Cierra sus conexiones de LiveQuery en ese cliente. El último miembro con un rol de ownerRoles no se puede quitar (409).",
+            parameters: [tidParam, uidParam],
+          },
+          handler: guarded("remove", async (_req, ctx, ex) => {
+            const r = await tenantMembers.remove(ctx.params.tenantId, ctx.params.userId);
+            ex["zenith.role"] = r.role;
+            return json({ ok: true });
+          }),
+        },
+        ...invitationRoutes(),
+      ];
+    };
+
+    /** One JSON line per answer to a user's own invitation (`tenant.invitation.<accept|decline>`). */
+    const auditInvitation = (
+      ctx: any,
+      action: string,
+      outcome: "success" | "failure",
+      extra: Record<string, unknown>,
+    ) =>
+      console.log(JSON.stringify({
+        "@timestamp": new Date().toISOString(),
+        "log.level": outcome === "success" ? "info" : "warn",
+        "event.kind": "event",
+        "event.category": "iam",
+        "event.action": `tenant.invitation.${action}`,
+        "event.dataset": "zenith.tenant",
+        "event.outcome": outcome,
+        "user.id": ctx.auth?.userId ?? null,
+        "client.ip": ctx.clientIp ?? null,
+        ...extra,
+      }));
+
+    /** `/zen/tenant-invitations`: a signed-in user's own invitations (never an API key's). */
+    const invitationRoutes = () => {
+      const answer = (action: "accept" | "decline") => async (_req: Request, ctx: any) => {
+        const id = String(ctx.params.invitationId ?? "");
+        const ex: Record<string, unknown> = { "zenith.invitation.id": id };
+        try {
+          if (!USER_ID.test(id)) throw keyError(404, 101, "Invitation not found or expired.");
+          const r = action === "accept"
+            ? await myInvitations.accept(ctx.auth.userId, id)
+            : await myInvitations.decline(ctx.auth.userId, id);
+          auditInvitation(ctx, action, "success", { ...ex, "tenant.id": r.tenantId });
+          return json(r);
+        } catch (e) {
+          const err = e as { status?: number; message?: string };
+          if (typeof err?.status === "number") {
+            auditInvitation(ctx, action, "failure", { ...ex, reason: err.message });
+          }
+          return keyRefusal(e);
+        }
+      };
+      return [
+        {
+          method: "GET" as const,
+          path: "/zen/tenant-invitations",
+          access: "user" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Lista mis invitaciones a clientes",
+            description:
+              "Las invitaciones pendientes al email del usuario, solo si lo tiene verificado (emailVerified: false si no).",
+          },
+          handler: async (_req: Request, ctx: any) =>
+            json(await myInvitations.list(ctx.auth.userId)),
+        },
+        {
+          method: "POST" as const,
+          path: "/zen/tenant-invitations/:invitationId/accept",
+          access: "user" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Acepta una invitación a un cliente",
+            description:
+              "Con la sesión del usuario invitado y su email verificado e igual al invitado. 404 si no es suya o caducó.",
+            parameters: [iidParam],
+          },
+          handler: answer("accept"),
+        },
+        {
+          method: "POST" as const,
+          path: "/zen/tenant-invitations/:invitationId/decline",
+          access: "user" as const,
+          _openapi: {
+            tag: "Tenant",
+            summary: "Rechaza una invitación a un cliente",
+            parameters: [iidParam],
+          },
+          handler: answer("decline"),
+        },
+      ];
+    };
 
     const tenant_routes = [
       {
@@ -681,6 +1400,7 @@ export const TenantTrait = createTraitDescriptor({
           return json({ ok: true });
         },
       },
+      ...memberRoutes(),
     ];
 
     return {

@@ -1,16 +1,31 @@
 /**
  * In-memory db with the calls of the common `db` layer that the outbox, the queue, webhooks and hooks
- * use: find/findOne/read/create/update/updateIf/upsert/delete, with top-level equality filters (a missing field
- * equals null, as in MongoDB). Shared by the unit tests.
+ * use: find/findOne/read/create/update/updateIf/upsert/delete/count, with top-level filters: equality (a missing field
+ * equals null, as in MongoDB), `$gte` and `$in`. Shared by the unit tests.
  */
 export function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
   let seq = 0;
   const eq = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
   // Like Mongo, a scalar matches an array field that contains it.
+  const op = (x: unknown, v: Record<string, any>) =>
+    Object.entries(v).every(([o, w]) =>
+      o === "$gte"
+        ? x !== undefined && x !== null && (x as any) >= w
+        : o === "$in"
+        ? (w as unknown[]).some((y) => eq(x, y))
+        : false
+    );
+  const isOp = (v: unknown) =>
+    !!v && typeof v === "object" && !Array.isArray(v) &&
+    Object.keys(v).some((k) => k.startsWith("$"));
   const match = (r: Record<string, any>, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) =>
-      Array.isArray(r[k]) && !Array.isArray(v) ? r[k].includes(v) : eq(r[k], v)
+      isOp(v)
+        ? op(r[k], v as Record<string, any>)
+        : Array.isArray(r[k]) && !Array.isArray(v)
+        ? r[k].includes(v)
+        : eq(r[k], v)
     );
   const table = (c: string) => (rows[c] ??= []);
   // Parse's Increment op, as the db layer applies it.
@@ -25,6 +40,8 @@ export function fakeDb() {
     rows,
     find: async (c: string, where: Record<string, unknown> = {}) =>
       table(c).filter((r) => match(r, where)).map((r) => structuredClone(r)),
+    count: async (c: string, where: Record<string, unknown> = {}) =>
+      table(c).filter((r) => match(r, where)).length,
     findOne: async (c: string, where: Record<string, unknown> = {}) =>
       structuredClone(table(c).find((r) => match(r, where)) ?? null),
     read: async (c: string, id: string) =>

@@ -46,6 +46,7 @@ export const KNOWN_SCOPES: ReadonlySet<string> = new Set([
   "data:write",
   "data:create",
   "data:delete",
+  "data:subscribe",
   "users:*",
   "users:read",
   "users:write",
@@ -210,6 +211,12 @@ export const DEFAULT_RATE_LIMITS: Record<"sk" | "pk" | "rk", number> = {
   pk: 6000, // cliente público: alto volumen pero solo lectura
   rk: 60, // restricted: bajo
 };
+
+/**
+ * The scope an API key needs to open LiveQuery subscriptions without a user session (an agent listening for
+ * changes). `data:*` and `*` cover it; `data:read` does not: a key opts in to holding sockets open.
+ */
+export const DATA_SUBSCRIBE_SCOPE = "data:subscribe";
 
 /** The data operations an API key may be scoped to. */
 export type DataOperation = "read" | "create" | "write" | "delete";

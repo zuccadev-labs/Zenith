@@ -129,3 +129,29 @@ Deno.test("filters: subqueries and $relatedTo never reach MongoDB unresolved", (
   assertThrows(() => mongoFilter({ post: { $inQuery: { className: "Post", where: {} } } }));
   assertThrows(() => mongoFilter({ $relatedTo: { object: {}, key: "likes" } }));
 });
+
+Deno.test("mongoFilter: a pointer matches every key order it may have been stored in", () => {
+  const p = { __type: "Pointer", className: "_User", objectId: "u1" };
+  const f = mongoFilter({ owner: p, other: { $in: [p, "x"] }, third: { $ne: p } });
+  assertEquals((f.owner as any).$in.length, 6);
+  assert(
+    (f.owner as any).$in.some((v: any) => Object.keys(v).join() === "objectId,className,__type"),
+  );
+  assertEquals((f.other as any).$in.length, 7);
+  assertEquals((f.third as any).$nin.length, 6);
+});
+
+Deno.test("mongoFilter: $all of pointers matches each pointer in any key order", () => {
+  const p = { __type: "Pointer", className: "_User", objectId: "u1" };
+  const q = { __type: "Pointer", className: "_User", objectId: "u2" };
+  const f = mongoFilter({ watchers: { $all: [p, q] } }) as any;
+  assertEquals(f.watchers.$all.length, 2);
+  for (const item of f.watchers.$all) assertEquals(item.$elemMatch.$in.length, 6);
+  assert(
+    f.watchers.$all[0].$elemMatch.$in.some((v: any) =>
+      Object.keys(v).join() === "objectId,className,__type" && v.objectId === "u1"
+    ),
+  );
+  // Without pointers, $all stays as it was.
+  assertEquals((mongoFilter({ tags: { $all: ["a", "b"] } }) as any).tags.$all, ["a", "b"]);
+});

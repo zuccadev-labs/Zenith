@@ -9,13 +9,14 @@ import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sessionAuthenticator } from "../../core/ws.ts";
 import { createLiveQueryServer, type LiveQueryOp } from "./livequery.ts";
 import { type LiveQueryFanout, localFanout } from "./fanout.ts";
+import { SUPERADMIN } from "../../security/permissions.ts";
 
 /**
  * @barrits-trait ZenithRealtime
  * @barrits-summary ZenithRealtime
  * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
  * @barrits-consumes db, schema
- * @barrits-tags uses:events
+ * @barrits-tags uses:events, uses:tenantManager, uses:api-key-manager
  * @barrits-state channels, subscribers
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -24,7 +25,7 @@ export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
   provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery"],
   consumes: ["db", "schema"],
-  tags: ["uses:events"],
+  tags: ["uses:events", "uses:tenantManager", "uses:api-key-manager"],
   state: ["channels", "subscribers"],
   runtimes: ["deno"],
   summary:
@@ -35,6 +36,24 @@ export const RealtimeTrait = createTraitDescriptor({
     const server = createLiveQueryServer({
       schema: { resolve: (c: string) => deps.traits["schema"].resolve(c) },
       authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+      // The multiTenant piece, when composed: customers' connections and objects (livequery.ts).
+      tenants: () => {
+        const t = deps.traits["tenantManager"];
+        return typeof t?.getTenant === "function" && typeof t?.memberRole === "function" ? t : null;
+      },
+      // Keys of long-lived sockets are checked again with the sessions: a revoked one closes its socket.
+      apiKeyActive: async (id: string) => {
+        const m = deps.traits["api-key-manager"]?.();
+        // Without a key manager no key could have opened the socket; nothing to recheck.
+        return m && typeof m.isActive === "function" ? await m.isActive(id) : true;
+      },
+      // The operator watching a customer: `superadmin` in `_Role`, as the tenant gate resolves it.
+      isOperator: async (userId: string) => {
+        const resolve = deps.traits["authentication"]?.resolveUserRoles;
+        if (typeof resolve !== "function") return false;
+        const roles = await resolve(userId);
+        return Array.isArray(roles) && roles.map(String).includes(SUPERADMIN);
+      },
     });
 
     let fanout: LiveQueryFanout = localFanout();

@@ -22,6 +22,7 @@ import {
   type LicenseLimits,
   MICRO_APPS,
   type MicroApp,
+  pathUnder,
   translateTenantRole,
   ZenApps,
 } from "../../core/micro-apps.ts";
@@ -102,7 +103,7 @@ export const LicensesTrait = createTraitDescriptor({
     };
     const appOfPath = (pathname: string): MicroApp | undefined => {
       for (const app of apps.values()) {
-        if (app.routes?.some((p) => pathname.startsWith(p))) return app;
+        if (app.routes?.some((p) => pathUnder(pathname, p))) return app;
       }
       return undefined;
     };

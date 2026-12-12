@@ -275,6 +275,19 @@ export class ApiKeyManager {
   }
 
   /**
+   * Whether the key `id` still works: it exists, is not revoked, not expired and not past its rotation grace. For
+   * long-lived connections (LiveQuery) that verified the key once, at the upgrade, and must notice when it ends.
+   */
+  async isActive(id: string): Promise<boolean> {
+    const record = await this.store.get(id);
+    if (!record || record.revokedAt) return false;
+    const now = new Date();
+    if (record.expiresAt && new Date(record.expiresAt) <= now) return false;
+    if (record.rotationExpiresAt && new Date(record.rotationExpiresAt) <= now) return false;
+    return true;
+  }
+
+  /**
    * Revoca una key inmediatamente.
    */
   async revoke(id: string, revokedBy: string, reason: string): Promise<void> {

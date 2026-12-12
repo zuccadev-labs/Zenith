@@ -4486,6 +4486,55 @@
       "name": "Tenant",
       "item": [
         {
+          "name": "Lista las invitaciones pendientes de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "invitations"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoca una invitación de un cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/invitations/:invitationId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "invitations",
+                ":invitationId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Lista las API keys de un cliente",
           "request": {
             "method": "GET",
@@ -4553,6 +4602,104 @@
                 ":tenantId",
                 "keys",
                 ":keyId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los miembros de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invita a alguien a un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el rol de un miembro de un cliente",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members",
+                ":userId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Quita un miembro de un cliente",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "members",
+                ":userId"
               ]
             }
           },
@@ -4744,6 +4891,91 @@
                 ":tenantId",
                 "members",
                 ":userId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista mis invitaciones a clientes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/tenant-invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "tenant-invitations"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Acepta una invitación a un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/tenant-invitations/:invitationId/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "tenant-invitations",
+                ":invitationId",
+                "accept"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechaza una invitación a un cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/tenant-invitations/:invitationId/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "tenant-invitations",
+                ":invitationId",
+                "decline"
               ]
             }
           },

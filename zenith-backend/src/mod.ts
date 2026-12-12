@@ -74,8 +74,10 @@ import {
   _cloudCodeRegistry,
   loadedEngineCopies,
   ZenAppRegistry,
+  zenEventsEngine,
   ZENITH_ENGINE,
 } from "./core/cloud.ts";
+import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
   liveQueryEventTtlMs,
   type LiveQueryFanout,
@@ -780,6 +782,11 @@ export async function createZenithApp(
       if (embedder) vectordb.setEmbedder(embedder);
     }
 
+    // Durable events (Zen.Events.emit with durable: true) are jobs of the durable queue; this replica runs them.
+    (engineCaps["queue"] as
+      | { registerWorker?: (t: string, fn: (d: unknown) => unknown) => void }
+      | undefined)?.registerWorker?.(EVENT_JOB_TYPE, (data) => zenEventsEngine.runStored(data));
+
     // Background work (webhook deliveries…) starts once, with the data adapters connected.
     startBackground(engine as unknown as Record<string, unknown>);
 
@@ -917,6 +924,9 @@ export async function createZenithApp(
     // Before Cloud Code loads: a module that reaches the engine at import time (Zen.Stores…) finds it.
     (ZENITH_ENGINE as { current: EngineAPI | null }).current = engine;
 
+    // Cloud Code loads (and its defineSchema options, such as tenantScoped, take effect) before this function returns
+    // the handler, and the server listens only once every app is composed: no request ever reaches a class whose
+    // isolation is not declared yet (tests/integration/cloud-code-compose.test.ts).
     const cloudCodePaths = typeof config.cloudCodePath === "string"
       ? [config.cloudCodePath]
       : [...(config.cloudCodePath ?? [])];

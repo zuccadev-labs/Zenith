@@ -22,9 +22,35 @@ import type {
   ZenithPluginsRegistry,
   ZenithPrincipal,
 } from "./types.ts";
-import { ZenithError, ZenithErrorCode } from "./errors.ts";
-import { applySchema, checkSchemaUpdate, defineSchema, getSchema } from "./cloud-schema.ts";
-import { aclAllows, type Caller, withReadAcl } from "../traits/rest/crud.guard.ts";
+import { ZenithError, ZenithErrorCode, ZenithErrors } from "./errors.ts";
+import {
+  applySchema,
+  checkSchemaUpdate,
+  defineSchema,
+  getSchema,
+  isTenantScoped,
+} from "./cloud-schema.ts";
+import {
+  aclAllows,
+  type Caller,
+  normalizeCloudAcl,
+  opsOnCreate,
+  withReadAcl,
+} from "../traits/rest/crud.guard.ts";
+import {
+  deleteInTenant,
+  requireRequestTenant,
+  stampTenant,
+  tenantMemberOf,
+  updateInTenant,
+} from "../security/tenant-acl.ts";
+import {
+  createZenEvents,
+  createZenNotifications,
+  type ZenEventsAPI,
+  type ZenEventsInternals,
+  type ZenNotificationsAPI,
+} from "./cloud-events.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
@@ -35,7 +61,7 @@ import type { RouteAccess, RouteScope } from "./route-collection.ts";
 export { zenithContext } from "./context.ts";
 import { zenithContext } from "./context.ts";
 import { productionMode } from "./pipeline.ts";
-import { translateTenantRole, ZenApps } from "./micro-apps.ts";
+import { appOfFunction, appOfPath, translateTenantRole, ZenApps } from "./micro-apps.ts";
 import { type CloudSchedule, type CloudScheduleOptions, parseSchedule } from "./cloud-schedule.ts";
 import { redactParams, scrubText, sensitiveValues } from "../security/sanitize.ts";
 import {
@@ -220,8 +246,19 @@ export async function invokeCloudFunction(
     succeeded = true;
     result = value;
   };
+  // The function's micro-app, for what it emits (Zen.Events): known from its name, never from the caller.
+  const app = appOfFunction(name)?.id;
+  const store = zenithContext.getStore();
+  const run = () => handler(request, response);
   try {
-    const out = await handler(request, response);
+    // A function of no micro-app runs as none, even when a micro-app's code called it.
+    const out = app && store
+      ? await zenithContext.run({ ...store, microApp: app }, run)
+      : app
+      ? await zenithContext.run({ appId: "", microApp: app }, run)
+      : store?.microApp
+      ? await zenithContext.run({ ...store, microApp: undefined }, run)
+      : await run();
     return succeeded ? result : out;
   } finally {
     running = false;
@@ -1363,13 +1400,17 @@ export interface ZenDBAPI {
  * roles and directory groups of its context plus `roles` (`role:Name` or `Name`).
  */
 function zenCaller(roles: string[] = []): Caller {
-  const auth = zenithContext.getStore()?.auth as
+  const store = zenithContext.getStore();
+  const auth = store?.auth as
     | { userId?: string; roles?: string[]; groups?: string[] }
     | undefined;
-  if (!auth?.userId) return { master: false, user: null };
+  // `tenant:<id>` entries: the request's customer, when the caller is a member of it or its API key belongs to it.
+  const tenantId = tenantMemberOf(store?.tenantId, store?.principal);
+  const tenant = tenantId ? { tenantId } : {};
+  if (!auth?.userId) return { master: false, user: null, ...tenant };
   const names = [...(auth.roles ?? []), ...(auth.groups ?? []), ...roles]
     .map((r) => String(r).replace(/^role:/, ""));
-  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] } };
+  return { master: false, user: { objectId: auth.userId, roles: [...new Set(names)] }, ...tenant };
 }
 
 /** The read options with the user's `_Role` roles resolved, unless the master key bypasses the ACL. */
@@ -1412,6 +1453,16 @@ function publishLiveQuery(
   void lq.publish!(op, className, object, original).catch((e: unknown) =>
     console.error("[Zen.DB] LiveQuery publish failed:", e)
   );
+}
+
+/**
+ * The whole row after a write, read back: what Zen.DB returns and what LiveQuery gets. An adapter's update answers
+ * only the changed fields (no ACL, operations as sent); published as is, a subscriber who cannot read the object
+ * would get them, since an object without an ACL is public. Null when the row is gone.
+ */
+// deno-lint-ignore no-explicit-any
+async function afterWrite(adapter: any, className: string, id: string): Promise<any> {
+  return (await adapter.findOne(className, { where: { objectId: id } })) ?? null;
 }
 
 /** The object before a write, only when LiveQuery needs it for enter/leave/delete events. */
@@ -1500,18 +1551,89 @@ export function withoutUndefined<T>(value: T): T {
   return out as T;
 }
 
-/** A document to insert: no undefined fields, and `createdAt`/`updatedAt` as the CRUD sets them (ISO strings). */
+/**
+ * An `ACL` as the CRUD stores it (`{r, w}` flags), from the Parse shape (`{read, write}`) too. Before, an ACL written
+ * with `Zen.DB` in the Parse shape was stored as given and then granted nothing: the readers check `r` and `w`.
+ * Read as Parse reads it (normalizeCloudAcl): only what Parse refuses is a 123. `{__op: "Delete"}` removes it on an
+ * update (the object becomes public, as in Parse) and is left out of an insert.
+ */
+// deno-lint-ignore no-explicit-any
+function withAcl(document: Record<string, any>, create: boolean): Record<string, any> {
+  const acl = document.ACL;
+  if (acl === undefined || acl === null) return document;
+  if (typeof acl === "object" && (acl as { __op?: unknown }).__op === "Delete") {
+    if (!create) return document;
+    const { ACL: _gone, ...rest } = document;
+    return rest;
+  }
+  return { ...document, ACL: normalizeCloudAcl(acl) };
+}
+
+/**
+ * A Zen.DB write to a class declared tenant-scoped: its `tenantId` from the request's customer (stampTenant). Code
+ * outside a request (jobs, timers) and `useMasterKey` write any customer, as the server.
+ */
+// deno-lint-ignore no-explicit-any
+function zenStampTenant(
+  className: string,
+  data: Record<string, any>,
+  create: boolean,
+  useMasterKey?: boolean,
+) {
+  if (!isTenantScoped(className)) return;
+  const store = zenithContext.getStore();
+  stampTenant(data, { create, requestTenant: store?.tenantId, master: zenServer(useMasterKey) });
+}
+
+/** Whether a Zen.DB call runs as the server: outside a request (jobs, timers), with the master key or useMasterKey. */
+function zenServer(useMasterKey?: boolean): boolean {
+  const store = zenithContext.getStore();
+  return !store || !!store.job || useMasterKey === true || store.masterKey === true;
+}
+
+/**
+ * The customer a Zen.DB call on a tenant-scoped class is bound to: the request's, for a call that does not run as
+ * the server; undefined when it runs as the server or the class is not tenant-scoped. A call of a request without a
+ * customer is bound to none: it reads nothing (`NO_TENANT`) and writes nothing (119).
+ */
+function zenScope(className: string, useMasterKey?: boolean): string | null | undefined {
+  if (!isTenantScoped(className) || zenServer(useMasterKey)) return undefined;
+  const tenantId = zenithContext.getStore()?.tenantId;
+  return typeof tenantId === "string" && tenantId ? tenantId : null;
+}
+
+/** A read filter narrowed to a tenant-scoped class's customer (zenScope); `null` matches nothing. */
+// deno-lint-ignore no-explicit-any
+function scopedWhere(where: Record<string, any>, scope: string | null | undefined) {
+  if (scope === undefined) return where;
+  const own = scope === null ? { tenantId: { $in: [] } } : { tenantId: scope };
+  return Object.keys(where).length ? { $and: [where, own] } : own;
+}
+
+const RELATION_OPS = new Set(["AddRelation", "RemoveRelation", "Batch"]);
+// deno-lint-ignore no-explicit-any
+const isRelationOp = (v: any): boolean =>
+  !!v && typeof v === "object" && typeof v.__op === "string" && RELATION_OPS.has(v.__op);
+
+/**
+ * A document to insert: no undefined fields, `createdAt`/`updatedAt` as the CRUD sets them (ISO strings), the ACL
+ * normalised, and Parse operations as their values (`Increment` → its amount, `Add` → the array), as Parse applies
+ * them on create. Relation operations are left out: `insert` writes them once the object exists.
+ */
 // deno-lint-ignore no-explicit-any
 function toInsert(document: Record<string, any>): Record<string, any> {
   const now = new Date().toISOString();
-  return { createdAt: now, updatedAt: now, ...withoutUndefined(document) };
+  const fields = Object.fromEntries(
+    Object.entries(withoutUndefined(document)).filter(([, v]) => !isRelationOp(v)),
+  );
+  return { createdAt: now, updatedAt: now, ...opsOnCreate(withAcl(fields, true)) };
 }
 
-/** The fields of an update: no undefined fields, `createdAt` untouched and `updatedAt` now. */
+/** The fields of an update: no undefined fields, `createdAt` untouched, the ACL normalised and `updatedAt` now. */
 // deno-lint-ignore no-explicit-any
 function toUpdate(document: Record<string, any>): Record<string, any> {
   const { createdAt: _createdAt, ...rest } = withoutUndefined(document ?? {});
-  return { ...rest, updatedAt: new Date().toISOString() };
+  return { ...withAcl(rest, false), updatedAt: new Date().toISOString() };
 }
 
 export const ZenDB: ZenDBAPI = {
@@ -1636,7 +1758,10 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      where: scopedWhere(
+        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+        zenScope(className, options?.useMasterKey),
+      ),
     };
 
     return adapter.find(className, query);
@@ -1667,7 +1792,10 @@ export const ZenDB: ZenDBAPI = {
     // ACL: always, also without a `where` (before, a query without one skipped the filter).
     query = {
       ...query,
-      where: ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      where: scopedWhere(
+        ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+        zenScope(className, options?.useMasterKey),
+      ),
     };
 
     return adapter.findOne(className, query);
@@ -1694,7 +1822,10 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
     checkQuery("count", className, query);
-    const where = ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options));
+    const where = scopedWhere(
+      ZenDB._enforceAclQuery(query.where ?? {}, await readOptions(options)),
+      zenScope(className, options?.useMasterKey),
+    );
     if (typeof adapter.count === "function") return await adapter.count(className, where);
     return (await adapter.find(className, { where })).length;
   },
@@ -1719,7 +1850,22 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
-    const created = await adapter.insert(className, applySchema(className, toInsert(document)));
+    // On the fields as given, relation operations included: an operation on tenantId is refused, not dropped.
+    const given = { ...(document ?? {}) };
+    zenStampTenant(className, given, true, options?.useMasterKey);
+    const row = toInsert(given);
+    const created = await adapter.insert(className, applySchema(className, row));
+    // Relations (`_Role.users` with AddRelation, as the Parse SDKs write them) once the object has its id.
+    const relations = Object.fromEntries(
+      Object.entries(document ?? {}).filter(([, v]) => isRelationOp(v)),
+    );
+    if (Object.keys(relations).length) {
+      await adapter.update(className, created.objectId, relations);
+      for (const [k, v] of Object.entries(relations)) {
+        const first = (v.__op === "Batch" ? v.ops?.[0] : v)?.objects?.[0];
+        created[k] = { __type: "Relation", className: String(first?.className ?? "") };
+      }
+    }
     rolesChanged(className);
     publishLiveQuery(options, "create", className, created);
     return created;
@@ -1748,14 +1894,27 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     const fields = toUpdate(document);
+    zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.update(className, id, fields);
+    let updated;
+    if (scope) {
+      // Only while the row is still this customer's (101 otherwise, as a missing object).
+      if (!await updateInTenant(adapter, className, id, scope, fields)) {
+        throw ZenithErrors.notFound(className, id);
+      }
+    } else {
+      updated = await adapter.update(className, id, fields);
+    }
     rolesChanged(className);
-    publishLiveQuery(options, "update", className, updated, original);
-    return updated;
+    // The whole row, as /classes does (db.read): never the partial change, which has no ACL.
+    const full = await afterWrite(adapter, className, id);
+    if (full) publishLiveQuery(options, "update", className, full, original);
+    return full ?? updated ?? { objectId: id, ...fields };
   },
 
   /**
@@ -1784,14 +1943,25 @@ export const ZenDB: ZenDBAPI = {
       );
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     const fields = toUpdate(document);
+    zenStampTenant(className, fields, false, options?.useMasterKey);
     checkSchemaUpdate(className, fields);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    const updated = await adapter.updateIf(className, id, conditions, fields);
+    // A tenant-scoped row of another customer does not meet the conditions: null, as when they do not hold.
+    const updated = await adapter.updateIf(
+      className,
+      id,
+      scope ? { $and: [conditions ?? {}, { tenantId: scope }] } : conditions,
+      fields,
+    );
     rolesChanged(className);
-    if (updated) publishLiveQuery(options, "update", className, updated, original);
-    return updated;
+    if (!updated) return null;
+    const full = await afterWrite(adapter, className, id);
+    if (full) publishLiveQuery(options, "update", className, full, original);
+    return full ?? updated;
   },
 
   /**
@@ -1814,9 +1984,17 @@ export const ZenDB: ZenDBAPI = {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
 
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     await ZenDB._enforceAclWrite(className, id, options);
     const original = await beforeWrite(adapter, className, id, options);
-    await adapter.delete(className, id);
+    if (scope) {
+      if (!await deleteInTenant(adapter, className, id, scope)) {
+        throw ZenithErrors.notFound(className, id);
+      }
+    } else {
+      await adapter.delete(className, id);
+    }
     rolesChanged(className);
     if (original) publishLiveQuery(options, "delete", className, original);
   },
@@ -2024,6 +2202,45 @@ export const ZenTenants: {
     return opts.role === undefined ? all : all.filter((m) => m.role === opts.role);
   },
 };
+
+// ─── Events and notifications (Zen.Events, Zen.Notifications) ─
+
+/**
+ * The engine's side of `Zen.Events`: the durable queue's worker (`runStored`, registered at boot) and `idle` for
+ * tests. Cloud Code uses {@link ZenEvents}.
+ */
+export const zenEventsEngine: ZenEventsInternals = createZenEvents({
+  engine: () => ZENITH_ENGINE.current as never,
+  defaultAppId: () => Array.from(ZenAppRegistry.keys())[0],
+});
+
+/**
+ * Events between micro-apps of the same customer: `Zen.Events.emit("inventory.item.low", payload)` and
+ * `Zen.Events.on("inventory.item.low", (event) => …)`. Handlers run after `emit` returns, in the emitter's customer,
+ * each isolated. In process by default (at most once, this replica); `{ durable: true }` goes through the durable
+ * queue (at least once, any replica): dedupe by `event.id`. See core/cloud-events.ts.
+ *
+ * @example
+ * Zen.Events.on("inventory.item.low", async (e) => {
+ *   await Zen.Notifications.send(e.payload.ownerId, { title: "Low stock", body: e.payload.name });
+ * });
+ * await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
+ */
+export const ZenEvents: ZenEventsAPI = {
+  on: (name, handler, options) => zenEventsEngine.on(name, handler, options),
+  emit: (name, payload, options) => zenEventsEngine.emit(name, payload, options),
+};
+
+/**
+ * `Zen.Notifications.send(userId, { title, body, link })`: stored in `Notification` and delivered at once (SSE
+ * stream, engine-push). Inside a customer's request only to its members (notifications piece).
+ *
+ * @example
+ * await Zen.Notifications.send(req.user.objectId, { title: "Export ready", body: "42 rows", link: "/exports/7" });
+ */
+export const ZenNotifications: ZenNotificationsAPI = createZenNotifications({
+  engine: () => ZENITH_ENGINE.current as never,
+});
 
 // ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
 
@@ -2367,7 +2584,13 @@ function guardCustomRoute(config: CustomRouteConfig) {
         );
       }
     }
-    return await config.handler(await withRawBody(req), ctx);
+    // The micro-app the route belongs to: the one it names (inbound routes, `app`), else the one whose path prefix
+    // (Zen.Apps.define routes) holds it. Its handler runs as that app: what it emits is its own.
+    const app = config.app ?? appOfPath(config.path)?.id;
+    const store = zenithContext.getStore();
+    const run = async () => config.handler(await withRawBody(req), ctx);
+    if (!store || store.microApp === app) return await run();
+    return await zenithContext.run({ ...store, microApp: app }, run);
   };
 }
 
@@ -2419,6 +2642,18 @@ export const ZenAPI = {
       }
       if (config.security || config.scope) {
         throw new Error(`${where}: an inbound route does not take security or scope`);
+      }
+      // The app whose license and quotas it spends: the one owning its path (Zen.Apps.define routes, declared
+      // before), or the micro-app whose code defines it. Never one it merely names.
+      const owner = appOfPath(config.path)?.id;
+      const defining = zenithContext.getStore()?.microApp;
+      if (config.app !== owner && config.app !== defining) {
+        throw new Error(
+          `${where}: app ${config.app} must own the path (Zen.Apps.define({ id: "${config.app}", routes: [...] }) ` +
+            `before the route) or define the route from its own code${
+              owner ? `; the path belongs to ${owner}` : ""
+            }`,
+        );
       }
       inbound = { app: config.app, tenantFrom: config.tenantFrom };
     }
@@ -2664,6 +2899,10 @@ export const Zen = {
   Keys: ZenKeys,
   /** Customers' members and roles (multiTenant piece), as the server. */
   Tenants: ZenTenants,
+  /** Events between micro-apps of a customer (`<app>.<entity>.<action>`). */
+  Events: ZenEvents,
+  /** Notifications stored and delivered at once (notifications piece). */
+  Notifications: ZenNotifications,
   Federation: ZenFederation,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,

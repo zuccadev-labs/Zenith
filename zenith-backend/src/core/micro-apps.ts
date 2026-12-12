@@ -33,6 +33,62 @@ export interface MicroApp {
    * stored one; a role not listed passes unchanged. Needs the licenses piece, which tells the app of a request.
    */
   tenantRoles?: Record<string, string>;
+  /**
+   * Stored roles (`_TenantMember.role`) a customer must always keep one member in, such as `["owner"]`: the members
+   * routes (`/t/:tenantId/members`) refuse to remove or demote the last member holding one of them (409).
+   */
+  ownerRoles?: string[];
+}
+
+/** The owner-like roles every declared micro-app protects (`ownerRoles`), together. */
+export function ownerRoles(): Set<string> {
+  const out = new Set<string>();
+  for (const app of MICRO_APPS.values()) for (const r of app.ownerRoles ?? []) out.add(r);
+  return out;
+}
+
+/** The micro-app whose `functions` (a prefix or the exact names) claim the Cloud Code function `name`, if any. */
+export function appOfFunction(name: string): MicroApp | undefined {
+  for (const app of MICRO_APPS.values()) {
+    const f = app.functions;
+    if (typeof f === "string" ? name.startsWith(f) : Array.isArray(f) && f.includes(name)) {
+      return app;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether `path` is under the route prefix `prefix`, on a segment boundary: `/memory` and `/memory/` hold
+ * `/memory/x`, never `/memoryx` (a prefix `/mem` does not claim `/memory/…`).
+ */
+export function pathUnder(path: string, prefix: string): boolean {
+  const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  return path === base || path.startsWith(`${base}/`);
+}
+
+/** The micro-app whose `routes` (path prefixes, by whole segments) claim `path`, if any. */
+export function appOfPath(path: string): MicroApp | undefined {
+  for (const app of MICRO_APPS.values()) {
+    if (app.routes?.some((p) => pathUnder(path, p))) return app;
+  }
+  return undefined;
+}
+
+/** Whether two route prefixes can claim the same path (one holds the other, by whole segments). */
+const routesOverlap = (a: string, b: string) => pathUnder(a, b) || pathUnder(b, a);
+
+/**
+ * Whether two `functions` declarations can claim the same function name: two prefixes where one starts the other,
+ * a prefix that starts a listed name, or a name listed by both.
+ */
+function functionsOverlap(a: MicroApp["functions"], b: MicroApp["functions"]): boolean {
+  if (a === undefined || b === undefined) return false;
+  const names = (x: string | string[]) => typeof x === "string" ? [] : x;
+  if (typeof a === "string" && typeof b === "string") return a.startsWith(b) || b.startsWith(a);
+  if (typeof a === "string") return names(b).some((n) => n.startsWith(a));
+  if (typeof b === "string") return names(a).some((n) => n.startsWith(b));
+  return a.some((n) => b.includes(n));
 }
 
 /** A user's role in a customer as `app` names it: its `tenantRoles` entry, or the role itself. */
@@ -64,10 +120,38 @@ export const ZenApps: {
         `Zen.Apps.define(${app.id}): an empty function prefix would claim every function.`,
       );
     }
+    if (
+      app.functions !== undefined && typeof app.functions !== "string" &&
+      (!Array.isArray(app.functions) || app.functions.some((f) => typeof f !== "string" || !f))
+    ) {
+      throw new Error(
+        `Zen.Apps.define(${app.id}): functions is a name prefix or a list of function names.`,
+      );
+    }
+    // One function, one micro-app: the app a function runs as (and the events it may emit) is never ambiguous.
+    for (const other of MICRO_APPS.values()) {
+      if (other.id !== app.id && functionsOverlap(app.functions, other.functions)) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): its functions overlap those of ${other.id}; one function belongs to one app.`,
+        );
+      }
+    }
     if (app.routes?.some((r) => typeof r !== "string" || !r.startsWith("/") || r === "/")) {
       throw new Error(
         `Zen.Apps.define(${app.id}): routes are path prefixes like "/memory/", never "/".`,
       );
+    }
+    // One path, one micro-app: its license, its quotas and the events its routes emit.
+    for (const other of MICRO_APPS.values()) {
+      if (other.id === app.id) continue;
+      const clash = (app.routes ?? []).find((r) =>
+        (other.routes ?? []).some((o) => routesOverlap(r, o))
+      );
+      if (clash) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): its route ${clash} overlaps the routes of ${other.id}; one path belongs to one app.`,
+        );
+      }
     }
     if (app.tenantRoles !== undefined) {
       const m = app.tenantRoles;
@@ -81,6 +165,15 @@ export const ZenApps: {
       }
       // A plain copy: no prototype keys (constructor, __proto__) can match a role.
       app = { ...app, tenantRoles: Object.assign(Object.create(null), m) };
+    }
+    if (app.ownerRoles !== undefined) {
+      const r = app.ownerRoles;
+      if (!Array.isArray(r) || r.some((x) => typeof x !== "string" || !x)) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): ownerRoles is a list of non-empty role names.`,
+        );
+      }
+      app = { ...app, ownerRoles: [...r] };
     }
     MICRO_APPS.set(app.id, app);
     return app;

@@ -358,3 +358,28 @@ Deno.test("record access: CRM records (closed to /classes) follow their own ACL 
     true,
   );
 });
+
+Deno.test("record access: a tenant-scoped record is readable only from a request of its customer (timeline route)", async () => {
+  const { defineSchema } = await import("../../src/core/cloud-schema.ts");
+  defineSchema("Project", {}, { tenantScoped: true });
+  try {
+    const { db, call } = await setup();
+    const acme = await db.create("Project", { name: "acme project", tenantId: "acme" });
+    const u = (tenantId?: string) => ({
+      master: false,
+      user: { objectId: "u1", roles: [] },
+      ...(tenantId ? { requestTenant: tenantId } : {}),
+    });
+    assert(await canReadRecord({ db, schema }, "Project", acme.objectId, u("acme")));
+    assert(!(await canReadRecord({ db, schema }, "Project", acme.objectId, u("globex"))));
+    assert(!(await canReadRecord({ db, schema }, "Project", acme.objectId, u())));
+    // Through a route: the public ACL does not open another customer's record.
+    const inTenant = (tenantId: string) => ({ ...user("u1"), tenantId });
+    const path = `/zen/timeline/Project/${acme.objectId}`;
+    assertEquals((await call(inTenant("acme"), "GET", path)).status, 200);
+    assertEquals((await call(inTenant("globex"), "GET", path)).status, 404);
+    assertEquals((await call(user("u1"), "GET", path)).status, 404, "no customer, no record");
+  } finally {
+    defineSchema("Project", {}, {});
+  }
+});

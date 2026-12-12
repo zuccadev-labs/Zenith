@@ -121,7 +121,11 @@ Deno.test({
       const { signHmac } = await import("../../src/security/inbound-signature.ts");
       MICRO_APPS.clear();
       customRouteTable.length = 0;
-      ZenApps.define({ id: "support", plans: { basic: { requestsPerMonth: 100 } } });
+      ZenApps.define({
+        id: "support",
+        routes: ["/support/"],
+        plans: { basic: { requestsPerMonth: 100 } },
+      });
       // The integrations live in the database, as a micro-app keeps them.
       await db.create("SupportIntegration", {
         objectId: "intacme",

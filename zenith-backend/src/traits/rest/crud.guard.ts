@@ -14,9 +14,12 @@
  *   crud.trait.ts), and the database never sees them.
  * - Writes accept Parse field names only; `objectId`, `createdAt` and `updatedAt` belong to the
  *   server.
- * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`.
+ * - ACLs have the Parse shape: `{"*" | <userId> | "role:<name>": {r?: true, w?: true}}`, plus `tenant:<id>`: the
+ *   members of that customer (security/tenant-acl.ts).
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
+import { isTenantScoped } from "../../core/cloud-schema.ts";
 
 export type Doc = Record<string, any>;
 export type Acl = Record<string, { r?: true; w?: true }>;
@@ -30,6 +33,17 @@ export interface Caller {
    * objects whose ACL grants `*` read, and writes only where the CLP grants `*` on purpose (see clpAllows).
    */
   anonymous?: boolean;
+  /**
+   * The customer whose `tenant:<id>` ACL and CLP entries the caller holds: its request's customer, when it is a
+   * member of it or its API key belongs to it (security/tenant-acl.ts, tenantMemberOf). Never set for an anonymous
+   * caller.
+   */
+  tenantId?: string;
+  /**
+   * The customer the request runs in (as the tenant gate left it), whatever the caller's standing in it: what a
+   * tenant-scoped class (`defineSchema(…, { tenantScoped: true })`) filters and checks writes by.
+   */
+  requestTenant?: string;
 }
 
 const fail = (code: ZenithErrorCode, msg: string, status = 400) =>
@@ -40,7 +54,8 @@ const CLASS_NAME = /^_?[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 /** A dotted path into nested objects, as in Parse queries and `order`. */
 const FIELD_PATH = /^[A-Za-z][A-Za-z0-9_]{0,127}(\.[A-Za-z0-9_]{1,128}){0,7}$/;
-const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+/** A role name as Parse accepts it: letters, digits, `_`, `-` and spaces. */
+const ROLE_NAME = /^[A-Za-z0-9_\- ]{1,128}$/;
 const SERVER_FIELDS = new Set(["objectId", "createdAt", "updatedAt"]);
 
 export const MAX_LIMIT = 1000;
@@ -323,7 +338,11 @@ export function normalizeAcl(acl: unknown): Acl {
   const out: Acl = {};
   for (const [who, perm] of Object.entries(acl as Doc)) {
     const okWho = who === "*" ||
-      (who.startsWith("role:") ? ROLE_NAME.test(who.slice(5)) : /^[A-Za-z0-9_-]{1,128}$/.test(who));
+      (who.startsWith("role:")
+        ? ROLE_NAME.test(who.slice(5))
+        : who.startsWith(TENANT_ACL_PREFIX)
+        ? isTenantEntry(who)
+        : /^[A-Za-z0-9_-]{1,128}$/.test(who));
     if (!okWho || !perm || typeof perm !== "object" || Array.isArray(perm)) {
       throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
     }
@@ -343,6 +362,31 @@ export function normalizeAcl(acl: unknown): Acl {
 }
 
 /**
+ * An ACL from Cloud Code (`Zen.DB`), read as Parse Server reads one: an entry is any key (a user id, `role:<name>`,
+ * `tenant:<id>`, `*`), a permission grants only with `true` under `read`/`write` (or the stored `r`/`w`), and
+ * anything else in it grants nothing. Refused (123) only what Parse refuses or cannot be stored: a non-object, the
+ * SDK's `*unresolved` placeholder, and keys that are empty, start with `$` or hold a `.`.
+ */
+export function normalizeCloudAcl(acl: unknown): Acl {
+  if (!acl || typeof acl !== "object" || Array.isArray(acl)) {
+    throw fail(ZenithErrorCode.INVALID_ACL, "ACL must be an object.");
+  }
+  const out: Acl = {};
+  for (const [who, perm] of Object.entries(acl as Doc)) {
+    if (!who || who === "*unresolved" || who.startsWith("$") || who.includes(".")) {
+      throw fail(ZenithErrorCode.INVALID_ACL, `Invalid ACL entry: ${JSON.stringify(who)}.`);
+    }
+    if (!perm || typeof perm !== "object" || Array.isArray(perm)) continue;
+    const p = perm as Doc;
+    const e: { r?: true; w?: true } = {};
+    if (p.read === true || p.r === true) e.r = true;
+    if (p.write === true || p.w === true) e.w = true;
+    if (e.r || e.w) out[who] = e;
+  }
+  return out;
+}
+
+/**
  * The ACL a new object gets when the client sends none: its creator alone. Parse makes such objects
  * public; Zenith does not, so forgetting the ACL never publishes data.
  */
@@ -351,15 +395,26 @@ export function defaultAcl(caller: Caller): Acl {
   throw fail(ZenithErrorCode.INVALID_ACL, "An ACL is required when there is no user session.");
 }
 
-/** Who `caller` is for an ACL: `*`, its objectId and `role:<name>` for each of its roles. */
+/** `tenant:<id>` of the caller's customer, when it holds one (never for an anonymous caller). */
+const tenantPrincipal = (caller: Caller): string[] =>
+  !caller.anonymous && typeof caller.tenantId === "string" &&
+    TENANT_ID_PATTERN.test(caller.tenantId)
+    ? [`${TENANT_ACL_PREFIX}${caller.tenantId}`]
+    : [];
+
+/**
+ * Who `caller` is for an ACL: `*`, its objectId, `role:<name>` for each of its roles, and `tenant:<id>` of the
+ * customer it acts in as a member (or as that customer's API key).
+ */
 export const callerPrincipals = (caller: Caller): string[] =>
   caller.user
     ? [
       "*",
       caller.user.objectId,
       ...caller.user.roles.filter((r) => ROLE_NAME.test(r)).map((r) => `role:${r}`),
+      ...tenantPrincipal(caller),
     ]
-    : ["*"];
+    : ["*", ...tenantPrincipal(caller)];
 
 /**
  * Does `caller` hold `perm` on an object with `acl`? No ACL means public to every signed-in user and API key, as
@@ -443,7 +498,10 @@ export function clpAllows(clp: Doc | undefined, op: ClpOp, caller: Caller): bool
   const rule = clp?.[op];
   if (!rule) return true;
   if (rule["*"] === true) return true;
-  if (!caller.user) return false;
+  if (!caller.user) {
+    // An API key without a user: only a `tenant:<id>` entry of its own customer names it.
+    return tenantPrincipal(caller).some((p) => rule[p] === true);
+  }
   if (rule.requiresAuthentication === true) return true;
   return callerPrincipals(caller).some((p) => p !== "*" && rule[p] === true);
 }
@@ -701,3 +759,34 @@ export function forClient<T extends Doc | null>(obj: T): T {
   }
   return out as T;
 }
+
+// ─── Tenant-scoped classes ───────────────────────────────────────────────────
+
+/**
+ * A read filter of `className` narrowed to the request's customer when the class is tenant-scoped: a caller other
+ * than the master key sees only rows whose `tenantId` is its request's customer, and none without a customer. The
+ * ACL still applies on top (withReadAcl). Other classes are untouched.
+ */
+export function tenantScopeFilter(className: string, filter: Doc, caller: Caller): Doc {
+  if (caller.master || !isTenantScoped(className)) return filter;
+  const own = caller.requestTenant ? { tenantId: caller.requestTenant } : { tenantId: { $in: [] } };
+  return Object.keys(filter).length ? { $and: [filter, own] } : own;
+}
+
+/** Whether a row of `className` belongs to the caller's request customer (always, outside tenant-scoped classes). */
+export function tenantRowAllows(
+  className: string,
+  row: Doc | null | undefined,
+  caller: Caller,
+): boolean {
+  if (caller.master || !isTenantScoped(className)) return true;
+  return !!row && !!caller.requestTenant && row.tenantId === caller.requestTenant;
+}
+
+/** The read filter of `className` for `caller`: its read ACL and, in a tenant-scoped class, its customer. */
+export const readFilter = (className: string, filter: Doc, caller: Caller): Doc =>
+  tenantScopeFilter(className, withReadAcl(filter, caller), caller);
+
+/** Whether `caller` may read `row` of `className`: its ACL and, in a tenant-scoped class, its customer. */
+export const rowReadable = (className: string, row: Doc, caller: Caller): boolean =>
+  aclAllows(row.ACL, "r", caller) && tenantRowAllows(className, row, caller);
