@@ -129,9 +129,30 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
   solo `{ master: true }` corre una función de una micro-app con licencias.
 - **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino no corre.
 - **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o en círculo) recibe 141 en la novena.
-- **El validador de la destino no corre**, ni los scopes de la key que llamó a la primera: es una llamada del
-  servidor, como en Parse, y quien decide hacerla es la función que llama. Las comprobaciones que dependen de quién
-  llama, hazlas con `req.principal` en la función destino (una key trae sus `scopes`).
+- **Los scopes de la API key que llamó.** Dentro de una petición hecha con una API key, la key tiene que cubrir la
+  función destino (`functions:invoke:<nombre>`, como en `POST /functions/:nombre`), en cada nivel de anidación; si
+  no, la llamada lanza un `Zen.Error` con el código 119 que nombra la función, y la destino no corre. Así una key con
+  `functions:invoke:inv_*` que llama a `inv_report` no llega a `vault_*` a través de ella. `master: true` no lo
+  salta. Las sesiones de usuario, la master key, los tokens OAuth de un cliente, las rutas entrantes y los jobs no
+  se ven afectados.
+- **`asServer: true`** corre la llamada con la autoridad del servidor, sin mirar los scopes de la key. Úsalo solo
+  después de tu propia comprobación de quién llama. Vale para esa llamada: las que haga la destino se comprueban de
+  nuevo. La licencia, el cliente y la medición siguen aplicando.
+
+  ```ts
+  Zen.Cloud.define("inv_reserve", async (req) => {
+    await checkCanReserve(req.principal, req.params); // tu comprobación
+    return await Zen.Cloud.run("vault_lock", { id: req.params.id }, { asServer: true });
+  }, { requireUser: true });
+  ```
+
+- **Medición.** Con la pieza `metering`, cada llamada dentro de una petición cuenta como `fn:<nombre>` para la
+  micro-app destino (`ok`, `error` o `denied`), con el cliente y el sujeto de la petición, igual que la misma llamada
+  por HTTP, y pasa por las cuotas de esa micro-app (155 al pasarlas). La llamada exterior la cuenta la ruta o MCP, y
+  cada `Zen.Cloud.run`, una vez. Las peticiones con la master key y los jobs no cuentan.
+- **El validador de la destino no corre:** es una llamada del servidor, como en Parse, y quien decide hacerla es la
+  función que llama. Las comprobaciones que dependen de quién llama, hazlas con `req.principal` en la función destino
+  (una key trae sus `scopes`).
 - Una función que no existe lanza un `Zen.Error` con el código 141.
 
 ### Validar los parámetros

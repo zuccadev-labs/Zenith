@@ -8,6 +8,36 @@
 
 ## Unreleased
 
+### Security
+
+- `Zen.Cloud.run` inside a request made with an API key now requires the key's
+  scopes to cover the target function (`functions:invoke:<name>`, as
+  `POST /functions/:name` does), at every nesting depth; otherwise it throws
+  119 naming the function and the target does not run. Before, a key limited
+  to `functions:invoke:inv_*` could reach `vault_*` through an `inv_*`
+  function (confused deputy). `master: true` does not skip the check. Users,
+  the master key, customers' OAuth tokens, inbound routes and jobs are
+  unaffected. **Breaking** for micro-apps whose functions call functions
+  outside the calling key's scopes: add their own authorization check and
+  pass `asServer: true`, or widen the key's scopes.
+
+### Added
+
+- `ZenCloudRunOptions.asServer`: runs a `Zen.Cloud.run` call with the
+  server's authority, ignoring the calling API key's scopes, for use after
+  the function's own authorization check. It covers that call only; the
+  licence, the customer and metering still apply.
+
+### Changed
+
+- Metering counts each `Zen.Cloud.run` call made inside a request as
+  `fn:<name>` for the target function's micro-app (ok, error, or denied when
+  refused by scope, licence or quota), with the request's app, customer and
+  subject, as the same call over HTTP; master-key requests and jobs are not
+  counted. The call is also subject to the target micro-app's quotas (429
+  over HTTP becomes a thrown 155). The outer HTTP or MCP call is still
+  counted once by the gate or MCP.
+
 ## [0.3.9] — 2026-12-11
 
 Also `zen` 0.4.10 (new projects depend on the engine `^0.3.9`) and `@zuccadev-labs/zenith-client` 0.5.1
