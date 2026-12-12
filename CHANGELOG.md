@@ -10,33 +10,43 @@
 
 ### Security
 
-- `Zen.Cloud.run` inside a request made with an API key now requires the key's
-  scopes to cover the target function (`functions:invoke:<name>`, as
-  `POST /functions/:name` does), at every nesting depth; otherwise it throws
-  119 naming the function and the target does not run. Before, a key limited
-  to `functions:invoke:inv_*` could reach `vault_*` through an `inv_*`
-  function (confused deputy). `master: true` does not skip the check. Users,
-  the master key, customers' OAuth tokens, inbound routes and jobs are
-  unaffected. **Breaking** for micro-apps whose functions call functions
-  outside the calling key's scopes: add their own authorization check and
-  pass `asServer: true`, or widen the key's scopes.
+- A function chain started by an API key keeps that key's scopes: when a key
+  invokes a function (`POST /functions/:name` or MCP `tools/call`, also with a
+  session alongside), every `Zen.Cloud.run` in that chain, at any depth, needs
+  the key to cover the target (`functions:invoke:<name>`) unless the target is
+  public, as on HTTP; otherwise it throws 119 with a generic message (the
+  function's name is only logged) and the target does not run. An unknown
+  name answers the same 119 unless the scopes cover it (then 141). Before, a
+  key limited to `functions:invoke:inv_*` could reach `vault_*` through an
+  `inv_*` function (confused deputy). `master: true` does not skip the check.
+  Triggers, custom routes, LiveQuery, jobs and `Zen.Events` handlers start no
+  chain, and event handlers never inherit the emitter's. **Breaking** for
+  micro-apps whose functions, invoked by a key, call functions outside that
+  key's scopes: add their own authorization check and pass `asServer: true`,
+  or widen the key's scopes.
+- Durable `Zen.Events` handlers of an event emitted with an API key run with
+  the key's current scopes (`ApiKeyManager.currentScopes`), not the ones it
+  had when the event was queued.
 
 ### Added
 
 - `ZenCloudRunOptions.asServer`: runs a `Zen.Cloud.run` call with the
-  server's authority, ignoring the calling API key's scopes, for use after
-  the function's own authorization check. It covers that call only; the
-  licence, the customer and metering still apply.
+  server's authority, ignoring the scopes of the API key that started the
+  chain, for use after the function's own authorization check. It covers that
+  call only; the licence, the customer and metering still apply.
+- `ApiKeyManager.currentScopes(id)`: the key's scopes now, or null when it no
+  longer works.
 
 ### Changed
 
-- Metering counts each `Zen.Cloud.run` call made inside a request as
-  `fn:<name>` for the target function's micro-app (ok, error, or denied when
-  refused by scope, licence or quota), with the request's app, customer and
-  subject, as the same call over HTTP; master-key requests and jobs are not
-  counted. The call is also subject to the target micro-app's quotas (429
-  over HTTP becomes a thrown 155). The outer HTTP or MCP call is still
-  counted once by the gate or MCP.
+- Metering counts each `Zen.Cloud.run` call made inside a request into
+  another micro-app's function as `fn:<name>` for that micro-app (ok, error,
+  or denied when refused by scope, licence or quota), with the request's app,
+  customer and subject, as the same call over HTTP, and checks that
+  micro-app's quotas (over them, 155 and the target does not run). Helpers of
+  the caller's own micro-app, functions of no micro-app, master-key requests
+  and jobs are not counted; the outer HTTP or MCP call is still counted once
+  by the gate or MCP. Metering failures never fail the call.
 
 ## [0.3.9] — 2026-12-11
 

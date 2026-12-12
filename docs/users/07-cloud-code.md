@@ -129,15 +129,24 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
   solo `{ master: true }` corre una función de una micro-app con licencias.
 - **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino no corre.
 - **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o en círculo) recibe 141 en la novena.
-- **Los scopes de la API key que llamó.** Dentro de una petición hecha con una API key, la key tiene que cubrir la
-  función destino (`functions:invoke:<nombre>`, como en `POST /functions/:nombre`), en cada nivel de anidación; si
-  no, la llamada lanza un `Zen.Error` con el código 119 que nombra la función, y la destino no corre. Así una key con
-  `functions:invoke:inv_*` que llama a `inv_report` no llega a `vault_*` a través de ella. `master: true` no lo
-  salta. Las sesiones de usuario, la master key, los tokens OAuth de un cliente, las rutas entrantes y los jobs no
-  se ven afectados.
+- **Una cadena que empezó una API key conserva sus scopes.** Cuando una key llama a una función
+  (`POST /functions/:nombre` o `tools/call` de MCP, también con una sesión al lado), cada `Zen.Cloud.run` de esa
+  cadena, en cualquier nivel de anidación, necesita que la key cubra la función destino
+  (`functions:invoke:<nombre>`). Si no, la llamada lanza un `Zen.Error` con el código 119 y un mensaje genérico
+  (`This API key's scopes do not cover a function this call needs.`): el nombre de la función solo va al log del
+  servidor, y la destino no corre. Así una key con `functions:invoke:inv_*` que llama a `inv_report` no llega a
+  `vault_*` a través de ella. Un nombre que no existe responde igual, salvo que los scopes lo cubran (entonces, 141).
+  `master: true` no lo salta.
+- **Una función pública no necesita scope,** como por HTTP: una key sin `functions:invoke` la corre también dentro
+  de una cadena.
+- **Lo que no empieza una cadena:** los triggers (de una escritura en `/classes`), las rutas propias
+  (`Zen.API.defineRoute`), LiveQuery, los jobs y los handlers de `Zen.Events`. Un handler de evento nunca hereda la
+  cadena de quien emitió, ni en proceso ni durable; un evento durable corre con los scopes que la key tiene al
+  entregarse, no los que tenía al emitirse. Las sesiones de usuario, la master key y los tokens OAuth de un cliente
+  no empiezan cadena.
 - **`asServer: true`** corre la llamada con la autoridad del servidor, sin mirar los scopes de la key. Úsalo solo
   después de tu propia comprobación de quién llama. Vale para esa llamada: las que haga la destino se comprueban de
-  nuevo. La licencia, el cliente y la medición siguen aplicando.
+  nuevo contra la key. La licencia, el cliente y la medición siguen aplicando.
 
   ```ts
   Zen.Cloud.define("inv_reserve", async (req) => {
@@ -146,10 +155,11 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
   }, { requireUser: true });
   ```
 
-- **Medición.** Con la pieza `metering`, cada llamada dentro de una petición cuenta como `fn:<nombre>` para la
-  micro-app destino (`ok`, `error` o `denied`), con el cliente y el sujeto de la petición, igual que la misma llamada
-  por HTTP, y pasa por las cuotas de esa micro-app (155 al pasarlas). La llamada exterior la cuenta la ruta o MCP, y
-  cada `Zen.Cloud.run`, una vez. Las peticiones con la master key y los jobs no cuentan.
+- **Medición entre micro-apps.** Con la pieza `metering`, una llamada dentro de una petición a una función de
+  **otra** micro-app cuenta como `fn:<nombre>` para la micro-app destino (`ok`, `error` o `denied`), con el cliente y
+  el sujeto de la petición, igual que la misma llamada por HTTP, y pasa por las cuotas de esa micro-app (155 al
+  pasarlas; la destino no corre). Una función auxiliar de la misma micro-app, o una que no es de ninguna, no cuenta
+  aparte. La llamada exterior la cuenta la ruta o MCP. Las peticiones con la master key y los jobs no cuentan.
 - **El validador de la destino no corre:** es una llamada del servidor, como en Parse, y quien decide hacerla es la
   función que llama. Las comprobaciones que dependen de quién llama, hazlas con `req.principal` en la función destino
   (una key trae sus `scopes`).

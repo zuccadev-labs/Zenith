@@ -288,6 +288,16 @@ export class ApiKeyManager {
   }
 
   /**
+   * The scopes the key `id` has now, or null when it no longer works (as `isActive`). For work that runs later on a
+   * key's behalf (durable events), so it acts with the key's current scopes, not the ones it had when queued.
+   */
+  async currentScopes(id: string): Promise<string[] | null> {
+    if (!(await this.isActive(id))) return null;
+    const record = await this.store.get(id);
+    return record ? [...record.scopes] : null;
+  }
+
+  /**
    * Revoca una key inmediatamente.
    */
   async revoke(id: string, revokedBy: string, reason: string): Promise<void> {
