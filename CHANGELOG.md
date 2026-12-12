@@ -10,6 +10,21 @@
 
 ### Security
 
+- Master access is audited: each network request granted master access by the
+  static master key, by a `Zen-Internal-Token` or by an API key with scope `*`
+  writes one ECS line with `event.dataset: "zenith.master"`
+  (`master_key.used`; `internal_token.used` with the token's `iss`, `sub` and
+  `jti`; `api_key.used` with the key's public id), with the method, the path
+  without its query string, the client address and its source (path and
+  address cut to 256 characters). A master key presented and refused
+  (`http_off`, `not_loopback`, `proxy_headers`, `wrong_value`) writes
+  `master_key.refused`, at most 10 lines a minute per reason and process;
+  what the limit drops is counted in a `master_key.refused_suppressed` line
+  (`zenith.suppressed` by reason) on the first request after the minute
+  closes. `proxy_headers` is used only for a loopback or trusted-proxy
+  connection, so a remote client cannot pick its reason. No credential,
+  header or body is logged. The free-text `[SecOps]` refusal warnings are
+  replaced by these lines.
 - A function chain started by an API key keeps that key's scopes: when a key
   invokes a function that is not public (`POST /functions/:name` or MCP
   `tools/call`, also with a session alongside), every `Zen.Cloud.run` in that
