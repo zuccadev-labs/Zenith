@@ -30,6 +30,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Cambia, suspende o revoca una licencia](#put-admin-licenses-id)                                         | `PUT /admin/licenses/{id}`                          | Usuario |
 | [Lista las micro-apps y sus planes](#get-admin-licenses-apps)                                            | `GET /admin/licenses/apps`                          | Usuario |
 | [Quién soy](#get-admin-me)                                                                               | `GET /admin/me`                                     | Usuario |
+| [Lee un plan](#get-admin-plans-app-plan)                                                                 | `GET /admin/plans/{app}/{plan}`                     | Usuario |
+| [Cambia los límites de un plan](#put-admin-plans-app-plan)                                               | `PUT /admin/plans/{app}/{plan}`                     | Usuario |
+| [Devuelve un plan a lo declarado](#delete-admin-plans-app-plan)                                          | `DELETE /admin/plans/{app}/{plan}`                  | Usuario |
 | [Lista los roles, sus permisos y sus usuarios](#get-admin-roles)                                         | `GET /admin/roles`                                  | Usuario |
 | [Crea un rol personalizado](#post-admin-roles)                                                           | `POST /admin/roles`                                 | Usuario |
 | [Cambia los permisos o la descripción de un rol](#put-admin-roles-role)                                  | `PUT /admin/roles/{role}`                           | Usuario |
@@ -337,6 +340,88 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
 
 ```bash
 curl "http://localhost:1337/admin/me" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un plan {#get-admin-plans-app-plan}
+
+`GET /admin/plans/{app}/{plan}`
+
+**Acceso:** usuario con sesión.
+
+Lee un plan: declarado, cambio del operador, efectivo y clientes afectados
+
+Con el permiso licenses:read (RBAC); ejecuta GET /plans/:app/:plan.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/plans/<app>/<plan>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia los límites de un plan {#put-admin-plans-app-plan}
+
+`PUT /admin/plans/{app}/{plan}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/admin/plans/<app>/<plan>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Devuelve un plan a lo declarado {#delete-admin-plans-app-plan}
+
+`DELETE /admin/plans/{app}/{plan}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso plans:manage (RBAC); ejecuta DELETE /plans/:app/:plan.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `app`  | ruta | `string` | Sí        |
+| `plan` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

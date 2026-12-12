@@ -244,6 +244,10 @@ administración (`/admin/roles`) eligiendo permisos.
   tiene. `superadmin` no se gestiona nunca desde la red.
 - **Panel.** Las rutas `/admin/…` piden estos mismos permisos: `developer` ve y publica el catálogo de apps,
   `support` ve los equipos de todos y les manda actualizaciones, `viewer` lee ambos.
+- **Límites.** `plans:manage` cambia los planes de las micro-apps y da licencias sin límite. Ningún rol base lo
+  tiene salvo `superadmin`; `licenses:*` y `*:manage` no lo cubren ([Micro-apps](./20-micro-apps.md#licencias-ilimitadas)).
+  Una API key con scope `*` cuenta como la master key, así que no pasa por esta comprobación: no la des a quien no
+  deba quitar topes.
 - Sin la pieza `rbac`, toda comprobación falla cerrada: solo pasa `superadmin`.
 
 ## Master key

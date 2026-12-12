@@ -127,7 +127,7 @@ exactamente las rutas que ha montado, con las piezas que tienes encendidas, y a�
 
 Con las piezas por defecto, un servidor monta 273 rutas.
 De ellas, 112 son `master`, 125 son `user` y 36 son públicas.
-La especificación de este sitio describe 378 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+La especificación de este sitio describe 384 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 

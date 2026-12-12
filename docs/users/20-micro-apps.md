@@ -225,7 +225,7 @@ await Zen.DB.insert("Plan", { tenantId: "acme", title: "Q1", ACL: { "tenant:acme
 ```
 
 - La entrada la tienen los miembros que actúan en ese cliente y sus keys
-  ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)); vale también en el CLP de una clase.
+  ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenant)); vale también en el CLP de una clase.
 - Declara la clase como del cliente con `Zen.Cloud.defineSchema("Plan", {…}, { tenantScoped: true })`, en el código
   (`/schemas` no lo cambia). Entonces la clase queda aislada por cliente, por `/classes`, `/batch`, `Zen.DB` y
   LiveQuery: una petición solo lee, cambia y borra filas de su cliente (las de otro responden 101), un alta lleva su
@@ -257,6 +257,9 @@ Zen.Apps.define({
     starter: { requestsPerMonth: 100_000, requestsPerMinute: 300, maxKeys: 10, maxRecords: 50_000 },
     pro: { requestsPerMonth: 2_000_000, requestsPerMinute: 3_000, maxKeys: 100 },
   },
+  // Los límites propios de la app, para que un panel los ofrezca. Los de Zenith (requestsPerMonth,
+  // requestsPerMinute, requestsPerSecond, maxKeys) están siempre.
+  limitsSchema: { maxRecords: { label: "Recuerdos", description: "Recuerdos guardados del cliente", min: 1 } },
   keyPolicy: (creator, requested) =>
     requested.metadata.memory?.admin ? "Solo el operador crea keys de administración." : undefined,
 });
@@ -287,12 +290,84 @@ Zen.Cloud.define("memory_store", async (req) => {
 }, { requireUser: true });
 ```
 
-`requestsPerMonth` y `requestsPerMinute` los aplica Zenith con la pieza `metering`. El resto de límites
-(`maxRecords`, `maxBytes`…) los aplica cada micro-app, porque solo ella sabe medirlos.
+`requestsPerMonth`, `requestsPerMinute` y `requestsPerSecond` los aplica Zenith con la pieza `metering`, cada uno
+solo si el plan o la licencia lo fija. El resto de límites (`maxRecords`, `maxBytes`…) los aplica cada micro-app,
+porque solo ella sabe medirlos. Un límite que no es un número no limita: compáralo con `typeof v === "number"`.
 
-Fuera de una petición de la micro-app (un panel, un job), `Zen.Apps.license(tenantId, app)` da la licencia en vigor
-de un cliente como la ve `request.license` (`{ app, plan, status, limits, expiresAt? }`), o `null` si no tiene. Usa
-la misma caché de 30 s que la puerta.
+Una licencia lleva siempre uno de los planes declarados de su app: otro nombre (`ghost`, `constructor`…) se rechaza
+con 400 y el código 142, porque un plan desconocido no tendría ningún tope. Solo una app sin planes admite cualquier
+nombre, y por eso no tiene topes por defecto: sus licencias solo limitan lo que fijen en sus propios `limits`.
+
+En los `limits` de una licencia, lo que parece un tope (los límites de Zenith y de la `limitsSchema`, los que empiezan
+por `max` o `requests`, o uno al que algún plan da un número) tiene que ser un número finito, 0 o más, o `null`. Una
+clave `feature_<id>` es siempre de la app y nunca un tope: vale un número (1 da la función, 0 la quita), `true` o
+`false`, aunque ningún plan la nombre. Cualquier otra clave solo vale si la app la declara en su `limitsSchema` o en uno
+de sus planes. Declara en la `limitsSchema` todos los topes propios de la app: así un panel los ofrece con su nombre.
+
+### Planes que cambia el operador
+
+Los planes declarados en el código se pueden cambiar sin desplegar, límite a límite:
+
+```bash
+curl -X PUT .../plans/memory/starter -d '{"limits":{"maxRecords":80000,"requestsPerMonth":null}}'
+curl .../plans/memory/starter     # declarado, cambio, efectivo y cuántos clientes lo tienen (affected)
+curl -X DELETE .../plans/memory/starter   # vuelve a lo declarado
+```
+
+En el cambio (`_PlanOverride`), un número sustituye al del plan, `null` quita el límite y un límite que falta hereda
+lo declarado; cada `PUT` sustituye el cambio anterior entero. Solo admite los límites de la app (los de Zenith y los
+de su `limitsSchema`). Los límites efectivos de una licencia son el plan declarado, el cambio del operador y los
+`limits` de la licencia, en ese orden. El cambio alcanza a todos los clientes del plan en 30 s como mucho, y queda en
+el log con `event.dataset: zenith.admin`, `event.action: plans.set` o `plans.reset`, el antes, el después y el número
+de clientes afectados. `GET /licenses/apps` da cada app con su `limitsSchema`, sus `plans` ya resueltos,
+`declaredPlans` y `overrides`.
+
+### Licencias ilimitadas
+
+Una licencia con `unlimited: true` lee como `null` todos sus topes: los de Zenith, los de la `limitsSchema` de la app,
+los que empiezan por `max` o `requests` y cualquiera al que un plan dé un número. Las claves `feature_*` y las demás
+de la app se quedan como están, porque un `feature_x: 1` da una función y quitarlo la quitaría. Sin límite no quiere decir sin medir ni sin freno:
+
+- el consumo se sigue contando como el de cualquier otra;
+- el tope de seguridad por cliente sigue en pie: como mucho `ZENITH_TENANT_SAFETY_RPS` peticiones por segundo en cada
+  réplica (300 si no se fija), sea cual sea la licencia. No es parte de ningún plan: protege el servidor;
+- no caduca por serlo: si tiene `expiresAt`, se aplica como en cualquier otra.
+
+Una licencia en vigor con `maxKeys` en `null` (ilimitada, o por un cambio del plan) quita el tope de keys del
+cliente. Un plan que no dice nada de `maxKeys` no lo quita: el tope sigue siendo el mayor de las demás licencias.
+Dar una licencia ilimitada, un límite en `null` o un número mayor que el que da su plan pide el permiso `plans:manage`
+en el panel ([El panel de administración](#7-el-panel-de-administración)).
+
+### Desde Cloud Code
+
+`Zen.Licenses` resuelve los límites en un solo sitio, para que ninguna app repita la mezcla:
+
+| Llamada                                                             | Lo que hace                                                                                                           |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `Zen.Licenses.effective(tenantId, app)`                             | La licencia en vigor como la ve `request.license` (`{ app, plan, status, limits, unlimited?, expiresAt? }`), o `null` |
+| `Zen.Licenses.plans(app)`                                           | Los planes de la app como se leen ahora, con los cambios del operador                                                 |
+| `Zen.Licenses.set(tenantId, app, cambios, { by, fn?, allowLift? })` | Cambia la licencia del cliente (la que está en vigor, o la más reciente) o la crea; para crearla hace falta `plan`    |
+| `Zen.Licenses.invalidate(tenantId?, app?)`                          | Olvida las licencias guardadas en caché, aquí y, con `REDIS_URI`, en todas las réplicas                               |
+
+`set` corre como el servidor: quién puede cambiar qué lo decide tu función. Por eso pide `by`, quién lo pide (un
+usuario, un job…), y queda en el log con `event.action: licenses.set`, `by`, la función que llama (`fn`, o el job o
+la micro-app de la petición) y la licencia antes y después (plan, límites, `unlimited`, estado y fechas). Quitar un
+tope (`unlimited: true`, un límite en `null`, o un número mayor que el que da su plan) lanza un error
+salvo con `allowLift: true`: pásalo solo después de comprobar que quien lo pide puede, como hace `plans:manage` en el
+panel.
+
+```ts
+await Zen.Licenses.set("acme", "memory", { limits: { maxRecords: 80_000 } }, {
+  by: req.user.id,
+  fn: "org_license_set",
+});
+```
+
+`Zen.Apps.license(tenantId, app)` sigue dando lo mismo que `effective`.
+
+Las licencias y los cambios de plan se leen como mucho cada 30 s por proceso, y una escritura vacía la copia del
+proceso que la hace. Con una caché externa (`REDIS_URI`), la escritura cambia además una generación compartida que
+cada réplica mira cada 2 s, así que las demás la siguen en ese tiempo.
 
 ### Webhooks de una micro-app
 
@@ -410,8 +485,9 @@ peticiones con la master key no cuentan. Cada contador separa:
 - el resultado: `ok`, `error` o `denied`. Es `denied` un 401, un 403, un 429 o una función que lanza el código 119,
   101 o 209.
 
-Se factura `ok` + `error`. Al pasar la cuota del mes o del minuto, la respuesta es 429 con el código 155 y
-`Retry-After`.
+Se factura `ok` + `error`. Al pasar la cuota del mes, del minuto o del segundo, o el tope de seguridad por
+cliente (`ZENITH_TENANT_SAFETY_RPS`), la respuesta es 429 con el código 155 y `Retry-After`. La petición rechazada
+cuenta como `denied`.
 
 ```bash
 zen licenses usage --month 2026-12 --tenant acme   # resumen
@@ -532,7 +608,8 @@ Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` co
 | `GET`, `PUT /admin/tenants/<id>`                                | Lee, cambia o suspende un cliente                                                            |
 | `GET`, `POST /admin/tenants/<id>/members`                       | Lista (con username y email) y añade                                                         |
 | `DELETE /admin/tenants/<id>/members/<userId>`                   | Lo quita                                                                                     |
-| `GET /admin/licenses/apps`                                      | Las micro-apps y sus planes                                                                  |
+| `GET /admin/licenses/apps`                                      | Las micro-apps, sus límites y sus planes                                                     |
+| `GET`, `PUT`, `DELETE /admin/plans/<app>/<plan>`                | Lee un plan con sus clientes afectados, lo cambia o lo devuelve a lo declarado               |
 | `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>`       | Lista, da, cambia, suspende o revoca                                                         |
 | `GET /admin/usage`, `GET /admin/usage.csv`                      | Consumo por cliente y micro-app                                                              |
 | `GET /admin/users`, `GET /admin/users/<id>`                     | Busca y lee usuarios, sin credenciales                                                       |
@@ -548,9 +625,24 @@ tenga scope `*`, y cada llamada queda en el log con `event.dataset: zenith.admin
 configuración siguen siendo solo de la master key.
 
 Cada ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)): `tenants:read` o
-`tenants:manage`, `licenses:read` o `licenses:manage`, `usage:read`, `users:read`, `roles:read` o `roles:manage`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`. Desde
+`tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read`, `roles:read` o `roles:manage`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`. Desde
 `/admin/roles` se crean roles propios y se dan a los usuarios, solo con permisos que uno tiene. `superadmin` nunca: lo
 da la master key.
+
+`plans:manage` no lo tiene ningún rol base salvo `superadmin`, y un patrón como `*:manage` no lo da: hay que darlo
+por su nombre (o `plans:*`). Cambia los planes (`/admin/plans/…`) y es también lo que pide una licencia que quita un
+tope en `POST /admin/licenses` o `PUT /admin/licenses/<id>`:
+
+- `unlimited: true`;
+- un límite en `null`;
+- un número mayor que el que da a ese límite el plan con el que queda la licencia (el del cambio, o el suyo), o que mil
+  millones si ese plan no lo limita. Los números de `pro` en una licencia `starter` quitan topes.
+
+Con `licenses:manage` se mueven números dentro de esos márgenes y se quita `unlimited` (`false`). Lo que la licencia ya
+tenía puede quedarse así mientras no cambie de plan: bajar de plan conservando números por encima del nuevo cuenta como
+quitar un tope. Una licencia revocada o caducada que el cambio reactiva (estado o fechas) no conserva nada quitado:
+todo cuenta como quitarlo de nuevo. Cada alta y cada cambio quedan en el log con el antes y el después (plan, límites,
+`unlimited`, estado y fechas).
 
 El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su
 relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).

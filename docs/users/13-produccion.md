@@ -184,15 +184,16 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 
 ### Seguridad y secretos
 
-| Variable                                       | Para qué                                                            | Sin ella                                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                   | `rateLimit.store`                                                           |
-| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault       | Apagado en producción sin Vault                                             |
-| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)          | Vale hasta que caduca                                                       |
-| `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
-| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                | `maxBodyBytes`, 1 MiB                                                       |
-| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`         | `hsts`, encendido                                                           |
-| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`          | Sin Vault                                                                   |
+| Variable                                       | Para qué                                                                     | Sin ella                                                                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                            | `rateLimit.store`                                                           |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault                | Apagado en producción sin Vault                                             |
+| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)                   | Vale hasta que caduca                                                       |
+| `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config          | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
+| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                         | `maxBodyBytes`, 1 MiB                                                       |
+| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                  | `hsts`, encendido                                                           |
+| `ZENITH_TENANT_SAFETY_RPS`                     | Peticiones por segundo de un cliente en cada réplica, con cualquier licencia | 300                                                                         |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`                   | Sin Vault                                                                   |
 
 ### Integraciones
 

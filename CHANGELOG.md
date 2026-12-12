@@ -8,6 +8,59 @@
 
 ## Unreleased
 
+### Added
+
+- Plan overrides: `PUT /plans/:app/:plan` (`{ limits }`, per limit a number or
+  `null` for no limit; an absent limit inherits the declaration),
+  `GET /plans/:app/:plan` (declared, override, effective and the number of
+  customers with a license in force on it) and `DELETE /plans/:app/:plan`,
+  master-only, also under `/admin/plans/…`. Stored in `_PlanOverride`; reach
+  every customer of the plan within 30 s; each change is an admin audit line
+  (`plans.set`/`plans.reset`) with before, after and the affected count.
+- Unlimited licenses: `unlimited: true` on a `_License` reads every cap as
+  `null` (Zenith's limits, the app's `limitsSchema`, `max*`/`requests*` keys
+  and any key a plan gives a number); `feature_*` flags and the app's other
+  keys keep their value. Usage is still recorded and the per-customer
+  safety cap still applies. A license in force whose `maxKeys` is `null` lifts
+  the customer's key cap; a plan that says nothing about `maxKeys` does not.
+- RBAC permission `plans:manage`, held by no base role but `superadmin`: needed
+  for `/admin/plans/…` and for a license body sent through `/admin/licenses`
+  that lifts a cap: `unlimited: true`, a `null` limit, or a number above what
+  the target plan (the body's, else the license's) gives that limit (above 1e9
+  when that plan does not cap it). A number the license already had may stay
+  only on the same plan; a downgrade keeping numbers above the new plan is a
+  lift. Bringing back a revoked or expired license counts its lifts as new.
+  `licenses:manage` keeps covering numeric changes within those bounds. A
+  pattern such as `*:manage` does not grant `plans:manage`.
+- `requestsPerSecond` quota in metering, enforced only when the plan or license
+  sets it.
+- Per-customer safety cap, `ZENITH_TENANT_SAFETY_RPS` (default 300 requests per
+  second per customer and replica, counted in memory): applies whatever the
+  license, unlimited ones included; not part of any plan. 429 with code 155.
+- `limitsSchema` in `Zen.Apps.define` (the app's own numeric limits, with a
+  label, so a panel can offer them); `GET /licenses/apps` now returns each app's
+  `limitsSchema` (Zenith's own limits included), `plans` with the overrides
+  applied, `declaredPlans` and `overrides`.
+- `Zen.Licenses.{effective, plans, set, invalidate}`: one place that resolves a
+  customer's limits. `set(tenantId, app, patch, { by, fn?, allowLift? })`
+  requires who asks, audits before and after (`licenses.set`), and throws on a
+  lift without `allowLift: true`. With an external cache (`REDIS_URI`), writes to licenses
+  and plans bump a shared generation that every replica checks every 2 s.
+
+### Changed
+
+- `GET /licenses/apps` returns `plans` with the operator's overrides applied;
+  the declared ones moved to `declaredPlans`.
+- A license must name one of its app's declared plans (own keys only; an app
+  with no plans accepts any name): `POST /licenses`, `PUT /licenses/:id` and
+  `Zen.Licenses.set` refuse others with 400/142. Limits that look like caps
+  (Zenith's, the schema's, `max*`, `requests*`, or numeric in a plan) must be a
+  finite number ≥ 0 or `null`; `feature_<id>` keys are always accepted as the
+  app's own (a number, `true` or `false`); other keys only if the app declares
+  them.
+- `POST /licenses` and `PUT /licenses/:id` audit every write with the license
+  before and after (plan, limits, unlimited, status, dates).
+
 ## [0.3.10] — 2026-12-12
 
 Also `zen` 0.4.11 (new projects depend on the engine `^0.3.10`).

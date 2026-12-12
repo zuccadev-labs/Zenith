@@ -83,7 +83,7 @@ En una clase declarada del cliente (`Zen.Cloud.defineSchema("Plan", {…}, { ten
 solo a las conexiones de su `tenantId`. Una conexión sin cliente no recibe ninguno, y un objeto sin `tenantId` solo lo
 ve la master key. La master key lo ve todo si no eligió cliente, y solo el suyo si lo eligió. En cualquier otra clase, `tenantId` es un campo más y solo
 filtra el ACL, como antes de los clientes. En una conexión de un cliente, el suscriptor tiene también las entradas
-`tenant:<id>` de ese cliente ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenantid)), y otra sesión que se
+`tenant:<id>` de ese cliente ([Seguridad](./05-seguridad.md#los-miembros-de-un-cliente-tenant)), y otra sesión que se
 suscribe en ella tiene que ser miembro también. Un objeto que pasa a otro cliente sale con `leave`, sin sus campos
 nuevos.
 

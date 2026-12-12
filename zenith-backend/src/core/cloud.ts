@@ -2399,6 +2399,8 @@ export interface ZenEffectiveLicense {
   plan: string;
   status: string;
   limits: Record<string, unknown>;
+  /** Present, and true, on an unlimited license: every numeric limit reads `null`. */
+  unlimited?: true;
   expiresAt?: string;
 }
 
@@ -2421,6 +2423,83 @@ export const ZenAppsApi = {
     const l = await lic.current(tenantId, app);
     return l ? lic.effective(l) : null;
   },
+};
+
+interface LicensesPiece {
+  current(t: string, a: string): Promise<unknown>;
+  effective(l: unknown): ZenEffectiveLicense;
+  plans(app: string): Promise<Record<string, Record<string, unknown>>>;
+  set(
+    tenantId: string,
+    app: string,
+    patch: ZenLicensePatch,
+    opts: ZenLicenseSetOptions,
+  ): Promise<Record<string, unknown>>;
+  invalidate(tenantId?: string, app?: string): Promise<void>;
+}
+const licensesPiece = (api: string) => enginePiece<LicensesPiece>(api, "licenses", "licenses");
+
+/** Who asks `Zen.Licenses.set` for a change (audited), and whether it may lift a cap. */
+export interface ZenLicenseSetOptions {
+  /** Who asks: a user id, a job name… Required. */
+  by: string;
+  /** The calling function's name, for the audit. */
+  fn?: string;
+  /**
+   * Needed to lift a cap: `unlimited: true`, a limit set to `null`, or a number above every declared plan's. Check
+   * who asks first (only a superadmin should).
+   */
+  allowLift?: boolean;
+}
+
+/** What `Zen.Licenses.set` changes: any of these fields; `null` dates remove them. */
+export interface ZenLicensePatch {
+  plan?: string;
+  /** Per limit, a number or `null` (no limit); other fields are the micro-app's own. */
+  limits?: Record<string, unknown>;
+  unlimited?: boolean;
+  status?: "active" | "suspended" | "revoked";
+  startsAt?: string | null;
+  expiresAt?: string | null;
+}
+
+/**
+ * `Zen.Licenses` (licenses piece): the one place that resolves a customer's limits, so no app repeats the merge.
+ *
+ * - `effective(tenantId, app)`: the license in force with its effective limits (declared plan, the operator's
+ *   override, the license's own; `null` = no limit), or null. Cached for 30 s, as the gate reads it.
+ * - `plans(app)`: the app's plans as they read now, overrides applied.
+ * - `set(tenantId, app, patch, { by, fn?, allowLift? })`: changes the customer's license of the app (the one in
+ *   force, else the newest), or creates it (then `plan` is required, and a declared one). Runs as the server: whoever
+ *   calls it checks who may. Audited with before and after; lifting a cap throws without `allowLift`.
+ * - `invalidate(tenantId?, app?)`: drops cached licenses here and, with `REDIS_URI`, in every replica.
+ *
+ * @example
+ * const lic = await Zen.Licenses.effective("acme", "memory");
+ * const cap = typeof lic?.limits.maxRecords === "number" ? lic.limits.maxRecords : Infinity;
+ */
+export const ZenLicenses = {
+  effective: async (tenantId: string, app: string): Promise<ZenEffectiveLicense | null> => {
+    const lic = licensesPiece("Zen.Licenses.effective");
+    const l = await lic.current(tenantId, app);
+    return l ? lic.effective(l) : null;
+  },
+  plans: (app: string): Promise<Record<string, Record<string, unknown>>> =>
+    licensesPiece("Zen.Licenses.plans").plans(app),
+  set: (
+    tenantId: string,
+    app: string,
+    patch: ZenLicensePatch,
+    opts: ZenLicenseSetOptions,
+  ): Promise<Record<string, unknown>> => {
+    const store = zenithContext.getStore();
+    return licensesPiece("Zen.Licenses.set").set(tenantId, app, patch, {
+      ...opts,
+      fn: opts?.fn ?? store?.job ?? store?.microApp,
+    });
+  },
+  invalidate: (tenantId?: string, app?: string): Promise<void> =>
+    licensesPiece("Zen.Licenses.invalidate").invalidate(tenantId, app),
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -3026,6 +3105,8 @@ export const Zen = {
   Error: ZenCloudError,
   /** Micro-apps this server sells (ADR-022); the licenses piece enforces them. */
   Apps: ZenAppsApi,
+  /** Customers' licenses of micro-apps and the plans' limits as they read now (licenses piece). */
+  Licenses: ZenLicenses,
   Metering: ZenMetering,
   /** External stores of micro-apps (ADR-022, externalStores piece). */
   Stores: ZenStores,

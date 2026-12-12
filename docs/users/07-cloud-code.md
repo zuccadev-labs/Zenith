@@ -722,15 +722,18 @@ segundos como mucho.
 Con varias micro-apps y clientes ([Micro-apps](./20-micro-apps.md)), un panel propio puede gestionar desde Cloud Code
 lo mismo que las rutas de clientes, con sus mismas reglas:
 
-| Llamada                                                               | Qué hace                                                                        | Pieza         |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------- |
-| `Zen.Keys.create(tenantId, { name, scopes?, metadata?, expiresIn? })` | Crea una key del cliente; devuelve `{ key, record }` (el secreto, una sola vez) | `multiTenant` |
-| `Zen.Keys.list(tenantId)`                                             | Sus keys, sin hash ni secreto                                                   | `multiTenant` |
-| `Zen.Keys.revoke(tenantId, keyId)`                                    | Revoca una; la última con `tenant:admin` se queda                               | `multiTenant` |
-| `Zen.Tenants.memberRole(tenantId, userId)`                            | El rol del usuario en el cliente (`member` por defecto), o `null`               | `multiTenant` |
-| `Zen.Tenants.members(tenantId, { role? })`                            | Sus miembros: `userId`, `role` y `username`/`email` (`missing` si ya no existe) | `multiTenant` |
-| `Zen.Apps.license(tenantId, app)`                                     | La licencia en vigor con sus límites efectivos, o `null`                        | `licenses`    |
-| `Zen.Metering.usage(month, { tenantId? })`                            | El consumo de un mes, como `GET /metering/usage`                                | `metering`    |
+| Llamada                                                                       | Qué hace                                                                                                                   | Pieza         |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `Zen.Keys.create(tenantId, { name, scopes?, metadata?, expiresIn? })`         | Crea una key del cliente; devuelve `{ key, record }` (el secreto, una sola vez)                                            | `multiTenant` |
+| `Zen.Keys.list(tenantId)`                                                     | Sus keys, sin hash ni secreto                                                                                              | `multiTenant` |
+| `Zen.Keys.revoke(tenantId, keyId)`                                            | Revoca una; la última con `tenant:admin` se queda                                                                          | `multiTenant` |
+| `Zen.Tenants.memberRole(tenantId, userId)`                                    | El rol del usuario en el cliente (`member` por defecto), o `null`                                                          | `multiTenant` |
+| `Zen.Tenants.members(tenantId, { role? })`                                    | Sus miembros: `userId`, `role` y `username`/`email` (`missing` si ya no existe)                                            | `multiTenant` |
+| `Zen.Apps.license(tenantId, app)`                                             | La licencia en vigor con sus límites efectivos, o `null`                                                                   | `licenses`    |
+| `Zen.Licenses.effective(tenantId, app)`                                       | Lo mismo; `null` en un límite es sin límite                                                                                | `licenses`    |
+| `Zen.Licenses.plans(app)`, `Zen.Licenses.set(tenantId, app, cambios, { by })` | Los planes con los cambios del operador; cambia o crea la licencia del cliente (auditado; quitar un tope pide `allowLift`) | `licenses`    |
+| `Zen.Licenses.invalidate(tenantId?, app?)`                                    | Olvida la caché de licencias, también en las demás réplicas con `REDIS_URI`                                                | `licenses`    |
+| `Zen.Metering.usage(month, { tenantId? })`                                    | El consumo de un mes, como `GET /metering/usage`                                                                           | `metering`    |
 
 Actúan como el servidor: quién puede hacer qué lo decide tu función antes de llamarlas. Un rechazo llega como
 `Zen.Error` con el código de Parse de la ruta (142, 119, 101). Con la pieza apagada, lanzan un error que dice qué

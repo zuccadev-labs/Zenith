@@ -9,10 +9,14 @@
  *   `operator:<id>`: shown, never billed, outside the customer's quotas, with its own per-minute cap.
  * - **Where:** `_UsageDay`, one document per counter. Counts go to an in-memory buffer and are written every 10 s
  *   with atomic increments, so replicas add to the same documents; nothing waits on the database during a request.
- * - **Quotas:** `setQuotaPolicy` (the licenses piece installs one) gives `requestsPerMonth` and
- *   `requestsPerMinute` per customer and micro-app. Over either, 429 with code 155 and `Retry-After`. The month
- *   total is read once and then kept in memory; the minute count lives in the ratelimit store (shared by replicas
- *   when it is MongoDB).
+ * - **Quotas:** `setQuotaPolicy` (the licenses piece installs one) gives `requestsPerMonth`, `requestsPerMinute`
+ *   and `requestsPerSecond` per customer and micro-app. Over any, 429 with code 155 and `Retry-After`. The month
+ *   total is read once and then kept in memory; the minute and second counts live in the ratelimit store (shared by
+ *   replicas when it is MongoDB); the second count, without one, in this process.
+ * - **Safety cap:** whatever the license (unlimited ones too), a customer makes at most
+ *   `ZENITH_TENANT_SAFETY_RPS` requests per second on each replica (default {@link DEFAULT_TENANT_SAFETY_RPS}),
+ *   counted in memory so it costs no database round trip. It is not part of any plan: it protects the server, not
+ *   a business limit. The operator has its own cap instead.
  * - **Reports:** `GET /metering/usage` (JSON) and `GET /metering/usage.csv` (to invoice).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
@@ -33,7 +37,7 @@ export interface QuotaSubject {
   tenantId: string;
   microApp?: string;
   subject: string;
-  metric: "requestsPerMonth" | "requestsPerMinute";
+  metric: "requestsPerMonth" | "requestsPerMinute" | "requestsPerSecond";
 }
 
 /** The limit of `metric` for a customer (and micro-app), or nothing for no limit. */
@@ -56,6 +60,30 @@ interface Counter {
 export interface MeteringOptions {
   flushIntervalMs?: number;
   now?: () => number;
+  /** Requests per second a customer may make on this replica, whatever its license. */
+  tenantSafetyRps?: number;
+}
+
+/** Requests per second per customer and replica when `ZENITH_TENANT_SAFETY_RPS` is not set. */
+export const DEFAULT_TENANT_SAFETY_RPS = 300;
+
+/** `ZENITH_TENANT_SAFETY_RPS`: a positive whole number, or the default (with a warning when it is not one). */
+export function tenantSafetyRpsFromEnv(): number {
+  let raw: string | undefined;
+  try {
+    raw = Deno.env.get("ZENITH_TENANT_SAFETY_RPS");
+  } catch (_e) {
+    raw = undefined;
+  }
+  if (raw === undefined || raw === "") return DEFAULT_TENANT_SAFETY_RPS;
+  const n = Number(raw);
+  if (Number.isInteger(n) && n > 0) return n;
+  console.warn(
+    `[metering] ZENITH_TENANT_SAFETY_RPS=${
+      JSON.stringify(raw)
+    } is not a positive whole number; using ${DEFAULT_TENANT_SAFETY_RPS}.`,
+  );
+  return DEFAULT_TENANT_SAFETY_RPS;
 }
 
 const NONE = "-";
@@ -117,7 +145,11 @@ export const MeteringTrait = createTraitDescriptor({
   // deno-lint-ignore no-explicit-any
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
-    const cfg = { flushIntervalMs: 10_000, now: () => Date.now() };
+    const cfg = {
+      flushIntervalMs: 10_000,
+      now: () => Date.now(),
+      tenantSafetyRps: tenantSafetyRpsFromEnv(),
+    };
     let buffer = new Map<string, Counter>();
     /** Billable requests of a customer's micro-app this month, as last read plus what this process added. */
     const monthTotals = new Map<string, number>();
@@ -230,6 +262,32 @@ export const MeteringTrait = createTraitDescriptor({
       return ++w.n;
     };
 
+    /**
+     * Fixed windows counted in this process: the safety cap, and quotas when there is no ratelimit store. Monotonic
+     * time (performance.now), O(1) per hit; finished windows are swept every few seconds by an unref'd timer.
+     */
+    const localWindows = new Map<string, { start: number; ms: number; n: number }>();
+    let sweeper: ReturnType<typeof setInterval> | undefined;
+    const sweepLocal = () => {
+      const now = performance.now();
+      for (const [k, w] of localWindows) if (now - w.start >= w.ms) localWindows.delete(k);
+      if (!localWindows.size && sweeper !== undefined) {
+        clearInterval(sweeper);
+        sweeper = undefined;
+      }
+    };
+    const localHit = (key: string, windowMs: number): number => {
+      const now = performance.now();
+      const w = localWindows.get(key);
+      if (w && now - w.start < windowMs) return ++w.n;
+      localWindows.set(key, { start: now, ms: windowMs, n: 1 });
+      if (sweeper === undefined) {
+        sweeper = setInterval(sweepLocal, 5_000);
+        Deno.unrefTimer(sweeper);
+      }
+      return 1;
+    };
+
     const gate: RequestGate = {
       order: 200,
       async before(g) {
@@ -254,10 +312,26 @@ export const MeteringTrait = createTraitDescriptor({
           }
           return;
         }
+        // The safety cap: not a plan's, so it holds for unlimited licenses too.
+        if (localHit(`safety\0${appId}\0${tenantId}`, 1_000) > cfg.tenantSafetyRps) {
+          return tooMany(
+            `Safety limit of ${cfg.tenantSafetyRps} requests per second per customer reached.`,
+            1,
+          );
+        }
         if (!policy) return;
         const microApp = g.ctx.microApp ?? NONE;
         const q = { appId, tenantId, microApp: g.ctx.microApp, subject };
         try {
+          const perSecond = await policy({ ...q, metric: "requestsPerSecond" });
+          if (typeof perSecond === "number") {
+            const key = `meter:s:${appId}:${tenantId}:${microApp}`;
+            const store = deps.traits["ratelimit"]?.store;
+            const n = store?.hit ? await store.hit(key, 1_000) : localHit(key, 1_000);
+            if (n > perSecond) {
+              return tooMany(`Rate limit of ${perSecond} requests per second reached.`, 1);
+            }
+          }
           const perMinute = await policy({ ...q, metric: "requestsPerMinute" });
           if (typeof perMinute === "number") {
             const store = deps.traits["ratelimit"]?.store;
@@ -453,6 +527,12 @@ export const MeteringTrait = createTraitDescriptor({
       configure: (o: MeteringOptions) => {
         if (o.flushIntervalMs) cfg.flushIntervalMs = o.flushIntervalMs;
         if (o.now) cfg.now = o.now;
+        if (o.tenantSafetyRps !== undefined) {
+          if (!Number.isInteger(o.tenantSafetyRps) || o.tenantSafetyRps <= 0) {
+            throw new Error("metering: tenantSafetyRps is a positive whole number.");
+          }
+          cfg.tenantSafetyRps = o.tenantSafetyRps;
+        }
       },
       /** Installs the quota policy; `null` removes it. */
       setQuotaPolicy: (p: MeteringQuotaPolicy | null) => {
@@ -478,9 +558,15 @@ export const MeteringTrait = createTraitDescriptor({
           timer = t;
         }
       },
+      /** Windows the safety cap and local quotas hold now (tests, diagnostics). */
+      localWindowCount: () => localWindows.size,
+      /** Drops finished local windows now, as the timer does. */
+      sweepLocal,
       stopBackground: async () => {
         if (timer !== undefined) clearInterval(timer);
         timer = undefined;
+        if (sweeper !== undefined) clearInterval(sweeper);
+        sweeper = undefined;
         await flush();
       },
     };

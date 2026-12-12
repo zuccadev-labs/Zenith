@@ -41,6 +41,11 @@ registerPermissions([
   },
   { name: "licenses:read", description: "Ver licencias y el catálogo de micro-apps" },
   { name: "licenses:manage", description: "Dar, cambiar, suspender y revocar licencias" },
+  {
+    name: "plans:manage",
+    description:
+      "Cambiar los límites de los planes y dar licencias ilimitadas (o con límites en null). Por defecto, solo superadmin.",
+  },
   { name: "usage:read", description: "Ver el consumo y descargar el CSV de facturación" },
   { name: "users:read", description: "Buscar y ver usuarios" },
   { name: "users:manage", description: "Gestionar usuarios" },
@@ -90,9 +95,16 @@ export const BASE_ROLES: ReadonlyArray<
 
 const PERMISSION = /^(\*|\*:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*:(\*|[a-z][a-z0-9-]*))$/;
 
+/**
+ * Permissions only `*` (superadmin), the exact name or their own namespace (`plans:*`) give: a pattern like
+ * `*:manage` does not, so a role that manages everything else does not lift caps.
+ */
+export const EXPLICIT_PERMISSIONS: ReadonlySet<string> = new Set(["plans:manage"]);
+
 /** Whether `granted` (one permission or pattern) gives `wanted`. */
 export function grants(granted: string, wanted: string): boolean {
   if (granted === "*" || granted === wanted) return true;
+  if (EXPLICIT_PERMISSIONS.has(wanted) && granted.startsWith("*:")) return false;
   const [gNs, gAct] = granted.split(":");
   const [wNs, wAct] = wanted.split(":");
   return (gAct === "*" && gNs === wNs) || (gNs === "*" && gAct === wAct);
