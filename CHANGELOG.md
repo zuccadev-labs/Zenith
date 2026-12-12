@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.11] — 2026-12-12
+
+Also `zen` 0.4.12 (new projects depend on the engine `^0.3.11`).
+
 ### Added
 
 - Plan overrides: `PUT /plans/:app/:plan` (`{ limits }`, per limit a number or
