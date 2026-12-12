@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.10] — 2026-12-12
+
+Also `zen` 0.4.11 (new projects depend on the engine `^0.3.10`).
+
 ### Security
 
 - Master access is audited: each network request granted master access by the
