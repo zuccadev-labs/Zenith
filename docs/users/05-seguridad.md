@@ -263,6 +263,31 @@ La master key se salta todos los permisos: ACL, CLP y el acceso de cada ruta. La
 
 Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](#acceso-master-por-red).
 
+### Comprobar quién usó el acceso master
+
+Cada petición de red que entra como master deja una línea JSON (ECS) con `event.dataset: "zenith.master"`. Las
+llamadas internas (Cloud Code con master, jobs) no pasan por la API HTTP y no dejan línea.
+
+| `event.action`        | Cuándo                                    | Campos propios                                                       |
+| --------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| `master_key.used`     | La master key estática dio acceso master  | —                                                                    |
+| `internal_token.used` | Un `Zen-Internal-Token` dio acceso master | `zenith.internal.iss`, `zenith.internal.sub`, `zenith.internal.jti`  |
+| `master_key.refused`  | Llegó una master key y se rechazó         | `reason`: `http_off`, `not_loopback`, `proxy_headers`, `wrong_value` |
+
+Todas llevan `http.request.method`, `url.path` (la ruta sin la query), `client.ip`, `zenith.client_ip_source` y
+`zenith.app_id`. Nunca llevan la master key, el token, otras cabeceras ni el cuerpo. Los rechazos se limitan a 10
+líneas por minuto en cada proceso; la primera línea del minuto siguiente lleva en `zenith.suppressed` cuántas se
+descartaron, así que una avalancha de claves falsas no llena el disco y sigue viéndose como cifra.
+
+Tras abrir una ventana con `ZENITH_MASTER_KEY_HTTP=on`, compruébala al cerrarla:
+
+```bash
+journalctl -u zenith --since "2026-12-12 10:00" --until "2026-12-12 10:30" | grep zenith.master
+```
+
+Cada `master_key.used` debería corresponder a algo que hiciste tú (por ejemplo, `zen api-keys create`). Con Docker,
+`docker logs <contenedor> 2>&1 | grep zenith.master`.
+
 ### Detrás de un proxy
 
 Si delante de Zenith hay un proxy inverso o un balanceador, pon su dirección en `trustedProxies`:
@@ -483,7 +508,9 @@ llamada o por lote corto, no lo guardes. El servidor lo acepta si:
 - su `aud` es el Application ID y su `iss` es `zenith-internal`.
 
 `signInternalToken` pide `appId` y pone `aud`, `iss`, `kid` y un `jti` aleatorio. Un token que no cumple responde
-401. Cada token, aceptado o no, queda en la auditoría y en la métrica `zenith_internal_token_total`.
+401. Cada token, aceptado o no, queda en la auditoría (`zenith.internal_token`) y en la métrica
+`zenith_internal_token_total`; el aceptado deja además su línea `internal_token.used` en `zenith.master`
+([Comprobar quién usó el acceso master](#comprobar-quién-usó-el-acceso-master)).
 
 Con `ZENITH_INTERNAL_TOKEN_ONE_TIME=on`, cada token vale una sola vez: el servidor recuerda su `jti` hasta que
 caduca. La memoria es de cada proceso, así que con varias réplicas un token podría usarse una vez en cada una.

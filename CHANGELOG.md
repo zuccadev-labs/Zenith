@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+### Security
+
+- Master access is audited: each network request granted master access by the
+  static master key or by a `Zen-Internal-Token` writes one ECS line with
+  `event.dataset: "zenith.master"` (`master_key.used`, `internal_token.used`
+  with the token's `iss`, `sub` and `jti`), with the method, the path without
+  its query string, the client address and its source. A master key presented
+  and refused (`http_off`, `not_loopback`, `proxy_headers`, `wrong_value`)
+  writes `master_key.refused`, at most 10 lines a minute per process; the next
+  line carries the number dropped (`zenith.suppressed`). No credential, header
+  or body is logged. The free-text `[SecOps]` refusal warnings are replaced by
+  these lines.
+
 ## [0.3.9] — 2026-12-11
 
 Also `zen` 0.4.10 (new projects depend on the engine `^0.3.9`) and `@zuccadev-labs/zenith-client` 0.5.1

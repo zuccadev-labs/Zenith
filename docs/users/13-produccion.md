@@ -97,7 +97,9 @@ simulado. Los detalles están en
   todos los clientes comparten su límite por IP ([Seguridad](./05-seguridad.md#detrás-de-un-proxy)).
 - **La master key.** En producción la API no la acepta: el acceso master es `Zen-Internal-Token` o una API key
   con scope `*`. Para crear la primera key, arranca un momento con `ZENITH_MASTER_KEY_HTTP=on`, ejecuta
-  `zen api-keys create` en la máquina del servidor y vuelve a arrancar sin la variable.
+  `zen api-keys create` en la máquina del servidor y vuelve a arrancar sin la variable. Después, `grep zenith.master`
+  en los logs de esa ventana muestra cada uso y cada rechazo
+  ([Comprobar quién usó el acceso master](./05-seguridad.md#comprobar-quién-usó-el-acceso-master)).
 - **El tamaño de las peticiones.** `maxBodyBytes` vale 1 MiB por defecto. Súbelo solo si tus objetos lo necesitan.
 - **HSTS.** El motor lo pone en las peticiones `https:`, también las que un proxy de `trustedProxies` marca con
   `X-Forwarded-Proto: https`. Si el proxy ya lo hace, `ZENITH_HSTS=off`.

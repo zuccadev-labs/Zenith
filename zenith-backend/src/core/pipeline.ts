@@ -20,6 +20,13 @@ import {
 import { timingSafeEqualString } from "./crypto.ts";
 import { type InternalTokenReplayCache, verifyInternalToken } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
+import {
+  auditInternalGrantUsed,
+  auditMasterKeyRefused,
+  auditMasterKeyUsed,
+  AuditWindow,
+  type MasterAuditRequest,
+} from "../security/master-audit.ts";
 import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
@@ -225,6 +232,8 @@ export function extractContext(
     failureStore,
   } = opts;
   const rateLimiterInstance = rateLimiter ?? new PerKeyRateLimiter();
+  // Refused master keys are logged at most MASTER_REFUSALS_PER_WINDOW times a minute (security/master-audit.ts).
+  const masterRefusals = new AuditWindow();
 
   return async (
     req: Request,
@@ -270,6 +279,23 @@ export function extractContext(
     const isLocalhost = !forwardedAddress && !viaProxy &&
       (resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
         resolvedClientIp === "::ffff:127.0.0.1");
+    // Whether that address tells clients apart: a request relayed by a proxy that is not trusted carries the
+    // proxy's address (every client behind it shares it). Per-client limits read it (engine-auth.ts limitAddress).
+    const clientIpSource = socketIp === "unknown"
+      ? "unknown"
+      : forwardedAddress
+      ? "forwarded"
+      : viaProxy
+      ? "relayed"
+      : "socket";
+    // What the zenith.master audit lines say about the request: method, path without its query, address.
+    const auditedRequest = (): MasterAuditRequest => ({
+      method: req.method,
+      path: url.pathname,
+      clientIp: resolvedClientIp,
+      clientIpSource,
+      appId: expectedAppId,
+    });
 
     let isMasterKeyValid = false;
     let apiKeyCtx: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
@@ -297,6 +323,7 @@ export function extractContext(
         );
       }
       isMasterKeyValid = true;
+      if (doAudit) auditInternalGrantUsed(auditedRequest(), result.claims);
     }
 
     // ── API Key Authentication (Stripe-style) — método preferido ────────────
@@ -348,18 +375,26 @@ export function extractContext(
     const authenticatedByApiKey = !!(apiKeyCtx?.record && !apiKeyCtx.reason);
     if (authenticatedByApiKey) opts.onApiKey?.(String(apiKeyCtx!.record!.env ?? "unknown"));
     if (!isMasterKeyValid && !authenticatedByApiKey && providedMasterKey) {
+      // Every refusal is a zenith.master line (rate-limited); the presented value is never written.
       if (!staticMasterKey) {
-        console.warn(
-          `[SecOps] Static master key refused from ${resolvedClientIp}: it is off over HTTP on this server (ZENITH_MASTER_KEY_HTTP / masterKeyOverHttp). Use Zen-Internal-Token or an API key.`,
-        );
+        if (doAudit) auditMasterKeyRefused(auditedRequest(), "http_off", masterRefusals);
       } else if (!isLocalhost) {
-        console.warn(
-          `[SecOps] 🛡️ Bloqueado uso de MasterKey estática desde IP externa: ${resolvedClientIp}. Usa Zen-Internal-Token (JWT RSA) para acceso de red.`,
-        );
+        if (doAudit) {
+          auditMasterKeyRefused(
+            auditedRequest(),
+            forwardedAddress || viaProxy ? "proxy_headers" : "not_loopback",
+            masterRefusals,
+          );
+        }
       } else {
         // Tiempo constante, también respecto a la longitud (core/crypto.ts).
         isMasterKeyValid = await timingSafeEqualString(providedMasterKey, configMasterKey);
-        if (isMasterKeyValid) opts.onMasterKey?.();
+        if (isMasterKeyValid) {
+          opts.onMasterKey?.();
+          if (doAudit) auditMasterKeyUsed(auditedRequest());
+        } else if (doAudit) {
+          auditMasterKeyRefused(auditedRequest(), "wrong_value", masterRefusals);
+        }
       }
     }
 
@@ -381,15 +416,7 @@ export function extractContext(
 
     return {
       clientIp: resolvedClientIp,
-      // Whether that address tells clients apart: a request relayed by a proxy that is not trusted carries the
-      // proxy's address (every client behind it shares it). Per-client limits read it (engine-auth.ts limitAddress).
-      clientIpSource: socketIp === "unknown"
-        ? "unknown"
-        : forwardedAddress
-        ? "forwarded"
-        : viaProxy
-        ? "relayed"
-        : "socket",
+      clientIpSource,
       // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
       // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
