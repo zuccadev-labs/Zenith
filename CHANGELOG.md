@@ -17,16 +17,19 @@
   master-only, also under `/admin/plans/…`. Stored in `_PlanOverride`; reach
   every customer of the plan within 30 s; each change is an admin audit line
   (`plans.set`/`plans.reset`) with before, after and the affected count.
-- Unlimited licenses: `unlimited: true` on a `_License` reads its caps (Zenith's
-  limits and the app's `limitsSchema`) as `null`; `feature_*` flags and keys
-  the schema does not name keep their value. Usage is still recorded and the per-customer
+- Unlimited licenses: `unlimited: true` on a `_License` reads every cap as
+  `null` (Zenith's limits, the app's `limitsSchema`, `max*`/`requests*` keys
+  and any key a plan gives a number); `feature_*` flags and the app's other
+  keys keep their value. Usage is still recorded and the per-customer
   safety cap still applies. A license in force whose `maxKeys` is `null` lifts
   the customer's key cap; a plan that says nothing about `maxKeys` does not.
 - RBAC permission `plans:manage`, held by no base role but `superadmin`: needed
   for `/admin/plans/…` and for a license body sent through `/admin/licenses`
-  that lifts a cap: `unlimited: true`, a `null` limit, or a number above the
-  largest any declared plan of the app gives that limit (above 1e9 when no plan
-  names it). Bringing back a revoked or expired license counts its lifts as new.
+  that lifts a cap: `unlimited: true`, a `null` limit, or a number above what
+  the target plan (the body's, else the license's) gives that limit (above 1e9
+  when that plan does not cap it). A number the license already had may stay
+  only on the same plan; a downgrade keeping numbers above the new plan is a
+  lift. Bringing back a revoked or expired license counts its lifts as new.
   `licenses:manage` keeps covering numeric changes within those bounds. A
   pattern such as `*:manage` does not grant `plans:manage`.
 - `requestsPerSecond` quota in metering, enforced only when the plan or license
@@ -52,7 +55,9 @@
   with no plans accepts any name): `POST /licenses`, `PUT /licenses/:id` and
   `Zen.Licenses.set` refuse others with 400/142. Limits that look like caps
   (Zenith's, the schema's, `max*`, `requests*`, or numeric in a plan) must be a
-  finite number ≥ 0 or `null`; other keys only if the app declares them.
+  finite number ≥ 0 or `null`; `feature_<id>` keys are always accepted as the
+  app's own (a number, `true` or `false`); other keys only if the app declares
+  them.
 - `POST /licenses` and `PUT /licenses/:id` audit every write with the license
   before and after (plan, limits, unlimited, status, dates).
 

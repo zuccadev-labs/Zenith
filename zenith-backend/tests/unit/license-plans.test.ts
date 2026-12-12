@@ -548,36 +548,72 @@ Deno.test("review: limits are finite numbers when they cap; other keys only if t
       { maxWidgets: "many" },
       { requestsPerDay: true },
       { feature_snapshots: "yes" },
+      { feature_snapshots: { on: true } },
       { somethingElse: 1 },
       { "bad-key": 1 },
     ]
   ) {
     assertEquals((await post(limits)).status, 400, JSON.stringify(limits));
   }
-  // Declared by a plan (tier), a number for a cap, a feature flag the plans name.
-  for (const limits of [{ tier: "silver" }, { maxWidgets: 3 }, { feature_snapshots: 1 }]) {
+  // Declared by a plan (tier), a number for a cap, a feature flag (named by a plan or not: always the app's own).
+  for (
+    const limits of [{ tier: "silver" }, { maxWidgets: 3 }, { feature_snapshots: 1 }, {
+      feature_offlineSync: 1,
+    }]
+  ) {
     assertEquals((await logged(() => post(limits))).value.status, 201, JSON.stringify(limits));
   }
 });
 
-Deno.test("review: a number above every declared plan's, or above the ceiling, lifts a cap", () => {
+Deno.test("review (L1): a number above the TARGET plan's value, or the ceiling, lifts a cap", () => {
   defineRich();
   const memory = MICRO_APPS.get("memory");
-  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 100_000 } }), false);
-  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 100_001 } }), true);
-  assertEquals(grantsUnlimited({ app: "memory", limits: { requestsPerMonth: 1e300 } }), true);
-  assertEquals(grantsUnlimited({ limits: { maxWidgets: 1e9 } }, null, memory), false);
-  assertEquals(grantsUnlimited({ limits: { maxWidgets: 1e9 + 1 } }, null, memory), true);
-  // What the license already has may stay.
+  const lifts = (body: Record<string, unknown>, existing?: Record<string, unknown> | null) =>
+    grantsUnlimited({ app: "memory", ...body }, existing as never, memory);
+  // starter gives requestsPerMonth 1000, pro 100_000: pro's numbers on starter are a lift.
+  assertEquals(lifts({ plan: "starter", limits: { requestsPerMonth: 1000 } }), false);
+  assertEquals(lifts({ plan: "starter", limits: { requestsPerMonth: 1001 } }), true);
   assertEquals(
-    grantsUnlimited({ limits: { requestsPerMonth: 5e6 } }, {
-      app: "memory",
-      status: "active",
-      limits: { requestsPerMonth: 5e6 },
-    }),
-    false,
+    lifts({ plan: "starter", limits: { requestsPerMonth: 100_000 } }),
+    true,
+    "pro's number on starter",
   );
-  assertEquals(grantsUnlimited({ limits: { tier: "platinum" } }, null, memory), false);
+  assertEquals(lifts({ plan: "pro", limits: { requestsPerMonth: 100_000 } }), false);
+  assertEquals(lifts({ plan: "pro", limits: { requestsPerMonth: 1e300 } }), true);
+  // pro does not cap maxRecords (starter does): there the ceiling applies; no plan names maxWidgets.
+  assertEquals(lifts({ plan: "pro", limits: { maxRecords: 1e9 } }), false);
+  assertEquals(lifts({ plan: "pro", limits: { maxRecords: 1e9 + 1 } }), true);
+  assertEquals(lifts({ plan: "starter", limits: { maxWidgets: 1e9 } }), false);
+  assertEquals(lifts({ plan: "starter", limits: { maxWidgets: 1e9 + 1 } }), true);
+  // The target plan is the license's when the change does not name one.
+  const onStarter = { app: "memory", plan: "starter", status: "active", limits: { maxKeys: 50 } };
+  assertEquals(
+    lifts({ limits: { maxKeys: 3 } }, { ...onStarter, limits: {} }),
+    true,
+    "maxKeys 3 > starter's 2",
+  );
+  // What the license already had may stay on the same plan, not past a downgrade.
+  assertEquals(lifts({ limits: { maxKeys: 50 } }, onStarter), false);
+  assertEquals(lifts({ limits: { maxKeys: 51 } }, onStarter), true);
+  const onPro = {
+    app: "memory",
+    plan: "pro",
+    status: "active",
+    limits: { requestsPerMonth: 100_000, maxKeys: 10 },
+  };
+  assertEquals(lifts({ plan: "pro" }, onPro), false);
+  assertEquals(
+    lifts({ plan: "starter" }, onPro),
+    true,
+    "a downgrade keeping pro's numbers is a lift",
+  );
+  assertEquals(
+    lifts({ plan: "starter", limits: { maxKeys: 2 } }, onPro),
+    false,
+    "with starter's numbers it is not",
+  );
+  // Not a cap: the app's own keys and feature flags.
+  assertEquals(lifts({ plan: "starter", limits: { tier: 1e12, feature_snapshots: 1e12 } }), false);
 });
 
 Deno.test("review: admin with licenses:manage cannot lift through a huge number; *:manage never gives plans:manage", async () => {
@@ -625,11 +661,22 @@ Deno.test("review: admin with licenses:manage cannot lift through a huge number;
   });
   const { value } = await logged(async () => [
     await call("billing", "POST", "/admin/licenses", lic({ requestsPerMonth: 1e300 })),
-    await call("billing", "POST", "/admin/licenses", lic({ requestsPerMonth: 50_000 })),
+    await call("billing", "POST", "/admin/licenses", lic({ requestsPerMonth: 500 })),
+    // pro's numbers on a starter license (L1).
+    await call(
+      "billing",
+      "POST",
+      "/admin/licenses",
+      lic({ requestsPerMonth: 100_000, maxKeys: 10 }),
+    ),
+    await call("billing", "POST", "/admin/licenses", {
+      ...lic({ requestsPerMonth: 100_000 }),
+      plan: "pro",
+    }),
     await call("managers", "PUT", "/admin/plans/memory/starter", { limits: { maxKeys: 3 } }),
     await call("managers", "POST", "/admin/licenses", lic({ maxKeys: null })),
   ]);
-  assertEquals(value, [403, 200, 403, 403]);
+  assertEquals(value, [403, 200, 403, 200, 403, 403]);
 });
 
 Deno.test("review: unlimited nulls the caps only; feature flags and the app's other keys stay", async () => {
@@ -742,4 +789,54 @@ Deno.test("review: the safety cap's local windows are swept once finished", asyn
   e.traits.metering.sweepLocal();
   assertEquals(e.traits.metering.localWindowCount(), 0);
   await e.traits.metering.stopBackground();
+});
+
+Deno.test("review (M1): the real memory app (no limitsSchema, no feature keys): unlimited nulls every cap; feature flags pass", async () => {
+  MICRO_APPS.clear();
+  // As agent-memory-engine's DEFAULT_PLANS declared them before it had a limitsSchema.
+  ZenApps.define({
+    id: "memory",
+    functions: "memory_",
+    plans: {
+      starter: {
+        requestsPerMonth: 100_000,
+        requestsPerMinute: 300,
+        maxKeys: 10,
+        maxRecords: 50_000,
+        maxBytes: 100 * 1024 * 1024,
+        maxContentChars: 8000,
+        syncDevices: 5,
+      },
+      pro: { requestsPerMonth: 1_000_000, maxKeys: 50, maxRecords: 500_000, syncDevices: 100 },
+    },
+  });
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const r = await logged(() =>
+    e.call("POST", "/licenses", {
+      ...MASTER,
+      body: {
+        tenantId: "acme",
+        app: "memory",
+        plan: "starter",
+        unlimited: true,
+        limits: { feature_snapshots: 1 },
+      },
+    })
+  );
+  assertEquals(r.value.status, 201);
+  const l = e.traits.licenses.effective(await e.traits.licenses.current("acme", "memory"));
+  for (
+    const k of [
+      "maxRecords",
+      "syncDevices",
+      "maxBytes",
+      "maxContentChars",
+      "maxKeys",
+      "requestsPerMonth",
+    ]
+  ) {
+    assertEquals(l.limits[k], null, k);
+  }
+  assertEquals(l.limits.feature_snapshots, 1, "the per-license feature grant stays");
 });

@@ -296,9 +296,13 @@ porque solo ella sabe medirlos. Un límite que no es un número no limita: comp�
 
 Una licencia lleva siempre uno de los planes declarados de su app: otro nombre (`ghost`, `constructor`…) se rechaza
 con 400 y el código 142, porque un plan desconocido no tendría ningún tope. Solo una app sin planes admite cualquier
-nombre. En los `limits` de una licencia, lo que parece un tope (los límites de Zenith y de la `limitsSchema`, los que
-empiezan por `max` o `requests`, o uno al que algún plan da un número) tiene que ser un número finito, 0 o más, o
-`null`. Cualquier otra clave solo vale si la app la declara en su `limitsSchema` o en uno de sus planes.
+nombre, y por eso no tiene topes por defecto: sus licencias solo limitan lo que fijen en sus propios `limits`.
+
+En los `limits` de una licencia, lo que parece un tope (los límites de Zenith y de la `limitsSchema`, los que empiezan
+por `max` o `requests`, o uno al que algún plan da un número) tiene que ser un número finito, 0 o más, o `null`. Una
+clave `feature_<id>` es siempre de la app y nunca un tope: vale un número (1 da la función, 0 la quita), `true` o
+`false`, aunque ningún plan la nombre. Cualquier otra clave solo vale si la app la declara en su `limitsSchema` o en uno
+de sus planes. Declara en la `limitsSchema` todos los topes propios de la app: así un panel los ofrece con su nombre.
 
 ### Planes que cambia el operador
 
@@ -320,9 +324,9 @@ de clientes afectados. `GET /licenses/apps` da cada app con su `limitsSchema`, s
 
 ### Licencias ilimitadas
 
-Una licencia con `unlimited: true` lee como `null` sus topes: los de Zenith y los de la `limitsSchema` de la app. Las
-claves `feature_*` y las que la `limitsSchema` no nombra se quedan como están, porque un `feature_x: 1` da una
-función y quitarlo la quitaría. Sin límite no quiere decir sin medir ni sin freno:
+Una licencia con `unlimited: true` lee como `null` todos sus topes: los de Zenith, los de la `limitsSchema` de la app,
+los que empiezan por `max` o `requests` y cualquiera al que un plan dé un número. Las claves `feature_*` y las demás
+de la app se quedan como están, porque un `feature_x: 1` da una función y quitarlo la quitaría. Sin límite no quiere decir sin medir ni sin freno:
 
 - el consumo se sigue contando como el de cualquier otra;
 - el tope de seguridad por cliente sigue en pie: como mucho `ZENITH_TENANT_SAFETY_RPS` peticiones por segundo en cada
@@ -331,8 +335,8 @@ función y quitarlo la quitaría. Sin límite no quiere decir sin medir ni sin f
 
 Una licencia en vigor con `maxKeys` en `null` (ilimitada, o por un cambio del plan) quita el tope de keys del
 cliente. Un plan que no dice nada de `maxKeys` no lo quita: el tope sigue siendo el mayor de las demás licencias.
-Dar una licencia ilimitada, un límite en `null` o un número mayor que el de cualquier plan de la app pide el permiso
-`plans:manage` en el panel ([El panel de administración](#7-el-panel-de-administración)).
+Dar una licencia ilimitada, un límite en `null` o un número mayor que el que da su plan pide el permiso `plans:manage`
+en el panel ([El panel de administración](#7-el-panel-de-administración)).
 
 ### Desde Cloud Code
 
@@ -348,7 +352,7 @@ Dar una licencia ilimitada, un límite en `null` o un número mayor que el de cu
 `set` corre como el servidor: quién puede cambiar qué lo decide tu función. Por eso pide `by`, quién lo pide (un
 usuario, un job…), y queda en el log con `event.action: licenses.set`, `by`, la función que llama (`fn`, o el job o
 la micro-app de la petición) y la licencia antes y después (plan, límites, `unlimited`, estado y fechas). Quitar un
-tope (`unlimited: true`, un límite en `null`, o un número mayor que el de cualquier plan de la app) lanza un error
+tope (`unlimited: true`, un límite en `null`, o un número mayor que el que da su plan) lanza un error
 salvo con `allowLift: true`: pásalo solo después de comprobar que quien lo pide puede, como hace `plans:manage` en el
 panel.
 
@@ -631,12 +635,13 @@ tope en `POST /admin/licenses` o `PUT /admin/licenses/<id>`:
 
 - `unlimited: true`;
 - un límite en `null`;
-- un número mayor que el mayor que da a ese límite cualquier plan de la app (o que mil millones, si ningún plan lo
-  nombra).
+- un número mayor que el que da a ese límite el plan con el que queda la licencia (el del cambio, o el suyo), o que mil
+  millones si ese plan no lo limita. Los números de `pro` en una licencia `starter` quitan topes.
 
 Con `licenses:manage` se mueven números dentro de esos márgenes y se quita `unlimited` (`false`). Lo que la licencia ya
-tenía quitado puede quedarse así, salvo que esté revocada o caducada y el cambio la reactive (estado o fechas): entonces
-cuenta como quitarlo de nuevo. Cada alta y cada cambio quedan en el log con el antes y el después (plan, límites,
+tenía puede quedarse así mientras no cambie de plan: bajar de plan conservando números por encima del nuevo cuenta como
+quitar un tope. Una licencia revocada o caducada que el cambio reactiva (estado o fechas) no conserva nada quitado:
+todo cuenta como quitarlo de nuevo. Cada alta y cada cambio quedan en el log con el antes y el después (plan, límites,
 `unlimited`, estado y fechas).
 
 El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su

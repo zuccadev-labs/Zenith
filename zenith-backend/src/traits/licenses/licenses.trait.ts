@@ -110,35 +110,44 @@ const GENERATION_CHECK_MS = 2_000;
 /** Above this, a limit no plan names is a lift (plans:manage), not a number to move. */
 export const UNDECLARED_LIMIT_CEILING = 1_000_000_000;
 
+/** A feature flag (`feature_<id>`): always the app's own key, never a cap, kept by an unlimited license. */
+export const FEATURE_KEY = /^feature_[A-Za-z0-9]+$/;
+
 /** A limit that caps something: Zenith's, the app's schema, `max*`/`requests*`, or a number in a declared plan. */
 export function isCapKey(app: MicroApp | undefined, key: string): boolean {
+  if (FEATURE_KEY.test(key) || key.startsWith("feature_")) return false;
   if (Object.hasOwn(limitsSchemaOf(app), key)) return true;
   if (/^(max|requests)[A-Z0-9_]/.test(key)) return true;
   return Object.values(app?.plans ?? {}).some((p) => typeof p?.[key] === "number");
 }
 
-/** Whether a key is something the app declares: in its schema or in one of its plans. */
+/** Whether a key is something the app declares: a feature flag, in its schema or in one of its plans. */
 function declaredKey(app: MicroApp | undefined, key: string): boolean {
+  if (FEATURE_KEY.test(key)) return true;
   if (Object.hasOwn(limitsSchemaOf(app), key)) return true;
   return Object.values(app?.plans ?? {}).some((p) => !!p && Object.hasOwn(p, key));
 }
 
-/** The largest value any declared plan of the app gives `key`, or undefined if none gives a number. */
-function largestDeclared(app: MicroApp | undefined, key: string): number | undefined {
-  let max: number | undefined;
-  for (const p of Object.values(app?.plans ?? {})) {
-    const v = p?.[key];
-    if (typeof v === "number") max = Math.max(max ?? -Infinity, v);
-  }
-  return max;
+/** What a plan of the app gives `key`, when it is a number; else the ceiling (no plan caps it). */
+function planTop(app: MicroApp | undefined, plan: string | undefined, key: string): number {
+  const p = plan && app?.plans && Object.hasOwn(app.plans, plan) ? app.plans[plan] : undefined;
+  const v = p?.[key];
+  return typeof v === "number" ? v : UNDECLARED_LIMIT_CEILING;
 }
 
 /**
- * Whether a license body lifts a cap: `unlimited: true`; a limit set to `null`; or a number above the largest any
- * declared plan of the app gives that limit (above {@link UNDECLARED_LIMIT_CEILING} when no plan names it). What the
- * license (`existing`) already has may stay as it is, unless the license is revoked or expired and the body brings it
- * back (status or dates): then everything it lifts counts as new. Only `plans:manage` may lift one through `/admin`
- * (admin.trait.ts) or `Zen.Licenses.set` without `allowLift`.
+ * Whether a license change lifts a cap. Only `plans:manage` may (admin.trait.ts), or `Zen.Licenses.set` with
+ * `allowLift`. A lift is:
+ *
+ * - `unlimited: true` on a license that is not unlimited;
+ * - a limit set to `null` that the license did not already have as `null`;
+ * - a number above what the TARGET plan (`plan` of the change, else the license's) gives that limit, or above
+ *   {@link UNDECLARED_LIMIT_CEILING} when that plan does not cap it. A number the license already had may stay only if
+ *   the plan does not change: a downgrade that keeps numbers above the new plan is a lift.
+ *
+ * The limits checked are the ones the license ends with: the change's `limits` (they replace the license's), else
+ * the license's. A revoked or expired license that the change brings back (status or dates) keeps nothing lifted:
+ * everything it ends with counts as new.
  */
 export function grantsUnlimited(
   b: unknown,
@@ -147,47 +156,34 @@ export function grantsUnlimited(
   now = Date.now(),
 ): boolean {
   if (!b || typeof b !== "object") return false;
-  const body = b as Record<string, unknown> & { unlimited?: unknown; limits?: unknown };
+  const body = b as Record<string, unknown> & {
+    unlimited?: unknown;
+    limits?: unknown;
+    plan?: unknown;
+  };
   const appDef = app ?? (typeof body.app === "string" ? MICRO_APPS.get(body.app) : undefined) ??
     (existing?.app ? MICRO_APPS.get(existing.app) : undefined);
   const dead = !!existing && (existing.status === "revoked" ||
     (!!existing.expiresAt && new Date(existing.expiresAt).getTime() <= now));
   const revives = dead &&
     (body.status !== undefined || body.startsAt !== undefined || body.expiresAt !== undefined);
-  // A license brought back has nothing lifted yet: what it keeps counts as a new lift.
   const had = revives ? null : existing;
-  if (revives) {
-    if (existing?.unlimited && body.unlimited !== false) return true;
-    if (
-      body.limits === undefined && Object.values(existing?.limits ?? {}).some((v) => v === null)
-    ) {
-      return true;
-    }
-  }
-  if (body.unlimited === true && !had?.unlimited) return true;
-  const l = body.limits;
-  if (!l || typeof l !== "object") {
-    return revives && body.limits === undefined &&
-      Object.entries(existing?.limits ?? {}).some(([k, v]) => liftsNumber(appDef, k, v, null));
-  }
-  return Object.entries(l).some(([k, v]) => {
+  const plan = typeof body.plan === "string" ? body.plan : existing?.plan;
+  const samePlan = !!existing && plan === existing.plan;
+  const unlimitedAfter = body.unlimited !== undefined
+    ? body.unlimited === true
+    : !!existing?.unlimited;
+  if (unlimitedAfter && !had?.unlimited) return true;
+  const limits = body.limits && typeof body.limits === "object"
+    ? body.limits as Record<string, unknown>
+    : (existing?.limits ?? {});
+  return Object.entries(limits).some(([k, v]) => {
     if (v === null) return had?.limits?.[k] !== null;
-    return liftsNumber(appDef, k, v, had);
+    if (typeof v !== "number" || !isCapKey(appDef, k)) return false;
+    if (v <= planTop(appDef, plan, k)) return false;
+    const before = samePlan ? had?.limits?.[k] : undefined;
+    return !(before === null || (typeof before === "number" && v <= before));
   });
-}
-
-/** A number above what any declared plan gives (or the ceiling), unless the license already had it that high. */
-function liftsNumber(
-  app: MicroApp | undefined,
-  key: string,
-  v: unknown,
-  had: Partial<License> | null | undefined,
-): boolean {
-  if (typeof v !== "number" || !isCapKey(app, key)) return false;
-  const top = largestDeclared(app, key) ?? UNDECLARED_LIMIT_CEILING;
-  if (v <= top) return false;
-  const before = had?.limits?.[key];
-  return !(before === null || (typeof before === "number" && v <= before));
 }
 
 /** Why a limit's value is wrong for its spec, or null: a non-negative number (an integer unless said), or null. */
@@ -353,14 +349,16 @@ export const LicensesTrait = createTraitDescriptor({
     };
 
     /**
-     * Plan, override, then the license's own limits. An unlimited license reads its caps as null: Zenith's and the
-     * app's `limitsSchema`, never `feature_*` flags or keys the schema does not name (a flag of 1 grants a feature).
+     * Plan, override, then the license's own limits. An unlimited license reads every cap as null (Zenith's, the
+     * app's `limitsSchema`, `max*`/`requests*` and any number a plan gives), never a `feature_*` flag (a flag of 1
+     * grants a feature) nor the app's other keys.
      */
     const effective = (l: License): EffectiveLicense => {
       const limits: LicenseLimits = { ...planLimits(l.app, l.plan), ...(l.limits ?? {}) };
       if (l.unlimited) {
-        for (const k of Object.keys(limitsSchemaOf(apps.get(l.app)))) {
-          if (!k.startsWith("feature_")) limits[k] = null;
+        const app = apps.get(l.app);
+        for (const k of new Set([...Object.keys(limitsSchemaOf(app)), ...Object.keys(limits)])) {
+          if (isCapKey(app, k)) limits[k] = null;
         }
       }
       return {
@@ -472,6 +470,14 @@ export const LicensesTrait = createTraitDescriptor({
         const schema = limitsSchemaOf(app);
         for (const [k, v] of Object.entries(b.limits as Record<string, unknown>)) {
           if (!LIMIT_KEY.test(k)) return `limits.${k}: not a limit name.`;
+          if (FEATURE_KEY.test(k)) {
+            if (
+              v !== null && typeof v !== "boolean" && (typeof v !== "number" || !Number.isFinite(v))
+            ) {
+              return `limits.${k}: a feature flag: a number (1 grants, 0 removes), true or false.`;
+            }
+            continue;
+          }
           if (v === null || isCapKey(app, k)) {
             const why = limitProblem(k, v, schema[k]);
             if (why) return why;
