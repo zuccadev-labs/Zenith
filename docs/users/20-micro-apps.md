@@ -607,7 +607,8 @@ da la master key.
 
 `plans:manage` no lo tiene ningún rol base salvo `superadmin`. Cambia los planes (`/admin/plans/…`) y es también lo
 que pide una licencia que quita un límite (`unlimited: true`, o un límite en `null`) en `POST /admin/licenses` o
-`PUT /admin/licenses/<id>`: con `licenses:manage` solo se mueven números, y quitar `unlimited` (`false`) también.
+`PUT /admin/licenses/<id>`: con `licenses:manage` solo se mueven números, y quitar `unlimited` (`false`) también. Lo que ya estaba quitado puede quedarse así:
+pide `plans:manage` quitar un tope que la licencia aún tiene.
 
 El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su
 relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).

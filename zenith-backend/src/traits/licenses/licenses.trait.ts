@@ -97,15 +97,17 @@ const CACHE_MS = 30_000;
 const GENERATION_CHECK_MS = 2_000;
 
 /**
- * Whether a license body lifts a cap: `unlimited: true` or a limit set to `null`. Only `plans:manage` may send that
- * through `/admin` (admin.trait.ts).
+ * Whether a license body lifts a cap the license (`existing`, when it is a change) still has: `unlimited: true`, or
+ * a limit set to `null`. One already lifted may stay as it is. Only `plans:manage` may lift one through `/admin`
+ * (admin.trait.ts).
  */
-export function grantsUnlimited(b: unknown): boolean {
+export function grantsUnlimited(b: unknown, existing?: Partial<License> | null): boolean {
   if (!b || typeof b !== "object") return false;
   const body = b as { unlimited?: unknown; limits?: unknown };
-  if (body.unlimited === true) return true;
+  if (body.unlimited === true && !existing?.unlimited) return true;
   const l = body.limits;
-  return !!l && typeof l === "object" && Object.values(l).some((v) => v === null);
+  return !!l && typeof l === "object" &&
+    Object.entries(l).some(([k, v]) => v === null && existing?.limits?.[k] !== null);
 }
 
 /** Why a limit's value is wrong for its spec, or null: a non-negative number (an integer unless said), or null. */
@@ -561,6 +563,9 @@ export const LicensesTrait = createTraitDescriptor({
       setPlan,
       set,
       appOfFunction,
+      /** A license by id, as stored, or null. */
+      byId: async (id: string): Promise<License | null> =>
+        strip(await db.read(LICENSE_CLASS, id).catch(() => null)),
       /** Drops cached licenses (one customer's, one license, or all and the plans), here and, with REDIS_URI, in every replica. */
       invalidate: (tenantId?: string, app?: string) => forget(tenantId, app),
       /** Indexes of `_License` and `_PlanOverride`, once the database is connected (core/lifecycle.ts). */

@@ -283,7 +283,10 @@ export const AdminTrait = createTraitDescriptor({
           if (
             r.target.capability === "licenses-routes" && r.method !== "GET" &&
             r.target.path.startsWith("/licenses") && !can(held, "plans:manage") &&
-            grantsUnlimited(await req.clone().json().catch(() => null))
+            grantsUnlimited(
+              await req.clone().json().catch(() => null),
+              ctx?.params?.id ? await deps.traits?.licenses?.byId?.(ctx.params.id) : null,
+            )
           ) {
             throw deny(
               403,

@@ -404,6 +404,10 @@ Deno.test("admin: plans need plans:manage; licenses:manage moves numbers but nev
       { method: "PUT", path: "/plans/:app/:plan", handler: echo },
       { method: "DELETE", path: "/plans/:app/:plan", handler: echo },
     ],
+    licenses: {
+      byId: (id: string) =>
+        Promise.resolve(id === "lifted" ? { limits: { maxRecords: null }, unlimited: true } : null),
+    },
     permissions: {
       of: (roles: string[]) =>
         Promise.resolve(
@@ -452,8 +456,14 @@ Deno.test("admin: plans need plans:manage; licenses:manage moves numbers but nev
       limits: { maxRecords: null },
     }),
     await call("superadmin", "PUT", "/admin/licenses/x", { unlimited: true }),
+    // What a superadmin already lifted may stay lifted while billing moves another number.
+    await call("billing", "PUT", "/admin/licenses/lifted", {
+      unlimited: true,
+      limits: { maxRecords: null, maxKeys: 3 },
+    }),
+    await call("billing", "PUT", "/admin/licenses/lifted", { limits: { maxKeys: null } }),
   ]);
-  assertEquals(statuses, [200, 403, 403, 200, 403, 403, 200, 200, 200]);
+  assertEquals(statuses, [200, 403, 403, 200, 403, 403, 200, 200, 200, 200, 403]);
   assertEquals(grantsUnlimited({ limits: { a: 1 } }), false);
   assertEquals(grantsUnlimited({ unlimited: false }), false);
   assertEquals(grantsUnlimited({ limits: { a: null } }), true);
