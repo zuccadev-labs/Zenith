@@ -10,163 +10,244 @@
 
 ### Added
 
-- `/t/:tenantId/members` and `/t/:tenantId/invitations` (multiTenant), for a customer's admin (its key with scope
-  `tenant:admin`, or the master key). A customer never adds a user by itself: `POST /t/:tenantId/members` with
-  `{ email, role }` creates an invitation and always answers 202 with its id, whether an account has that email or
-  not and whether it is already a member. The user accepts or declines it with its own session through
-  `/zen/tenant-invitations` (list, `/:invitationId/accept`, `/:invitationId/decline`), only when its email is
-  verified and equals the invited one. Invitations expire after 7 days, are used once (claimed with a conditional
-  write), can be revoked, stop working when the key that sent them is revoked or the customer is suspended, and are
-  capped per customer (100 pending, and 30 per hour counted in the database across replicas, refused requests not
-  counted; 429/155). Emails compare as stored: trimmed, NFKC, ASCII letters lowercased; an address with non-ASCII
-  characters that NFKC changes (the Kelvin sign, full-width letters) is refused (142), at invitation and on the
-  accepting profile. The list of members shows `username` and
-  `email` only of members who joined by accepting. Changing a role, removing a member and listing are also there;
-  the master key may still add a user directly by `userId`. A micro-app's new `ownerRoles`
-  (`Zen.Apps.define({ ownerRoles: ["owner"] })`) keeps the last member holding one of those roles: counted without
-  a cap and checked again after the write, which is undone (409) when two admins demote or remove the last owners at
-  once. Every read, change and refusal is audited (`tenant.member.*`, `tenant.invitation.*`,
-  `event.dataset: zenith.tenant`): the role on add and remove, `from`/`to` on a role change, and emails only as their
-  HMAC-SHA256 (`zenith.email_hmac`) under a secret of its own, never derived from another and never logged:
-  `ZENITH_AUDIT_HMAC_KEY` (at least 32 characters) or 32 random bytes the first replica stores in `_AuditKey`. The
-  hourly cap is checked before the write, so concurrent invitations may pass it by a few.
-- ACL and CLP entries `tenant:<id>`: the members of that customer. Held by a user acting in that customer
-  (`Zen-Tenant-Id`) whose `_TenantMember` row the tenant gate found, and by that customer's API keys; never by the
-  anonymous, a key of no customer, the operator acting as one, or a member acting in another customer. Applied by
-  `/classes`, `Zen.DB` and LiveQuery. Without the multiTenant piece nobody holds one.
-- `Zen.Cloud.defineSchema(…, { tenantScoped: true })`: each object belongs to the customer in its `tenantId`, and
-  the class is isolated per customer in `/classes` (and `/batch`), `Zen.DB` without `useMasterKey` and LiveQuery.
-  Reads (find, get, count, include, subqueries) return only the request's customer's rows, and none to a request
-  without a customer. Updates and deletes match only a row of the request's customer, in the same database operation
-  where the adapter can (`updateIf`/`deleteIf` on MongoDB); another customer's row answers 101. Creates get the
-  customer's id when they send none and cannot name, change or remove another, nor apply any operation to
-  `tenantId` (relations included) (119). A request without a customer writes nothing (119). The ACL and CLP still
-  apply on top, and records hung off a record (notes, comments, attachments, timeline, favorites, tags) follow the
-  same rule. The master key, `useMasterKey` and code outside a request (jobs) read and write any customer. The
-  option is set in code only (`/schemas` does not change it), and Cloud Code loads before the server listens.
-- LiveQuery and customers: a connection belongs to its upgrade request's customer or to the one `connect` names
-  (`tenantId`, checked: member, the key's own customer, existing and active; otherwise `error` 119/101 and close
-  4003). In a class declared `tenantScoped`, an object reaches only its customer's connections (a connection without
-  a customer receives none of the class; the master key without a chosen customer sees all); other
-  classes keep the ACL as their only filter, as before. Removing a member (`/t/:tenantId/members` or
-  `/tenants/:tenantId/members`) publishes a `_TenantMember` delete through the fan-out, which closes the member's
-  sockets in that customer and drops its subscriptions in others' connections. The session recheck also drops members
-  who left and closes every socket of a customer suspended or removed since, key-only ones included. A `superadmin`
-  may watch a customer it is not a member of when it asks (`connect` with `actAsOperator: true`, or
-  `Zen-Act-As-Operator: 1` on the upgrade request): audited (`tenant.act_as_operator`), without the customer's
-  `tenant:<id>` entries, and closed at the recheck once it is no longer `superadmin`. The audit line carries the
-  client's address (`client.ip`).
-- API key scope `data:subscribe`: LiveQuery subscriptions with a key in the upgrade request's headers and no user
-  session (agents), together with `data:read` (one without the other subscribes to nothing). `data:*` and `*` cover
-  both. The key sees what `/classes` shows a key; a revoked or expired key closes its socket at the session recheck
-  (`ApiKeyManager.isActive`).
-- `Zen.Events.emit(name, payload, { durable?, tenantId?, maxAttempts? })` and `Zen.Events.on(name, handler)`: events
-  `<app>.<entity>.<action>` between micro-apps. Handlers run after `emit` returns, isolated (one failing is logged and
-  reaches nobody), in the emitter's customer, principal and user, and as the micro-app whose code registered the
-  handler. Code of a micro-app (its functions, jobs, routes it names with `app` or under its `routes`, and handlers it
-  registered) emits only its own names (119 otherwise), and `event.app` records which app emitted; code of no
-  micro-app (triggers and handlers registered at a module's top level included) emits only names no declared
-  micro-app claims; `Zen.Events.on(name, handler, { app })` runs such a handler as the declared micro-app the name
-  belongs to. `Zen.Apps.define` refuses two micro-apps whose `functions` or `routes` overlap, and a route prefix
-  claims whole segments (`/mem` does not claim `/memory/…`). An inbound route's `app` must own the route's path or
-  define the route from its own code. In process by default (at most
-  once, this replica); `durable: true` stores a `zen.event` job in the durable queue (at least once, any replica,
-  every handler runs again on a retry: dedupe by `event.id`). When a durable event runs, the emitter is checked
-  again: the customer must exist and be active (else the job fails with that reason), roles are read from `_Role`
-  again (directory groups dropped), `tenant:<id>` only for a member still, the operator only while `superadmin`, a key
-  only while active, an OAuth principal is dropped, and a user whose `_User` profile is gone is dropped. A request cannot emit for another customer; nesting stops at
-  8; payloads are JSON up to 64 KiB.
-- `Zen.Notifications.send(userId, { title, body, link, type?, targetClassName?, targetId? }, { anyUser? })`: stored in
-  `Notification` and delivered at once through the notifications piece (SSE stream, engine-push). In a customer's
-  request only to its members (119), and the notification keeps that `tenantId`. With the multiTenant piece, code
-  without a customer must pass `{ anyUser: true }` as the third argument (119 otherwise; the draft's other keys,
-  `anyUser` included, are dropped), and each such send is audited
-  (`notifications.send_any_user`). `link` is an app path that stays on the app's origin, or a URL written as
-  `http://` or `https://`; control characters, spaces, backslashes, `http:host` and `https:/host` are refused.
-- Client SDK (`@zuccadev-labs/zenith-client`): `LiveQueryClient` sends the chosen customer (`Zenith.setTenant`,
-  `initialize({ tenantId })`) as `tenantId` in `connect`, and no longer reconnects by itself after a close with code
-  4001 (session ended, key revoked) or 4003 (not allowed in that customer), which would be refused again in a loop;
-  the next `subscribe()` opens a new socket.
-- `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body exactly as received (`Uint8Array`), for
-  signature checks; `req.json()` and `req.text()` still work. Routes may declare `maxBodyBytes` (a positive integer,
-  at most 50 MiB).
-- `Zen.Crypto.verifyHmac(alg, secret, rawBody, signatureHeader)`: HMAC (`sha1`, `sha256`, `sha384`, `sha512`)
-  verification in constant time for `sha256=<hex>` (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A
-  prefix naming another algorithm, a digest of the wrong length or a missing header is `false`; an empty secret or an
-  unknown algorithm throws. Also `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's `X-Gitlab-Token`).
-- Webhook delivery records: `Zen.Crypto.onceDelivery(integration, deliveryId, fn, { ttlSeconds })` runs `fn` once
-  per delivery id and releases the claim when `fn` throws, so the sender's retry is not lost;
-  `Zen.Crypto.claimDelivery(integration, deliveryId)` returns a claim with `release()`, or null for a repeat. Claims
-  are scoped to the request's app, micro-app and customer plus the integration (one customer cannot claim another's
-  ids first), live in `_InboundDelivery` with a TTL index on `expiresAt` (MongoDB), and an expired claim is taken
-  over atomically. `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp. They stop replays only
-  when the sender signs the id or a timestamp (Standard Webhooks, Stripe, Slack); an unsigned id such as
-  `X-GitHub-Delivery` only dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`; `db.deleteIf(class, id, conditions)` deletes atomically (MongoDB).
-- Inbound routes of a micro-app: `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router reads
-  the body under the route's own limit, `tenantFrom(req, ctx)` verifies it and answers the customer (or null: 401,
-  code 209, not metered), and the gates then run for that customer: a suspended customer and a missing license are
-  refused (403, code 119), the license's quotas apply, and metering counts it under the subject `inbound:<app>`.
-  These routes need no app header (webhook senders cannot send one), their body is never rewritten as a Parse JS SDK
-  request, and the caller's session, API key, master key and `Zen-Tenant-Id` are ignored: the handler and the Cloud
-  Code it calls run without a session. `tenantFrom` gets a copy of the request and runs in the app with no session.
-  Without the licenses piece these routes are always refused. The handler sees `ctx.inbound = { app, tenantId,
-  context }` and a principal of kind `inbound`.
-- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys), `transitCreateKey` (never exportable;
-  an existing key with other settings throws), `transitRotateKey`, `transitRewrap`, `transitDataKey`,
-  `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`, which binds every operation to the
-  context `tenant:<id>`: only on a derived key (another is refused on first use; the check is redone every minute),
-  and inside a request only for the request's customer (naming another throws). Jobs, schedules and an inbound
-  route's `tenantFrom` names one with the grant it receives (`{ grant: ctx.tenantGrant }`), which nested calls,
-  triggers and timers do not inherit and which closes when `tenantFrom` returns; code outside any context must pass
-  `{ system: true }`. `Zen.Cloud.run` passes only the known context fields to the function it calls. `VaultClient` and its Transit types are exported.
-- `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may reach, also in production. An exact
-  origin (`http://127.0.0.1:1337`) opens that scheme, host and port, `http` and private addresses included; a host
-  (`host:port`, `[ipv6]:port`) or a CIDR (at most /8 for IPv4, /32 for IPv6; wider ones are ignored with a warning)
-  opens private addresses over `https` only, never link-local ones; a CIDR covers an IP literal or a name whose
-  addresses all fall in it. Cloud metadata endpoints are never reachable, listed or not.
+- `/t/:tenantId/members` and `/t/:tenantId/invitations` (multiTenant), for a
+  customer's admin (its key with scope `tenant:admin`, or the master key). A
+  customer never adds a user by itself: `POST /t/:tenantId/members` with
+  `{ email, role }` creates an invitation and always answers 202 with its id,
+  whether an account has that email or not and whether it is already a member.
+  The user accepts or declines it with its own session through
+  `/zen/tenant-invitations` (list, `/:invitationId/accept`,
+  `/:invitationId/decline`), only when its email is verified and equals the
+  invited one. Invitations expire after 7 days, are used once (claimed with a
+  conditional write), can be revoked, stop working when the key that sent them
+  is revoked or the customer is suspended, and are capped per customer (100
+  pending, and 30 per hour counted in the database across replicas, refused
+  requests not counted; 429/155). Emails compare as stored: trimmed, NFKC, ASCII
+  letters lowercased; an address with non-ASCII characters that NFKC changes
+  (the Kelvin sign, full-width letters) is refused (142), at invitation and on
+  the accepting profile. The list of members shows `username` and `email` only
+  of members who joined by accepting. Changing a role, removing a member and
+  listing are also there; the master key may still add a user directly by
+  `userId`. A micro-app's new `ownerRoles`
+  (`Zen.Apps.define({ ownerRoles: ["owner"] })`) keeps the last member holding
+  one of those roles: counted without a cap and checked again after the write,
+  which is undone (409) when two admins demote or remove the last owners at
+  once. Every read, change and refusal is audited (`tenant.member.*`,
+  `tenant.invitation.*`, `event.dataset: zenith.tenant`): the role on add and
+  remove, `from`/`to` on a role change, and emails only as their HMAC-SHA256
+  (`zenith.email_hmac`) under a secret of its own, never derived from another
+  and never logged: `ZENITH_AUDIT_HMAC_KEY` (at least 32 characters) or 32
+  random bytes the first replica stores in `_AuditKey`. The hourly cap is
+  checked before the write, so concurrent invitations may pass it by a few.
+- ACL and CLP entries `tenant:<id>`: the members of that customer. Held by a
+  user acting in that customer (`Zen-Tenant-Id`) whose `_TenantMember` row the
+  tenant gate found, and by that customer's API keys; never by the anonymous, a
+  key of no customer, the operator acting as one, or a member acting in another
+  customer. Applied by `/classes`, `Zen.DB` and LiveQuery. Without the
+  multiTenant piece nobody holds one.
+- `Zen.Cloud.defineSchema(…, { tenantScoped: true })`: each object belongs to
+  the customer in its `tenantId`, and the class is isolated per customer in
+  `/classes` (and `/batch`), `Zen.DB` without `useMasterKey` and LiveQuery.
+  Reads (find, get, count, include, subqueries) return only the request's
+  customer's rows, and none to a request without a customer. Updates and deletes
+  match only a row of the request's customer, in the same database operation
+  where the adapter can (`updateIf`/`deleteIf` on MongoDB); another customer's
+  row answers 101. Creates get the customer's id when they send none and cannot
+  name, change or remove another, nor apply any operation to `tenantId`
+  (relations included) (119). A request without a customer writes nothing (119).
+  The ACL and CLP still apply on top, and records hung off a record (notes,
+  comments, attachments, timeline, favorites, tags) follow the same rule. The
+  master key, `useMasterKey` and code outside a request (jobs) read and write
+  any customer. The option is set in code only (`/schemas` does not change it),
+  and Cloud Code loads before the server listens.
+- LiveQuery and customers: a connection belongs to its upgrade request's
+  customer or to the one `connect` names (`tenantId`, checked: member, the key's
+  own customer, existing and active; otherwise `error` 119/101 and close 4003).
+  In a class declared `tenantScoped`, an object reaches only its customer's
+  connections (a connection without a customer receives none of the class; the
+  master key without a chosen customer sees all); other classes keep the ACL as
+  their only filter, as before. Removing a member (`/t/:tenantId/members` or
+  `/tenants/:tenantId/members`) publishes a `_TenantMember` delete through the
+  fan-out, which closes the member's sockets in that customer and drops its
+  subscriptions in others' connections. The session recheck also drops members
+  who left and closes every socket of a customer suspended or removed since,
+  key-only ones included. A `superadmin` may watch a customer it is not a member
+  of when it asks (`connect` with `actAsOperator: true`, or
+  `Zen-Act-As-Operator: 1` on the upgrade request): audited
+  (`tenant.act_as_operator`), without the customer's `tenant:<id>` entries, and
+  closed at the recheck once it is no longer `superadmin`. The audit line
+  carries the client's address (`client.ip`).
+- API key scope `data:subscribe`: LiveQuery subscriptions with a key in the
+  upgrade request's headers and no user session (agents), together with
+  `data:read` (one without the other subscribes to nothing). `data:*` and `*`
+  cover both. The key sees what `/classes` shows a key; a revoked or expired key
+  closes its socket at the session recheck (`ApiKeyManager.isActive`).
+- `Zen.Events.emit(name, payload, { durable?, tenantId?, maxAttempts? })` and
+  `Zen.Events.on(name, handler)`: events `<app>.<entity>.<action>` between
+  micro-apps. Handlers run after `emit` returns, isolated (one failing is logged
+  and reaches nobody), in the emitter's customer, principal and user, and as the
+  micro-app whose code registered the handler. Code of a micro-app (its
+  functions, jobs, routes it names with `app` or under its `routes`, and
+  handlers it registered) emits only its own names (119 otherwise), and
+  `event.app` records which app emitted; code of no micro-app (triggers and
+  handlers registered at a module's top level included) emits only names no
+  declared micro-app claims; `Zen.Events.on(name, handler, { app })` runs such a
+  handler as the declared micro-app the name belongs to. `Zen.Apps.define`
+  refuses two micro-apps whose `functions` or `routes` overlap, and a route
+  prefix claims whole segments (`/mem` does not claim `/memory/…`). An inbound
+  route's `app` must own the route's path or define the route from its own code.
+  In process by default (at most once, this replica); `durable: true` stores a
+  `zen.event` job in the durable queue (at least once, any replica, every
+  handler runs again on a retry: dedupe by `event.id`). When a durable event
+  runs, the emitter is checked again: the customer must exist and be active
+  (else the job fails with that reason), roles are read from `_Role` again
+  (directory groups dropped), `tenant:<id>` only for a member still, the
+  operator only while `superadmin`, a key only while active, an OAuth principal
+  is dropped, and a user whose `_User` profile is gone is dropped. A request
+  cannot emit for another customer; nesting stops at 8; payloads are JSON up to
+  64 KiB.
+- `Zen.Notifications.send(userId, { title, body, link, type?, targetClassName?, targetId? }, { anyUser? })`:
+  stored in `Notification` and delivered at once through the notifications piece
+  (SSE stream, engine-push). In a customer's request only to its members (119),
+  and the notification keeps that `tenantId`. With the multiTenant piece, code
+  without a customer must pass `{ anyUser: true }` as the third argument (119
+  otherwise; the draft's other keys, `anyUser` included, are dropped), and each
+  such send is audited (`notifications.send_any_user`). `link` is an app path
+  that stays on the app's origin, or a URL written as `http://` or `https://`;
+  control characters, spaces, backslashes, `http:host` and `https:/host` are
+  refused.
+- Client SDK (`@zuccadev-labs/zenith-client`): `LiveQueryClient` sends the
+  chosen customer (`Zenith.setTenant`, `initialize({ tenantId })`) as `tenantId`
+  in `connect`, and no longer reconnects by itself after a close with code 4001
+  (session ended, key revoked) or 4003 (not allowed in that customer), which
+  would be refused again in a loop; the next `subscribe()` opens a new socket.
+- `ctx.actor`: the caller as an audit record names it (`master`, `user:<id>`,
+  `key:<public id>`, `inbound:<app>`, `oauth:<sub>`), set by the router from the
+  principal (`actorOf`). Audit records read it instead of `ctx.apiKey`, so no
+  log line is built from the credential object.
+
+- `Zen.API.defineRoute` hands the handler `req.rawBody`: the request body
+  exactly as received (`Uint8Array`), for signature checks; `req.json()` and
+  `req.text()` still work. Routes may declare `maxBodyBytes` (a positive
+  integer, at most 50 MiB).
+- `Zen.Crypto.verifyHmac(alg, secret, rawBody, signatureHeader)`: HMAC (`sha1`,
+  `sha256`, `sha384`, `sha512`) verification in constant time for `sha256=<hex>`
+  (GitHub), plain hex (Gitea) and base64/base64url (Shopify). A prefix naming
+  another algorithm, a digest of the wrong length or a missing header is
+  `false`; an empty secret or an unknown algorithm throws. Also
+  `Zen.Crypto.signHmac` and `Zen.Crypto.secretEquals` (GitLab's
+  `X-Gitlab-Token`).
+- Webhook delivery records:
+  `Zen.Crypto.onceDelivery(integration, deliveryId, fn, { ttlSeconds })` runs
+  `fn` once per delivery id and releases the claim when `fn` throws, so the
+  sender's retry is not lost;
+  `Zen.Crypto.claimDelivery(integration, deliveryId)` returns a claim with
+  `release()`, or null for a repeat. Claims are scoped to the request's app,
+  micro-app and customer plus the integration (one customer cannot claim
+  another's ids first), live in `_InboundDelivery` with a TTL index on
+  `expiresAt` (MongoDB), and an expired claim is taken over atomically.
+  `Zen.Crypto.withinTolerance(timestamp, seconds)` checks a signed timestamp.
+  They stop replays only when the sender signs the id or a timestamp (Standard
+  Webhooks, Stripe, Slack); an unsigned id such as `X-GitHub-Delivery` only
+  dedupes the sender's own retries. `createIndex` takes `expireAfterSeconds`;
+  `db.deleteIf(class, id, conditions)` deletes atomically (MongoDB).
+- Inbound routes of a micro-app:
+  `Zen.API.defineRoute({ access: "public", app, tenantFrom, … })`. The router
+  reads the body under the route's own limit, `tenantFrom(req, ctx)` verifies it
+  and answers the customer (or null: 401, code 209, not metered), and the gates
+  then run for that customer: a suspended customer and a missing license are
+  refused (403, code 119), the license's quotas apply, and metering counts it
+  under the subject `inbound:<app>`. These routes need no app header (webhook
+  senders cannot send one), their body is never rewritten as a Parse JS SDK
+  request, and the caller's session, API key, master key and `Zen-Tenant-Id` are
+  ignored: the handler and the Cloud Code it calls run without a session.
+  `tenantFrom` gets a copy of the request and runs in the app with no session.
+  Without the licenses piece these routes are always refused. The handler sees
+  `ctx.inbound = { app, tenantId,
+  context }` and a principal of kind
+  `inbound`.
+- `Zen.Plugins.Vault` Transit: `context` on encrypt/decrypt (derived keys),
+  `transitCreateKey` (never exportable; an existing key with other settings
+  throws), `transitRotateKey`, `transitRewrap`, `transitDataKey`,
+  `transitKeyInfo`, `transitDecryptBytes`, and `forTenant(keyName, tenantId?)`,
+  which binds every operation to the context `tenant:<id>`: only on a derived
+  key (another is refused on first use; the check is redone every minute), and
+  inside a request only for the request's customer (naming another throws).
+  Jobs, schedules and an inbound route's `tenantFrom` names one with the grant
+  it receives (`{ grant: ctx.tenantGrant }`), which nested calls, triggers and
+  timers do not inherit and which closes when `tenantFrom` returns; code outside
+  any context must pass `{ system: true }`. `Zen.Cloud.run` passes only the
+  known context fields to the function it calls. `VaultClient` and its Transit
+  types are exported.
+- `ZENITH_EGRESS_ALLOW_HOSTS`: internal destinations `Zen.Cloud.httpRequest` may
+  reach, also in production. An exact origin (`http://127.0.0.1:1337`) opens
+  that scheme, host and port, `http` and private addresses included; a host
+  (`host:port`, `[ipv6]:port`) or a CIDR (at most /8 for IPv4, /32 for IPv6;
+  wider ones are ignored with a warning) opens private addresses over `https`
+  only, never link-local ones; a CIDR covers an IP literal or a name whose
+  addresses all fall in it. Cloud metadata endpoints are never reachable, listed
+  or not.
 
 ### Changed
 
-- **Behaviour change.** `Zen.Cloud.httpRequest` goes through the engine's egress policy. Before, it was a plain
-  `fetch` to any destination. Now: `https:` only and every resolved address public (no loopback, private,
-  link-local, `0.0.0.0`, IPv4-in-IPv6 or cloud metadata, in any spelling); redirects only with `followRedirects`, as
-  in Parse (at most 10, each hop checked again, no https→http, no body resent to another origin, and only
-  `Accept`, `Accept-Language`, `Content-Language`, `User-Agent` and `Content-Type` sent to another origin); a 10 s
-  timeout (`timeoutMs`, at most 60 s) and a 10 MiB response limit (`maxResponseBytes`, at most 50 MiB). The
-  response adds `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is still the text when the body is not
-  JSON. **If your Cloud Code calls the engine itself or internal services, set `ZENITH_EGRESS_ALLOW_HOSTS` before
-  upgrading.** `ZENITH_EGRESS_ALLOW_HTTP=1` and `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for development; the
-  latter is ignored in production.
-- The outbound policy (webhooks, hooks, automations, `httpRequest`) never reaches cloud metadata endpoints
-  (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`), even
-  with a development flag; `Zen.Cloud.httpRequest` refuses names DNS cannot resolve even with
-  `ZENITH_EGRESS_ALLOW_PRIVATE` (`localhost` is loopback), while operator-configured targets (Prometheus, Loki,
-  webhooks and hooks with `ZENITH_WEBHOOKS_ALLOW_PRIVATE`) leave such names to `fetch` (`/etc/hosts`, DNS outages); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds its DNS lookups by the
-  request's deadline; and its error messages no longer carry the resolved addresses (the log keeps them).
+- **Behaviour change.** `Zen.Cloud.httpRequest` goes through the engine's egress
+  policy. Before, it was a plain `fetch` to any destination. Now: `https:` only
+  and every resolved address public (no loopback, private, link-local,
+  `0.0.0.0`, IPv4-in-IPv6 or cloud metadata, in any spelling); redirects only
+  with `followRedirects`, as in Parse (at most 10, each hop checked again, no
+  https→http, no body resent to another origin, and only `Accept`,
+  `Accept-Language`, `Content-Language`, `User-Agent` and `Content-Type` sent to
+  another origin); a 10 s timeout (`timeoutMs`, at most 60 s) and a 10 MiB
+  response limit (`maxResponseBytes`, at most 50 MiB). The response adds
+  `bytes`, `buffer`, `json()`, `url` and `redirected`; `data` is still the text
+  when the body is not JSON. **If your Cloud Code calls the engine itself or
+  internal services, set `ZENITH_EGRESS_ALLOW_HOSTS` before upgrading.**
+  `ZENITH_EGRESS_ALLOW_HTTP=1` and `ZENITH_EGRESS_ALLOW_PRIVATE=1` relax it for
+  development; the latter is ignored in production.
+- The outbound policy (webhooks, hooks, automations, `httpRequest`) never
+  reaches cloud metadata endpoints (`169.254.169.254`, `169.254.170.2`,
+  `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`), even
+  with a development flag; `Zen.Cloud.httpRequest` refuses names DNS cannot
+  resolve even with `ZENITH_EGRESS_ALLOW_PRIVATE` (`localhost` is loopback),
+  while operator-configured targets (Prometheus, Loki, webhooks and hooks with
+  `ZENITH_WEBHOOKS_ALLOW_PRIVATE`) leave such names to `fetch` (`/etc/hosts`,
+  DNS outages); also refuses `::/96`, `::ffff:0:0:0/96` and `fec0::/10`; bounds
+  its DNS lookups by the request's deadline; and its error messages no longer
+  carry the resolved addresses (the log keeps them).
 
 ### Fixed
 
-- **Security.** `Zen.DB.update` and `Zen.DB.updateIf` published to LiveQuery the adapter's partial result (the
-  changed fields, without the ACL), which every subscriber of the class could read: one who could not read the object
-  got an `enter` with the changed fields. They now read the row back and publish, and return, the whole object.
-- `Zen.DB` writes an `ACL` in the Parse shape (`read`/`write`) as the CRUD stores it (`r`/`w`). Before, it was stored
-  as given and then granted nothing. It is read as Parse Server reads one: any entry key Parse keeps (role names with
-  spaces, any user id), a permission grants only with `true`, `{ __op: "Delete" }` removes the ACL on an update, and
-  only what Parse refuses or cannot be stored is a 123 (a non-object, `*unresolved`, an empty key, one starting with
-  `$` or holding a `.`).
-- `/classes` accepts ACL entries for role names with spaces (`role:Content Editors`), as Parse does.
-- `Zen.DB.insert` applies Parse operations as Parse does on create (`Increment` → its amount, `Add` → the array) and
-  writes `AddRelation`/`RemoveRelation` once the object exists, so a `_Role` created with
-  `users: { __op: "AddRelation", … }` gives the role. Before, the operations were stored as literal objects.
-- MongoDB: a `Pointer` is stored with its keys in the SDKs' order (`__type`, `className`, `objectId`), and queries on a
-  pointer (equality, `$eq`, `$ne`, `$in`, `$nin`, `$all`) and `Remove` match all six key orders, and `AddUnique` keeps
-  one copy of a pointer stored in another order. A unique index still sees two orders as different values: rewrite
-  such rows before relying on one (no boot migration). Before, a pointer Cloud Code
-  wrote in another key order never matched a query from an SDK. Pointers stored by earlier releases need no
+- **Security.** `Zen.DB.update` and `Zen.DB.updateIf` published to LiveQuery the
+  adapter's partial result (the changed fields, without the ACL), which every
+  subscriber of the class could read: one who could not read the object got an
+  `enter` with the changed fields. They now read the row back and publish, and
+  return, the whole object.
+- `Zen.DB` writes an `ACL` in the Parse shape (`read`/`write`) as the CRUD
+  stores it (`r`/`w`). Before, it was stored as given and then granted nothing.
+  It is read as Parse Server reads one: any entry key Parse keeps (role names
+  with spaces, any user id), a permission grants only with `true`,
+  `{ __op: "Delete" }` removes the ACL on an update, and only what Parse refuses
+  or cannot be stored is a 123 (a non-object, `*unresolved`, an empty key, one
+  starting with `$` or holding a `.`).
+- `/classes` accepts ACL entries for role names with spaces
+  (`role:Content Editors`), as Parse does.
+- `Zen.DB.insert` applies Parse operations as Parse does on create (`Increment`
+  → its amount, `Add` → the array) and writes `AddRelation`/`RemoveRelation`
+  once the object exists, so a `_Role` created with
+  `users: { __op: "AddRelation", … }` gives the role. Before, the operations
+  were stored as literal objects.
+- MongoDB: a `Pointer` is stored with its keys in the SDKs' order (`__type`,
+  `className`, `objectId`), and queries on a pointer (equality, `$eq`, `$ne`,
+  `$in`, `$nin`, `$all`) and `Remove` match all six key orders, and `AddUnique`
+  keeps one copy of a pointer stored in another order. A unique index still sees
+  two orders as different values: rewrite such rows before relying on one (no
+  boot migration). Before, a pointer Cloud Code wrote in another key order never
+  matched a query from an SDK. Pointers stored by earlier releases need no
   migration: they keep matching.
-- Vault Transit encrypt/decrypt handle UTF-8 text: `btoa` threw on characters outside Latin-1 and decrypt returned
-  the bytes as Latin-1. Ciphertexts written before (Latin-1) still decrypt to the same text. Transit key names are
-  checked (no `/` or `..`) before any request.
+- Vault Transit encrypt/decrypt handle UTF-8 text: `btoa` threw on characters
+  outside Latin-1 and decrypt returned the bytes as Latin-1. Ciphertexts written
+  before (Latin-1) still decrypt to the same text. Transit key names are checked
+  (no `/` or `..`) before any request.
 
 ## [0.3.8] — 2026-12-11
 
@@ -174,68 +255,93 @@ Also `zen` 0.4.9 (new projects depend on the engine `^0.3.8`).
 
 ### Added
 
-- `Zen.DB.count(className, { where }, options?)`: how many objects match that the caller may read, with the same
-  query checks as `find` (a filter outside `where` is a 102) and the same ACL filter. The adapter counts when it can
+- `Zen.DB.count(className, { where }, options?)`: how many objects match that
+  the caller may read, with the same query checks as `find` (a filter outside
+  `where` is a 102) and the same ACL filter. The adapter counts when it can
   (MongoDB); otherwise the matches are read and counted.
-- `Zen.Cloud.defineSchema(…, { indexes })` creates the declared indexes at boot, after Cloud Code loads: Parse's form
-  (`{ name: { field: 1 } }`, compound in the given order) or `{ name: { fields, unique: true } }`. Idempotent. An index
-  that cannot be created is logged; a `unique` one that cannot be created (duplicates, a conflicting index, a
-  database without indexes) or a malformed declaration stops the boot. `/schemas` shows them in Parse's form.
-- API key scope `functions:invoke:<pattern>`: one function (`functions:invoke:inv_list`) or a name prefix ending in
-  `*` (`functions:invoke:inv_*`), on `POST /functions/:name` and MCP (`tools/list` shows only the covered tools).
-  `functions:invoke` and `functions:*` still cover every function. `functions:invoke:*`, a `*` not at the end, two
-  `*` and other characters than letters, digits, `_`, `.` and `-` are refused with 142. `/zen/api-keys`,
-  `/t/:tenantId/keys` and `Zen.Keys` accept them within the creator's own scopes.
-- `Zen.Cloud.schedule(name, { every | at | cron, job, params?, tenant? })`: scheduled Cloud Code jobs run by the
-  engine, every `<n>m|h|d` (1 minute to 7 days) or daily at `HH:MM` UTC (`cron` takes only `*/N * * * *` and
-  `M H * * *`). One instance runs each tick through a lease on its `_JobSchedule` record (the outbox's conditional
-  claim); each run leaves a `_JobStatus` with `source: "schedule"`. `tenant: "all"` runs once per active customer
-  (multiTenant), `tenant: "<id>"` for one; the job gets `request.tenantId` and runs in the app's context.
-- `Zen.Cloud.define(…, { redact: [...] })`, `Zen.Cloud.job(name, fn, { redact })` and a built-in list (keys
-  containing password, secret, token, apiKey, authorization, cookie, privateKey, privKey, credential, bearer, jwt,
-  mnemonic, connectionString, otp, mfa; keys named codeVerifier, pwd, pass, auth, dsn, seed, pin, cvv…; `code` only
-  when its value is text): their values are replaced by `[redacted]` in `request.log` output and in the `params`
-  that `_JobStatus` stores, and their text values are blanked out of `request.log` strings, `req.message()` and job
-  failure messages. Errors keep `name`, `message` and `stack`; non-plain objects are not walked; cycles, repeated
-  objects and more than 5000 nodes are cut short. `Zen.Cloud.redact()` gives the same copy for a function's own logs.
-- `Zen.Cloud.schedule` takes `app` (the job's micro-app; by default the one its name's prefix belongs to): with a
-  `tenant`, customers without a licence in force for it are skipped. Claims carry a `claims` token (with the turn and
-  the lease in the condition), the 10-minute lease is renewed every 3 minutes while the job runs, the release only
-  happens while the token still matches, and each schedule runs independently of the others. `_JobSchedule` is a
-  system class.
-- Code indexes take `sparse` or `partialFilterExpression` (fields to a value, `$exists: true`, `$eq`, `$gt`, `$gte`,
-  `$lt`, `$lte`, `$type`). A unique index without `tenantId` on a class that has one logs a warning at boot.
+- `Zen.Cloud.defineSchema(…, { indexes })` creates the declared indexes at boot,
+  after Cloud Code loads: Parse's form (`{ name: { field: 1 } }`, compound in
+  the given order) or `{ name: { fields, unique: true } }`. Idempotent. An index
+  that cannot be created is logged; a `unique` one that cannot be created
+  (duplicates, a conflicting index, a database without indexes) or a malformed
+  declaration stops the boot. `/schemas` shows them in Parse's form.
+- API key scope `functions:invoke:<pattern>`: one function
+  (`functions:invoke:inv_list`) or a name prefix ending in `*`
+  (`functions:invoke:inv_*`), on `POST /functions/:name` and MCP (`tools/list`
+  shows only the covered tools). `functions:invoke` and `functions:*` still
+  cover every function. `functions:invoke:*`, a `*` not at the end, two `*` and
+  other characters than letters, digits, `_`, `.` and `-` are refused with 142.
+  `/zen/api-keys`, `/t/:tenantId/keys` and `Zen.Keys` accept them within the
+  creator's own scopes.
+- `Zen.Cloud.schedule(name, { every | at | cron, job, params?, tenant? })`:
+  scheduled Cloud Code jobs run by the engine, every `<n>m|h|d` (1 minute to 7
+  days) or daily at `HH:MM` UTC (`cron` takes only `*/N * * * *` and
+  `M H * * *`). One instance runs each tick through a lease on its
+  `_JobSchedule` record (the outbox's conditional claim); each run leaves a
+  `_JobStatus` with `source: "schedule"`. `tenant: "all"` runs once per active
+  customer (multiTenant), `tenant: "<id>"` for one; the job gets
+  `request.tenantId` and runs in the app's context.
+- `Zen.Cloud.define(…, { redact: [...] })`,
+  `Zen.Cloud.job(name, fn, { redact })` and a built-in list (keys containing
+  password, secret, token, apiKey, authorization, cookie, privateKey, privKey,
+  credential, bearer, jwt, mnemonic, connectionString, otp, mfa; keys named
+  codeVerifier, pwd, pass, auth, dsn, seed, pin, cvv…; `code` only when its
+  value is text): their values are replaced by `[redacted]` in `request.log`
+  output and in the `params` that `_JobStatus` stores, and their text values are
+  blanked out of `request.log` strings, `req.message()` and job failure
+  messages. Errors keep `name`, `message` and `stack`; non-plain objects are not
+  walked; cycles, repeated objects and more than 5000 nodes are cut short.
+  `Zen.Cloud.redact()` gives the same copy for a function's own logs.
+- `Zen.Cloud.schedule` takes `app` (the job's micro-app; by default the one its
+  name's prefix belongs to): with a `tenant`, customers without a licence in
+  force for it are skipped. Claims carry a `claims` token (with the turn and the
+  lease in the condition), the 10-minute lease is renewed every 3 minutes while
+  the job runs, the release only happens while the token still matches, and each
+  schedule runs independently of the others. `_JobSchedule` is a system class.
+- Code indexes take `sparse` or `partialFilterExpression` (fields to a value,
+  `$exists: true`, `$eq`, `$gt`, `$gte`, `$lt`, `$lte`, `$type`). A unique index
+  without `tenantId` on a class that has one logs a warning at boot.
 
-- Integration tests against MongoDB: the LiveQuery fan-out's timed pruning under live replicas, the API key store's
-  `$unset` when a revocation clears `rotationExpiresAt`, and the `keys:manage` cap of 100 minted keys under
+- Integration tests against MongoDB: the LiveQuery fan-out's timed pruning under
+  live replicas, the API key store's `$unset` when a revocation clears
+  `rotationExpiresAt`, and the `keys:manage` cap of 100 minted keys under
   concurrent creations.
 
 ### Changed
 
-- `Zen.Cloud.run(name, params, { tenantId? })` keeps the request's customer and principal (the router now puts them
-  in the Cloud Code context, never a master principal), translates the principal's `tenantRole` with the target
-  micro-app's `tenantRoles`, and applies the target micro-app's licence: with a customer, a licence in force for that
-  app or 119 (`license required: <app>`); without one, only `master: true` runs a licensed app's function. Inside a
-  request with a customer it cannot name another (119); inside a request without one, naming a customer needs
-  `master: true` or a session user who is a member of it (119 otherwise); only jobs and schedules (no request) name
-  one freely. A missing customer is 101 and a suspended one 119. The principal's `tenantRole` is always the stored
-  role translated by the target app (or the stored role outside a micro-app). Calls nest at most 8 deep (141). It
-  also finds functions registered on the engine (hooks), and an unknown function throws a `Zen.Error` 141 instead of
-  a plain `Error`.
-- Jobs (`POST /jobs`, schedules) run in a job context of their own (the app and, for a scheduled run, the customer),
-  not with the identity of the request that started them.
+- `Zen.Cloud.run(name, params, { tenantId? })` keeps the request's customer and
+  principal (the router now puts them in the Cloud Code context, never a master
+  principal), translates the principal's `tenantRole` with the target
+  micro-app's `tenantRoles`, and applies the target micro-app's licence: with a
+  customer, a licence in force for that app or 119 (`license required: <app>`);
+  without one, only `master: true` runs a licensed app's function. Inside a
+  request with a customer it cannot name another (119); inside a request without
+  one, naming a customer needs `master: true` or a session user who is a member
+  of it (119 otherwise); only jobs and schedules (no request) name one freely. A
+  missing customer is 101 and a suspended one 119. The principal's `tenantRole`
+  is always the stored role translated by the target app (or the stored role
+  outside a micro-app). Calls nest at most 8 deep (141). It also finds functions
+  registered on the engine (hooks), and an unknown function throws a `Zen.Error`
+  141 instead of a plain `Error`.
+- Jobs (`POST /jobs`, schedules) run in a job context of their own (the app and,
+  for a scheduled run, the customer), not with the identity of the request that
+  started them.
 
 ### Fixed
 
-- A unique index refusal (MongoDB E11000) on `/classes` creates and updates answers Parse's 137 (400) without the
-  index name or the value, instead of an unexpected error.
+- A unique index refusal (MongoDB E11000) on `/classes` creates and updates
+  answers Parse's 137 (400) without the index name or the value, instead of an
+  unexpected error.
 
-- `.githooks/pre-push`: gitleaks now scans the history from a git worktree too (it mounts the common git dir; before,
-  it scanned 0 commits there and passed), and the hook fails when a scan reports no commits.
-- API keys on MongoDB: the store no longer creates a TTL index on `rotationExpiresAt` and drops the one earlier
-  versions created. It never matched (rotation stores the date as a string). Rotated-out key records are kept on
-  purpose, since the `keys:manage` revocation cascade follows them, and are refused at verification after their
-  grace. The store's docs no longer promise their automatic deletion.
+- `.githooks/pre-push`: gitleaks now scans the history from a git worktree too
+  (it mounts the common git dir; before, it scanned 0 commits there and passed),
+  and the hook fails when a scan reports no commits.
+- API keys on MongoDB: the store no longer creates a TTL index on
+  `rotationExpiresAt` and drops the one earlier versions created. It never
+  matched (rotation stores the date as a string). Rotated-out key records are
+  kept on purpose, since the `keys:manage` revocation cascade follows them, and
+  are refused at verification after their grace. The store's docs no longer
+  promise their automatic deletion.
 
 ## [0.3.7] — 2026-12-11
 
@@ -243,74 +349,97 @@ Also `zen` 0.4.8 (new projects depend on the engine `^0.3.7`).
 
 ### Added
 
-- Sign-up sends the e-mail verification link when the account flows are configured (best effort: a mail that cannot be
-  sent never undoes the sign-up). New profiles start with `emailVerified: false`.
+- Sign-up sends the e-mail verification link when the account flows are
+  configured (best effort: a mail that cannot be sent never undoes the sign-up).
+  New profiles start with `emailVerified: false`.
 
 ## [0.3.6] — 2026-12-09
 
-Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENITH_HOSTNAME`) and
-`@zuccadev-labs/zenith-client` 0.5.0 (account methods and session handoff).
+Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`,
+`ZENITH_HOSTNAME`) and `@zuccadev-labs/zenith-client` 0.5.0 (account methods and
+session handoff).
 
 ### Added
 
 ### Changed
 
-- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope (`jobs:invoke:{jobName}`,
-  `keys:manage`) so the router lets such keys through; their handlers still refuse user sessions (403).
-- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and `keys:manage`.
+- `POST /jobs/:jobName` and `/zen/api-keys` are now `user` routes with a scope
+  (`jobs:invoke:{jobName}`, `keys:manage`) so the router lets such keys through;
+  their handlers still refuse user sessions (403).
+- Customers' keys (`/t/:tenantId/keys`, `Zen.Keys`) also refuse `keys:*` and
+  `keys:manage`.
 
-- Per-IP limits of the account routes (`/requestPasswordReset`, `/verificationEmailRequest`,
-  `/account/resetPassword`, `/account/verifyEmail`, `/account/email`), of the `requestPasswordReset` function and of
-  the handoff redeem no longer count every client in one shared bucket when the client address is unknown or belongs
-  to a proxy not in `trustedProxies`: such requests are refused with 503 (code 1) and a warning is logged once. Before,
-  one client could use up the limit for everyone. Deployments behind a proxy must list it in `trustedProxies`. The
-  request context gains `clientIpSource` (`socket`, `forwarded`, `relayed`, `unknown`), and Cloud Code requests
+- Per-IP limits of the account routes (`/requestPasswordReset`,
+  `/verificationEmailRequest`, `/account/resetPassword`, `/account/verifyEmail`,
+  `/account/email`), of the `requestPasswordReset` function and of the handoff
+  redeem no longer count every client in one shared bucket when the client
+  address is unknown or belongs to a proxy not in `trustedProxies`: such
+  requests are refused with 503 (code 1) and a warning is logged once. Before,
+  one client could use up the limit for everyone. Deployments behind a proxy
+  must list it in `trustedProxies`. The request context gains `clientIpSource`
+  (`socket`, `forwarded`, `relayed`, `unknown`), and Cloud Code requests
   `ipSource`.
-- The `requestPasswordReset` function of the `authFunctions` piece now goes through the account flows, exactly as
-  `POST /requestPasswordReset` (the `beforePasswordResetRequest` trigger, the same limits, `{}` whether the address
-  has an account or not). Without the account flows configured it still answers 141 "not available".
-- engine-auth's token verifier (`libzutool_auth`) is opened the first time a token must be verified instead of when
-  `engineAuth` is configured, so a project (or a test) with `engineAuth` starts without the library (Z22). A bearer
-  token that cannot be verified is still refused (503). Production opens it at boot, so a missing library still stops
-  the server.
+- The `requestPasswordReset` function of the `authFunctions` piece now goes
+  through the account flows, exactly as `POST /requestPasswordReset` (the
+  `beforePasswordResetRequest` trigger, the same limits, `{}` whether the
+  address has an account or not). Without the account flows configured it still
+  answers 141 "not available".
+- engine-auth's token verifier (`libzutool_auth`) is opened the first time a
+  token must be verified instead of when `engineAuth` is configured, so a
+  project (or a test) with `engineAuth` starts without the library (Z22). A
+  bearer token that cannot be verified is still refused (503). Production opens
+  it at boot, so a missing library still stops the server.
 
-- `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse query options (`where`, `order`,
-  `limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, read preferences, `hint`, `explain`) with a 102 that
-  names them. A bare filter such as `Zen.DB.find("_License", { tenantId, app })` used to be ignored and matched every
-  row; put filters under `where`.
-- `Zen.DB.insert` sets `createdAt` and `updatedAt` (ISO strings, as the `/classes` CRUD); a given `createdAt` is
-  kept. `Zen.DB.update` and `Zen.DB.updateIf` set `updatedAt` and never write `createdAt`.
-- `Zen.DB.insert`, `update` and `updateIf` drop keys whose value is `undefined` (top level and nested plain
-  objects) instead of storing them as `null`; in an update the stored value is left alone.
+- `Zen.DB.find` and `Zen.DB.findOne` reject a query with keys that are not Parse
+  query options (`where`, `order`, `limit`, `skip`, `keys`, `excludeKeys`,
+  `include`, `count`, read preferences, `hint`, `explain`) with a 102 that names
+  them. A bare filter such as `Zen.DB.find("_License", { tenantId, app })` used
+  to be ignored and matched every row; put filters under `where`.
+- `Zen.DB.insert` sets `createdAt` and `updatedAt` (ISO strings, as the
+  `/classes` CRUD); a given `createdAt` is kept. `Zen.DB.update` and
+  `Zen.DB.updateIf` set `updatedAt` and never write `createdAt`.
+- `Zen.DB.insert`, `update` and `updateIf` drop keys whose value is `undefined`
+  (top level and nested plain objects) instead of storing them as `null`; in an
+  update the stored value is left alone.
 
 ### Security
 
-- An API key revoked during its rotation grace no longer verifies: revocation is final and clears
-  `rotationExpiresAt`. Before, such a key kept working until the grace ended, skipping its expiry and IP allowlist.
-  The old key of a rotation still goes through every check during its grace. Keys minted by a `keys:manage` key get a
-  rotation grace capped at the manager's expiry, and a revoked or expired manager manages nothing.
-- Only `jobs:invoke` covers sub-levels in `hasScope`; a bare `data` never covers `data:delete`. New keys must use
-  known scope names (or `jobs:invoke:<job>`), on `/zen/api-keys`, `/t/:tenantId/keys` and `Zen.Keys` alike; others
-  get 400 with code 142.
-- Metadata from a `keys:manage` key goes under `metadata.minted`; `metadata.rotatedFrom` is never accepted from a
-  client, and the revocation cascade only follows rotation links the older record confirms.
-- The cap of 100 active keys per manager is re-checked after creation, so concurrent requests cannot exceed it.
-- The operator acting in a customer is metered as `operator:<userId>`: shown in usage (`totals.operator`), never
-  billed or counted against the customer's quota, with its own cap of 120 requests per minute. It is refused on the
+- An API key revoked during its rotation grace no longer verifies: revocation is
+  final and clears `rotationExpiresAt`. Before, such a key kept working until
+  the grace ended, skipping its expiry and IP allowlist. The old key of a
+  rotation still goes through every check during its grace. Keys minted by a
+  `keys:manage` key get a rotation grace capped at the manager's expiry, and a
+  revoked or expired manager manages nothing.
+- Only `jobs:invoke` covers sub-levels in `hasScope`; a bare `data` never covers
+  `data:delete`. New keys must use known scope names (or `jobs:invoke:<job>`),
+  on `/zen/api-keys`, `/t/:tenantId/keys` and `Zen.Keys` alike; others get 400
+  with code 142.
+- Metadata from a `keys:manage` key goes under `metadata.minted`;
+  `metadata.rotatedFrom` is never accepted from a client, and the revocation
+  cascade only follows rotation links the older record confirms.
+- The cap of 100 active keys per manager is re-checked after creation, so
+  concurrent requests cannot exceed it.
+- The operator acting in a customer is metered as `operator:<userId>`: shown in
+  usage (`totals.operator`), never billed or counted against the customer's
+  quota, with its own cap of 120 requests per minute. It is refused on the
   customer's own paths (`/t/:tenantId/…`).
 
-- The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10 minutes (configurable), with an
-  index on `t`. Entries carry whole objects, personal data included, and used to stay until the 64 MiB capped
-  collection wrapped around. MongoDB has no TTL index on a capped collection, so each replica prunes every minute.
+- The `mongo` LiveQuery fan-out deletes `_LiveQueryEvent` entries older than 10
+  minutes (configurable), with an index on `t`. Entries carry whole objects,
+  personal data included, and used to stay until the 64 MiB capped collection
+  wrapped around. MongoDB has no TTL index on a capped collection, so each
+  replica prunes every minute.
 
 ### Documentation
 
-- Users: login and sign-up need engine-auth (503 without it) and sign-up needs an e-mail (Z26); the per-IP sign-up
-  limit (429, 155) and how to work with it in tests (Z29); users in tests without engine-auth.
-- Security: CORS as it is (preflight answered with `*`, headers on every response) and how to restrict origins at the
-  proxy (Z27).
-- `zen` and micro-apps: Deno's warnings about root-only fields in workspace members, and installing a `zen` younger
-  than 24 h (`--min-dep-age 0` or `minimumDependencyAge.exclude`) (Z33).
+- Users: login and sign-up need engine-auth (503 without it) and sign-up needs
+  an e-mail (Z26); the per-IP sign-up limit (429, 155) and how to work with it
+  in tests (Z29); users in tests without engine-auth.
+- Security: CORS as it is (preflight answered with `*`, headers on every
+  response) and how to restrict origins at the proxy (Z27).
+- `zen` and micro-apps: Deno's warnings about root-only fields in workspace
+  members, and installing a `zen` younger than 24 h (`--min-dep-age 0` or
+  `minimumDependencyAge.exclude`) (Z33).
 
 ## [0.3.5] — 2026-12-09
 
@@ -320,28 +449,36 @@ Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENI
 
 ### Added
 
-- Account flows on engine-auth 0.1.5's local account API (`engineAuth.accountSocket`): `POST /requestPasswordReset`
-  and `POST /account/resetPassword`, `POST /verificationEmailRequest` and `POST /account/verifyEmail`, and for the
-  signed-in user `POST /account/password` and `POST /account/email` (both need the current password) and
-  `POST /account/username`. One-time codes travel only in the mailed link (the app's pages, `accountLinks`); answers
-  never reveal whether an address has an account; per-address and per-IP limits; a password reset ends every
-  session, a password change every other one. `Zen.Cloud.beforePasswordResetRequest` now runs.
-- Amazon SES mail adapter (`email: { adapter: "ses" }`), also behind `Zen.Cloud.sendEmail`.
+- Account flows on engine-auth 0.1.5's local account API
+  (`engineAuth.accountSocket`): `POST /requestPasswordReset` and
+  `POST /account/resetPassword`, `POST /verificationEmailRequest` and
+  `POST /account/verifyEmail`, and for the signed-in user
+  `POST /account/password` and `POST /account/email` (both need the current
+  password) and `POST /account/username`. One-time codes travel only in the
+  mailed link (the app's pages, `accountLinks`); answers never reveal whether an
+  address has an account; per-address and per-IP limits; a password reset ends
+  every session, a password change every other one.
+  `Zen.Cloud.beforePasswordResetRequest` now runs.
+- Amazon SES mail adapter (`email: { adapter: "ses" }`), also behind
+  `Zen.Cloud.sendEmail`.
 
 ### Fixed
 
-- `zen deploy` hung with any option, `--help` and `--dry-run` included ("Top-level await promise never resolved"):
-  it imported zen.ts, closing an import cycle through its top-level `await main()` (Z34). It now has `--help`,
+- `zen deploy` hung with any option, `--help` and `--dry-run` included
+  ("Top-level await promise never resolved"): it imported zen.ts, closing an
+  import cycle through its top-level `await main()` (Z34). It now has `--help`,
   `--output`, `--dockerfile` and `--context`.
 
 ## zen 0.4.5 — 2026-12-09
 
 ### Fixed
 
-- `zen compile` 0.4.5 loads `zen.config.ts` only when `cloudCodePath` may be a list: 0.4.3 and 0.4.4 loaded it
-  always, and a config that needs its secrets at load time (production) stopped the build on a developer machine.
-  When a list config cannot load, the error says to set its variables for `zen compile`.
-- The micro-apps guide names a command that shows the engine copies (`deno info .zenith/manifest.ts`).
+- `zen compile` 0.4.5 loads `zen.config.ts` only when `cloudCodePath` may be a
+  list: 0.4.3 and 0.4.4 loaded it always, and a config that needs its secrets at
+  load time (production) stopped the build on a developer machine. When a list
+  config cannot load, the error says to set its variables for `zen compile`.
+- The micro-apps guide names a command that shows the engine copies
+  (`deno info .zenith/manifest.ts`).
 
 ## [0.3.4] — 2026-12-09
 
@@ -351,56 +488,66 @@ Also `zen` 0.4.7 (new projects depend on the engine `^0.3.6`; `--api-key`, `ZENI
 
 ### Added
 
-- Cloud Code for customer panels: `Zen.Keys` (`create`, `list`, `revoke` a customer's API keys with the rules of
-  `/t/:tenantId/keys`: no `*`, key policies, the licences' `maxKeys`, the last `tenant:admin` key stays),
-  `Zen.Metering.usage(month, { tenantId })` (as `GET /metering/usage` with the master key) and
-  `Zen.Apps.license(tenantId, app)` (the effective licence in force, or null). Refusals are `Zen.Error` with the
-  routes' Parse codes.
+- Cloud Code for customer panels: `Zen.Keys` (`create`, `list`, `revoke` a
+  customer's API keys with the rules of `/t/:tenantId/keys`: no `*`, key
+  policies, the licences' `maxKeys`, the last `tenant:admin` key stays),
+  `Zen.Metering.usage(month, { tenantId })` (as `GET /metering/usage` with the
+  master key) and `Zen.Apps.license(tenantId, app)` (the effective licence in
+  force, or null). Refusals are `Zen.Error` with the routes' Parse codes.
 
 ## [0.3.3] — 2026-12-09
 
 ### Changed
 
-- `zen` 0.4.3: new projects depend on the engine `^0.3.3`; `zen compile` links a `cloudCodePath` list in order.
+- `zen` 0.4.3: new projects depend on the engine `^0.3.3`; `zen compile` links a
+  `cloudCodePath` list in order.
 
 ### Added
 
-- Several micro-apps in one Zenith (Z10): `cloudCodePath` takes a list of modules, loaded in that order by `zen dev` and
-  linked in that order by `zen compile` (only each entry module, not its tests). The host project composes the
-  micro-app repositories as a Deno workspace, so each keeps its own import map. Guide: micro-apps, section 8.
+- Several micro-apps in one Zenith (Z10): `cloudCodePath` takes a list of
+  modules, loaded in that order by `zen dev` and linked in that order by
+  `zen compile` (only each entry module, not its tests). The host project
+  composes the micro-app repositories as a Deno workspace, so each keeps its own
+  import map. Guide: micro-apps, section 8.
 
 ### Security
 
-- Boot stops when two copies of the engine are loaded in one process (two engine versions or import maps): Cloud Code
-  bound to the copy that does not serve requests would otherwise register nothing and fail at run time.
+- Boot stops when two copies of the engine are loaded in one process (two engine
+  versions or import maps): Cloud Code bound to the copy that does not serve
+  requests would otherwise register nothing and fail at run time.
 
 ## [0.3.2] — 2026-12-08
 
 ### Changed
 
-- `zen` 0.4.2: new projects depend on the engine `^0.3.2`. `@zuccadev-labs/zenith-client` 0.4.0.
+- `zen` 0.4.2: new projects depend on the engine `^0.3.2`.
+  `@zuccadev-labs/zenith-client` 0.4.0.
 
 ### Added
 
-- A signed-in user who picks a customer with `Zen-Tenant-Id` carries their role in it in
-  `req.principal.tenantRole` (`_TenantMember.role`, `member` by default), so Cloud Code no longer reads
-  `_TenantMember` with the master key. The tenant piece exposes `memberRole(tenantId, userId)`.
-- `@zuccadev-labs/zenith-client`: the customer (tenant) goes as `Zen-Tenant-Id` on every REST request, from
-  `initialize({ tenantId })`, `Zenith.setTenant()` or per call (`{ tenantId }`); `RESTController` and
-  `RequestOptions` are exported for routes the SDK does not wrap.
+- A signed-in user who picks a customer with `Zen-Tenant-Id` carries their role
+  in it in `req.principal.tenantRole` (`_TenantMember.role`, `member` by
+  default), so Cloud Code no longer reads `_TenantMember` with the master key.
+  The tenant piece exposes `memberRole(tenantId, userId)`.
+- `@zuccadev-labs/zenith-client`: the customer (tenant) goes as `Zen-Tenant-Id`
+  on every REST request, from `initialize({ tenantId })`, `Zenith.setTenant()`
+  or per call (`{ tenantId }`); `RESTController` and `RequestOptions` are
+  exported for routes the SDK does not wrap.
 
 ### Security
 
-- The development bootstrap API key (`sk_live_`, scope `*`) is only created and printed when stdout is a
-  terminal. Without one (tests, CI, containers) nothing is created and a single line, without secrets, says how
-  to create a key, so the secret no longer ends up in logs. `ZENITH_BOOTSTRAP_KEY=auto|print|off` overrides it.
+- The development bootstrap API key (`sk_live_`, scope `*`) is only created and
+  printed when stdout is a terminal. Without one (tests, CI, containers) nothing
+  is created and a single line, without secrets, says how to create a key, so
+  the secret no longer ends up in logs. `ZENITH_BOOTSTRAP_KEY=auto|print|off`
+  overrides it.
 
 ## [0.3.1] — 2026-12-08
 
 ### Changed
 
-- `zen` 0.4.1: new projects depend on the engine `^0.3.1`, and `zen --version` reports the CLI's real
-  version (it said 0.3.0).
+- `zen` 0.4.1: new projects depend on the engine `^0.3.1`, and `zen --version`
+  reports the CLI's real version (it said 0.3.0).
 
 ### Added
 
