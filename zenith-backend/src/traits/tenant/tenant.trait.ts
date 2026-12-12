@@ -21,18 +21,10 @@
  *   customer's licences still apply, and every such request is audited (`zenith.tenant`).
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
-import {
-  ensureIndexes,
-  type GateContext,
-  type RequestGate,
-} from "../../core/gates.ts";
+import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
 import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
-import {
-  grantsKeyManagement,
-  hasScope,
-  unknownScope,
-} from "../../security/api-keys/scopes.ts";
+import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
@@ -99,17 +91,10 @@ export const AUDIT_KEY_CLASS = "_AuditKey";
 export const AUDIT_KEY_ID = "tenant-email-hmac";
 
 const hmacKey = (raw: Uint8Array<ArrayBuffer>) =>
-  crypto.subtle.importKey(
-    "raw",
-    raw,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
+  crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const unb64 = (text: string) =>
-  Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /**
  * The key of the audit trail's e-mail hashes: a secret of its own, never derived from another one (a hash keyed by the
@@ -161,19 +146,11 @@ async function emailHash(
   email: string,
 ): Promise<string | undefined> {
   try {
-    const d = await crypto.subtle.sign(
-      "HMAC",
-      await key(),
-      new TextEncoder().encode(email),
-    );
-    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
+    const d = await crypto.subtle.sign("HMAC", await key(), new TextEncoder().encode(email));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
   } catch (e) {
     // The audit line goes without the hash rather than failing the request; the key itself is never in the log.
-    console.error(
-      "[ZenithTenant] audit e-mail key unavailable:",
-      (e as Error)?.message ?? "error",
-    );
+    console.error("[ZenithTenant] audit e-mail key unavailable:", (e as Error)?.message ?? "error");
     return undefined;
   }
 }
@@ -195,11 +172,7 @@ export const emailOf = (v: unknown): string | undefined => {
 };
 const CACHE_MS = 30_000;
 
-const json = (
-  body: unknown,
-  status = 200,
-  headers: Record<string, string> = {},
-) =>
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json", ...headers },
@@ -217,11 +190,7 @@ const bearerOf = (req: Request): string | undefined => {
 };
 
 /** The resource URL of a customer's path, from `publicServerURL` when set (behind a proxy), else the request. */
-export function resourceUrl(
-  req: Request,
-  path: string,
-  publicServerURL?: string,
-): string {
+export function resourceUrl(req: Request, path: string, publicServerURL?: string): string {
   const base = (publicServerURL || new URL(req.url).origin).replace(/\/+$/, "");
   return base + path;
 }
@@ -261,16 +230,11 @@ export const TenantTrait = createTraitDescriptor({
       });
     let oidc = new OidcVerifier();
     const manager = (): ApiKeyManager | null =>
-      (deps.traits["api-key-manager"] as
-        | (() => ApiKeyManager | null)
-        | undefined)?.() ?? null;
+      (deps.traits["api-key-manager"] as (() => ApiKeyManager | null) | undefined)?.() ?? null;
 
     const strip = (doc: Record<string, unknown> | null): Tenant | null => {
       if (!doc) return null;
-      const { objectId: _o, updatedAt: _u, ACL: _a, ...rest } = doc as Record<
-        string,
-        unknown
-      >;
+      const { objectId: _o, updatedAt: _u, ACL: _a, ...rest } = doc as Record<string, unknown>;
       return rest as unknown as Tenant;
     };
 
@@ -284,9 +248,7 @@ export const TenantTrait = createTraitDescriptor({
 
     /** The user's membership row in a customer, or null (its `role` goes to the principal). */
     const membership = async (tenantId: string, userId: string) =>
-      await db.findOne(MEMBER_CLASS, { tenantId, userId }) as
-        | { role?: string }
-        | null;
+      await db.findOne(MEMBER_CLASS, { tenantId, userId }) as { role?: string } | null;
 
     /** The OAuth principal of a customer's token, or the reason it is refused. */
     const oauthPrincipal = async (
@@ -314,22 +276,14 @@ export const TenantTrait = createTraitDescriptor({
     };
 
     const isMaster = (ctx: any) =>
-      ctx.master === true || ctx.masterKey === true ||
-      (ctx.apiKey?.scopes ?? []).includes("*");
+      ctx.master === true || ctx.masterKey === true || (ctx.apiKey?.scopes ?? []).includes("*");
 
     /** `/t/:tenantId/…`: the customer in the path, or undefined. */
     const pathTenant = (g: GateContext): string | undefined =>
-      g.route.path.startsWith("/t/:tenantId")
-        ? g.ctx.params?.tenantId
-        : undefined;
+      g.route.path.startsWith("/t/:tenantId") ? g.ctx.params?.tenantId : undefined;
 
     /** One JSON line per operator decision (`event.dataset: zenith.tenant`): who, which customer, what route. */
-    const auditOperator = (
-      g: GateContext,
-      tenantId: string,
-      outcome: string,
-      reason?: string,
-    ) =>
+    const auditOperator = (g: GateContext, tenantId: string, outcome: string, reason?: string) =>
       console.log(JSON.stringify({
         "@timestamp": new Date().toISOString(),
         "log.level": outcome === "success" ? "info" : "warn",
@@ -353,12 +307,8 @@ export const TenantTrait = createTraitDescriptor({
      * membership, resolved here, never from the identity provider's groups or the token's claims. Every decision,
      * yes or no, is audited. Without the header nothing changes: a stranger is refused.
      */
-    const operatorEntry = async (
-      g: GateContext,
-      tenantId: string,
-    ): Promise<Response | null> => {
-      const notMember = () =>
-        refuse(403, 119, "You are not a member of this tenant.");
+    const operatorEntry = async (g: GateContext, tenantId: string): Promise<Response | null> => {
+      const notMember = () => refuse(403, 119, "You are not a member of this tenant.");
       if (g.req.headers.get("zen-act-as-operator") !== "1") return notMember();
       const deny = (reason: string) => {
         auditOperator(g, tenantId, "failure", reason);
@@ -404,8 +354,7 @@ export const TenantTrait = createTraitDescriptor({
               if (op) return op;
               ctx.tenantId = asked;
               if (ctx.principal?.kind === "user") {
-                const { tenantRole: _r, tenantRoleRaw: _raw, ...rest } =
-                  ctx.principal;
+                const { tenantRole: _r, tenantRoleRaw: _raw, ...rest } = ctx.principal;
                 ctx.principal = { ...rest, tenantId: asked, operator: true };
               }
             } else {
@@ -424,14 +373,8 @@ export const TenantTrait = createTraitDescriptor({
             const token = bearerOf(g.req);
             if (token) {
               const tenant = await getTenant(inPath);
-              const audience = resourceUrl(
-                g.req,
-                `/t/${inPath}/mcp`,
-                publicServerURL,
-              );
-              const p = tenant
-                ? await oauthPrincipal(tenant, token, audience)
-                : "unknown tenant";
+              const audience = resourceUrl(g.req, `/t/${inPath}/mcp`, publicServerURL);
+              const p = tenant ? await oauthPrincipal(tenant, token, audience) : "unknown tenant";
               if (typeof p === "string") {
                 return refuse(401, 209, p, {
                   "WWW-Authenticate": `Bearer error="invalid_token"`,
@@ -441,11 +384,7 @@ export const TenantTrait = createTraitDescriptor({
               ctx.tenantId = inPath;
             }
           } else if (inPath && ctx.apiKey) {
-            return refuse(
-              403,
-              119,
-              "This API key does not belong to this tenant.",
-            );
+            return refuse(403, 119, "This API key does not belong to this tenant.");
           }
         }
         if (inPath && ctx.tenantId && ctx.tenantId !== inPath) {
@@ -465,22 +404,13 @@ export const TenantTrait = createTraitDescriptor({
     /** The key admin of `tenantId` behind this request, or the refusal. */
     const keyAdmin = (ctx: any, tenantId: string): Response | null => {
       if (isMaster(ctx)) return null;
-      if (
-        ctx.apiKey?.tenantId !== tenantId ||
-        !hasScope(ctx.apiKey.scopes, "tenant:admin")
-      ) {
-        return refuse(
-          403,
-          119,
-          "This needs a key of this tenant with scope tenant:admin.",
-        );
+      if (ctx.apiKey?.tenantId !== tenantId || !hasScope(ctx.apiKey.scopes, "tenant:admin")) {
+        return refuse(403, 119, "This needs a key of this tenant with scope tenant:admin.");
       }
       return null;
     };
     const ownKeys = async (appId: string, tenantId: string) =>
-      (await manager()!.listByApp(appId)).filter((k) =>
-        k.tenantId === tenantId
-      );
+      (await manager()!.listByApp(appId)).filter((k) => k.tenantId === tenantId);
     const active = (k: { revokedAt?: string; expiresAt?: string }) =>
       !k.revokedAt && !(k.expiresAt && new Date(k.expiresAt) <= new Date());
     /** A refusal of a key operation: the HTTP status and Parse code the routes answer with. */
@@ -505,22 +435,11 @@ export const TenantTrait = createTraitDescriptor({
       create: async (
         appId: string,
         tenantId: string,
-        draft: {
-          name?: unknown;
-          scopes?: unknown;
-          metadata?: unknown;
-          expiresIn?: unknown;
-        },
-        by: {
-          principal: ZenithPrincipal;
-          scopes: readonly ApiKeyScope[];
-          createdBy: string;
-        },
+        draft: { name?: unknown; scopes?: unknown; metadata?: unknown; expiresIn?: unknown },
+        by: { principal: ZenithPrincipal; scopes: readonly ApiKeyScope[]; createdBy: string },
       ) => {
         const m = needManager();
-        if (!(await getTenant(tenantId))) {
-          throw keyError(404, 101, "Tenant not found.");
-        }
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
         const name = draft.name;
         if (typeof name !== "string" || !name.trim() || name.length > 100) {
           throw keyError(400, 142, "name: 1 to 100 characters.");
@@ -530,46 +449,29 @@ export const TenantTrait = createTraitDescriptor({
           : ["functions:invoke"];
         // Never `*`, and never key management of the app (keys:manage, keys:*): a customer's keys stay its own.
         if (!scopes.length || scopes.some(grantsKeyManagement)) {
-          throw keyError(
-            400,
-            142,
-            "scopes: a non-empty list without *, keys:* or keys:manage.",
-          );
+          throw keyError(400, 142, "scopes: a non-empty list without *, keys:* or keys:manage.");
         }
         const unknown = unknownScope(scopes);
         if (unknown !== undefined) {
           throw keyError(400, 142, `Unknown scope ${JSON.stringify(unknown)}.`);
         }
-        const wider = scopes.find((sc) =>
-          !hasScope(by.scopes as ApiKeyScope[], sc as ApiKeyScope)
-        );
+        const wider = scopes.find((sc) => !hasScope(by.scopes as ApiKeyScope[], sc as ApiKeyScope));
         if (wider) throw keyError(403, 119, `You cannot grant ${wider}.`);
         const metadata: Record<string, unknown> =
-          draft.metadata && typeof draft.metadata === "object" &&
-            !Array.isArray(draft.metadata)
+          draft.metadata && typeof draft.metadata === "object" && !Array.isArray(draft.metadata)
             ? { ...draft.metadata as Record<string, unknown> }
             : {};
         // Fields only the server writes (a rotation's link) never come from a client.
         delete metadata.rotatedFrom;
         for (const policy of keyPolicies) {
-          const why = await policy(by.principal, {
-            tenantId,
-            name,
-            scopes,
-            metadata,
-          });
+          const why = await policy(by.principal, { tenantId, name, scopes, metadata });
           if (typeof why === "string" && why) throw keyError(403, 119, why);
         }
         const limit = await keyLimit(tenantId);
         if (
-          limit !== undefined &&
-          (await ownKeys(appId, tenantId)).filter(active).length >= limit
+          limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit
         ) {
-          throw keyError(
-            403,
-            119,
-            `This tenant's licenses allow ${limit} active keys.`,
-          );
+          throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
         }
         try {
           const created = await m.create({
@@ -579,9 +481,7 @@ export const TenantTrait = createTraitDescriptor({
             scopes: scopes as ApiKeyScope[],
             name: name.trim(),
             createdBy: by.createdBy,
-            ...(typeof draft.expiresIn === "string"
-              ? { expiresIn: draft.expiresIn }
-              : {}),
+            ...(typeof draft.expiresIn === "string" ? { expiresIn: draft.expiresIn } : {}),
             metadata,
             tenantId,
           });
@@ -611,9 +511,7 @@ export const TenantTrait = createTraitDescriptor({
     /** The refusal a key route answers with, from a keyError (anything else is rethrown). */
     const keyRefusal = (e: unknown): Response => {
       const err = e as { status?: number; code?: number; message?: string };
-      if (typeof err?.status !== "number" || typeof err.code !== "number") {
-        throw e;
-      }
+      if (typeof err?.status !== "number" || typeof err.code !== "number") throw e;
       return refuse(err.status, err.code, err.message ?? "");
     };
 
@@ -621,11 +519,7 @@ export const TenantTrait = createTraitDescriptor({
      * A member left: LiveQuery (realtime piece, read at call time: it composes after this one) closes the member's
      * sockets in this customer. A `_TenantMember` delete goes through the fan-out, so every replica hears it.
      */
-    const memberLeft = (
-      tenantId: string,
-      userId: string,
-      objectId?: string,
-    ) => {
+    const memberLeft = (tenantId: string, userId: string, objectId?: string) => {
       const lq = deps.traits["liveQuery"] as
         | { publish?: (op: string, c: string, o: unknown) => Promise<void> }
         | undefined;
@@ -634,9 +528,7 @@ export const TenantTrait = createTraitDescriptor({
         objectId: objectId ?? `${tenantId}:${userId}`,
         tenantId,
         userId,
-      }).catch((e) =>
-        console.error("[ZenithTenant] LiveQuery member removal failed:", e)
-      );
+      }).catch((e) => console.error("[ZenithTenant] LiveQuery member removal failed:", e));
     };
 
     /** Members of a customer holding an owner-like role (micro-apps' `ownerRoles`), counted without a cap. */
@@ -663,10 +555,7 @@ export const TenantTrait = createTraitDescriptor({
     };
 
     const pendingOf = async (tenantId: string) =>
-      (await db.find(INVITATION_CLASS, {
-        tenantId,
-        status: "pending",
-      }) as Record<string, any>[])
+      (await db.find(INVITATION_CLASS, { tenantId, status: "pending" }) as Record<string, any>[])
         .filter((i) => Date.parse(i.expiresAt) > Date.now());
     /**
      * Whether `tenantId` may send one more invitation this hour: counted in the database (every replica's, whatever
@@ -685,8 +574,7 @@ export const TenantTrait = createTraitDescriptor({
       });
       return recent < INVITATIONS_PER_HOUR;
     };
-    const countSent = (tenantId: string) =>
-      sent.get(tenantId)?.push(Date.now());
+    const countSent = (tenantId: string) => sent.get(tenantId)?.push(Date.now());
     /** An invitation as its customer's admin sees it. */
     const invitationView = (i: Record<string, any>) => ({
       invitationId: i.objectId,
@@ -719,35 +607,22 @@ export const TenantTrait = createTraitDescriptor({
         draft: { email?: unknown; role?: unknown },
         invitedBy: string,
       ) => {
-        if (!(await getTenant(tenantId))) {
-          throw keyError(404, 101, "Tenant not found.");
-        }
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
         const email = emailOf(draft.email);
         if (!email) throw keyError(400, 142, "email: an email address.");
         const role = roleOf(draft.role);
         const pending = await pendingOf(tenantId);
         const same = pending.filter((i) => i.email === email);
         if (pending.length - same.length >= MAX_PENDING_INVITATIONS) {
-          throw keyError(
-            429,
-            155,
-            `At most ${MAX_PENDING_INVITATIONS} pending invitations.`,
-          );
+          throw keyError(429, 155, `At most ${MAX_PENDING_INVITATIONS} pending invitations.`);
         }
         if (!(await underRate(tenantId))) {
-          throw keyError(
-            429,
-            155,
-            `At most ${INVITATIONS_PER_HOUR} invitations per hour.`,
-          );
+          throw keyError(429, 155, `At most ${INVITATIONS_PER_HOUR} invitations per hour.`);
         }
         for (const old of same) {
-          await db.update(INVITATION_CLASS, { objectId: old.objectId }, {
-            status: "replaced",
-          });
+          await db.update(INVITATION_CLASS, { objectId: old.objectId }, { status: "replaced" });
         }
-        const expiresAt = new Date(Date.now() + INVITATION_TTL_MS)
-          .toISOString();
+        const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
         const row = await db.create(INVITATION_CLASS, {
           tenantId,
           email,
@@ -759,8 +634,7 @@ export const TenantTrait = createTraitDescriptor({
         countSent(tenantId);
         return { invitationId: String(row.objectId), role, expiresAt };
       },
-      invitations: async (tenantId: string) =>
-        (await pendingOf(tenantId)).map(invitationView),
+      invitations: async (tenantId: string) => (await pendingOf(tenantId)).map(invitationView),
       revokeInvitation: async (tenantId: string, invitationId: string) => {
         const inv = await db.findOne(INVITATION_CLASS, {
           objectId: invitationId,
@@ -768,19 +642,12 @@ export const TenantTrait = createTraitDescriptor({
           status: "pending",
         });
         if (!inv) throw keyError(404, 101, "Invitation not found.");
-        await db.update(INVITATION_CLASS, { objectId: invitationId }, {
-          status: "revoked",
-        });
+        await db.update(INVITATION_CLASS, { objectId: invitationId }, { status: "revoked" });
         return { email: String(inv.email) };
       },
       /** The master key only (operator tooling): adds an existing user without an invitation. */
-      add: async (
-        tenantId: string,
-        draft: { userId?: unknown; role?: unknown },
-      ) => {
-        if (!(await getTenant(tenantId))) {
-          throw keyError(404, 101, "Tenant not found.");
-        }
+      add: async (tenantId: string, draft: { userId?: unknown; role?: unknown }) => {
+        if (!(await getTenant(tenantId))) throw keyError(404, 101, "Tenant not found.");
         if (typeof draft.userId !== "string" || !USER_ID.test(draft.userId)) {
           throw keyError(400, 142, "userId: a user's objectId.");
         }
@@ -824,10 +691,7 @@ export const TenantTrait = createTraitDescriptor({
           throw keyError(409, 119, "This is the tenant's last owner.");
         }
         await db.delete(MEMBER_CLASS, { tenantId, userId });
-        if (
-          ownerRoles().has(row.role ?? "member") &&
-          await ownerCount(tenantId) < 1
-        ) {
+        if (ownerRoles().has(row.role ?? "member") && await ownerCount(tenantId) < 1) {
           const { objectId: _o, createdAt: _c, updatedAt: _u, ...back } = row;
           await db.create(MEMBER_CLASS, back);
           throw keyError(409, 119, "This is the tenant's last owner.");
@@ -844,19 +708,14 @@ export const TenantTrait = createTraitDescriptor({
     const myInvitations = {
       /** The user's email, when verified; undefined otherwise. */
       verifiedEmail: async (userId: string): Promise<string | undefined> => {
-        const u = await db.read("_User", userId).catch(() => null) as
-          | Record<string, any>
-          | null;
+        const u = await db.read("_User", userId).catch(() => null) as Record<string, any> | null;
         if (!u || u.emailVerified !== true) return undefined;
         return emailOf(u.email);
       },
       list: async (userId: string) => {
         const email = await myInvitations.verifiedEmail(userId);
         if (!email) return { results: [], emailVerified: false };
-        const rows = (await db.find(INVITATION_CLASS, {
-          email,
-          status: "pending",
-        }) as Record<
+        const rows = (await db.find(INVITATION_CLASS, { email, status: "pending" }) as Record<
           string,
           any
         >[]).filter((i) => Date.parse(i.expiresAt) > Date.now());
@@ -879,24 +738,17 @@ export const TenantTrait = createTraitDescriptor({
         const inv = await db.read(INVITATION_CLASS, id).catch(() => null) as
           | Record<string, any>
           | null;
-        const u = await db.read("_User", userId).catch(() => null) as
-          | Record<string, any>
-          | null;
+        const u = await db.read("_User", userId).catch(() => null) as Record<string, any> | null;
         const email = emailOf(u?.email);
         if (
-          !inv || inv.status !== "pending" ||
-          !(Date.parse(inv.expiresAt) > Date.now()) ||
+          !inv || inv.status !== "pending" || !(Date.parse(inv.expiresAt) > Date.now()) ||
           !email || email !== inv.email
         ) {
           throw keyError(404, 101, "Invitation not found or expired.");
         }
         // The invitation goes to an address: only someone who proved they own it may take the seat.
         if (u?.emailVerified !== true) {
-          throw keyError(
-            403,
-            119,
-            "Verify your email first (POST /verificationEmailRequest).",
-          );
+          throw keyError(403, 119, "Verify your email first (POST /verificationEmailRequest).");
         }
         return inv;
       },
@@ -904,9 +756,7 @@ export const TenantTrait = createTraitDescriptor({
         const inv = await myInvitations.mine(userId, id);
         const t = await getTenant(inv.tenantId);
         if (!t) throw keyError(404, 101, "Tenant not found.");
-        if (t.status === "suspended") {
-          throw keyError(403, 119, "This tenant is suspended.");
-        }
+        if (t.status === "suspended") throw keyError(403, 119, "This tenant is suspended.");
         // Whoever sent it must still be able to: a key revoked since takes its invitations with it.
         const by = String(inv.invitedBy ?? "");
         if (by.startsWith("key:")) {
@@ -915,14 +765,8 @@ export const TenantTrait = createTraitDescriptor({
             ? await m.isActive(by.slice(4)).catch(() => false)
             : false;
           if (!ok) {
-            await db.update(INVITATION_CLASS, { objectId: id }, {
-              status: "revoked",
-            });
-            throw keyError(
-              403,
-              119,
-              "This invitation is no longer valid: ask for a new one.",
-            );
+            await db.update(INVITATION_CLASS, { objectId: id }, { status: "revoked" });
+            throw keyError(403, 119, "This invitation is no longer valid: ask for a new one.");
           }
         }
         if (await membership(inv.tenantId, userId)) {
@@ -936,19 +780,13 @@ export const TenantTrait = createTraitDescriptor({
         };
         let claimed: unknown;
         try {
-          claimed = await db.updateIf(INVITATION_CLASS, id, {
-            status: "pending",
-          }, done);
+          claimed = await db.updateIf(INVITATION_CLASS, id, { status: "pending" }, done);
         } catch (e) {
           // A database without conditional updates: the plain write (the race is then possible).
-          if (!/no conditional updates/.test(String((e as Error)?.message))) {
-            throw e;
-          }
+          if (!/no conditional updates/.test(String((e as Error)?.message))) throw e;
           claimed = await db.update(INVITATION_CLASS, { objectId: id }, done);
         }
-        if (!claimed) {
-          throw keyError(404, 101, "Invitation not found or expired.");
-        }
+        if (!claimed) throw keyError(404, 101, "Invitation not found or expired.");
         try {
           await db.create(MEMBER_CLASS, {
             tenantId: inv.tenantId,
@@ -958,22 +796,14 @@ export const TenantTrait = createTraitDescriptor({
             invitationId: id,
           });
         } catch (e) {
-          await db.update(INVITATION_CLASS, { objectId: id }, {
-            status: "pending",
-          });
+          await db.update(INVITATION_CLASS, { objectId: id }, { status: "pending" });
           throw e;
         }
-        return {
-          tenantId: inv.tenantId,
-          tenantName: t.name,
-          role: inv.role ?? "member",
-        };
+        return { tenantId: inv.tenantId, tenantName: t.name, role: inv.role ?? "member" };
       },
       decline: async (userId: string, id: string) => {
         const inv = await myInvitations.mine(userId, id);
-        await db.update(INVITATION_CLASS, { objectId: id }, {
-          status: "declined",
-        });
+        await db.update(INVITATION_CLASS, { objectId: id }, { status: "declined" });
         return { tenantId: inv.tenantId };
       },
     };
@@ -1003,8 +833,7 @@ export const TenantTrait = createTraitDescriptor({
 
     const traitApi = {
       getTenant,
-      isMember: async (tenantId: string, userId: string) =>
-        !!(await membership(tenantId, userId)),
+      isMember: async (tenantId: string, userId: string) => !!(await membership(tenantId, userId)),
       /** The user's role in a customer (`member` by default), or null if not a member. */
       memberRole: async (tenantId: string, userId: string) => {
         const m = await membership(tenantId, userId);
@@ -1020,21 +849,14 @@ export const TenantTrait = createTraitDescriptor({
           [INVITATION_CLASS, { email: 1, status: 1 }],
         ]),
       /** Creates a customer; its id is lowercase letters, digits, `-` and `_`. */
-      createTenant: async (
-        t: Partial<Tenant> & { tenantId: string; name: string },
-      ) => {
+      createTenant: async (t: Partial<Tenant> & { tenantId: string; name: string }) => {
         if (!TENANT_ID.test(t.tenantId)) {
-          throw Object.assign(
-            new Error("tenantId: letters, digits, - and _ (1 to 64)."),
-            {
-              code: 142,
-            },
-          );
+          throw Object.assign(new Error("tenantId: letters, digits, - and _ (1 to 64)."), {
+            code: 142,
+          });
         }
         if (await db.findOne(TENANT_CLASS, { tenantId: t.tenantId })) {
-          throw Object.assign(new Error("A tenant with this id exists."), {
-            code: 137,
-          });
+          throw Object.assign(new Error("A tenant with this id exists."), { code: 137 });
         }
         const tenant: Tenant = {
           tenantId: t.tenantId,
@@ -1048,10 +870,7 @@ export const TenantTrait = createTraitDescriptor({
         cache.delete(t.tenantId);
         return tenant;
       },
-      updateTenant: async (
-        tenantId: string,
-        patch: Partial<Omit<Tenant, "tenantId">>,
-      ) => {
+      updateTenant: async (tenantId: string, patch: Partial<Omit<Tenant, "tenantId">>) => {
         const allowed: Record<string, unknown> = {};
         for (const k of ["name", "status", "oauth", "metadata"] as const) {
           if (patch[k] !== undefined) allowed[k] = patch[k];
@@ -1061,14 +880,9 @@ export const TenantTrait = createTraitDescriptor({
         return await getTenant(tenantId);
       },
       listTenants: async () =>
-        (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" }))
-          .map(strip),
+        (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" })).map(strip),
       addMember: async (tenantId: string, userId: string, role = "member") => {
-        await db.upsert(MEMBER_CLASS, { tenantId, userId }, {
-          tenantId,
-          userId,
-          role,
-        });
+        await db.upsert(MEMBER_CLASS, { tenantId, userId }, { tenantId, userId, role });
       },
       /** Removes a member; its LiveQuery sockets in this customer close, on every replica (the fan-out). */
       removeMember: async (tenantId: string, userId: string) => {
@@ -1088,9 +902,7 @@ export const TenantTrait = createTraitDescriptor({
             role: m.role ?? "member",
             ...(m.accepted === true ? { accepted: true } : {}),
             ...(m.createdAt ? { createdAt: m.createdAt } : {}),
-            ...(u
-              ? { username: u.username ?? null, email: u.email ?? null }
-              : { missing: true }),
+            ...(u ? { username: u.username ?? null, email: u.email ?? null } : { missing: true }),
           };
         }));
       },
@@ -1110,8 +922,7 @@ export const TenantTrait = createTraitDescriptor({
         // How the identity providers' keys are fetched (tests).
         if (opts.fetch) oidc = new OidcVerifier(opts.fetch);
       },
-      resourceUrl: (req: Request, path: string) =>
-        resourceUrl(req, path, publicServerURL),
+      resourceUrl: (req: Request, path: string) => resourceUrl(req, path, publicServerURL),
       /** Customers' own keys for Cloud Code (`Zen.Keys`), with the rules of `/t/:tenantId/keys`. */
       keys: tenantKeys,
       /** Customers' own members, with the rules of `/t/:tenantId/members`. */
@@ -1132,18 +943,8 @@ export const TenantTrait = createTraitDescriptor({
       const code = err.code ?? 141;
       return refuse(code === 137 ? 409 : 400, code, err.message ?? "Failed.");
     };
-    const tidParam = {
-      name: "tenantId",
-      in: "path",
-      required: true,
-      schema: { type: "string" },
-    };
-    const uidParam = {
-      name: "userId",
-      in: "path",
-      required: true,
-      schema: { type: "string" },
-    };
+    const tidParam = { name: "tenantId", in: "path", required: true, schema: { type: "string" } };
+    const uidParam = { name: "userId", in: "path", required: true, schema: { type: "string" } };
 
     const iidParam = {
       name: "invitationId",
@@ -1152,11 +953,7 @@ export const TenantTrait = createTraitDescriptor({
       schema: { type: "string" },
     };
     const actorOf = (ctx: any) =>
-      ctx.apiKey
-        ? `key:${ctx.apiKey.id}`
-        : isMaster(ctx)
-        ? "master"
-        : "unknown";
+      ctx.apiKey ? `key:${ctx.apiKey.id}` : isMaster(ctx) ? "master" : "unknown";
 
     /**
      * `/t/:tenantId/members` and `/t/:tenantId/invitations`: a customer's admin (its key with scope `tenant:admin`,
@@ -1170,11 +967,7 @@ export const TenantTrait = createTraitDescriptor({
        */
       const guarded = (
         action: string,
-        fn: (
-          req: Request,
-          ctx: any,
-          ex: Record<string, unknown>,
-        ) => Promise<Response>,
+        fn: (req: Request, ctx: any, ex: Record<string, unknown>) => Promise<Response>,
       ) =>
       async (req: Request, ctx: any): Promise<Response> => {
         const ex: Record<string, unknown> = ctx.params?.userId
@@ -1182,19 +975,11 @@ export const TenantTrait = createTraitDescriptor({
           : {};
         const no = keyAdmin(ctx, ctx.params.tenantId);
         if (no) {
-          auditMember(ctx, req, action, "failure", {
-            ...ex,
-            reason: "not_tenant_admin",
-          });
+          auditMember(ctx, req, action, "failure", { ...ex, reason: "not_tenant_admin" });
           return no;
         }
-        if (
-          ctx.params?.userId !== undefined && !USER_ID.test(ctx.params.userId)
-        ) {
-          auditMember(ctx, req, action, "failure", {
-            ...ex,
-            reason: "not_found",
-          });
+        if (ctx.params?.userId !== undefined && !USER_ID.test(ctx.params.userId)) {
+          auditMember(ctx, req, action, "failure", { ...ex, reason: "not_found" });
           return refuse(404, 101, "Member not found.");
         }
         try {
@@ -1204,10 +989,7 @@ export const TenantTrait = createTraitDescriptor({
         } catch (e) {
           const err = e as { status?: number; code?: number; message?: string };
           if (typeof err?.status === "number") {
-            auditMember(ctx, req, action, "failure", {
-              ...ex,
-              reason: err.message,
-            });
+            auditMember(ctx, req, action, "failure", { ...ex, reason: err.message });
           }
           return keyRefusal(e);
         }
@@ -1226,8 +1008,7 @@ export const TenantTrait = createTraitDescriptor({
           },
           handler: guarded(
             "list",
-            async (_req, ctx) =>
-              json({ results: await tenantMembers.list(ctx.params.tenantId) }),
+            async (_req, ctx) => json({ results: await tenantMembers.list(ctx.params.tenantId) }),
           ),
         },
         {
@@ -1246,9 +1027,7 @@ export const TenantTrait = createTraitDescriptor({
             // The master key may still add an existing user directly (operator tooling).
             if (isMaster(ctx) && b.userId !== undefined && b.userId !== null) {
               return await guarded("add", async (_r, c, ex) => {
-                ex["user.target.id"] = typeof b.userId === "string"
-                  ? b.userId
-                  : null;
+                ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
                 const added = await tenantMembers.add(c.params.tenantId, b);
                 ex["zenith.role"] = added.role;
                 return json(added, 201);
@@ -1256,27 +1035,19 @@ export const TenantTrait = createTraitDescriptor({
             }
             return await guarded("invite", async (_r, c, ex) => {
               // The email only as its hash, also when it is refused (even malformed).
-              const raw = typeof b.email === "string"
-                ? (emailOf(b.email) ?? b.email.trim())
-                : "";
+              const raw = typeof b.email === "string" ? (emailOf(b.email) ?? b.email.trim()) : "";
               const hash = raw ? await emailHash(auditKey, raw) : undefined;
               if (hash) ex["zenith.email_hmac"] = hash;
               if (typeof b.role === "string") ex["zenith.role"] = b.role;
               if (b.userId !== undefined && b.userId !== null) {
-                ex["user.target.id"] = typeof b.userId === "string"
-                  ? b.userId
-                  : null;
+                ex["user.target.id"] = typeof b.userId === "string" ? b.userId : null;
                 throw keyError(
                   400,
                   142,
                   "Invite by email: a customer cannot add a user by itself.",
                 );
               }
-              const inv = await tenantMembers.invite(
-                c.params.tenantId,
-                b,
-                actorOf(c),
-              );
+              const inv = await tenantMembers.invite(c.params.tenantId, b, actorOf(c));
               ex["zenith.invitation.id"] = inv.invitationId;
               return json(inv, 202);
             })(req, ctx);
@@ -1296,9 +1067,7 @@ export const TenantTrait = createTraitDescriptor({
           handler: guarded(
             "invitations",
             async (_req, ctx) =>
-              json({
-                results: await tenantMembers.invitations(ctx.params.tenantId),
-              }),
+              json({ results: await tenantMembers.invitations(ctx.params.tenantId) }),
           ),
         },
         {
@@ -1357,10 +1126,7 @@ export const TenantTrait = createTraitDescriptor({
             parameters: [tidParam, uidParam],
           },
           handler: guarded("remove", async (_req, ctx, ex) => {
-            const r = await tenantMembers.remove(
-              ctx.params.tenantId,
-              ctx.params.userId,
-            );
+            const r = await tenantMembers.remove(ctx.params.tenantId, ctx.params.userId);
             ex["zenith.role"] = r.role;
             return json({ ok: true });
           }),
@@ -1391,33 +1157,24 @@ export const TenantTrait = createTraitDescriptor({
 
     /** `/zen/tenant-invitations`: a signed-in user's own invitations (never an API key's). */
     const invitationRoutes = () => {
-      const answer =
-        (action: "accept" | "decline") => async (_req: Request, ctx: any) => {
-          const id = String(ctx.params.invitationId ?? "");
-          const ex: Record<string, unknown> = { "zenith.invitation.id": id };
-          try {
-            if (!USER_ID.test(id)) {
-              throw keyError(404, 101, "Invitation not found or expired.");
-            }
-            const r = action === "accept"
-              ? await myInvitations.accept(ctx.auth.userId, id)
-              : await myInvitations.decline(ctx.auth.userId, id);
-            auditInvitation(ctx, action, "success", {
-              ...ex,
-              "tenant.id": r.tenantId,
-            });
-            return json(r);
-          } catch (e) {
-            const err = e as { status?: number; message?: string };
-            if (typeof err?.status === "number") {
-              auditInvitation(ctx, action, "failure", {
-                ...ex,
-                reason: err.message,
-              });
-            }
-            return keyRefusal(e);
+      const answer = (action: "accept" | "decline") => async (_req: Request, ctx: any) => {
+        const id = String(ctx.params.invitationId ?? "");
+        const ex: Record<string, unknown> = { "zenith.invitation.id": id };
+        try {
+          if (!USER_ID.test(id)) throw keyError(404, 101, "Invitation not found or expired.");
+          const r = action === "accept"
+            ? await myInvitations.accept(ctx.auth.userId, id)
+            : await myInvitations.decline(ctx.auth.userId, id);
+          auditInvitation(ctx, action, "success", { ...ex, "tenant.id": r.tenantId });
+          return json(r);
+        } catch (e) {
+          const err = e as { status?: number; message?: string };
+          if (typeof err?.status === "number") {
+            auditInvitation(ctx, action, "failure", { ...ex, reason: err.message });
           }
-        };
+          return keyRefusal(e);
+        }
+      };
       return [
         {
           method: "GET" as const,
@@ -1466,8 +1223,7 @@ export const TenantTrait = createTraitDescriptor({
         _openapi: {
           tag: "Tenant",
           summary: "Crea un cliente",
-          description:
-            "tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).",
+          description: "tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).",
         },
         handler: async (req: Request) => {
           const b = await body(req);
@@ -1487,11 +1243,7 @@ export const TenantTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/tenants/:tenantId",
-        _openapi: {
-          tag: "Tenant",
-          summary: "Lee un cliente",
-          parameters: [tidParam],
-        },
+        _openapi: { tag: "Tenant", summary: "Lee un cliente", parameters: [tidParam] },
         handler: async (_req: Request, ctx: any) => {
           const t = await getTenant(ctx.params.tenantId);
           return t ? json(t) : refuse(404, 101, "Tenant not found.");
@@ -1507,14 +1259,9 @@ export const TenantTrait = createTraitDescriptor({
           parameters: [tidParam],
         },
         handler: async (req: Request, ctx: any) => {
-          if (!(await getTenant(ctx.params.tenantId))) {
-            return refuse(404, 101, "Tenant not found.");
-          }
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
           const b = await body(req);
-          if (
-            b.status !== undefined &&
-            !["active", "suspended"].includes(b.status)
-          ) {
+          if (b.status !== undefined && !["active", "suspended"].includes(b.status)) {
             return refuse(400, 142, "status: active or suspended.");
           }
           return json(await traitApi.updateTenant(ctx.params.tenantId, b));
@@ -1531,12 +1278,8 @@ export const TenantTrait = createTraitDescriptor({
           parameters: [tidParam],
         },
         handler: async (_req: Request, ctx: any) => {
-          if (!(await getTenant(ctx.params.tenantId))) {
-            return refuse(404, 101, "Tenant not found.");
-          }
-          return json({
-            results: await traitApi.listMembers(ctx.params.tenantId),
-          });
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
+          return json({ results: await traitApi.listMembers(ctx.params.tenantId) });
         },
       },
       {
@@ -1553,14 +1296,8 @@ export const TenantTrait = createTraitDescriptor({
           if (typeof b.userId !== "string" || !b.userId) {
             return refuse(400, 142, "userId is required.");
           }
-          if (!(await getTenant(ctx.params.tenantId))) {
-            return refuse(404, 101, "Tenant not found.");
-          }
-          await traitApi.addMember(
-            ctx.params.tenantId,
-            b.userId,
-            String(b.role ?? "member"),
-          );
+          if (!(await getTenant(ctx.params.tenantId))) return refuse(404, 101, "Tenant not found.");
+          await traitApi.addMember(ctx.params.tenantId, b.userId, String(b.role ?? "member"));
           return json({ ok: true }, 201);
         },
       },
@@ -1589,17 +1326,14 @@ export const TenantTrait = createTraitDescriptor({
         _openapi: {
           tag: "Tenant",
           summary: "Lista las API keys de un cliente",
-          description:
-            "Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.",
+          description: "Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.",
           parameters: [tidParam],
         },
         handler: async (_req: Request, ctx: any) => {
           const no = keyAdmin(ctx, ctx.params.tenantId);
           if (no) return no;
           try {
-            return json({
-              results: await tenantKeys.list(ctx.appId, ctx.params.tenantId),
-            });
+            return json({ results: await tenantKeys.list(ctx.appId, ctx.params.tenantId) });
           } catch (e) {
             return keyRefusal(e);
           }
@@ -1621,16 +1355,11 @@ export const TenantTrait = createTraitDescriptor({
           const no = keyAdmin(ctx, tenantId);
           if (no) return no;
           try {
-            const created = await tenantKeys.create(
-              ctx.appId,
-              tenantId,
-              await body(req),
-              {
-                principal: ctx.principal ?? { kind: "master" },
-                scopes: isMaster(ctx) ? ["*"] : ctx.apiKey.scopes,
-                createdBy: ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
-              },
-            );
+            const created = await tenantKeys.create(ctx.appId, tenantId, await body(req), {
+              principal: ctx.principal ?? { kind: "master" },
+              scopes: isMaster(ctx) ? ["*"] : ctx.apiKey.scopes,
+              createdBy: ctx.apiKey ? `key:${ctx.apiKey.id}` : "master",
+            });
             return json(created, 201);
           } catch (e) {
             return keyRefusal(e);
