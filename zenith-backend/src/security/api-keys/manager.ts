@@ -179,6 +179,15 @@ export interface ApiKeyStore {
 /**
  * Manager de API keys: orquesta generación, hash, persistencia y verificación.
  */
+/** The record if the key still works: it exists, is not revoked, not expired and not past its rotation grace. */
+function activeRecord(record: ApiKeyRecord | null): ApiKeyRecord | null {
+  if (!record || record.revokedAt) return null;
+  const now = new Date();
+  if (record.expiresAt && new Date(record.expiresAt) <= now) return null;
+  if (record.rotationExpiresAt && new Date(record.rotationExpiresAt) <= now) return null;
+  return record;
+}
+
 export class ApiKeyManager {
   constructor(private readonly store: ApiKeyStore) {}
 
@@ -279,12 +288,16 @@ export class ApiKeyManager {
    * long-lived connections (LiveQuery) that verified the key once, at the upgrade, and must notice when it ends.
    */
   async isActive(id: string): Promise<boolean> {
-    const record = await this.store.get(id);
-    if (!record || record.revokedAt) return false;
-    const now = new Date();
-    if (record.expiresAt && new Date(record.expiresAt) <= now) return false;
-    if (record.rotationExpiresAt && new Date(record.rotationExpiresAt) <= now) return false;
-    return true;
+    return activeRecord(await this.store.get(id)) !== null;
+  }
+
+  /**
+   * The scopes the key `id` has now, or null when it no longer works (as `isActive`). For work that runs later on a
+   * key's behalf (durable events), so it acts with the key's current scopes, not the ones it had when queued.
+   */
+  async currentScopes(id: string): Promise<string[] | null> {
+    const record = activeRecord(await this.store.get(id));
+    return record ? [...record.scopes] : null;
   }
 
   /**

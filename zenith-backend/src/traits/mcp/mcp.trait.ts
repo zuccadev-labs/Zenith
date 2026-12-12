@@ -198,6 +198,8 @@ export const McpTrait = createTraitDescriptor({
           master: isMaster(ctx),
           // A machine credential (an API key, a customer's token) passes requireUser, never role requirements.
           apiKey: !ctx.user && (!!ctx.apiKey || g.ctx.principal?.kind === "oauth"),
+          // With a key, the chain this tool call starts keeps its scopes (core/context.ts keyChain).
+          ...(ctx.apiKey && !isMaster(ctx) ? { keyScopes: ctx.apiKey.scopes ?? [] } : {}),
           ip: ctx.clientIp,
           headers: Object.fromEntries(req.headers),
           principal: g.ctx.principal,

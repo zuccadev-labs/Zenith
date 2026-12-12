@@ -54,6 +54,11 @@ import {
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
+import { type GateContext, type GateResult, outcomeOfCode } from "./gates.ts";
+import { functionScope, hasScope } from "../security/api-keys/scopes.ts";
+import type { ApiKeyScope } from "../security/api-keys/types.ts";
+import { functionAccess } from "../traits/cloud/validator.ts";
+import type { ZenithContext } from "./context.ts";
 
 // ─── Multi-Tenant Context & App Registry ───────────────────────────────────────
 
@@ -480,6 +485,72 @@ const _jobOptions: Map<string, CloudJobOptions> = new Map();
 /** How deep `Zen.Cloud.run` may nest (a function calling a function calling…), so a loop ends with an error. */
 export const MAX_RUN_DEPTH = 8;
 
+/** What `Zen.Cloud.run` answers (119) when the chain's API key does not cover the target; the name only goes to the log. */
+export const KEY_SCOPE_REFUSAL = "This API key's scopes do not cover a function this call needs.";
+
+/** What `Zen.Cloud.run` uses of the metering piece: the same `record` and `check` MCP uses for a tool call. */
+interface RunMetering {
+  record?: (g: GateContext, result: GateResult) => void;
+  check?: (g: GateContext) => Promise<Response | void> | Response | void;
+}
+
+/**
+ * The metering of one `Zen.Cloud.run` inside a request, or undefined without the metering piece. It counts as the
+ * gate counts `POST /functions/:name`: the request's app, customer and principal (the piece leaves out master and
+ * anonymous callers), the target's micro-app and `fn:<name>`.
+ */
+function runMeter(
+  engine: Record<string, unknown> | null,
+  ctx: ZenithContext,
+  name: string,
+  tenantId: string | undefined,
+  microApp: string | undefined,
+):
+  | { record(result: GateResult): void; check(): Promise<{ code: number; error: string } | null> }
+  | undefined {
+  const metering = engine?.["metering"] as RunMetering | undefined;
+  if (!metering?.record) return undefined;
+  const g: GateContext = {
+    req: new Request(`http://zenith.internal/functions/${encodeURIComponent(name)}`, {
+      method: "POST",
+    }),
+    ctx: {
+      appId: ctx.appId,
+      ...(tenantId ? { tenantId } : {}),
+      ...(ctx.principal ? { principal: ctx.principal } : {}),
+      ...(microApp ? { microApp } : {}),
+      skipMetering: false,
+    },
+    route: { method: "POST", path: "/functions/:functionName", access: "user" },
+    functionName: name,
+  };
+  return {
+    record: (result) => {
+      try {
+        metering.record!(g, result);
+      } catch (e) {
+        // Counting never fails the call.
+        console.warn(`[metering] Zen.Cloud.run ${name}: ${(e as Error).message}`);
+      }
+    },
+    check: async () => {
+      let cut: Response | void = undefined;
+      try {
+        cut = metering.check ? await metering.check(g) : undefined;
+      } catch (e) {
+        // A quota that cannot be checked never fails the call.
+        console.warn(`[metering] Zen.Cloud.run ${name}: ${(e as Error).message}`);
+      }
+      if (!(cut instanceof Response)) return null;
+      const body = await cut.json().catch(() => ({})) as { code?: unknown; error?: unknown };
+      return {
+        code: typeof body.code === "number" ? body.code : cut.status === 429 ? 155 : 119,
+        error: typeof body.error === "string" ? body.error : "Quota exceeded.",
+      };
+    },
+  };
+}
+
 /** A function's `redact` list: names (non-empty strings). A wrong one is a mistake at declaration, not at a log. */
 function checkRedactList(name: string, redact: unknown): void {
   if (redact === undefined) return;
@@ -543,8 +614,18 @@ for (
 /** What `Zen.Cloud.run(name, params, options)` takes. */
 export interface ZenCloudRunOptions {
   user?: { objectId: string; username?: string };
-  /** Run as the server. It never skips the target micro-app's licence when a customer is named. */
+  /**
+   * Run as the server. It never skips the target micro-app's licence when a customer is named, nor the calling API
+   * key's scopes (see `asServer`).
+   */
   master?: boolean;
+  /**
+   * Runs with the server's authority, ignoring the calling API key's scopes: without it, in a function chain an API
+   * key started, the key must cover the target (`functions:invoke:<name>`, unless the target is public), else 119.
+   * Use it only after your own authorization check. It covers this call only: the calls the target makes are
+   * checked again against the key. The licence, the customer and metering still apply.
+   */
+  asServer?: true;
   installationId?: string;
   /**
    * The customer to run for. Inside a request it defaults to the request's and cannot name another one (119);
@@ -903,6 +984,15 @@ export const ZenCloud: ZenCloudAPI = {
    * customer, it needs a licence in force for that app, else 119 (`license required: <app>`); without one, only
    * `master: true` may run a licensed app's function. The function's validator is not run (server call).
    *
+   * A function chain started by an API key (`POST /functions/:name`, MCP `tools/call` of a function that is not
+   * public) keeps that key's scopes: every call of the chain must be covered (`functions:invoke:<name>`) unless the
+   * target is public, else 119 with a generic message. Inside a chain the key's scope is checked, not the target's
+   * access: a key with `functions:invoke` reaches a master-only helper through a chain, as internal helpers are
+   * reached. A public entry function, triggers, custom routes, LiveQuery and event handlers start no chain. `asServer: true`
+   * skips the check after the caller's own authorization; `master: true` does not. With the metering piece, a call
+   * into another micro-app inside a request is counted as `fn:<name>` for the target's micro-app (ok, error or
+   * denied) and is subject to that micro-app's quotas (155), as the same call over HTTP.
+   *
    * @example
    * // In a function of "inventory", for the same customer:
    * const ticket = await Zen.Cloud.run("sup_open_ticket", { title }, {});
@@ -919,9 +1009,46 @@ export const ZenCloud: ZenCloudAPI = {
     } | undefined)?.entry?.(name);
     const entry = local ??
       (fromEngine ? { handler: fromEngine.fn, validator: fromEngine.validator } : undefined);
+    const ctx = zenithContext.getStore();
+    // Inside a request (not a job or a schedule).
+    const inRequest = !!ctx && !ctx.job;
+    // The target's micro-app and its licence, as the licenses gate reads them for HTTP calls.
+    const licenses = engine?.["licenses"] as {
+      appOfFunction?: (
+        n: string,
+      ) => { id: string; tenantRoles?: Record<string, string> } | undefined;
+      current?: (t: string, a: string) => Promise<unknown>;
+      effective?: (l: unknown) => ZenEffectiveLicense;
+    } | undefined;
+    const app = licenses?.appOfFunction?.(name);
+    // Metering, only for a call into another micro-app inside a request: what the gate counts for
+    // POST /functions/:name, for the target's micro-app. HTTP and MCP run their function through the cloud piece,
+    // never through here, so each execution is counted once. A helper of the caller's own micro-app, or a function
+    // of none, is part of the caller's work and is not counted again.
+    const targetApp = (app ?? appOfFunction(name))?.id;
+    const crossApp = inRequest && !!targetApp && targetApp !== ctx!.microApp;
+    const meterFor = (t: string | undefined) =>
+      crossApp ? runMeter(engine, ctx!, name, t, targetApp) : undefined;
+
+    // A chain an API key started (core/context.ts keyChain) reaches only what the key's scopes cover, at every
+    // depth; a public target needs no scope. The key's scope is checked, not the target's access (a master-only
+    // helper is reachable when the key covers it). An unknown name answers as an
+    // uncovered one unless the scopes cover it, so a key cannot probe which functions exist. Only `asServer`
+    // skips it; `master` is about licences.
+    const chain = ctx?.keyChain;
+    if (chain && options?.asServer !== true) {
+      const covered = hasScope(chain.scopes as ApiKeyScope[], functionScope(name));
+      const open = !!entry && functionAccess(entry.validator) === "public";
+      if (!covered && !open) {
+        console.warn(
+          `[Cloud] Zen.Cloud.run refused ${name}: outside the scopes of the API key that started the call.`,
+        );
+        meterFor(ctx?.tenantId)?.record("denied");
+        throw new ZenCloudError(119, KEY_SCOPE_REFUSAL);
+      }
+    }
     if (!entry) throw new ZenCloudError(141, `Invalid function: "${name}".`);
 
-    const ctx = zenithContext.getStore();
     const depth = (ctx?.runDepth ?? 0) + 1;
     if (depth > MAX_RUN_DEPTH) {
       throw new ZenCloudError(
@@ -934,10 +1061,9 @@ export const ZenCloud: ZenCloudAPI = {
       throw new ZenCloudError(142, "Zen.Cloud.run: tenantId must be a non-empty string.");
     }
     const master = options?.master === true;
-    // Inside a request (not a job or a schedule), the customer is the request's. Naming one is a confused deputy's
-    // door (a function forwarding `params.org`): only the same customer, or, when the request has none, `master:
-    // true` or a user who is a member of it.
-    const inRequest = !!ctx && !ctx.job;
+    // Inside a request, the customer is the request's. Naming one is a confused deputy's door (a function
+    // forwarding `params.org`): only the same customer, or, when the request has none, `master: true` or a user who
+    // is a member of it.
     if (inRequest && asked !== undefined && asked !== ctx!.tenantId) {
       if (ctx!.tenantId) {
         throw new ZenCloudError(
@@ -972,23 +1098,20 @@ export const ZenCloud: ZenCloudAPI = {
       }
     }
 
-    // The target's micro-app and its licence, as the licenses gate reads them for HTTP calls.
-    const licenses = engine?.["licenses"] as {
-      appOfFunction?: (
-        n: string,
-      ) => { id: string; tenantRoles?: Record<string, string> } | undefined;
-      current?: (t: string, a: string) => Promise<unknown>;
-      effective?: (l: unknown) => ZenEffectiveLicense;
-    } | undefined;
-    const app = licenses?.appOfFunction?.(name);
+    const meter = meterFor(tenantId);
+    const refuse = (code: number, message: string): never => {
+      meter?.record("denied");
+      throw new ZenCloudError(code, message);
+    };
     let license: ZenEffectiveLicense | undefined;
     if (app) {
       const found = tenantId ? await licenses!.current!(tenantId, app.id) : null;
       if (found) license = licenses!.effective!(found);
-      else if (tenantId || !master) {
-        throw new ZenCloudError(119, `license required: ${app.id}`);
-      }
+      else if (tenantId || !master) refuse(119, `license required: ${app.id}`);
     }
+    // The target micro-app's quotas, as MCP checks them before a tool call.
+    const cut = await meter?.check();
+    if (cut) refuse(cut.code, cut.error);
     // The user's role in the customer as the TARGET app names it, from the stored role: never the caller app's
     // translation. Outside a micro-app, the stored role.
     let principal = ctx?.principal;
@@ -1016,19 +1139,31 @@ export const ZenCloud: ZenCloudAPI = {
     };
     const appId = ctx?.appId ?? Array.from(ZenAppRegistry.keys())[0] ?? "";
     // Only the known fields pass to the nested call: nothing else in the caller's context is inherited.
-    return await zenithContext.run(
-      {
-        appId: ctx?.appId ?? appId,
-        ...(ctx?.auth ? { auth: ctx.auth } : {}),
-        ...(ctx?.masterKey ? { masterKey: ctx.masterKey } : {}),
-        ...(ctx?.job ? { job: ctx.job } : {}),
-        ...(ctx?.inboundUnverified ? { inboundUnverified: true } : {}),
-        ...(tenantId ? { tenantId } : {}),
-        ...(principal ? { principal } : {}),
-        runDepth: depth,
-      },
-      () => invokeCloudFunction(entry.handler, request, name),
-    );
+    const execute = () =>
+      zenithContext.run(
+        {
+          appId: ctx?.appId ?? appId,
+          ...(ctx?.auth ? { auth: ctx.auth } : {}),
+          ...(ctx?.masterKey ? { masterKey: ctx.masterKey } : {}),
+          ...(ctx?.job ? { job: ctx.job } : {}),
+          ...(ctx?.inboundUnverified ? { inboundUnverified: true } : {}),
+          ...(tenantId ? { tenantId } : {}),
+          ...(principal ? { principal } : {}),
+          // The chain keeps the scopes of the key that started it, also past an `asServer` call.
+          ...(ctx?.keyChain ? { keyChain: ctx.keyChain } : {}),
+          runDepth: depth,
+        },
+        () => invokeCloudFunction(entry.handler, request, name),
+      );
+    if (!meter) return await execute();
+    try {
+      const out = await execute();
+      meter.record("ok");
+      return out;
+    } catch (e) {
+      meter.record(outcomeOfCode((e as { code?: unknown })?.code));
+      throw e;
+    }
   },
 
   /**

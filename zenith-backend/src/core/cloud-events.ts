@@ -94,7 +94,10 @@ interface EngineLike {
     resolveUserRoles?: (userId: string) => Promise<unknown>;
     userExists?: (userId: string) => Promise<boolean>;
   };
-  "api-key-manager"?: () => { isActive?: (id: string) => Promise<boolean> } | null;
+  "api-key-manager"?: () => {
+    isActive?: (id: string) => Promise<boolean>;
+    currentScopes?: (id: string) => Promise<string[] | null>;
+  } | null;
   notifications?: {
     create?: (userId: string, data: Record<string, unknown>) => Promise<unknown>;
   };
@@ -102,6 +105,12 @@ interface EngineLike {
 
 const refuse = (code: number, message: string) =>
   new ZenithError(code as ZenithErrorCode, message, 400);
+
+/** The context without the chain of an API key (core/context.ts keyChain). */
+const withoutKeyChain = (ctx: ZenithContext): ZenithContext => {
+  const { keyChain: _chain, ...rest } = ctx;
+  return rest;
+};
 
 /** A principal without the master key (Cloud Code never inherits it). */
 const safePrincipal = (p: ZenithPrincipal | undefined) => p && p.kind !== "master" ? p : undefined;
@@ -170,7 +179,8 @@ export function createZenEvents(deps: {
     const list = [...(handlers.get(event.name) ?? [])];
     const results = await Promise.all(
       list.map((h) =>
-        zenithContext.run({ ...ctx, microApp: h.app }, async () => {
+        // A handler never continues the emitter's API-key chain (keyChain): it is the receiving app's own code.
+        zenithContext.run({ ...withoutKeyChain(ctx), microApp: h.app }, async () => {
           try {
             await h.fn(structuredClone(event));
             return true;
@@ -252,11 +262,15 @@ export function createZenEvents(deps: {
     return { ...(auth ? { auth } : {}), ...(principal ? { principal } : {}) };
   };
 
-  /** A key principal, only while the key is active. */
+  /** A key principal, only while the key is active, with the scopes it has now (not when the event was emitted). */
   const standingKey = async (
     p: ZenithPrincipal & { kind: "apiKey" },
   ): Promise<{ principal?: ZenithPrincipal }> => {
     const keys = deps.engine()?.["api-key-manager"]?.();
+    if (typeof keys?.currentScopes === "function") {
+      const scopes = await keys.currentScopes(p.keyId).catch(() => null);
+      return scopes ? { principal: { ...p, scopes } } : {};
+    }
     const ok = typeof keys?.isActive === "function"
       ? await keys.isActive(p.keyId).catch(() => false)
       : false;

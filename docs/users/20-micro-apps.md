@@ -403,7 +403,9 @@ peticiones con la master key no cuentan. Cada contador separa:
 - el cliente y la micro-app;
 - quién llama: `user:<id>`, `key:<id>`, `oauth:<sub>` o `inbound:<app>` (un webhook verificado por una ruta
   entrante);
-- la operación: `fn:memory_search`, o el método y la ruta (`GET /classes/:className`);
+- la operación: `fn:memory_search`, o el método y la ruta (`GET /classes/:className`). Una función que otra corre
+  con `Zen.Cloud.run` dentro de una petición cuenta también, como `fn:<nombre>` de su micro-app, si es otra que la de
+  quien llama;
 - el día, en UTC;
 - el resultado: `ok`, `error` o `denied`. Es `denied` un 401, un 403, un 429 o una función que lanza el código 119,
   101 o 209.
@@ -556,9 +558,13 @@ relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-
 ## 8. Varias micro-apps en un Zenith
 
 Una micro-app llama a otra con `Zen.Cloud.run`, sin HTTP: la destino recibe el cliente y el principal de la petición
-y exige su propia licencia (119 sin ella). Dentro de una petición no se cambia de cliente, y sin cliente solo un
-miembro o `master: true` nombran uno. Un job programado con `tenant: "all"` salta los clientes sin licencia de su
-micro-app y tiene que filtrar sus consultas por `req.tenantId`. Los detalles, en
+y exige su propia licencia (119 sin ella). Una cadena de funciones que empezó una API key conserva sus scopes: cada
+llamada necesita que la key cubra la destino, salvo que sea pública (119 si no; `asServer: true` lo salta tras tu
+propia comprobación). Una función pública, los handlers de eventos, los triggers y las rutas propias no empiezan
+cadena. `metering` cuenta la llamada a otra micro-app como `fn:<nombre>` de la destino. Dentro de una petición no
+se cambia de cliente, y sin cliente solo un miembro o `master: true` nombran uno. Un job programado con
+`tenant: "all"` salta los clientes sin licencia de su micro-app y tiene que filtrar sus consultas por
+`req.tenantId`. Los detalles, en
 [Cloud Code](./07-cloud-code.md#llamar-a-otra-función-desde-el-servidor).
 
 Cada micro-app vive en su propio repositorio, con su `cloud/main.ts`. Para servirlas juntas, monta un proyecto

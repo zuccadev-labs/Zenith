@@ -4,7 +4,8 @@
  * - **What counts:** every request that reaches a route, except with master access: signed-in users, API keys and
  *   customers' OAuth tokens, and requests an inbound route verified (webhooks). One counter per app, customer,
  *   micro-app, subject (`user:<id>`, `key:<id>`, `oauth:<sub>`, `inbound:<app>`), operation (`fn:<name>` or `METHOD /route/:template`) and UTC day, split into `ok`, `error` and
- *   `denied` (gates.ts, classify). Billable is `ok` + `error`. A superadmin acting in a customer counts as
+ *   `denied` (gates.ts, classify). Billable is `ok` + `error`. A `Zen.Cloud.run` inside a request into another
+ *   micro-app counts as well, as `fn:<name>` of the target's micro-app (core/cloud.ts, through `record` and `check`). A superadmin acting in a customer counts as
  *   `operator:<id>`: shown, never billed, outside the customer's quotas, with its own per-minute cap.
  * - **Where:** `_UsageDay`, one document per counter. Counts go to an in-memory buffer and are written every 10 s
  *   with atomic increments, so replicas add to the same documents; nothing waits on the database during a request.

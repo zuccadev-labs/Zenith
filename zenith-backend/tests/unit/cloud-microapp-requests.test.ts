@@ -15,15 +15,20 @@ import { isRedactedKey, REDACTED, redactParams } from "../../src/security/saniti
 import { TenantTrait } from "../../src/traits/tenant/tenant.trait.ts";
 import { LicensesTrait } from "../../src/traits/licenses/licenses.trait.ts";
 import { McpTrait } from "../../src/traits/mcp/mcp.trait.ts";
+import { MeteringTrait } from "../../src/traits/metering/metering.trait.ts";
 import { CloudCodeTrait } from "../../src/traits/cloud/cloudcode.trait.ts";
 import { createScheduler, SCHEDULE_CLASS } from "../../src/traits/cloud/scheduler.ts";
 import { codeIndexSpecs, SchemaManagementTrait } from "../../src/traits/schema/schema.trait.ts";
 import {
   _cloudCodeRegistry,
+  customRouteTable,
+  KEY_SCOPE_REFUSAL,
   Zen,
+  ZenAPI,
   ZenAppRegistry,
   ZenCloud,
   ZenDB,
+  zenEventsEngine,
   ZENITH_ENGINE,
 } from "../../src/core/cloud.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
@@ -55,7 +60,7 @@ const quiet = async <T>(fn: () => Promise<T> | T): Promise<{ value: T; lines: st
 type Any = any;
 
 /** Cloud Code, customers, licences and MCP over the router, as the server mounts them. */
-async function engine() {
+async function engine(opts: { metering?: boolean } = {}) {
   const db = fakeDb();
   const keys = new ApiKeyManager(new InMemoryStore());
   const traits: Record<string, Any> = { db, "api-key-manager": () => keys };
@@ -63,6 +68,7 @@ async function engine() {
   Object.assign(traits, (TenantTrait as Any).create({ traits }));
   Object.assign(traits, (LicensesTrait as Any).create({ traits }));
   Object.assign(traits, (McpTrait as Any).create({ traits }));
+  if (opts.metering) Object.assign(traits, (MeteringTrait as Any).create({ traits }));
   const router = (await quiet(() => buildDynamicRouter({ traits }))).value;
   const dispatch = router.dispatch();
   const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
@@ -883,6 +889,397 @@ Deno.test("Zen.Cloud.run: nesting stops at MAX_RUN_DEPTH; the role is the target
     assertEquals([seen.principal.tenantRole, seen.principal.tenantRoleRaw], ["member", "member"]);
     await run(plain);
     assertEquals(seen.principal.tenantRole, "member", "outside a micro-app: the stored role");
+  } finally {
+    MICRO_APPS.delete(a);
+    MICRO_APPS.delete(b);
+  }
+});
+
+Deno.test("Zen.Cloud.run: a chain an API key started keeps its scopes at every depth; generic 119; asServer skips it", async () => {
+  const e = await engine();
+  const u = uid();
+  const inv = `inv${u}_`, vault = `vault${u}_`;
+  const ran: string[] = [];
+  ZenCloud.define(`${vault}b`, async (req) => {
+    ran.push("vault");
+    // A call the target makes is checked again: asServer covered only the call into it.
+    if (req.params.deeper) return await ZenCloud.run(`${vault}c`, {});
+    return "secret";
+  });
+  ZenCloud.define(`${vault}c`, () => "deeper");
+  ZenCloud.define(`${inv}a`, async (req) => {
+    const opts = req.params.asServer
+      ? { asServer: true as const }
+      : req.params.master
+      ? { master: true }
+      : {};
+    return await ZenCloud.run(`${vault}b`, { deeper: req.params.deeper }, opts);
+  }, { requireUser: true, mcp: { description: "inv a" } });
+  // Two levels: inv_outer (covered) → inv_a (covered) → vault_b (not covered).
+  ZenCloud.define(`${inv}outer`, async () => await ZenCloud.run(`${inv}a`, {}), {
+    requireUser: true,
+  });
+  // Probing: an unknown name answers as an uncovered one, unless the key covers it (141).
+  ZenCloud.define(`${inv}probe`, async (req) => await ZenCloud.run(String(req.params.target), {}), {
+    requireUser: true,
+  });
+  const call = (fn: string, key: string | undefined, body: unknown = {}, ctx?: Any) =>
+    e.asEngine(() => quiet(() => e.call("POST", `/functions/${fn}`, { key, body, ctx })))
+      .then((r) => r.value);
+
+  const narrow = await e.key([`functions:invoke:${inv}*`]);
+  let r = await call(`${inv}a`, narrow);
+  assertEquals([r.status, r.body.code, r.body.error], [400, 119, KEY_SCOPE_REFUSAL]);
+  assert(
+    !JSON.stringify(r.body).includes(vault),
+    "the hidden function's name never reaches the client",
+  );
+  assertEquals(ran, [], "the target never runs");
+  r = await call(`${inv}outer`, narrow);
+  assertEquals([r.status, r.body.code], [400, 119], "refused at depth 2 as well");
+  r = await call(`${inv}a`, narrow, { master: true });
+  assertEquals([r.status, r.body.code], [400, 119], "master: true does not skip the key's scopes");
+  assertEquals(ran, []);
+  r = await call(`${inv}probe`, narrow, { target: `nope${u}` });
+  assertEquals([r.status, r.body.error], [400, KEY_SCOPE_REFUSAL], "unknown and uncovered: 119");
+  r = await call(`${inv}probe`, narrow, { target: `${inv}nope` });
+  assertEquals([r.status, r.body.code], [400, 141], "unknown but covered: 141");
+
+  r = await call(`${inv}a`, narrow, { asServer: true });
+  assertEquals([r.status, r.body.result], [200, "secret"]);
+  r = await call(`${inv}a`, narrow, { asServer: true, deeper: true });
+  assertEquals(
+    [r.status, r.body.code],
+    [400, 119],
+    "asServer covers one call, not the target's calls",
+  );
+
+  for (
+    const scopes of [["functions:invoke"], ["functions:*"], [
+      `functions:invoke:${inv}*`,
+      `functions:invoke:${vault}b`,
+    ]]
+  ) {
+    r = await call(`${inv}a`, await e.key(scopes));
+    assertEquals([r.status, r.body.result], [200, "secret"], scopes.join());
+  }
+  // The master key starts no chain.
+  r = await call(`${inv}a`, undefined, {}, { masterKey: true });
+  assertEquals([r.status, r.body.result], [200, "secret"]);
+  // A key next to a session: HTTP checks the key's scopes, and so does the chain.
+  const session = { auth: { userId: "u1", roles: [] }, user: { objectId: "u1", roles: [] } };
+  r = await call(`${inv}a`, narrow, {}, session);
+  assertEquals([r.status, r.body.code], [400, 119], "key + session: the key's scopes");
+  r = await call(`${inv}a`, undefined, {}, session);
+  assertEquals([r.status, r.body.result], [200, "secret"], "a session alone starts no chain");
+
+  // MCP tools/call starts the same chain.
+  const rpc = (k: string) =>
+    e.asEngine(() =>
+      quiet(() =>
+        e.call("POST", "/mcp", {
+          key: k,
+          body: {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: `${inv}a`, arguments: {} },
+          },
+        })
+      )
+    ).then((x) => x.value.body.result);
+  let tool = await rpc(narrow);
+  assertEquals(tool.isError, true);
+  assert(String(tool.content[0].text).includes(KEY_SCOPE_REFUSAL), tool.content[0].text);
+  tool = await rpc(await e.key([`functions:invoke:${inv}*`, `functions:invoke:${vault}*`]));
+  assertEquals([tool.isError, tool.content[0].text], [false, '"secret"']);
+
+  // Code in a key's request that no function the key invoked started: no chain, nothing to check. A job neither.
+  const keyPrincipal = {
+    kind: "apiKey",
+    keyId: "k",
+    scopes: [`functions:invoke:${inv}*`],
+    metadata: {},
+  };
+  const inContext = (ctx: Any) =>
+    e.asEngine(() =>
+      zenithContext.run({ appId: APP, ...ctx }, () => ZenCloud.run(`${vault}b`, {})).catch((x) => x)
+    );
+  assertEquals(await inContext({ principal: keyPrincipal }), "secret");
+  assertEquals(await inContext({ job: "nightly", principal: keyPrincipal }), "secret");
+  assertEquals(
+    (await inContext({ principal: keyPrincipal, keyChain: { scopes: keyPrincipal.scopes } })).code,
+    119,
+  );
+  assertEquals(
+    await inContext({ principal: keyPrincipal, keyChain: { scopes: ["*"] } }),
+    "secret",
+    "`*` covers every function",
+  );
+});
+
+Deno.test("Zen.Cloud.run: a public target needs no function scope; a public entry starts no chain", async () => {
+  const e = await engine();
+  const u = uid();
+  ZenCloud.define(`pubhelper${u}`, () => "helped", { public: true });
+  ZenCloud.define(`pubouter${u}`, async () => await ZenCloud.run(`pubhelper${u}`, {}), {
+    public: true,
+  });
+  ZenCloud.define(`inv${u}_x`, async () => await ZenCloud.run(`pubhelper${u}`, {}), {
+    requireUser: true,
+  });
+  const call = (fn: string, key: string) =>
+    e.asEngine(() => quiet(() => e.call("POST", `/functions/${fn}`, { key, body: {} })))
+      .then((r) => r.value);
+  const dataOnly = await e.key(["data:read"]);
+  assertEquals((await call(`pubhelper${u}`, dataOnly)).body, { result: "helped" });
+  assertEquals((await call(`pubouter${u}`, dataOnly)).body, { result: "helped" });
+  const narrow = await e.key([`functions:invoke:inv${u}_*`]);
+  assertEquals((await call(`inv${u}_x`, narrow)).body, { result: "helped" });
+
+  // A public function called with a key starts no chain: it uses its master-only helpers (no validator) as it does
+  // for an anonymous caller, over HTTP and over MCP.
+  ZenCloud.define(`impl${u}`, () => "impl");
+  ZenCloud.define(`pubimpl${u}`, async () => await ZenCloud.run(`impl${u}`, {}), {
+    public: true,
+    mcp: { description: "public with a helper" },
+  });
+  assertEquals((await call(`pubimpl${u}`, dataOnly)).body, { result: "impl" });
+  const anon = await e.asEngine(() =>
+    quiet(() => e.call("POST", `/functions/pubimpl${u}`, { body: {} }))
+  );
+  assertEquals(anon.value.body, { result: "impl" });
+  // The MCP door needs some function scope; none covers the public tool or its helper.
+  const mcpKey = await e.key(["functions:invoke:other_*"]);
+  const tool = await e.asEngine(() =>
+    quiet(() =>
+      e.call("POST", "/mcp", {
+        key: mcpKey,
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: `pubimpl${u}`, arguments: {} },
+        },
+      })
+    )
+  ).then((x) => x.value.body.result);
+  assertEquals([tool.isError, tool.content[0].text], [false, '"impl"']);
+  // Inside a chain the key's scope is checked, not the target's access: a covered master-only helper runs.
+  ZenCloud.define(`inv${u}_y`, async () => await ZenCloud.run(`inv${u}_impl`, {}), {
+    requireUser: true,
+  });
+  ZenCloud.define(`inv${u}_impl`, () => "covered helper");
+  assertEquals((await call(`inv${u}_y`, narrow)).body, { result: "covered helper" });
+});
+
+Deno.test("Zen.Cloud.run: custom routes and triggers in a key's request start no chain", async () => {
+  const u = uid();
+  const vault = `vault${u}_`;
+  ZenCloud.define(`${vault}b`, () => "secret");
+  const path = `/kc${u}/run`;
+  ZenAPI.defineRoute({
+    method: "POST",
+    path,
+    access: "user",
+    scope: "data:read",
+    handler: async () => Response.json({ out: await ZenCloud.run(`${vault}b`, {}) }),
+  });
+  try {
+    const e = await engine();
+    const key = await e.key(["data:read", "data:write"]);
+    const r = await e.asEngine(() => quiet(() => e.call("POST", path, { key, body: {} })))
+      .then((x) => x.value);
+    assertEquals([r.status, r.body], [200, { out: "secret" }], "a custom route");
+
+    // A trigger of a key's /classes write.
+    const cls = `Kc${u}`;
+    e.traits.schema = schemaOf({ [cls]: { fields: { title: { type: "String" } } } });
+    Object.assign(e.traits, (RestCrudTrait as Any).create({ traits: e.traits }));
+    let fromTrigger: unknown;
+    e.traits.cloud.beforeSave(cls, async () => {
+      fromTrigger = await ZenCloud.run(`${vault}b`, {}).catch((x: Any) => x.code);
+    });
+    await e.asEngine(() =>
+      zenithContext.run(
+        {
+          appId: APP,
+          principal: { kind: "apiKey", keyId: "k", scopes: ["data:*"], metadata: {} },
+        } as Any,
+        () =>
+          e.traits.crud.createObject(cls, { title: "t", ACL: { "*": { read: true } } }, {
+            appId: APP,
+            apiKey: { id: "k", scopes: ["data:*"] },
+          }),
+      )
+    );
+    assertEquals(fromTrigger, "secret", "a trigger");
+  } finally {
+    const at = customRouteTable.findIndex((x) => x.path === path);
+    if (at >= 0) customRouteTable.splice(at, 1);
+  }
+});
+
+Deno.test("Zen.Cloud.run: another app's event handler never inherits the emitter's key chain (in process and durable)", async () => {
+  const e = await engine();
+  const a = `ea${uid()}`, b = `eb${uid()}`;
+  ZenApps.define({ id: a, functions: `${a}_` });
+  ZenApps.define({ id: b, functions: `${b}_` });
+  try {
+    await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+    await e.license("acme", a);
+    await e.license("acme", b);
+    const jobs: Any[] = [];
+    e.traits.queue = {
+      enqueue: async (_t: string, data: unknown) => void jobs.push(structuredClone(data)),
+    };
+    const seen: Any[] = [];
+    ZenCloud.define(`${b}_react`, () => "reacted");
+    const off = Zen.Events.on(`${a}.stock.adjusted`, async (ev) => {
+      seen.push({
+        out: await ZenCloud.run(`${b}_react`, {}).catch((x) => x.code),
+        scopes: (ev.principal as Any)?.scopes,
+      });
+    });
+    ZenCloud.define(`${a}_adjust`, async (req) => {
+      await Zen.Events.emit(`${a}.stock.adjusted`, {}, { durable: !!req.params.durable });
+      return "ok";
+    }, { requireUser: true });
+    const k = await e.key([`functions:invoke:${a}_*`], "acme");
+    const call = (durable: boolean) =>
+      e.asEngine(() =>
+        quiet(() => e.call("POST", `/functions/${a}_adjust`, { key: k, body: { durable } }))
+      ).then((r) => r.value);
+    try {
+      assertEquals((await call(false)).body, { result: "ok" });
+      await e.asEngine(() => zenEventsEngine.idle());
+      assertEquals(seen[0]?.out, "reacted", "in process");
+
+      assertEquals((await call(true)).body, { result: "ok" });
+      assertEquals(jobs.length, 1);
+      // Since: the key's scopes changed. The durable handler sees the key as it is now.
+      const id = (await e.keys.listByApp(APP)).find((x: Any) => x.tenantId === "acme")!.id;
+      await (e.keys as Any).store.update(id, {
+        scopes: [`functions:invoke:${a}_*`, "data:read"],
+      });
+      await e.asEngine(() => zenEventsEngine.runStored(jobs[0]));
+      assertEquals(seen[1]?.out, "reacted", "durable");
+      assertEquals(seen[1]?.scopes, [`functions:invoke:${a}_*`, "data:read"]);
+    } finally {
+      off();
+    }
+  } finally {
+    MICRO_APPS.delete(a);
+    MICRO_APPS.delete(b);
+  }
+});
+
+Deno.test("Zen.Cloud.run: metering counts calls into another micro-app once as fn:<name>; not same-app helpers, master or jobs", async () => {
+  const e = await engine({ metering: true });
+  const a = `ma${uid()}`, b = `mb${uid()}`;
+  ZenApps.define({ id: a, functions: `${a}_` });
+  ZenApps.define({ id: b, functions: `${b}_` });
+  try {
+    let targetRuns = 0;
+    ZenCloud.define(`${b}_t`, (req) => {
+      targetRuns++;
+      if (req.params.fail) throw new ZenithError(141 as never, "failed");
+      return "done";
+    });
+    ZenCloud.define(`${a}_helper`, () => "same app");
+    ZenCloud.define(`${a}_caller`, async (req) => {
+      const out = [await ZenCloud.run(`${a}_helper`, {})];
+      for (let i = 0; i < Number(req.params.times ?? 1); i++) {
+        out.push(await ZenCloud.run(`${b}_t`, { fail: req.params.fail }));
+      }
+      return out;
+    }, { requireUser: true });
+    await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+    await e.license("acme", a);
+    await e.license("acme", b);
+    const k = await e.key(["functions:invoke"], "acme");
+    const call = (body: unknown, key: string | undefined = k) =>
+      e.asEngine(() => quiet(() => e.call("POST", `/functions/${a}_caller`, { key, body })))
+        .then((r) => r.value);
+    const rows = (fn: string) =>
+      e.traits.metering.pending().filter((c: Any) => c.operation === `fn:${fn}`);
+    const total = (fn: string) =>
+      rows(fn).reduce((n: number, c: Any) => n + c.ok + c.error + c.denied, 0);
+
+    assertEquals((await call({ times: 2 })).status, 200);
+    let target = rows(`${b}_t`);
+    assertEquals(target.length, 1);
+    assertEquals(
+      [target[0].microApp, target[0].tenantId, target[0].appId, target[0].ok, target[0].error],
+      [b, "acme", APP, 2, 0],
+    );
+    assert(String(target[0].subject).startsWith("key:"), target[0].subject);
+    assertEquals(total(`${a}_helper`), 0, "a helper of the caller's own micro-app is not counted");
+    // The outer call is the gate's, once: never counted again by Zen.Cloud.run.
+    const outer = rows(`${a}_caller`);
+    assertEquals([outer.length, outer[0].microApp, outer[0].ok], [1, a, 1]);
+
+    assertEquals((await call({ fail: true })).status, 400);
+    target = rows(`${b}_t`);
+    assertEquals([target[0].ok, target[0].error, target[0].denied], [2, 1, 0]);
+
+    // A refused call (the key does not cover the target) is counted as denied.
+    const narrow = await e.key([`functions:invoke:${a}_*`], "acme");
+    assertEquals((await call({}, narrow)).body.code, 119);
+    const denied = rows(`${b}_t`).find((c: Any) => c.denied > 0);
+    assertEquals([denied?.ok, denied?.denied], [0, 1]);
+
+    // The target micro-app's quota applies to the nested call: 155, denied, the target never runs.
+    e.traits.metering.setQuotaPolicy((q: Any) =>
+      q.microApp === b && q.metric === "requestsPerMonth" ? 0 : null
+    );
+    const runsBefore = targetRuns;
+    const over = await call({});
+    assertEquals([over.status, over.body.code], [400, 155]);
+    assertEquals(targetRuns, runsBefore, "the target does not run over the quota");
+    e.traits.metering.setQuotaPolicy(null);
+
+    // Metering that throws never fails the call.
+    const { record, check } = e.traits.metering;
+    e.traits.metering.record = () => {
+      throw new Error("meter down");
+    };
+    e.traits.metering.check = () => Promise.reject(new Error("quota down"));
+    try {
+      const ok = await e.asEngine(() =>
+        quiet(() =>
+          zenithContext.run(
+            {
+              appId: APP,
+              tenantId: "acme",
+              principal: { kind: "apiKey", keyId: "k", scopes: ["*"], metadata: {} },
+            } as Any,
+            () => ZenCloud.run(`${b}_t`, {}),
+          )
+        )
+      );
+      assertEquals(ok.value, "done");
+    } finally {
+      Object.assign(e.traits.metering, { record, check });
+    }
+
+    // Master (no principal in Cloud Code) and jobs are not counted.
+    const before = total(`${b}_t`);
+    await e.asEngine(() =>
+      zenithContext.run({ appId: APP, tenantId: "acme" } as Any, () => ZenCloud.run(`${b}_t`, {}))
+    );
+    await e.asEngine(() =>
+      zenithContext.run(
+        {
+          appId: APP,
+          tenantId: "acme",
+          job: "nightly",
+          principal: { kind: "apiKey", keyId: "k", scopes: ["*"], metadata: {} },
+        } as Any,
+        () => ZenCloud.run(`${b}_t`, {}),
+      )
+    );
+    assertEquals(total(`${b}_t`), before);
   } finally {
     MICRO_APPS.delete(a);
     MICRO_APPS.delete(b);
