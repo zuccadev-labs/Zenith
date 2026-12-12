@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+## [0.3.9] — 2026-12-11
+
+Also `zen` 0.4.10 (new projects depend on the engine `^0.3.9`) and `@zuccadev-labs/zenith-client` 0.5.1
+(`LiveQueryClient` sends the chosen customer and stops reconnecting after 4001/4003).
+
 ### Added
 
 - `/t/:tenantId/members` and `/t/:tenantId/invitations` (multiTenant), for a
