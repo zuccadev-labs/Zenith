@@ -20,6 +20,15 @@ import {
 import { timingSafeEqualString } from "./crypto.ts";
 import { type InternalTokenReplayCache, verifyInternalToken } from "../security/internal-token.ts";
 import { audit } from "../security/api-keys/audit.ts";
+import {
+  auditInternalGrantUsed,
+  auditMasterKeyRefused,
+  auditMasterKeyUsed,
+  auditScopedGrantUsed,
+  auditSuppressedRefusals,
+  type MasterAuditRequest,
+  MasterRefusalLimiter,
+} from "../security/master-audit.ts";
 import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
@@ -87,6 +96,11 @@ export interface ExtractContextOpts {
    * {@link MAX_KEY_FAILURES_PER_MINUTE} gets 429 before any key is verified. Without it, failures are not counted.
    */
   failureStore?: () => RateLimitStore | undefined;
+  /**
+   * Limits the `master_key.refused` lines, per reason (security/master-audit.ts). Default: one per pipeline,
+   * 10 lines a minute for each reason.
+   */
+  masterRefusals?: MasterRefusalLimiter;
 }
 
 /**
@@ -225,6 +239,9 @@ export function extractContext(
     failureStore,
   } = opts;
   const rateLimiterInstance = rateLimiter ?? new PerKeyRateLimiter();
+  // Refused master keys are logged at most MASTER_REFUSALS_PER_WINDOW times a minute for each reason
+  // (security/master-audit.ts).
+  const masterRefusals = opts.masterRefusals ?? new MasterRefusalLimiter();
 
   return async (
     req: Request,
@@ -270,9 +287,28 @@ export function extractContext(
     const isLocalhost = !forwardedAddress && !viaProxy &&
       (resolvedClientIp === "127.0.0.1" || resolvedClientIp === "::1" ||
         resolvedClientIp === "::ffff:127.0.0.1");
+    // Whether that address tells clients apart: a request relayed by a proxy that is not trusted carries the
+    // proxy's address (every client behind it shares it). Per-client limits read it (engine-auth.ts limitAddress).
+    const clientIpSource = socketIp === "unknown"
+      ? "unknown"
+      : forwardedAddress
+      ? "forwarded"
+      : viaProxy
+      ? "relayed"
+      : "socket";
+    // What the zenith.master audit lines say about the request: method, path without its query, address.
+    // Refusals dropped in a window that has closed are counted now, on any request: no timer is needed.
+    if (doAudit) auditSuppressedRefusals(masterRefusals);
+    const auditedRequest = (): MasterAuditRequest => ({
+      method: req.method,
+      path: url.pathname,
+      clientIp: resolvedClientIp,
+      clientIpSource,
+      appId: expectedAppId,
+    });
 
     let isMasterKeyValid = false;
-    let apiKeyCtx: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
+    let credentialCheck: Awaited<ReturnType<typeof extractAndVerifyKey>> | null = null;
 
     // ── Zen-Internal-Token: master access over the network (src/security/internal-token.ts) ────────
     // A token that is present and does not verify is a 401, never a silent fall back to anonymous: the
@@ -297,6 +333,7 @@ export function extractContext(
         );
       }
       isMasterKeyValid = true;
+      if (doAudit) auditInternalGrantUsed(auditedRequest(), result.claims);
     }
 
     // ── API Key Authentication (Stripe-style) — método preferido ────────────
@@ -313,28 +350,30 @@ export function extractContext(
         const seen = await failures.peek(failureKey, 60_000).catch(() => 0);
         if (seen >= MAX_KEY_FAILURES_PER_MINUTE) throw ZenithErrors.rateLimited();
       }
-      apiKeyCtx = await extractAndVerifyKey(
+      credentialCheck = await extractAndVerifyKey(
         headers,
         apiKeyManager,
         rateLimiterInstance,
         { resolveClientIp: () => resolvedClientIp, audit: doAudit },
       );
       if (
-        expectedAppId && apiKeyCtx?.record && !apiKeyCtx.reason &&
-        apiKeyCtx.record.appId !== expectedAppId
+        expectedAppId && credentialCheck?.record && !credentialCheck.reason &&
+        credentialCheck.record.appId !== expectedAppId
       ) {
-        apiKeyCtx = { ...apiKeyCtx, reason: "wrong_app" };
-        if (doAudit) await audit.rejected("wrong_app", apiKeyCtx.record!.id, resolvedClientIp);
+        credentialCheck = { ...credentialCheck, reason: "wrong_app" };
+        if (doAudit) {
+          await audit.rejected("wrong_app", credentialCheck.record!.id, resolvedClientIp);
+        }
       }
       // A valid key over its per-minute quota is a 429, like the per-IP limit. Before, the request went on as
       // anonymous and a `user` route answered as if the credential were missing.
-      if (apiKeyCtx?.reason === "rate_limited") throw ZenithErrors.rateLimited();
+      if (credentialCheck?.reason === "rate_limited") throw ZenithErrors.rateLimited();
       // A Zenith API key that does not verify (unknown, wrong secret, revoked, expired, outside its IP list, of
       // another app) is a 401, like a broken Zen-Internal-Token: the caller meant to use it and must learn it
       // failed. Before, it was dropped and the request went on as the session's user, or anonymous. The refusal
       // is audited (key.rejected) by extractAndVerifyKey. A value that is not shaped like our keys (the REST API
       // key a Parse SDK sends in X-Parse-REST-API-Key) is not a credential of ours and is ignored.
-      if (apiKeyCtx?.reason && apiKeyCtx.presented) {
+      if (credentialCheck?.reason && credentialCheck.presented) {
         await failures?.hit(failureKey, 60_000).catch(() => 0);
         throw ZenithErrors.apiKeyInvalid();
       }
@@ -345,28 +384,40 @@ export function extractContext(
     // [H-3 mitigation] Si ya se autenticó vía API key, NO se considera master key.
     // Solo aplica si la API key falló o no estaba presente.
     const providedMasterKey = headers.get("Zen-Master-Key") ?? headers.get("X-Parse-Master-Key");
-    const authenticatedByApiKey = !!(apiKeyCtx?.record && !apiKeyCtx.reason);
-    if (authenticatedByApiKey) opts.onApiKey?.(String(apiKeyCtx!.record!.env ?? "unknown"));
+    const authenticatedByApiKey = !!(credentialCheck?.record && !credentialCheck.reason);
+    if (authenticatedByApiKey) opts.onApiKey?.(String(credentialCheck!.record!.env ?? "unknown"));
     if (!isMasterKeyValid && !authenticatedByApiKey && providedMasterKey) {
+      // Every refusal is a zenith.master line (rate-limited); the presented value is never written.
       if (!staticMasterKey) {
-        console.warn(
-          `[SecOps] Static master key refused from ${resolvedClientIp}: it is off over HTTP on this server (ZENITH_MASTER_KEY_HTTP / masterKeyOverHttp). Use Zen-Internal-Token or an API key.`,
-        );
+        if (doAudit) auditMasterKeyRefused(auditedRequest(), "http_off", masterRefusals);
       } else if (!isLocalhost) {
-        console.warn(
-          `[SecOps] 🛡️ Bloqueado uso de MasterKey estática desde IP externa: ${resolvedClientIp}. Usa Zen-Internal-Token (JWT RSA) para acceso de red.`,
-        );
+        if (doAudit) {
+          // proxy_headers only when the request did reach us from this machine or a trusted proxy: a remote client
+          // that adds a proxy header must not choose its own reason.
+          const loopbackSocket = socketIp === "127.0.0.1" || socketIp === "::1" ||
+            socketIp === "::ffff:127.0.0.1";
+          auditMasterKeyRefused(
+            auditedRequest(),
+            forwardedAddress || (viaProxy && loopbackSocket) ? "proxy_headers" : "not_loopback",
+            masterRefusals,
+          );
+        }
       } else {
         // Tiempo constante, también respecto a la longitud (core/crypto.ts).
         isMasterKeyValid = await timingSafeEqualString(providedMasterKey, configMasterKey);
-        if (isMasterKeyValid) opts.onMasterKey?.();
+        if (isMasterKeyValid) {
+          opts.onMasterKey?.();
+          if (doAudit) auditMasterKeyUsed(auditedRequest());
+        } else if (doAudit) {
+          auditMasterKeyRefused(auditedRequest(), "wrong_value", masterRefusals);
+        }
       }
     }
 
     // The request's customer (ADR-022). A key that belongs to one fixes it, and a header naming another is
     // refused; otherwise only master access may name one. A signed-in user's is checked by the multiTenant piece.
     const requestedTenantId = headers.get("Zen-Tenant-Id")?.trim() || undefined;
-    const keyTenant = authenticatedByApiKey ? apiKeyCtx?.record?.tenantId : undefined;
+    const keyTenant = authenticatedByApiKey ? credentialCheck?.record?.tenantId : undefined;
     if (keyTenant && requestedTenantId && requestedTenantId !== keyTenant) {
       throw new ZenithError(
         ZenithErrorCode.OPERATION_FORBIDDEN,
@@ -376,43 +427,44 @@ export function extractContext(
     }
     const masterAccess = isMasterKeyValid ||
       (authenticatedByApiKey &&
-        (apiKeyCtx?.scopes ?? apiKeyCtx?.record?.scopes ?? []).includes("*"));
+        (credentialCheck?.scopes ?? credentialCheck?.record?.scopes ?? []).includes("*"));
     const tenantId = keyTenant ?? (masterAccess ? requestedTenantId : undefined);
+    // A key with scope `*` is master access too (core/router.ts isMaster): one zenith.master line per request, like
+    // the static key and the internal token, with the key's public id.
+    if (doAudit && masterAccess && !isMasterKeyValid && authenticatedByApiKey) {
+      const grantedRecord = credentialCheck!.record!;
+      auditScopedGrantUsed(auditedRequest(), {
+        id: grantedRecord.id,
+        env: String(grantedRecord.env ?? ""),
+      });
+    }
 
     return {
       clientIp: resolvedClientIp,
-      // Whether that address tells clients apart: a request relayed by a proxy that is not trusted carries the
-      // proxy's address (every client behind it shares it). Per-client limits read it (engine-auth.ts limitAddress).
-      clientIpSource: socketIp === "unknown"
-        ? "unknown"
-        : forwardedAddress
-        ? "forwarded"
-        : viaProxy
-        ? "relayed"
-        : "socket",
+      clientIpSource,
       // An API key names its app, as a Stripe key does: a client that sends only `Authorization` (an MCP client)
       // needs no app header. The key was already checked to be of this app.
       appId: headers.get("Zen-Application-Id") ?? headers.get("X-Parse-Application-Id") ??
         url.searchParams.get("appId") ??
-        (authenticatedByApiKey ? apiKeyCtx?.record?.appId : undefined) ?? "",
+        (authenticatedByApiKey ? credentialCheck?.record?.appId : undefined) ?? "",
       masterKey: isMasterKeyValid ? true : undefined,
-      apiKey: authenticatedByApiKey && apiKeyCtx?.record
+      apiKey: authenticatedByApiKey && credentialCheck?.record
         ? {
-          id: apiKeyCtx.record.id,
-          prefix: apiKeyCtx.record.prefix,
-          env: apiKeyCtx.record.env,
-          appId: apiKeyCtx.record.appId,
-          name: apiKeyCtx.record.name,
-          scopes: apiKeyCtx.scopes ?? apiKeyCtx.record.scopes,
-          rateLimit: apiKeyCtx.record.rateLimit,
-          ...(apiKeyCtx.record.tenantId ? { tenantId: apiKeyCtx.record.tenantId } : {}),
-          metadata: apiKeyCtx.record.metadata ?? {},
+          id: credentialCheck.record.id,
+          prefix: credentialCheck.record.prefix,
+          env: credentialCheck.record.env,
+          appId: credentialCheck.record.appId,
+          name: credentialCheck.record.name,
+          scopes: credentialCheck.scopes ?? credentialCheck.record.scopes,
+          rateLimit: credentialCheck.record.rateLimit,
+          ...(credentialCheck.record.tenantId ? { tenantId: credentialCheck.record.tenantId } : {}),
+          metadata: credentialCheck.record.metadata ?? {},
         }
         : undefined,
       // Solo marcamos `apiKeyRejected` si la request NO se autenticó por API key
       // (incluyendo el caso "no se proveyó key"). Si autenticó OK, queda undefined.
       apiKeyRejected: !authenticatedByApiKey
-        ? (apiKeyManager ? (apiKeyCtx?.reason ?? "no_key_provided") : undefined)
+        ? (apiKeyManager ? (credentialCheck?.reason ?? "no_key_provided") : undefined)
         : undefined,
       sessionToken: headers.get("Zen-Session-Token") ?? headers.get("X-Parse-Session-Token") ??
         undefined,

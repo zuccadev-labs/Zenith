@@ -26,10 +26,10 @@ import { commandTable, helpText } from "./commands/registry.ts";
 import { setDevRunner } from "./commands/deploy.ts";
 
 /** Version of this CLI. */
-export const VERSION = "0.4.10";
+export const VERSION = "0.4.11";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
-export const ENGINE_VERSION = "0.3.9";
+export const ENGINE_VERSION = "0.3.10";
 /** JSR specifier of the engine written into new projects' import map. */
 export const ENGINE_JSR = `jsr:@zuccadev-labs/zenith@^${ENGINE_VERSION}`;
 
