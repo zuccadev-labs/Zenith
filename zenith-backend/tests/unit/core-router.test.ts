@@ -11,7 +11,7 @@
  */
 
 import { assertEquals, assertStringIncludes } from "@std/assert";
-import { buildDynamicRouter, healthHandler, ZenithRouter } from "../../src/core/router.ts";
+import { actorOf, buildDynamicRouter, healthHandler, ZenithRouter } from "../../src/core/router.ts";
 import { assertThrows } from "@std/assert";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
 
@@ -259,4 +259,34 @@ Deno.test("access - trait routes default to master and may declare their access"
   assertEquals((await d(new Request("http://x/open"), anon)).status, 200);
   assertEquals((await d(new Request("http://x/health"), anon)).status, 200);
   assertThrows(() => new ZenithRouter().on("GET", "/y", () => new Response(""), "everyone" as any));
+});
+
+Deno.test("actorOf: an audit label made of public identifiers only", () => {
+  assertEquals(actorOf({ kind: "master" }), "master");
+  assertEquals(actorOf({ kind: "user", userId: "u1", roles: [] }), "user:u1");
+  assertEquals(actorOf({ kind: "apiKey", keyId: "k1", scopes: [], metadata: {} }), "key:k1");
+  assertEquals(actorOf({ kind: "inbound", app: "billing", tenantId: "t1" }), "inbound:billing");
+  assertEquals(
+    actorOf({
+      kind: "oauth",
+      tenantId: "t1",
+      sub: "s1",
+      groups: [],
+      roles: [],
+      scopes: [],
+      claims: {},
+    }),
+    "oauth:s1",
+  );
+});
+
+Deno.test("dispatch puts the caller's audit label in ctx.actor", async () => {
+  const router = new ZenithRouter();
+  let seen: unknown;
+  router.get("/who", (_req, ctx) => {
+    seen = (ctx as { actor?: string }).actor;
+    return new Response("ok");
+  });
+  await router.dispatch()(new Request("http://x/who"), emptyCtx);
+  assertEquals(seen, "master");
 });
