@@ -24,8 +24,10 @@ import {
   auditInternalGrantUsed,
   auditMasterKeyRefused,
   auditMasterKeyUsed,
-  AuditWindow,
+  auditScopedGrantUsed,
+  auditSuppressedRefusals,
   type MasterAuditRequest,
+  MasterRefusalLimiter,
 } from "../security/master-audit.ts";
 import type { RateLimitStore } from "../security/rate-limit-store.ts";
 
@@ -94,6 +96,11 @@ export interface ExtractContextOpts {
    * {@link MAX_KEY_FAILURES_PER_MINUTE} gets 429 before any key is verified. Without it, failures are not counted.
    */
   failureStore?: () => RateLimitStore | undefined;
+  /**
+   * Limits the `master_key.refused` lines, per reason (security/master-audit.ts). Default: one per pipeline,
+   * 10 lines a minute for each reason.
+   */
+  masterRefusals?: MasterRefusalLimiter;
 }
 
 /**
@@ -232,8 +239,9 @@ export function extractContext(
     failureStore,
   } = opts;
   const rateLimiterInstance = rateLimiter ?? new PerKeyRateLimiter();
-  // Refused master keys are logged at most MASTER_REFUSALS_PER_WINDOW times a minute (security/master-audit.ts).
-  const masterRefusals = new AuditWindow();
+  // Refused master keys are logged at most MASTER_REFUSALS_PER_WINDOW times a minute for each reason
+  // (security/master-audit.ts).
+  const masterRefusals = opts.masterRefusals ?? new MasterRefusalLimiter();
 
   return async (
     req: Request,
@@ -289,6 +297,8 @@ export function extractContext(
       ? "relayed"
       : "socket";
     // What the zenith.master audit lines say about the request: method, path without its query, address.
+    // Refusals dropped in a window that has closed are counted now, on any request: no timer is needed.
+    if (doAudit) auditSuppressedRefusals(masterRefusals);
     const auditedRequest = (): MasterAuditRequest => ({
       method: req.method,
       path: url.pathname,
@@ -380,9 +390,13 @@ export function extractContext(
         if (doAudit) auditMasterKeyRefused(auditedRequest(), "http_off", masterRefusals);
       } else if (!isLocalhost) {
         if (doAudit) {
+          // proxy_headers only when the request did reach us from this machine or a trusted proxy: a remote client
+          // that adds a proxy header must not choose its own reason.
+          const loopbackSocket = socketIp === "127.0.0.1" || socketIp === "::1" ||
+            socketIp === "::ffff:127.0.0.1";
           auditMasterKeyRefused(
             auditedRequest(),
-            forwardedAddress || viaProxy ? "proxy_headers" : "not_loopback",
+            forwardedAddress || (viaProxy && loopbackSocket) ? "proxy_headers" : "not_loopback",
             masterRefusals,
           );
         }
@@ -413,6 +427,15 @@ export function extractContext(
       (authenticatedByApiKey &&
         (apiKeyCtx?.scopes ?? apiKeyCtx?.record?.scopes ?? []).includes("*"));
     const tenantId = keyTenant ?? (masterAccess ? requestedTenantId : undefined);
+    // A key with scope `*` is master access too (core/router.ts isMaster): one zenith.master line per request, like
+    // the static key and the internal token, with the key's public id.
+    if (doAudit && masterAccess && !isMasterKeyValid && authenticatedByApiKey) {
+      const grantedRecord = apiKeyCtx!.record!;
+      auditScopedGrantUsed(auditedRequest(), {
+        id: grantedRecord.id,
+        env: String(grantedRecord.env ?? ""),
+      });
+    }
 
     return {
       clientIp: resolvedClientIp,

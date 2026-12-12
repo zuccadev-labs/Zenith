@@ -268,16 +268,36 @@ Para acceso de administración desde otra máquina, usa un [Zen-Internal-Token](
 Cada petición de red que entra como master deja una línea JSON (ECS) con `event.dataset: "zenith.master"`. Las
 llamadas internas (Cloud Code con master, jobs) no pasan por la API HTTP y no dejan línea.
 
-| `event.action`        | Cuándo                                    | Campos propios                                                       |
-| --------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| `master_key.used`     | La master key estática dio acceso master  | —                                                                    |
-| `internal_token.used` | Un `Zen-Internal-Token` dio acceso master | `zenith.internal.iss`, `zenith.internal.sub`, `zenith.internal.jti`  |
-| `master_key.refused`  | Llegó una master key y se rechazó         | `reason`: `http_off`, `not_loopback`, `proxy_headers`, `wrong_value` |
+| `event.action`                  | Cuándo                                                        | Campos propios                                                       |
+| ------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `master_key.used`               | La master key estática dio acceso master                      | —                                                                    |
+| `internal_token.used`           | Un `Zen-Internal-Token` dio acceso master                     | `zenith.internal.iss`, `zenith.internal.sub`, `zenith.internal.jti`  |
+| `api_key.used`                  | Una API key con scope `*` dio acceso master                   | `key.id` (la parte pública), `key.env`                               |
+| `master_key.refused`            | Llegó una master key y se rechazó                             | `reason`: `http_off`, `not_loopback`, `proxy_headers`, `wrong_value` |
+| `master_key.refused_suppressed` | Se descartaron rechazos por el límite en un minuto ya cerrado | `zenith.suppressed`: cuántos, por motivo                             |
 
-Todas llevan `http.request.method`, `url.path` (la ruta sin la query), `client.ip`, `zenith.client_ip_source` y
-`zenith.app_id`. Nunca llevan la master key, el token, otras cabeceras ni el cuerpo. Los rechazos se limitan a 10
-líneas por minuto en cada proceso; la primera línea del minuto siguiente lleva en `zenith.suppressed` cuántas se
-descartaron, así que una avalancha de claves falsas no llena el disco y sigue viéndose como cifra.
+Todas salvo `master_key.refused_suppressed` llevan `http.request.method`, `url.path` (la ruta sin la query, cortada
+a 256 caracteres), `client.ip` (cortada a 256), `zenith.client_ip_source` y `zenith.app_id`. Nunca llevan la master
+key, el token, el secreto de una API key, otras cabeceras ni el cuerpo.
+
+Los motivos de `master_key.refused`:
+
+- `http_off`: la master key está apagada por HTTP en este servidor.
+- `wrong_value`: llegó desde la propia máquina, sin cabeceras de proxy, con un valor que no es la master key.
+- `proxy_headers`: la conexión venía de la propia máquina (o de un proxy de `trustedProxies`) con cabeceras de
+  proxy, así que es un cliente detrás de un proxy.
+- `not_loopback`: llegó de otra máquina, traiga o no cabeceras de proxy.
+
+Los rechazos se limitan a 10 líneas por minuto **por motivo** en cada proceso: el ruido de Internet
+(`not_loopback`, `proxy_headers`) no gasta las líneas de `wrong_value` ni de `http_off`, que solo pueden venir de la
+propia máquina. Lo descartado se cuenta: en la primera petición, de cualquier tipo, que llega después de cerrarse el
+minuto en que se descartó algo, el servidor escribe una línea `master_key.refused_suppressed` con
+`zenith.suppressed`, por ejemplo `{"not_loopback": 340, "wrong_value": 2}`. No hay temporizador: si el proceso se
+para antes de la siguiente petición, esa cuenta se pierde.
+
+`api_key.used` sale en cada petición de una key con scope `*`, sin límite: es acceso master y un rastro incompleto
+no serviría para auditarlo. Cada petición con API key ya deja su `key.verified` en `zenith.api_keys`, así que el
+volumen de una key `*` se duplica como mucho; si es demasiado, dale a ese servicio una key con los scopes que use.
 
 Tras abrir una ventana con `ZENITH_MASTER_KEY_HTTP=on`, compruébala al cerrarla:
 
@@ -285,7 +305,8 @@ Tras abrir una ventana con `ZENITH_MASTER_KEY_HTTP=on`, compruébala al cerrarla
 journalctl -u zenith --since "2026-12-12 10:00" --until "2026-12-12 10:30" | grep zenith.master
 ```
 
-Cada `master_key.used` debería corresponder a algo que hiciste tú (por ejemplo, `zen api-keys create`). Con Docker,
+Cada `master_key.used` debería corresponder a algo que hiciste tú (por ejemplo, `zen api-keys create`), y un
+`wrong_value` o un `http_off` es alguien en la propia máquina probando la master key. Con Docker,
 `docker logs <contenedor> 2>&1 | grep zenith.master`.
 
 ### Detrás de un proxy

@@ -7,7 +7,15 @@ import { assert, assertEquals } from "@std/assert";
 import { generateKeyPairSync } from "node:crypto";
 import { extractContext } from "../../src/core/pipeline.ts";
 import { signInternalToken } from "../../src/security/internal-token.ts";
-import { AuditWindow, MASTER_REFUSALS_PER_WINDOW } from "../../src/security/master-audit.ts";
+import {
+  AuditWindow,
+  MASTER_AUDIT_FIELD_MAX,
+  MASTER_REFUSAL_WINDOW_MS,
+  MASTER_REFUSALS_PER_WINDOW,
+  MasterRefusalLimiter,
+} from "../../src/security/master-audit.ts";
+import { ApiKeyManager } from "../../src/security/api-keys/manager.ts";
+import { InMemoryStore } from "../../src/security/api-keys/store.ts";
 
 const MASTER = "m".repeat(64);
 const WRONG = "w".repeat(64);
@@ -98,24 +106,122 @@ Deno.test("master audit: each refusal says why (off over HTTP, not loopback, pro
   );
 });
 
-Deno.test("master audit: refusals are capped per minute, and the next window reports how many were dropped", async () => {
-  const step = extractContext({ configMasterKey: MASTER });
+Deno.test("master audit: refusals are capped per reason and minute; the summary line counts what was dropped", async () => {
+  let now = 0;
+  const step = extractContext({
+    configMasterKey: MASTER,
+    masterRefusals: new MasterRefusalLimiter(undefined, undefined, () => now),
+  });
   const { master } = await captured(async () => {
     for (let i = 0; i < MASTER_REFUSALS_PER_WINDOW + 15; i++) {
       await step(request({ "X-Parse-Master-Key": WRONG }), { appId: "" });
     }
+    // Still inside the window: nothing more, and no summary yet.
+    await step(request({}), { appId: "" });
+    // The flood stopped; the next request of any kind, once the window has closed, writes the summary.
+    now = MASTER_REFUSAL_WINDOW_MS;
+    await step(request({}), { appId: "" });
+    await step(request({}), { appId: "" });
   });
-  assertEquals(master.length, MASTER_REFUSALS_PER_WINDOW);
+  const refused = master.filter((e) => e["event.action"] === "master_key.refused");
+  const summary = master.filter((e) => e["event.action"] === "master_key.refused_suppressed");
+  assertEquals(refused.length, MASTER_REFUSALS_PER_WINDOW);
+  assertEquals(summary.length, 1, "written once");
+  assertEquals(summary[0]["zenith.suppressed"], { wrong_value: 15 });
+  assertEquals(summary[0]["event.dataset"], "zenith.master");
 
-  let now = 0;
   const w = new AuditWindow(2, 1000, () => now);
-  assertEquals(w.take(), { suppressed: 0 });
-  assertEquals(w.take(), { suppressed: 0 });
-  assertEquals(w.take(), null);
-  assertEquals(w.take(), null);
+  now = 0;
+  assertEquals([w.take(), w.take(), w.take(), w.take()], [true, true, false, false]);
+  assertEquals(w.drain(), 0, "not until the window closes");
   now = 1000;
-  assertEquals(w.take(), { suppressed: 2 });
-  assertEquals(w.take(), { suppressed: 0 });
+  assertEquals(w.drain(), 2);
+  assertEquals(w.drain(), 0);
+});
+
+Deno.test("master audit: Internet noise does not use up the lines of a wrong key typed on the server", async () => {
+  const step = extractContext({ configMasterKey: MASTER });
+  const { master } = await captured(async () => {
+    for (let i = 0; i < 20; i++) {
+      await step(request({ "X-Parse-Master-Key": WRONG }, "203.0.113.9"), { appId: "" });
+      await step(request({ "X-Parse-Master-Key": WRONG, "X-Forwarded-For": "203.0.113.9" }), {
+        appId: "",
+      });
+    }
+    await step(request({ "X-Parse-Master-Key": WRONG }), { appId: "" });
+  });
+  const by = (r: string) => master.filter((e) => e.reason === r).length;
+  assertEquals(by("not_loopback"), MASTER_REFUSALS_PER_WINDOW);
+  assertEquals(by("proxy_headers"), MASTER_REFUSALS_PER_WINDOW);
+  assertEquals(by("wrong_value"), 1);
+});
+
+Deno.test("master audit: a remote client sending a proxy header is not_loopback, not proxy_headers", async () => {
+  const step = extractContext({ configMasterKey: MASTER });
+  const { master } = await captured(() =>
+    step(request({ "X-Parse-Master-Key": MASTER, "X-Real-IP": "x" }, "203.0.113.9"), {
+      appId: "",
+    })
+  );
+  assertEquals(master.length, 1);
+  assertEquals(master[0].reason, "not_loopback");
+});
+
+Deno.test("master audit: an API key with scope * logs api_key.used with its public id, never its secret", async () => {
+  const manager = new ApiKeyManager(new InMemoryStore());
+  const created = await manager.create({
+    appId: "app1",
+    prefix: "sk",
+    env: "live",
+    scopes: ["*"],
+    allowedIps: ["198.51.100.7"],
+    expiresIn: "30d",
+    name: "ops",
+    createdBy: "test",
+  });
+  const narrow = await manager.create({
+    appId: "app1",
+    prefix: "sk",
+    env: "live",
+    scopes: ["data:read"],
+    name: "reader",
+    createdBy: "test",
+  });
+  const step = extractContext({ configMasterKey: MASTER, apiKeyManager: manager, appId: "app1" });
+  const { master, raw } = await captured(async () => {
+    await step(request({ Authorization: `Bearer ${created.plaintext}` }, "198.51.100.7"), {
+      appId: "",
+    });
+    await step(request({ Authorization: `Bearer ${narrow.plaintext}` }, "198.51.100.7"), {
+      appId: "",
+    });
+  });
+  assertEquals(master.length, 1, "only the * key is master access");
+  assertEquals(master[0]["event.action"], "api_key.used");
+  assertEquals(master[0]["key.id"], created.record.id);
+  assertEquals(master[0]["key.env"], "live");
+  assertEquals(master[0]["url.path"], "/schemas/Game");
+  assertEquals(master[0]["client.ip"], "198.51.100.7");
+  for (const l of raw) assert(!l.includes(created.plaintext), "the key's secret is never logged");
+});
+
+Deno.test("master audit: long paths are cut, and escaped characters stay one JSON line", async () => {
+  const step = extractContext({ configMasterKey: MASTER });
+  const long = "/classes/" + "a".repeat(1000);
+  const { master, raw } = await captured(async () => {
+    await step(request({ "X-Parse-Master-Key": MASTER }, undefined, `http://localhost${long}`), {
+      appId: "",
+    });
+    await step(
+      request({ "X-Parse-Master-Key": MASTER }, undefined, 'http://localhost/a%0Ab%22c"d'),
+      { appId: "" },
+    );
+  });
+  assertEquals(master.length, 2);
+  assertEquals(master[0]["url.path"].length, MASTER_AUDIT_FIELD_MAX);
+  assertEquals(master[1]["url.path"], "/a%0Ab%22c%22d");
+  // Each line is one JSON document on one line, whatever the path carries.
+  for (const l of raw.filter((l) => l.includes("zenith.master"))) assert(!l.includes("\n"));
 });
 
 Deno.test("master audit: a Zen-Internal-Token logs internal_token.used with its public claims, never the token", async () => {
