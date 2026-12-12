@@ -27,6 +27,12 @@ export interface ZenithContext {
    * there), so inheriting it is harmless.
    */
   inboundUnverified?: boolean;
+  /**
+   * Set when a function chain started at a function an API key invoked (`POST /functions/:name`, MCP `tools/call`):
+   * that key's scopes, which every `Zen.Cloud.run` of the chain must cover. Triggers, custom routes, LiveQuery and
+   * event handlers never start one, and event handlers never inherit it.
+   */
+  keyChain?: { readonly scopes: readonly string[] };
   /** How many `Zen.Cloud.run` calls deep this code runs. */
   runDepth?: number;
   /** How many `Zen.Events.emit` handlers deep this code runs (core/cloud-events.ts). */

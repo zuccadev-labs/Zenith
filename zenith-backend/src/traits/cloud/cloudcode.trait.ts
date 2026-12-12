@@ -19,6 +19,7 @@ import {
   functionLog,
   invokeCloudFunction,
   ZenAPI,
+  ZenAppRegistry,
   zenithContext,
 } from "../../core/cloud.ts";
 import { ensureIndexes } from "../../core/gates.ts";
@@ -284,7 +285,21 @@ export const CloudCodeTrait = createTraitDescriptor({
         };
         // The second argument is Parse's `response`: callable as `response(code, message)`, with `.error()` and
         // `.success()`. The code is a Parse error code, not an HTTP status.
-        return await invokeCloudFunction(fn, request, name);
+        const keyScopes = context.keyScopes;
+        // A public function starts no chain: it serves an API key as it serves an anonymous caller, helpers included.
+        if (!Array.isArray(keyScopes) || functionAccess(entry.validator) === "public") {
+          return await invokeCloudFunction(fn, request, name);
+        }
+        // An API key invoked this function: the chain it starts keeps the key's scopes, so every Zen.Cloud.run in
+        // it reaches only what the key covers (core/context.ts keyChain). HTTP and MCP both run through here.
+        const store = zenithContext.getStore();
+        return await zenithContext.run(
+          {
+            ...(store ?? { appId: Array.from(ZenAppRegistry.keys())[0] ?? "" }),
+            keyChain: { scopes: keyScopes.map(String) },
+          },
+          () => invokeCloudFunction(fn, request, name),
+        );
       },
 
       beforeSave: (className: string, fn: CloudTriggerHandler, validator?: CloudValidator) => {
@@ -626,6 +641,10 @@ export const CloudCodeTrait = createTraitDescriptor({
               user: ctx?.user,
               master: ctx?.master === true || ctx?.masterKey === true,
               apiKey: !!ctx?.apiKey && !ctx?.user,
+              // With a key (also next to a session), the chain this call starts keeps its scopes.
+              ...(ctx?.apiKey && ctx?.master !== true && ctx?.masterKey !== true
+                ? { keyScopes: ctx.apiKey.scopes ?? [] }
+                : {}),
               ip: ctx?.clientIp,
               ipSource: ctx?.clientIpSource,
               headers: Object.fromEntries(req.headers),
