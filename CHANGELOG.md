@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+## [0.3.15] — 2026-12-13
+
+Also `zen` 0.4.16 (new projects depend on the engine `^0.3.15`) and
+`@zuccadev-labs/zenith-client` 0.5.3.
+
 ### Added
 
 - Two-factor sign-in (TOTP) on top of engine-auth 0.1.9+ (`mfa` in its
