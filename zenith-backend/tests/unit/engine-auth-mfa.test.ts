@@ -187,6 +187,9 @@ Deno.test("mfa: a password-only session is marked without a second factor", asyn
 
 Deno.test("mfa: /account/mfa routes present the session's own access token to engine-auth's /api/mfa", async () => {
   const { engine, call } = setup();
+  // The token engine-auth hands out at login (built from the clock: rebuilding it later can land on another second).
+  const issued = tokens(["pwd"]);
+  engine.answers["/api/login"] = () => Response.json(issued);
   const { body: { sessionToken } } = await call("POST", "/login", { username: "a", password: "x" });
   const at = engine.calls.length;
   engine.answers["/api/mfa"] = () =>
@@ -236,7 +239,7 @@ Deno.test("mfa: /account/mfa routes present the session's own access token to en
   );
   const mine = engine.calls.slice(at).filter((c) => c.path.startsWith("/api/mfa"));
   assertEquals(mine.length, 6);
-  const expected = `Bearer ${tokens(["pwd"]).access_token}`;
+  const expected = `Bearer ${issued.access_token}`;
   for (const c of mine) assertEquals(c.auth, expected, c.path);
   assertEquals(
     engine.calls.some((c) => c.path === "/oauth/token"),
