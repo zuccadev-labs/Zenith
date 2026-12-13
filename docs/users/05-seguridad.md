@@ -31,8 +31,9 @@ petición que manda un token de sesión que no vale (caducado, revocado) no se t
 el código 209, para que el SDK cierre la sesión.
 
 Una sesión que viene de un traspaso con `app` está limitada a esa micro-app: solo llega a sus funciones y sus
-rutas, a `/users/me`, `/sessions/me` y `/logout`; cualquier otra ruta, también las de cuenta y las funciones del
-panel, responde 403 con el código 119
+rutas, a `/users/me`, `/sessions/me` y `/logout`, y a las funciones que compartas con todas en
+`engineAuth.scopedSessionFunctions` (solo de lectura sobre los datos del usuario); cualquier otra ruta, también las de
+cuenta y las demás funciones del panel, responde 403 con el código 119
 ([Una sesión para una sola micro-app](./04-usuarios-y-sesiones.md#una-sesión-para-una-sola-micro-app)).
 
 ### ¿Por qué?

@@ -344,15 +344,16 @@ La sesión que da ese código queda limitada a esa app. El límite se guarda con
 `restricted: true`), no en el cliente: el cliente no puede quitarlo, y la renovación del token de engine-auth lo
 conserva. El canje lo dice en `sessionApp` (en el SDK, `user.sessionApp`), y `GET /users/me` también.
 
-| Una sesión limitada a la app `memory`                                                | Responde        |
-| ------------------------------------------------------------------------------------ | --------------- |
-| Las funciones de `memory` (`POST /functions/<nombre>`, por su prefijo o sus nombres) | Como siempre    |
-| Las rutas de `memory` (sus prefijos `routes`) y sus rutas de entrada                 | Como siempre    |
-| `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`                   | Como siempre    |
-| Las funciones de otra micro-app o de ninguna (las del panel)                         | 403, código 119 |
-| `/classes`, `/batch`, archivos, jobs, MCP, `/admin/*` y cualquier otra ruta          | 403, código 119 |
-| `/account/*`: cambiar contraseña, correo o usuario, y pedir otro código de traspaso  | 403, código 119 |
-| LiveQuery y salas de medios                                                          | No la aceptan   |
+| Una sesión limitada a la app `memory`                                                | Responde              |
+| ------------------------------------------------------------------------------------ | --------------------- |
+| Las funciones de `memory` (`POST /functions/<nombre>`, por su prefijo o sus nombres) | Como siempre          |
+| Las rutas de `memory` (sus prefijos `routes`) y sus rutas de entrada                 | Como siempre          |
+| `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`                   | Como siempre          |
+| Las funciones de `engineAuth.scopedSessionFunctions` (abajo)                         | Como siempre          |
+| Las funciones de otra micro-app o de ninguna (las del panel)                         | 403, código 119       |
+| `/classes`, `/batch`, archivos, jobs, MCP, `/admin/*` y cualquier otra ruta          | 403, código 119       |
+| `/account/*`: cambiar contraseña, correo o usuario, y pedir otro código de traspaso  | 403, código 119       |
+| LiveQuery y salas de medios                                                          | No la aceptan (abajo) |
 
 Zenith comprueba todas las sesiones que lleva la petición (`Authorization`, `X-Parse-Session-Token` y
 `Zen-Session-Token`), no solo la que usa: mandar otra junto a la limitada no abre nada. Si la micro-app deja de estar
@@ -360,6 +361,47 @@ declarada, a la sesión solo le quedan sus propias rutas.
 
 Sin `app` todo sigue como antes: la sesión es completa. Con `handoffRequireApp: true` en `engineAuth`, un código sin
 `app` responde 400, código 142; enciéndelo cuando tus paneles ya lo manden.
+
+#### Funciones que comparten todas las micro-apps
+
+Si las micro-apps necesitan funciones del panel que ninguna app reclama, por ejemplo para saber de qué organizaciones
+es miembro el usuario, nómbralas en `engineAuth.scopedSessionFunctions`. Cualquier sesión limitada a una app puede
+llamarlas, además de las de su app:
+
+```ts
+// zen.config.ts
+engineAuth: {
+  // …
+  handoff: true,
+  scopedSessionFunctions: ["org_mine", "org_get", "org_member_list"],
+},
+```
+
+- **Corren como el usuario:** las comprobaciones de la propia función (pertenencia, roles, `requireUser`) se aplican
+  igual. La lista solo deja pasar la petición.
+- **Pon solo funciones de lectura sobre los datos del propio usuario,** como `org_mine`, `org_get` y
+  `org_member_list` del panel. Una función que cambia algo o que administra (`org_admin_*`) no va en la lista: con
+  ella, cualquier micro-app podría hacerlo en nombre del usuario.
+- **Nombres exactos:** sin espacios ni `*`, de 1 a 128 caracteres, como mucho 100. Una lista que no cumple, o que
+  nombra una función que reclama una micro-app declarada, detiene el arranque: compartir la función de una app se la
+  daría a las sesiones de todas las demás. Si una app declarada después reclama un nombre de la lista, manda la app:
+  solo sus sesiones la llaman.
+- **No cambia nada a una sesión completa**, que ya llega a todo, ni abre rutas: solo `POST /functions/<nombre>`.
+
+Vacía por defecto.
+
+#### LiveQuery con una sesión limitada
+
+LiveQuery no acepta una sesión limitada a una micro-app. Una web que se suscribe puede contar con esta respuesta para
+pasar a consultar periódicamente:
+
+- **`connect` con la sesión** (lo que hace el SDK, que la manda en `connect`): el servidor responde
+  `{"op": "error", "code": 209, "error": "Invalid session token.", "reconnect": false}` y cierra el socket con el
+  código 4001. El SDK pasa el error al evento `error` de cada suscripción y no reconecta.
+- **`subscribe` con la sesión** en un socket abierto sin ella: `{"op": "error", "requestId": <el de la petición>,
+  "code": 209, "error": "Invalid session token.", "reconnect": false}`; el socket sigue abierto.
+- **La sesión en las cabeceras de la petición que abre el socket** (un navegador no puede mandarlas): 403 con el
+  código 119 antes de pasar a WebSocket.
 
 ### Lo que hace engine-auth
 

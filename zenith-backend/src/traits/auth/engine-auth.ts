@@ -74,6 +74,12 @@ export interface EngineAuthConfig {
    * is then limited to one app. Off by default, so existing panels keep working.
    */
   readonly handoffRequireApp?: boolean;
+  /**
+   * Cloud Code functions every session limited to a micro-app may call besides its app's own, such as a panel's
+   * read-only `org_mine`: exact names, none claimed by a micro-app (session-scope.ts). They run as the user, so their
+   * own checks apply. Empty by default.
+   */
+  readonly scopedSessionFunctions?: string[];
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */

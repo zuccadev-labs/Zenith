@@ -679,6 +679,14 @@ Si el panel abre cada micro-app en su propio origen con el
 no puede llamar a las funciones del panel ni a las de otra app, ni pedir otro código, aunque el usuario sea
 administrador en el panel. Sin `app`, la sesión sería completa; `engineAuth.handoffRequireApp: true` lo impide.
 
+Si todas las micro-apps llaman a funciones del panel para saber de qué organizaciones es el usuario (en el panel de
+zucca, `org_mine`, `org_get` y `org_member_list`), nómbralas en `engineAuth.scopedSessionFunctions`. Corren como el
+usuario, así que sus comprobaciones de pertenencia se aplican; pon solo funciones de lectura, nunca las de
+administración
+([Funciones que comparten todas las micro-apps](./04-usuarios-y-sesiones.md#funciones-que-comparten-todas-las-micro-apps)).
+LiveQuery no acepta estas sesiones: una micro-app que se suscribe recibe el error 209 y debe consultar periódicamente
+([LiveQuery con una sesión limitada](./04-usuarios-y-sesiones.md#livequery-con-una-sesión-limitada)).
+
 ## 8. Varias micro-apps en un Zenith
 
 Una micro-app llama a otra con `Zen.Cloud.run`, sin HTTP: la destino recibe el cliente y el principal de la petición

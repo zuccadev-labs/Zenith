@@ -8,6 +8,16 @@
 
 ## Unreleased
 
+### Added
+
+- `engineAuth.scopedSessionFunctions` (default `[]`): Cloud Code functions that
+  every session limited to a micro-app may call besides its app's own, such as a
+  panel's read-only `org_mine`, `org_get` and `org_member_list`. They run as the
+  user, so their own checks apply. Names must be exact (non-empty, no spaces,
+  no `*`, at most 128 characters, at most 100 names) and not claimed by a
+  declared micro-app; a bad list stops the boot. If a micro-app declared later
+  claims a listed name, the app's ownership wins. Full sessions are unaffected.
+
 ## [0.3.13] — 2026-12-13
 
 Also `zen` 0.4.14 (new projects depend on the engine `^0.3.13`) and
