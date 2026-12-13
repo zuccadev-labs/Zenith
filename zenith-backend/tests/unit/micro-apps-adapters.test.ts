@@ -77,7 +77,7 @@ async function idp() {
   return { fetchFn, sign, good, other, fetches: () => fetches };
 }
 
-Deno.test("oidc: a token of the customer's issuer verifies; wrong audience, issuer, signature, expiry, scope and alg do not", async () => {
+Deno.test("oidc: a token of the customer's issuer verifies; wrong audience, issuer, signature, expiry, scope, alg and no subject do not", async () => {
   const p = await idp();
   const v = new OidcVerifier(p.fetchFn);
   const want = { issuer: ISSUER, audience: AUD, scopes: ["memory"] };
@@ -96,6 +96,11 @@ Deno.test("oidc: a token of the customer's issuer verifies; wrong audience, issu
   assertEquals(await reason(p.good, { key: p.other.privateKey }), "bad_signature");
   assertEquals(await reason(p.good, { alg: "HS256" }), "bad_alg");
   assertEquals(await reason(p.good, { alg: "none" }), "bad_alg");
+  // Without a subject every such token would be the same empty identity.
+  const { sub: _sub, ...noSub } = p.good;
+  assertEquals(await reason(noSub), "missing_subject");
+  assertEquals(await reason({ ...p.good, sub: "" }), "missing_subject");
+  assertEquals(await reason({ ...p.good, sub: 42 }), "missing_subject");
   const fetched = p.fetches();
   await v.verify(await p.sign(p.good), want);
   assertEquals(p.fetches(), fetched, "keys are cached");

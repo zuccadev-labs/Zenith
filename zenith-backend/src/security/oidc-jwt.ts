@@ -9,7 +9,9 @@
  *   `kid` refetches at most every 30 seconds.
  * - Algorithms: RS256, PS256 and ES256. `none`, HS* and anything else are refused.
  * - Claims: `iss` equal to the issuer, `aud` containing the expected audience, `exp` in the future and `nbf` (if
- *   any) in the past, with 60 seconds of leeway; and every required scope in `scope`/`scp`.
+ *   any) in the past, with 60 seconds of leeway; a non-empty `sub` (RFC 9068: the principal is who the token is
+ *   about, so tokens without one would all share the same empty identity); and every required scope in
+ *   `scope`/`scp`.
  */
 import { decodeBase64Url } from "@std/encoding/base64url";
 
@@ -153,6 +155,9 @@ export class OidcVerifier {
     }
     const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     if (!aud.includes(want.audience)) return { ok: false, reason: "wrong_audience" };
+    if (typeof claims.sub !== "string" || claims.sub.trim() === "") {
+      return { ok: false, reason: "missing_subject" };
+    }
     const scopes = typeof claims.scope === "string"
       ? claims.scope.split(/\s+/).filter(Boolean)
       : Array.isArray(claims.scp)

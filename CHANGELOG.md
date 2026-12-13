@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Security
+
+- A customer's identity-provider token without a `sub` claim is refused (401). Before,
+  every such token became the same OAuth principal with an empty `sub`, so code keyed on
+  `req.principal.sub` would mix different people's data.
+
 ### Fixed
 
 - Tenant invitations: when two accepts of the same invitation race, the loser always gets

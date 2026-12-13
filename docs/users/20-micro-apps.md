@@ -568,7 +568,7 @@ zen tenants oauth --id acme --issuer https://login.acme.com/realms/acme --scopes
 
 La URL MCP de ese cliente es `https://api.example.com/t/acme/mcp`. Sin token responde 401 y dice dónde iniciar
 sesión (`resource_metadata`, RFC 9728). Zenith comprueba la firma con las claves que publica el proveedor, el
-emisor, la audiencia (por defecto, esa URL), la caducidad y los scopes.
+emisor, la audiencia (por defecto, esa URL), la caducidad, que traiga `sub` (quién es) y los scopes.
 
 Tu función recibe al empleado en `req.principal`:
 
