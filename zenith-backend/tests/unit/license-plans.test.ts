@@ -840,3 +840,45 @@ Deno.test("review (M1): the real memory app (no limitsSchema, no feature keys): 
   }
   assertEquals(l.limits.feature_snapshots, 1, "the per-license feature grant stays");
 });
+
+Deno.test("a feature flag is never a lift, null included; the rule is exported from the package", async () => {
+  defineRich();
+  const pkg = await import("../../src/mod.ts");
+  assertEquals(pkg.grantsUnlimited, grantsUnlimited);
+  assertEquals(typeof pkg.isCapKey, "function");
+  assertEquals(pkg.UNDECLARED_LIMIT_CEILING, 1_000_000_000);
+  assert(pkg.FEATURE_KEY.test("feature_snapshots"));
+  const memory = MICRO_APPS.get("memory");
+  const onPro = {
+    app: "memory",
+    plan: "pro",
+    status: "active" as const,
+    limits: { feature_snapshots: 1 },
+  };
+  for (const v of [null, 0, 1, 1e12, true]) {
+    assertEquals(
+      grantsUnlimited({ limits: { feature_snapshots: v } }, onPro, memory),
+      false,
+      String(v),
+    );
+    assertEquals(
+      grantsUnlimited({ plan: "starter", limits: { feature_offlineSync: v } }, null, memory),
+      false,
+    );
+  }
+  // A cap set to null still is.
+  assertEquals(
+    grantsUnlimited({ limits: { feature_snapshots: null, maxKeys: null } }, onPro, memory),
+    true,
+  );
+  // The route takes a flag set to null.
+  const e = await engine();
+  await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme" });
+  const r = await logged(() =>
+    e.call("POST", "/licenses", {
+      ...MASTER,
+      body: { tenantId: "acme", app: "memory", plan: "pro", limits: { feature_snapshots: null } },
+    })
+  );
+  assertEquals(r.value.status, 201);
+});

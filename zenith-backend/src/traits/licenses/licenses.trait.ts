@@ -147,13 +147,19 @@ function planTop(app: MicroApp | undefined, plan: string | undefined, key: strin
  *
  * The limits checked are the ones the license ends with: the change's `limits` (they replace the license's), else
  * the license's. A revoked or expired license that the change brings back (status or dates) keeps nothing lifted:
- * everything it ends with counts as new.
+ * everything it ends with counts as new. A feature flag (`feature_*`) is never a lift, whatever its value.
+ *
+ * Exported from the package so an engine that writes `_License` itself applies the same rule.
+ *
+ * @example
+ * import { grantsUnlimited } from "@zuccadev-labs/zenith";
+ * if (grantsUnlimited(change, current, Zen.Apps.get(app)) && !isSuperadmin) throw new Zen.Error(119, "plans:manage");
  */
 export function grantsUnlimited(
   b: unknown,
   existing?: Partial<License> | null,
   app?: MicroApp,
-  now = Date.now(),
+  now: number = Date.now(),
 ): boolean {
   if (!b || typeof b !== "object") return false;
   const body = b as Record<string, unknown> & {
@@ -178,6 +184,8 @@ export function grantsUnlimited(
     ? body.limits as Record<string, unknown>
     : (existing?.limits ?? {});
   return Object.entries(limits).some(([k, v]) => {
+    // A feature flag is never a cap, so never a lift, whatever its value (null included).
+    if (FEATURE_KEY.test(k) || k.startsWith("feature_")) return false;
     if (v === null) return had?.limits?.[k] !== null;
     if (typeof v !== "number" || !isCapKey(appDef, k)) return false;
     if (v <= planTop(appDef, plan, k)) return false;
