@@ -283,6 +283,30 @@ Deno.test("tenant invitations: only the invited user, with that email verified, 
   assertEquals(r.status, 404, "acme's invitation is not globex's");
 });
 
+Deno.test("tenant invitations: accepts at the same time get one 200 and 404s; an existing member gets 409", async () => {
+  MICRO_APPS.clear();
+  const e = await engine();
+  const admin = await e.key("acme", ["tenant:admin"]);
+  await e.db.update("_User", "eve", { emailVerified: true });
+  const invite = async () =>
+    (await e.call("POST", "/t/acme/members", { key: admin, body: { email: "eve@x.test" } })).body
+      .invitationId;
+  const accept = (id: string) =>
+    e.call("POST", `/zen/tenant-invitations/${id}/accept`, session("eve"));
+
+  // The losers of the race always find the invitation used, never "already a member".
+  const inv = await invite();
+  const answers = await Promise.all([accept(inv), accept(inv), accept(inv), accept(inv)]);
+  assertEquals(answers.map((r) => r.status).sort(), [200, 404, 404, 404]);
+  assertEquals(await e.traits.tenant.memberRole("acme", "eve"), "member");
+
+  // Already in: 409, and the invitation stays pending (nothing was taken).
+  const again = await invite();
+  const r = await accept(again);
+  assertEquals([r.status, r.body.code], [409, 137]);
+  assertEquals((await e.db.read("_TenantInvitation", again)).status, "pending");
+});
+
 Deno.test("tenant invitations: capped per customer (pending, and per hour)", async () => {
   MICRO_APPS.clear();
   const e = await engine();
