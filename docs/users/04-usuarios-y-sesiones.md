@@ -287,7 +287,8 @@ addEventListener("message", async (event) => {
 // En la web con sesión (app.example.com)
 addEventListener("message", async (event) => {
   if (event.origin !== "https://admin.example.net" || event.data?.type !== "handoff-request") return;
-  const { code } = await ZenithUser.handoff(event.data.codeChallenge);
+  // `app`: la micro-app que abre esa web; la sesión nueva queda limitada a ella (abajo)
+  const { code } = await ZenithUser.handoff(event.data.codeChallenge, { app: "memory" });
   (event.source as Window).postMessage({ code, state: event.data.state }, event.origin);
 });
 ```
@@ -316,7 +317,8 @@ evitan además que la web que recibe acepte un código que no pidió.
 - **Sin un reto válido** (`codeChallenge` S256 de 43 caracteres), `POST /account/handoff` responde 400, código 142.
 - **Solo una sesión de Parse** pide códigos: un token `Bearer` de otro servicio recibe 209.
 - **Cada traspaso deja una línea en el log de Zenith:** `[handoff] audit: session handed off user=… parentSid=…
-  ip=…`. engine-auth escribe la suya (`sign-in kind=handoff`), pero no guarda una tabla de auditoría.
+  ip=…`, con `app=…` al final si el código nombraba una micro-app. engine-auth escribe la suya
+  (`sign-in kind=handoff`), pero no guarda una tabla de auditoría.
 
 Está apagado por defecto: las dos rutas responden 501 hasta que lo enciendes con `handoff: true` dentro de
 `engineAuth`, junto a `accountSocket`. Necesita engine-auth 0.1.6 o posterior.
@@ -327,8 +329,37 @@ engineAuth: {
   // …
   accountSocket: "/run/engine-auth/account.sock",
   handoff: true,
+  handoffRequireApp: true, // recomendado: todo código nombra la micro-app que lo canjea
 },
 ```
+
+### Una sesión para una sola micro-app
+
+Sin más, la sesión que recibe la otra web puede todo lo que puede el usuario, también las funciones de Cloud Code del
+panel que pidió el código. Si la web que recibe es una [micro-app](./20-micro-apps.md), el panel nombra cuál en
+`POST /account/handoff`: `{"codeChallenge": "…", "app": "memory"}` (en el SDK, `ZenithUser.handoff(reto, { app })`).
+`app` es el `id` de una micro-app declarada con `Zen.Apps.define`; otro valor responde 400, código 142.
+
+La sesión que da ese código queda limitada a esa app. El límite se guarda con la sesión en `_Session` (`app`, y
+`restricted: true`), no en el cliente: el cliente no puede quitarlo, y la renovación del token de engine-auth lo
+conserva. El canje lo dice en `sessionApp` (en el SDK, `user.sessionApp`), y `GET /users/me` también.
+
+| Una sesión limitada a la app `memory`                                                | Responde        |
+| ------------------------------------------------------------------------------------ | --------------- |
+| Las funciones de `memory` (`POST /functions/<nombre>`, por su prefijo o sus nombres) | Como siempre    |
+| Las rutas de `memory` (sus prefijos `routes`) y sus rutas de entrada                 | Como siempre    |
+| `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`                   | Como siempre    |
+| Las funciones de otra micro-app o de ninguna (las del panel)                         | 403, código 119 |
+| `/classes`, `/batch`, archivos, jobs, MCP, `/admin/*` y cualquier otra ruta          | 403, código 119 |
+| `/account/*`: cambiar contraseña, correo o usuario, y pedir otro código de traspaso  | 403, código 119 |
+| LiveQuery y salas de medios                                                          | No la aceptan   |
+
+Zenith comprueba todas las sesiones que lleva la petición (`Authorization`, `X-Parse-Session-Token` y
+`Zen-Session-Token`), no solo la que usa: mandar otra junto a la limitada no abre nada. Si la micro-app deja de estar
+declarada, a la sesión solo le quedan sus propias rutas.
+
+Sin `app` todo sigue como antes: la sesión es completa. Con `handoffRequireApp: true` en `engineAuth`, un código sin
+`app` responde 400, código 142; enciéndelo cuando tus paneles ya lo manden.
 
 ### Lo que hace engine-auth
 
@@ -393,6 +424,7 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 | Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
 | La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
 | `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
+| Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119              |
 
 `verifyEmail(token)` con un solo argumento y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código
 que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar

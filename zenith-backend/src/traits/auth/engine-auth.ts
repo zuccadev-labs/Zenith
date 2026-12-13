@@ -69,6 +69,11 @@ export interface EngineAuthConfig {
    * `accountSocket` and an engine-auth that offers `account/session-issue`; off (501) by default.
    */
   readonly handoff?: boolean;
+  /**
+   * Refuse a handoff code that does not name a micro-app (`app` in `POST /account/handoff`): every handed-off session
+   * is then limited to one app. Off by default, so existing panels keep working.
+   */
+  readonly handoffRequireApp?: boolean;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -103,6 +108,11 @@ export interface Identity {
   readonly actor?: string;
   /** `session` (Parse handle) or `bearer` (an access token presented directly). */
   readonly via: "session" | "bearer";
+  /**
+   * The micro-app a handed-off session is limited to (`_Session.app`, session-scope.ts). Stored with the session,
+   * never taken from the client.
+   */
+  readonly app?: string;
 }
 
 /** Parse Server error: `{code, error}` with an HTTP status. */
@@ -134,6 +144,15 @@ export const P = {
   REQUEST_LIMIT_EXCEEDED: 155,
   INVALID_SESSION_TOKEN: 209,
 } as const;
+
+/** The answer to a session limited to the micro-app `app` (session-scope.ts) outside that app: 403, code 119. */
+export function scopedSessionRefusal(app: string): ParseError {
+  return new ParseError(
+    P.OPERATION_FORBIDDEN,
+    `This session is limited to the micro-app ${app}; it cannot reach this route.`,
+    403,
+  );
+}
 
 const SESSIONS = "_Session";
 const USERS = "_User";
@@ -235,6 +254,8 @@ type SessionDoc = {
   leaseUntil: number;
   expiresAt: number;
   installationId?: string;
+  /** The micro-app this session is limited to (a handoff with `app`); absent for a full session. */
+  app?: string;
   createdWith: { action: string; authProvider: string };
 };
 
@@ -412,7 +433,11 @@ export class EngineAuthFacade {
     const id = await this.verifySession(token);
     if (!id) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     const profile = await this.#ensureProfile(id.sub, {});
-    return { ...this.#public(profile), ...(id.via === "session" ? { sessionToken: token } : {}) };
+    return {
+      ...this.#public(profile),
+      ...(id.via === "session" ? { sessionToken: token } : {}),
+      ...(id.app ? { sessionApp: id.app } : {}),
+    };
   }
 
   /**
@@ -431,7 +456,8 @@ export class EngineAuthFacade {
       sessionToken: token,
       user: d.user,
       createdWith: d.createdWith,
-      restricted: false,
+      // Parse's flag for a session that cannot do everything its user can: one limited to a micro-app.
+      restricted: !!d.app,
       expiresAt: { __type: "Date", iso: new Date(d.expiresAt).toISOString() },
       ...(d.installationId ? { installationId: d.installationId } : {}),
       ...(d.createdAt ? { createdAt: d.createdAt } : {}),
@@ -463,8 +489,24 @@ export class EngineAuthFacade {
     }
     const id = await this.#verifyHandle(token);
     if (!id) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    // A session limited to a micro-app never changes the account nor hands off (session-scope.ts): checked here
+    // too, since these routes read the token themselves.
+    if (id.app) throw scopedSessionRefusal(id.app);
     const doc = await this.#session(await sha256(token));
     return { userId: id.sub, ...(doc?.sid ? { sid: doc.sid } : {}) };
+  }
+
+  /**
+   * The micro-app the Parse session handle `token` is limited to, if any: from this instance's cache or `_Session`.
+   * No refresh and no side effect; `undefined` for anything that is not a live scoped handle.
+   */
+  async sessionApp(token: string): Promise<string | undefined> {
+    if (typeof token !== "string" || !HANDLE.test(token)) return undefined;
+    const hash = await sha256(token);
+    const hit = this.#cache.get(hash);
+    if (hit && hit.until > Date.now()) return hit.id.app;
+    const doc = await this.#session(hash);
+    return typeof doc?.app === "string" && doc.app ? doc.app : undefined;
   }
 
   /**
@@ -506,6 +548,7 @@ export class EngineAuthFacade {
     parentSid: string,
     minter: SessionMinter,
     installationId?: string,
+    app?: string,
   ): Promise<Record<string, unknown>> {
     if (!parentSid) {
       throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
@@ -536,8 +579,8 @@ export class EngineAuthFacade {
         );
       }
       const profile = await this.#ensureProfile(id.sub, {});
-      const sessionToken = await this.#createSession(id, tokens, "handoff", installationId);
-      return { ...this.#public(profile), sessionToken };
+      const sessionToken = await this.#createSession(id, tokens, "handoff", installationId, app);
+      return { ...this.#public(profile), sessionToken, ...(app ? { sessionApp: app } : {}) };
     } catch (e) {
       await this.#form("/oauth/revoke", {
         token: tokens.refresh_token,
@@ -580,6 +623,7 @@ export class EngineAuthFacade {
     t: Tokens,
     action: string,
     installationId?: string,
+    app?: string,
   ): Promise<string> {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
@@ -600,8 +644,9 @@ export class EngineAuthFacade {
         action,
         authProvider: this.#cfg.provider === "local" ? "password" : this.#cfg.provider,
       },
-      restricted: false,
+      restricted: !!app,
       ...(installationId ? { installationId } : {}),
+      ...(app ? { app } : {}),
     });
     return token;
   }
@@ -619,6 +664,7 @@ export class EngineAuthFacade {
       clientId: d.clientId ?? "",
       sessionId: d.sid,
       via: "session",
+      ...(typeof d.app === "string" && d.app ? { app: d.app } : {}),
     };
   }
 
@@ -1322,7 +1368,7 @@ export function userRoutes(
       _openapi: {
         summary: "Pide un código de un solo uso para pasar la sesión a otra web",
         description:
-          "Con la sesión de Parse y {codeChallenge} (S256 del codeVerifier de la web que recibe). Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Sin engineAuth.handoff, 501.",
+          "Con la sesión de Parse y {codeChallenge} (S256 del codeVerifier de la web que recibe) y, opcional, {app}: una micro-app declarada, a la que queda limitada la sesión nueva (desconocida, 142). Responde {code, expiresIn}: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Una sesión limitada a una app recibe 403 (119). Sin engineAuth.handoff, 501.",
       },
       handler: withHandoff(
         handoff,
@@ -1336,7 +1382,7 @@ export function userRoutes(
       _openapi: {
         summary: "Canjea un código de traspaso por una sesión nueva",
         description:
-          "{code, codeVerifier}. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.",
+          "{code, codeVerifier}. Responde como POST /login (el usuario y un sessionToken nuevo; con sessionApp si el código nombraba una app). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.",
       },
       handler: withHandoff(
         handoff,

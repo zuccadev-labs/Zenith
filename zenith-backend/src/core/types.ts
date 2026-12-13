@@ -449,6 +449,8 @@ export interface ZenithAuthContext {
   readonly actor?: string;
   /** `session` (Parse session token) or `bearer` (access token presented directly). */
   readonly via?: "session" | "bearer";
+  /** The micro-app a handed-off session is limited to (traits/auth/session-scope.ts); absent for a full session. */
+  readonly app?: string;
 }
 
 // ─── Operaciones CRUD ─────────────────────────────────────────────────────────

@@ -49,7 +49,7 @@ curl -X POST "http://localhost:1337/account/email" \
 
 **Acceso:** pública, sin credenciales.
 
-Con la sesión de Parse y `{codeChallenge}` (S256 del codeVerifier de la web que recibe). Responde `{code, expiresIn}`: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Sin engineAuth.handoff, 501.
+Con la sesión de Parse y `{codeChallenge}` (S256 del codeVerifier de la web que recibe) y, opcional, `{app}`: una micro-app declarada, a la que queda limitada la sesión nueva (desconocida, 142). Responde `{code, expiresIn}`: 60 s, un solo uso, ligado al usuario, a esta sesión y al reto. Una sesión limitada a una app recibe 403 (119). Sin engineAuth.handoff, 501.
 
 La especificación no describe el cuerpo.
 
@@ -69,7 +69,7 @@ curl -X POST "http://localhost:1337/account/handoff" \
 
 **Acceso:** pública, sin credenciales.
 
-`{code, codeVerifier}`. Responde como POST /login (el usuario y un sessionToken nuevo). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.
+`{code, codeVerifier}`. Responde como POST /login (el usuario y un sessionToken nuevo; con sessionApp si el código nombraba una app). Un código erróneo, caducado o usado, o un codeVerifier que no corresponde, responde 101.
 
 La especificación no describe el cuerpo.
 
