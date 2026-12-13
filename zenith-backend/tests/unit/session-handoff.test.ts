@@ -24,7 +24,9 @@ import { MICRO_APPS, ZenApps } from "../../src/core/micro-apps.ts";
 import { ZenithRouter } from "../../src/core/router.ts";
 import { resolveAuthentication } from "../../src/core/pipeline.ts";
 import { sessionAuthenticator } from "../../src/core/ws.ts";
-import { sessionScopeGate } from "../../src/traits/auth/session-scope.ts";
+import { sessionScopeGate, sharedFunctionList } from "../../src/traits/auth/session-scope.ts";
+import { createLiveQueryServer } from "../../src/traits/realtime/livequery.ts";
+import { serve, wsClient } from "../integration/_ws.ts";
 
 type Row = Record<string, any>;
 
@@ -538,11 +540,11 @@ async function scopedSession(h: SessionHandoff, origin: string, app = "memory") 
  * The real router with the session-scope gate, the user routes, a `/functions/:functionName` that runs anything,
  * `/classes/:className` and an app route; the context comes from the real pipeline step, as on the server.
  */
-function scopedServer(f: EngineAuthFacade, h: SessionHandoff) {
+function scopedServer(f: EngineAuthFacade, h: SessionHandoff, shared: string[] = []) {
   const router = new ZenithRouter(
     undefined,
     undefined,
-    () => [sessionScopeGate((t) => f.sessionApp(t))],
+    () => [sessionScopeGate((t) => f.sessionApp(t), () => new Set(shared))],
   );
   for (const r of userRoutes(() => f, () => null, () => h)) {
     router.on(r.method, r.path, r.handler, r.access);
@@ -717,4 +719,151 @@ Deno.test("user-manager publishes the session-scope gate before the tenant gate"
   const gate = caps["session-scope-gate"];
   assertEquals(gate.order, 5);
   assertEquals(typeof gate.before, "function");
+});
+
+// ─── Functions shared with every scoped session (engineAuth.scopedSessionFunctions) ──
+
+Deno.test("scoped handoff: a shared function is open to every scoped session; others stay closed", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const origin = await signIn();
+  const memory = (await scopedSession(h, origin, "memory")).token;
+  const crm = (await scopedSession(h, origin, "crm")).token;
+  const call = scopedServer(f, h, ["org_mine", "org_get", "org_member_list"]);
+  for (const token of [memory, crm]) {
+    const as = { "X-Parse-Session-Token": token };
+    for (const fn of ["org_mine", "org_get", "org_member_list"]) {
+      const r = await call("POST", `/functions/${fn}`, as, {});
+      // It runs as the user: the function's own membership checks see who calls.
+      assertEquals([r.status, r.body.user], [200, "u1"], fn);
+    }
+    // Not listed: still the panel's own Cloud Code.
+    const admin = await call("POST", "/functions/org_admin_members", as, {});
+    assertEquals([admin.status, admin.body.code], [403, 119]);
+  }
+  // The list never hands one app's function to another app's session.
+  assertEquals(
+    (await call("POST", "/functions/crm_list", { "X-Parse-Session-Token": memory }, {})).status,
+    403,
+  );
+  // Nor does it widen a full session (it already reaches everything) or change what it reaches.
+  const panel = { "X-Parse-Session-Token": origin };
+  assertEquals((await call("POST", "/functions/org_admin_members", panel, {})).status, 200);
+  assertEquals((await call("POST", "/functions/org_mine", panel, {})).status, 200);
+  assertEquals((await call("GET", "/classes/Org", panel)).status, 200);
+  // The list opens functions only: a route with the same name stays closed.
+  assertEquals(
+    (await call("GET", "/classes/org_mine", { "X-Parse-Session-Token": memory })).status,
+    403,
+  );
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: an app declared later that claims a shared name takes it back", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const origin = await signIn();
+  const memory = (await scopedSession(h, origin, "memory")).token;
+  const call = scopedServer(f, h, ["org_mine"]);
+  const as = { "X-Parse-Session-Token": memory };
+  assertEquals((await call("POST", "/functions/org_mine", as, {})).status, 200);
+  ZenApps.define({ id: "orgs", functions: "org_" });
+  assertEquals((await call("POST", "/functions/org_mine", as, {})).status, 403);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scopedSessionFunctions: exact names, none of a micro-app's; a bad list throws", () => {
+  declareApps();
+  assertEquals(sharedFunctionList(undefined), []);
+  assertEquals(sharedFunctionList([]), []);
+  assertEquals(sharedFunctionList(["org_mine", "org_get", "org_mine"]), ["org_mine", "org_get"]);
+  for (
+    const bad of [
+      "org_mine",
+      {},
+      [""],
+      [7],
+      [null],
+      ["org *"],
+      ["org_*"],
+      ["a".repeat(129)],
+      Array.from({ length: 101 }, (_, i) => `f${i}`),
+      ["memory_search"], // the memory app claims the prefix memory_
+      ["crm_list"], // the crm app lists it
+    ]
+  ) {
+    let threw = false;
+    try {
+      sharedFunctionList(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, JSON.stringify(bad).slice(0, 60));
+  }
+  // The user-manager's own entry point checks the same way.
+  // deno-lint-ignore no-explicit-any
+  const caps = (UserManagementTrait as any).create({ traits: { "database-crud": memCrud().crud } });
+  caps["user-manager"].configureSessionScope({ sharedFunctions: ["org_mine"] });
+  let threw = false;
+  try {
+    caps["user-manager"].configureSessionScope({ sharedFunctions: ["memory_x"] });
+  } catch {
+    threw = true;
+  }
+  assert(threw);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: LiveQuery answers a scoped session's connect with error 209 and closes 4001", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const origin = await signIn();
+  const { token } = await scopedSession(h, origin);
+  const lq = createLiveQueryServer({
+    schema: { resolve: async (c) => ({ className: c }) },
+    authenticate: sessionAuthenticator({ verifySession: (t: string) => f.verifySession(t) }),
+    runTrigger: async () => ({ ran: false }),
+    log: () => {},
+  });
+  const srv = serve((req) =>
+    lq.handleUpgrade(req, { appId: "app", clientIp: "203.0.113.9" } as any)
+  );
+  try {
+    // connect with the scoped session: the error frame, then the socket closes.
+    const c = await wsClient(srv.url("/livequery"));
+    c.send({ op: "connect", applicationId: "app", sessionToken: token });
+    const err = await c.next();
+    assertEquals(
+      [err.op, err.code, err.error, err.reconnect],
+      ["error", 209, "Invalid session token.", false],
+    );
+    assertEquals((await c.closed).code, 4001);
+
+    // connect without a session, then subscribe with the scoped one: the error names the request.
+    const d = await wsClient(srv.url("/livequery"));
+    d.send({ op: "connect", applicationId: "app" });
+    assertEquals((await d.next()).op, "connected");
+    d.send({
+      op: "subscribe",
+      requestId: 7,
+      query: { className: "Board", where: {} },
+      sessionToken: token,
+    });
+    const sub = await d.next();
+    assertEquals(
+      [sub.op, sub.requestId, sub.code, sub.error],
+      ["error", 7, 209, "Invalid session token."],
+    );
+    await d.close();
+
+    // The panel's full session subscribes as before.
+    const e = await wsClient(srv.url("/livequery"));
+    e.send({ op: "connect", applicationId: "app", sessionToken: origin });
+    assertEquals((await e.next()).op, "connected");
+    await e.close();
+  } finally {
+    lq.closeAll();
+    await srv.server.shutdown();
+    MICRO_APPS.clear();
+  }
 });

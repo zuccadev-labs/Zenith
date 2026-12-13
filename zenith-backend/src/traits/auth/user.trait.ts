@@ -15,7 +15,7 @@ import {
 import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
-import { sessionScopeGate } from "./session-scope.ts";
+import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -48,6 +48,8 @@ export const UserManagementTrait = createTraitDescriptor({
     let facade: EngineAuthFacade | null = null;
     let account: AccountFlows | null = null;
     let handoff: SessionHandoff | null = null;
+    /** Functions every session limited to a micro-app may call (`engineAuth.scopedSessionFunctions`). */
+    let sharedFunctions: ReadonlySet<string> = new Set();
 
     const current = (): EngineAuthFacade => {
       if (!facade) throw new Error(NOT_CONFIGURED);
@@ -87,6 +89,13 @@ export const UserManagementTrait = createTraitDescriptor({
         });
       },
       isHandoffConfigured: () => handoff !== null,
+      /**
+       * The Cloud Code functions every session limited to a micro-app may call besides its app's own
+       * (`engineAuth.scopedSessionFunctions`, session-scope.ts). Throws on a bad list, so the boot stops.
+       */
+      configureSessionScope: (opts: { sharedFunctions?: unknown } = {}) => {
+        sharedFunctions = new Set(sharedFunctionList(opts.sharedFunctions));
+      },
       /** Opens engine-auth's token verifier now (production boot: a missing library stops the server). */
       loadVerifier: () => current().loadVerifier(),
       /**
@@ -150,8 +159,9 @@ export const UserManagementTrait = createTraitDescriptor({
       "user-manager": manager,
       authentication,
       // Sessions limited to one micro-app (a handoff with `app`) reach only that app (session-scope.ts).
-      "session-scope-gate": sessionScopeGate((token) =>
-        facade ? facade.sessionApp(token) : Promise.resolve(undefined)
+      "session-scope-gate": sessionScopeGate(
+        (token) => facade ? facade.sessionApp(token) : Promise.resolve(undefined),
+        () => sharedFunctions,
       ),
     };
   },

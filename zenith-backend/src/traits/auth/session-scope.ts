@@ -9,7 +9,10 @@
  *
  * - the Cloud Code functions of its app (`/functions/:name`, by the app's `functions` prefix or names);
  * - the routes of its app (its `routes` prefixes, or an inbound route of the app);
- * - its own session: `GET /users/me`, `GET /sessions/me`, `POST /logout`, and `GET /health`.
+ * - its own session: `GET /users/me`, `GET /sessions/me`, `POST /logout`, and `GET /health`;
+ * - the functions the deployment shares with every scoped session (`engineAuth.scopedSessionFunctions`), such as a
+ *   panel's read-only `org_mine`: they run as the user, so their own checks apply. A name a micro-app claims is never
+ *   shared: the boot refuses it, and if an app claims it later, ownership wins.
  *
  * Everything else answers 403 with Parse code 119, as an API key outside its scopes does: other apps' functions, the
  * functions no app claims (a panel's own Cloud Code), `/classes`, `/batch`, files, jobs, MCP, and every account
@@ -34,15 +37,54 @@ const SESSION_ROUTES = new Set([
   "GET /health",
 ]);
 
-/** Whether a session limited to `app` may make the request `g`. */
-export function scopedRouteAllowed(app: string, g: GateContext): boolean {
+/** No whitespace, no wildcard: one exact Cloud Code function name. */
+const SHARED_NAME = /^[^\s*]{1,128}$/;
+
+/**
+ * Checks `engineAuth.scopedSessionFunctions`: a list of exact Cloud Code function names (non-empty, no spaces, no
+ * `*`, at most 128 characters, at most 100 names), none claimed by a declared micro-app (sharing an app's function
+ * would hand it to every other app's sessions). Returns the names; throws on anything else, so the boot stops.
+ */
+export function sharedFunctionList(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const where = "engineAuth.scopedSessionFunctions";
+  if (!Array.isArray(value)) throw new Error(`${where} must be a list of function names.`);
+  if (value.length > 100) throw new Error(`${where}: at most 100 names.`);
+  for (const name of value) {
+    if (typeof name !== "string" || !SHARED_NAME.test(name)) {
+      throw new Error(
+        `${where}: ${JSON.stringify(name)} is not a function name (non-empty, no spaces, no *).`,
+      );
+    }
+    const owner = appOfFunction(name);
+    if (owner) {
+      throw new Error(
+        `${where}: ${name} belongs to the micro-app ${owner.id}; an app's function is never shared.`,
+      );
+    }
+  }
+  return [...new Set(value as string[])];
+}
+
+/**
+ * Whether a session limited to `app` may make the request `g`. `shared` are the functions every scoped session may
+ * call (`engineAuth.scopedSessionFunctions`).
+ */
+export function scopedRouteAllowed(
+  app: string,
+  g: GateContext,
+  shared: ReadonlySet<string> = new Set(),
+): boolean {
   if (SESSION_ROUTES.has(`${g.route.method} ${g.route.path}`)) return true;
   // An app that is no longer declared owns nothing: only the session routes above.
   if (!MICRO_APPS.has(app)) return false;
   if (g.route.app) return g.route.app === app;
   if (g.functionName !== undefined) {
-    return g.route.path === "/functions/:functionName" &&
-      appOfFunction(g.functionName)?.id === app;
+    if (g.route.path !== "/functions/:functionName") return false;
+    const owner = appOfFunction(g.functionName);
+    // A shared function no app claims (an app declared after the boot that claims it takes it back).
+    if (!owner) return shared.has(g.functionName);
+    return owner.id === app;
   }
   return appOfPath(new URL(g.req.url).pathname)?.id === app;
 }
@@ -70,6 +112,7 @@ function presentedHandles(req: Request, ctx: { sessionToken?: unknown }): string
  */
 export function sessionScopeGate(
   sessionApp: (token: string) => Promise<string | undefined>,
+  shared: () => ReadonlySet<string> = () => new Set(),
 ): RequestGate {
   return {
     order: 5,
@@ -89,7 +132,7 @@ export function sessionScopeGate(
         if (app) apps.add(app);
       }
       for (const app of apps) {
-        if (!scopedRouteAllowed(app, g)) {
+        if (!scopedRouteAllowed(app, g, shared())) {
           return new Response(
             JSON.stringify({
               code: P.OPERATION_FORBIDDEN,

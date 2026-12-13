@@ -609,6 +609,18 @@ export async function createZenithApp(
           "[ZenithBoot] ⚠️ engineAuth.handoff needs engineAuth.accountSocket: /account/handoff answers 501.",
         );
       }
+      // Functions every session limited to a micro-app may call besides its app's own (a bad list stops the boot).
+      const scope = userManager as unknown as {
+        configureSessionScope?: (o: { sharedFunctions?: unknown }) => void;
+      };
+      scope.configureSessionScope?.({ sharedFunctions: config.engineAuth.scopedSessionFunctions });
+      if (config.engineAuth.scopedSessionFunctions?.length) {
+        console.log(
+          `[ZenithBoot] functions shared with app-scoped sessions: ${
+            config.engineAuth.scopedSessionFunctions.join(", ")
+          }`,
+        );
+      }
       // The token verifier loads on first use; production opens it now so a missing libzutool_auth stops the boot.
       if (isProductionMode()) hm.loadVerifier?.();
       if (mail) {
