@@ -267,7 +267,7 @@ export const TenantTrait = createTraitDescriptor({
       return {
         kind: "oauth",
         tenantId: tenant.tenantId,
-        sub: String(r.claims.sub ?? ""),
+        sub: r.claims.sub as string,
         groups: claimList(r.claims, o.claims?.teams ?? "groups"),
         roles: claimList(r.claims, o.claims?.roles ?? "roles"),
         scopes: r.scopes,
