@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.14] — 2026-12-13
+
+Also `zen` 0.4.15 (new projects depend on the engine `^0.3.14`).
+
 ### Added
 
 - `engineAuth.scopedSessionFunctions` (default `[]`): Cloud Code functions that
