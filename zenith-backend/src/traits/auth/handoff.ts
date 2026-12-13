@@ -82,8 +82,10 @@ export interface HandoffSessions {
   sessionOwner(token: string): Promise<{ userId: string; sid?: string; tokenHash: string }>;
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
   sessionAlive(tokenHash: string, userId: string): Promise<boolean>;
-  /** A new Parse session for `userId` minted by engine-auth: the profile plus `sessionToken`, as `/login`. */
-  /** With `app`, the session is limited to that micro-app (session-scope.ts) and answers `sessionApp`. */
+  /**
+   * A new Parse session for `userId` minted by engine-auth: the profile plus `sessionToken`, as `/login`. With
+   * `app`, the session is limited to that micro-app (session-scope.ts) and the answer carries `sessionApp`.
+   */
   mintSession(
     userId: string,
     parentSid: string,
