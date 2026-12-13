@@ -49,11 +49,13 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | La URL de un archivo vale para siempre              | Es firmada, caduca en una hora y se renueva al leer    |
 | Un archivo lo lee quien tenga su URL                | Solo quien sube, salvo `files.publicRead` o su ACL     |
 | Cambiar la contraseña con `PUT /users/<id>`         | Responde 501: la contraseña está en engine-auth        |
+| El registro (`POST /users`) cabe en un `/batch`     | Se manda solo: dentro de un lote responde 119          |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
 los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) para las respuestas;
 [Cloud Code](./07-cloud-code.md) para las funciones; [Usuarios y sesiones](./04-usuarios-y-sesiones.md) para las
-cuentas y el perfil; [Archivos](./06-archivos.md) para las URL.
+cuentas y el perfil; [Archivos](./06-archivos.md) para las URL; [Objetos](./02-objetos.md#lotes) para el registro
+dentro de un lote.
 
 ### ¿Por qué?
 
@@ -72,7 +74,7 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | Cambiar contraseña, nombre de usuario o email desde la app | Responde 501 hasta que engine-auth lo ofrezca      |
 | `$select` y `$dontSelect`                                  | No existen                                         |
 | Fechas, GeoPoints y relaciones con ScyllaDB                | Solo con MongoDB                                   |
-| Lotes de más de 50 operaciones, o fuera de `/classes`      | Responden 400; un lote no es una transacción       |
+| Lotes de más de 50 operaciones                             | Responden 400; un lote no es una transacción       |
 | Listar `/sessions`                                         | No existe: las sesiones están en engine-auth       |
 | Esquema GraphQL de Parse                                   | `/graphql` existe, con un esquema genérico         |
 | Copiar los datos de una base de Parse                      | No hay herramienta                                 |

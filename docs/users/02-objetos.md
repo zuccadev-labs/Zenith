@@ -236,11 +236,24 @@ Responde una lista con un resultado por operación, en el mismo orden: `{"succes
 `{"error": {"code": …, "error": "…"}}`.
 
 - De 1 a 50 operaciones por lote.
-- Solo rutas de `/classes`, con `POST`, `GET`, `PUT` o `DELETE`. La ruta puede llevar el prefijo de montaje
-  (`/parse/classes/…`), como la mandan los SDK de Parse.
+- Rutas de `/classes`, `/users/<objectId>` y `/roles`, con `POST`, `GET`, `PUT` o `DELETE`. La ruta puede llevar el
+  prefijo de montaje (`/parse/classes/…`, `/parse/users/…`), como la mandan los SDK de Parse. Otra ruta responde
+  el código 102 en su operación.
+- `/users/<objectId>` es el perfil `_User` y `/roles` es `_Role`, con las mismas reglas que fuera del lote: con su
+  sesión, cada usuario lee y guarda solo su perfil
+  ([Usuarios y sesiones](./04-usuarios-y-sesiones.md#leer-y-cambiar-el-propio-perfil)), y los roles son de la
+  master key ([Seguridad](./05-seguridad.md)). Un cambio en `_Role` dentro de un lote se ve en la petición
+  siguiente, como uno hecho fuera.
+- El registro (`POST /users`) y `/users/me` no entran en un lote: su operación responde el código 119 y las demás
+  siguen.
 - Las operaciones se ejecutan una a una, sin transacción: si una falla, las anteriores ya están hechas y las
   siguientes se intentan igual.
-- Cada operación pasa por los mismos permisos que si llegara sola.
+- Cada operación pasa por los mismos permisos que si llegara sola, y una API key necesita el scope de cada una.
+
+:::note[Diferente de Parse]
+Parse Server acepta el registro dentro de un lote. En Zenith el registro va a engine-auth con un límite de 10 por
+minuto y dirección, y un lote de 50 lo saltaría: mándalo en una petición propia.
+:::
 
 ## Relacionado
 

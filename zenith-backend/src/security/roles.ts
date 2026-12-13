@@ -15,8 +15,8 @@
  * - at most {@link MAX_ROLES} roles per user; past that the rest are dropped with a warning (fewer roles only ever
  *   means fewer permissions: ACL and CLP are allow-lists);
  * - results are cached {@link ROLE_CACHE_MS} per user in each process, at most {@link ROLE_CACHE_ENTRIES} users;
- *   a write to `_Role` through Zenith clears every cache of the process ({@link invalidateRoleCaches}), and other
- *   instances see it when their entry expires.
+ *   a write to `_Role` through Zenith (`/classes/_Role`, `/roles`, or either inside `/batch`) clears every cache of
+ *   the process ({@link invalidateRoleCaches}), and other instances see it when their entry expires.
  */
 
 type Doc = Record<string, unknown>;

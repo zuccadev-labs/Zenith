@@ -197,6 +197,8 @@ curl -X PUT http://localhost:1337/users/$USER_ID \
 | Listar `/users`, borrar o crear con `/classes/_User`                | Solo la master key                     |
 | Un perfil cuyo ACL puso la master key y no deja escribir a su dueño | 404, código 101                        |
 
+Lo mismo vale para `/users/<id>` dentro de un `/batch` ([Lotes](./02-objetos.md#lotes)).
+
 Cambiar la contraseña, el nombre de usuario o el email no se hace en el perfil: son los datos con los que
 engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. Se cambian con
 las rutas de la cuenta, que siguen.
