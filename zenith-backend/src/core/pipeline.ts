@@ -588,6 +588,8 @@ export function resolveAuthentication(authService: any): PipelineStep {
         via: payload.via,
         // A session limited to one micro-app (a handoff with `app`): the session-scope gate enforces it.
         ...(typeof payload.app === "string" && payload.app ? { app: payload.app } : {}),
+        // The sign-in passed a second factor: the MFA policy gate reads it (traits/auth/mfa-policy.ts).
+        ...(payload.mfa === true ? { mfa: true } : {}),
       },
     };
   };
@@ -639,7 +641,7 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
     const identifier = ctx.clientIp ?? "unknown";
 
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
-    const isSensitive = url.pathname === "/login" ||
+    const isSensitive = url.pathname === "/login" || url.pathname === "/login/mfa" ||
       (url.pathname === "/users" && req.method === "POST");
     // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
     // client, so it must not lift the per-address limit against brute force.

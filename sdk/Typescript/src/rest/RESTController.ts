@@ -95,7 +95,13 @@ export class RESTController {
     if (!response.ok) {
       const error = result?.error || result?.message || response.statusText;
       const code = result?.code || response.status;
-      throw new ZenithError(code, error);
+      // Extra fields of the answer (a 210's `mfaToken` or `mfaSetupRequired`) travel on the error's `data`.
+      let data: Record<string, any> | undefined;
+      if (result && typeof result === "object" && !Array.isArray(result)) {
+        const { code: _c, error: _e, message: _m, ...rest } = result;
+        data = rest;
+      }
+      throw new ZenithError(code, error, data);
     }
 
     return result;

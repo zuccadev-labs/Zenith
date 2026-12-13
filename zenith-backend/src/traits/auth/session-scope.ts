@@ -90,7 +90,7 @@ export function scopedRouteAllowed(
 }
 
 /** Every Parse session handle the request carries, whichever header the handler will read. */
-function presentedHandles(req: Request, ctx: { sessionToken?: unknown }): string[] {
+export function presentedHandles(req: Request, ctx: { sessionToken?: unknown }): string[] {
   const out = new Set<string>();
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   for (

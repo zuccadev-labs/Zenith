@@ -16,6 +16,8 @@ interface LiveQueryMessage {
   object?: any;
   code?: number;
   error?: string;
+  /** On an `error`: `false` means the server will refuse this connection again (Parse Server's flag). */
+  reconnect?: boolean;
 }
 
 /**
@@ -93,17 +95,29 @@ export class ZenithLiveQueryClient {
   private _subscriptions: Map<number, ZenithLiveQuerySubscription> = new Map();
   private _reconnectDelay = 1000;
   private _isConnected = false;
+  /**
+   * Set by close() and by a server error that says not to reconnect (`reconnect: false`, e.g. 209 for an ended
+   * session): the socket that closes next is not reopened. open() (or the next subscribe()) clears it.
+   */
+  private _noReconnect = false;
+  private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Opens the WebSocket connection. Called automatically by subscribe().
    */
   public open(): void {
     if (this._ws && (this._ws.readyState === WebSocket.OPEN || this._ws.readyState === WebSocket.CONNECTING)) return;
+    this._noReconnect = false;
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
 
     const config = Zenith.getConfig();
     const wsUrl = config.serverURL.replace(/^http/, "ws") + "/livequery?appId=" + config.appId;
 
-    this._ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl);
+    this._ws = ws;
 
     this._ws.onopen = () => {
       this._reconnectDelay = 1000;
@@ -129,17 +143,22 @@ export class ZenithLiveQueryClient {
     };
 
     this._ws.onclose = (evt?: CloseEvent) => {
+      // A socket this client already replaced (close() then subscribe()) says nothing about the current one.
+      if (this._ws !== null && this._ws !== ws) return;
       this._isConnected = false;
       // Notify all subs
       this._subscriptions.forEach(sub => sub._emitLifecycle("close"));
-      // The server refused this session or customer (4001: session ended, 4003: not allowed here): reconnecting
-      // with the same credentials would be refused again, in a loop. The next subscribe() opens a new socket.
-      if (evt && (evt.code === 4001 || evt.code === 4003)) {
+      // close() was called, or the server said not to come back (`reconnect: false`); or it refused this session or
+      // customer (4001: session ended, 4003: not allowed here). Reconnecting with the same credentials would be
+      // refused again, in a loop. The next subscribe() opens a new socket.
+      if (this._noReconnect || (evt && (evt.code === 4001 || evt.code === 4003))) {
         this._ws = null;
         return;
       }
       // Exponential backoff reconnect
-      setTimeout(() => {
+      this._reconnectTimer = setTimeout(() => {
+        this._reconnectTimer = null;
+        if (this._noReconnect) return;
         this._reconnectDelay = Math.min(this._reconnectDelay * 2, 30_000);
         this.open();
       }, this._reconnectDelay);
@@ -173,6 +192,8 @@ export class ZenithLiveQueryClient {
       case "error": {
         const code = msg.code ?? ZenithErrorCode.INTERNAL_SERVER_ERROR;
         const error = msg.error ?? "Unknown LiveQuery error";
+        // The server will refuse this connection again (209: the session ended): do not come back on close.
+        if (msg.reconnect === false) this._noReconnect = true;
         // Route to specific subscription if requestId given
         if (msg.requestId && this._subscriptions.has(msg.requestId)) {
           this._subscriptions.get(msg.requestId)!._emitError(code, error);
@@ -245,6 +266,12 @@ export class ZenithLiveQueryClient {
    * Closes the WebSocket connection entirely.
    */
   public close(): void {
+    // An explicit close never reconnects, whatever close code the socket reports.
+    this._noReconnect = true;
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
     this._ws?.close();
     this._ws = null;
     this._isConnected = false;

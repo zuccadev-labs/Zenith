@@ -84,11 +84,40 @@ export enum ZenithErrorCode {
 
 export class ZenithError extends Error {
   public code: number;
+  /**
+   * The other fields of the server's error answer besides `code` and `error`, when it sent any (for example
+   * `mfaSetupRequired` on a 210). `undefined` otherwise.
+   */
+  public data?: Record<string, any>;
 
-  constructor(code: number, message: string) {
+  constructor(code: number, message: string, data?: Record<string, any>) {
     super(message);
     this.name = 'ZenithError';
     this.code = code;
+    if (data && Object.keys(data).length > 0) this.data = data;
     Object.setPrototypeOf(this, ZenithError.prototype);
+  }
+}
+
+/**
+ * `ZenithUser.logIn` of an account with two-factor sign-in: the password was right and the server waits for the
+ * second step. Pass {@link ZenithMfaRequiredError.mfaToken} to `ZenithUser.logInWithMfa` with the authenticator's
+ * code (or a recovery code) within {@link ZenithMfaRequiredError.expiresIn} seconds. Its `code` is
+ * `ZenithErrorCode.MFA_REQUIRED` (210), so code that only checks `ZenithError` keeps working.
+ */
+export class ZenithMfaRequiredError extends ZenithError {
+  /** Single use, valid `expiresIn` seconds and 5 wrong codes. Keep it in memory only; never log it. */
+  public readonly mfaToken: string;
+  public readonly expiresIn: number;
+  /** What the second step accepts: `totp` (the app's code) and `recovery` (a recovery code). */
+  public readonly methods: string[];
+
+  constructor(message: string, data: { mfaToken: string; expiresIn?: number; methods?: string[] }) {
+    super(ZenithErrorCode.MFA_REQUIRED, message);
+    this.name = 'ZenithMfaRequiredError';
+    this.mfaToken = data.mfaToken;
+    this.expiresIn = typeof data.expiresIn === "number" ? data.expiresIn : 300;
+    this.methods = Array.isArray(data.methods) ? data.methods.map(String) : ["totp", "recovery"];
+    Object.setPrototypeOf(this, ZenithMfaRequiredError.prototype);
   }
 }

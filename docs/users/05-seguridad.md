@@ -566,17 +566,25 @@ En producción sin Vault viene apagado porque la clave privada estaría junto a 
 (una copia de seguridad, una réplica de lectura) podría firmar tokens master. El log del arranque dice cuál de los
 tres casos aplica.
 
+## Segundo factor
+
+Una cuenta de engine-auth puede pedir un código TOTP además de la contraseña, y `engineAuth.mfa` lo exige a los
+usuarios o roles que digas (por ejemplo, el personal del panel): sus sesiones sin segundo factor solo llegan a su
+propia sesión y a activarlo, y todo lo demás responde 403 con el código 210. La master key no se ve afectada. Cómo se
+activa, el inicio de sesión en dos pasos y la política, en
+[Usuarios y sesiones](./04-usuarios-y-sesiones.md#iniciar-sesión-con-segundo-factor).
+
 ## Límites de peticiones
 
-| Límite                                    | Cuánto                   | Al pasarlo      |
-| ----------------------------------------- | ------------------------ | --------------- |
-| Por IP, en `/login` y `POST /users`       | 10 por minuto            | 429, código 155 |
-| Por IP, en el resto de rutas, sin API key | 100 por minuto           | 429, código 155 |
-| Por API key                               | El de su tipo, o `--rpm` | 429, código 155 |
-| Por IP, API keys que no valen             | 20 por minuto            | 429, código 155 |
-| Cuerpo de una petición                    | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
-| Flujos de `/zen/notifications/stream`     | 5 por usuario            | 429, código 155 |
-| Por IP, en `/account/handoff/redeem`      | 10 por minuto            | 429, código 155 |
+| Límite                                            | Cuánto                   | Al pasarlo      |
+| ------------------------------------------------- | ------------------------ | --------------- |
+| Por IP, en `/login`, `/login/mfa` y `POST /users` | 10 por minuto            | 429, código 155 |
+| Por IP, en el resto de rutas, sin API key         | 100 por minuto           | 429, código 155 |
+| Por API key                                       | El de su tipo, o `--rpm` | 429, código 155 |
+| Por IP, API keys que no valen                     | 20 por minuto            | 429, código 155 |
+| Cuerpo de una petición                            | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
+| Flujos de `/zen/notifications/stream`             | 5 por usuario            | 429, código 155 |
+| Por IP, en `/account/handoff/redeem`              | 10 por minuto            | 429, código 155 |
 
 Los límites por IP de las rutas de cuenta (`/requestPasswordReset`, `/verificationEmailRequest`,
 `/account/resetPassword`, `/account/verifyEmail`, `/account/email`) y del canje de un traspaso
@@ -761,6 +769,7 @@ o usarlo fuera del motor.
 | --------- | ----------------------------------------------------------------------------------------- |
 | 401       | Falta la credencial, o no vale: caducada, revocada, fuera de su lista de IP o mal firmada |
 | 403       | La credencial vale pero no alcanza: sin el scope, una `pk_` que escribe, el CLP lo impide |
+| 403 (210) | La sesión no pasó el segundo factor y `engineAuth.mfa` se lo exige a su usuario           |
 | 404       | El objeto no existe o su ACL no te deja verlo                                             |
 | 413       | El cuerpo de la petición pasa de `maxBodyBytes`                                           |
 | 429       | Pasaste un límite de peticiones                                                           |

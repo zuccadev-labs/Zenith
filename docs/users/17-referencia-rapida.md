@@ -33,6 +33,7 @@ Son públicas como en Parse: sin sesión, deciden el CLP de la clase y el ACL de
 | -------------------------------- | ------ | --------------------------------------- |
 | `POST /users`                    | public | Registra un usuario                     |
 | `POST /login`                    | public | Inicia sesión                           |
+| `POST /login/mfa`                | public | Segundo paso con el código TOTP         |
 | `POST /logout`                   | public | Cierra la sesión que manda la petición  |
 | `GET /users/me`                  | public | El usuario de la sesión                 |
 | `GET /sessions/me`               | public | La sesión actual                        |
@@ -42,10 +43,16 @@ Son públicas como en Parse: sin sesión, deciden el CLP de la clase y el ACL de
 | `POST /verificationEmailRequest` | public | Manda el enlace de verificación         |
 | `POST /account/handoff`          | public | Un código para pasar la sesión          |
 | `POST /account/handoff/redeem`   | public | Canjea ese código por una sesión nueva  |
+| `GET /account/mfa`               | user   | Estado del segundo factor               |
+| `POST /account/mfa/totp/enroll`  | user   | Empieza a activarlo: secreto y QR       |
+| `POST /account/mfa/totp/confirm` | user   | Lo activa; códigos de recuperación      |
+| `POST /account/mfa/recovery`     | user   | Códigos de recuperación nuevos          |
+| `POST /account/mfa/disable`      | user   | Lo desactiva con un código              |
 
 `/logout`, `/users/me`, `/sessions/me`, `/users/<objectId>` y `/account/handoff` son públicas para el router y piden
 la sesión dentro. Las de correo responden 501 sin las cuentas configuradas, y las de traspaso, sin
-`engineAuth.handoff`. Las demás rutas de cuenta (`/account/*`) y la guía:
+`engineAuth.handoff`. `POST /login` de una cuenta con segundo factor responde 401 (código 210) con un `mfaToken`
+para `/login/mfa`. Las demás rutas de cuenta (`/account/*`) y la guía:
 [Usuarios y sesiones](./04-usuarios-y-sesiones.md).
 
 ## Esquemas
@@ -125,9 +132,9 @@ Cada servidor sirve su propia especificación OpenAPI en `/openapi.json` y la en
 exactamente las rutas que ha montado, con las piezas que tienes encendidas, y añade `/functions/<nombre>` y
 `/jobs/<nombre>` por cada función y job de tu Cloud Code.
 
-Con las piezas por defecto, un servidor monta 273 rutas.
-De ellas, 112 son `master`, 125 son `user` y 36 son públicas.
-La especificación de este sitio describe 384 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
+Con las piezas por defecto, un servidor monta 279 rutas.
+De ellas, 112 son `master`, 130 son `user` y 37 son públicas.
+La especificación de este sitio describe 390 rutas con todas las piezas, y marca las de las piezas opcionales. Puedes descargarla en
 [OpenAPI 3.1](pathname:///reference/openapi.json) o como
 [colección de Postman](pathname:///reference/zenith.postman.json).
 
