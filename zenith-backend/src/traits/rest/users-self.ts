@@ -4,7 +4,8 @@
  * What a signed-in user may do with its own `_User` profile through `/users/:objectId` (which the router serves as
  * `/classes/_User/:objectId`), as Parse Server lets a user read and save itself. Pure functions here; crud.trait.ts
  * applies them. Everything else on `_User` (listing, other users, deleting, creating) stays master: sign-up is
- * `POST /users` (engine-auth).
+ * `POST /users` (engine-auth). A `/users/:objectId` operation inside `/batch` resolves to the same class and the same
+ * rules (crud.trait.ts, batchTarget); sign-up and `/users/me` are refused there.
  *
  * - **Only itself**: the session's user and the profile's `objectId` must be the same, and a profile whose ACL the
  *   master key set must still let it read or write. To anybody else the profile does not exist (101).

@@ -138,6 +138,43 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   });
 
 /**
+ * The class and object one `/batch` operation names. `/classes/:className[/:objectId]` as it is; `/users/:objectId`
+ * and `/roles[/:objectId]` as the router's Parse aliases resolve them (core/router.ts), so a batched operation runs
+ * the same CRUD call, with the same access checks, as the route it stands for. Anything before the first
+ * `classes`, `users` or `roles` segment is the mount prefix (`/parse`). Two `/users` paths are not CRUD and are
+ * refused (119): sign-up (`POST /users`), which goes to engine-auth under the per-address sign-up limit a batch would
+ * multiply, and `/users/me`, a route of its own that answers with the session.
+ */
+export function batchTarget(
+  method: unknown,
+  path: unknown,
+): { className: string; objectId?: string } {
+  const raw = String(path ?? "");
+  const parts = raw.split("?")[0].split("/").filter(Boolean);
+  const at = parts.findIndex((s) => s === "classes" || s === "users" || s === "roles");
+  const unsupported = () => ZenithErrors.invalidQuery(`Unsupported batch path: ${raw}`);
+  if (at < 0) throw unsupported();
+  const rest = parts.slice(at + 1);
+  if (parts[at] === "classes") {
+    const [className, objectId, extra] = rest;
+    if (!className || extra !== undefined) throw unsupported();
+    return { className, objectId };
+  }
+  const [objectId, extra] = rest;
+  if (extra !== undefined) throw unsupported();
+  if (parts[at] === "roles") return { className: "_Role", objectId };
+  if (objectId === "me") {
+    throw forbidden("/users/me cannot run inside /batch: send it as a request of its own.");
+  }
+  if (!objectId && method === "POST") {
+    throw forbidden(
+      "Sign-up (POST /users) cannot run inside /batch: send it as a request of its own.",
+    );
+  }
+  return { className: USER, objectId };
+}
+
+/**
  * @barrits-trait ZenithRestCrud
  * @barrits-summary ZenithRestCrud
  * @barrits-provides crud-routes, crud
@@ -906,8 +943,10 @@ export const RestCrudTrait = createTraitDescriptor({
       },
 
       /**
-       * Parse batch: up to 50 requests, run one by one (not a transaction). Paths may carry the
-       * mount prefix (`/parse/classes/…`), as the Parse SDKs send them.
+       * Parse batch: up to 50 requests, run one by one (not a transaction). Paths may carry the mount prefix
+       * (`/parse/classes/…`), as the Parse SDKs send them. `/users/:objectId` and `/roles[/:objectId]` resolve to
+       * `_User` and `_Role` as the router's Parse aliases do, so each operation takes the same path as the route it
+       * stands for (batchTarget). Sign-up and `/users/me` are refused per operation.
        */
       batch: async (requests: unknown, ctx: any) => {
         if (!Array.isArray(requests) || requests.length === 0 || requests.length > MAX_BATCH) {
@@ -918,12 +957,7 @@ export const RestCrudTrait = createTraitDescriptor({
         const results: Doc[] = [];
         for (const r of requests as Doc[]) {
           try {
-            const parts = String(r?.path ?? "").split("?")[0].split("/").filter(Boolean);
-            const at = parts.indexOf("classes");
-            const [className, objectId, extra] = at >= 0 ? parts.slice(at + 1) : [];
-            if (!className || extra !== undefined) {
-              throw ZenithErrors.invalidQuery(`Unsupported batch path: ${r?.path}`);
-            }
+            const { className, objectId } = batchTarget(r?.method, r?.path);
             const body = r.body ?? {};
             let out: unknown;
             if (r.method === "POST" && !objectId) {

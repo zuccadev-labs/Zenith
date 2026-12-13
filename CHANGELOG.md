@@ -8,6 +8,17 @@
 
 ## Unreleased
 
+### Added
+
+- `POST /batch` takes `/users/<objectId>` and `/roles[/<objectId>]` operations (with or
+  without the `/parse` mount prefix), as Parse Server does. Each resolves to `_User` or
+  `_Role` like the router's Parse aliases, so it runs the same CRUD call and checks as the
+  standalone route: a user reads and saves only its own profile, roles stay master key
+  only, an API key needs the scope of each operation, and `_Role` writes clear the role
+  caches. Sign-up (`POST /users`) and `/users/me` are refused per operation with 119:
+  sign-up goes to engine-auth under its per-address limit, which a batch would multiply
+  (a difference from Parse Server).
+
 ### Security
 
 - A customer's identity-provider token without a `sub` claim is refused (401). Before,
