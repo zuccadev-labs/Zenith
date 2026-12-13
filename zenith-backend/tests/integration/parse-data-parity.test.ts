@@ -296,3 +296,58 @@ test("AddRelation through db (traits) uses _Join too; migration 002 moves ones s
     ["c2", "c3"],
   );
 });
+
+test("field types: writes are checked against the schema (111); stored mismatches stay readable", async ({ mdb, schema, crud }) => {
+  await schema.defineClass("Typed", {
+    n: { type: "Number" },
+    a: { type: "Array" },
+    d: { type: "Date" },
+    g: { type: "GeoPoint" },
+    p: { type: "Pointer", targetClass: "_User" },
+    s: { type: "String" },
+  });
+  const code = async (p: Promise<unknown>) =>
+    (await assertRejects(() => p, ZenithError) as ZenithError).code;
+  const geo = { __type: "GeoPoint", latitude: 40.4, longitude: -3.7 };
+  const t = await crud.createObject("Typed", {
+    n: 1,
+    a: ["x"],
+    d: date("2026-01-10T00:00:00.000Z"),
+    g: geo,
+    p: ptr("_User", "u1"),
+    ACL: PUBLIC,
+  }, ana);
+  // Stored values read back as Date and GeoJSON still pass when the object is saved again.
+  const upd = await crud.updateObject("Typed", t.objectId, {
+    n: { __op: "Increment", amount: 2 },
+    a: { __op: "AddUnique", objects: ["y"] },
+  }, ana);
+  assertEquals([upd.n, upd.a, upd.g], [3, ["x", "y"], geo]);
+  assertEquals(await code(crud.updateObject("Typed", t.objectId, { n: "4" }, ana)), 111);
+  assertEquals(
+    await code(
+      crud.updateObject("Typed", t.objectId, { a: { __op: "Increment", amount: 1 } }, ana),
+    ),
+    111,
+  );
+  assertEquals(
+    await code(crud.createObject("Typed", { p: ptr("Other", "x"), ACL: PUBLIC }, ana)),
+    111,
+  );
+  assertEquals(await code(crud.createObject("Typed", { g: [40.4, -3.7], ACL: PUBLIC }, ana)), 111);
+  assertEquals((await crud.getObject("Typed", t.objectId, {}, ben)).n, 3);
+
+  // A row written before the check, with a mismatched value: read, and its other fields saved.
+  const { insertedId } = await mdb.collection("Typed").insertOne({
+    n: "seven",
+    _acl: { "*": { r: true }, u1: { r: true, w: true } },
+    _rperm: ["*", "u1"],
+    _wperm: ["u1"],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  } as any);
+  const id = insertedId.toString();
+  assertEquals((await crud.getObject("Typed", id, {}, master)).n, "seven");
+  assertEquals((await crud.updateObject("Typed", id, { s: "ok" }, master)).n, "seven");
+  assertEquals(await code(crud.updateObject("Typed", id, { n: "eight" }, master)), 111);
+});
