@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+## [0.3.13] — 2026-12-13
+
+Also `zen` 0.4.14 (new projects depend on the engine `^0.3.13`) and
+`@zuccadev-labs/zenith-client` 0.5.2.
+
 ### Added
 
 - Session handoff limited to one micro-app: `POST /account/handoff` accepts
