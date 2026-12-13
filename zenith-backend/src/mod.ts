@@ -623,12 +623,7 @@ export async function createZenithApp(
       }
       // Two-factor sign-in required for some users (engineAuth.mfa); configure() already checked the value.
       if (config.engineAuth.mfa?.enabled === true) {
-        const m = config.engineAuth.mfa;
-        console.log(
-          `[ZenithBoot] MFA policy on: ${m.requiredRoles?.length ?? 0} role(s), ${
-            m.requiredUsers?.length ?? 0
-          } user(s) must sign in with a second factor`,
-        );
+        console.log("[ZenithBoot] MFA policy on (engineAuth.mfa)");
       }
       // The token verifier loads on first use; production opens it now so a missing libzutool_auth stops the boot.
       if (isProductionMode()) hm.loadVerifier?.();
