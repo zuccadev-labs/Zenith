@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.12] — 2026-12-13
+
+Also `zen` 0.4.13 (new projects depend on the engine `^0.3.12`).
+
 ### Added
 
 - The package exports the cap-lift rule: `grantsUnlimited`, `isCapKey`,
