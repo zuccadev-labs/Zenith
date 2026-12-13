@@ -363,6 +363,309 @@
       ]
     },
     {
+      "name": "User Management",
+      "item": [
+        {
+          "name": "Estado del segundo factor del usuario de la sesión",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/mfa",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "mfa"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Desactiva el segundo factor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/mfa/disable",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "mfa",
+                "disable"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Genera códigos de recuperación nuevos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/mfa/recovery",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "mfa",
+                "recovery"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirma el segundo factor con el primer código",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/mfa/totp/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "mfa",
+                "totp",
+                "confirm"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Empieza a activar el segundo factor (TOTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/mfa/totp/enroll",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "mfa",
+                "totp",
+                "enroll"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Inicia sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechazado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Completa un inicio de sesión con segundo factor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login/mfa",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login",
+                "mfa"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra la sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sesión actual (Parse Server)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sessions/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sessions",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Registra un usuario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Usuario actual",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Admin",
       "item": [
         {
@@ -3683,145 +3986,6 @@
               ],
               "path": [
                 "livequery"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "User Management",
-      "item": [
-        {
-          "name": "Inicia sesión",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/login",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "login"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Rechazado",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/login",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "login"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Cierra la sesión",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/logout",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "logout"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Sesión actual (Parse Server)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/sessions/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "sessions",
-                "me"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Registra un usuario",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Usuario actual",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "me"
               ]
             }
           },

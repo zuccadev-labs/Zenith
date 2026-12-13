@@ -11,14 +11,125 @@ generado: zen generate docs
 
 Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 
-| Operación                          | Ruta               | Acceso  |
-| ---------------------------------- | ------------------ | ------- |
-| [Rechazado](#get-login)            | `GET /login`       | Pública |
-| [Inicia sesión](#post-login)       | `POST /login`      | Pública |
-| [Cierra la sesión](#post-logout)   | `POST /logout`     | Pública |
-| [Sesión actual](#get-sessions-me)  | `GET /sessions/me` | Pública |
-| [Registra un usuario](#post-users) | `POST /users`      | Pública |
-| [Usuario actual](#get-users-me)    | `GET /users/me`    | Pública |
+| Operación                                                                         | Ruta                             | Acceso  |
+| --------------------------------------------------------------------------------- | -------------------------------- | ------- |
+| [Estado del segundo factor del usuario de la sesión](#get-account-mfa)            | `GET /account/mfa`               | Usuario |
+| [Desactiva el segundo factor](#post-account-mfa-disable)                          | `POST /account/mfa/disable`      | Usuario |
+| [Genera códigos de recuperación nuevos](#post-account-mfa-recovery)               | `POST /account/mfa/recovery`     | Usuario |
+| [Confirma el segundo factor con el primer código](#post-account-mfa-totp-confirm) | `POST /account/mfa/totp/confirm` | Usuario |
+| [Empieza a activar el segundo factor](#post-account-mfa-totp-enroll)              | `POST /account/mfa/totp/enroll`  | Usuario |
+| [Rechazado](#get-login)                                                           | `GET /login`                     | Pública |
+| [Inicia sesión](#post-login)                                                      | `POST /login`                    | Pública |
+| [Completa un inicio de sesión con segundo factor](#post-login-mfa)                | `POST /login/mfa`                | Pública |
+| [Cierra la sesión](#post-logout)                                                  | `POST /logout`                   | Pública |
+| [Sesión actual](#get-sessions-me)                                                 | `GET /sessions/me`               | Pública |
+| [Registra un usuario](#post-users)                                                | `POST /users`                    | Pública |
+| [Usuario actual](#get-users-me)                                                   | `GET /users/me`                  | Pública |
+
+## Estado del segundo factor del usuario de la sesión {#get-account-mfa}
+
+`GET /account/mfa`
+
+**Acceso:** usuario con sesión.
+
+`{available, totp, pending, recoveryLeft}` de engine-auth, más sessionMfa (esta sesión pasó un segundo factor) y required (la política lo exige a este usuario).
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/account/mfa" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Desactiva el segundo factor {#post-account-mfa-disable}
+
+`POST /account/mfa/disable`
+
+**Acceso:** usuario con sesión.
+
+`{code | recoveryCode}`. Responde `{disabled}`. Un usuario al que la política se lo exige recibe 403 (119).
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/mfa/disable" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Genera códigos de recuperación nuevos {#post-account-mfa-recovery}
+
+`POST /account/mfa/recovery`
+
+**Acceso:** usuario con sesión.
+
+`{code | recoveryCode}`. Responde `{recoveryCodes}`; los anteriores dejan de valer.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/mfa/recovery" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Confirma el segundo factor con el primer código {#post-account-mfa-totp-confirm}
+
+`POST /account/mfa/totp/confirm`
+
+**Acceso:** usuario con sesión.
+
+`{code}`. Responde `{recoveryCodes}`: 10 códigos de recuperación que se muestran solo esta vez. Esta sesión no pasa a tener segundo factor: hay que iniciar sesión otra vez.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/mfa/totp/confirm" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Empieza a activar el segundo factor {#post-account-mfa-totp-enroll}
+
+`POST /account/mfa/totp/enroll`
+
+**Acceso:** usuario con sesión.
+
+Empieza a activar el segundo factor (TOTP)
+
+Responde `{secret, otpauthUri}` para la app de autenticación. No vale hasta confirmarlo con su primer código.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/mfa/totp/enroll" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
 
 ## Rechazado {#get-login}
 
@@ -55,6 +166,26 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1337/login" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Completa un inicio de sesión con segundo factor {#post-login-mfa}
+
+`POST /login/mfa`
+
+**Acceso:** pública, sin credenciales.
+
+`{mfaToken, code | recoveryCode}`: el mfaToken de la respuesta 401 (código 210) de POST /login y el código de la app de autenticación o uno de recuperación. Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/login/mfa" \
   -H "X-Parse-Application-Id: miapp"
 ```
 

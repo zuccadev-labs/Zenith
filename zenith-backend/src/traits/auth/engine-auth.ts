@@ -21,7 +21,12 @@
  *
  * Password reset, e-mail verification and sign-in changes go through engine-auth's account socket
  * (account-flows.ts) and answer 501 until it is configured; the session handoff between webs (handoff.ts)
- * answers 501 until `engineAuth.handoff`. MFA does not exist.
+ * answers 501 until `engineAuth.handoff`.
+ *
+ * Two-factor sign-in (TOTP, engine-auth 0.1.9+): when the account has it, `POST /login` answers 401 with code 210 and
+ * a `mfaToken`, and `POST /login/mfa` finishes the sign-in. The signed-in user manages it under `/account/mfa`
+ * (proxied to engine-auth's `/api/mfa` endpoints with the session's own access token). A session remembers whether
+ * its sign-in passed a second factor (`_Session.mfa`), which the MFA policy (mfa-policy.ts) reads.
  */
 
 import { type Feature, openFeature } from "@zuccadev-labs/zutool-ffi";
@@ -80,6 +85,16 @@ export interface EngineAuthConfig {
    * own checks apply. Empty by default.
    */
   readonly scopedSessionFunctions?: string[];
+  /**
+   * Who must sign in with a second factor (mfa-policy.ts): `{enabled, requiredRoles, requiredUsers}`. With it on, a
+   * session of a listed user that did not pass a second factor reaches only its own session and the MFA set-up
+   * routes. Off by default.
+   */
+  readonly mfa?: {
+    readonly enabled?: boolean;
+    readonly requiredRoles?: string[];
+    readonly requiredUsers?: string[];
+  };
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -119,12 +134,16 @@ export interface Identity {
    * never taken from the client.
    */
   readonly app?: string;
+  /** The sign-in passed a second factor (`amr` with `otp` or `mfa`, or a handoff from such a session). */
+  readonly mfa?: boolean;
 }
 
 /** Parse Server error: `{code, error}` with an HTTP status. */
 export class ParseError extends Error {
   /** engine-auth's own error code (`invalid_grant`, …) when the error came from it. */
   engineError?: string;
+  /** Fields the answer carries besides `{code, error}` (the `mfaToken` of a sign-in that owes its second factor). */
+  extra?: Record<string, unknown>;
   constructor(readonly code: number, message: string, readonly status = 400) {
     super(message);
     this.name = "ParseError";
@@ -149,7 +168,20 @@ export const P = {
   OPERATION_FORBIDDEN: 119,
   REQUEST_LIMIT_EXCEEDED: 155,
   INVALID_SESSION_TOKEN: 209,
+  MFA_REQUIRED: 210,
 } as const;
+
+/**
+ * Whether a user must sign in with a second factor (the MFA policy, mfa-policy.ts). `groups` are engine-auth's;
+ * the policy reads the user's `_Role` names itself.
+ */
+export interface MfaRequirement {
+  readonly enabled: boolean;
+  requires(userId: string, groups: readonly string[], roles?: readonly string[]): Promise<boolean>;
+}
+
+/** `amr` values that mean a second factor was checked (RFC 8176; engine-auth adds `otp` and `mfa`). */
+const MFA_AMR = new Set(["otp", "mfa"]);
 
 /** The answer to a session limited to the micro-app `app` (session-scope.ts) outside that app: 403, code 119. */
 export function scopedSessionRefusal(app: string): ParseError {
@@ -212,6 +244,23 @@ function fromEngine(
       );
     case "slow_down":
       return new ParseError(P.CONNECTION_FAILED, msg, 429);
+    // Two-factor sign-in (engine-auth 0.1.9). The `mfaToken` of `mfa_required` is added by #call.
+    case "mfa_required":
+      return new ParseError(P.MFA_REQUIRED, "Two-factor authentication code required.", 401);
+    case "bad_code":
+      return new ParseError(P.MFA_REQUIRED, msg, 400);
+    case "mfa_expired":
+      return new ParseError(P.OBJECT_NOT_FOUND, msg, 400);
+    case "mfa_unavailable":
+      return new ParseError(P.OPERATION_FORBIDDEN, msg, 403);
+    case "mfa_enrolled":
+    case "mfa_not_pending":
+    case "mfa_not_enrolled":
+      return new ParseError(P.VALIDATION_ERROR, msg, 400);
+    case "session_ended":
+    case "unknown_subject":
+    case "missing_token":
+      return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     case "signup_closed":
       return new ParseError(P.OTHER_CAUSE, msg, 403);
     case "too_short":
@@ -234,6 +283,26 @@ function fromEngine(
         status >= 500 ? 502 : 400,
       );
   }
+}
+
+/**
+ * The second factor a request sends: `{recoveryCode}` when it has one, else `{code}` (the authenticator's). 142 when
+ * it has neither or one is not a short string. The code never reaches a log.
+ */
+function factorOf(body: Record<string, unknown>): { code: string } | { recoveryCode: string } {
+  const pick = (k: string) => {
+    const v = body[k];
+    return typeof v === "string" && v.trim() && v.length <= 64 ? v.trim() : "";
+  };
+  const recoveryCode = pick("recoveryCode");
+  if (recoveryCode) return { recoveryCode };
+  const code = pick("code");
+  if (code) return { code };
+  throw new ParseError(
+    P.VALIDATION_ERROR,
+    "Send the authenticator's code or a recovery code (code or recoveryCode).",
+    400,
+  );
 }
 
 // ─── The facade ───────────────────────────────────────────────────────────────
@@ -262,6 +331,10 @@ type SessionDoc = {
   installationId?: string;
   /** The micro-app this session is limited to (a handoff with `app`); absent for a full session. */
   app?: string;
+  /** The sign-in passed a second factor (or the session was handed off from one that did). */
+  mfa?: boolean;
+  /** The last engine-auth access token, sealed like `refresh`: Zenith presents it to engine-auth's `/api/mfa`. */
+  access?: string;
   createdWith: { action: string; authProvider: string };
 };
 
@@ -285,6 +358,7 @@ export class EngineAuthFacade {
   #jwksAt = 0;
   #jwksFailedAt = 0;
   readonly #cache = new Map<string, { id: Identity; until: number }>();
+  #mfaPolicy: MfaRequirement | null = null;
 
   constructor(cfg: EngineAuthConfig, db: AuthCrud, opts: FacadeOptions = {}) {
     for (const k of ["issuer", "clientId", "audience", "sessionKey"] as const) {
@@ -372,6 +446,8 @@ export class EngineAuthFacade {
     const password = typeof body.password === "string" ? body.password : "";
     if (!login) throw new ParseError(P.USERNAME_MISSING, "A username or email is required.");
     if (!password) throw new ParseError(P.PASSWORD_MISSING, "A password is required.");
+    // An account with a second factor: engine-auth answers `mfa_required` and #call turns it into a 401 (code 210)
+    // with the `mfaToken` for `POST /login/mfa`. No session exists yet and no trigger runs.
     const tokens = await this.#engine<Tokens>("/api/login", {
       clientId: this.#cfg.clientId,
       login,
@@ -379,11 +455,41 @@ export class EngineAuthFacade {
       provider: this.#cfg.provider,
       audience: [this.#cfg.audience],
     }, ip);
-    const id = this.#verifyOrThrow(tokens.access_token);
-    const profile = await this.#ensureProfile(
-      id.sub,
+    return await this.#completeLogin(
+      tokens,
       login.includes("@") ? { email: login.toLowerCase(), username: login } : { username: login },
+      ip,
+      installationId,
     );
+  }
+
+  /**
+   * `POST /login/mfa {mfaToken, code | recoveryCode}`: the second step of a sign-in whose account has a second
+   * factor. Answers as `/login`. A wrong code is 400 (code 210, try again with the same `mfaToken`); an expired,
+   * spent or worn-out `mfaToken` (5 wrong codes) is 400 (code 101): sign in again.
+   */
+  async logInMfa(body: Record<string, unknown>, ip: string, installationId?: string) {
+    const mfaToken = typeof body.mfaToken === "string" ? body.mfaToken.trim() : "";
+    if (!mfaToken || mfaToken.length > 512) {
+      throw new ParseError(P.VALIDATION_ERROR, "mfaToken is required.", 400);
+    }
+    const tokens = await this.#engine<Tokens>("/api/login/mfa", {
+      clientId: this.#cfg.clientId,
+      mfaToken,
+      ...factorOf(body),
+    }, ip);
+    return await this.#completeLogin(tokens, {}, ip, installationId);
+  }
+
+  /** The end of a sign-in, once engine-auth issued its tokens: profile, triggers and the Parse session. */
+  async #completeLogin(
+    tokens: Tokens,
+    seed: Record<string, unknown>,
+    ip: string,
+    installationId?: string,
+  ) {
+    const id = this.#verifyOrThrow(tokens.access_token);
+    const profile = await this.#ensureProfile(id.sub, seed);
     const user = this.#public(profile);
     const hook = { object: user, user, master: false, ip, installationId };
     // Zen.Cloud.beforeLogin (Parse Server): after the credentials are checked, before Zenith's session exists.
@@ -398,11 +504,20 @@ export class EngineAuthFacade {
       const f = triggerFailure(e);
       throw new ParseError(f.code, f.message, f.httpStatus);
     }
-    const sessionToken = await this.#createSession(id, tokens, "login", installationId);
+    const mfa = this.#passedMfa(tokens.access_token);
+    const sessionToken = await this.#createSession(
+      id,
+      tokens,
+      "login",
+      installationId,
+      undefined,
+      mfa,
+    );
     await runRegistryTrigger("afterLogin", "_User", hook).catch((e) =>
       this.#log(`afterLogin failed: ${(e as Error)?.message ?? e}`)
     );
-    return { ...user, sessionToken };
+    const setup = !mfa && (await this.#mfaSetupRequired(id.sub, id.groups));
+    return { ...user, sessionToken, ...(setup ? { mfaSetupRequired: true } : {}) };
   }
 
   /** Parse `POST /logout`: ends the engine-auth session too. Always succeeds for the caller. */
@@ -439,10 +554,12 @@ export class EngineAuthFacade {
     const id = await this.verifySession(token);
     if (!id) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     const profile = await this.#ensureProfile(id.sub, {});
+    const setup = !id.mfa && (await this.#mfaSetupRequired(id.sub, id.groups));
     return {
       ...this.#public(profile),
       ...(id.via === "session" ? { sessionToken: token } : {}),
       ...(id.app ? { sessionApp: id.app } : {}),
+      ...(setup ? { mfaSetupRequired: true } : {}),
     };
   }
 
@@ -451,19 +568,22 @@ export class EngineAuthFacade {
    * bearer is not a Parse session). Never returns the sealed refresh token or the lease.
    */
   async currentSession(token: string) {
-    if (!HANDLE.test(token ?? "") || !(await this.verifySession(token))) {
-      throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
-    }
+    const id = HANDLE.test(token ?? "") ? await this.verifySession(token) : null;
+    if (!id) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     const doc = await this.#session(await sha256(token));
     if (!doc) throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     const d = doc as SessionDoc & { createdAt?: string; updatedAt?: string };
+    const setup = d.mfa !== true && (await this.#mfaSetupRequired(d.sub, d.groups ?? []));
     return {
       objectId: d.objectId,
       sessionToken: token,
       user: d.user,
       createdWith: d.createdWith,
-      // Parse's flag for a session that cannot do everything its user can: one limited to a micro-app.
-      restricted: !!d.app,
+      // Parse's flag for a session that cannot do everything its user can: one limited to a micro-app, or one the
+      // MFA policy holds back until its user signs in with a second factor.
+      restricted: !!d.app || setup,
+      mfa: d.mfa === true,
+      ...(setup ? { mfaSetupRequired: true } : {}),
       expiresAt: { __type: "Date", iso: new Date(d.expiresAt).toISOString() },
       ...(d.installationId ? { installationId: d.installationId } : {}),
       ...(d.createdAt ? { createdAt: d.createdAt } : {}),
@@ -516,6 +636,168 @@ export class EngineAuthFacade {
   }
 
   /**
+   * Who the Parse session handle `token` belongs to and whether its sign-in passed a second factor: from this
+   * instance's cache or `_Session`, no refresh and no side effect (the MFA policy gate). `undefined` for anything that
+   * is not a live handle.
+   */
+  async sessionFactor(
+    token: string,
+  ): Promise<{ userId: string; mfa: boolean; groups: string[] } | undefined> {
+    if (typeof token !== "string" || !HANDLE.test(token)) return undefined;
+    const hash = await sha256(token);
+    const hit = this.#cache.get(hash);
+    if (hit && hit.until > Date.now()) {
+      return { userId: hit.id.sub, mfa: hit.id.mfa === true, groups: hit.id.groups };
+    }
+    const doc = await this.#session(hash);
+    if (!doc || doc.expiresAt <= Date.now()) return undefined;
+    return { userId: doc.sub, mfa: doc.mfa === true, groups: doc.groups ?? [] };
+  }
+
+  /** The MFA policy (mfa-policy.ts); `null` turns it off. */
+  setMfaPolicy(policy: MfaRequirement | null): void {
+    this.#mfaPolicy = policy;
+  }
+
+  /** Whether the policy holds `userId` back until it signs in with a second factor. */
+  async #mfaSetupRequired(userId: string, groups: readonly string[]): Promise<boolean> {
+    const p = this.#mfaPolicy;
+    if (!p?.enabled) return false;
+    try {
+      return await p.requires(userId, groups);
+    } catch (e) {
+      // The gate fails closed on its own; here it is only a hint in an answer.
+      this.#log(`MFA policy check failed: ${(e as Error)?.message ?? e}`);
+      return false;
+    }
+  }
+
+  // ── Second factor of the signed-in user (engine-auth /api/mfa) ──────────────
+
+  /** `GET /account/mfa`: engine-auth's `{available, totp, pending, recoveryLeft}` plus this session and policy. */
+  async mfaStatus(token: string, ip: string): Promise<Record<string, unknown>> {
+    const { at, doc } = await this.#mfaBearer(token);
+    const status = await this.#withBearer("GET", "/api/mfa", at, ip);
+    return {
+      ...status,
+      sessionMfa: doc.mfa === true,
+      required: !!this.#mfaPolicy?.enabled &&
+        (await this.#mfaSetupRequiredOrTrue(doc.sub, doc.groups ?? [])),
+    };
+  }
+
+  /** `POST /account/mfa/totp/enroll`: `{secret, otpauthUri}` for the authenticator app. */
+  async mfaEnroll(token: string, ip: string): Promise<Record<string, unknown>> {
+    const { at } = await this.#mfaBearer(token);
+    return await this.#withBearer("POST", "/api/mfa/totp/enroll", at, ip, {});
+  }
+
+  /** `POST /account/mfa/totp/confirm {code}`: the app's first code; `{recoveryCodes}`, shown once. */
+  async mfaConfirm(
+    token: string,
+    body: Record<string, unknown>,
+    ip: string,
+  ): Promise<Record<string, unknown>> {
+    const code = typeof body.code === "string" ? body.code.trim() : "";
+    if (!code || code.length > 16) {
+      throw new ParseError(P.VALIDATION_ERROR, "Send the first code the authenticator app shows.");
+    }
+    const { at } = await this.#mfaBearer(token);
+    return await this.#withBearer("POST", "/api/mfa/totp/confirm", at, ip, { code });
+  }
+
+  /** `POST /account/mfa/recovery {code | recoveryCode}`: a new set of recovery codes (the old ones stop working). */
+  async mfaRecovery(
+    token: string,
+    body: Record<string, unknown>,
+    ip: string,
+  ): Promise<Record<string, unknown>> {
+    const factor = factorOf(body);
+    const { at } = await this.#mfaBearer(token);
+    return await this.#withBearer("POST", "/api/mfa/recovery", at, ip, factor);
+  }
+
+  /**
+   * `POST /account/mfa/disable {code | recoveryCode}`: takes the second factor off. A user the MFA policy requires it
+   * of cannot (403, code 119): support does it (`engine-auth user mfa-off <email>`).
+   */
+  async mfaDisable(
+    token: string,
+    body: Record<string, unknown>,
+    ip: string,
+  ): Promise<Record<string, unknown>> {
+    const factor = factorOf(body);
+    const { at, doc } = await this.#mfaBearer(token);
+    if (
+      this.#mfaPolicy?.enabled && (await this.#mfaSetupRequiredOrTrue(doc.sub, doc.groups ?? []))
+    ) {
+      throw new ParseError(
+        P.OPERATION_FORBIDDEN,
+        "Two-factor authentication is required for this account; it cannot be turned off here.",
+        403,
+      );
+    }
+    return await this.#withBearer("POST", "/api/mfa/disable", at, ip, factor);
+  }
+
+  /** The policy's verdict; a failure to read it counts as required (fails closed). */
+  async #mfaSetupRequiredOrTrue(userId: string, groups: readonly string[]): Promise<boolean> {
+    try {
+      return await this.#mfaPolicy!.requires(userId, groups);
+    } catch (e) {
+      this.#log(`MFA policy check failed: ${(e as Error)?.message ?? e}`);
+      return true;
+    }
+  }
+
+  /**
+   * The engine-auth access token behind a full Parse session handle, fresh for at least 30 s: engine-auth's `/api/mfa`
+   * takes a first-party Bearer. The socket's `account/mfa-recovery` and `account/mfa-disable` are support operations
+   * that check no factor, so the user's own changes go through HTTP. A session limited to a micro-app is refused.
+   */
+  async #mfaBearer(token: string): Promise<{ at: string; doc: SessionDoc }> {
+    const invalid = () => new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    if (!HANDLE.test(token ?? "")) throw invalid();
+    const id = await this.#verifyHandle(token);
+    if (!id) throw invalid();
+    if (id.app) throw scopedSessionRefusal(id.app);
+    const hash = await sha256(token);
+    let doc = await this.#session(hash);
+    if (!doc) throw invalid();
+    // A session from before Zenith kept the access token, or one about to expire: refresh it now (under the lease).
+    if (!doc.access || doc.accessExp - 30 <= nowS()) {
+      doc = await this.#refresh(doc, hash);
+      if (!doc?.access) throw invalid();
+      this.#cache.delete(hash);
+    }
+    return { at: await this.#open(doc.access, `${hash}:access`), doc };
+  }
+
+  async #withBearer(
+    method: "GET" | "POST",
+    path: string,
+    at: string,
+    ip: string,
+    body?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return await this.#call(path, {
+      method,
+      headers: {
+        authorization: `Bearer ${at}`,
+        "x-forwarded-for": ip,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  /** Whether engine-auth's access token says its sign-in passed a second factor (`amr`). */
+  #passedMfa(token: string): boolean {
+    const amr = this.#claims(token).amr;
+    return Array.isArray(amr) && amr.some((x) => MFA_AMR.has(String(x)));
+  }
+
+  /**
    * Ends every Zenith session of a user but `keepToken`'s: their `_Session` rows and this instance's cache. engine-auth
    * already ended (or keeps) its own sessions; other instances drop theirs when the 5 s cache expires.
    */
@@ -555,6 +837,7 @@ export class EngineAuthFacade {
     minter: SessionMinter,
     installationId?: string,
     app?: string,
+    parentHash?: string,
   ): Promise<Record<string, unknown>> {
     if (!parentSid) {
       throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
@@ -585,7 +868,17 @@ export class EngineAuthFacade {
         );
       }
       const profile = await this.#ensureProfile(id.sub, {});
-      const sessionToken = await this.#createSession(id, tokens, "handoff", installationId, app);
+      // engine-auth marks a handoff `amr: ["handoff"]`: the second factor is the parent session's, as Zenith saw it.
+      const parent = parentHash ? await this.#session(parentHash) : null;
+      const mfa = parent?.sub === id.sub && parent.mfa === true;
+      const sessionToken = await this.#createSession(
+        id,
+        tokens,
+        "handoff",
+        installationId,
+        app,
+        mfa,
+      );
       return { ...this.#public(profile), sessionToken, ...(app ? { sessionApp: app } : {}) };
     } catch (e) {
       await this.#form("/oauth/revoke", {
@@ -630,6 +923,7 @@ export class EngineAuthFacade {
     action: string,
     installationId?: string,
     app?: string,
+    mfa = false,
   ): Promise<string> {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
@@ -640,6 +934,7 @@ export class EngineAuthFacade {
       sub: id.sub,
       sid: id.sessionId,
       refresh: await this.#seal(t.refresh_token, hash),
+      access: await this.#seal(t.access_token, `${hash}:access`),
       accessExp: exp,
       groups: id.groups,
       scope: id.scope,
@@ -651,6 +946,7 @@ export class EngineAuthFacade {
         authProvider: this.#cfg.provider === "local" ? "password" : this.#cfg.provider,
       },
       restricted: !!app,
+      mfa,
       ...(installationId ? { installationId } : {}),
       ...(app ? { app } : {}),
     });
@@ -671,6 +967,7 @@ export class EngineAuthFacade {
       sessionId: d.sid,
       via: "session",
       ...(typeof d.app === "string" && d.app ? { app: d.app } : {}),
+      ...(d.mfa === true ? { mfa: true } : {}),
     };
   }
 
@@ -732,6 +1029,7 @@ export class EngineAuthFacade {
     }
     const next = {
       refresh: await this.#seal(tokens.refresh_token, hash),
+      access: await this.#seal(tokens.access_token, `${hash}:access`),
       accessExp: this.#exp(tokens.access_token),
       groups: id.groups,
       scope: id.scope,
@@ -834,6 +1132,7 @@ export class EngineAuthFacade {
       sessionId: typeof c.sid === "string" ? c.sid : undefined,
       actor: act?.sub,
       via: "bearer",
+      ...(this.#passedMfa(token) ? { mfa: true } : {}),
     };
   }
 
@@ -852,11 +1151,17 @@ export class EngineAuthFacade {
   }
 
   #exp(token: string): number {
+    const exp = this.#claims(token).exp;
+    return typeof exp === "number" ? exp : 0;
+  }
+
+  /** The payload of a token already verified (or just issued by engine-auth); `{}` when it cannot be read. */
+  #claims(token: string): Record<string, unknown> {
     try {
-      const exp = JSON.parse(new TextDecoder().decode(unb64u(token.split(".")[1]))).exp;
-      return typeof exp === "number" ? exp : 0;
+      const c = JSON.parse(new TextDecoder().decode(unb64u(token.split(".")[1])));
+      return c && typeof c === "object" ? c : {};
     } catch {
-      return 0;
+      return {};
     }
   }
 
@@ -939,6 +1244,14 @@ export class EngineAuthFacade {
       const engineBody = body as { error?: string; error_description?: string };
       const err = fromEngine(r.status, engineBody);
       if (typeof engineBody.error === "string") err.engineError = engineBody.error;
+      if (engineBody.error === "mfa_required" && typeof body.mfa_token === "string") {
+        // The second step's handle (5 min, single use, 5 tries): only for the client, never logged.
+        err.extra = {
+          mfaToken: body.mfa_token,
+          expiresIn: typeof body.expires_in === "number" ? body.expires_in : 300,
+          methods: Array.isArray(body.methods) ? body.methods.map(String) : ["totp", "recovery"],
+        };
+      }
       throw err;
     }
     return body;
@@ -1028,7 +1341,9 @@ const json = (body: unknown, status = 200) =>
   });
 
 const fail = (e: unknown) => {
-  if (e instanceof ParseError) return json({ code: e.code, error: e.message }, e.status);
+  if (e instanceof ParseError) {
+    return json({ ...(e.extra ?? {}), code: e.code, error: e.message }, e.status);
+  }
   console.error("[engine-auth] unexpected error:", e);
   return json({ code: P.INTERNAL_SERVER_ERROR, error: "Internal server error." }, 500);
 };
@@ -1208,6 +1523,24 @@ export function userRoutes(
       },
     },
     {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/login/mfa",
+      _openapi: {
+        summary: "Completa un inicio de sesión con segundo factor",
+        description:
+          "{mfaToken, code | recoveryCode}: el mfaToken de la respuesta 401 (código 210) de POST /login y el código de la app de autenticación o uno de recuperación. Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().logInMfa(await readJson(req), ip(ctx), ctx.installationId));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
       // Credentials in a URL end up in access logs and browser history (OWASP). Parse SDKs use POST.
       access: "public" as const,
       method: "GET" as const,
@@ -1366,6 +1699,101 @@ export function userRoutes(
         const me = await facade().sessionUser(tokenOf(req, ctx));
         return json(await flows.changeUsername(me.userId, await readJson(req)));
       }),
+    },
+    {
+      // A full Parse session only: a session limited to a micro-app is refused (session-scope.ts and the facade).
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/account/mfa",
+      _openapi: {
+        summary: "Estado del segundo factor del usuario de la sesión",
+        description:
+          "{available, totp, pending, recoveryLeft} de engine-auth, más sessionMfa (esta sesión pasó un segundo factor) y required (la política lo exige a este usuario).",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().mfaStatus(tokenOf(req, ctx), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
+      // A full Parse session only: a session limited to a micro-app is refused (session-scope.ts and the facade).
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/mfa/totp/enroll",
+      _openapi: {
+        summary: "Empieza a activar el segundo factor (TOTP)",
+        description:
+          "Responde {secret, otpauthUri} para la app de autenticación. No vale hasta confirmarlo con su primer código.",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().mfaEnroll(tokenOf(req, ctx), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
+      // A full Parse session only: a session limited to a micro-app is refused (session-scope.ts and the facade).
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/mfa/totp/confirm",
+      _openapi: {
+        summary: "Confirma el segundo factor con el primer código",
+        description:
+          "{code}. Responde {recoveryCodes}: 10 códigos de recuperación que se muestran solo esta vez. Esta sesión no pasa a tener segundo factor: hay que iniciar sesión otra vez.",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().mfaConfirm(tokenOf(req, ctx), await readJson(req), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
+      // A full Parse session only: a session limited to a micro-app is refused (session-scope.ts and the facade).
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/mfa/recovery",
+      _openapi: {
+        summary: "Genera códigos de recuperación nuevos",
+        description:
+          "{code | recoveryCode}. Responde {recoveryCodes}; los anteriores dejan de valer.",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().mfaRecovery(tokenOf(req, ctx), await readJson(req), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
+      // A full Parse session only: a session limited to a micro-app is refused (session-scope.ts and the facade).
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/mfa/disable",
+      _openapi: {
+        summary: "Desactiva el segundo factor",
+        description:
+          "{code | recoveryCode}. Responde {disabled}. Un usuario al que la política se lo exige recibe 403 (119).",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        try {
+          return json(await facade().mfaDisable(tokenOf(req, ctx), await readJson(req), ip(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
     },
     {
       access: "public" as const,

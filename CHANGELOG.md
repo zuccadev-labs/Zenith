@@ -8,6 +8,57 @@
 
 ## Unreleased
 
+### Added
+
+- Two-factor sign-in (TOTP) on top of engine-auth 0.1.9+ (`mfa` in its
+  config). `POST /login` of an account with a second factor answers 401,
+  code 210 (`MFA_REQUIRED`, Parse's `MFA_ERROR` slot) with
+  `{mfaToken, expiresIn, methods}` and opens no session; `POST /login/mfa
+  {mfaToken, code | recoveryCode}` finishes it and answers as `/login`. A wrong
+  code is 400 (210, retry with the same token); an expired, spent or worn-out
+  token is 400 (101). `/login/mfa` counts in the strict per-IP login limit.
+- Second-factor management for the signed-in user (access `user`, full Parse
+  sessions only; a session limited to a micro-app gets 403, 119):
+  `GET /account/mfa`, `POST /account/mfa/totp/enroll`,
+  `POST /account/mfa/totp/confirm`, `POST /account/mfa/recovery` and
+  `POST /account/mfa/disable` (the last two need `code` or `recoveryCode`).
+  They call engine-auth's `/api/mfa` endpoints with the session's own access
+  token, now kept sealed in `_Session.access`.
+- `engineAuth.mfa: {enabled, requiredRoles, requiredUsers}` (off by default):
+  a listed user (`_User` objectId) or a holder of a listed `_Role` or
+  engine-auth group whose session did not pass a second factor reaches only
+  `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`,
+  `POST /login`, `POST /login/mfa` and the MFA set-up routes; anything else is
+  403, code 210, with `mfaSetupRequired: true` (gate `mfa-policy-gate`,
+  order 6). After confirming, the user signs in again. Such a user cannot turn
+  the second factor off (403, 119). The master key is unaffected. A bad value
+  stops the boot.
+- `_Session.mfa` records whether the sign-in passed a second factor (`amr`
+  with `otp` or `mfa`); a handed-off session inherits its parent's.
+  `ctx.auth.mfa`, `GET /sessions/me` (`mfa`, and `restricted` for a held-back
+  session) and `mfaSetupRequired` on `/login` and `GET /users/me` expose it.
+- `@zuccadev-labs/zenith-client`: `ZenithUser.logIn` throws
+  `ZenithMfaRequiredError` (a `ZenithError` with code 210) carrying `mfaToken`,
+  `expiresIn` and `methods`; `ZenithUser.logInWithMfa(mfaToken, {code} |
+  {recoveryCode})`, `mfaStatus()`, `enrollTotp()`, `confirmTotp(code)`,
+  `regenerateRecoveryCodes(factor)`, `disableMfa(factor)` and the
+  `mfaSetupRequired` getter. `ZenithError.data` carries the extra fields of an
+  error answer.
+
+### Changed
+
+- The engine-auth end-to-end CI job builds zutool at the engine-auth 0.1.10
+  commit (it was before 0.1.9) and covers TOTP enrolment, the two-step login,
+  recovery codes and the MFA policy.
+
+### Fixed
+
+- `@zuccadev-labs/zenith-client`: `ZenithLiveQueryClient.close()` no longer
+  reconnects. Before, any close code other than 4001/4003 (a normal 1000 from
+  `close()` included) scheduled a reconnect. An explicit close now sets a flag
+  and cancels a pending reconnect; a server `error` with `reconnect: false`
+  (209, session ended) also stops reconnecting until the next `subscribe()`.
+
 ## [0.3.14] — 2026-12-13
 
 Also `zen` 0.4.15 (new projects depend on the engine `^0.3.14`).

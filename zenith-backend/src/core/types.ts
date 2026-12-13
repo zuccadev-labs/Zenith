@@ -451,6 +451,11 @@ export interface ZenithAuthContext {
   readonly via?: "session" | "bearer";
   /** The micro-app a handed-off session is limited to (traits/auth/session-scope.ts); absent for a full session. */
   readonly app?: string;
+  /**
+   * The sign-in passed a second factor (engine-auth `amr` with `otp` or `mfa`, or a handoff from such a session):
+   * the MFA policy gate (traits/auth/mfa-policy.ts) reads it. Absent means no second factor.
+   */
+  readonly mfa?: boolean;
 }
 
 // ─── Operaciones CRUD ─────────────────────────────────────────────────────────

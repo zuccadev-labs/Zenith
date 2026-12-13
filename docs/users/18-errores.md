@@ -87,7 +87,7 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `MUST_CREATE_USER`       | 207    | El usuario tiene que existir antes                   |
 | `ACCOUNT_ALREADY_LINKED` | 208    | El proveedor externo ya está vinculado a otra cuenta |
 | `INVALID_SESSION_TOKEN`  | 209    | Token de sesión caducado, revocado o no válido       |
-| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor                         |
+| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor (login o política)      |
 | `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                     |
 | `UNAUTHORIZED`           | 212    | Petición no autorizada                               |
 

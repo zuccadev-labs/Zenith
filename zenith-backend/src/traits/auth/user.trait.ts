@@ -16,6 +16,7 @@ import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
 import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
+import { MfaPolicy, mfaPolicyGate } from "./mfa-policy.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -28,7 +29,7 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  *
  * @barrits-trait ZenithUserManagement
  * @barrits-summary ZenithUserManagement
- * @barrits-provides user-routes, user-manager, authentication, session-scope-gate
+ * @barrits-provides user-routes, user-manager, authentication, session-scope-gate, mfa-policy-gate
  * @barrits-consumes database-crud
  * @barrits-state engineAuth
  * @barrits-stability experimental
@@ -36,7 +37,13 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  */
 export const UserManagementTrait = createTraitDescriptor({
   name: "ZenithUserManagement",
-  provides: ["user-routes", "user-manager", "authentication", "session-scope-gate"],
+  provides: [
+    "user-routes",
+    "user-manager",
+    "authentication",
+    "session-scope-gate",
+    "mfa-policy-gate",
+  ],
   consumes: ["database-crud"],
   state: ["engineAuth"],
   runtimes: ["deno"],
@@ -50,6 +57,8 @@ export const UserManagementTrait = createTraitDescriptor({
     let handoff: SessionHandoff | null = null;
     /** Functions every session limited to a micro-app may call (`engineAuth.scopedSessionFunctions`). */
     let sharedFunctions: ReadonlySet<string> = new Set();
+    /** Who must sign in with a second factor (`engineAuth.mfa`, mfa-policy.ts); off until configured. */
+    let mfaPolicy: MfaPolicy | null = null;
 
     const current = (): EngineAuthFacade => {
       if (!facade) throw new Error(NOT_CONFIGURED);
@@ -59,8 +68,18 @@ export const UserManagementTrait = createTraitDescriptor({
     const manager = {
       /** Wires engine-auth. Throws on a bad configuration so the server never starts half-secure. */
       configure: (cfg: EngineAuthConfig, opts: FacadeOptions = {}) => {
-        facade = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, opts);
+        const next = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, opts);
+        // `engineAuth.mfa`: a bad value throws here, so the boot stops.
+        const policy = new MfaPolicy(
+          cfg.mfa,
+          (userId) => roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId),
+        );
+        mfaPolicy = policy.enabled ? policy : null;
+        next.setMfaPolicy(mfaPolicy);
+        facade = next;
       },
+      /** The MFA policy in force (`engineAuth.mfa`), `null` when off. */
+      mfaPolicy: () => mfaPolicy,
       isConfigured: () => facade !== null,
       /**
        * Wires password reset, e-mail verification and sign-in data changes (after `configure`). Without it those
@@ -162,6 +181,12 @@ export const UserManagementTrait = createTraitDescriptor({
       "session-scope-gate": sessionScopeGate(
         (token) => facade ? facade.sessionApp(token) : Promise.resolve(undefined),
         () => sharedFunctions,
+      ),
+      // A user `engineAuth.mfa` requires a second factor of reaches only its session and the MFA set-up until it
+      // signs in with one (mfa-policy.ts).
+      "mfa-policy-gate": mfaPolicyGate(
+        () => mfaPolicy,
+        (token) => facade ? facade.sessionFactor(token) : Promise.resolve(undefined),
       ),
     };
   },

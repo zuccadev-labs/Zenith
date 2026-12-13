@@ -92,6 +92,8 @@ export interface HandoffSessions {
     minter: SessionMinter,
     installationId?: string,
     app?: string,
+    /** The handle hash of the session that issued the code: the new session inherits its second factor. */
+    parentHash?: string,
   ): Promise<Record<string, unknown>>;
 }
 
@@ -269,6 +271,7 @@ export class SessionHandoff {
       this.#o.minter,
       installationId,
       app,
+      doc.sessionHash,
     );
     // Who, from which session and address, for which app: never the code, the verifier or a token.
     this.#o.audit(

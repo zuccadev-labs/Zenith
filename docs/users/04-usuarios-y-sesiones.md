@@ -433,6 +433,131 @@ Si engine-auth emitió la sesión y luego algo falla en Zenith (el token no se p
 se puede guardar la sesión), Zenith revoca el token de renovación emitido antes de responder: no queda ninguna sesión
 huérfana en engine-auth.
 
+## Iniciar sesión con segundo factor
+
+Una cuenta puede pedir, además de la contraseña, el código de seis cifras de una app de autenticación (TOTP: Google
+Authenticator, 1Password, Aegis…). El segundo factor vive en engine-auth (0.1.9 o posterior) y está apagado hasta que
+su `config.json` lleva el bloque `mfa`:
+
+```json
+"mfa": { "totp": true, "providers": ["local"], "issuerLabel": "Mi empresa" }
+```
+
+`providers` dice qué cuentas pueden activarlo (`local`: las propias de engine-auth; las de LDAP no). `issuerLabel` es
+el nombre que muestra la app de autenticación. Sin ese bloque, `GET /account/mfa` dice `available: false` y activarlo
+responde 403 (código 119).
+
+### El inicio de sesión en dos pasos
+
+Con el segundo factor activo, `POST /login` con la contraseña correcta todavía no abre sesión:
+
+```json
+HTTP 401
+{ "code": 210, "error": "Two-factor authentication code required.",
+  "mfaToken": "…", "expiresIn": 300, "methods": ["totp", "recovery"] }
+```
+
+El cliente pide el código y lo manda con ese `mfaToken` a `POST /login/mfa`:
+
+```ts title="SDK"
+try {
+  await ZenithUser.logIn("alice", "a-long-passphrase");
+} catch (e) {
+  if (!(e instanceof ZenithMfaRequiredError)) throw e;
+  const code = await pedirCodigo(); // tu interfaz
+  await ZenithUser.logInWithMfa(e.mfaToken, { code }); // o { recoveryCode }
+}
+```
+
+```bash title="curl"
+curl -X POST http://localhost:1337/login/mfa \
+  -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
+  -d '{"mfaToken":"…","code":"123456"}'
+```
+
+La respuesta es la de `POST /login`: el usuario y su `sessionToken`.
+
+| Caso                                                                  | Respuesta                         |
+| --------------------------------------------------------------------- | --------------------------------- |
+| Falta `mfaToken`, o faltan `code` y `recoveryCode`                    | 400, código 142                   |
+| Código erróneo o ya usado                                             | 400, código 210: reintenta        |
+| `mfaToken` caducado (5 min), ya usado o con 5 códigos erróneos        | 400, código 101: vuelve a `login` |
+| Demasiados códigos erróneos de la cuenta (10 en 15 min)               | 429                               |
+| Más de 10 peticiones por minuto desde la IP (con `/login` y `/users`) | 429, código 155                   |
+
+El `mfaToken` vale una sola vez, para este mismo servidor (el cliente de engine-auth de Zenith), y nunca va a un log.
+Cada código TOTP vale una sola vez; un código de recuperación, también. Los triggers `beforeLogin` y `afterLogin`
+corren en el segundo paso, cuando ya hay sesión.
+
+:::note[Diferente de Parse]
+
+Parse Server pide el segundo factor dentro de `authData.mfa` del propio `/login`. Zenith lo hace en dos peticiones,
+como engine-auth, para que la contraseña no viaje dos veces: el código 210 es el `MFA_ERROR` de Parse.
+
+:::
+
+### Activarlo, regenerar los códigos y desactivarlo
+
+Las rutas son del usuario de la sesión (acceso `user`). Necesitan una sesión de Parse completa: una sesión limitada a
+una micro-app recibe 403 (código 119) y un token `Bearer` de otro servicio, 209.
+
+| Ruta                                                | Qué hace                                                                    | SDK                                    |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- |
+| `GET /account/mfa`                                  | `{available, totp, pending, recoveryLeft, sessionMfa, required}`            | `ZenithUser.mfaStatus()`               |
+| `POST /account/mfa/totp/enroll`                     | `{secret, otpauthUri}`: el QR para la app                                   | `ZenithUser.enrollTotp()`              |
+| `POST /account/mfa/totp/confirm {code}`             | Lo activa con el primer código; `{recoveryCodes}`: 10 códigos, una sola vez | `ZenithUser.confirmTotp(code)`         |
+| `POST /account/mfa/recovery {code \| recoveryCode}` | `{recoveryCodes}` nuevos; los anteriores dejan de valer                     | `ZenithUser.regenerateRecoveryCodes()` |
+| `POST /account/mfa/disable {code \| recoveryCode}`  | `{disabled}`                                                                | `ZenithUser.disableMfa()`              |
+
+`sessionMfa` dice si esta sesión pasó el segundo factor; `required`, si la política (abajo) se lo exige al usuario.
+Activarlo no cambia la sesión que lo activó: la siguiente se abre ya con el código. Muestra los códigos de
+recuperación una vez y pide guardarlos: Zenith no los guarda y engine-auth solo guarda su hash.
+
+Zenith llama a las rutas `/api/mfa` de engine-auth con el token de acceso de la propia sesión, que guarda cifrado en
+`_Session` junto al de renovación. No usa el socket de cuentas: sus operaciones `account/mfa-recovery` y
+`account/mfa-disable` son de soporte y no piden código.
+
+Si alguien pierde el teléfono y los códigos, el soporte lo quita en engine-auth: `engine-auth user mfa-off <correo>` o
+`account/mfa-disable` por el socket.
+
+### Exigirlo a una parte de los usuarios
+
+`engineAuth.mfa` exige el segundo factor a quien tú digas, por ejemplo al personal del panel:
+
+```ts
+// zen.config.ts
+engineAuth: {
+  // …
+  mfa: {
+    enabled: true, // por defecto false
+    requiredRoles: ["staff", "admin"], // nombres de `_Role` (también heredados) o grupos de engine-auth
+    requiredUsers: ["k3J9xQ2a"], // objectId de `_User`
+  },
+},
+```
+
+Una sesión de esos usuarios que no pasó el segundo factor queda **restringida**: solo llega a `GET /users/me`,
+`GET /sessions/me`, `POST /logout`, `GET /health`, `POST /login`, `POST /login/mfa` y a `GET /account/mfa`,
+`/account/mfa/totp/enroll`, `/account/mfa/totp/confirm` y `/account/mfa/recovery`. Todo lo demás responde:
+
+```json
+HTTP 403
+{ "code": 210, "error": "Two-factor authentication is required for this account. …", "mfaSetupRequired": true }
+```
+
+- `POST /login`, `GET /users/me` y `GET /sessions/me` traen `mfaSetupRequired: true` (y `/sessions/me`,
+  `restricted: true`); en el SDK, `user.mfaSetupRequired`. El cliente puede llevar al usuario a activarlo nada más
+  entrar.
+- Tras confirmarlo, el usuario cierra sesión y entra otra vez con el código. engine-auth guarda cómo se abrió cada
+  sesión (`amr`) y no la mejora a mitad de camino; Zenith tampoco.
+- Una sesión pasada con `/account/handoff` hereda el segundo factor de la sesión que pidió el código.
+- Un usuario al que se le exige no puede desactivarlo él mismo (403, código 119): lo hace el soporte.
+- Con un `Bearer` de engine-auth vale lo mismo, leyendo su `amr`. La master key no se ve afectada.
+- Un valor mal escrito (una clave desconocida, una lista que no es de nombres) para el arranque.
+
+La compuerta `mfa-policy-gate` corre después de la de sesiones limitadas a una app y antes de la de clientes
+(`tenant`). Si no puede leer los roles del usuario, responde 503: no deja pasar.
+
 ## Login como funciones de Cloud Code
 
 Algunos clientes solo saben llamar a `POST /functions/<nombre>`, como el proveedor `parse` de engine-auth, que antes
@@ -460,13 +585,14 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 | Qué                                                                                                       | Qué pasa                     |
 | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                          |
-| MFA                                                                                                       | No existe                    |
 | `ZenithUser.verifyEmail(token)` sin correo y `ZenithUser.linkWith`                                        | Fallan en el cliente con 108 |
 | Usuarios anónimos, `authData`, OAuth                                                                      | No existen                   |
 | Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
 | La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
 | `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
 | Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119              |
+| Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210              |
+| Segundo factor que no sea TOTP (WebAuthn, SMS)                                                            | No existe                    |
 
 `verifyEmail(token)` con un solo argumento y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código
 que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar
@@ -521,6 +647,10 @@ así que las pruebas que no tocan sesiones no la necesitan.
 - El traspaso de sesión contra un engine-auth 0.1.6 real: las pruebas lo cubren con un engine-auth falso que sigue el
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
+- El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
+  engine-auth 0.1.10.
+- La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
+  roles se cubren en las unitarias.
 
 ## Relacionado
 

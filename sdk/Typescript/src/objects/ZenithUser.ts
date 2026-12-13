@@ -1,7 +1,26 @@
 import { Zenith } from "../core/Zenith.js";
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
-import { ZenithError, ZenithErrorCode } from "../core/ZenithError.js";
+import { ZenithError, ZenithErrorCode, ZenithMfaRequiredError } from "../core/ZenithError.js";
+
+/** The second factor of a step that needs one: the authenticator's `code` or a `recoveryCode`. */
+export type ZenithMfaFactor = { code: string; recoveryCode?: never } | { recoveryCode: string; code?: never };
+
+/** `ZenithUser.mfaStatus()`. */
+export interface ZenithMfaStatus {
+  /** The server offers two-factor sign-in to this account. */
+  available: boolean;
+  /** It is on. */
+  totp: boolean;
+  /** An enrolment waits for its first code (`confirmTotp`). */
+  pending: boolean;
+  /** Recovery codes still unused. */
+  recoveryLeft: number;
+  /** This session's sign-in passed a second factor. */
+  sessionMfa: boolean;
+  /** The server's policy requires it of this user. */
+  required: boolean;
+}
 
 /**
  * @class ZenithUser
@@ -36,6 +55,13 @@ export class ZenithUser extends ZenithObject {
    */
   public get sessionApp(): string | undefined { return this.get("sessionApp") || undefined; }
 
+  /**
+   * The server requires two-factor sign-in of this user and this session did not pass it: until the user turns it on
+   * ({@link ZenithUser.enrollTotp}, {@link ZenithUser.confirmTotp}) and signs in again, every other route answers
+   * 403 with code 210 (`MFA_REQUIRED`).
+   */
+  public get mfaSetupRequired(): boolean { return this.get("mfaSetupRequired") === true; }
+
   /** Write-only. Never returned from backend. */
   public set password(val: string) { this.set("password", val); }
 
@@ -58,10 +84,75 @@ export class ZenithUser extends ZenithObject {
    */
   public static async logIn(username: string, password: string): Promise<ZenithUser> {
     // POST: the server answers 405 to GET /login, and credentials must not travel in a URL.
-    const res = await RESTController.request("POST", "/login", { username, password });
+    let res: any;
+    try {
+      res = await RESTController.request("POST", "/login", { username, password });
+    } catch (e) {
+      // An account with two-factor sign-in: the server waits for the second step (logInWithMfa).
+      if (e instanceof ZenithError && e.code === ZenithErrorCode.MFA_REQUIRED && typeof e.data?.mfaToken === "string") {
+        throw new ZenithMfaRequiredError(e.message, e.data as { mfaToken: string });
+      }
+      throw e;
+    }
     const user = new ZenithUser(res);
     await user._saveCurrentUser();
     return user;
+  }
+
+  /**
+   * The second step of a sign-in that threw {@link ZenithMfaRequiredError} (`POST /login/mfa`): its `mfaToken` and
+   * the authenticator's `code` or a `recoveryCode`. Returns the signed-in user, kept as the current user like
+   * {@link ZenithUser.logIn}. A wrong code rejects with code 210 (try again with the same token); an expired or spent
+   * token, or 5 wrong codes, with code 101 (start again with `logIn`).
+   */
+  public static async logInWithMfa(mfaToken: string, factor: ZenithMfaFactor): Promise<ZenithUser> {
+    const res = await RESTController.request("POST", "/login/mfa", { mfaToken, ...ZenithUser._factor(factor) });
+    const user = new ZenithUser(res);
+    await user._saveCurrentUser();
+    return user;
+  }
+
+  // ─── Two-factor sign-in (TOTP) of the signed-in user ──────────────────────
+
+  /** Whether two-factor sign-in is on for the signed-in user, and whether the server requires it (`GET /account/mfa`). */
+  public static async mfaStatus(): Promise<ZenithMfaStatus> {
+    return await RESTController.request("GET", "/account/mfa");
+  }
+
+  /**
+   * Starts turning on two-factor sign-in (`POST /account/mfa/totp/enroll`): show `otpauthUri` as a QR code (or
+   * `secret` to type in) for the authenticator app, then call {@link ZenithUser.confirmTotp} with its first code.
+   */
+  public static async enrollTotp(): Promise<{ secret: string; otpauthUri: string }> {
+    return await RESTController.request("POST", "/account/mfa/totp/enroll", {});
+  }
+
+  /**
+   * Confirms it with the app's first code (`POST /account/mfa/totp/confirm`). Returns 10 recovery codes: show them
+   * once and ask the user to keep them. This session does not count as signed in with a second factor: sign in again
+   * if the server requires it ({@link ZenithUser.mfaSetupRequired}).
+   */
+  public static async confirmTotp(code: string): Promise<{ recoveryCodes: string[] }> {
+    return await RESTController.request("POST", "/account/mfa/totp/confirm", { code });
+  }
+
+  /** New recovery codes (`POST /account/mfa/recovery`); the old ones stop working. Needs a current code. */
+  public static async regenerateRecoveryCodes(factor: ZenithMfaFactor): Promise<{ recoveryCodes: string[] }> {
+    return await RESTController.request("POST", "/account/mfa/recovery", ZenithUser._factor(factor));
+  }
+
+  /**
+   * Turns two-factor sign-in off (`POST /account/mfa/disable`). Needs a current code or a recovery code. A user the
+   * server requires it of gets code 119.
+   */
+  public static async disableMfa(factor: ZenithMfaFactor): Promise<{ disabled: boolean }> {
+    return await RESTController.request("POST", "/account/mfa/disable", ZenithUser._factor(factor));
+  }
+
+  private static _factor(factor: ZenithMfaFactor): { code: string } | { recoveryCode: string } {
+    if (factor && typeof factor.recoveryCode === "string" && factor.recoveryCode) return { recoveryCode: factor.recoveryCode };
+    if (factor && typeof factor.code === "string" && factor.code) return { code: factor.code };
+    throw new ZenithError(ZenithErrorCode.VALIDATION_ERROR, "Pass the authenticator's code or a recovery code.");
   }
 
   // Local memory cache for the current user

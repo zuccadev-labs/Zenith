@@ -33,7 +33,7 @@ env:
   NODE_VERSION: "26"
   # devzucca/zutool at a fixed commit, so the e2e is reproducible: a new commit there does not change this CI.
   # To move to a newer engine-auth, replace it with the commit you want and let the e2e job run.
-  ZUTOOL_REF: ae447daeee000cac509a1649defbfc773b5088bd
+  ZUTOOL_REF: 74516f5df528a03baba6509f9e1d9d756241aba1
 
 jobs:
   engine:

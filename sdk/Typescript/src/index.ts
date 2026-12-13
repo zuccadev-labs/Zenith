@@ -1,6 +1,6 @@
 // ─── Core ─────────────────────────────────────────────────────────────────────
 export { Zenith } from "./core/Zenith.js";
-export { ZenithError, ZenithErrorCode } from "./core/ZenithError.js";
+export { ZenithError, ZenithErrorCode, ZenithMfaRequiredError } from "./core/ZenithError.js";
 export { RESTController } from "./rest/RESTController.js";
 export type { RequestOptions } from "./rest/RESTController.js";
 export type { ZenithConfig, ZenithContext } from "./types/ZenithConfig.js";
@@ -11,6 +11,7 @@ export type { StorageController } from "./core/StorageController.js";
 export { ZenithObject } from "./objects/ZenithObject.js";
 export type { ZenithPointer } from "./objects/ZenithObject.js";
 export { ZenithUser } from "./objects/ZenithUser.js";
+export type { ZenithMfaFactor, ZenithMfaStatus } from "./objects/ZenithUser.js";
 export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";

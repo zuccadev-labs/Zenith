@@ -134,7 +134,12 @@ async function openTestDb(): Promise<TestDb> {
 
 // ─── A Zenith instance: composed trait + the real pipeline ───────────────────
 
-function zenith(ea: EngineAuth, db: AuthCrud, configure = true) {
+function zenith(
+  ea: EngineAuth,
+  db: AuthCrud,
+  configure = true,
+  extra: Record<string, unknown> = {},
+) {
   const MemDb = createTraitDescriptor({
     name: "MemDb",
     provides: ["database-crud"],
@@ -155,6 +160,7 @@ function zenith(ea: EngineAuth, db: AuthCrud, configure = true) {
       audience: AUD,
       sessionKey: SESSION_KEY,
       libDir: LIB_DIR,
+      ...extra,
     });
   }
   const whoami = [{
@@ -581,6 +587,145 @@ Deno.test({
         "no conditional updates: no safe refresh",
       );
       assert(!refuses(base));
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+// ─── Two-factor sign-in (engine-auth 0.1.9+) ─────────────────────────────────
+
+/** RFC 6238 (SHA-1, 30 s, 6 digits) for `step` time steps from now, as an authenticator app computes it. */
+async function totp(secret: string, step = 0): Promise<string> {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/=+$/, "").toUpperCase()) {
+    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  }
+  const key = new Uint8Array(Math.floor(bits.length / 8));
+  for (let i = 0; i < key.length; i++) key[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+  const counter = Math.floor(Date.now() / 1000 / 30) + step;
+  const msg = new Uint8Array(8);
+  new DataView(msg.buffer).setBigUint64(0, BigInt(counter));
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-1" }, false, [
+    "sign",
+  ]);
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
+  const o = h[h.length - 1] & 0xf;
+  const n = ((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  return String(n % 1_000_000).padStart(6, "0");
+}
+
+Deno.test({
+  name:
+    "engine-auth facade: TOTP enrolment, the two-step /login, recovery codes and the MFA policy",
+  ignore,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({
+      mfa: { totp: true, providers: ["local"], issuerLabel: "Zenith test" },
+    });
+    try {
+      const t = await testDb();
+      const db = t.crud;
+      const z = zenith(ea, db);
+
+      const su = await z.call("POST", "/users", {
+        body: { username: "eva", email: "eva@example.test", password: PASSWORD },
+      });
+      assertEquals(su.status, 201, JSON.stringify(su.body));
+      const token = su.body.sessionToken;
+
+      const st = await z.call("GET", "/account/mfa", { token });
+      assertEquals(st.status, 200, JSON.stringify(st.body));
+      assertEquals([st.body.available, st.body.totp, st.body.sessionMfa], [true, false, false]);
+
+      const en = await z.call("POST", "/account/mfa/totp/enroll", { token, body: {} });
+      assertEquals(en.status, 200, JSON.stringify(en.body));
+      assertMatch(en.body.otpauthUri, /^otpauth:\/\/totp\//);
+      const secret = en.body.secret as string;
+
+      const wrong = await z.call("POST", "/account/mfa/totp/confirm", {
+        token,
+        body: { code: (Number(await totp(secret)) + 1) % 1_000_000 + "" },
+      });
+      assertEquals(wrong.body.code, 210, JSON.stringify(wrong.body));
+      const ok = await z.call("POST", "/account/mfa/totp/confirm", {
+        token,
+        body: { code: await totp(secret) },
+      });
+      assertEquals(ok.status, 200, JSON.stringify(ok.body));
+      const recovery = ok.body.recoveryCodes as string[];
+      assertEquals(recovery.length, 10);
+
+      // Now the password alone opens nothing.
+      const first = await z.call("POST", "/login", {
+        body: { username: "eva", password: PASSWORD },
+      });
+      assertEquals([first.status, first.body.code], [401, 210], JSON.stringify(first.body));
+      assert(typeof first.body.mfaToken === "string" && first.body.mfaToken.length > 10);
+      assertEquals(first.body.methods.includes("totp"), true);
+      const sessionsBefore = (await t.sessions()).length;
+
+      const bad = await z.call("POST", "/login/mfa", {
+        body: {
+          mfaToken: first.body.mfaToken,
+          code: "000000" === (await totp(secret, 1)) ? "111111" : "000000",
+        },
+      });
+      assertEquals([bad.status, bad.body.code], [400, 210], JSON.stringify(bad.body));
+      // The confirm spent this time step: the next one (accepted ±1 step) signs in.
+      const second = await z.call("POST", "/login/mfa", {
+        body: { mfaToken: first.body.mfaToken, code: await totp(secret, 1) },
+      });
+      assertEquals(second.status, 200, JSON.stringify(second.body));
+      assertEquals(second.body.objectId, su.body.objectId);
+      assertEquals((await t.sessions()).length, sessionsBefore + 1);
+      const mfaToken = second.body.sessionToken;
+      assertEquals((await z.call("GET", "/whoami", { token: mfaToken })).body.mfa, true);
+      assertEquals((await z.call("GET", "/sessions/me", { token: mfaToken })).body.mfa, true);
+      const spent = await z.call("POST", "/login/mfa", {
+        body: { mfaToken: first.body.mfaToken, code: await totp(secret, 1) },
+      });
+      assertEquals(spent.body.code, 101, "an mfaToken works once");
+
+      // A recovery code signs in once.
+      const again = await z.call("POST", "/login", {
+        body: { username: "eva", password: PASSWORD },
+      });
+      const viaRecovery = await z.call("POST", "/login/mfa", {
+        body: { mfaToken: again.body.mfaToken, recoveryCode: recovery[0] },
+      });
+      assertEquals(viaRecovery.status, 200, JSON.stringify(viaRecovery.body));
+      assertEquals((await z.call("GET", "/account/mfa", { token: mfaToken })).body.recoveryLeft, 9);
+
+      // The policy: eva must use a second factor. The old password-only session is held back; the MFA one is not.
+      const zp = zenith(ea, db, true, {
+        mfa: { enabled: true, requiredUsers: [su.body.objectId] },
+      });
+      const held = await zp.call("GET", "/whoami", { token });
+      assertEquals([held.status, held.body.code, held.body.mfaSetupRequired], [403, 210, true]);
+      assertEquals((await zp.call("GET", "/users/me", { token })).body.mfaSetupRequired, true);
+      assertEquals((await zp.call("GET", "/account/mfa", { token })).status, 200);
+      assertEquals((await zp.call("GET", "/whoami", { token: mfaToken })).status, 200);
+      const refused = await zp.call("POST", "/account/mfa/disable", {
+        token: mfaToken,
+        body: { recoveryCode: recovery[1] },
+      });
+      assertEquals([refused.status, refused.body.code], [403, 119]);
+
+      // Without the policy, the user turns it off with a recovery code; the password alone works again.
+      const off = await z.call("POST", "/account/mfa/disable", {
+        token: mfaToken,
+        body: { recoveryCode: recovery[1] },
+      });
+      assertEquals([off.status, off.body.disabled], [200, true], JSON.stringify(off.body));
+      assertEquals(
+        (await z.call("POST", "/login", { body: { username: "eva", password: PASSWORD } })).status,
+        200,
+      );
     } finally {
       await ea.stop();
       await closeAll();
