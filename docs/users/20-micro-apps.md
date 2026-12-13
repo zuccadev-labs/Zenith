@@ -369,6 +369,30 @@ Las licencias y los cambios de plan se leen como mucho cada 30 s por proceso, y 
 proceso que la hace. Con una caché externa (`REDIS_URI`), la escritura cambia además una generación compartida que
 cada réplica mira cada 2 s, así que las demás la siguen en ese tiempo.
 
+### Quitar topes desde otro motor
+
+Un motor que escribe `_License` por su cuenta (sin `Zen.Licenses.set`) tiene que aplicar la misma regla que Zenith
+para saber si un cambio quita un tope. El paquete la exporta:
+
+| Export                                     | Qué es                                                                                                                                         |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grantsUnlimited(cambio, licencia?, app?)` | `true` si el cambio quita un tope: `unlimited: true`, un tope en `null` o un número por encima del que da el plan con el que queda la licencia |
+| `isCapKey(app, clave)`                     | Si una clave es un tope: los límites de Zenith, los de la `limitsSchema`, `max*`, `requests*` o uno al que un plan da un número                |
+| `FEATURE_KEY`                              | La forma de una clave `feature_<id>`: nunca es un tope ni quita uno, valga lo que valga (también `null`)                                       |
+| `UNDECLARED_LIMIT_CEILING`                 | El techo (mil millones) para un tope que el plan no limita                                                                                     |
+
+```ts
+import { grantsUnlimited } from "@zuccadev-labs/zenith";
+
+if (grantsUnlimited(cambio, licenciaActual, Zen.Apps.get("memory")) && !esSuperadmin) {
+  throw new Zen.Error(119, "Solo un superadmin quita topes (plans:manage).");
+}
+```
+
+`cambio` lleva lo que se va a escribir (`plan`, `limits`, `unlimited`, `status`, fechas) y `licenciaActual` la que hay,
+o `null` si es nueva. La regla completa está en [Licencias ilimitadas](#licencias-ilimitadas) y en
+[El panel de administración](#7-el-panel-de-administración).
+
 ### Webhooks de una micro-app
 
 Un webhook de GitHub, GitLab o Gitea no trae una key del cliente: lo envía otro servicio, firmado con el secreto de

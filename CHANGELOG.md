@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+### Added
+
+- The package exports the cap-lift rule: `grantsUnlimited`, `isCapKey`,
+  `FEATURE_KEY` and `UNDECLARED_LIMIT_CEILING`, so an engine that writes
+  `_License` itself applies the same rule as Zenith.
+
+### Fixed
+
+- A feature flag (`feature_*`) set to `null` no longer counts as lifting a cap:
+  a flag is never a lift, whatever its value.
+- The API key audit header said `key.verified` is sampled 1/100; it is written
+  on every successful verification that passes the key's rate limit.
+
 ## [0.3.11] — 2026-12-12
 
 Also `zen` 0.4.12 (new projects depend on the engine `^0.3.11`).

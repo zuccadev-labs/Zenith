@@ -1,23 +1,24 @@
 /**
  * @module @zenith/security/api-keys/audit
  *
- * Audit log de API keys en formato ECS (Elastic Common Schema).
+ * API key audit log in ECS (Elastic Common Schema).
  *
- * Eventos registrados:
- *   - key.created       — cuando se crea una key
- *   - key.verified      — uso exitoso (rate-limited, sampled 1/100)
- *   - key.rejected      — uso fallido (wrong_secret, expired, revoked, etc.)
- *   - key.revoked       — revocación
- *   - key.rotated       — rotación (genera nuevo id, marca el viejo)
- *   - key.rate_limited  — superó el rate limit por key
- *   - key.scope_denied  — key válida pero sin scope para la operación
- *   - key.manage_denied — una key con keys:manage pidió algo fuera de sus límites (ADR-024)
+ * Events:
+ *   - key.created       — a key is created
+ *   - key.verified      — every successful verification that passes the key's rate limit (no sampling); not written
+ *                         when the caller turns auditing off (`audit: false` in the middleware's options)
+ *   - key.rejected      — a failed use (wrong_secret, expired, revoked…)
+ *   - key.revoked       — a key is revoked
+ *   - key.rotated       — a key is rotated (new id; the old one is marked)
+ *   - key.rate_limited  — a key went over its rate limit
+ *   - key.scope_denied  — a valid key without the scope for the operation
+ *   - key.manage_denied — a key with keys:manage asked for something past its bounds (ADR-024)
+ *   - key.job_invoked   — a key started a job
  *
- * Output: una línea JSON por evento en `./logs/api-key-audit.jsonl`
- * (rotación diaria recomendada vía logrotate / vector / fluentbit).
+ * Output: one JSON line per event on stdout (stderr for warnings and errors), and best-effort appended to
+ * `./logs/api-key-audit.jsonl` when that directory exists.
  *
- * Privacidad: NUNCA se loggea el plaintext de la key, ni siquiera su hash.
- * Solo se loggea el `keyId` (la parte pública).
+ * Privacy: never the key's plaintext, nor its hash: only the `keyId` (its public part).
  */
 
 import type { ApiKeyInvalidReason, ApiKeyRecord } from "./types.ts";

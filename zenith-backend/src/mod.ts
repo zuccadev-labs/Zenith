@@ -111,6 +111,14 @@ export {
 export type { EmbedFn, OpenAICompatibleEmbedConfig } from "./traits/vectordb/vectordb.trait.ts";
 export type { LicenseLimits, MicroApp } from "./core/micro-apps.ts";
 export type { EffectiveLicense, License } from "./traits/licenses/licenses.trait.ts";
+// The rule that decides whether a license change lifts a cap (plans:manage), for engines that write licenses
+// themselves and must apply the same one (20-micro-apps.md, "Quitar topes desde otro motor").
+export {
+  FEATURE_KEY,
+  grantsUnlimited,
+  isCapKey,
+  UNDECLARED_LIMIT_CEILING,
+} from "./traits/licenses/licenses.trait.ts";
 export type { ParseConfig } from "./traits/parse-config/parse-config.trait.ts";
 export type { CloudMcpTool } from "./core/cloud.ts";
 export type { ZenithPrincipal } from "./core/types.ts";
