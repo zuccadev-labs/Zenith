@@ -8,6 +8,28 @@
 
 ## Unreleased
 
+### Added
+
+- Session handoff limited to one micro-app: `POST /account/handoff` accepts
+  `app` (the id of a micro-app declared with `Zen.Apps.define`; any other value
+  is 400, code 142). The session redeemed from that code is stored with `app`
+  in `_Session` (`restricted: true`), keeps it across refreshes, and reaches
+  only that app's functions and routes plus `GET /users/me`,
+  `GET /sessions/me`, `POST /logout` and `GET /health`; everything else,
+  including other apps' functions, functions no app claims, `/classes`,
+  `/account/*` and a new handoff, answers 403, code 119. Sockets (LiveQuery,
+  media rooms) refuse it. The redeem answer and `GET /users/me` carry
+  `sessionApp`, and the audit line ends with `app=<id>`.
+- `engineAuth.handoffRequireApp` (default `false`): refuse a handoff code that
+  names no micro-app (400, code 142).
+- SDK: `ZenithUser.handoff(codeChallenge, { app })` and `user.sessionApp`.
+
+### Security
+
+- A handoff code redeemed by a micro-app no longer has to yield a full session:
+  panels that pass `app` keep their own Cloud Code (and the account routes) out
+  of the micro-app's reach. Without `app` the session is full, as before.
+
 ## [0.3.12] — 2026-12-13
 
 Also `zen` 0.4.13 (new projects depend on the engine `^0.3.12`).

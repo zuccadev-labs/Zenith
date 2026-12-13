@@ -19,6 +19,11 @@
  * or orphaned code (the issuing session ended) or a wrong verifier with the same error. Every redemption attempt
  * spends the code. Redemptions are limited per client IP.
  *
+ * A code may name a micro-app (`app`, one declared with `Zen.Apps.define`): the session it is redeemed into is then
+ * limited to that app (`_Session.app`, session-scope.ts): its functions and routes and its own session, nothing
+ * else, and never a new handoff. A panel that opens a micro-app should always name it; `engineAuth.handoffRequireApp`
+ * makes that mandatory.
+ *
  * The new session is minted by engine-auth for an already authenticated user ({@link SessionMinter}): engine-auth
  * keeps one refresh token per session and rotates it, so two Parse sessions cannot share one. engine-auth checks the
  * parent session (`parentSid`) and the account state, so a session without an engine-auth session id cannot hand
@@ -32,6 +37,7 @@ import {
   timingSafeEqualString,
   toBase64Url,
 } from "../../core/crypto.ts";
+import { MICRO_APPS } from "../../core/micro-apps.ts";
 import { Limiter } from "./account-flows.ts";
 import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
 
@@ -76,12 +82,16 @@ export interface HandoffSessions {
   sessionOwner(token: string): Promise<{ userId: string; sid?: string; tokenHash: string }>;
   /** Whether the session of `tokenHash` still exists, belongs to `userId` and has not expired. */
   sessionAlive(tokenHash: string, userId: string): Promise<boolean>;
-  /** A new Parse session for `userId` minted by engine-auth: the profile plus `sessionToken`, as `/login`. */
+  /**
+   * A new Parse session for `userId` minted by engine-auth: the profile plus `sessionToken`, as `/login`. With
+   * `app`, the session is limited to that micro-app (session-scope.ts) and the answer carries `sessionApp`.
+   */
   mintSession(
     userId: string,
     parentSid: string,
     minter: SessionMinter,
     installationId?: string,
+    app?: string,
   ): Promise<Record<string, unknown>>;
 }
 
@@ -93,6 +103,8 @@ export interface HandoffOptions {
   readonly ttlMs?: number;
   /** Redemptions per client IP per minute. Default 10. */
   readonly redeemPerIpPerMinute?: number;
+  /** Refuse a code that names no micro-app (`engineAuth.handoffRequireApp`). Default false. */
+  readonly requireApp?: boolean;
   /** Codes a user may ask for per minute. Default 10. */
   readonly issuePerUserPerMinute?: number;
   readonly now?: () => number;
@@ -128,6 +140,8 @@ type HandoffDoc = {
   sessionHash: string;
   expiresAt: number;
   used: boolean;
+  /** The micro-app the redeemed session is limited to. */
+  app?: string;
 };
 
 export class SessionHandoff {
@@ -154,8 +168,9 @@ export class SessionHandoff {
   }
 
   /**
-   * `POST /account/handoff {codeChallenge, codeChallengeMethod?}`: a one-time code for the user of the Parse session
-   * `token`, redeemable only with the verifier of `codeChallenge`.
+   * `POST /account/handoff {codeChallenge, codeChallengeMethod?, app?}`: a one-time code for the user of the Parse
+   * session `token`, redeemable only with the verifier of `codeChallenge`. With `app` (a declared micro-app), the
+   * session it gives is limited to that app. A session that is itself limited to an app cannot ask (403, 119).
    */
   async issue(
     token: string,
@@ -168,6 +183,17 @@ export class SessionHandoff {
       throw new ParseError(
         P.VALIDATION_ERROR,
         "codeChallenge is required: the base64url SHA-256 (S256) of the receiving web's codeVerifier.",
+        400,
+      );
+    }
+    const app = body.app;
+    if (app !== undefined && (typeof app !== "string" || !MICRO_APPS.has(app))) {
+      throw new ParseError(P.VALIDATION_ERROR, "app: a declared micro-app.", 400);
+    }
+    if (app === undefined && this.#o.requireApp) {
+      throw new ParseError(
+        P.VALIDATION_ERROR,
+        "app is required: name the micro-app the handed-off session is for.",
         400,
       );
     }
@@ -190,6 +216,7 @@ export class SessionHandoff {
       sessionHash: me.tokenHash,
       expiresAt: this.#o.now() + this.#o.ttlMs,
       used: false,
+      ...(typeof app === "string" ? { app } : {}),
     });
     return { code, expiresIn: Math.floor(this.#o.ttlMs / 1000) };
   }
@@ -235,15 +262,19 @@ export class SessionHandoff {
     if (!doc.sid) throw refused();
     // Bound to the issuing session: if it ended (logout, password change), the code is worthless.
     if (!(await this.#o.sessions.sessionAlive(doc.sessionHash, doc.sub))) throw refused();
+    const app = typeof doc.app === "string" && doc.app ? doc.app : undefined;
     const session = await this.#o.sessions.mintSession(
       doc.sub,
       doc.sid,
       this.#o.minter,
       installationId,
+      app,
     );
-    // Who, from which session and address: never the code, the verifier or a token.
+    // Who, from which session and address, for which app: never the code, the verifier or a token.
     this.#o.audit(
-      `[handoff] audit: session handed off user=${doc.sub} parentSid=${doc.sid} ip=${ip}`,
+      `[handoff] audit: session handed off user=${doc.sub} parentSid=${doc.sid} ip=${ip}${
+        app ? ` app=${app}` : ""
+      }`,
     );
     return session;
   }

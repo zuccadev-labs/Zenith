@@ -15,6 +15,7 @@ import {
 import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
+import { sessionScopeGate } from "./session-scope.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -27,7 +28,7 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  *
  * @barrits-trait ZenithUserManagement
  * @barrits-summary ZenithUserManagement
- * @barrits-provides user-routes, user-manager, authentication
+ * @barrits-provides user-routes, user-manager, authentication, session-scope-gate
  * @barrits-consumes database-crud
  * @barrits-state engineAuth
  * @barrits-stability experimental
@@ -35,7 +36,7 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  */
 export const UserManagementTrait = createTraitDescriptor({
   name: "ZenithUserManagement",
-  provides: ["user-routes", "user-manager", "authentication"],
+  provides: ["user-routes", "user-manager", "authentication", "session-scope-gate"],
   consumes: ["database-crud"],
   state: ["engineAuth"],
   runtimes: ["deno"],
@@ -148,6 +149,10 @@ export const UserManagementTrait = createTraitDescriptor({
       "user-routes": routes,
       "user-manager": manager,
       authentication,
+      // Sessions limited to one micro-app (a handoff with `app`) reach only that app (session-scope.ts).
+      "session-scope-gate": sessionScopeGate((token) =>
+        facade ? facade.sessionApp(token) : Promise.resolve(undefined)
+      ),
     };
   },
 });

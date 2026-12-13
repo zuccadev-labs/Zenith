@@ -671,6 +671,14 @@ todo cuenta como quitarlo de nuevo. Cada alta y cada cambio quedan en el log con
 El rol se da con la master key, en la máquina del servidor: crea el rol `superadmin` en `_Role` con el usuario en su
 relación `users`. Por qué así: [ADR-023](../investigations/adr/23-admin-role-over-the-network.md).
 
+### Abrir una micro-app desde el panel
+
+Si el panel abre cada micro-app en su propio origen con el
+[traspaso de sesión](./04-usuarios-y-sesiones.md#pasar-la-sesión-a-otra-web), pide el código con el `id` de la app
+(`ZenithUser.handoff(reto, { app: "memory" })`). La micro-app recibe una sesión limitada a sus funciones y sus rutas:
+no puede llamar a las funciones del panel ni a las de otra app, ni pedir otro código, aunque el usuario sea
+administrador en el panel. Sin `app`, la sesión sería completa; `engineAuth.handoffRequireApp: true` lo impide.
+
 ## 8. Varias micro-apps en un Zenith
 
 Una micro-app llama a otra con `Zen.Cloud.run`, sin HTTP: la destino recibe el cliente y el principal de la petición

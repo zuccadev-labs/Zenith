@@ -29,6 +29,13 @@ export class ZenithUser extends ZenithObject {
 
   public get sessionToken(): string | undefined { return this.get("sessionToken"); }
 
+  /**
+   * The micro-app this user's session is limited to, when it came from a handoff that named one
+   * ({@link ZenithUser.handoff} with `app`): the server refuses that session anywhere else (403, code 119).
+   * `undefined` for a full session.
+   */
+  public get sessionApp(): string | undefined { return this.get("sessionApp") || undefined; }
+
   /** Write-only. Never returned from backend. */
   public set password(val: string) { this.set("password", val); }
 
@@ -252,11 +259,19 @@ export class ZenithUser extends ZenithObject {
    * (`POST /account/handoff`), valid 60 s, single use. Only answer requests from origins you trust (check
    * `event.origin`), and send the code back only to that origin with the request's `state`. Never put it in a URL
    * the server logs.
+   *
+   * Pass `app` (the id of a micro-app declared on the server) when the receiving web is that app: the session it
+   * gets is limited to the app's functions and routes and cannot hand off again. A panel that opens micro-apps should
+   * always pass it. An unknown app rejects with code 142.
    */
-  public static async handoff(codeChallenge: string): Promise<{ code: string; expiresIn: number }> {
+  public static async handoff(
+    codeChallenge: string,
+    options: { app?: string } = {},
+  ): Promise<{ code: string; expiresIn: number }> {
     return await RESTController.request("POST", "/account/handoff", {
       codeChallenge,
       codeChallengeMethod: "S256",
+      ...(options.app !== undefined ? { app: options.app } : {}),
     });
   }
 
@@ -264,7 +279,8 @@ export class ZenithUser extends ZenithObject {
    * On the receiving web: redeems a code it asked for, with the verifier from
    * {@link ZenithUser.createHandoffVerifier} (`POST /account/handoff/redeem`). A new session of its own for the same
    * user, kept as the current user like {@link ZenithUser.logIn}. Redeem only codes that answer your own request:
-   * check the message's origin and your `state` first.
+   * check the message's origin and your `state` first. If the code named a micro-app, the user's
+   * {@link ZenithUser.sessionApp} says which.
    */
   public static async redeemHandoff(code: string, codeVerifier: string): Promise<ZenithUser> {
     const res = await RESTController.request("POST", "/account/handoff/redeem", { code, codeVerifier });

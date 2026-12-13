@@ -97,6 +97,9 @@ export function sessionAuthenticator(
       sessionToken: token,
     } as ZenithRequestContext);
     if (!ctx.auth?.userId) return null;
+    // A session limited to one micro-app (a handoff with `app`) reaches that app's functions and routes, never a
+    // socket (LiveQuery reads classes; media rooms are not an app's).
+    if (ctx.auth.app) return null;
     const f = callerFields(ctx);
     return { master: false, user: { objectId: f.user!.objectId, roles: f.user!.roles } };
   };

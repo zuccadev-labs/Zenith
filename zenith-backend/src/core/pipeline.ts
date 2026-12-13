@@ -586,6 +586,8 @@ export function resolveAuthentication(authService: any): PipelineStep {
         sessionId: payload.sessionId,
         actor: payload.actor,
         via: payload.via,
+        // A session limited to one micro-app (a handoff with `app`): the session-scope gate enforces it.
+        ...(typeof payload.app === "string" && payload.app ? { app: payload.app } : {}),
       },
     };
   };

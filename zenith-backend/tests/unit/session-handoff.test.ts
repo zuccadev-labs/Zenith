@@ -20,6 +20,11 @@ import {
 import { sha256Hex } from "../../src/core/crypto.ts";
 import { UserManagementTrait } from "../../src/traits/auth/user.trait.ts";
 import type { AccountApi } from "../../src/traits/auth/account-client.ts";
+import { MICRO_APPS, ZenApps } from "../../src/core/micro-apps.ts";
+import { ZenithRouter } from "../../src/core/router.ts";
+import { resolveAuthentication } from "../../src/core/pipeline.ts";
+import { sessionAuthenticator } from "../../src/core/ws.ts";
+import { sessionScopeGate } from "../../src/traits/auth/session-scope.ts";
 
 type Row = Record<string, any>;
 
@@ -79,7 +84,12 @@ const cfg = {
 };
 
 function setup(
-  opts: { mintSub?: string; mintError?: string; originSid?: string | null } = {},
+  opts: {
+    mintSub?: string;
+    mintError?: string;
+    originSid?: string | null;
+    requireApp?: boolean;
+  } = {},
 ) {
   const db = memCrud();
   const calls: string[] = [];
@@ -94,6 +104,7 @@ function setup(
         opts.originSid === null ? { ...t, access_token: jwt({ sub: "u1", exp: exp() }) } : t,
       );
     }
+    if (path === "/oauth/token") return Response.json(tokensFor("u1", "s-refreshed"));
     if (path === "/oauth/revoke") {
       revoked.push(String(new URLSearchParams(String(init?.body)).get("token")));
       return Response.json({});
@@ -127,6 +138,7 @@ function setup(
     now: () => now,
     log: () => {},
     audit: (m) => audits.push(m),
+    requireApp: opts.requireApp,
   });
   const signIn = async () =>
     (await f.signUp({ email: "a@example.com", password: "Str0ng!Pass" }, "203.0.113.1"))
@@ -135,6 +147,8 @@ function setup(
     f,
     h,
     db,
+    fetchFn,
+    feature,
     calls,
     revoked,
     audits,
@@ -501,4 +515,206 @@ Deno.test("user-manager: requestPasswordReset is 501 without the flows, then sha
   const over = await post();
   assertEquals([over.status, (await over.json()).code], [429, 155]);
   assertEquals(issued.length, 3);
+});
+
+// ─── Sessions limited to one micro-app (session-scope.ts) ─────────────────────
+
+/** Two micro-apps that own functions and routes; whatever else is the panel's own Cloud Code. */
+function declareApps() {
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "memory", functions: "memory_", routes: ["/memory/"] });
+  ZenApps.define({ id: "crm", functions: ["crm_list"] });
+}
+
+/** Issues a code for `app` and redeems it: the scoped session's token and the redeem answer. */
+async function scopedSession(h: SessionHandoff, origin: string, app = "memory") {
+  const p = await pkce();
+  const { code } = await h.issue(origin, { codeChallenge: p.codeChallenge, app });
+  const res = await h.redeem({ code, codeVerifier: p.codeVerifier }, "198.51.100.9");
+  return { token: res.sessionToken as string, res };
+}
+
+/**
+ * The real router with the session-scope gate, the user routes, a `/functions/:functionName` that runs anything,
+ * `/classes/:className` and an app route; the context comes from the real pipeline step, as on the server.
+ */
+function scopedServer(f: EngineAuthFacade, h: SessionHandoff) {
+  const router = new ZenithRouter(
+    undefined,
+    undefined,
+    () => [sessionScopeGate((t) => f.sessionApp(t))],
+  );
+  for (const r of userRoutes(() => f, () => null, () => h)) {
+    router.on(r.method, r.path, r.handler, r.access);
+  }
+  const ok = (req: Request, ctx: any) =>
+    Promise.resolve(Response.json({ result: new URL(req.url).pathname, user: ctx.user?.objectId }));
+  router.on("POST", "/functions/:functionName", ok, "user");
+  router.on("GET", "/classes/:className", ok, "public");
+  router.on("GET", "/memory/notes", ok, "user");
+  const dispatch = router.dispatch();
+  const auth = resolveAuthentication({ verifySession: (t: string) => f.verifySession(t) });
+  return async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
+    const req = new Request(`http://x${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...headers },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const base = {
+      appId: "a",
+      clientIp: "198.51.100.3",
+      clientIpSource: "socket",
+      sessionToken: headers["X-Parse-Session-Token"],
+    } as any;
+    const res = await dispatch(req, await auth(req, base));
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+}
+
+Deno.test("scoped handoff: a code for an app gives a session limited to it, stored server-side", async () => {
+  declareApps();
+  const { f, h, db, audits, signIn } = setup();
+  const origin = await signIn();
+  const { token, res } = await scopedSession(h, origin);
+  assertEquals(res.sessionApp, "memory");
+  assertEquals(db.tables["_SessionHandoff"].length, 0);
+  const row = db.tables["_Session"].find((r) => r.app === "memory")!;
+  assertEquals(row.restricted, true);
+  assertEquals((await f.verifySession(token))?.app, "memory");
+  assertEquals(await f.sessionApp(token), "memory");
+  assertEquals(await f.sessionApp(origin), undefined, "the panel's session stays full");
+  assertEquals((await f.me(token)).sessionApp, "memory");
+  assertEquals((await f.currentSession(token)).restricted, true);
+  assertEquals(audits, [
+    "[handoff] audit: session handed off user=u1 parentSid=s-origin ip=198.51.100.9 app=memory",
+  ]);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: an unknown or malformed app is 142; handoffRequireApp refuses a code without one", async () => {
+  declareApps();
+  const { h, db, signIn } = setup();
+  const origin = await signIn();
+  const { codeChallenge } = await pkce();
+  for (const app of ["nope", "", 7, null, ["memory"]]) {
+    const e = await assertRejects(() => h.issue(origin, { codeChallenge, app }), ParseError);
+    assertEquals([e.code, e.status], [142, 400], JSON.stringify(app));
+  }
+  assertEquals(db.tables["_SessionHandoff"] ?? [], []);
+  // Without the flag a code without app is still accepted (the flow before scoped sessions).
+  assert((await h.issue(origin, { codeChallenge })).code);
+
+  const strict = setup({ requireApp: true });
+  const o2 = await strict.signIn();
+  const e = await assertRejects(() => strict.h.issue(o2, { codeChallenge }), ParseError);
+  assertEquals([e.code, e.status], [142, 400]);
+  assert((await strict.h.issue(o2, { codeChallenge, app: "crm" })).code);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: a scoped session cannot hand off again nor change the account (403, 119)", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const { token } = await scopedSession(h, await signIn());
+  const { codeChallenge } = await pkce();
+  for (const body of [{ codeChallenge }, { codeChallenge, app: "memory" }]) {
+    const e = await assertRejects(() => h.issue(token, body), ParseError);
+    assertEquals([e.code, e.status], [119, 403]);
+  }
+  // The account routes read the token themselves: the facade refuses it too, whatever the gate does.
+  const e = await assertRejects(() => f.sessionUser(token), ParseError);
+  assertEquals([e.code, e.status], [119, 403]);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: through the router, only the app's functions and routes and the session's own routes", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const origin = await signIn();
+  const { token } = await scopedSession(h, origin);
+  const call = scopedServer(f, h);
+  const as = { "X-Parse-Session-Token": token };
+  const refused = {
+    code: 119,
+    error: "This session is limited to the micro-app memory; it cannot reach this route.",
+  };
+
+  // Its app: its functions (by prefix) and its routes.
+  const fn = await call("POST", "/functions/memory_search", as, {});
+  assertEquals([fn.status, fn.body.user], [200, "u1"]);
+  assertEquals((await call("GET", "/memory/notes", as)).status, 200);
+  // Its own session.
+  assertEquals((await call("GET", "/users/me", as)).body.sessionApp, "memory");
+  assertEquals((await call("GET", "/sessions/me", as)).status, 200);
+
+  // Another app's function, the panel's own Cloud Code, the classes: 403, code 119.
+  for (const path of ["/functions/crm_list", "/functions/org_admin_members"]) {
+    const r = await call("POST", path, as, {});
+    assertEquals([r.status, r.body], [403, refused], path);
+  }
+  assertEquals((await call("GET", "/classes/Org", as)).status, 403);
+  // A new handoff code, or an account change.
+  const { codeChallenge } = await pkce();
+  const again = await call("POST", "/account/handoff", as, { codeChallenge });
+  assertEquals([again.status, again.body.code], [403, 119]);
+  // A second credential does not hide it: the handler would read X-Parse-Session-Token.
+  const hidden = await call(
+    "POST",
+    "/account/handoff",
+    { ...as, Authorization: `Bearer r:${"0".repeat(64)}` },
+    { codeChallenge },
+  );
+  assertEquals([hidden.status, hidden.body.code], [403, 119]);
+
+  // The full session of the panel is untouched: the same routes answer as before.
+  const panel = { "X-Parse-Session-Token": origin };
+  assertEquals((await call("POST", "/functions/org_admin_members", panel, {})).status, 200);
+  assertEquals((await call("POST", "/functions/crm_list", panel, {})).status, 200);
+  assertEquals((await call("GET", "/classes/Org", panel)).status, 200);
+  assertEquals((await call("POST", "/account/handoff", panel, { codeChallenge })).status, 200);
+
+  // Logging out is always allowed.
+  assertEquals((await call("POST", "/logout", as)).status, 200);
+  assertEquals(await f.verifySession(token), null);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: an app that is no longer declared leaves only the session's own routes", async () => {
+  declareApps();
+  const { f, h, signIn } = setup();
+  const { token } = await scopedSession(h, await signIn());
+  MICRO_APPS.delete("memory");
+  const call = scopedServer(f, h);
+  const as = { "X-Parse-Session-Token": token };
+  assertEquals((await call("POST", "/functions/memory_search", as, {})).status, 403);
+  assertEquals((await call("GET", "/users/me", as)).status, 200);
+  MICRO_APPS.clear();
+});
+
+Deno.test("scoped handoff: a refresh keeps the scope; sockets refuse a scoped session", async () => {
+  declareApps();
+  const { h, db, fetchFn, feature, signIn } = setup();
+  const origin = await signIn();
+  const { token } = await scopedSession(h, origin);
+  // Another instance (no cache) after the access token expired: it refreshes through engine-auth.
+  const row = db.tables["_Session"].find((r) => r.app === "memory")!;
+  row.accessExp = 0;
+  const other = new EngineAuthFacade(cfg, db.crud, { fetch: fetchFn, feature, log: () => {} });
+  const id = await other.verifySession(token);
+  assertEquals([id?.sub, id?.app, id?.sessionId], ["u1", "memory", "s-refreshed"]);
+  assertEquals(db.tables["_Session"].find((r) => r.objectId === row.objectId)?.app, "memory");
+
+  const socket = sessionAuthenticator({ verifySession: (t: string) => other.verifySession(t) });
+  assertEquals(await socket(token), null);
+  assertEquals((await socket(origin))?.user?.objectId, "u1");
+  MICRO_APPS.clear();
+});
+
+Deno.test("user-manager publishes the session-scope gate before the tenant gate", () => {
+  // deno-lint-ignore no-explicit-any
+  const caps = (UserManagementTrait as any).create({ traits: { "database-crud": memCrud().crud } });
+  const gate = caps["session-scope-gate"];
+  assertEquals(gate.order, 5);
+  assertEquals(typeof gate.before, "function");
 });

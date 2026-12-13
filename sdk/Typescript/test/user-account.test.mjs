@@ -108,6 +108,29 @@ test("handoff sends the challenge; redeemHandoff sends the verifier and signs in
   await capture({}, () => ZenithUser.logOut());
 });
 
+test("handoff with app sends it; the redeemed user tells the app its session is limited to", async () => {
+  const pair = await ZenithUser.createHandoffVerifier();
+  let user;
+  const calls = await capture({
+    "/login": ok({ objectId: "u1", username: "ana", sessionToken: "r:one" }),
+    "/account/handoff": ok({ code: "c".repeat(43), expiresIn: 60 }),
+    "/account/handoff/redeem": ok({ objectId: "u1", username: "ana", sessionToken: "r:two", sessionApp: "memory" }),
+  }, async () => {
+    const panel = await ZenithUser.logIn("ana", "secret");
+    assert.equal(panel.sessionApp, undefined);
+    const { code } = await ZenithUser.handoff(pair.codeChallenge, { app: "memory" });
+    await ZenithUser.logOut();
+    user = await ZenithUser.redeemHandoff(code, pair.codeVerifier);
+  });
+  assert.deepEqual(calls.find((c) => c.path === "/account/handoff").body, {
+    codeChallenge: pair.codeChallenge,
+    codeChallengeMethod: "S256",
+    app: "memory",
+  });
+  assert.equal(user.sessionApp, "memory");
+  await capture({}, () => ZenithUser.logOut());
+});
+
 test("a refused handoff code rejects with the server's Parse code", async () => {
   await capture({ "/account/handoff/redeem": { status: 400, body: { code: 101, error: "Invalid or expired handoff code." } } }, async () => {
     await assert.rejects(ZenithUser.redeemHandoff("x", "y"), (e) => e instanceof ZenithError && e.code === 101);

@@ -599,7 +599,10 @@ export async function createZenithApp(
         loadVerifier?: () => void;
       };
       if (config.engineAuth.handoff && config.engineAuth.accountSocket && hm.configureHandoff) {
-        hm.configureHandoff({ minter: new AccountSocketClient(config.engineAuth.accountSocket) });
+        hm.configureHandoff({
+          minter: new AccountSocketClient(config.engineAuth.accountSocket),
+          requireApp: config.engineAuth.handoffRequireApp === true,
+        });
         console.log("[ZenithBoot] session handoff on (/account/handoff)");
       } else if (config.engineAuth.handoff) {
         console.warn(
