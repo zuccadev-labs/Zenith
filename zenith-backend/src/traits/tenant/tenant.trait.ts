@@ -769,10 +769,9 @@ export const TenantTrait = createTraitDescriptor({
             throw keyError(403, 119, "This invitation is no longer valid: ask for a new one.");
           }
         }
-        if (await membership(inv.tenantId, userId)) {
-          throw keyError(409, 137, "You are already a member of this tenant.");
-        }
-        // Claimed once: two accepts at the same time cannot both take it.
+        // Claimed once: two accepts at the same time cannot both take it. The claim comes before the
+        // membership check so the loser of that race always gets the same answer (404, already used)
+        // instead of 409 or 404 depending on whether the winner had written its member row yet.
         const done = {
           status: "accepted",
           acceptedBy: userId,
@@ -787,6 +786,11 @@ export const TenantTrait = createTraitDescriptor({
           claimed = await db.update(INVITATION_CLASS, { objectId: id }, done);
         }
         if (!claimed) throw keyError(404, 101, "Invitation not found or expired.");
+        // Already a member (from an earlier invitation or added directly): the invitation stays pending.
+        if (await membership(inv.tenantId, userId)) {
+          await db.update(INVITATION_CLASS, { objectId: id }, { status: "pending" });
+          throw keyError(409, 137, "You are already a member of this tenant.");
+        }
         try {
           await db.create(MEMBER_CLASS, {
             tenantId: inv.tenantId,

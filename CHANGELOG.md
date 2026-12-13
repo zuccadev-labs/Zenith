@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Tenant invitations: when two accepts of the same invitation race, the loser always gets
+  404 (already used); before, it got 409 or 404 depending on timing. An existing member
+  still gets 409, and the invitation stays pending.
+
 ## [0.3.15] — 2026-12-13
 
 Also `zen` 0.4.16 (new projects depend on the engine `^0.3.15`) and
