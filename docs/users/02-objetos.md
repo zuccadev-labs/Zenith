@@ -200,7 +200,8 @@ cualquier campo. Lo que cambia un trigger `beforeSave` pasa por la misma comprob
 
 Solo se comprueba lo que se escribe. Un objeto guardado antes con un valor de otro tipo se sigue leyendo, y se pueden
 cambiar sus otros campos; el campo con el valor de otro tipo se comprueba cuando lo escribes. Los campos que el
-esquema no declara, y los de un tipo que Parse no conoce, no se comprueban.
+esquema no declara, y los de un tipo que Parse no conoce, no se comprueban. `users` y `roles` de `_Role` aceptan
+también un array de Pointers, la otra forma que lee Zenith para los miembros de un rol.
 
 :::note[Diferente de Parse]
 Un campo `Date` acepta también un texto ISO 8601 con hora y zona, como manda el SDK de Zenith un `Date` de

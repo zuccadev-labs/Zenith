@@ -34,7 +34,8 @@
   `beforeSave` trigger changes) are checked, so objects already stored with a
   mismatched value stay readable and updatable. Unlike Parse, a Date field
   also takes an ISO 8601 string with time and zone (how the Zenith SDK sends a
-  JavaScript `Date`).
+  JavaScript `Date`), and `_Role.users`/`_Role.roles` also take arrays of
+  Pointers, the other form Zenith reads role members from.
 
 ### Security
 

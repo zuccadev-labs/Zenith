@@ -316,3 +316,16 @@ Deno.test("CRUD: what a beforeSave trigger writes is checked too", async () => {
   );
   assertEquals((await crud.updateObject("Typed", "t1", { s: "ok" }, MASTER)).s, "ok");
 });
+
+Deno.test("_Role users and roles also take arrays of Pointers (security/roles.ts reads both forms)", () => {
+  const { schema } = setup();
+  const users = [ptr("_User")];
+  assertEquals(schema.typeErrors("_Role", { users, roles: [ptr("_Role")] }), []);
+  assertEquals(schema.typeErrors("_Role", { users: { __op: "AddUnique", objects: users } }), []);
+  assertEquals(schema.typeErrors("_Role", { users: "ana" }), [
+    "schema mismatch for _Role.users; expected relation<_User> but got String",
+  ]);
+  assertEquals(schema.typeErrors("_Role", { name: 1 }), [
+    "schema mismatch for _Role.name; expected String but got Number",
+  ]);
+});

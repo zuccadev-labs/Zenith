@@ -82,6 +82,13 @@ export function indexSpecs(
 /** Fields the server owns or checks on its own (normalizeAcl): never checked against the schema. */
 const SERVER_FIELDS = new Set(["objectId", "createdAt", "updatedAt", "ACL"]);
 
+/**
+ * Relation fields that Zenith also keeps as arrays of Pointers: `_Role.users` and `_Role.roles` take
+ * `{"__op": "AddUnique", "objects": [pointer]}` or an array (security/roles.ts reads both forms), so an Array there is
+ * not a mismatch.
+ */
+const ARRAY_RELATIONS: Record<string, Set<string>> = { _Role: new Set(["users", "roles"]) };
+
 /** The field types Parse knows. A field declared with any other type is not checked. */
 export const PARSE_FIELD_TYPES = new Set([
   "String",
@@ -702,6 +709,10 @@ export const SchemaManagementTrait = createTraitDescriptor({
         for (const fieldName of keys ?? Object.keys(data)) {
           if (SERVER_FIELDS.has(fieldName)) continue;
           const def = Object.hasOwn(fields, fieldName) ? fields[fieldName] : undefined;
+          if (
+            ARRAY_RELATIONS[className]?.has(fieldName) &&
+            parseTypeOf(data[fieldName])?.type === "Array"
+          ) continue;
           const mismatch = schemaMismatch(className, fieldName, def, data[fieldName]);
           if (mismatch) errors.push(mismatch);
         }
