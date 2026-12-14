@@ -440,9 +440,26 @@ export const RestCrudTrait = createTraitDescriptor({
         )
         : obj;
 
-    const validate = (className: string, data: Doc) => {
-      const r = schema.validate?.(className, data);
-      if (r && !r.valid) throw ZenithErrors.validationFailed(r.errors.join("; "));
+    /** What the client sent, Parse operations included, against the declared field types: 111 on a mismatch. */
+    const checkTypes = (className: string, sent: Doc) => {
+      const errors: string[] = schema.typeErrors?.(className, sent) ?? [];
+      if (errors.length) {
+        throw new ZenithError(ZenithErrorCode.INCORRECT_TYPE, errors.join("; "), 400);
+      }
+    };
+
+    /**
+     * The schema's check of a write (schema.trait.ts): the fields in `keys` (all of `data` if omitted) against their
+     * declared Parse types (111), and the required fields (142). Values already stored are not checked.
+     */
+    const validate = (className: string, data: Doc, keys?: Iterable<string>) => {
+      const r = schema.validate?.(className, data, keys);
+      if (r && !r.valid) {
+        const detail = r.errors.join("; ");
+        throw r.code === ZenithErrorCode.INCORRECT_TYPE
+          ? new ZenithError(ZenithErrorCode.INCORRECT_TYPE, detail, 400)
+          : ZenithErrors.validationFailed(detail);
+      }
     };
 
     /** Reads `objectId` if the caller may: otherwise 101, whether it exists or not. */
@@ -661,6 +678,8 @@ export const RestCrudTrait = createTraitDescriptor({
           master: caller.master,
         });
       }
+      // After the permission checks above: a refused write answers 119, whatever its types.
+      checkTypes(className, given);
       const { data: fields, relations } = relationOps(
         given,
         (k) => relationClassOf(null, def, k),
@@ -710,6 +729,7 @@ export const RestCrudTrait = createTraitDescriptor({
           master: caller.master,
         });
       }
+      checkTypes(className, sent);
       const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
       let fields = extracted.data;
       if (!(cw && caller.master)) await checkRelations(extracted.relations, caller);
@@ -725,7 +745,9 @@ export const RestCrudTrait = createTraitDescriptor({
       }
       const { store, result } = applyOps(existing, fields);
       const merged = { ...existing, ...result };
-      validate(className, merged);
+      // Only what this write changes is checked against the field types: a value already stored is not.
+      const written = Object.keys(fields);
+      validate(className, merged, written);
       const given = structuredClone(merged);
       const triggers = cw?.triggers !== false;
       if (triggers) {
@@ -736,8 +758,9 @@ export const RestCrudTrait = createTraitDescriptor({
         });
       }
       // What the trigger changed is saved too (Parse Server); before, only creates kept it.
-      Object.assign(store, triggerChanges(given, merged));
-      validate(className, merged);
+      const changed = triggerChanges(given, merged);
+      Object.assign(store, changed);
+      validate(className, merged, [...written, ...Object.keys(changed)]);
       if (scoped) {
         // Only while the row is still this customer's, in the same database operation where the adapter can.
         const done = await updateInTenant(

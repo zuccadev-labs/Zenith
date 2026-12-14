@@ -21,6 +21,21 @@
 
 ### Changed
 
+- Writes through `/classes` and `/batch` are checked against every Parse field
+  type the class schema declares, as Parse Server does: String, Number,
+  Boolean, Date, Object, Array, Pointer and Relation (with `targetClass`),
+  GeoPoint, Polygon, File, Bytes and ACL. Field operations must fit too:
+  `Increment` only on Number, `Add`/`AddUnique`/`Remove` only on Array,
+  `AddRelation`/`RemoveRelation`/`Batch` only on a Relation of that class,
+  `Delete` on anything. A mismatch is 400 with code 111 (`INCORRECT_TYPE`) and
+  Parse's message (`schema mismatch for Class.field; expected Number but got
+  String`); before, only Number and Boolean were checked, with code 142. A
+  missing required field is still 142. Only the fields a write sets (or a
+  `beforeSave` trigger changes) are checked, so objects already stored with a
+  mismatched value stay readable and updatable. Unlike Parse, a Date field
+  also takes an ISO 8601 string with time and zone (how the Zenith SDK sends a
+  JavaScript `Date`), and `_Role.users`/`_Role.roles` also take arrays of
+  Pointers, the other form Zenith reads role members from.
 - **Behaviour change:** Cloud Code's `Zen.DB.insert`, `update` and `delete`
   now write through the app's CRUD, the same pipeline as `/classes`, instead of
   straight to the database adapter. As the request's user they check the class

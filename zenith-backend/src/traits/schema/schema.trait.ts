@@ -77,6 +77,174 @@ export function indexSpecs(
   return out;
 }
 
+// ─── Field types ─────────────────────────────────────────────────────────────
+
+/** Fields the server owns or checks on its own (normalizeAcl): never checked against the schema. */
+const SERVER_FIELDS = new Set(["objectId", "createdAt", "updatedAt", "ACL"]);
+
+/**
+ * Relation fields that Zenith also keeps as arrays of Pointers: `_Role.users` and `_Role.roles` take
+ * `{"__op": "AddUnique", "objects": [pointer]}` or an array (security/roles.ts reads both forms), so an Array there is
+ * not a mismatch.
+ */
+const ARRAY_RELATIONS: Record<string, Set<string>> = { _Role: new Set(["users", "roles"]) };
+
+/** The field types Parse knows. A field declared with any other type is not checked. */
+export const PARSE_FIELD_TYPES = new Set([
+  "String",
+  "Number",
+  "Boolean",
+  "Date",
+  "Object",
+  "Array",
+  "Pointer",
+  "Relation",
+  "GeoPoint",
+  "Polygon",
+  "File",
+  "Bytes",
+  "ACL",
+]);
+
+/** A Parse type, with the class of a Pointer or Relation when it has one. */
+export interface ParseType {
+  type: string;
+  targetClass?: string;
+}
+
+const incorrectType = (msg: string) => new ZenithError(ZenithErrorCode.INCORRECT_TYPE, msg, 400);
+
+const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+/**
+ * The Parse type of a value being written, as Parse Server's SchemaController reads it (`getType`), or `null` when
+ * it says nothing about the type: `null`, `undefined` and `{__op: "Delete"}`. A typed value (`{__type}`) without
+ * its parts, or an unknown `__type` or `__op`, throws 111.
+ */
+export function parseTypeOf(v: unknown): ParseType | null {
+  if (v === null || v === undefined) return null;
+  switch (typeof v) {
+    case "string":
+      return { type: "String" };
+    case "number":
+      return { type: "Number" };
+    case "boolean":
+      return { type: "Boolean" };
+    case "object":
+      break;
+    default:
+      throw incorrectType(`Bad value of type ${typeof v}.`);
+  }
+  if (v instanceof Date) return { type: "Date" };
+  if (Array.isArray(v)) return { type: "Array" };
+  const o = v as Record<string, any>;
+  if (typeof o.__type === "string") {
+    switch (o.__type) {
+      case "Pointer":
+        if (str(o.className) && str(o.objectId)) {
+          return { type: "Pointer", targetClass: o.className };
+        }
+        break;
+      case "Relation":
+        if (typeof o.className === "string") {
+          return o.className
+            ? { type: "Relation", targetClass: o.className }
+            : { type: "Relation" };
+        }
+        break;
+      case "File":
+        if (str(o.name)) return { type: "File" };
+        break;
+      case "Date":
+        if (typeof o.iso === "string") return { type: "Date" };
+        break;
+      case "GeoPoint":
+        if (typeof o.latitude === "number" && typeof o.longitude === "number") {
+          return { type: "GeoPoint" };
+        }
+        break;
+      case "Bytes":
+        if (typeof o.base64 === "string") return { type: "Bytes" };
+        break;
+      case "Polygon":
+        if (Array.isArray(o.coordinates)) return { type: "Polygon" };
+        break;
+    }
+    throw incorrectType(`This is not a valid ${o.__type}`);
+  }
+  if (typeof o.__op === "string") {
+    switch (o.__op) {
+      case "Increment":
+        return { type: "Number" };
+      case "Delete":
+        return null;
+      case "Add":
+      case "AddUnique":
+      case "Remove":
+        return { type: "Array" };
+      case "AddRelation":
+      case "RemoveRelation": {
+        const first = Array.isArray(o.objects) ? o.objects[0] : undefined;
+        return str(first?.className)
+          ? { type: "Relation", targetClass: first.className }
+          : { type: "Relation" };
+      }
+      case "Batch":
+        return Array.isArray(o.ops) && o.ops.length ? parseTypeOf(o.ops[0]) : null;
+    }
+    throw incorrectType(`unexpected op: ${o.__op}`);
+  }
+  return { type: "Object" };
+}
+
+/** A Parse type as Parse Server's messages write it: `*Class` for a Pointer, `relation<Class>` for a Relation. */
+export function parseTypeName(t: ParseType): string {
+  if (t.type === "Pointer") return `*${t.targetClass ?? ""}`;
+  if (t.type === "Relation") return `relation<${t.targetClass ?? ""}>`;
+  return t.type;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/** An ISO 8601 date with time and zone, as the Zenith SDK sends a JavaScript `Date`. */
+const isIsoDate = (v: unknown) =>
+  typeof v === "string" && ISO_DATE.test(v) && !Number.isNaN(Date.parse(v));
+
+/**
+ * Parse Server's message when `value` (written to `className.fieldName`) does not fit the field's declared type
+ * `def`, or `null` when it fits or the field is not checked (undeclared, or a type Parse does not know). An ACL
+ * field takes a plain object. A Pointer or Relation of another class than `targetClass` does not fit. Unlike Parse, a
+ * Date field also takes an ISO 8601 string with time and zone: the Zenith SDK sends a JavaScript `Date` that way.
+ */
+export function schemaMismatch(
+  className: string,
+  fieldName: string,
+  def: { type?: unknown; targetClass?: unknown } | undefined,
+  value: unknown,
+): string | null {
+  if (!def || typeof def.type !== "string" || !PARSE_FIELD_TYPES.has(def.type)) return null;
+  const got = parseTypeOf(value);
+  if (!got) return null;
+  const expected: ParseType = {
+    type: def.type,
+    ...(typeof def.targetClass === "string" && def.targetClass
+      ? { targetClass: def.targetClass }
+      : {}),
+  };
+  let fits: boolean;
+  if (expected.type === "ACL") fits = got.type === "Object";
+  else if (expected.type === "Date" && got.type === "String") fits = isIsoDate(value);
+  else {
+    fits = got.type === expected.type &&
+      (!expected.targetClass || !got.targetClass || got.targetClass === expected.targetClass);
+  }
+  return fits
+    ? null
+    : `schema mismatch for ${className}.${fieldName}; expected ${parseTypeName(expected)} but got ${
+      parseTypeName(got)
+    }`;
+}
+
 /** An index a class declares in code (`Zen.Cloud.defineSchema(…, { indexes })`). */
 export interface CodeIndex {
   name: string;
@@ -503,28 +671,52 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return schema;
       },
 
-      validate: (className: string, data: Record<string, any>) => {
+      /**
+       * Checks a write against the class schema, as Parse Server does. Every field in `keys` (all of `data` if
+       * omitted) that the schema declares with a Parse type must hold a value of that type (or `null`): otherwise
+       * `code` is 111 (INCORRECT_TYPE) with Parse's "schema mismatch" message. A required field missing from `data`
+       * makes `code` 142. Fields the schema does not declare, or declares with a type Parse does not know, are not
+       * checked. `data` may hold resolved values or Parse operations (`__op`).
+       */
+      validate: (className: string, data: Record<string, any>, keys?: Iterable<string>) => {
         const schema = traitApi.getSchema(className);
         if (!schema) return { valid: true, errors: [] };
+        const fields: Record<string, any> = schema.fields ?? {};
+        const typeErrors: string[] = traitApi.typeErrors(className, data, keys);
+        if (typeErrors.length) {
+          return { valid: false, errors: typeErrors, code: ZenithErrorCode.INCORRECT_TYPE };
+        }
         const errors: string[] = [];
-        for (const [fieldName, fieldDef] of Object.entries<any>(schema.fields)) {
-          if (
-            fieldName === "objectId" || fieldName === "createdAt" || fieldName === "updatedAt" ||
-            fieldName === "ACL"
-          ) continue;
-          if (fieldDef.required && data[fieldName] === undefined) {
+        for (const [fieldName, fieldDef] of Object.entries<any>(fields)) {
+          if (SERVER_FIELDS.has(fieldName)) continue;
+          if (fieldDef?.required && data[fieldName] === undefined) {
             errors.push(`${fieldName} is required`);
           }
-          if (
-            data[fieldName] !== undefined && fieldDef.type === "Number" &&
-            typeof data[fieldName] !== "number"
-          ) errors.push(`${fieldName} must be Number`);
-          if (
-            data[fieldName] !== undefined && fieldDef.type === "Boolean" &&
-            typeof data[fieldName] !== "boolean"
-          ) errors.push(`${fieldName} must be Boolean`);
         }
-        return { valid: errors.length === 0, errors };
+        return errors.length
+          ? { valid: false, errors, code: ZenithErrorCode.VALIDATION_ERROR }
+          : { valid: true, errors };
+      },
+
+      /**
+       * Parse Server's "schema mismatch" messages for the fields in `keys` (all of `data` if omitted) whose value,
+       * or Parse operation, does not fit the type the schema declares. Undeclared fields and types Parse does not
+       * know are not checked; a malformed typed value or an unknown operation throws 111.
+       */
+      typeErrors: (className: string, data: Record<string, any>, keys?: Iterable<string>) => {
+        const fields: Record<string, any> = traitApi.getSchema(className)?.fields ?? {};
+        const errors: string[] = [];
+        for (const fieldName of keys ?? Object.keys(data)) {
+          if (SERVER_FIELDS.has(fieldName)) continue;
+          const def = Object.hasOwn(fields, fieldName) ? fields[fieldName] : undefined;
+          if (
+            ARRAY_RELATIONS[className]?.has(fieldName) &&
+            parseTypeOf(data[fieldName])?.type === "Array"
+          ) continue;
+          const mismatch = schemaMismatch(className, fieldName, def, data[fieldName]);
+          if (mismatch) errors.push(mismatch);
+        }
+        return errors;
       },
 
       getSchema: (className: string) => traitApi.schemas.get(className) ?? codeSchema(className),
