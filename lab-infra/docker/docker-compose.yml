@@ -3,7 +3,7 @@ services:
   # 1. Base de Datos Principal (MongoDB & PostgreSQL Core)
   # ──────────────────────────────────────────────────────────
   zenith-mongo:
-    image: mongo:9.0.8
+    image: mongo:9.0.9
     container_name: zenith-mongo
     ports:
       - "53017:27017"
@@ -21,7 +21,7 @@ services:
       - zenith-net
 
   zenith-mongo-init:
-    image: mongo:9.0.8
+    image: mongo:9.0.9
     container_name: zenith-mongo-init
     depends_on:
       zenith-mongo:
@@ -60,7 +60,7 @@ services:
   #     CLI: surreal sql --conn http://localhost:58000 --user root --pass zenithlab
   # ──────────────────────────────────────────────────────────
   zenith-surrealdb:
-    image: surrealdb/surrealdb:v4.0.2
+    image: surrealdb/surrealdb:v4.1.0
     container_name: zenith-surrealdb
     command: start --log trace --user root --pass ${SURREAL_PASS:?set SURREAL_PASS in .env} rocksdb:/data/surreal.db
     ports:
@@ -162,7 +162,7 @@ services:
   # 2. Infraestructura Rápida (ScyllaDB & LuxDB)
   # ──────────────────────────────────────────────────────────
   zenith-scylla:
-    image: scylladb/scylla:2026.4.0
+    image: scylladb/scylla:2026.4.1
     container_name: zenith-scylla
     ports:
       - "53042:9042"
@@ -332,7 +332,7 @@ services:
       - zenith-net
 
   zenith-zitadel:
-    image: ghcr.io/zitadel/zitadel:v4.21.0
+    image: ghcr.io/zitadel/zitadel:v4.22.0
     container_name: zenith-zitadel
     user: "0"
     environment:
@@ -378,7 +378,7 @@ services:
       start_period: 10s
 
   zenith-zitadel-login:
-    image: ghcr.io/zitadel/zitadel-login:v4.21.0
+    image: ghcr.io/zitadel/zitadel-login:v4.22.0
     container_name: zenith-zitadel-login
     ports:
       - "8082:3000"
@@ -540,7 +540,7 @@ services:
   # 8. OpenTelemetry
   # ──────────────────────────────────────────────────────────
   zenith-otel:
-    image: otel/opentelemetry-collector-contrib:0.166.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     container_name: zenith-otel
     ports:
       - "43170:4317"
