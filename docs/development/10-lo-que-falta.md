@@ -6,8 +6,8 @@ tipo: referencia
 # ¿Qué falta o falla, y con qué prioridad?
 
 Lo de arriba es lo que más me importa arreglar: fallos de seguridad y cosas que se anuncian y no funcionan. Debajo
-va lo pendiente por área y, al final, el archivo de lo resuelto, con su fecha. La última revisión completa la hice
-el 2026-12-01.
+va lo pendiente por área y, al final, el archivo de lo resuelto, con su fecha. La última revisión completa, comprobando
+cada punto contra el código, GitHub y el servidor, la hice el 2026-12-13.
 
 ## Prioridad alta
 
@@ -18,15 +18,13 @@ Nada abierto. Lo que queda abajo no es un fallo del código de este repositorio:
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
-- **Recuperar la contraseña, verificar el correo y cambiar los datos de acceso** funcionan desde engine-auth 0.1.5
-  (su API local de cuentas, `engineAuth.accountSocket`) con un proveedor de correo (`email`) y las páginas de la app
-  (`accountLinks`). Sin ellos responden 501. `ZenithUser.verifyEmail` y `ZenithUser.linkWith` del SDK siguen marcados
-  como obsoletos y rechazan al momento con el código 108.
-- **MFA** (TOTP y passkeys).
+- **Passkeys (WebAuthn).** El MFA con TOTP funciona desde la 0.3.15 (`/account/mfa`, engine-auth 0.1.10); las
+  passkeys no existen ni en engine-auth ni en Zenith. Serían la forma de entrar sin contraseña.
+- **`ZenithUser.verifyEmail` y `ZenithUser.linkWith`** del SDK siguen marcados como obsoletos y rechazan al momento
+  con el código 108: verificar el correo va por `/account/verifyEmail`, y vincular cuentas no existe.
 - **Registrar solo con usuario y contraseña.** `POST /api/signup` de engine-auth exige `email` (con engine-auth
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
-- **Cambiar la contraseña, el nombre de usuario o el email** desde la app: engine-auth no tiene esa ruta por HTTP,
-  así que `PUT /users/:id` con esos campos responde 501 (`traits/rest/users-self.ts`).
+- **Usuarios anónimos, `authData` y login social (OAuth)** de Parse.
 
 ## Probar contra servicios reales
 
@@ -47,10 +45,14 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**
   - SurrealDB (`externalStores`), TEI (`vectordb`) y MongoDB de verdad: la memoria de `agent-memory-engine` pasó
     sus 12 pruebas de punta a punta contra un Zenith local el 2026-12-04;
-  - los proveedores de identidad de los clientes solo se han probado con un emisor falso y claves generadas en la
-    prueba;
-  - el servidor MCP no se ha probado con un cliente MCP de serie (Claude Code, un IDE).
-- **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox.
+  - los proveedores de identidad de los clientes, probados el 2026-12-13 con Keycloak 26.4 de verdad (realm, grupo,
+    rol de realm y scope) contra `/t/<cliente>/mcp`: firma, emisor, audiencia, scopes, grupos y roles bien; otro
+    emisor, un token manipulado, otro cliente y `/mcp` global, 401. Salió que un token sin `sub` se aceptaba con una
+    identidad vacía (corregido, ver el archivo). Falta Entra ID, Auth0 u Okta;
+  - el servidor MCP, probado el 2026-12-13 con Claude Code como cliente (`--mcp-config` HTTP con una API key):
+    ve solo las herramientas permitidas, las llama y recibe los errores de Cloud Code como resultado. Falta un IDE.
+- **Laboratorio:** que la partición raíz crezca al clonar la plantilla de 60 GB a 100 GB en Proxmox. Hoy no hay
+  laboratorio encendido.
 
 ## Publicación
 
@@ -59,7 +61,11 @@ Decisiones y pasos del mantenedor, no del código:
 - **Orden:** publicar el motor antes que el CLI. `zen compile` y `zen plugin sign` usan exportaciones nuevas de
   `/plugin-signing`, y el CLI publicado fija el motor `^0.2.0`.
 - **Imagen en GHCR:** el job `ghcr` de `release.yml` la sube con la siguiente etiqueta `zenith-v*`. El paquete se
-  crea privado: hay que hacerlo público una vez en los ajustes del paquete.
+  crea privado: hay que hacerlo público una vez en los ajustes del paquete (el mantenedor; el token de los agentes no
+  puede leer los paquetes de la organización).
+- **«Claude» entre los contribuidores de GitHub:** viene de 46 commits antiguos que solo siguen alcanzables por las
+  referencias de las PR #1–#4 de Dependabot. Solo el soporte de GitHub puede borrar `refs/pull/*` y recalcular los
+  contribuidores: el mantenedor tiene que enviarles la petición.
 
 ## Celdas: hoja de ruta
 
@@ -82,13 +88,13 @@ con lo que hay detrás en el código:
 - **Fechas, GeoPoints y relaciones en ScyllaDB.** La conversión a fechas BSON y a GeoJSON vive en el adaptador de
   MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
   consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
-- **Sin listar `/sessions`:** las sesiones están en engine-auth. Tampoco `/batch` con rutas de `/users` o
-  `/roles`: solo `/classes`.
+- **Sin listar `/sessions`:** las sesiones están en engine-auth.
+- **`$select` y `$dontSelect`** en las consultas no existen.
+- **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
+- **Copiar los datos de una base de Parse:** Zenith lee una base MongoDB creada por Parse Server, pero no hay
+  herramienta para copiarla a otra base.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   `authData`, usuarios anónimos y OAuth no existen.
-- **`/schemas`** solo valida `required` y los tipos `Number` y `Boolean`.
-- **`Zen.DB.insert`** escribe directamente en el adaptador: sin ACL por defecto, sin CLP, sin triggers y sin
-  normalizar el ACL. La guía lo avisa en [Cloud Code](../users/07-cloud-code.md).
 
 ## Lo que la guía de uso no ha comprobado
 
@@ -150,6 +156,29 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Revisión del 2026-12-13
+
+- **Un token del proveedor de identidad de un cliente sin `sub` se aceptaba.** Zenith montaba un principal OAuth con
+  `sub: ""`, así que todos esos tokens compartían una identidad y el código que guarda por `req.principal.sub`
+  mezclaría datos de personas distintas. Ahora es 401 (`missing_subject`, RFC 9068). Lo encontró la prueba con
+  Keycloak: un cliente sin el scope `basic` emite tokens sin `sub`.
+- **`/batch` con `/users` y `/roles`,** como Parse Server: cada operación sigue el camino de su ruta. El registro y
+  `/users/me` se rechazan dentro de un lote (el registro va a engine-auth con su límite por dirección, que un lote
+  multiplicaría).
+- **La carrera de dos aceptaciones de la misma invitación** devolvía 409 o 404 según el momento; ahora el que pierde
+  recibe siempre 404.
+- **Un test de MFA fallaba a veces en el CI:** reconstruía el token esperado con el reloj y, al cambiar de segundo,
+  no coincidía.
+- **`/schemas` comprueba todos los tipos de Parse** (String, Number, Boolean, Date, Object, Array, Pointer, Relation,
+  GeoPoint, Polygon, File, Bytes y ACL) y sus operaciones (`Increment`, `Add`, `AddRelation`…), con el código 111;
+  antes solo `Number` y `Boolean`. Solo se comprueba lo que la escritura cambia: lo ya guardado sigue legible.
+- **`Zen.DB.insert`, `update` y `delete` pasan por el CRUD:** como el usuario de la petición, con CLP, ACL por
+  defecto y triggers; con `useMasterKey`, como el servidor. Antes escribían directamente en el adaptador. Antes de
+  cambiarlo comprobé que ningún proyecto que depende de Zenith (zucca-backend, la memoria de agentes, las apps)
+  escribe con `Zen.DB`.
+- **Lo que esta lista decía que faltaba y ya estaba:** cambiar la contraseña, el email o el nombre de usuario
+  (`/account/password|email|username`, desde engine-auth 0.1.5) y el MFA con TOTP (0.3.15).
 
 ### Un servidor de prueba en Internet: lo que salió al desplegar (2026-12-05)
 

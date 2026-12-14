@@ -67,17 +67,20 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                        | Qué pasa hoy                                       |
-| ---------------------------------------------------------- | -------------------------------------------------- |
-| Recuperar la contraseña y verificar el correo              | Responden 501                                      |
-| Registro sin email, usuarios anónimos, `authData` y OAuth  | No existen: engine-auth pide el email al registrar |
-| Cambiar contraseña, nombre de usuario o email desde la app | Responde 501 hasta que engine-auth lo ofrezca      |
-| `$select` y `$dontSelect`                                  | No existen                                         |
-| Fechas, GeoPoints y relaciones con ScyllaDB                | Solo con MongoDB                                   |
-| Lotes de más de 50 operaciones                             | Responden 400; un lote no es una transacción       |
-| Listar `/sessions`                                         | No existe: las sesiones están en engine-auth       |
-| Esquema GraphQL de Parse                                   | `/graphql` existe, con un esquema genérico         |
-| Copiar los datos de una base de Parse                      | No hay herramienta                                 |
+| Qué                                                       | Qué pasa hoy                                       |
+| --------------------------------------------------------- | -------------------------------------------------- |
+| Registro sin email, usuarios anónimos, `authData` y OAuth | No existen: engine-auth pide el email al registrar |
+| `$select` y `$dontSelect`                                 | No existen                                         |
+| Fechas, GeoPoints y relaciones con ScyllaDB               | Solo con MongoDB                                   |
+| Lotes de más de 50 operaciones                            | Responden 400; un lote no es una transacción       |
+| Listar `/sessions`                                        | No existe: las sesiones están en engine-auth       |
+| Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico         |
+| Copiar los datos de una base de Parse                     | No hay herramienta                                 |
+
+Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
+`/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
+`/account/username`), no por las rutas de Parse; sin un proveedor de correo configurado, las que envían correo
+responden 501 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 
 `/config` y `/serverInfo` vienen con la pieza `parseConfig`, encendida por defecto. `DELETE /purge/<Clase>` vacía
 una clase tuya con la master key, pero no las del servidor (`_User`, `_Role`…).
