@@ -19,6 +19,28 @@
   sign-up goes to engine-auth under its per-address limit, which a batch would multiply
   (a difference from Parse Server).
 
+### Changed
+
+- **Behaviour change:** Cloud Code's `Zen.DB.insert`, `update` and `delete`
+  now write through the app's CRUD, the same pipeline as `/classes`, instead of
+  straight to the database adapter. As the request's user they check the class
+  and its CLP (119), the object's write ACL (101), give a new object without an
+  `ACL` its creator alone (123 without a user) and refuse classes starting with
+  `_`; with `useMasterKey`, in a job or outside a request they skip CLP and ACL
+  and add no default ACL. Every write normalises the ACL, applies the schema's
+  defaults and required fields, runs `beforeSave`/`afterSave` or
+  `beforeDelete`/`afterDelete` (with `req.user` or `req.master`), emits the
+  object events and reaches LiveQuery; a duplicate on a unique index answers
+  137. `updateIf` checks the class and CLP too but runs no triggers. Code that
+  relied on the bypass passes `{ useMasterKey: true }`; the new
+  `{ useMasterKey: true, triggers: false }` writes exactly as before (without
+  the master key it is a 119). Field names must be Parse names (105).
+- Object triggers no longer run again for writes they make on what they guard:
+  inside a `beforeSave`/`afterSave` of a class, saving that class skips its save
+  triggers; inside a `beforeDelete`/`afterDelete`, deleting the same object
+  skips its delete triggers (other objects of the class still run theirs). An
+  `afterSave` that saves its own object used to loop forever.
+
 ### Security
 
 - A customer's identity-provider token without a `sub` claim is refused (401). Before,

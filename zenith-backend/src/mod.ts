@@ -528,10 +528,12 @@ export async function createZenithApp(
 
     optionalCall(engine, "injectMongoPlugin", mongoPlugin);
 
-    // Zen.DB (Cloud Code) resolves this app's adapter and LiveQuery here.
+    // Zen.DB (Cloud Code) resolves this app's adapter, CRUD (its writes run through /classes's pipeline) and
+    // LiveQuery here.
     const engineCaps = engine as unknown as Record<string, unknown>;
     ZenAppRegistry.set(config.appId, {
       db: engineCaps["database-crud"],
+      crud: engineCaps["crud"],
       liveQuery: engineCaps["liveQuery"],
     });
 

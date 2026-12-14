@@ -3,6 +3,7 @@
  */
 import { audit as apiKeyAudit } from "../../security/api-keys/audit.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import type {
   CloudAfterFindHandler,
@@ -115,6 +116,21 @@ export const CloudCodeTrait = createTraitDescriptor({
     ) => (v
       ? (async (r: AnyRequest) => (await validate(v, category, r), fn(r))) as unknown as F
       : fn);
+    /**
+     * The object triggers running in this async context: `save:<class>` while a beforeSave or afterSave of the class
+     * runs, `delete:<class>/<objectId>` while a beforeDelete or afterDelete of that object runs. A write the trigger
+     * makes there (`Zen.DB`, directly or through `Zen.Cloud.run`) does not run them again: an afterSave that saves
+     * its own class, or a beforeDelete that deletes its own object, would otherwise loop forever. Deletes key on the
+     * object, so a trigger that deletes other objects of its class (a cascade) still runs theirs.
+     */
+    const runningTriggers = new AsyncLocalStorage<ReadonlySet<string>>();
+    const once = async (key: string, run: () => Promise<void>): Promise<void> => {
+      const active = runningTriggers.getStore();
+      if (active?.has(key)) return;
+      await runningTriggers.run(new Set([...(active ?? []), key]), run);
+    };
+    const deleteKey = (className: string, request: CloudTriggerRequest) =>
+      `delete:${className}/${String((request.object as { objectId?: unknown })?.objectId ?? "")}`;
     /**
      * Triggers registered with Zen.Cloud.beforeSave() & co. live in the global registry (registry-triggers.ts).
      * Before, nothing read it: they never ran. They run first, then the trait's.
@@ -471,26 +487,28 @@ export const CloudCodeTrait = createTraitDescriptor({
         return Array.from(new Set([...traitFns, ...globalFns]));
       },
 
-      runBeforeSave: async (className: string, request: CloudTriggerRequest) => {
-        try {
-          await runGlobal("beforeSave", className, request as AnyRequest);
-          const triggers = beforeSaveTriggers.get(className) || [];
-          for (const fn of triggers) await fn(request);
-        } catch (e) {
-          throw triggerFailure(e);
-        }
-      },
+      runBeforeSave: (className: string, request: CloudTriggerRequest) =>
+        once(`save:${className}`, async () => {
+          try {
+            await runGlobal("beforeSave", className, request as AnyRequest);
+            const triggers = beforeSaveTriggers.get(className) || [];
+            for (const fn of triggers) await fn(request);
+          } catch (e) {
+            throw triggerFailure(e);
+          }
+        }),
 
-      runAfterSave: async (className: string, request: CloudTriggerRequest) => {
-        // The object is already saved: a failing afterSave is logged, not returned (Parse Server).
-        try {
-          await runGlobal("afterSave", className, request as AnyRequest);
-          const triggers = afterSaveTriggers.get(className) || [];
-          for (const fn of triggers) await fn(request);
-        } catch (e) {
-          console.error(`[Cloud:afterSave:${className}]`, (e as Error)?.message ?? e);
-        }
-      },
+      runAfterSave: (className: string, request: CloudTriggerRequest) =>
+        once(`save:${className}`, async () => {
+          // The object is already saved: a failing afterSave is logged, not returned (Parse Server).
+          try {
+            await runGlobal("afterSave", className, request as AnyRequest);
+            const triggers = afterSaveTriggers.get(className) || [];
+            for (const fn of triggers) await fn(request);
+          } catch (e) {
+            console.error(`[Cloud:afterSave:${className}]`, (e as Error)?.message ?? e);
+          }
+        }),
 
       runBeforeFind: async (className: string, request: CloudBeforeFindRequest) => {
         try {
@@ -519,26 +537,28 @@ export const CloudCodeTrait = createTraitDescriptor({
         }
       },
 
-      runBeforeDelete: async (className: string, request: CloudTriggerRequest) => {
-        try {
-          await runGlobal("beforeDelete", className, request as AnyRequest);
-          const triggers = beforeDeleteTriggers.get(className) || [];
-          for (const fn of triggers) await fn(request);
-        } catch (e) {
-          throw triggerFailure(e);
-        }
-      },
+      runBeforeDelete: (className: string, request: CloudTriggerRequest) =>
+        once(deleteKey(className, request), async () => {
+          try {
+            await runGlobal("beforeDelete", className, request as AnyRequest);
+            const triggers = beforeDeleteTriggers.get(className) || [];
+            for (const fn of triggers) await fn(request);
+          } catch (e) {
+            throw triggerFailure(e);
+          }
+        }),
 
-      runAfterDelete: async (className: string, request: CloudTriggerRequest) => {
-        // The object is already saved: a failing afterDelete is logged, not returned (Parse Server).
-        try {
-          await runGlobal("afterDelete", className, request as AnyRequest);
-          const triggers = afterDeleteTriggers.get(className) || [];
-          for (const fn of triggers) await fn(request);
-        } catch (e) {
-          console.error(`[Cloud:afterDelete:${className}]`, (e as Error)?.message ?? e);
-        }
-      },
+      runAfterDelete: (className: string, request: CloudTriggerRequest) =>
+        once(deleteKey(className, request), async () => {
+          // The object is already deleted: a failing afterDelete is logged, not returned (Parse Server).
+          try {
+            await runGlobal("afterDelete", className, request as AnyRequest);
+            const triggers = afterDeleteTriggers.get(className) || [];
+            for (const fn of triggers) await fn(request);
+          } catch (e) {
+            console.error(`[Cloud:afterDelete:${className}]`, (e as Error)?.message ?? e);
+          }
+        }),
 
       runFileTrigger: async (
         phase: "beforeWrite" | "afterWrite" | "beforeDelete" | "afterDelete",
