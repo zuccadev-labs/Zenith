@@ -169,20 +169,44 @@ Responde 200 con `{}`. Borrar necesita permiso de escritura, como actualizar.
 
 Un campo puede guardar cualquier valor JSON. El esquema de la clase dice qué tipo espera cada uno:
 
-| Tipo       | Ejemplo                                                         |
-| ---------- | --------------------------------------------------------------- |
-| `String`   | `"Comprar leche"`                                               |
-| `Number`   | `2`, `3.5`                                                      |
-| `Boolean`  | `true`                                                          |
-| `Array`    | `["casa", "compras"]`                                           |
-| `Object`   | `{"color": "azul"}`                                             |
-| `Pointer`  | `{"__type": "Pointer", "className": "_User", "objectId": "…"}`  |
-| `Date`     | `{"__type": "Date", "iso": "2026-12-03T10:00:00.000Z"}`         |
-| `GeoPoint` | `{"__type": "GeoPoint", "latitude": 40.41, "longitude": -3.70}` |
-| `Relation` | `{"__type": "Relation", "className": "Comment"}` (solo lectura) |
+| Tipo       | Ejemplo                                                          |
+| ---------- | ---------------------------------------------------------------- |
+| `String`   | `"Comprar leche"`                                                |
+| `Number`   | `2`, `3.5`                                                       |
+| `Boolean`  | `true`                                                           |
+| `Array`    | `["casa", "compras"]`                                            |
+| `Object`   | `{"color": "azul"}`                                              |
+| `Pointer`  | `{"__type": "Pointer", "className": "_User", "objectId": "…"}`   |
+| `Date`     | `{"__type": "Date", "iso": "2026-12-03T10:00:00.000Z"}`          |
+| `GeoPoint` | `{"__type": "GeoPoint", "latitude": 40.41, "longitude": -3.70}`  |
+| `Relation` | `{"__type": "Relation", "className": "Comment"}` (solo lectura)  |
+| `Polygon`  | `{"__type": "Polygon", "coordinates": [[0, 0], [0, 1], [1, 1]]}` |
+| `File`     | `{"__type": "File", "name": "foto.png"}`                         |
+| `Bytes`    | `{"__type": "Bytes", "base64": "aGk="}`                          |
+| `ACL`      | `{"*": {"read": true}}`                                          |
 
-Al guardar, el servidor comprueba los campos marcados como obligatorios (`required`) y que los `Number` y los
-`Boolean` lleven ese tipo; si no, responde 400 con el código 142. Los demás tipos no se comprueban.
+Al guardar, el servidor comprueba, como Parse Server, que cada campo que mandas lleva el tipo que declara el
+esquema, o `null`. Si no, responde 400 con el código 111 y el mensaje de Parse:
+
+```json
+{ "code": 111, "error": "schema mismatch for Todo.done; expected Boolean but got String" }
+```
+
+Un `Pointer` y una `Relation` con `targetClass` solo aceptan objetos de esa clase (`*_User`, `relation<Comment>` en
+el mensaje). Las operaciones también se comprueban: `Increment` solo en un `Number`; `Add`, `AddUnique` y `Remove`
+solo en un `Array`; `AddRelation`, `RemoveRelation` y `Batch` solo en una `Relation` de su clase; `Delete` en
+cualquier campo. Lo que cambia un trigger `beforeSave` pasa por la misma comprobación. Un campo obligatorio
+(`required`) que falta responde 142.
+
+Solo se comprueba lo que se escribe. Un objeto guardado antes con un valor de otro tipo se sigue leyendo, y se pueden
+cambiar sus otros campos; el campo con el valor de otro tipo se comprueba cuando lo escribes. Los campos que el
+esquema no declara, y los de un tipo que Parse no conoce, no se comprueban. `users` y `roles` de `_Role` aceptan
+también un array de Pointers, la otra forma que lee Zenith para los miembros de un rol.
+
+:::note[Diferente de Parse]
+Un campo `Date` acepta también un texto ISO 8601 con hora y zona, como manda el SDK de Zenith un `Date` de
+JavaScript. Parse Server lo rechaza con 111. El texto se guarda como texto (ver [Fechas](#fechas)).
+:::
 
 Los nombres de campo empiezan por una letra y llevan letras, números o `_`, hasta 128 caracteres. Dentro de un
 `Object`, una clave no puede empezar por `$` ni llevar un punto (código 121).
