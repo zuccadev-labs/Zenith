@@ -347,7 +347,7 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 
 | Triggers                                                                            | Alrededor de                                       |
 | ----------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `beforeSave`, `afterSave`, `beforeDelete`, `afterDelete`, `beforeFind`, `afterFind` | `/classes` y `/batch`                              |
+| `beforeSave`, `afterSave`, `beforeDelete`, `afterDelete`, `beforeFind`, `afterFind` | `/classes`, `/batch` y las escrituras de `Zen.DB`  |
 | `beforeSaveFile`, `afterSaveFile`, `beforeDeleteFile`, `afterDeleteFile`            | [Archivos](./06-archivos.md)                       |
 | `beforeLogin`, `afterLogin`, `beforeLogout`, `afterLogout`                          | [Usuarios y sesiones](./04-usuarios-y-sesiones.md) |
 | `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`, `onLiveQueryEvent`       | [LiveQuery](./08-livequery.md)                     |
@@ -357,6 +357,10 @@ Zen.Cloud.beforeSave("Todo", (req) => {
   (un `ZenithError` conserva su código). Lo que cambies en `req.object` se guarda, también en un update.
 - **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error se registra en el log y no llega al
   cliente. `afterFind` sí puede rechazar la lectura.
+- **Sin bucles:** lo que un trigger escribe con `Zen.DB` sobre lo que vigila no lo vuelve a disparar. Mientras corre
+  un `beforeSave` o un `afterSave` de una clase, guardar en esa clase no corre sus triggers de guardado; mientras
+  corre un `beforeDelete` o un `afterDelete` de un objeto, borrar ese mismo objeto no corre los suyos. Borrar otros
+  objetos de la clase (un borrado en cascada) sí corre los de cada uno. Vale también a través de `Zen.Cloud.run`.
 - **`onLiveQueryEvent` y `onStreamEvent`** solo observan: corren después del hecho y no frenan nada.
 - **`beforePasswordResetRequest`** corre antes de enviar el enlace de `/requestPasswordReset` o de la función
   `requestPasswordReset` de `authFunctions` (`req.object.email`): si lanza un error, la petición se rechaza.
@@ -439,8 +443,9 @@ Zen.Cloud.defineSchema("inv_Asset", { tenantId: { type: "String" }, fqdn: { type
   `partialFilterExpression: { campo: valor | { $exists: true } | { $eq | $gt | $gte | $lt | $lte | $type: … } }`
   indexa solo los que cumplen el filtro (por ejemplo, `{ deletedAt: { $exists: false } }` no vale: MongoDB solo
   admite `$exists: true`). Uno u otro, no los dos.
-- **Un duplicado** en `/classes` responde 400 con el código 137 (`A duplicate value for a field with unique values
-  was provided`), como Parse, sin el nombre del índice ni el valor. Por `Zen.DB` llega el error del controlador.
+- **Un duplicado** en `/classes` o en una escritura de `Zen.DB` responde 400 con el código 137 (`A duplicate value
+  for a field with unique values was provided`), como Parse, sin el nombre del índice ni el valor. Por `updateIf`
+  llega el error del controlador.
 - Se crean al arrancar, en la base de cada app. Arrancar otra vez con los mismos no cambia nada.
 - Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base no tiene índices), el log lo avisa y
   el arranque sigue.
@@ -617,17 +622,57 @@ rechazan salvo los de `ZENITH_EGRESS_ALLOW_HOSTS` y una redirección a otro orig
 
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
-`Zen.DB` lee y escribe como el usuario de la petición, con su ACL. `{ useMasterKey: true }` se lo salta.
+`Zen.DB` lee y escribe como el usuario de la petición, con su ACL y el CLP de la clase. `{ useMasterKey: true }`
+escribe como el servidor y se salta los dos.
 
 ```ts
 const mine = await Zen.DB.find("Todo", { where: { done: false } }); // solo lo que el usuario puede leer
-const todo = await Zen.DB.insert("Todo", { title: "Buy milk", done: false, ACL: { [userId]: { r: true, w: true } } });
-await Zen.DB.update("Todo", todo.objectId, { done: true }); // comprueba el ACL de escritura
+const todo = await Zen.DB.insert("Todo", { title: "Buy milk", done: false }); // ACL: solo su creador
+await Zen.DB.update("Todo", todo.objectId, { done: true }); // comprueba el CLP y el ACL de escritura
 await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 ```
 
 `find`, `findOne`, `count`, `insert`, `update`, `updateIf` y `delete` toman un tercer argumento con `useMasterKey`
-y `targetAppId` (otra app del mismo servidor). Sus escrituras avisan a LiveQuery.
+y `targetAppId` (otra app del mismo servidor). `insert`, `update` y `delete` toman además `triggers` (ver abajo).
+
+### Las escrituras pasan por el CRUD
+
+`insert`, `update` y `delete` hacen lo mismo que `POST`, `PUT` y `DELETE` en `/classes`, con el mismo código:
+
+| Paso                                                                                       | Como el usuario de la petición | Con `useMasterKey`, en un job o fuera de una petición |
+| ------------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------- |
+| La clase existe y su CLP deja la operación (`create`, `update`, `delete`, `addField`): 119 | Sí                             | No                                                    |
+| Las clases que empiezan por `_` (`_User`, `_Role`…): 119                                   | Sí                             | No                                                    |
+| El ACL de escritura del objeto (`update`, `delete`): 101                                   | Sí                             | No                                                    |
+| ACL por defecto si no mandas uno: solo su creador; sin usuario, 123                        | Sí                             | No: el objeto queda sin ACL                           |
+| El ACL se normaliza (`read`/`write` o `r`/`w`, se guarda con las cortas)                   | Sí                             | Sí                                                    |
+| `beforeSave` y `afterSave`, `beforeDelete` y `afterDelete`                                 | Sí, con `req.user`             | Sí, con `req.master`                                  |
+| Valores por defecto y campos requeridos del esquema                                        | Sí                             | Sí                                                    |
+| Eventos (`<Clase>.created`…) y LiveQuery                                                   | Sí                             | Sí                                                    |
+
+Un trigger que lanza un error cancela la escritura con 142, como en `/classes`. Un usuario puede guardar su propio
+`_User` (los campos que `/classes` le deja); `_Installation` solo se escribe con `useMasterKey`. `updateIf`
+comprueba la clase y el CLP de `update` y el ACL, pero no corre triggers: es un solo paso atómico en la base.
+
+`{ useMasterKey: true, triggers: false }` escribe sin correr los triggers del objeto, como escribía `Zen.DB` hasta la
+0.3.15. Solo vale con `useMasterKey` (o en un job): sin él responde 119.
+
+:::caution
+
+Hasta la 0.3.15, `Zen.DB.insert`, `update` y `delete` escribían directamente en el adaptador: sin CLP, sin ACL por
+defecto (un `insert` sin `ACL` creaba un objeto público) y sin triggers. Si tu Cloud Code escribe como el usuario en
+una clase que su CLP no le abre, o crea objetos que otros deben leer sin mandarles un `ACL`, ahora recibe 119 o crea
+objetos que solo ve su creador. Pasa `{ useMasterKey: true }` donde el servidor escribe por su cuenta, o manda el
+`ACL` que quieres. `{ useMasterKey: true, triggers: false }` deja la escritura como era.
+
+:::
+
+:::note[Diferente de Parse]
+En Parse Server, `save()` en Cloud Code sin `sessionToken` ni `useMasterKey` escribe sin usuario. `Zen.DB` escribe
+como el usuario de la petición sin que lo pases, igual que ya leía. Un objeto sin `ACL` es solo de su creador, como
+en `/classes`, y no público. Un trigger que guarda en su propia clase no se vuelve a disparar, donde Parse entraría
+en un bucle.
+:::
 
 ```ts
 const open = await Zen.DB.count("Ticket", { where: { tenantId, status: "open" } }); // un número
@@ -658,7 +703,11 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 ### Lo que `insert` y `update` escriben
 
 - `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de la escritura, en ISO. Un
-  `createdAt` que pasas tú se respeta (sirve para importar datos).
+  `createdAt` que pasas tú (una cadena ISO o un `Date`) se respeta, para importar datos; un `objectId` no.
+- Los nombres de campo son los de Parse: empiezan por una letra y siguen con letras, cifras o `_` (105 si no).
+- El ACL se puede escribir como en Parse (`read` y `write`) o con las claves cortas (`r` y `w`): se guarda con las
+  cortas, como lo guarda `/classes`, y uno mal formado responde 123. Las respuestas a los clientes lo devuelven con
+  `read` y `write`. `{ __op: "Delete" }` en un `update` lo quita.
 - `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases. Devuelven el objeto entero, leído
   después de escribir (con su ACL y las operaciones ya aplicadas), y eso es lo que llega a LiveQuery: un suscriptor
   que no puede leer el objeto no recibe nada.
@@ -693,15 +742,6 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 :::note[Diferente de Parse]
 En Parse Server una consulta de Cloud Code devuelve 100 objetos si no pide otro `limit`. `Zen.DB` devuelve todos los
 que cumplen el filtro: pon `limit` en las consultas que pueden crecer.
-:::
-
-:::caution
-
-`Zen.DB` no pasa por `/classes`: no comprueba el CLP, no pone un ACL por defecto ni corre los triggers. Un `insert`
-sin `ACL` crea un objeto público. El ACL se puede escribir como en Parse (`read` y `write`) o con las claves cortas
-(`r` y `w`): se guarda con las cortas, como lo guarda `/classes`, y uno mal formado responde 123. Las respuestas a los
-clientes lo devuelven con `read` y `write`.
-
 :::
 
 ## Parámetros de la app: `Zen.Config`

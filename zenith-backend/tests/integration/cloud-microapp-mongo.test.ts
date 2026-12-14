@@ -73,7 +73,7 @@ async function compose(mdb: Any) {
   Object.assign(traits, (TenantTrait as Any).create({ traits }));
   Object.assign(traits, (LicensesTrait as Any).create({ traits }));
   traits.cloud.configure({ appId: APP });
-  ZenAppRegistry.set(APP, { db: adapter });
+  ZenAppRegistry.set(APP, { db: adapter, crud: traits.crud });
   const router = await silent(() => Promise.resolve(buildDynamicRouter({ traits })));
   const dispatch = router.dispatch();
   const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });

@@ -44,6 +44,7 @@ import {
   isServerClass,
   joinClass,
   MAX_BATCH,
+  normalizeCloudAcl,
   opsOnCreate,
   readFilter,
   type RelationChange,
@@ -111,6 +112,30 @@ export function refuseDeadSession(req: Request, ctx: any): void {
   const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (ctx?.sessionToken || bearer) throw ZenithErrors.invalidSession();
 }
+
+/**
+ * A Cloud Code write (`Zen.DB`, core/cloud.ts): `tenantId` is the request's customer; `triggers: false` skips the
+ * object's triggers and is for the server (useMasterKey) only.
+ */
+export interface CloudRun {
+  tenantId?: string;
+  triggers?: boolean;
+}
+
+/** How a Cloud Code write differs from a request's: whether the object's triggers run, the date it imports. */
+interface CloudWrite {
+  triggers: boolean;
+  createdAt?: string | Date;
+}
+
+/**
+ * An ACL from Cloud Code, read as Parse reads one (normalizeCloudAcl); `{__op: "Delete"}` stays an operation, so an
+ * update removes the ACL and a create leaves it out.
+ */
+const cloudAcl = (acl: unknown) =>
+  acl && typeof acl === "object" && (acl as Doc).__op === "Delete"
+    ? { __op: "Delete" }
+    : normalizeCloudAcl(acl);
 
 /** Subqueries (`$inQuery`/`$notInQuery`) per query, nested ones included. */
 export const MAX_SUBQUERIES = 5;
@@ -593,24 +618,212 @@ export const RestCrudTrait = createTraitDescriptor({
       data: Doc,
       caller: Caller,
       relations: RelationChange[] = [],
+      cw?: CloudWrite,
     ) => {
+      const triggers = cw?.triggers !== false;
       // The schema's defaultValue fills what the client leaves out (Parse Server), before it is validated.
       schema?.applyDefaults?.(className, data);
       validate(className, data);
-      await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
+      if (triggers) await cloud.runBeforeSave(className, { object: data, ...hooks(caller) });
       // A beforeSave trigger may change the object (Parse Server); the result is validated again.
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
+      // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
+      if (cw?.createdAt !== undefined) data.createdAt = cw.createdAt;
       validate(className, data);
       const created = forClient(
         await db.create(className, data).catch(duplicateAs137(className)),
       );
       if (relations.length) await applyRelations(className, created.objectId, relations);
       rolesChanged(className);
-      await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
+      if (triggers) await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
       deps.traits["events"]?.emit?.(`${className}.created`, created);
       liveQuery("create", className, created);
       deps.traits["federation"]?.replicate?.(className, "create", created);
       return created;
+    };
+
+    /** The request-shaped context of a Cloud Code write: only its customer. */
+    const cloudCtx = (run: CloudRun) => ({ tenantId: run.tenantId });
+
+    /** A Cloud Code write: its ACL read as Parse reads one, and its triggers unless the server turns them off. */
+    const cloudWrite = (caller: Caller, run: CloudRun): CloudWrite => {
+      if (run.triggers === false && !caller.master) {
+        throw forbidden("Skipping triggers (triggers: false) needs useMasterKey.");
+      }
+      return { triggers: run.triggers !== false };
+    };
+
+    /** Creates an object: a request's (`createObject`) or Cloud Code's (`cloudCreate`, with `cw`). */
+    const create = async (
+      className: string,
+      body: Record<string, any>,
+      ctx: any,
+      caller: Caller,
+      cw?: CloudWrite,
+    ) => {
+      keyMayDo(ctx, "create", className);
+      if (className === INSTALLATION && !caller.master) {
+        if (cw) throw forbidden(`Cloud Code writes ${INSTALLATION} with useMasterKey only.`);
+        return (await traitApi.saveInstallation(body, ctx)).object;
+      }
+      const checked = await classFor(className, "create", caller, true);
+      const def = checked ?? await schema.resolve?.(className);
+      const given = cw ? clientFields(body, cloudAcl) : clientFields(body);
+      mayAddFields(className, checked, Object.keys(given), caller);
+      // Before relation operations are taken out: an operation on tenantId is refused, not dropped.
+      if (isTenantScoped(className)) {
+        stampTenant(given, {
+          create: true,
+          requestTenant: tenantOfRequest(ctx),
+          master: caller.master,
+        });
+      }
+      // After the permission checks above: a refused write answers 119, whatever its types.
+      checkTypes(className, given);
+      const { data: fields, relations } = relationOps(
+        given,
+        (k) => relationClassOf(null, def, k),
+      );
+      // The server's Cloud Code relates what it names, as Zen.DB always did; a user only what it may read.
+      if (!(cw && caller.master)) await checkRelations(relations, caller);
+      const data = opsOnCreate(fields);
+      if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
+      return await insert(
+        className,
+        data,
+        caller,
+        relations,
+        cw && {
+          ...cw,
+          ...(typeof body?.createdAt === "string" || body?.createdAt instanceof Date
+            ? { createdAt: body.createdAt }
+            : {}),
+        },
+      );
+    };
+
+    /** Updates an object: a request's (`updateObject`) or Cloud Code's (`cloudUpdate`, with `cw`). */
+    const update = async (
+      className: string,
+      objectId: string,
+      body: Record<string, any>,
+      ctx: any,
+      caller: Caller,
+      cw?: CloudWrite,
+    ) => {
+      keyMayDo(ctx, "write", className);
+      if (cw && !caller.master && className === INSTALLATION) {
+        throw forbidden(`Cloud Code writes ${INSTALLATION} with useMasterKey only.`);
+      }
+      const checked = await classFor(className, "update", caller);
+      const def = checked ?? await schema.resolve?.(className);
+      const scoped = isTenantScoped(className) && !caller.master;
+      if (scoped) requireRequestTenant(caller.requestTenant, false);
+      const existing = await readFor(className, objectId, "w", caller, ctx);
+      const sent = cw ? clientFields(body, cloudAcl) : clientFields(body);
+      mayAddFields(className, checked, Object.keys(sent), caller);
+      if (isTenantScoped(className)) {
+        stampTenant(sent, {
+          create: false,
+          requestTenant: tenantOfRequest(ctx),
+          master: caller.master,
+        });
+      }
+      checkTypes(className, sent);
+      const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
+      let fields = extracted.data;
+      if (!(cw && caller.master)) await checkRelations(extracted.relations, caller);
+      // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).
+      if (className === USER && !caller.master) fields = ownProfileWrite(fields, existing);
+      if (className === INSTALLATION && !caller.master) {
+        fields = installationWrite(fields, caller, false);
+        for (const k of ["installationId", "deviceType"]) {
+          if (fields[k] !== undefined && fields[k] !== existing[k]) {
+            throw ZenithErrors.validationFailed(`${k} cannot be changed.`);
+          }
+        }
+      }
+      const { store, result } = applyOps(existing, fields);
+      const merged = { ...existing, ...result };
+      // Only what this write changes is checked against the field types: a value already stored is not.
+      const written = Object.keys(fields);
+      validate(className, merged, written);
+      const given = structuredClone(merged);
+      const triggers = cw?.triggers !== false;
+      if (triggers) {
+        await cloud.runBeforeSave(className, {
+          object: merged,
+          original: existing,
+          ...hooks(caller),
+        });
+      }
+      // What the trigger changed is saved too (Parse Server); before, only creates kept it.
+      const changed = triggerChanges(given, merged);
+      Object.assign(store, changed);
+      validate(className, merged, [...written, ...Object.keys(changed)]);
+      if (scoped) {
+        // Only while the row is still this customer's, in the same database operation where the adapter can.
+        const done = await updateInTenant(
+          rowWriter(),
+          className,
+          objectId,
+          caller.requestTenant!,
+          store,
+        )
+          .catch(duplicateAs137(className));
+        if (!done) throw ZenithErrors.notFound(className, objectId);
+      }
+      const updated = forClient(
+        scoped
+          ? await db.read(className, objectId)
+          : await db.update(className, objectId, store).catch(duplicateAs137(className)),
+      );
+      if (extracted.relations.length) {
+        await applyRelations(className, objectId, extracted.relations);
+      }
+      rolesChanged(className);
+      const original = forClient(existing);
+      if (triggers) {
+        await cloud.runAfterSave(className, {
+          object: updated,
+          original,
+          ...hooks(caller),
+        });
+      }
+      deps.traits["events"]?.emit?.(`${className}.updated`, updated);
+      liveQuery("update", className, updated, original);
+      deps.traits["federation"]?.replicate?.(className, "update", updated);
+      return className === USER && !caller.master ? publicProfile(updated) : updated;
+    };
+
+    /** Deletes an object: a request's (`deleteObject`) or Cloud Code's (`cloudDelete`, with `cw`). */
+    const remove = async (
+      className: string,
+      objectId: string,
+      ctx: any,
+      caller: Caller,
+      cw?: CloudWrite,
+    ) => {
+      keyMayDo(ctx, "delete", className);
+      const triggers = cw?.triggers !== false;
+      await classFor(className, "delete", caller);
+      const scoped = isTenantScoped(className) && !caller.master;
+      if (scoped) requireRequestTenant(caller.requestTenant, false);
+      const existing = forClient(await readFor(className, objectId, "w", caller));
+      if (triggers) await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
+      if (scoped) {
+        if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
+          throw ZenithErrors.notFound(className, objectId);
+        }
+      } else {
+        await db.delete(className, objectId);
+      }
+      rolesChanged(className);
+      if (triggers) await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
+      deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
+      liveQuery("delete", className, existing);
+      deps.traits["federation"]?.replicate?.(className, "delete", existing);
+      return {};
     };
 
     const traitApi: any = {
@@ -743,143 +956,38 @@ export const RestCrudTrait = createTraitDescriptor({
         }
       },
 
-      createObject: async (className: string, body: Record<string, any>, ctx: any) => {
-        keyMayDo(ctx, "create", className);
-        const caller = callerOf(ctx);
-        if (className === INSTALLATION && !caller.master) {
-          return (await traitApi.saveInstallation(body, ctx)).object;
-        }
-        const checked = await classFor(className, "create", caller, true);
-        const def = checked ?? await schema.resolve?.(className);
-        const given = clientFields(body);
-        mayAddFields(className, checked, Object.keys(given), caller);
-        // Before relation operations are taken out: an operation on tenantId is refused, not dropped.
-        if (isTenantScoped(className)) {
-          stampTenant(given, {
-            create: true,
-            requestTenant: tenantOfRequest(ctx),
-            master: caller.master,
-          });
-        }
-        // After the permission checks above: a refused write answers 119, whatever its types.
-        checkTypes(className, given);
-        const { data: fields, relations } = relationOps(
-          given,
-          (k) => relationClassOf(null, def, k),
-        );
-        await checkRelations(relations, caller);
-        const data = opsOnCreate(fields);
-        if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
-        return await insert(className, data, caller, relations);
-      },
+      createObject: (className: string, body: Record<string, any>, ctx: any) =>
+        create(className, body, ctx, callerOf(ctx)),
 
-      updateObject: async (
+      updateObject: (className: string, objectId: string, body: Record<string, any>, ctx: any) =>
+        update(className, objectId, body, ctx, callerOf(ctx)),
+
+      deleteObject: (className: string, objectId: string, ctx: any) =>
+        remove(className, objectId, ctx, callerOf(ctx)),
+
+      /**
+       * Cloud Code's writes (`Zen.DB`, core/cloud.ts): the same checks, triggers, events and LiveQuery as /classes,
+       * as `caller` (the request's user, or the server) instead of a request's credentials. `tenantId` is the
+       * request's customer; `triggers: false` (the server only) skips the object's triggers.
+       */
+      cloudCreate: (className: string, body: Doc, caller: Caller, run: CloudRun = {}) =>
+        create(className, body, cloudCtx(run), caller, cloudWrite(caller, run)),
+      cloudUpdate: (
         className: string,
         objectId: string,
-        body: Record<string, any>,
-        ctx: any,
-      ) => {
-        keyMayDo(ctx, "write", className);
-        const caller = callerOf(ctx);
-        const checked = await classFor(className, "update", caller);
-        const def = checked ?? await schema.resolve?.(className);
-        const scoped = isTenantScoped(className) && !caller.master;
-        if (scoped) requireRequestTenant(caller.requestTenant, false);
-        const existing = await readFor(className, objectId, "w", caller, ctx);
-        const sent = clientFields(body);
-        mayAddFields(className, checked, Object.keys(sent), caller);
-        if (isTenantScoped(className)) {
-          stampTenant(sent, {
-            create: false,
-            requestTenant: tenantOfRequest(ctx),
-            master: caller.master,
-          });
+        body: Doc,
+        caller: Caller,
+        run: CloudRun = {},
+      ) => update(className, objectId, body, cloudCtx(run), caller, cloudWrite(caller, run)),
+      cloudDelete: (className: string, objectId: string, caller: Caller, run: CloudRun = {}) =>
+        remove(className, objectId, cloudCtx(run), caller, cloudWrite(caller, run)),
+      /** Whether `caller` may run `op` on `className` (class and CLP), for `Zen.DB.updateIf`; 403 otherwise. */
+      cloudMayWrite: async (className: string, op: "update" | "delete", caller: Caller) => {
+        if (!caller.master && (className === INSTALLATION || className === USER)) {
+          throw forbidden(`Cloud Code writes ${className} with useMasterKey only.`);
         }
-        checkTypes(className, sent);
-        const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
-        let fields = extracted.data;
-        await checkRelations(extracted.relations, caller);
-        // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).
-        if (className === USER && !caller.master) fields = ownProfileWrite(fields, existing);
-        if (className === INSTALLATION && !caller.master) {
-          fields = installationWrite(fields, caller, false);
-          for (const k of ["installationId", "deviceType"]) {
-            if (fields[k] !== undefined && fields[k] !== existing[k]) {
-              throw ZenithErrors.validationFailed(`${k} cannot be changed.`);
-            }
-          }
-        }
-        const { store, result } = applyOps(existing, fields);
-        const merged = { ...existing, ...result };
-        // Only what this write changes is checked against the field types: a value already stored is not.
-        const written = Object.keys(fields);
-        validate(className, merged, written);
-        const given = structuredClone(merged);
-        await cloud.runBeforeSave(className, {
-          object: merged,
-          original: existing,
-          ...hooks(caller),
-        });
-        // What the trigger changed is saved too (Parse Server); before, only creates kept it.
-        const changed = triggerChanges(given, merged);
-        Object.assign(store, changed);
-        validate(className, merged, [...written, ...Object.keys(changed)]);
-        if (scoped) {
-          // Only while the row is still this customer's, in the same database operation where the adapter can.
-          const done = await updateInTenant(
-            rowWriter(),
-            className,
-            objectId,
-            caller.requestTenant!,
-            store,
-          )
-            .catch(duplicateAs137(className));
-          if (!done) throw ZenithErrors.notFound(className, objectId);
-        }
-        const updated = forClient(
-          scoped
-            ? await db.read(className, objectId)
-            : await db.update(className, objectId, store).catch(duplicateAs137(className)),
-        );
-        if (extracted.relations.length) {
-          await applyRelations(className, objectId, extracted.relations);
-        }
-        rolesChanged(className);
-        const original = forClient(existing);
-        await cloud.runAfterSave(className, {
-          object: updated,
-          original,
-          ...hooks(caller),
-        });
-        deps.traits["events"]?.emit?.(`${className}.updated`, updated);
-        liveQuery("update", className, updated, original);
-        deps.traits["federation"]?.replicate?.(className, "update", updated);
-        return className === USER && !caller.master ? publicProfile(updated) : updated;
+        await classFor(className, op, caller);
       },
-
-      deleteObject: async (className: string, objectId: string, ctx: any) => {
-        keyMayDo(ctx, "delete", className);
-        const caller = callerOf(ctx);
-        await classFor(className, "delete", caller);
-        const scoped = isTenantScoped(className) && !caller.master;
-        if (scoped) requireRequestTenant(caller.requestTenant, false);
-        const existing = forClient(await readFor(className, objectId, "w", caller));
-        await cloud.runBeforeDelete(className, { object: existing, ...hooks(caller) });
-        if (scoped) {
-          if (!await deleteInTenant(rowWriter(), className, objectId, caller.requestTenant!)) {
-            throw ZenithErrors.notFound(className, objectId);
-          }
-        } else {
-          await db.delete(className, objectId);
-        }
-        rolesChanged(className);
-        await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
-        deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
-        liveQuery("delete", className, existing);
-        deps.traits["federation"]?.replicate?.(className, "delete", existing);
-        return {};
-      },
-
       /**
        * Parse `DELETE /purge/:className`, master key only: deletes every object of the class and keeps the class,
        * its schema and its indexes. No triggers run and LiveQuery says nothing, as in Parse. Server classes

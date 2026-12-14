@@ -73,7 +73,7 @@ async function compose(mdb: Any) {
   Object.assign(traits, (TenantTrait as Any).create({ traits }));
   Object.assign(traits, (createJobQueueTrait({ intervalMs: 50 }) as Any).create({ traits }));
   traits.cloud.configure({ appId: APP });
-  ZenAppRegistry.set(APP, { db: adapter });
+  ZenAppRegistry.set(APP, { db: adapter, crud: traits.crud });
   const router = await quiet(() => Promise.resolve(buildDynamicRouter({ traits })));
   const dispatch = router.dispatch();
   const ctxStep = extractContext({
@@ -710,6 +710,51 @@ it("mongo - Zen.DB: _Role.users written with AddRelation (insert and update) giv
     await master(() => ZenDB.insert(cls, { v: 1, ACL: { [`role:${role.name}`]: { read: true } } }));
     assertEquals((await asUser("u2", () => ZenDB.find(cls, {}))).length, 1);
     assertEquals((await asUser("u3", () => ZenDB.find(cls, {}))).length, 0);
+  }));
+
+it("mongo - Zen.DB writes through the CRUD: CLP, default ACL and triggers, as the user or as the server", () =>
+  withEngine(async (e) => {
+    const cls = `Zp${uid()}`;
+    defineSchema(cls, { title: { type: "String" } }, {
+      clp: {
+        find: { requiresAuthentication: true },
+        get: { requiresAuthentication: true },
+        create: { requiresAuthentication: true },
+        update: { requiresAuthentication: true },
+        delete: {},
+      },
+    });
+    const seen: string[] = [];
+    e.traits.cloud.beforeSave(cls, (r: Any) => {
+      seen.push(`beforeSave:${r.user?.objectId ?? "-"}:${r.master}`);
+      r.object.title = String(r.object.title).trim();
+    });
+    e.traits.cloud.afterSave(cls, async (r: Any) => {
+      seen.push("afterSave");
+      // Saving the object it guards does not start another afterSave.
+      await ZenDB.update(cls, r.object.objectId, { saved: true }, { useMasterKey: true });
+    });
+    e.traits.cloud.afterDelete(cls, () => void seen.push("afterDelete"));
+    try {
+      const mine = await asUser("ana", () => ZenDB.insert(cls, { title: " a " }));
+      assertEquals(mine.title, "a");
+      const [row] = await master(() => ZenDB.find(cls, { where: { objectId: mine.objectId } }));
+      assertEquals(row.ACL, { ana: { r: true, w: true } });
+      assertEquals(row.saved, true);
+      assertEquals(seen, ["beforeSave:ana:false", "afterSave"]);
+      // Not ana's: 101. The CLP closes deletes to users: 119; the server deletes, and the triggers run.
+      const err = (p: Promise<unknown>) => p.then(() => null, (x: Any) => x.code);
+      assertEquals(
+        await asUser("bob", () => err(ZenDB.update(cls, mine.objectId, { title: "x" }))),
+        101,
+      );
+      assertEquals(await asUser("ana", () => err(ZenDB.delete(cls, mine.objectId))), 119);
+      await asUser("ana", () => ZenDB.delete(cls, mine.objectId, { useMasterKey: true }));
+      assertEquals(seen.at(-1), "afterDelete");
+      assertEquals(await master(() => ZenDB.count(cls, {})), 0);
+    } finally {
+      defineSchema(cls, {}, {});
+    }
   }));
 
 // ─── tenant:<id> through /classes ─────────────────────────────────────────────

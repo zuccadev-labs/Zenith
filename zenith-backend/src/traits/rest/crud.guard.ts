@@ -524,9 +524,10 @@ function checkStored(v: unknown, depth: number): void {
 
 /**
  * The fields of a client write, without the server's own (`objectId`, `createdAt`, `updatedAt`).
- * `ACL` is normalised. Parse operations (`{__op: …}`) are kept for `applyOps`.
+ * `ACL` is normalised (with `acl`: Cloud Code passes its own reading). Parse operations (`{__op: …}`) are kept for
+ * `applyOps`.
  */
-export function clientFields(body: unknown): Doc {
+export function clientFields(body: unknown, acl: (acl: unknown) => unknown = normalizeAcl): Doc {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw fail(ZenithErrorCode.INVALID_JSON, "The body must be a JSON object.");
   }
@@ -534,7 +535,7 @@ export function clientFields(body: unknown): Doc {
   for (const [k, v] of Object.entries(body as Doc)) {
     if (SERVER_FIELDS.has(k)) continue;
     if (k === "ACL") {
-      out.ACL = normalizeAcl(v);
+      out.ACL = acl(v);
       continue;
     }
     if (!FIELD_NAME.test(k)) {

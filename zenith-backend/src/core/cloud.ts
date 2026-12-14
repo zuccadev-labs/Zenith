@@ -41,9 +41,11 @@ import {
   deleteInTenant,
   requireRequestTenant,
   stampTenant,
+  TENANT_ID_PATTERN,
   tenantMemberOf,
   updateInTenant,
 } from "../security/tenant-acl.ts";
+import type { CloudRun } from "../traits/rest/crud.trait.ts";
 import {
   createZenEvents,
   createZenNotifications,
@@ -1502,18 +1504,23 @@ export interface ZenDBAPI {
     query?: Record<string, any>,
     options?: { targetAppId?: string; useMasterKey?: boolean },
   ): Promise<number>;
+  /**
+   * Creates an object through the app's CRUD, as /classes does: class and CLP checks, the default ACL, beforeSave
+   * and afterSave, events and LiveQuery, as the request's user (or as the server with `useMasterKey`).
+   */
   // deno-lint-ignore no-explicit-any
   insert(
     className: string,
     document: Record<string, any>,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<any>;
+  /** Updates an object through the app's CRUD, as `insert` creates one: CLP, ACL and the save triggers. */
   // deno-lint-ignore no-explicit-any
   update(
     className: string,
     id: string,
     document: Record<string, any>,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<any>;
   // deno-lint-ignore no-explicit-any
   updateIf(
@@ -1523,11 +1530,23 @@ export interface ZenDBAPI {
     document: Record<string, any>,
     options?: { targetAppId?: string; useMasterKey?: boolean },
   ): Promise<any>;
+  /** Deletes an object through the app's CRUD: CLP, ACL and the delete triggers. */
   delete(
     className: string,
     id: string,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<void>;
+}
+
+/**
+ * Options of a Zen.DB write. `useMasterKey` writes as the server: no CLP or ACL checks and no default ACL, the
+ * triggers still run. `triggers: false`, with `useMasterKey` only, also skips the object's triggers: the write as
+ * Zen.DB did it until 0.3.15.
+ */
+export interface ZenDBWriteOptions {
+  targetAppId?: string;
+  useMasterKey?: boolean;
+  triggers?: boolean;
 }
 
 /**
@@ -1557,6 +1576,76 @@ async function readOptions(
     return options ?? {};
   }
   return { ...options, userRoles: await ZenDB._getUserRoles(ctx.auth.userId) };
+}
+
+/** The Cloud Code writes of the CRUD piece (rest/crud.trait.ts): the pipeline of /classes, for Zen.DB. */
+interface CloudCrud {
+  // deno-lint-ignore no-explicit-any
+  cloudCreate(className: string, body: Record<string, any>, caller: Caller, run: CloudRun): any;
+  cloudUpdate(
+    className: string,
+    objectId: string,
+    // deno-lint-ignore no-explicit-any
+    body: Record<string, any>,
+    caller: Caller,
+    run: CloudRun,
+    // deno-lint-ignore no-explicit-any
+  ): any;
+  cloudDelete(className: string, objectId: string, caller: Caller, run: CloudRun): Promise<unknown>;
+  cloudMayWrite(className: string, op: "update" | "delete", caller: Caller): Promise<void>;
+}
+
+/**
+ * The CRUD of the app a Zen.DB write goes to. The CRUD piece is required, so every app has one; only an app
+ * registered without it (a test double) writes straight to the adapter, as Zen.DB did until 0.3.15.
+ */
+function crudOf(options?: { targetAppId?: string }): CloudCrud | null {
+  const appId = options?.targetAppId ?? zenithContext.getStore()?.appId;
+  const app = appId ? ZenAppRegistry.get(appId) : Array.from(ZenAppRegistry.values())[0];
+  return typeof app?.crud?.cloudCreate === "function" ? app.crud : null;
+}
+
+/**
+ * Who a Zen.DB write runs as, in CRUD terms (rest/crud.trait.ts, callerOf): the server (zenServer: outside a
+ * request, in a job, with the master key or useMasterKey), else the request's user with its roles, its customer and
+ * that customer's `tenant:<id>` entries. A request without a user or an API key is anonymous, as on /classes.
+ */
+async function zenWriter(useMasterKey?: boolean): Promise<Caller> {
+  const store = zenithContext.getStore();
+  const master = zenServer(useMasterKey);
+  const userId = store?.auth?.userId;
+  const caller = zenCaller(userId && !master ? await ZenDB._getUserRoles(userId) : []);
+  const tenantId = store?.tenantId;
+  const requestTenant = typeof tenantId === "string" && TENANT_ID_PATTERN.test(tenantId)
+    ? tenantId
+    : undefined;
+  const anonymous = !master && !caller.user && store?.principal?.kind !== "apiKey";
+  return {
+    ...caller,
+    master,
+    ...(anonymous ? { anonymous: true, tenantId: undefined } : {}),
+    ...(requestTenant ? { requestTenant } : {}),
+  };
+}
+
+/** How the CRUD runs a Zen.DB write: the request's customer, and whether the triggers run. */
+function zenRun(options?: ZenDBWriteOptions): CloudRun {
+  const tenantId = zenithContext.getStore()?.tenantId;
+  return {
+    ...(typeof tenantId === "string" ? { tenantId } : {}),
+    ...(options?.triggers === false ? { triggers: false } : {}),
+  };
+}
+
+/** `triggers: false` skips beforeSave and the rest: the server's choice only (useMasterKey), never a user's. */
+function zenNoTriggers(options?: ZenDBWriteOptions): void {
+  if (options?.triggers === false && !zenServer(options.useMasterKey)) {
+    throw new ZenithError(
+      ZenithErrorCode.OPERATION_FORBIDDEN,
+      "Zen.DB: triggers: false needs useMasterKey.",
+      403,
+    );
+  }
 }
 
 /** The LiveQuery server of the app a Zen.DB call writes to, when the realtime piece is composed. */
@@ -1977,8 +2066,26 @@ export const ZenDB: ZenDBAPI = {
   insert: async (
     className: string,
     document: Record<string, any>,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<any> => {
+    zenNoTriggers(options);
+    const crud = crudOf(options);
+    if (crud) {
+      const given = withoutUndefined({ ...(document ?? {}) });
+      const created = await crud.cloudCreate(
+        className,
+        given,
+        await zenWriter(options?.useMasterKey),
+        zenRun(options),
+      );
+      // The Relation fields it wrote, as Zen.DB answered them before (the CRUD answers the stored fields).
+      for (const [k, v] of Object.entries(given)) {
+        if (!isRelationOp(v)) continue;
+        const first = (v.__op === "Batch" ? v.ops?.[0] : v)?.objects?.[0];
+        created[k] = { __type: "Relation", className: String(first?.className ?? "") };
+      }
+      return created;
+    }
     const adapter = options?.targetAppId
       ? ZenAppRegistry.get(options.targetAppId)?.db
       : ZenDB.getAdapter();
@@ -2020,8 +2127,21 @@ export const ZenDB: ZenDBAPI = {
     className: string,
     id: string,
     document: Record<string, any>,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<any> => {
+    zenNoTriggers(options);
+    const crud = crudOf(options);
+    if (crud) {
+      const { createdAt: _createdAt, ...fields } = withoutUndefined(document ?? {});
+      checkSchemaUpdate(className, fields);
+      return await crud.cloudUpdate(
+        className,
+        id,
+        fields,
+        await zenWriter(options?.useMasterKey),
+        zenRun(options),
+      );
+    }
     const adapter = options?.targetAppId
       ? ZenAppRegistry.get(options.targetAppId)?.db
       : ZenDB.getAdapter();
@@ -2072,12 +2192,16 @@ export const ZenDB: ZenDBAPI = {
     if (!adapter) {
       throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
     }
+    // The class and its CLP, as `update` checks them (it runs no triggers: the write is one atomic step).
+    const crud = crudOf(options);
+    if (crud && !zenServer(options?.useMasterKey)) {
+      await crud.cloudMayWrite(className, "update", await zenWriter(options?.useMasterKey));
+    }
     if (!adapter.updateIf) {
       throw new Error(
         `Zen.DB Error: the active database adapter does not support atomic updateIf.`,
       );
     }
-
     const scope = zenScope(className, options?.useMasterKey);
     if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
     const fields = toUpdate(document);
@@ -2110,8 +2234,19 @@ export const ZenDB: ZenDBAPI = {
   delete: async (
     className: string,
     id: string,
-    options?: { targetAppId?: string; useMasterKey?: boolean },
+    options?: ZenDBWriteOptions,
   ): Promise<void> => {
+    zenNoTriggers(options);
+    const crud = crudOf(options);
+    if (crud) {
+      await crud.cloudDelete(
+        className,
+        id,
+        await zenWriter(options?.useMasterKey),
+        zenRun(options),
+      );
+      return;
+    }
     const adapter = options?.targetAppId
       ? ZenAppRegistry.get(options.targetAppId)?.db
       : ZenDB.getAdapter();
