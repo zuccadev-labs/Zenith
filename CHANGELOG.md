@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.16] — 2026-12-14
+
+Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).
+
 ### Added
 
 - `POST /batch` takes `/users/<objectId>` and `/roles[/<objectId>]` operations (with or
