@@ -11,7 +11,7 @@ de siempre: el formato de cable no cambia. Quien lea la base de datos, una copia
 valor cifrado.
 
 Zenith no hace criptografía propia para esto. El cifrado, las claves y los índices ciegos son funciones nativas del
-engine-vault de syncbin (`vault_keywrap` 0.2.0 y `vault` 1.2.0), que Zenith carga por FFI. Cada tenant tiene una
+engine-vault de syncbin (`vault_keywrap` 0.3.0 y `vault` 1.3.0), que Zenith carga por FFI. Cada tenant tiene una
 clave de cifrado de claves (KEK) que guarda el keyring de syncbin; Zenith solo le dice dónde está el keyring y nunca
 ve ni pasa una clave maestra.
 
@@ -31,6 +31,8 @@ export default {
     liveQueryOnSensitive: "equality",
     // Obligatorio: dónde guarda el keyring la KEK de cada tenant.
     keyring: { provider: "local", ref: "/var/lib/zenith/keyring" },
+    // O en el motor Transit de un HashiCorp Vault:
+    // keyring: { provider: "hashicorp", ref: "transit" },
   },
 };
 ```
@@ -43,20 +45,67 @@ tiene campos sensibles y la pieza está apagada.
 ### El keyring
 
 `fieldEncryption.keyring` es `{provider, ref}`: una referencia, nunca un secreto. Zenith rechaza un `keyring` (o un
-`fieldEncryption`) que traiga `key` o `keyPath`: la clave maestra no pasa nunca por Zenith.
+`fieldEncryption`) que traiga `key` o `keyPath`, un `provider` que no sea `local` ni `hashicorp`, y cualquier otro
+campo, como un token: ni la clave maestra ni una credencial pasan nunca por Zenith.
 
-| `provider` | `ref`         | Dónde está la clave maestra del keyring                                                                                                                                 |
-| ---------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `local`    | Un directorio | `master.key` (0600) dentro del directorio (0700), creada al primer uso; o, si el servidor tiene `SYNCBIN_KEYRING_MASTER` (64 hex) en su entorno, esa, sin crear archivo |
+| `provider`  | `ref`                     | Dónde está la clave maestra del keyring                                                                                                                                 |
+| ----------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`     | Un directorio             | `master.key` (0600) dentro del directorio (0700), creada al primer uso; o, si el servidor tiene `SYNCBIN_KEYRING_MASTER` (64 hex) en su entorno, esa, sin crear archivo |
+| `hashicorp` | La ruta del motor Transit | En Vault: cada tenant es una clave de Transit que no sale de Vault ([HashiCorp Vault](#hashicorp-vault))                                                                |
 
 El proveedor `local` sirve para desarrollo y para un despliegue de un solo nodo: el directorio tiene que estar en
-cada instancia que cifra, y ser el mismo. Los conectores de HashiCorp Vault y de los KMS de nube todavía no están
-disponibles en el engine-vault; un `provider` que no conoce hace fallar la primera operación de claves.
+cada instancia que cifra, y ser el mismo. Para varias instancias, usa `hashicorp`. Los conectores de los KMS de nube
+todavía no están disponibles en el engine-vault.
 
-:::caution[Copias del directorio del keyring]
-Una copia de seguridad o una instantánea del directorio del keyring conserva las KEK de cada tenant, también las de
-un cliente destruido: con esa copia y una de `_TenantKey` se vuelven a abrir sus datos. Deja ese directorio fuera de
-las copias generales del servidor, o dale una retención corta y sepárala de las copias de la base de datos.
+### HashiCorp Vault
+
+Con `provider: "hashicorp"`, la función `keyring_hashicorp` del engine-vault (instálala junto a las otras dos, en el
+mismo directorio) guarda la KEK de cada tenant como una clave del motor Transit montado en `ref`. Lee la conexión del
+entorno del proceso de Zenith, nunca de su configuración:
+
+| Variable          | Qué es                                                             |
+| ----------------- | ------------------------------------------------------------------ |
+| `VAULT_ADDR`      | La dirección de Vault (`https://vault.interna:8200`). Obligatoria  |
+| `VAULT_TOKEN`     | El token. Sin ella, el de `~/.vault-token` del usuario del proceso |
+| `VAULT_NAMESPACE` | El namespace, en Vault Enterprise o HCP; sin ella, el raíz         |
+
+Activa Transit (`vault secrets enable transit`) y dale al token solo esta política, con tu ruta en lugar de
+`transit`. Las claves se llaman `syncbin-<32 hex>`, y la de un cliente destruido deja otra, `syncbin-<32 hex>-destroyed`:
+
+```hcl title="zenith-keyring.hcl"
+# Leer, crear, permitir borrar (config) y borrar la clave de cada tenant.
+path "transit/keys/syncbin-*" {
+  capabilities = ["read", "update", "delete"]
+}
+# Envolver y desenvolver claves de datos, e índices ciegos.
+path "transit/encrypt/syncbin-*" {
+  capabilities = ["update"]
+}
+path "transit/decrypt/syncbin-*" {
+  capabilities = ["update"]
+}
+path "transit/hmac/syncbin-*" {
+  capabilities = ["update"]
+}
+```
+
+Sin `read` o sin `update` en `keys/` no funciona ninguna operación de claves. Sin `delete`, `dek.destroy` falla
+(`keyring: failed` en `zen fields shred`) y la KEK sigue en Vault, aunque ya con `deletion_allowed`: repite el
+comando cuando el token lo tenga. Rotar la clave de Transit (`vault write -f transit/keys/<nombre>/rotate`) es rotar
+la KEK: Zenith reenvuelve cada clave de datos al cargarla, o todas con `zen fields rewrap`.
+
+:::caution[`VAULT_ADDR` no es solo del keyring]
+Con `VAULT_ADDR` en su entorno, el servidor también guarda en Vault el par de claves de `Zen-Internal-Token`
+(`zenith/<appId>/jwt-keys`), con el mismo `VAULT_TOKEN`, y exige que la dirección sea HTTPS
+([Dónde vive la clave](./05-seguridad.md#dónde-vive-la-clave)). Ese token necesita también acceso a ese secreto,
+además de la política de arriba.
+:::
+
+:::caution[Copias del keyring]
+Una copia de seguridad o una instantánea del directorio del keyring (`local`), o del almacenamiento de Vault
+(`hashicorp`), conserva las KEK de cada tenant, también las de un cliente destruido: con esa copia y una de
+`_TenantKey` se vuelven a abrir sus datos. Deja el directorio fuera de las copias generales del servidor, o dale una
+retención corta y sepárala de las copias de la base de datos; lo mismo con las instantáneas de Vault.
 :::
 
 Para el keyring `local` todavía no hay rotación de la clave maestra.
@@ -207,7 +256,8 @@ después.
 | La clave de datos de un tenant | `zen fields rotate` (la de la app) o `zen fields rotate --tenant acme` | Crea una clave nueva y recifra cada clase con campos sensibles; los valores viejos se leen mientras tanto                             |
 
 El keyring `local` no rota todavía ni la clave maestra ni las KEK: `zen fields rewrap` reenvuelve cada clave de datos
-con la misma KEK. Rotar la clave de datos de un tenant sí funciona.
+con la misma KEK. Con `hashicorp`, la KEK se rota en Vault ([HashiCorp Vault](#hashicorp-vault)). Rotar la clave de
+datos de un tenant funciona con los dos.
 
 `zen fields status` lista las clases con campos sensibles, los campos en migración, las claves de cada tenant (sin
 la clave envuelta), el proveedor del keyring y los clientes destruidos. `zen fields reencrypt <Clase>` recifra una sola clase.
@@ -267,7 +317,12 @@ keyring, así que una copia de `_TenantKey` restaurada después ya no se desenvu
 destroyed» y sus campos sensibles se leen como `null`. Con la KEK se va también la clave de sus índices ciegos, así
 que sus `_bi_*` dejan de servir para comprobar valores.
 
-El borrado es tan real como lo haga el keyring. Con `local` es inmediato. Un keyring que solo programe el borrado
+Aunque una copia de toda la base anterior a la destrucción vuelva sin la lápida, el keyring tampoco le da al cliente
+una clave nueva ni un índice ciego: escribir sigue siendo 119, las consultas de igualdad no encuentran sus filas y
+leer da `null`. Zenith nunca le pide al keyring que lo recree. Repite `zen fields shred` tras restaurar para que
+`zen fields status` lo vuelva a listar como destruido.
+
+El borrado es tan real como lo haga el keyring. Con `local` y con `hashicorp` es inmediato. Un keyring que solo programe el borrado
 responde `keyringImmediate: false` (también en la auditoría, `zenith.keyring_immediate`), y hasta entonces la KEK
 sigue existiendo. Una copia del directorio del keyring hecha antes de destruir al cliente conserva su KEK: por eso
 ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
@@ -297,9 +352,12 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 
 ## Lo que no he comprobado
 
-- Las funciones reales están probadas solo en linux/amd64 (`vault_keywrap` 0.2.0 y `vault` 1.2.0, firmadas, de
-  registry.zucca.dev), con el keyring `local` y MongoDB: sellar y leer, igualdad por índice ciego, rotar y recifrar,
-  reenvolver y destruir (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.
+- Las funciones reales están probadas solo en linux/amd64 (`vault_keywrap` 0.3.0, `vault` 1.3.0 y
+  `keyring_hashicorp` 0.1.0, firmadas, de registry.zucca.dev), con MongoDB y los keyrings `local` y `hashicorp`:
+  sellar y leer, igualdad por índice ciego, rotar y recifrar, reenvolver, destruir y restaurar sin la lápida
+  (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.
+- `hashicorp`, solo contra un Vault 2.2.2 en modo dev con un token que tenía únicamente la política de arriba: ni
+  OpenBao, ni `VAULT_NAMESPACE`, ni TLS, ni un clúster.
 - ScyllaDB: el adaptador no tiene escrituras condicionales en todos los casos, y su `INSERT` sobrescribe; dos
   instancias que crean a la vez la primera clave de un tenant podrían pisarse. Con MongoDB la clave única lo impide.
 - Varias instancias con el keyring `local`: tienen que compartir el directorio (o la misma

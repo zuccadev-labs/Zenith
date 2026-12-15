@@ -1,7 +1,7 @@
 /**
  * @module @zenith/traits/fieldencryption/key-wrap-provider
  *
- * The one place that knows the contract with syncbin's engine-vault (vault_keywrap 0.2.0, vault 1.2.0). Zenith does
+ * The one place that knows the contract with syncbin's engine-vault (vault_keywrap 0.3.0, vault 1.3.0). Zenith does
  * no cryptography of its own for sensitive fields: data keys, key wrapping, envelope sealing and blind indexes are
  * operations of two native features loaded over FFI (`@zuccadev-labs/syncbin-ffi`), JSON in and out:
  *
@@ -13,20 +13,29 @@
  * | `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
  * | `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
  * | `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
- * | `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`                  | `{value, sealed, current}`    |
+ * | `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`    |
  *
- * - `keyring` is `fieldEncryption.keyring` (`{provider, ref}`; `local` keeps the tenant keys in the directory `ref`).
- *   It is the only way Zenith names its keys: no master key (`key`, `keyPath`) ever goes through Zenith.
- * - `kid` is the tenant's key-encryption key, created by the keyring on first use; `wrapped` is `zwrap:v2:…`; `dek`
- *   is 64 hex characters, the `key` of `envelope.seal/open`. `current: false` means: rewrap it (`dek.rewrap`).
+ * - `keyring` is `fieldEncryption.keyring` (`{provider, ref}`). `local` keeps the tenant keys in the directory `ref`;
+ *   `hashicorp` keeps them in the Transit engine mounted at `ref` of a HashiCorp Vault (the feature
+ *   `keyring_hashicorp`, which reads `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and `VAULT_NAMESPACE` from the
+ *   server's environment). It is the only way Zenith names its keys: no master key (`key`, `keyPath`) and no Vault
+ *   credential ever goes through Zenith.
+ * - `kid` is the tenant's key-encryption key, created by the keyring on first use; `wrapped` is `zwrap:v2:…` (`v1`
+ *   and keys stored before still open); `dek` is 64 hex characters, the `key` of `envelope.seal/open`.
+ *   `current: false` means: rewrap it (`dek.rewrap`).
  * - `dek.destroy` destroys the tenant's key-encryption key, and with it the key of its blind indexes (derived from
- *   it), so a backup of `_TenantKey` no longer unwraps. Afterwards `dek.unwrap` fails with code `invalid`, "tenant key
- *   destroyed (<kid>)": {@link TenantKeyDestroyedError}. It is idempotent (`kid: null` when there was none).
- *   `immediate: false` would mean the keyring only scheduled it.
+ *   it), so a backup of `_TenantKey` no longer unwraps. It is final: afterwards `dek.unwrap` and `dek.rewrap` fail
+ *   with code `invalid`, "tenant key destroyed (<kid>)", and so do `dek.new` and `blind` ("…: pass allowRecreate"):
+ *   {@link TenantKeyDestroyedError}. Zenith never passes `allowRecreate`: a shredded tenant does not come back, even
+ *   when a database restore brings back its `_TenantKey` rows without the tombstone. `dek.destroy` is idempotent
+ *   (`kid: null` when there was none); `immediate: false` would mean the keyring only scheduled it.
+ * - A wrapped key presented under another tenant fails with code `invalid` (not `bad_args`), like any wrapped key
+ *   that does not open: the caller reads it as undecryptable, never as destroyed.
  * - `blind` is a 16-byte MAC in base64url (22 characters); `tenant`, `field` and `purpose` cannot contain `|`.
  * - `aad`, `plaintext` and `value` are UTF-8 text (Zenith seals JSON); `key` and `previousKeys` are 64 hex
- *   characters. `envelope.open` answers `sealed: false` for a value that was not an envelope (refused here) and
- *   `current: false` when one of `previousKeys` opened it; this adapter then seals it again under `key`.
+ *   characters. `envelope.open` gets `strict: true`, so a value that is not an envelope fails with `invalid`; an
+ *   answer of `sealed: false` is still refused here. Opening never reseals: `current: false` means one of
+ *   `previousKeys` opened it, and this adapter seals it again under `key` with `envelope.seal`.
  *
  * If syncbin renames an operation or a field, this file is the only one that changes.
  */
@@ -62,7 +71,10 @@ export interface DestroyedTenant {
   readonly immediate: boolean;
 }
 
-/** `dek.unwrap` of a tenant whose keyring keys were destroyed: its values read as erased, like a shredded tenant's. */
+/**
+ * The keyring destroyed this tenant's keys (`dek.destroy`): `dek.unwrap` and `dek.rewrap` cannot open its data keys,
+ * and `dek.new` and `blind` refuse it. Its values read as erased and its writes are 119, like a shredded tenant's.
+ */
 export class TenantKeyDestroyedError extends Error {
   constructor() {
     super("tenant key destroyed");
@@ -70,7 +82,10 @@ export class TenantKeyDestroyedError extends Error {
   }
 }
 
-/** Whether an error of engine-vault is "tenant key destroyed" (code `invalid`). */
+/**
+ * Whether an error of engine-vault is "tenant key destroyed" (code `invalid`): from `dek.unwrap` and `dek.rewrap`,
+ * "tenant key destroyed (<kid>)"; from `dek.new` and `blind`, the same followed by ": pass allowRecreate…".
+ */
 export function isTenantKeyDestroyed(e: unknown): boolean {
   if (e instanceof TenantKeyDestroyedError) return true;
   const err = e as { code?: unknown; message?: unknown };
@@ -115,15 +130,22 @@ export interface KeyWrapProvider {
 }
 
 /**
- * Where the keyring keeps the tenants' key-encryption keys: `fieldEncryption.keyring`. `local` is a directory
- * (`ref`) created 0700, with `master.key` (0600) created on first use, or the master in `$SYNCBIN_KEYRING_MASTER`
- * (64 hex) of the server's environment. A reference, never key material.
+ * Where the keyring keeps the tenants' key-encryption keys: `fieldEncryption.keyring`, a reference, never key
+ * material or a credential.
+ *
+ * - `local`: `ref` is a directory, created 0700, with `master.key` (0600) created on first use, or the master in
+ *   `$SYNCBIN_KEYRING_MASTER` (64 hex) of the server's environment.
+ * - `hashicorp`: `ref` is the mount path of a Transit engine (e.g. `transit`). The connector reads `VAULT_ADDR`,
+ *   `VAULT_TOKEN` (or `~/.vault-token`) and `VAULT_NAMESPACE` from the server's environment.
  */
 export interface KeyringRef {
-  readonly provider: string;
+  readonly provider: KeyringProvider;
   readonly ref: string;
-  readonly [option: string]: unknown;
 }
+
+/** The keyring providers Zenith accepts. */
+export const KEYRING_PROVIDERS = ["local", "hashicorp"] as const;
+export type KeyringProvider = typeof KEYRING_PROVIDERS[number];
 
 /** Fields that would carry a master key: Zenith never holds or passes one. */
 const MASTER_FIELDS = ["key", "keyPath", "previousKeys", "previousKeyPaths", "master", "masterKey"];
@@ -131,18 +153,13 @@ const MASTER_FIELDS = ["key", "keyPath", "previousKeys", "previousKeyPaths", "ma
 /** `fieldEncryption.keyring`, checked: throws, with the reason, when it is missing or malformed. */
 export function keyringOf(v: unknown): KeyringRef {
   const hint =
-    'set fieldEncryption.keyring, e.g. { provider: "local", ref: "/var/lib/zenith/keyring" }';
+    'set fieldEncryption.keyring, e.g. { provider: "local", ref: "/var/lib/zenith/keyring" } ' +
+    'or { provider: "hashicorp", ref: "transit" }';
   if (v === undefined || v === null) throw new Error(`fieldEncryption: no keyring: ${hint}.`);
   if (typeof v !== "object" || Array.isArray(v)) {
     throw new Error(`fieldEncryption.keyring must be an object: ${hint}.`);
   }
   const k = v as Record<string, unknown>;
-  if (typeof k.provider !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(k.provider)) {
-    throw new Error(`fieldEncryption.keyring.provider must name a keyring provider: ${hint}.`);
-  }
-  if (typeof k.ref !== "string" || !k.ref.trim()) {
-    throw new Error(`fieldEncryption.keyring.ref must say where the keyring is: ${hint}.`);
-  }
   const master = MASTER_FIELDS.filter((f) => f in k);
   if (master.length) {
     throw new Error(
@@ -152,7 +169,26 @@ export function keyringOf(v: unknown): KeyringRef {
         `(the keyring keeps it; for local, in its directory or $SYNCBIN_KEYRING_MASTER).`,
     );
   }
-  return k as KeyringRef;
+  if (
+    typeof k.provider !== "string" ||
+    !(KEYRING_PROVIDERS as readonly string[]).includes(k.provider)
+  ) {
+    throw new Error(
+      `fieldEncryption.keyring.provider must be ${KEYRING_PROVIDERS.join(" or ")}: ${hint}.`,
+    );
+  }
+  if (typeof k.ref !== "string" || !k.ref.trim()) {
+    throw new Error(`fieldEncryption.keyring.ref must say where the keyring is: ${hint}.`);
+  }
+  const extra = Object.keys(k).filter((f) => f !== "provider" && f !== "ref");
+  if (extra.length) {
+    throw new Error(
+      `fieldEncryption.keyring takes only provider and ref, not ${extra.join(", ")}: ` +
+        `credentials never go in Zenith's config (hashicorp reads VAULT_ADDR, VAULT_TOKEN or ~/.vault-token, ` +
+        `and VAULT_NAMESPACE from the server's environment).`,
+    );
+  }
+  return { provider: k.provider as KeyringProvider, ref: k.ref };
 }
 
 /** The feature that issues, wraps and unwraps data keys, destroys tenant keys and computes blind indexes. */
@@ -217,7 +253,8 @@ export function syncbinKeyWrapProvider(
   return {
     name: "syncbin engine-vault",
     async newDek(tenant) {
-      const r = await kw("dek.new", { tenant });
+      // Never `allowRecreate`: a destroyed tenant stays destroyed.
+      const r = await kw("dek.new", { tenant }).catch(destroyedOr);
       return {
         kid: str(r?.kid, "kid"),
         alg: str(r?.alg, "alg"),
@@ -249,7 +286,8 @@ export function syncbinKeyWrapProvider(
     async blind(tenant, field, value) {
       noPipe(tenant, "tenant");
       noPipe(field, "field");
-      const r = await kw("blind", { tenant, field, value, purpose: BLIND_PURPOSE });
+      const r = await kw("blind", { tenant, field, value, purpose: BLIND_PURPOSE })
+        .catch(destroyedOr);
       return str(r?.mac, "mac");
     },
     // async: a failure is a rejection, never a synchronous throw.
@@ -266,8 +304,10 @@ export function syncbinKeyWrapProvider(
         ...(previousKeys?.length ? { previousKeys: previousKeys.map((k) => toHex(k)) } : {}),
         aad: text,
         sealed,
+        // A value that is not an envelope fails with `invalid` instead of coming back as plaintext.
+        strict: true,
       });
-      // engine-vault hands back a value that is not an envelope as it is: here that is never a sealed value.
+      // Defence in depth: should an answer still say `sealed: false`, it is never taken as a sealed value.
       if (r?.sealed !== true) throw new Error("engine-vault: not a sealed value");
       if (typeof r.value !== "string") throw new Error("engine-vault answered without value");
       const current = r.current !== false;
