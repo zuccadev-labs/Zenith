@@ -246,7 +246,7 @@ Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
 | Órdenes del ERP en `ErpOrder`            | `tests/unit/erp-migrations.test.ts`; `tests/integration/billing-metering-mongo.test.ts`                                                                          |
 | Registros de negocio con ACL             | `tests/unit/owned-records-migration.test.ts`; `tests/integration/business-owned-records.test.ts`                                                                 |
 | LiveQuery entre réplicas                 | `tests/integration/realtime-e2e.test.ts`                                                                                                                         |
-| ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado                                                                                        |
+| ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado; `tests/integration/scylla-adapter.test.ts`, contra un nodo (`ZENITH_TEST_SCYLLA`)     |
 
 ## Lo que no he comprobado
 
@@ -254,6 +254,6 @@ Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
   `apply` en una cuenta, tampoco tras pasar al proveedor AWS 6 y a los módulos nuevos (`eks` 21, `iam` 6).
 - **El chart en un clúster gestionado** (EKS u otro) con varias réplicas: lo he desplegado en kind, no en un clúster
   de producción.
-- **ScyllaDB y Stripe reales:** las pruebas usan un cliente simulado
-  ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos),
+- **Stripe real y ScyllaDB en clúster:** Stripe se prueba con un cliente simulado; ScyllaDB, contra un nodo y no en
+  la CI ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos),
   [Lo que falta](./10-lo-que-falta.md#probar-contra-servicios-reales)).

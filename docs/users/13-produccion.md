@@ -85,8 +85,8 @@ conecta a `mongodb://localhost:27614`.
 
 :::caution
 
-ScyllaDB (`scylla://` o `cassandra://`) también funciona como base de datos, pero solo está probado con un cliente
-simulado. Los detalles están en
+ScyllaDB (`scylla://host:9042/<keyspace>` o `cassandra://`) también funciona como base de datos. Está probado contra
+un nodo, no contra un clúster, y las tablas las creas tú, con el tipo de columna de cada campo. Los detalles están en
 [ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos).
 
 :::

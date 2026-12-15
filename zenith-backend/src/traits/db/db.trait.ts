@@ -71,7 +71,8 @@ const byId = (f: Where): string | null =>
  *   (`supports(name)` tells)
  *
  * With MongoDB, `createdAt`/`updatedAt` are stored as dates and read back as ISO strings; a Parse Date
- * (`{__type: "Date", iso}`) is stored as a date and read back as `Date` (adapters/database/mongo-values.ts).
+ * (`{__type: "Date", iso}`) is stored as a date and read back as `Date` (adapters/database/mongo-values.ts). ScyllaDB
+ * does the same with `timestamp` columns (adapters/database/scylla.adapter.ts).
  *
  * Updates and deletes by filter touch each match separately: they are not atomic as a group.
  */

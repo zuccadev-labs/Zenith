@@ -145,7 +145,7 @@ sobre MongoDB, SurrealDB y ScyllaDB.
 
 :::caution
 
-Con ScyllaDB, la reserva de stock solo está probada con un cliente simulado
+Con ScyllaDB, la reserva de stock está probada contra un nodo, no contra un clúster con contención entre réplicas
 ([ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
 
 :::

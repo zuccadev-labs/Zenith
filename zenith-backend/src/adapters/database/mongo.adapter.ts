@@ -24,6 +24,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
+import { type RelationWrite, relationWrite } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
 export interface MongoExtras {
@@ -78,7 +79,6 @@ export function createMongoAdapter(
 ): DatabaseAdapter & MongoExtras {
   // Every read (find, findOne, count, distinct, aggregate) stops on the server after this long.
   const maxTimeMS = opts.maxTimeMS ?? mongoMaxTimeMS();
-  type RelationWrite = { key: string; className: string; add: string[]; remove: string[] };
   /** Relation changes of an update, in `_Join:<key>:<collection>` (owningId, relatedId), as Parse Server keeps them. */
   const writeRelations = async (
     collection: string,
@@ -156,15 +156,7 @@ export function createMongoAdapter(
           case "RemoveRelation":
           case "Batch": {
             // A trait writing through `db` (the CRUD checks and applies its own before this): the same storage.
-            const ops: any[] = val.__op === "Batch" ? (val.ops ?? []) : [val];
-            const change = { key, className: "", add: [] as string[], remove: [] as string[] };
-            for (const op of ops) {
-              for (const p of op?.objects ?? []) {
-                if (typeof p?.objectId !== "string") continue;
-                change.className ||= String(p.className ?? "");
-                (op.__op === "AddRelation" ? change.add : change.remove).push(p.objectId);
-              }
-            }
+            const change = relationWrite(key, val)!;
             relations?.push(change);
             $set[key] = { __type: "Relation", className: change.className };
             break;

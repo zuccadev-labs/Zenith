@@ -18,6 +18,29 @@
   hidden objects add no value; it matches at most 1000 objects and counts towards the
   5 subqueries per query. Other shapes are 102; a `key` that is not a field name, or is
   `ACL`, is 105.
+- ScyllaDB adapter: Parse Dates, GeoPoints and Relations. Dates and `createdAt`/`updatedAt` go to
+  `timestamp` columns and read back as with MongoDB (ISO strings for the timestamps, `Date` for the
+  rest, which the CRUD answers as `{__type: "Date", iso}`); GeoPoints go to
+  `frozen<tuple<double, double>>` (latitude, longitude) and read back as `{__type: "GeoPoint"}`.
+  The join collection `_Join:<field>:<Class>` of a Relation maps to the table
+  `_Join_<len(field)>_<field>_<Class>`, created on first use with indexes on `owningId` and
+  `relatedId`, so `AddRelation`/`RemoveRelation` (from the CRUD or a trait's `db.update`) and
+  `$relatedTo` work. `$nearSphere`, `$within` and `$geoWithin` run as a latitude-band prefilter in
+  CQL plus an exact great-circle check and distance sort in the adapter; a geo query that would
+  read more than 10,000 rows answers 102.
+- `scylla://host:port/<keyspace>`: the keyspace the adapter's client connects to.
+- `tests/integration/scylla-adapter.test.ts`, against a real ScyllaDB node (`ZENITH_TEST_SCYLLA`).
+
+### Changed
+
+- ScyllaDB adapter: class and field names are quoted in CQL, so tables are created with quoted,
+  case-preserving names (`"_Session"`, `"leaseUntil"`). Unquoted, CQL folded camelCase to lower
+  case and rejected names starting with `_`, so no statement on `_Session` or `_User` could run.
+- ScyllaDB adapter: `update` and `updateIf` stamp `updatedAt` and ignore a given
+  `createdAt`/`updatedAt`, as the MongoDB adapter does; columns a row never set are left out of
+  the object instead of read as `null`; `bigint` values read back as numbers.
+- The database-agnostic Parse value helpers (dates, GeoPoints, geo conditions, Relation
+  operations) moved from `mongo-values.ts` to `parse-values.ts`, shared by both adapters.
 
 ### Fixed
 

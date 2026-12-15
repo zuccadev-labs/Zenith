@@ -515,12 +515,15 @@ export async function createZenithApp(
       (config as unknown as Record<string, unknown>).authDatabaseURI as string | undefined ??
         (config.databaseURI?.match(/^(?:cassandra|scylla):\/\/(.+)$/)?.[1]);
     if (scyllaUri) {
-      const scyllaHost = scyllaUri.split(":")[0];
-      const scyllaPort = parseInt(scyllaUri.split(":")[1] || "9042", 10);
+      // host[:port][/keyspace]: the database adapter's statements name tables without a keyspace.
+      const [scyllaAddress, scyllaKeyspace] = scyllaUri.split("/");
+      const scyllaHost = scyllaAddress.split(":")[0];
+      const scyllaPort = parseInt(scyllaAddress.split(":")[1] || "9042", 10);
       const scyllaClient = new cassandra.Client({
         contactPoints: [scyllaHost],
         protocolOptions: { port: scyllaPort },
         localDataCenter: "datacenter1",
+        ...(scyllaKeyspace ? { keyspace: scyllaKeyspace } : {}),
       });
       await scyllaClient.connect();
       optionalCall(engine, "injectScyllaPlugin", createScyllaAdapter(scyllaClient));

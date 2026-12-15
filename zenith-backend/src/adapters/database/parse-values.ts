@@ -1,0 +1,234 @@
+/**
+ * @module @zenith/adapters/database/parse-values
+ *
+ * Parse values every database adapter reads the same way, whatever it stores them as: Dates, GeoPoints, the geo
+ * conditions of a query and the Relation operations of a write. Pure functions, no database. The MongoDB adapter
+ * (mongo-values.ts) and the ScyllaDB adapter (scylla.adapter.ts) build their storage on them.
+ */
+
+type Doc = Record<string, any>;
+
+/** The timestamps the server owns: stored as dates, answered as ISO strings. */
+export const TIMESTAMPS = new Set(["createdAt", "updatedAt"]);
+
+/** Meters per radian on the Earth's surface (mean radius, as the Parse SDKs use: 6371 km). */
+export const EARTH_RADIUS_M = 6_371_000;
+const MILES_PER_RADIAN = 3958.8;
+const KM_PER_RADIAN = 6371.0;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/** A plain JSON object (not a Date, ObjectId, Buffer, class instance…). */
+export const isPlain = (v: unknown): v is Doc => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+/** The `Date` of an ISO 8601 string with a time and zone, or `null`. */
+export function isoDate(v: unknown): Date | null {
+  if (typeof v !== "string" || !ISO_DATE.test(v)) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** A Parse Date (`{__type: "Date", iso}`) with a valid ISO string. */
+export const isParseDate = (v: unknown): v is { __type: "Date"; iso: string } =>
+  isPlain(v) && v.__type === "Date" && isoDate(v.iso) !== null;
+
+/** A Parse GeoPoint with numbers in range. */
+export const isGeoPoint = (
+  v: unknown,
+): v is { __type: "GeoPoint"; latitude: number; longitude: number } =>
+  isPlain(v) && v.__type === "GeoPoint" && typeof v.latitude === "number" &&
+  typeof v.longitude === "number" && Math.abs(v.latitude) <= 90 && Math.abs(v.longitude) <= 180;
+
+/** A geo condition that cannot be run: the CRUD answers it as 102 (invalid query). */
+export class GeoQueryError extends Error {}
+
+/** `[longitude, latitude]` of a GeoPoint, or of a `[longitude, latitude]` pair. */
+export function lngLat(p: unknown): [number, number] {
+  if (isGeoPoint(p)) return [p.longitude, p.latitude];
+  if (Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) {
+    return [p[0], p[1]];
+  }
+  throw new GeoQueryError('Expected a GeoPoint ({__type: "GeoPoint", latitude, longitude}).');
+}
+
+/** The distance operators that go with `$nearSphere`. */
+export const GEO_DISTANCE = [
+  "$maxDistance",
+  "$maxDistanceInRadians",
+  "$maxDistanceInMiles",
+  "$maxDistanceInKilometers",
+];
+
+/** The maximum distance of a `$nearSphere`, in radians, or `undefined` when it has none. */
+export function maxRadians(cond: Doc): number | undefined {
+  const n = (k: string) => {
+    const x = cond[k];
+    if (x === undefined) return undefined;
+    if (typeof x !== "number" || !Number.isFinite(x) || x < 0) {
+      throw new GeoQueryError(`${k} must be a non-negative number.`);
+    }
+    return x;
+  };
+  const r = n("$maxDistanceInRadians") ?? n("$maxDistance");
+  if (r !== undefined) return r;
+  const mi = n("$maxDistanceInMiles");
+  if (mi !== undefined) return mi / MILES_PER_RADIAN;
+  const km = n("$maxDistanceInKilometers");
+  return km === undefined ? undefined : km / KM_PER_RADIAN;
+}
+
+/** The corners of a `$within: {$box: [southwest, northeast]}`, as `[[w, s], [e, n]]`. */
+export function boxOf(v: unknown): [[number, number], [number, number]] {
+  const box = (v as Doc)?.$box;
+  if (!Array.isArray(box) || box.length !== 2) {
+    throw new GeoQueryError("$within takes {$box: [southwest, northeast]}.");
+  }
+  const [sw, ne] = [lngLat(box[0]), lngLat(box[1])];
+  if (sw[0] > ne[0]) {
+    throw new GeoQueryError("$box: the southwest corner must be west of the northeast one.");
+  }
+  return [sw, ne];
+}
+
+/** A `$geoWithin`: its `$polygon` ring (`[lng, lat]` points) or its `$centerSphere` (center and radians). */
+export function geoWithinOf(
+  v: unknown,
+): { polygon: [number, number][] } | { center: [number, number]; radians: number } {
+  const g = v as Doc;
+  if (Array.isArray(g?.$polygon)) {
+    if (g.$polygon.length < 3) throw new GeoQueryError("$polygon needs at least 3 points.");
+    return { polygon: g.$polygon.map(lngLat) };
+  }
+  if (Array.isArray(g?.$centerSphere) && g.$centerSphere.length === 2) {
+    const r = g.$centerSphere[1];
+    if (typeof r !== "number" || !Number.isFinite(r) || r < 0) {
+      throw new GeoQueryError("$centerSphere takes [center, radians].");
+    }
+    return { center: lngLat(g.$centerSphere[0]), radians: r };
+  }
+  throw new GeoQueryError("$geoWithin takes $polygon or $centerSphere.");
+}
+
+const RAD = Math.PI / 180;
+
+/** The great-circle distance between two `[lng, lat]` points, in radians (haversine). */
+export function sphereRadians(a: [number, number], b: [number, number]): number {
+  const dLat = (b[1] - a[1]) * RAD;
+  const dLng = (b[0] - a[0]) * RAD;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(dLng / 2) ** 2;
+  return 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Whether `[lng, lat]` is inside a ring of `[lng, lat]` points (even-odd rule, on the plane of the coordinates). */
+function inRing(p: [number, number], ring: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** The latitudes a point `radians` away from `center` can have. */
+const latitudesAround = (center: [number, number], radians: number): [number, number] => {
+  const deg = radians / RAD;
+  return [Math.max(-90, center[1] - deg), Math.min(90, center[1] + deg)];
+};
+
+/**
+ * One field's geo condition, checked in memory: for a database without geo queries. `lat` is the band of latitudes
+ * any match lies in (a prefilter the database can run); `distance`, for a `$nearSphere`, sorts the matches.
+ */
+export interface GeoCondition {
+  test(point: [number, number]): boolean;
+  lat?: [number, number];
+  distance?: (point: [number, number]) => number;
+}
+
+/**
+ * The geo part of one field's condition (`$nearSphere` with its distance, `$within: {$box}`, `$geoWithin:
+ * {$polygon | $centerSphere}`) as an in-memory check, or `null` when it has none. A malformed one throws
+ * GeoQueryError. A `$box` is a range of latitudes and longitudes; a `$polygon` is checked on the plane of the
+ * coordinates; distances are great-circle ones, on a sphere of 6371 km.
+ */
+export function geoCondition(cond: unknown): GeoCondition | null {
+  if (!isPlain(cond)) return null;
+  const checks: GeoCondition[] = [];
+  for (const [op, v] of Object.entries(cond)) {
+    if (op === "$nearSphere") {
+      const center = lngLat(v);
+      const r = maxRadians(cond);
+      const distance = (p: [number, number]) => sphereRadians(center, p);
+      checks.push({
+        test: (p) => r === undefined || distance(p) <= r,
+        lat: r === undefined ? undefined : latitudesAround(center, r),
+        distance,
+      });
+    } else if (op === "$within") {
+      const [[w, s], [e, n]] = boxOf(v);
+      checks.push({ test: ([x, y]) => x >= w && x <= e && y >= s && y <= n, lat: [s, n] });
+    } else if (op === "$geoWithin") {
+      const g = geoWithinOf(v);
+      if ("polygon" in g) {
+        const lats = g.polygon.map((p) => p[1]);
+        checks.push({
+          test: (p) => inRing(p, g.polygon),
+          lat: [Math.min(...lats), Math.max(...lats)],
+        });
+      } else {
+        checks.push({
+          test: (p) => sphereRadians(g.center, p) <= g.radians,
+          lat: latitudesAround(g.center, g.radians),
+        });
+      }
+    }
+  }
+  if (!checks.length) return null;
+  const bands = checks.map((c) => c.lat).filter((b): b is [number, number] => !!b);
+  return {
+    test: (p) => checks.every((c) => c.test(p)),
+    lat: bands.length
+      ? [Math.max(...bands.map((b) => b[0])), Math.min(...bands.map((b) => b[1]))]
+      : undefined,
+    distance: checks.find((c) => c.distance)?.distance,
+  };
+}
+
+/** Whether a field's condition is a geo one (it is answered by geoCondition, not by the database's operators). */
+export const isGeoOperator = (op: string) =>
+  op === "$nearSphere" || op === "$within" || op === "$geoWithin" || GEO_DISTANCE.includes(op);
+
+/** The Relation changes of one field of a write, kept in `_Join:<key>:<class>` (owningId, relatedId). */
+export interface RelationWrite {
+  key: string;
+  className: string;
+  add: string[];
+  remove: string[];
+}
+
+/**
+ * A field's `AddRelation`, `RemoveRelation` or `Batch` of both, as the members to add and remove, or `null` when
+ * the value is not one. For a trait writing through `db`: the CRUD checks and applies its own before the adapter.
+ */
+export function relationWrite(key: string, val: unknown): RelationWrite | null {
+  const op = isPlain(val) ? val.__op : undefined;
+  if (op !== "AddRelation" && op !== "RemoveRelation" && op !== "Batch") return null;
+  const ops: any[] = op === "Batch" ? ((val as Doc).ops ?? []) : [val];
+  const change: RelationWrite = { key, className: "", add: [], remove: [] };
+  for (const o of ops) {
+    for (const p of o?.objects ?? []) {
+      if (typeof p?.objectId !== "string") continue;
+      change.className ||= String(p.className ?? "");
+      (o.__op === "AddRelation" ? change.add : change.remove).push(p.objectId);
+    }
+  }
+  return change;
+}
