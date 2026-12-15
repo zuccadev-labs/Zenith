@@ -118,7 +118,11 @@ Deno.test({
         tags: { type: "Array" },
       }, { clp: OPEN });
       for (let i = 0; i < 5; i++) {
-        await crud.createObject("Contact", { email: `p${i}@x.io`, tags: [`t${i}`] }, master);
+        await crud.createObject(
+          "Contact",
+          { email: `p${i}@pii-sentinel`, tags: [`t${i}`] },
+          master,
+        );
       }
       let step = await fe.encryptStep({
         className: "Contact",
@@ -149,9 +153,10 @@ Deno.test({
       })();
       assertEquals(tagsStep.done, true, "arrays migrate with the updatedAt condition");
       const contacts = JSON.stringify(await mdb.collection("Contact").find({}).toArray());
-      assert(!contacts.includes("x.io") && !contacts.includes('"t1"'));
+      assert(!contacts.includes("pii-sentinel") && !contacts.includes('"t1"'));
       assertEquals(
-        (await crud.listClass("Contact", { where: { email: "p3@x.io" } }, master)).results[0].tags,
+        (await crud.listClass("Contact", { where: { email: "p3@pii-sentinel" } }, master))
+          .results[0].tags,
         ["t3"],
       );
 

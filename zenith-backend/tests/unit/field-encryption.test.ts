@@ -428,7 +428,7 @@ Deno.test("rotation: a rotated key-encryption key rewraps the data key; a new da
 Deno.test("a populated field becomes sensitive only through the migration, and plaintext is never mixed", async () => {
   const { raw, crud, fe, traits } = await setup();
   await traits.schema.defineClass("Contact", { email: { type: "String" } }, { clp: OPEN });
-  for (const email of ["a@x.io", "b@x.io", "c@x.io"]) {
+  for (const email of ["a@pii-sentinel", "b@pii-sentinel", "c@pii-sentinel"]) {
     await crud.createObject("Contact", { email }, ana);
   }
   // Straight through the schema: refused, the values would stay in plaintext.
@@ -447,7 +447,7 @@ Deno.test("a populated field becomes sensitive only through the migration, and p
   // Half migrated: both kinds of rows read and match.
   assertEquals((await crud.listClass("Contact", {}, ana)).results.length, 3);
   assertEquals(
-    (await crud.listClass("Contact", { where: { email: "c@x.io" } }, ana)).results.length,
+    (await crud.listClass("Contact", { where: { email: "c@pii-sentinel" } }, ana)).results.length,
     1,
   );
   step = await fe.encryptStep({ className: "Contact", field: "email", skip: 2, limit: 2 });
@@ -458,10 +458,10 @@ Deno.test("a populated field becomes sensitive only through the migration, and p
   assertEquals(step.done, true);
   assert(raw.rows.Contact.every((r) => isEncrypted(r.email) && typeof r._bi_email === "string"));
   assertEquals(raw.rows[STATE_CLASS], []);
-  assert(!JSON.stringify(raw.rows.Contact).includes("x.io"));
+  assert(!JSON.stringify(raw.rows.Contact).includes("pii-sentinel"));
 
   // A plaintext value appearing afterwards is an error, not a silent mix.
-  raw.rows.Contact.push({ objectId: "rogue", email: "plain@x.io" });
+  raw.rows.Contact.push({ objectId: "rogue", email: "plain@pii-sentinel" });
   await assertRejects(
     () => crud.getObject("Contact", "rogue", {}, master),
     ZenithError,
