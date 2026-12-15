@@ -176,13 +176,13 @@ export interface ZenithConfig {
     readonly serviceName?: string;
   };
 
-  /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   /**
    * Sensitive fields (features.fieldEncryption): where syncbin's engine-vault features are loaded from and how long
    * an unwrapped data key stays in memory. See traits/fieldencryption/.
    */
   readonly fieldEncryption?: FieldEncryptionConfig;
 
+  /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
   readonly liveQuery?: {
     readonly classNames?: string[];
     /**
