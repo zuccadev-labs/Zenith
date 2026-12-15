@@ -16,7 +16,7 @@ import { SUPERADMIN } from "../../security/permissions.ts";
  * @barrits-summary ZenithRealtime
  * @barrits-provides realtime-routes, realtime, realtimeServer, liveQuery
  * @barrits-consumes db, schema
- * @barrits-tags uses:events, uses:tenantManager, uses:api-key-manager
+ * @barrits-tags uses:events, uses:tenantManager, uses:api-key-manager, uses:field-encryption
  * @barrits-state channels, subscribers
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -25,7 +25,7 @@ export const RealtimeTrait = createTraitDescriptor({
   name: "ZenithRealtime",
   provides: ["realtime-routes", "realtime", "realtimeServer", "liveQuery"],
   consumes: ["db", "schema"],
-  tags: ["uses:events", "uses:tenantManager", "uses:api-key-manager"],
+  tags: ["uses:events", "uses:tenantManager", "uses:api-key-manager", "uses:field-encryption"],
   state: ["channels", "subscribers"],
   runtimes: ["deno"],
   summary:
@@ -53,6 +53,13 @@ export const RealtimeTrait = createTraitDescriptor({
         if (typeof resolve !== "function") return false;
         const roles = await resolve(userId);
         return Array.isArray(roles) && roles.map(String).includes(SUPERADMIN);
+      },
+      // The fieldEncryption piece, when composed: ranges and patterns on sensitive fields answer 102.
+      whereGuard: async (className: string, where: Record<string, unknown>) => {
+        const fe = deps.traits["field-encryption"];
+        if (typeof fe?.checkLiveQueryWhere === "function") {
+          await fe.checkLiveQueryWhere(className, where);
+        }
       },
     });
 

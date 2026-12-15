@@ -9,6 +9,7 @@
  *   zen tenants oauth --id acme --issuer https://login.acme.com/realms/acme [--audience <url>]
  *                     [--scopes memory] [--teams-claim groups] [--roles-claim realm_access.roles]
  *   zen tenants member --id acme --user <userId> [--role admin] [--remove]
+ *   zen tenants delete --id acme --yes   (irreversible; con fieldEncryption destruye sus claves de datos)
  *
  * La primera key de un cliente la crea el operador: zen api-keys create --tenant acme --scopes "tenant:admin,…".
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
@@ -27,6 +28,8 @@ zen tenants — clientes del servidor (pieza multiTenant)
                                      Opciones: --audience <url>  --scopes "a,b"
                                      --teams-claim groups  --roles-claim realm_access.roles
   member --id <id> --user <userId>   Añade un usuario al cliente (--role, o --remove para quitarlo)
+  delete --id <id> --yes             Borra el cliente: revoca sus keys, quita sus miembros e invitaciones y, con
+                                     fieldEncryption, destruye antes sus claves de datos. Irreversible
 `;
 
 const list = (v: string | undefined) => v?.split(",").map((s) => s.trim()).filter(Boolean);
@@ -44,7 +47,7 @@ export async function run(argv: string[]): Promise<void> {
       "user",
       "role",
     ],
-    boolean: ["help", "json", "remove"],
+    boolean: ["help", "json", "remove", "yes"],
     alias: { help: "h" },
   });
   const sub = args._[0] as string | undefined;
@@ -111,6 +114,28 @@ export async function run(argv: string[]): Promise<void> {
         role: args.role ?? "member",
       });
       return void console.log(`✅ ${user} es miembro de ${args.id}.`);
+    }
+    case "delete": {
+      const id = need("id");
+      if (!args.yes) {
+        console.log(
+          `Se borraría el cliente ${id}: sus keys, miembros e invitaciones, y con fieldEncryption sus claves de ` +
+            "datos (sus campos sensibles se leerían como null y el id no podría volver a usarse).",
+        );
+        throw new Error("Es irreversible: repite el comando con --yes para hacerlo.");
+      }
+      const r = await zenApiCall(cfg, "DELETE", path());
+      console.log(
+        `✅ Cliente ${id} borrado (${r.keysRevoked} keys revocadas, ${r.members} miembros quitados).`,
+      );
+      if (r.shred) {
+        console.log(
+          `🗑️  ${r.shred.deleted} claves de datos destruidas; keyring: ${r.shred.keyring}${
+            r.shred.pendingUntil ? ` (programado hasta ${r.shred.pendingUntil})` : ""
+          }.`,
+        );
+      }
+      return;
     }
     default:
       throw new Error(`Subcomando desconocido: ${sub}. Usa: zen tenants --help`);

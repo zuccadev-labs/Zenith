@@ -115,6 +115,11 @@ export interface LiveQueryDeps {
   apiKeyActive?: (keyId: string) => Promise<boolean>;
   /** Whether a user is `superadmin` (from `_Role`, never from a token's claims): who may act as the operator. */
   isOperator?: (userId: string) => Promise<boolean>;
+  /**
+   * A last check of a subscription's `where` (the fieldEncryption piece: what it may ask of sensitive fields); a
+   * ZenithError it throws is the subscription's error (102).
+   */
+  whereGuard?: (className: string, where: Doc) => Promise<void>;
   limits?: Partial<LiveQueryLimits>;
   log?: (message: string, error?: unknown) => void;
 }
@@ -609,6 +614,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       const where = liveQueryWhere(
         caller.master ? (query.where as Doc ?? {}) : clientWhere(query.where),
       );
+      await deps.whereGuard?.(className, where);
       const keys = Array.isArray(query.keys) ? fieldList((query.keys as string[]).join(",")) : [];
       conn.subs.set(id, {
         requestId: id,

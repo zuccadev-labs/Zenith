@@ -8,10 +8,14 @@
  *   zen fields reencrypt <Clase> [--batch 200]
  *   zen fields rotate [--tenant <id>]
  *   zen fields rewrap
+ *   zen fields shred --tenant <id> [--yes]
+ *   zen fields config [live-query <equality|any>]
  *
  * `encrypt` cifra los valores que ya tiene un campo y lo marca sensible; `rotate` crea una clave de datos nueva y
  * recifra cada clase con campos sensibles; `rewrap` reenvuelve las claves de datos con la clave maestra vigente del
- * keyring. Cada paso es una llamada corta al servidor: si se corta, se vuelve a lanzar y sigue.
+ * keyring. Cada paso es una llamada corta al servidor: si se corta, se vuelve a lanzar y sigue. `shred` destruye para
+ * siempre las claves de datos de un cliente (RGPD art. 17): sin `--yes` solo dice qué destruiría y sale con error.
+ * `config live-query` fija qué puede pedir un `where` de LiveQuery a un campo sensible.
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
  */
 import { parseArgs } from "@std/cli/parse-args";
@@ -26,6 +30,10 @@ zen fields — campos sensibles (pieza fieldEncryption)
   reencrypt <Clase>                   Recifra la clase con la clave de datos vigente de cada tenant
   rotate [--tenant <id>]              Clave de datos nueva (de la app o de un cliente) y recifrado de todo
   rewrap                              Reenvuelve las claves de datos con la clave maestra vigente
+  shred --tenant <id> --yes           Destruye las claves de datos de un cliente (irreversible, RGPD art. 17).
+                                      Sin --yes muestra qué destruiría y no hace nada
+  config                              Muestra los ajustes guardados
+  config live-query <equality|any>    Qué admite un where de LiveQuery en un campo sensible
 
   --batch <n>   Objetos por llamada (1 a 1000, 200 por defecto)
 `;
@@ -64,7 +72,7 @@ export async function run(
 ): Promise<void> {
   const args = parseArgs(argv, {
     string: ["tenant", "batch"],
-    boolean: ["help", "json", "searchable"],
+    boolean: ["help", "json", "searchable", "yes"],
     alias: { help: "h" },
   });
   const sub = args._[0] as string | undefined;
@@ -129,6 +137,64 @@ export async function run(
       return void console.log(
         `✅ ${r.total} claves de datos revisadas, ${r.rewrapped} reenvueltas.`,
       );
+    }
+    case "shred": {
+      const tenant = args.tenant ? String(args.tenant) : "";
+      if (!tenant) throw new Error("Uso: zen fields shred --tenant <id> --yes");
+      if (!args.yes) {
+        const s = await call("/status");
+        const keys = (s.keys as Array<Record<string, any>>).filter((k) =>
+          String(k.tenant).endsWith(`/${tenant}`)
+        );
+        console.log(`Se destruirían para siempre las claves de datos del cliente ${tenant}:`);
+        for (const k of keys) console.log(`  clave ${k.kid}  gen ${k.generation}  ${k.createdAt}`);
+        if (!keys.length) console.log("  (no tiene claves guardadas; quedaría marcado igualmente)");
+        console.log(
+          s.keyringDestroys
+            ? "El keyring destruiría también sus claves propias (dek.destroy)."
+            : "El keyring no ofrece dek.destroy: una copia de _TenantKey y la clave maestra aún las abrirían.",
+        );
+        console.log(
+          "Sus campos sensibles se leerán como null y el cliente no podrá tener claves nunca más.",
+        );
+        throw new Error("Es irreversible: repite el comando con --yes para hacerlo.");
+      }
+      const r = await call("/keys/shred", { tenantId: tenant });
+      console.log(
+        `🗑️  Claves de datos de ${tenant} destruidas (${r.deleted} filas${
+          r.already ? "; ya estaba destruido" : ""
+        }).`,
+      );
+      if (r.keyring === "failed") {
+        throw new Error(
+          "El keyring no destruyó sus claves (dek.destroy falló): repite el comando para reintentarlo.",
+        );
+      }
+      if (r.keyring === "destroyed" && r.pendingUntil) {
+        return void console.log(
+          `El keyring solo ha programado el borrado de sus claves: existen hasta ${r.pendingUntil}.`,
+        );
+      }
+      return void console.log(
+        r.keyring === "destroyed"
+          ? "El keyring destruyó también sus claves propias."
+          : "El keyring no ofrece dek.destroy: las copias de seguridad de _TenantKey siguen abriéndose con la clave maestra.",
+      );
+    }
+    case "config": {
+      const [, what, value] = args._.map(String);
+      if (!what) {
+        const s = await call("/settings");
+        if (args.json) return void console.log(JSON.stringify(s, null, 2));
+        return void console.log(`live-query: ${s.liveQueryOnSensitive}  (${s.source})`);
+      }
+      if (what !== "live-query" || (value !== "equality" && value !== "any")) {
+        throw new Error("Uso: zen fields config live-query <equality|any>");
+      }
+      const s = await zenApiCall(cfg, "PUT", "/field-encryption/settings", {
+        liveQueryOnSensitive: value,
+      });
+      return void console.log(`✅ live-query: ${s.liveQueryOnSensitive} (guardado).`);
     }
     default:
       throw new Error(`Subcomando desconocido: ${sub}\n${HELP}`);

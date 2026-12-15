@@ -15,7 +15,8 @@ import { fakeDb } from "./_fake_db.ts";
 
 const APP = "app1";
 
-async function engine() {
+// deno-lint-ignore no-explicit-any
+async function engine(extra: Record<string, any> = {}) {
   const db = fakeDb();
   const keys = new ApiKeyManager(new InMemoryStore());
   const published: Array<{ op: string; className: string; object: any }> = [];
@@ -27,6 +28,7 @@ async function engine() {
       publish: async (op: string, className: string, object: unknown) =>
         void published.push({ op, className, object }),
     },
+    ...extra,
   };
   Object.assign(traits, (CloudCodeTrait as any).create({ traits }));
   Object.assign(traits, (TenantTrait as any).create({ traits }));
@@ -580,4 +582,72 @@ Deno.test("tenant invitations: the audit key is its own random secret, stored on
   } finally {
     Deno.env.delete("ZENITH_AUDIT_HMAC_KEY");
   }
+});
+
+Deno.test("tenant delete: shreds the keys first, revokes keys, removes members and invitations, burns the id", async () => {
+  MICRO_APPS.clear();
+  const shreds: unknown[][] = [];
+  const burnt = new Set<string>();
+  let failShred = false;
+  const fe = {
+    shred: async (body: { tenantId: string }, by: unknown) => {
+      if (failShred) throw new Error("keyring down");
+      shreds.push([body, by]);
+      burnt.add(body.tenantId);
+      return { deleted: 2, already: false, keyring: "unsupported" };
+    },
+    isTenantShredded: async (t: string) => burnt.has(t),
+  };
+  const e = await engine({ "field-encryption": fe });
+  const master = { ctx: { masterKey: true, actor: "master" } };
+  const admin = await e.key("acme", ["tenant:admin"]);
+  await e.traits.tenant.addMember("acme", "ana", "owner");
+  await e.traits.tenant.addMember("globex", "bob", "owner");
+  let r = await e.call("POST", "/t/acme/members", { key: admin, body: { email: "eve@x.test" } });
+  assertEquals(r.status, 202);
+
+  // Not without the master key, not even the customer's own admin.
+  r = await e.call("DELETE", "/tenants/acme", { key: admin });
+  assertEquals(r.status, 403);
+  assertEquals(shreds.length, 0);
+
+  // A failed shred deletes nothing.
+  failShred = true;
+  r = await e.call("DELETE", "/tenants/acme", master);
+  assert(r.status >= 500, `status ${r.status}`);
+  assert(await e.traits.tenant.getTenant("acme"));
+  failShred = false;
+
+  r = await e.call("DELETE", "/tenants/acme", master);
+  assertEquals(r.status, 200);
+  assertEquals([r.body.deleted, r.body.keysRevoked, r.body.members], [true, 1, 1]);
+  assertEquals(r.body.shred, { deleted: 2, keyring: "unsupported" });
+  assertEquals(shreds[0][0], { tenantId: "acme" });
+  assertEquals(await e.traits.tenant.getTenant("acme"), null);
+  assertEquals(await e.traits.tenant.memberRole("acme", "ana"), null);
+  assertEquals(await e.db.find("_TenantInvitation", { tenantId: "acme" }), []);
+  assertEquals(await e.traits.tenant.memberRole("globex", "bob"), "owner", "others untouched");
+  assert(e.published.some((p) => p.op === "delete" && p.object.userId === "ana"));
+  const line = e.audit.find((l) =>
+    l["event.action"] === "tenant.delete" && l["event.outcome"] === "success"
+  );
+  assertEquals([line?.["tenant.id"], line?.["zenith.keys_shredded"]], ["acme", 2]);
+  // The admin key no longer works; the id cannot be used again; an unknown tenant is 404.
+  let refused = false;
+  try {
+    r = await e.call("GET", "/t/acme/members", { key: admin });
+    refused = r.status >= 400;
+  } catch (err) {
+    refused = (err as { code?: number }).code === 401 || /revoked/.test(String(err));
+  }
+  assert(refused, "the customer's key was revoked");
+  let code = 0;
+  try {
+    await e.traits.tenant.createTenant({ tenantId: "acme", name: "Acme again" });
+  } catch (err) {
+    code = (err as { code: number }).code;
+  }
+  assertEquals(code, 137);
+  r = await e.call("DELETE", "/tenants/nobody", master);
+  assertEquals(r.status, 404);
 });

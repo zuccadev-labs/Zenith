@@ -13,13 +13,18 @@ import {
 } from "../../src/traits/fieldencryption/field-encryption.trait.ts";
 import {
   canonical,
+  FieldCrypto,
   isEncrypted,
+  SETTINGS_CLASS,
+  SHRED_CLASS,
   STATE_CLASS,
   TENANT_KEY_CLASS,
 } from "../../src/traits/fieldencryption/field-crypto.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
 import {
   BLIND_PURPOSE,
   syncbinKeyWrapProvider,
+  TenantKeyDestroyedError,
 } from "../../src/traits/fieldencryption/key-wrap-provider.ts";
 import { fieldEncryptionBootChecks } from "../../src/traits/fieldencryption/boot.ts";
 import { codecFanout, type LiveQueryEvent } from "../../src/traits/realtime/fanout.ts";
@@ -155,16 +160,18 @@ const OPEN = {
   protectedFields: {},
 };
 
-async function setup(opts: { production?: boolean } = {}) {
+async function setup(
+  opts: { production?: boolean; destroy?: boolean; pendingUntil?: string; config?: Doc } = {},
+) {
   const raw = memoryAdapter();
-  const provider = keyWrapDouble();
+  const provider = keyWrapDouble({ destroy: opts.destroy, pendingUntil: opts.pendingUntil });
   const traits: Doc = {};
   let adapter: Doc = raw;
   traits.db = createDb(() => adapter as never);
   traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
   const fe = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
   traits["field-encryption"] = fe;
-  fe.configure({ appId: "app", production: opts.production });
+  fe.configure({ appId: "app", production: opts.production, config: opts.config });
   fe.useProvider(provider);
   await fe.load();
   adapter = fe.wrapAdapter(raw);
@@ -615,4 +622,331 @@ Deno.test("the syncbin adapter speaks the agreed contract", async () => {
     aad: "BA",
     sealed: "zseal:v1:abc",
   });
+});
+
+// ─── Crypto-shredding ─────────────────────────────────────────────────────────
+
+/** `Chart` is tenant-scoped: each customer's rows are sealed under its own data keys. */
+async function tenantSetup(
+  opts: { destroy?: boolean; pendingUntil?: string; config?: Doc } = {},
+) {
+  defineSchema("Chart", {}, { tenantScoped: true });
+  const t = await setup(opts);
+  await t.traits.schema.defineClass("Chart", {
+    ssn: { type: "String", sensitive: true, searchable: true },
+    notes: { type: "String", sensitive: true },
+    label: { type: "String" },
+  }, { clp: OPEN });
+  const db = t.adapter();
+  const a = await db.insert("Chart", {
+    tenantId: "acme",
+    ssn: "A-1",
+    notes: "acme note",
+    label: "a",
+  });
+  const g = await db.insert("Chart", { tenantId: "globex", ssn: "G-1", notes: "globex note" });
+  return { ...t, db, a, g };
+}
+
+/** What `fn` writes with console.log, as parsed JSON lines. */
+async function logged(fn: () => Promise<unknown>): Promise<Doc[]> {
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.map(String).join(" "));
+  try {
+    await fn();
+  } finally {
+    console.log = log;
+  }
+  return lines.flatMap((l) => {
+    try {
+      return [JSON.parse(l)];
+    } catch (_e) {
+      return [];
+    }
+  });
+}
+
+Deno.test("shred: a tenant's keys go, its sensitive values read as null, and it never gets a key again", async () => {
+  const { raw, fe, db, a, g, provider } = await tenantSetup();
+  assertEquals((await db.findOne("Chart", { where: { objectId: a.objectId } })).ssn, "A-1");
+  const before = JSON.stringify(raw.rows[TENANT_KEY_CLASS]);
+
+  const r = await fe.shred({ tenantId: "acme" }, { actor: "master" });
+  assertEquals([r.tenant, r.deleted, r.already, r.keyring], ["app/acme", 1, false, "unsupported"]);
+  assertEquals(raw.rows[TENANT_KEY_CLASS].map((k: Doc) => k.tenant), ["app/globex"]);
+  assertEquals(raw.rows[SHRED_CLASS].length, 1);
+  assert(before.includes("app/acme"));
+
+  const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
+  assertEquals([row.ssn, row.notes, row.label], [null, null, "a"], "erased, not an error");
+  assert(!Object.keys(row).some((k) => k.startsWith("_bi_")));
+  assertEquals(
+    (await db.findOne("Chart", { where: { objectId: g.objectId } })).ssn,
+    "G-1",
+    "another tenant is untouched",
+  );
+  // Equality matches nothing of the shredded tenant, even pinned to it.
+  assertEquals(await db.find("Chart", { where: { tenantId: "acme", ssn: "A-1" } }), []);
+  assertEquals((await db.find("Chart", { where: { tenantId: "globex", ssn: "G-1" } })).length, 1);
+
+  // Writes of a sensitive field are 119, without asking the keyring for a key; others still work.
+  const newBefore = provider.calls["dek.new"];
+  assertEquals(await codeOf(db.update("Chart", a.objectId, { ssn: "A-2" })), 119);
+  assertEquals(await codeOf(db.insert("Chart", { tenantId: "acme", notes: "new" })), 119);
+  assertEquals(await codeOf(fe.rotate({ tenantId: "acme" })), 119);
+  assertEquals(provider.calls["dek.new"], newBefore, "dek.new is never called for it");
+  await db.update("Chart", a.objectId, { label: "b", notes: null });
+  assertEquals((await db.findOne("Chart", { where: { objectId: a.objectId } })).label, "b");
+
+  // Re-encryption skips it; a second shred is harmless; the app's own keys cannot be shredded.
+  assertEquals((await fe.reencryptStep({ className: "Chart" })).done, true);
+  assertEquals((await fe.shred({ tenantId: "acme" })).already, true);
+  assertEquals(await codeOf(fe.shred({})), 102);
+  assertEquals(await codeOf(fe.shred({ tenantId: "../x" })), 102);
+
+  const status = await fe.status();
+  assertEquals(status.shredded.map((s: Doc) => s.tenant), ["app/acme"]);
+  assertEquals(await fe.isTenantShredded("acme"), true);
+  assertEquals(await fe.isTenantShredded("globex"), false);
+  // The tombstone and the settings never leave the adapter.
+  assertEquals(await db.find(SHRED_CLASS, {}), []);
+  assertEquals(await codeOf(db.delete(SHRED_CLASS, "x")), 119);
+  assert(!(await db.listClasses()).includes(SHRED_CLASS));
+});
+
+Deno.test("shred: another instance stops using its cached data key within shredCheckMs", async () => {
+  const { raw, provider, traits } = await tenantSetup();
+  const fields = async (c: string) => (await traits.schema.resolve(c))?.fields;
+  const mk = () =>
+    new FieldCrypto({ provider, store: raw as never, appId: "app", fields, shredCheckMs: 40 });
+  const one = mk(), two = mk();
+  const sealed = await two.encryptValue("app/acme", "Chart", "x1", "notes", "cached");
+  assertEquals(await two.decryptValue("app/acme", "Chart", "x1", "notes", sealed), "cached");
+  await one.keys.shred("app/acme");
+  await new Promise((r) => setTimeout(r, 60));
+  const row = { objectId: "x1", tenantId: "acme", notes: sealed };
+  assertEquals((await two.revealRow("Chart", row, await two.policy("Chart"))).notes, null);
+  assertEquals(await codeOf(two.keys.dek(sealed.kid, "app/acme")), 119);
+  assertEquals(await codeOf(two.encryptValue("app/acme", "Chart", "x2", "notes", "v")), 119);
+  one.close();
+  two.close();
+});
+
+Deno.test("shred: a key created while the tenant is being shredded is deleted and never used", async () => {
+  const { raw, provider, traits } = await tenantSetup();
+  const fields = async (c: string) => (await traits.schema.resolve(c))?.fields;
+  const other = new FieldCrypto({ provider, store: raw as never, appId: "app", fields });
+  let raced = false;
+  // The shred lands between this instance's tombstone check and its insert of a new key.
+  const racing = {
+    ...raw,
+    insert: async (c: string, d: Doc) => {
+      if (c === TENANT_KEY_CLASS && !raced) {
+        raced = true;
+        await other.keys.shred(String(d.tenant));
+      }
+      return await raw.insert(c, d);
+    },
+  };
+  const fc = new FieldCrypto({ provider, store: racing as never, appId: "app", fields });
+  assertEquals(await codeOf(fc.encryptValue("app/initech", "Chart", "x", "notes", "v")), 119);
+  assert(raced);
+  assert(!raw.rows[TENANT_KEY_CLASS].some((k: Doc) => k.tenant === "app/initech"));
+  fc.close();
+  other.close();
+});
+
+Deno.test("shred: with dek.destroy a backup of _TenantKey no longer opens; without it, it still does", async () => {
+  // Without dek.destroy: restoring the wrapped keys (and dropping the tombstone) brings the data back.
+  {
+    const { raw, fe, db, a } = await tenantSetup();
+    const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
+    assertEquals((await fe.shred({ tenantId: "acme" })).keyring, "unsupported");
+    assertEquals((await fe.status()).keyringDestroys, false);
+    raw.rows[TENANT_KEY_CLASS] = backup;
+    raw.rows[SHRED_CLASS] = [];
+    fe.crypto().keys.close();
+    assertEquals(
+      (await db.findOne("Chart", { where: { objectId: a.objectId } })).ssn,
+      "A-1",
+      "the documented limit: a backup plus the master key still unwrap",
+    );
+  }
+  // With dek.destroy: the keyring's per-tenant key is gone, so the same backup does not unwrap.
+  {
+    const { raw, fe, db, a, g, provider } = await tenantSetup({
+      destroy: true,
+      pendingUntil: "2027-01-14T00:00:00.000Z",
+    });
+    const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
+    const r = await fe.shred({ tenantId: "acme" });
+    assertEquals(
+      [r.keyring, r.keyringKid, r.pendingUntil],
+      ["destroyed", "kek-app/acme", "2027-01-14T00:00:00.000Z"],
+    );
+    assertEquals(provider.calls["dek.destroy"], 1);
+    assertEquals((await fe.status()).keyringDestroys, true);
+    raw.rows[TENANT_KEY_CLASS] = backup;
+    raw.rows[SHRED_CLASS] = [];
+    fe.crypto().keys.close();
+    // "tenant key destroyed" from the keyring reads as erased, like a shredded tenant; others still open.
+    const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
+    assertEquals([row.ssn, row.notes, row.label], [null, null, "a"]);
+    assertEquals((await db.findOne("Chart", { where: { objectId: g.objectId } })).ssn, "G-1");
+  }
+});
+
+Deno.test("shred: one audit line with who, which tenant and when; never key material", async () => {
+  const { raw, fe } = await tenantSetup({ destroy: true });
+  const wrapped = raw.rows[TENANT_KEY_CLASS].map((k: Doc) => k.wrapped);
+  const lines = await logged(() =>
+    fe.shred({ tenantId: "acme" }, { actor: "master", clientIp: "127.0.0.1" })
+  );
+  const line = lines.find((l) => l["event.action"] === "field_encryption.shred");
+  assert(line, "audited");
+  assertEquals(line["event.dataset"], "zenith.field_encryption");
+  assertEquals(line["event.outcome"], "success");
+  assertEquals([line["tenant.id"], line["zenith.actor"]], ["acme", "master"]);
+  assertEquals([line["zenith.keys_deleted"], line["zenith.keyring"]], [1, "destroyed"]);
+  assert(!Number.isNaN(Date.parse(line["@timestamp"])));
+  const text = JSON.stringify(lines);
+  for (const w of wrapped) assert(!text.includes(w), "no wrapped key in the log");
+});
+
+Deno.test("shred: a migration erases what a shredded tenant's rows hold in plaintext instead of hanging", async () => {
+  const { raw, fe, traits } = await tenantSetup();
+  defineSchema("Visit", {}, { tenantScoped: true });
+  await traits.schema.defineClass("Visit", { reason: { type: "String" } }, { clp: OPEN });
+  raw.rows.Visit = [
+    { objectId: "v1", tenantId: "acme", reason: "acme reason" },
+    { objectId: "v2", tenantId: "globex", reason: "globex reason" },
+  ];
+  await fe.shred({ tenantId: "acme" });
+  const realNow = Date.now;
+  try {
+    let r = await fe.encryptStep({ className: "Visit", field: "reason" });
+    Date.now = () => realNow() + MIGRATION_SETTLE_MS + 1000;
+    r = await fe.encryptStep({ className: "Visit", field: "reason" });
+    assertEquals(r.done, true);
+  } finally {
+    Date.now = realNow;
+  }
+  assertEquals(raw.rows.Visit[0].reason, null);
+  assert(isEncrypted(raw.rows.Visit[1].reason));
+});
+
+// ─── LiveQuery on sensitive fields ────────────────────────────────────────────
+
+Deno.test("LiveQuery: by default a sensitive field answers only what /classes answers", async () => {
+  const { fe } = await setup();
+  const ok = (where: Doc) => fe.checkLiveQueryWhere("Patient", where);
+  const refused = async (where: Doc) => assertEquals(await codeOf(ok(where)), 102);
+  for (
+    const where of [
+      { ssn: "1" },
+      { ssn: { $eq: "1" } },
+      { ssn: { $in: ["1", "2"] }, name: { $regex: "^A" } },
+      { ssn: { $ne: "1" } },
+      { ssn: { $nin: ["1"] } },
+      { notes: { $exists: true } },
+      { notes: null },
+      { $or: [{ ssn: "1" }, { born: { $exists: false } }] },
+      { name: { $gt: "a" } },
+    ]
+  ) await ok(where);
+  for (
+    const where of [
+      { ssn: { $regex: "^12" } },
+      { ssn: { $gt: "1" } },
+      { born: { $lt: { __type: "Date", iso: "2000-01-01T00:00:00Z" } } },
+      { notes: "x" }, // not searchable: no equality either
+      { notes: { $in: ["x"] } },
+      { "notes.a": 1 },
+      { _bi_ssn: "x" },
+      { $and: [{ $or: [{ ssn: { $regex: "1" } }] }] },
+    ]
+  ) await refused(where);
+  assertEquals(await fe.checkLiveQueryWhere("Other", { x: { $regex: "a" } }), undefined);
+});
+
+Deno.test("LiveQuery setting: config gives the first value, a stored one wins, changes are audited", async () => {
+  const { raw, fe } = await setup({ config: { liveQueryOnSensitive: "any" } });
+  assertEquals(await fe.settings(), { liveQueryOnSensitive: "any", source: "config" });
+  await fe.checkLiveQueryWhere("Patient", { ssn: { $regex: "^1" } });
+
+  const lines = await logged(() =>
+    fe.changeSettings({ liveQueryOnSensitive: "equality" }, { actor: "master" })
+  );
+  const line = lines.find((l) => l["event.action"] === "field_encryption.settings.change");
+  assertEquals(
+    [line?.["zenith.previous"], line?.["zenith.value"], line?.["zenith.actor"]],
+    ["any", "equality", "master"],
+  );
+  const s = await fe.settings();
+  assertEquals([s.liveQueryOnSensitive, s.source], ["equality", "stored"]);
+  assertEquals(raw.rows[SETTINGS_CLASS].length, 1);
+  assertEquals(await codeOf(fe.checkLiveQueryWhere("Patient", { ssn: { $regex: "^1" } })), 102);
+  assertEquals(await codeOf(fe.changeSettings({ liveQueryOnSensitive: "some" })), 102);
+
+  // Another instance over the same database (configured with "any") follows the stored value.
+  const traits: Doc = {};
+  traits.db = createDb(() => raw as never);
+  traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
+  const other = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
+  other.configure({ appId: "app", config: { liveQueryOnSensitive: "any" } });
+  other.useProvider(keyWrapDouble());
+  await other.load();
+  other.wrapAdapter(raw);
+  assertEquals((await other.settings()).liveQueryOnSensitive, "equality");
+  assertThrows(
+    () => other.configure({ appId: "app", config: { liveQueryOnSensitive: "range" } }),
+    Error,
+    "liveQueryOnSensitive",
+  );
+});
+
+Deno.test("the syncbin adapter calls dek.destroy only when vault_keywrap offers it", async () => {
+  const sent: Array<[string, Doc]> = [];
+  const feature = {
+    call: <T>(op: string, args: unknown) => (sent.push([op, args as Doc]), {} as T),
+    callAsync: <T>(
+      op: string,
+      args: unknown,
+    ) => (sent.push([op, args as Doc]), Promise.resolve({} as T)),
+  };
+  const without = syncbinKeyWrapProvider({ keywrap: feature as never, vault: feature as never });
+  assertEquals(without.destroyTenant, undefined);
+  const keyring = { provider: "vault", ref: "transit/zenith" };
+  const answering = (answer: unknown, fail?: Error) => ({
+    call: feature.call,
+    callAsync: <T>(op: string, args: unknown) => {
+      sent.push([op, args as Doc]);
+      return fail ? Promise.reject(fail) : Promise.resolve(answer as T);
+    },
+  });
+  const withIt = syncbinKeyWrapProvider({
+    keywrap: answering({ destroyed: true, kid: "kek-7", pendingUntil: "2027-01-01" }) as never,
+    vault: feature as never,
+    destroy: true,
+    keyring,
+  });
+  assertEquals(await withIt.destroyTenant!("app/acme"), {
+    destroyed: true,
+    kid: "kek-7",
+    pendingUntil: "2027-01-01",
+  });
+  assertEquals(sent, [["dek.destroy", { tenant: "app/acme", keyring }]]);
+  // dek.unwrap of a destroyed tenant: code invalid, "tenant key destroyed".
+  const gone = syncbinKeyWrapProvider({
+    keywrap: answering(
+      null,
+      Object.assign(new Error("tenant key destroyed"), { code: "invalid" }),
+    ) as never,
+    vault: feature as never,
+  });
+  const err = await gone.unwrapDek("app/acme", "W").catch((e) => e);
+  assert(err instanceof TenantKeyDestroyedError);
+  // Other calls do not carry the keyring.
+  assertEquals(sent.at(-1), ["dek.unwrap", { tenant: "app/acme", wrapped: "W" }]);
 });

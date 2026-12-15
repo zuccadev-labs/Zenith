@@ -25,6 +25,32 @@
   migrate a populated field to encryption (resumable, conditional writes, refuses to leave
   plaintext mixed in), rotate a tenant's data key and re-encrypt, rewrap data keys after a
   key-encryption key rotation.
+- Crypto-shredding (GDPR art. 17): master-only `POST /field-encryption/keys/shred {tenantId}`
+  and `zen fields shred --tenant <id> --yes` (without `--yes` it only lists what would be
+  destroyed and exits non-zero). It writes a permanent tombstone (hidden `_TenantKeyShred`)
+  first, deletes every `_TenantKey` generation of the tenant and zeroizes its cached keys; the
+  tenant never gets a data key again (no `dek.new`), and its id cannot be reused by the
+  multiTenant piece. Its sensitive values read as `null`, writing them answers 119, and every
+  instance checks the tombstone before using a cached key (at most 5 s late). When
+  `vault_keywrap` offers the optional `dek.destroy` operation, the new optional
+  `KeyWrapProvider.destroyTenant` asks the keyring to destroy the tenant's own keys, so backups
+  of `_TenantKey` no longer unwrap; without it they still do with the master key (documented).
+  `fieldEncryption.keyring` is passed through to `dek.destroy` as is; a `pendingUntil` answer
+  (a keyring that only schedules the deletion) is returned and audited, and a later
+  `dek.unwrap` failing with "tenant key destroyed" reads as a shredded tenant (`null`).
+  Each shred writes an audit line (`zenith.field_encryption`, `field_encryption.shred`).
+- `DELETE /tenants/:tenantId` (master) and `zen tenants delete --id <id> --yes`: shreds the
+  tenant's data keys first when fieldEncryption is on (a failed shred deletes nothing), then
+  revokes its API keys and removes its members, invitations and `_Tenant` row; audited as
+  `tenant.delete`. Rows of tenant-scoped classes are kept.
+- `liveQueryOnSensitive` (`equality` by default, or `any`): what a LiveQuery `where` may ask of
+  a sensitive field. With `equality` it is what `/classes` answers (`$exists`, null, and
+  `$eq`/`$in`/`$ne`/`$nin` on a searchable field); anything else answers 102 at subscribe and
+  update time, since ranges and patterns let a subscriber infer values from which events
+  arrive. Stored server-side (hidden `_FieldEncryptionSettings`), changed only through the
+  master routes `GET`/`PUT /field-encryption/settings` or `zen fields config live-query`,
+  audited; `fieldEncryption.liveQueryOnSensitive` in the config only applies until a value is
+  stored.
 
 ### Changed
 

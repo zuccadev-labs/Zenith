@@ -18,11 +18,16 @@
  *   `$exists` stays; anything else on a sensitive field (ranges, `$regex`, sorting, paths inside it) is 102.
  * - **Plaintext:** a sensitive field read in plaintext is an error unless the field is being migrated
  *   (`_FieldEncryptionState`): values are never silently mixed.
+ * - **Shredding:** a tenant's data keys can be destroyed for good (GDPR art. 17): its `_TenantKey` rows are deleted
+ *   and a tombstone (`_TenantKeyShred`) refuses any new key for it. Its sensitive values read as `null`, writes of
+ *   them are 119, and every instance checks the tombstone before using a cached key (at most `shredCheckMs` late).
+ * - **LiveQuery:** `where` on a sensitive field follows `liveQueryOnSensitive` (`_FieldEncryptionSettings`): by
+ *   default only what `/classes` answers (equality on a searchable field, `$exists`); anything else is 102.
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { randomHex, sha256Hex } from "../../core/crypto.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
-import type { KeyWrapProvider } from "./key-wrap-provider.ts";
+import { isTenantKeyDestroyed, type KeyWrapProvider } from "./key-wrap-provider.ts";
 
 type Doc = Record<string, any>;
 
@@ -34,8 +39,25 @@ export const BLIND_PREFIX = "_bi_";
 export const TENANT_KEY_CLASS = "_TenantKey";
 /** Fields being migrated to encryption: while listed, plaintext values are read as they are. */
 export const STATE_CLASS = "_FieldEncryptionState";
+/** Tombstones of shredded tenants: one row per tenant whose data keys were destroyed. Never removed. */
+export const SHRED_CLASS = "_TenantKeyShred";
+/** The piece's settings changed at run time (one row, `objectId: "settings"`), master routes only. */
+export const SETTINGS_CLASS = "_FieldEncryptionSettings";
 /** Classes the decorated adapter hides: reads see nothing, writes are refused. */
-export const HIDDEN_CLASSES: ReadonlySet<string> = new Set([TENANT_KEY_CLASS, STATE_CLASS]);
+export const HIDDEN_CLASSES: ReadonlySet<string> = new Set([
+  TENANT_KEY_CLASS,
+  STATE_CLASS,
+  SHRED_CLASS,
+  SETTINGS_CLASS,
+]);
+
+/**
+ * What a LiveQuery `where` may ask of a sensitive field: `equality` (the default) allows what `/classes` answers
+ * (`$eq`, `$in`, `$ne`, `$nin` on a searchable field, `$exists`); `any` allows every operator LiveQuery evaluates.
+ */
+export type LiveQueryOnSensitive = "equality" | "any";
+export const LIVE_QUERY_MODES: readonly LiveQueryOnSensitive[] = ["equality", "any"];
+const SETTINGS_ID = "settings";
 
 /** Field types a sensitive field may have. */
 export const SENSITIVE_TYPES: ReadonlySet<string> = new Set([
@@ -87,6 +109,14 @@ const undecryptable = () =>
     ZenithErrorCode.INTERNAL_SERVER_ERROR,
     "A sensitive value could not be decrypted.",
     500,
+  );
+
+/** A write that needs a shredded tenant's data key. */
+export const shreddedError = () =>
+  new ZenithError(
+    ZenithErrorCode.OPERATION_FORBIDDEN,
+    "The data keys of this tenant were shredded: its sensitive fields cannot be written.",
+    403,
   );
 
 /** A value in its JSON (wire) form: dates as Parse Dates, the rest walked. */
@@ -217,6 +247,17 @@ export interface KeyRingOptions {
   readonly cacheMax?: number;
   /** How long the active generation of a tenant is remembered (default 30 s). */
   readonly activeTtlMs?: number;
+  /**
+   * How long "this tenant is not shredded" is remembered before the tombstone is read again (default 5 s): the most
+   * an instance goes on using a cached data key after another one shredded the tenant.
+   */
+  readonly shredCheckMs?: number;
+}
+
+/** A shredded tenant, as the status route shows it. */
+export interface ShreddedTenant {
+  tenant: string;
+  shreddedAt: string;
 }
 
 /**
@@ -233,6 +274,9 @@ export class KeyRing {
   readonly #keys = new Map<string, { dek: Uint8Array; tenant: string; at: number }>();
   readonly #loading = new Map<string, Promise<Uint8Array>>();
   readonly #active = new Map<string, { kid: string; at: number }>();
+  readonly #shredCheck: number;
+  /** Tombstone checks: a shredded tenant stays shredded; "not shredded" is read again after `#shredCheck`. */
+  readonly #shredded = new Map<string, { value: boolean; at: number }>();
 
   constructor(provider: KeyWrapProvider, store: CrudAdapter, opts: KeyRingOptions = {}) {
     this.#provider = provider;
@@ -240,10 +284,43 @@ export class KeyRing {
     this.#ttl = opts.cacheTtlMs ?? 5 * 60_000;
     this.#max = opts.cacheMax ?? 1000;
     this.#activeTtl = opts.activeTtlMs ?? 30_000;
+    this.#shredCheck = opts.shredCheckMs ?? 5_000;
   }
 
-  /** The data key `kid` of `tenant`: from memory, or unwrapped by the keyring. */
+  /**
+   * Whether the data keys of `tenant` were shredded. A "no" is remembered `shredCheckMs`; `fresh` reads the tombstone
+   * now.
+   */
+  async isShredded(tenant: string, fresh = false): Promise<boolean> {
+    const memo = this.#shredded.get(tenant);
+    if (memo && (memo.value || (!fresh && Date.now() - memo.at < this.#shredCheck))) {
+      return memo.value;
+    }
+    const row = await this.#store.findOne(SHRED_CLASS, {
+      where: { objectId: await this.#tenantTag(tenant) },
+    });
+    const value = !!row && row.tenant === tenant;
+    if (this.#shredded.size >= this.#max * 10) this.#shredded.clear();
+    this.#shredded.set(tenant, { value, at: Date.now() });
+    if (value) this.#forget(tenant);
+    return value;
+  }
+
+  /** Throws 119 when `tenant` was shredded. */
+  async #assertLive(tenant: string, fresh = false): Promise<void> {
+    if (await this.isShredded(tenant, fresh)) throw shreddedError();
+  }
+
+  /** Drops every unwrapped key of `tenant` from memory, zeroized, and its active generation. */
+  #forget(tenant: string) {
+    for (const [kid, v] of [...this.#keys]) if (v.tenant === tenant) this.#evict(kid);
+    this.#active.delete(tenant);
+  }
+
+  /** The data key `kid` of `tenant`: from memory, or unwrapped by the keyring. 119 once the tenant is shredded. */
   async dek(kid: string, tenant: string): Promise<Uint8Array> {
+    // Before the cache: a key cached here stops working at most `shredCheckMs` after another instance shreds.
+    await this.#assertLive(tenant);
     const hit = this.#keys.get(kid);
     if (hit && Date.now() - hit.at < this.#ttl) {
       if (hit.tenant !== tenant) throw undecryptable();
@@ -305,6 +382,8 @@ export class KeyRing {
    * same generation at once collide on its objectId and the second takes the first one's.
    */
   async #create(tenant: string, generation: number): Promise<string> {
+    // A shredded tenant never gets a key again: the keyring is not even asked for one.
+    await this.#assertLive(tenant, true);
     const kid = `${await this.#tenantTag(tenant)}.${generation}`;
     const fresh = await this.#provider.newDek(tenant);
     try {
@@ -317,16 +396,24 @@ export class KeyRing {
         wrapped: fresh.wrapped,
         createdAt: new Date().toISOString(),
       });
-      this.#remember(kid, tenant, fresh.dek);
     } catch (e) {
       fresh.dek.fill(0);
       if (!isDuplicate(e)) throw e;
+      return kid;
     }
+    // A shred that ran between the check and the insert: the new row goes too, and the key is never used.
+    if (await this.isShredded(tenant, true)) {
+      fresh.dek.fill(0);
+      await this.#store.delete(TENANT_KEY_CLASS, kid);
+      throw shreddedError();
+    }
+    this.#remember(kid, tenant, fresh.dek);
     return kid;
   }
 
   /** The current data key of `tenant` (created on first use): its id and the key. */
   async active(tenant: string): Promise<{ kid: string; dek: Uint8Array }> {
+    await this.#assertLive(tenant);
     const known = this.#active.get(tenant);
     let kid = known && Date.now() - known.at < this.#activeTtl ? known.kid : undefined;
     if (!kid) {
@@ -339,6 +426,7 @@ export class KeyRing {
 
   /** A new generation of the data key of `tenant`; values move to it with `reencrypt`. Its id. */
   async rotate(tenant: string): Promise<string> {
+    await this.#assertLive(tenant, true);
     const row = await this.#newest(tenant);
     const kid = await this.#create(tenant, (Number(row?.generation) || 0) + 1);
     this.#active.set(tenant, { kid, at: Date.now() });
@@ -387,6 +475,53 @@ export class KeyRing {
     }));
   }
 
+  /**
+   * Crypto-shredding: writes the tombstone of `tenant` (first, so no instance creates a key for it from then on),
+   * deletes every `_TenantKey` generation of it and forgets its cached keys. The keyring's own keys for the tenant
+   * are the caller's business (`KeyWrapProvider.destroyTenant`). Runs again safely: `already` says it had been done.
+   */
+  async shred(tenant: string): Promise<{ deleted: number; already: boolean }> {
+    let already = false;
+    try {
+      await this.#store.insert(SHRED_CLASS, {
+        objectId: await this.#tenantTag(tenant),
+        tenant,
+        shreddedAt: new Date().toISOString(),
+      });
+    } catch (e) {
+      if (!isDuplicate(e)) throw e;
+      already = true;
+    }
+    this.#shredded.set(tenant, { value: true, at: Date.now() });
+    this.#forget(tenant);
+    const ids: string[] = [];
+    for (let skip = 0;; skip += 200) {
+      const rows = await this.#store.find(TENANT_KEY_CLASS, {
+        where: { tenant },
+        order: "objectId",
+        skip,
+        limit: 200,
+      });
+      for (const r of rows) ids.push(String(r.objectId));
+      if (rows.length < 200) break;
+    }
+    for (const id of ids) await this.#store.delete(TENANT_KEY_CLASS, id);
+    return { deleted: ids.length, already };
+  }
+
+  /** The shredded tenants, oldest first. */
+  async shreddedTenants(): Promise<ShreddedTenant[]> {
+    const rows = await this.#store.find(SHRED_CLASS, {
+      where: {},
+      order: "shreddedAt",
+      limit: 10_000,
+    });
+    return rows.map((r) => ({
+      tenant: String(r.tenant),
+      shreddedAt: r.shreddedAt instanceof Date ? r.shreddedAt.toISOString() : String(r.shreddedAt),
+    }));
+  }
+
   /** The tenants that have data keys. */
   async tenants(): Promise<string[]> {
     return [...new Set((await this.list()).map((k) => k.tenant))];
@@ -396,6 +531,7 @@ export class KeyRing {
   close(): void {
     for (const kid of [...this.#keys.keys()]) this.#evict(kid);
     this.#active.clear();
+    this.#shredded.clear();
   }
 }
 
@@ -414,6 +550,16 @@ export interface FieldCryptoOptions extends KeyRingOptions {
   readonly stateTtlMs?: number;
   /** At most this many tenants in one blind-index query over every tenant (default 200). */
   readonly maxQueryTenants?: number;
+  /** `liveQueryOnSensitive` until one is stored (the app's configuration); `equality` without it. */
+  readonly liveQueryOnSensitive?: LiveQueryOnSensitive;
+}
+
+/** The piece's settings as the settings route shows them. */
+export interface FieldEncryptionSettings {
+  liveQueryOnSensitive: LiveQueryOnSensitive;
+  /** Where the value comes from: stored by the settings route, the configuration, or the default. */
+  source: "stored" | "config" | "default";
+  updatedAt?: string;
 }
 
 /** A row read in plaintext from a sensitive field that is not being migrated. */
@@ -438,7 +584,9 @@ export class FieldCrypto {
   readonly #fields: SchemaFieldsSource;
   readonly #stateTtl: number;
   readonly #maxQueryTenants: number;
+  readonly #initialLiveQuery?: LiveQueryOnSensitive;
   #states: { at: number; set: Set<string> } | null = null;
+  #settings: { at: number; value: FieldEncryptionSettings } | null = null;
 
   constructor(opts: FieldCryptoOptions) {
     this.#provider = opts.provider;
@@ -447,6 +595,7 @@ export class FieldCrypto {
     this.#fields = opts.fields;
     this.#stateTtl = opts.stateTtlMs ?? 10_000;
     this.#maxQueryTenants = opts.maxQueryTenants ?? 200;
+    this.#initialLiveQuery = opts.liveQueryOnSensitive;
     this.keys = new KeyRing(opts.provider, opts.store, opts);
   }
 
@@ -515,6 +664,90 @@ export class FieldCrypto {
     this.#states = null;
   }
 
+  // ── Settings ──
+
+  /** The settings: the stored ones win over the configuration. Remembered `stateTtlMs` (10 s). */
+  async settings(fresh = false): Promise<FieldEncryptionSettings> {
+    if (!fresh && this.#settings && Date.now() - this.#settings.at < this.#stateTtl) {
+      return this.#settings.value;
+    }
+    const row = await this.#store.findOne(SETTINGS_CLASS, { where: { objectId: SETTINGS_ID } });
+    const stored = row && LIVE_QUERY_MODES.includes(row.liveQueryOnSensitive)
+      ? row.liveQueryOnSensitive as LiveQueryOnSensitive
+      : undefined;
+    const value: FieldEncryptionSettings = stored
+      ? {
+        liveQueryOnSensitive: stored,
+        source: "stored",
+        ...(row?.updatedAt
+          ? {
+            updatedAt: row.updatedAt instanceof Date
+              ? row.updatedAt.toISOString()
+              : String(row.updatedAt),
+          }
+          : {}),
+      }
+      : this.#initialLiveQuery
+      ? { liveQueryOnSensitive: this.#initialLiveQuery, source: "config" }
+      : { liveQueryOnSensitive: "equality", source: "default" };
+    this.#settings = { at: Date.now(), value };
+    return value;
+  }
+
+  /** Stores `liveQueryOnSensitive`; it stays until it is stored again. Returns the previous and the new settings. */
+  async setLiveQueryOnSensitive(
+    mode: LiveQueryOnSensitive,
+  ): Promise<{ before: FieldEncryptionSettings; after: FieldEncryptionSettings }> {
+    if (!LIVE_QUERY_MODES.includes(mode)) {
+      throw invalidQuery(`liveQueryOnSensitive must be ${LIVE_QUERY_MODES.join(" or ")}.`);
+    }
+    const before = await this.settings(true);
+    const data = { liveQueryOnSensitive: mode, updatedAt: new Date().toISOString() };
+    const found = await this.#store.findOne(SETTINGS_CLASS, { where: { objectId: SETTINGS_ID } });
+    if (found) await this.#store.update(SETTINGS_CLASS, SETTINGS_ID, data);
+    else {
+      try {
+        await this.#store.insert(SETTINGS_CLASS, { objectId: SETTINGS_ID, ...data });
+      } catch (e) {
+        // Another instance stored it at the same moment: this one's value is written over it.
+        if (!isDuplicate(e)) throw e;
+        await this.#store.update(SETTINGS_CLASS, SETTINGS_ID, data);
+      }
+    }
+    return { before, after: await this.settings(true) };
+  }
+
+  /**
+   * Throws 102 when a LiveQuery `where` asks of a sensitive field of `className` more than `liveQueryOnSensitive`
+   * allows. With `equality`, what `/classes` answers: `$exists`, equality with null, and `$eq`, `$in`, `$ne`, `$nin`
+   * on a searchable field. Ranges and patterns would let a subscriber learn values from which events arrive.
+   */
+  async checkLiveQueryWhere(className: string, where: Doc | undefined): Promise<void> {
+    if (!where || typeof where !== "object") return;
+    const pol = await this.policy(className);
+    if (!pol.size) return;
+    if ((await this.settings()).liveQueryOnSensitive === "any") return;
+    const walk = (w: unknown, depth: number) => {
+      if (!w || typeof w !== "object") return;
+      if (depth > 16) throw invalidQuery(`${className}: the query is nested too deep.`);
+      for (const [k, v] of Object.entries(w as Doc)) {
+        if (k === "$or" || k === "$and" || k === "$nor") {
+          if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); }
+          continue;
+        }
+        if (k.startsWith(BLIND_PREFIX)) throw invalidQuery(`${className}: ${k} cannot be queried.`);
+        const base = k.split(".")[0];
+        const opts = pol.get(base);
+        if (!opts) continue;
+        if (k !== base) {
+          throw invalidQuery(`${className}.${base} is encrypted: ${k} cannot be queried.`);
+        }
+        equalityOnly(className, base, opts, v);
+      }
+    };
+    walk(where, 0);
+  }
+
   // ── Values ──
 
   /** Seals `value` of `className.field` in row `objectId` of `tenant` under the tenant's current data key. */
@@ -559,6 +792,8 @@ export class FieldCrypto {
       out.value.fill(0);
       return wire ? parsed : fromWire(parsed);
     } catch (e) {
+      // The keyring destroyed the tenant's key (dek.destroy): the caller reads it as erased.
+      if (isTenantKeyDestroyed(e)) throw e;
       // Class, field and row only: never the value, the key or the sealed text.
       console.error(
         `[fieldEncryption] ${className}.${field} of ${objectId} did not decrypt:`,
@@ -644,8 +879,9 @@ export class FieldCrypto {
   }
 
   /**
-   * `row` as callers see it: sealed values opened, blind indexes removed. A sensitive field in plaintext throws
-   * unless it is being migrated. `wire` keeps dates as Parse Dates (LiveQuery events).
+   * `row` as callers see it: sealed values opened, blind indexes removed, and `null` for the sealed values of a
+   * shredded tenant. A sensitive field in plaintext throws unless it is being migrated. `wire` keeps dates as Parse
+   * Dates (LiveQuery events).
    */
   async revealRow(
     className: string,
@@ -655,18 +891,24 @@ export class FieldCrypto {
   ): Promise<Doc> {
     let out: Doc | null = null;
     const copy = () => (out ??= { ...row });
+    const tenant = this.tenantOf(className, row);
+    let shredded: boolean | undefined;
     for (const [k, v] of Object.entries(row)) {
       if (k.startsWith(BLIND_PREFIX)) {
         delete copy()[k];
       } else if (isEncrypted(v)) {
-        copy()[k] = await this.decryptValue(
-          this.tenantOf(className, row),
-          className,
-          String(row.objectId),
-          k,
-          v,
-          wire,
-        );
+        // A shredded tenant's values have no key any more: they read as erased.
+        shredded ??= await this.keys.isShredded(tenant);
+        try {
+          copy()[k] = shredded
+            ? null
+            : await this.decryptValue(tenant, className, String(row.objectId), k, v, wire);
+        } catch (e) {
+          // The keyring answers "tenant key destroyed" (a backup restored after dek.destroy): erased too.
+          if (!isTenantKeyDestroyed(e)) throw e;
+          shredded = true;
+          copy()[k] = null;
+        }
       } else if (v !== null && v !== undefined && policy.has(k)) {
         if (!await this.isMigrating(className, k)) throw plaintextFound(className, k);
       }
@@ -709,6 +951,8 @@ export class FieldCrypto {
       tenants.list ??= await this.#queryTenants(className, where);
       const out: string[] = [];
       for (const t of tenants.list) {
+        // A shredded tenant's rows match no value: their sealed values read as null.
+        if (await this.keys.isShredded(t)) continue;
         for (const v of values) out.push(await this.blindOf(t, className, field, v, opts.type));
       }
       return out;
@@ -985,7 +1229,16 @@ export class FieldCrypto {
       const tenant = this.tenantOf(className, row);
       let patch: Doc;
       let condition: Doc;
-      if (isEncrypted(v)) {
+      if (await this.keys.isShredded(tenant)) {
+        // A shredded tenant's value cannot be sealed, or opened to index it: what would hold the migration back is
+        // erased, as it already reads.
+        if (isEncrypted(v) && (!opts.searchable || typeof row[blindKey(field)] === "string")) {
+          continue;
+        }
+        patch = { [field]: null };
+        if (opts.searchable) patch[blindKey(field)] = { __op: "Delete" };
+        condition = isEncrypted(v) ? { [`${field}.ct`]: v.ct } : {};
+      } else if (isEncrypted(v)) {
         if (!opts.searchable || typeof row[blindKey(field)] === "string") continue;
         const plain = await this.decryptValue(tenant, className, id, field, v);
         patch = {
@@ -1055,6 +1308,8 @@ export class FieldCrypto {
     for (const row of list) {
       const tenant = this.tenantOf(className, row);
       const id = String(row.objectId);
+      // A shredded tenant has no key to move to; its values stay as they are, unreadable.
+      if (await this.keys.isShredded(tenant)) continue;
       for (const [field, v] of Object.entries(row)) {
         if (!isEncrypted(v)) continue;
         const active = await this.keys.active(tenant);
@@ -1071,6 +1326,8 @@ export class FieldCrypto {
           out.value.fill(0);
           sealed = out.sealed;
         } catch (e) {
+          // Destroyed in the keyring: nothing to move, it stays unreadable.
+          if (isTenantKeyDestroyed(e)) break;
           console.error(
             `[fieldEncryption] ${className}.${field} of ${id} could not be re-encrypted:`,
             (e as Error)?.name ?? "error",
@@ -1153,6 +1410,43 @@ const isOperatorObject = (v: unknown): v is Doc =>
   !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) &&
   Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
 
+/** The 102 for an operator a sensitive field cannot answer. */
+const refusal = (className: string, field: string, opts: SensitiveField, what: string) =>
+  invalidQuery(
+    `${className}.${field} is encrypted: ${what}. It answers only $exists${
+      opts.searchable ? ", equality, $in, $ne and $nin" : " (mark it searchable for equality)"
+    }.`,
+  );
+
+/** Throws 102 unless `cond` on a sensitive field is one `/classes` answers (LiveQuery's `equality` policy). */
+function equalityOnly(className: string, field: string, opts: SensitiveField, cond: unknown) {
+  const need = (v: unknown) => {
+    if (v !== null && !opts.searchable) {
+      throw refusal(className, field, opts, "it is not searchable");
+    }
+  };
+  if (!isOperatorObject(cond)) return need(cond);
+  for (const [op, v] of Object.entries(cond)) {
+    switch (op) {
+      case "$exists":
+        break;
+      case "$eq":
+      case "$ne":
+        need(v);
+        break;
+      case "$in":
+      case "$nin":
+        if (!Array.isArray(v)) {
+          throw invalidQuery(`${className}.${field}: $in and $nin take an array.`);
+        }
+        for (const x of v) need(x);
+        break;
+      default:
+        throw refusal(className, field, opts, `${op} cannot query it`);
+    }
+  }
+}
+
 /** The condition on a sensitive field, as the database can answer it. */
 async function fieldCondition(
   className: string,
@@ -1163,12 +1457,7 @@ async function fieldCondition(
   migrating: boolean,
 ): Promise<Doc> {
   const bi = blindKey(field);
-  const refuse = (what: string) =>
-    invalidQuery(
-      `${className}.${field} is encrypted: ${what}. It answers only $exists${
-        opts.searchable ? ", equality, $in, $ne and $nin" : " (mark it searchable for equality)"
-      }.`,
-    );
+  const refuse = (what: string) => refusal(className, field, opts, what);
   const need = () => {
     if (!opts.searchable) throw refuse("it is not searchable");
   };

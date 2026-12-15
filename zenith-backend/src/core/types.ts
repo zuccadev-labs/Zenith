@@ -27,6 +27,16 @@ export interface FieldEncryptionConfig {
   readonly installed?: boolean | { readonly engine?: string; readonly enginesDir?: string };
   /** How long an unwrapped data key stays in memory, in seconds (default 300, at most 3600). */
   readonly cacheTtlSeconds?: number;
+  /**
+   * What a LiveQuery `where` may ask of a sensitive field until `PUT /field-encryption/settings` stores a value (then
+   * the stored one wins): `equality` (default) or `any`.
+   */
+  readonly liveQueryOnSensitive?: "equality" | "any";
+  /**
+   * The keyring syncbin's `dek.destroy` acts on when a tenant is shredded, passed through as it is (its shape,
+   * `{provider, ref, …}`, is syncbin's). Never a secret: a reference to where the keyring is.
+   */
+  readonly keyring?: Record<string, unknown>;
 }
 
 /**

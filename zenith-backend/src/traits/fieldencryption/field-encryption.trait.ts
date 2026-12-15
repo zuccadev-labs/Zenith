@@ -6,8 +6,9 @@
  * (key-wrap-provider.ts). The database adapter is decorated at boot (field-crypto.ts, mod.ts), so every path that
  * reaches the database reads plaintext and stores ciphertext.
  *
- * Master-only routes migrate a populated field to encryption, rotate and rewrap the data keys and move values to the
- * current key; `zen fields` drives them.
+ * Master-only routes migrate a populated field to encryption, rotate and rewrap the data keys, move values to the
+ * current key, shred a tenant's keys (GDPR art. 17) and change the piece's settings; `zen fields` drives them. A
+ * shred and a settings change write an audit line (`event.dataset: zenith.field_encryption`), never key material.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
@@ -15,6 +16,8 @@ import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import {
   type CrudAdapter,
   FieldCrypto,
+  LIVE_QUERY_MODES,
+  type LiveQueryOnSensitive,
   sensitiveFieldsOf,
   sensitiveOptionError,
 } from "./field-crypto.ts";
@@ -38,6 +41,37 @@ type Doc = Record<string, any>;
 const badRequest = (msg: string) => new ZenithError(ZenithErrorCode.INVALID_QUERY, msg, 400);
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Who asked, for the audit line: public identifiers only (core/router.ts actorOf). */
+export interface FieldEncryptionActor {
+  actor?: string;
+  clientIp?: string;
+}
+
+/** What the keyring did with a shredded tenant's own keys. */
+export type KeyringShred = "destroyed" | "unsupported" | "failed";
+
+/** One JSON line per shred or settings change (`event.dataset: zenith.field_encryption`): never key material. */
+function audit(
+  action: string,
+  outcome: "success" | "failure",
+  by: FieldEncryptionActor,
+  extra: Record<string, unknown>,
+  warn = false,
+) {
+  console.log(JSON.stringify({
+    "@timestamp": new Date().toISOString(),
+    "log.level": outcome === "success" && !warn ? "info" : "warn",
+    "event.kind": "event",
+    "event.category": "configuration",
+    "event.action": `field_encryption.${action}`,
+    "event.dataset": "zenith.field_encryption",
+    "event.outcome": outcome,
+    "zenith.actor": by.actor ?? null,
+    "client.ip": by.clientIp ?? null,
+    ...extra,
+  }));
+}
 
 /**
  * @barrits-trait ZenithFieldEncryption
@@ -109,6 +143,12 @@ export const FieldEncryptionTrait = createTraitDescriptor({
         if (ttl !== undefined && (!Number.isFinite(ttl) || ttl < 1 || ttl > 3600)) {
           throw new Error("fieldEncryption.cacheTtlSeconds must be 1 to 3600.");
         }
+        const lq = config.liveQueryOnSensitive;
+        if (lq !== undefined && !LIVE_QUERY_MODES.includes(lq)) {
+          throw new Error(
+            `fieldEncryption.liveQueryOnSensitive must be ${LIVE_QUERY_MODES.join(" or ")}.`,
+          );
+        }
       },
       /**
        * A provider other than engine-vault's: for tests only. A provider marked `testOnly` is refused in production
@@ -137,6 +177,9 @@ export const FieldEncryptionTrait = createTraitDescriptor({
           appId,
           fields: fieldsOf,
           ...(config.cacheTtlSeconds ? { cacheTtlMs: config.cacheTtlSeconds * 1000 } : {}),
+          ...(config.liveQueryOnSensitive
+            ? { liveQueryOnSensitive: config.liveQueryOnSensitive }
+            : {}),
         });
         return crypto.wrapAdapter(inner);
       },
@@ -242,12 +285,104 @@ export const FieldEncryptionTrait = createTraitDescriptor({
 
       rewrap: async () => await current().keys.rewrapAll(),
 
+      /**
+       * Crypto-shredding of a customer (GDPR art. 17): deletes every data key of `tenantId`, leaves a tombstone so it
+       * never gets one again, and asks the keyring to destroy its own keys for it (`dek.destroy`) when it can. The
+       * app's own keys (no tenantId) cannot be shredded. Runs again safely (a failed keyring step is retried).
+       */
+      shred: async (body: Doc, by: FieldEncryptionActor = {}) => {
+        const fc = current();
+        const tenantId = body?.tenantId;
+        if (tenantId === undefined || tenantId === null || tenantId === "") {
+          throw badRequest("tenantId is required: the app's own data keys cannot be shredded.");
+        }
+        const tenant = tenantOf(tenantId);
+        let result: { deleted: number; already: boolean };
+        try {
+          result = await fc.keys.shred(tenant);
+        } catch (e) {
+          audit("shred", "failure", by, { "tenant.id": tenantId });
+          throw e;
+        }
+        let keyring: KeyringShred = "unsupported";
+        let destroyed: { kid?: string; pendingUntil?: string } = {};
+        if (provider?.destroyTenant) {
+          try {
+            const d = await provider.destroyTenant(tenant);
+            destroyed = {
+              ...(d.kid ? { kid: d.kid } : {}),
+              ...(d.pendingUntil ? { pendingUntil: d.pendingUntil } : {}),
+            };
+            keyring = "destroyed";
+          } catch (e) {
+            keyring = "failed";
+            console.error(
+              `[fieldEncryption] the keyring did not destroy the keys of ${tenant}:`,
+              (e as Error)?.name ?? "error",
+            );
+          }
+        }
+        audit("shred", "success", by, {
+          "tenant.id": tenantId,
+          "zenith.keys_deleted": result.deleted,
+          "zenith.already_shredded": result.already,
+          "zenith.keyring": keyring,
+          ...(destroyed.kid ? { "zenith.keyring_kid": destroyed.kid } : {}),
+          // Scheduled, not done: the keyring (a cloud KMS) still holds the key until then.
+          ...(destroyed.pendingUntil
+            ? { "zenith.keyring_pending_until": destroyed.pendingUntil }
+            : {}),
+        }, keyring === "failed");
+        console.info(`[fieldEncryption] data keys of ${tenant} shredded (${result.deleted} rows)`);
+        return {
+          tenant,
+          tenantId,
+          ...result,
+          keyring,
+          ...(destroyed.kid ? { keyringKid: destroyed.kid } : {}),
+          ...(destroyed.pendingUntil ? { pendingUntil: destroyed.pendingUntil } : {}),
+        };
+      },
+
+      /** Whether a customer's data keys were shredded (the multiTenant piece refuses its id for a new customer). */
+      isTenantShredded: async (tenantId: string) =>
+        crypto ? await crypto.keys.isShredded(tenantOf(tenantId), true) : false,
+
+      /** Throws 102 when a LiveQuery `where` asks of a sensitive field more than the settings allow. */
+      checkLiveQueryWhere: async (c: string, where: Doc | undefined) =>
+        crypto ? await crypto.checkLiveQueryWhere(c, where) : undefined,
+
+      settings: async () => await current().settings(true),
+
+      /** Stores the settings sent (only `liveQueryOnSensitive` today); they stay until changed again. */
+      changeSettings: async (body: Doc, by: FieldEncryptionActor = {}) => {
+        const fc = current();
+        const mode = body?.liveQueryOnSensitive;
+        if (!LIVE_QUERY_MODES.includes(mode)) {
+          throw badRequest(`liveQueryOnSensitive must be ${LIVE_QUERY_MODES.join(" or ")}.`);
+        }
+        const { before, after } = await fc.setLiveQueryOnSensitive(mode as LiveQueryOnSensitive);
+        audit("settings.change", "success", by, {
+          "zenith.setting": "liveQueryOnSensitive",
+          "zenith.previous": before.liveQueryOnSensitive,
+          "zenith.value": after.liveQueryOnSensitive,
+        });
+        return after;
+      },
+
       status: async () => ({
         provider: crypto?.providerName ?? null,
+        keyringDestroys: typeof provider?.destroyTenant === "function",
         classes: await api.sensitiveClasses(),
         keys: crypto ? await crypto.keys.list() : [],
+        shredded: crypto ? await crypto.keys.shreddedTenants() : [],
+        settings: crypto ? await crypto.settings() : null,
       }),
     };
+    const actorOf = (ctx: any): FieldEncryptionActor => ({
+      ...(typeof ctx?.actor === "string" ? { actor: ctx.actor } : {}),
+      ...(typeof ctx?.clientIp === "string" ? { clientIp: ctx.clientIp } : {}),
+    });
 
     const bodyOf = async (req: Request): Promise<Doc> => {
       try {
@@ -323,6 +458,42 @@ export const FieldEncryptionTrait = createTraitDescriptor({
           summary: "Reenvuelve las claves de datos con la clave maestra vigente",
         },
         handler: async () => json(await api.rewrap()),
+      },
+      {
+        method: "POST" as const,
+        path: "/field-encryption/keys/shred",
+        _openapi: {
+          summary: "Destruye las claves de datos de un tenant (RGPD art. 17)",
+          description:
+            "Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y, si el keyring ofrece `dek.destroy`, destruye sus claves en el keyring. Sus campos sensibles se leen como null.",
+          requestBody: objectBody({ tenantId: { type: "string" } }, ["tenantId"]),
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(await api.shred(await bodyOf(req), actorOf(ctx))),
+      },
+      {
+        method: "GET" as const,
+        path: "/field-encryption/settings",
+        _openapi: {
+          summary: "Ajustes del cifrado de campos",
+          description:
+            "`liveQueryOnSensitive` y de dónde sale: guardado, configuración o valor por defecto.",
+        },
+        handler: async () => json(await api.settings()),
+      },
+      {
+        method: "PUT" as const,
+        path: "/field-encryption/settings",
+        _openapi: {
+          summary: "Cambia los ajustes del cifrado de campos",
+          description:
+            "`liveQueryOnSensitive`: `equality` (por defecto) o `any`. Se guarda y vale hasta el siguiente cambio; queda en la auditoría.",
+          requestBody: objectBody({
+            liveQueryOnSensitive: { type: "string", enum: ["equality", "any"] },
+          }, ["liveQueryOnSensitive"]),
+        },
+        handler: async (req: Request, ctx: any) =>
+          json(await api.changeSettings(await bodyOf(req), actorOf(ctx))),
       },
     ];
 
