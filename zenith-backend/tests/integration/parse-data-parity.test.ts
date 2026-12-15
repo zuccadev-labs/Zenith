@@ -1,7 +1,7 @@
 /**
  * Parse data parity against MongoDB: Dates stored as BSON dates and queried with `{__type: "Date"}`, timestamps as
  * dates answered as ISO strings, migration 002 over data written before it, GeoPoint queries on a 2dsphere index,
- * Relations in `_Join` collections with `$relatedTo` behind the ACL, dotted `include`, counts, aggregate/distinct and
+ * Relations in `_Join` collections with `$relatedTo` behind the ACL, `$select`/`$dontSelect`, dotted `include`, counts, aggregate/distinct and
  * DELETE /schemas. The CRUD, schema and db layers are the real ones; users are plain callers (no engine-auth).
  *
  *   ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
@@ -210,6 +210,53 @@ test("Relations in _Join collections; $relatedTo filters by the ACL of members a
     likes: { __op: "RemoveRelation", objects: [ptr("Comment", c1.objectId)] },
   }, ana);
   assertEquals(ids(await crud.listClass("Comment", rel(post.objectId), ana)), [c2.objectId]);
+});
+
+test("$select / $dontSelect: key values of the objects the caller may read, Dates and Pointers too", async ({ schema, crud }) => {
+  await schema.defineClass("Team", { founded: { type: "Date" } });
+  await schema.defineClass("Fan", { since: { type: "Date" } });
+  await schema.defineClass("Coach", {});
+  const coach = await crud.createObject("Coach", { name: "c", ACL: PUBLIC }, ana);
+  await crud.createObject("Team", {
+    city: "Bogota",
+    founded: date("1990-01-01T00:00:00.000Z"),
+    coach: ptr("Coach", coach.objectId),
+    ACL: PUBLIC,
+  }, ana);
+  await crud.createObject("Team", { city: "Lima", founded: date("2000-01-01T00:00:00.000Z") }, ana);
+  const f1 = await crud.createObject("Fan", {
+    hometown: "Bogota",
+    since: date("1990-01-01T00:00:00.000Z"),
+    coach: ptr("Coach", coach.objectId),
+    ACL: PUBLIC,
+  }, ana);
+  const f2 = await crud.createObject("Fan", {
+    hometown: "Lima",
+    since: date("2000-01-01T00:00:00.000Z"),
+    ACL: PUBLIC,
+  }, ana);
+  const f3 = await crud.createObject("Fan", { hometown: "Cali", ACL: PUBLIC }, ana);
+
+  const sel = (field: string, key: string, op = "$select", where: unknown = {}) => ({
+    where: { [field]: { [op]: { query: { className: "Team", where }, key } } },
+  });
+  const q = (query: unknown, caller: unknown) => crud.listClass("Fan", query, caller);
+  assertEquals(ids(await q(sel("hometown", "city"), ana)), [f1.objectId, f2.objectId].sort());
+  assertEquals(ids(await q(sel("hometown", "city"), ben)), [f1.objectId], "Lima is ana's only");
+  assertEquals(ids(await q(sel("hometown", "city", "$select", { city: "Lima" }), ben)), []);
+  assertEquals(ids(await q(sel("hometown", "city", "$dontSelect"), ana)), [f3.objectId]);
+  assertEquals(
+    ids(await q(sel("hometown", "city", "$dontSelect"), ben)),
+    [f2.objectId, f3.objectId].sort(),
+    "a hidden Team excludes nothing",
+  );
+  assertEquals(ids(await q(sel("since", "founded"), ana)), [f1.objectId, f2.objectId].sort());
+  assertEquals(ids(await q(sel("coach", "coach"), ben)), [f1.objectId]);
+  const err = await assertRejects(
+    () => q({ where: { hometown: { $select: { query: { className: "Team" } } } } }, ben),
+    ZenithError,
+  );
+  assertEquals(err.code, 102);
 });
 
 test("include with dotted paths and arrays; count by the database", async ({ schema, crud }) => {

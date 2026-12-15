@@ -196,7 +196,7 @@ export function listQuery(q: Record<string, any>): {
   return { where: checked, order: clientOrder(q.order), limit, skip };
 }
 
-/** `$inQuery`/`$notInQuery` are resolved by the `/classes` CRUD only; here they would reach the database. */
+/** Subqueries (`$inQuery`, `$notInQuery`, `$select`, `$dontSelect`) are resolved by the `/classes` CRUD only; here they would reach the database. */
 function noSubqueries(v: unknown): void {
   if (Array.isArray(v)) return v.forEach(noSubqueries);
   if (!v || typeof v !== "object") return;

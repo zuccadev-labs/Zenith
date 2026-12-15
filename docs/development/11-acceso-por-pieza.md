@@ -110,7 +110,8 @@ Lo escribe el servidor al crear; el código común está en `zenith-backend/src/
 - **Sin ACL, solo la master key.** En `/classes` un objeto sin ACL es público, como en Parse. Aquí no, porque estas
   piezas guardaban sus registros sin ACL antes de abrirse y ninguno debe quedar a la vista de todos.
 - **Las listas filtran en la consulta**, así que `limit`, `skip` y `count` cuentan solo lo legible. `where` y `order`
-  siguen las reglas de `/classes`; `$inQuery` y `$notInQuery` no se aceptan.
+  siguen las reglas de `/classes`; las subconsultas (`$inQuery`, `$notInQuery`, `$select` y `$dontSelect`) no se
+  aceptan.
 - **La master key** fija el dueño con `ownerId` (en vez de un puntero `owner`) y un lead con `contactId` (en vez de
   un puntero `contact`); sin `ACL`, el registro es de ese dueño. Sus escrituras también pasan la lista de campos.
 

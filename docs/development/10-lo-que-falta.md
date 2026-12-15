@@ -89,7 +89,6 @@ con lo que hay detrás en el código:
   MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
   consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
 - **Sin listar `/sessions`:** las sesiones están en engine-auth.
-- **`$select` y `$dontSelect`** en las consultas no existen.
 - **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
 - **Copiar los datos de una base de Parse:** Zenith lee una base MongoDB creada por Parse Server, pero no hay
   herramienta para copiarla a otra base.
@@ -156,6 +155,13 @@ El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepci
 ## Archivo: lo resuelto
 
 Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
+
+### Revisión del 2026-12-14
+
+- **`$select` y `$dontSelect`** en las consultas de `/classes`, con la semántica de Parse Server. El CRUD resuelve la
+  subconsulta como `$inQuery`: como quien pregunta, con el CLP `find` y el ACL de lectura de su clase, hasta 1000
+  objetos y dentro del máximo de 5 subconsultas. La base de datos solo recibe `campo` `$in`/`$nin` la lista de
+  valores de `key`.
 
 ### Revisión del 2026-12-13
 
