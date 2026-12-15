@@ -28,12 +28,51 @@ const SEPARATOR = /^[._-]$/;
 const COMMON = /^[\p{Script=Common}\p{Script=Inherited}]$/u;
 
 // Scripts told apart for the single-script rule; a letter of another script counts as one unknown script.
-const SCRIPTS = [
-  "Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Syriac", "Thaana", "Nko", "Devanagari", "Bengali",
-  "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Tibetan",
-  "Myanmar", "Georgian", "Hangul", "Ethiopic", "Cherokee", "Canadian_Aboriginal", "Khmer", "Mongolian", "Hiragana",
-  "Katakana", "Bopomofo", "Han", "Yi", "Tifinagh", "Javanese", "Balinese", "Sundanese", "Vai", "Bamum", "Adlam",
-].map((name) => ({ name, re: new RegExp(`^\\p{Script_Extensions=${name}}$`, "u") }));
+// Literal patterns, one per script (no RegExp built from strings).
+const SCRIPTS: { name: string; re: RegExp }[] = [
+  { name: "Latin", re: /^\p{Script_Extensions=Latin}$/u },
+  { name: "Greek", re: /^\p{Script_Extensions=Greek}$/u },
+  { name: "Cyrillic", re: /^\p{Script_Extensions=Cyrillic}$/u },
+  { name: "Armenian", re: /^\p{Script_Extensions=Armenian}$/u },
+  { name: "Hebrew", re: /^\p{Script_Extensions=Hebrew}$/u },
+  { name: "Arabic", re: /^\p{Script_Extensions=Arabic}$/u },
+  { name: "Syriac", re: /^\p{Script_Extensions=Syriac}$/u },
+  { name: "Thaana", re: /^\p{Script_Extensions=Thaana}$/u },
+  { name: "Nko", re: /^\p{Script_Extensions=Nko}$/u },
+  { name: "Devanagari", re: /^\p{Script_Extensions=Devanagari}$/u },
+  { name: "Bengali", re: /^\p{Script_Extensions=Bengali}$/u },
+  { name: "Gurmukhi", re: /^\p{Script_Extensions=Gurmukhi}$/u },
+  { name: "Gujarati", re: /^\p{Script_Extensions=Gujarati}$/u },
+  { name: "Oriya", re: /^\p{Script_Extensions=Oriya}$/u },
+  { name: "Tamil", re: /^\p{Script_Extensions=Tamil}$/u },
+  { name: "Telugu", re: /^\p{Script_Extensions=Telugu}$/u },
+  { name: "Kannada", re: /^\p{Script_Extensions=Kannada}$/u },
+  { name: "Malayalam", re: /^\p{Script_Extensions=Malayalam}$/u },
+  { name: "Sinhala", re: /^\p{Script_Extensions=Sinhala}$/u },
+  { name: "Thai", re: /^\p{Script_Extensions=Thai}$/u },
+  { name: "Lao", re: /^\p{Script_Extensions=Lao}$/u },
+  { name: "Tibetan", re: /^\p{Script_Extensions=Tibetan}$/u },
+  { name: "Myanmar", re: /^\p{Script_Extensions=Myanmar}$/u },
+  { name: "Georgian", re: /^\p{Script_Extensions=Georgian}$/u },
+  { name: "Hangul", re: /^\p{Script_Extensions=Hangul}$/u },
+  { name: "Ethiopic", re: /^\p{Script_Extensions=Ethiopic}$/u },
+  { name: "Cherokee", re: /^\p{Script_Extensions=Cherokee}$/u },
+  { name: "Canadian_Aboriginal", re: /^\p{Script_Extensions=Canadian_Aboriginal}$/u },
+  { name: "Khmer", re: /^\p{Script_Extensions=Khmer}$/u },
+  { name: "Mongolian", re: /^\p{Script_Extensions=Mongolian}$/u },
+  { name: "Hiragana", re: /^\p{Script_Extensions=Hiragana}$/u },
+  { name: "Katakana", re: /^\p{Script_Extensions=Katakana}$/u },
+  { name: "Bopomofo", re: /^\p{Script_Extensions=Bopomofo}$/u },
+  { name: "Han", re: /^\p{Script_Extensions=Han}$/u },
+  { name: "Yi", re: /^\p{Script_Extensions=Yi}$/u },
+  { name: "Tifinagh", re: /^\p{Script_Extensions=Tifinagh}$/u },
+  { name: "Javanese", re: /^\p{Script_Extensions=Javanese}$/u },
+  { name: "Balinese", re: /^\p{Script_Extensions=Balinese}$/u },
+  { name: "Sundanese", re: /^\p{Script_Extensions=Sundanese}$/u },
+  { name: "Vai", re: /^\p{Script_Extensions=Vai}$/u },
+  { name: "Bamum", re: /^\p{Script_Extensions=Bamum}$/u },
+  { name: "Adlam", re: /^\p{Script_Extensions=Adlam}$/u },
+];
 
 // UTS #39 augmented script sets: Han writes Japanese (Jpan), Korean (Kore) and Chinese with Bopomofo (Hanb).
 const AUGMENT: Record<string, string[]> = {

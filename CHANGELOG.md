@@ -91,7 +91,7 @@
   with Argon2id at the first sign-in), so users keep their password. Users with a username but
   no e-mail now get an account too. The hash goes only to the socket, never to the output. The
   report's `accounts` has `withoutLogin` (no e-mail and no username) instead of `withoutEmail`,
-  `withPassword`, conflicts with their `reason`, and engine-auth's `warnings` (`bad_username`
+  `bcryptImported`, conflicts with their `reason`, and engine-auth's `warnings` (`bad_username`
   with its `suggestion`, `unsupported_hash`) by id.
 - The fieldEncryption `hashicorp` keyring docs and errors recommend `SYNCBIN_KEYRING_VAULT_ADDR`,
   `SYNCBIN_KEYRING_VAULT_TOKEN` and `SYNCBIN_KEYRING_VAULT_NAMESPACE` (keyring_hashicorp 0.1.1,

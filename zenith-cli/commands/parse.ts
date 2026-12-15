@@ -443,7 +443,7 @@ export interface ImportReport {
     /** Users skipped: no e-mail and no username to sign in with. */
     withoutLogin: number;
     /** Accounts sent with Parse's bcrypt hash (the rest get a password through the reset flow). */
-    withPassword: number;
+    bcryptImported: number;
     /**
      * What engine-auth imported an account without (`bad_username`, `unsupported_hash`), by id. With `bad_username`,
      * engine-auth 0.1.14+ adds a free, valid name close to the old one (`suggestion`), which the user is offered at
@@ -694,7 +694,7 @@ async function importAccounts(
     existing: 0,
     conflicts: [],
     withoutLogin: 0,
-    withPassword: 0,
+    bcryptImported: 0,
     warnings: [],
   };
   let users: Parameters<AccountImporter["importAccounts"]>[0] = [];
@@ -738,7 +738,7 @@ async function importAccounts(
     const hash = typeof u._hashed_password === "string" && BCRYPT.test(u._hashed_password)
       ? u._hashed_password
       : undefined;
-    if (hash) out.withPassword++;
+    if (hash) out.bcryptImported++;
     const created = asDate(u._created_at);
     users.push({
       id: String(u._id),
@@ -774,7 +774,7 @@ export function summary(r: ImportReport): string {
   if (r.accounts) {
     lines.push(
       `  Cuentas en engine-auth: ${r.accounts.imported} creadas, ${r.accounts.existing} ya estaban, ` +
-        `${r.accounts.conflicts.length} en conflicto, ${r.accounts.withPassword} con su contraseña de Parse, ` +
+        `${r.accounts.conflicts.length} en conflicto, ${r.accounts.bcryptImported} con su contraseña de Parse, ` +
         `${r.accounts.withoutLogin} sin email ni nombre de usuario`,
     );
     const byReason = (list: { id: string; reason: string; suggestion?: string }[]) => {

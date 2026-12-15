@@ -395,7 +395,7 @@ Deno.test({
         existing: 0,
         conflicts: [],
         withoutLogin: 0,
-        withPassword: 1,
+        bcryptImported: 1,
         warnings: [],
       });
 
@@ -536,7 +536,7 @@ Deno.test("parse import: the summary lists conflicts and engine-auth's warnings 
       existing: 1,
       conflicts: [{ id: "u9", reason: "username_taken" }],
       withoutLogin: 2,
-      withPassword: 2,
+      bcryptImported: 2,
       warnings: [
         { id: "u1", reason: "bad_username", suggestion: "juan-pérez" },
         { id: "u2", reason: "bad_username" },
