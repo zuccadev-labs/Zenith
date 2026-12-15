@@ -34,6 +34,11 @@
   require encryption must be declared sensitive and are sealed by the adapter.
 - `zen parse import` refuses a target class that has sensitive fields.
 
+### Fixed
+
+- Rotating an API key under a manager key reads the clock once, so the new key can no longer
+  expire a few milliseconds after the manager that bounds it.
+
 ## [0.3.18] — 2026-12-15
 
 Also `zen` 0.4.19 (new projects depend on the engine `^0.3.18`).

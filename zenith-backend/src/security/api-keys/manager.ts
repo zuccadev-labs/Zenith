@@ -367,8 +367,10 @@ export class ApiKeyManager {
     let lifetimeMs = old.expiresAt
       ? new Date(old.expiresAt).getTime() - new Date(old.createdAt).getTime()
       : undefined;
+    // One clock reading for the bound and the new expiry: two could let the new key outlive the bound by a few ms.
+    const now = Date.now();
     if (opts.maxExpiresAt) {
-      const room = new Date(opts.maxExpiresAt).getTime() - Date.now();
+      const room = new Date(opts.maxExpiresAt).getTime() - now;
       if (!(room > 0)) throw new Error(`[api-keys] No lifetime left to rotate ${oldId}`);
       lifetimeMs = lifetimeMs === undefined ? room : Math.min(lifetimeMs, room);
     }
@@ -383,7 +385,7 @@ export class ApiKeyManager {
       ...(lifetimeMs !== undefined
         ? {
           expiresIn: new Date(
-            Date.now() + (opts.maxExpiresAt ? lifetimeMs : Math.max(lifetimeMs, 60_000)),
+            now + (opts.maxExpiresAt ? lifetimeMs : Math.max(lifetimeMs, 60_000)),
           ).toISOString(),
         }
         : {}),
@@ -392,8 +394,7 @@ export class ApiKeyManager {
       ...(old.tenantId ? { tenantId: old.tenantId } : {}),
     });
 
-    // One clock reading: computing the grace and its end from two could let the end pass the bound by a few ms.
-    const now = Date.now();
+    // The same clock reading for the grace: two could let its end pass the bound by a few ms.
     let ends = now + (opts.gracePeriodMs ?? 24 * 60 * 60 * 1000); // 24h
     // The old key's grace never outlives the bound either (a manager's own expiry).
     if (opts.maxExpiresAt) {
