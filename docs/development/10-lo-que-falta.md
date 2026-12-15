@@ -33,7 +33,8 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **Stripe:** el cliente (`stripe.adapter.ts`), los webhooks y el envío de uso a los medidores, contra la API real
   en modo de prueba. Hoy se prueban con un `fetch` simulado y vectores de firma calculados.
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
-  clúster. Hoy, con un cliente simulado que comprueba el CQL.
+  clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
+  (`tests/integration/scylla-adapter.test.ts`, que no corre en la CI).
 - **El chart con `values-prod.yaml`** (ingress-nginx, Vault, cert-manager) en un clúster: `helm lint`,
   `helm template` y kubeconform pasan, y la sonda de disponibilidad usa `/ready`.
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
@@ -85,9 +86,6 @@ Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto e
 Lo que la guía de uso dice al lector como límite ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#lo-que-falta)),
 con lo que hay detrás en el código:
 
-- **Fechas, GeoPoints y relaciones en ScyllaDB.** La conversión a fechas BSON y a GeoJSON vive en el adaptador de
-  MongoDB (`adapters/database/mongo-values.ts`); el de ScyllaDB recibe los valores de Parse tal cual, no tiene
-  consultas geográficas y sus nombres de tabla no admiten las colecciones `_Join:<campo>:<Clase>` de las relaciones.
 - **Sin listar `/sessions`:** las sesiones están en engine-auth.
 - **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
 - **Copiar los datos de una base de Parse:** Zenith lee una base MongoDB creada por Parse Server, pero no hay
@@ -162,6 +160,14 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   subconsulta como `$inQuery`: como quien pregunta, con el CLP `find` y el ACL de lectura de su clase, hasta 1000
   objetos y dentro del máximo de 5 subconsultas. La base de datos solo recibe `campo` `$in`/`$nin` la lista de
   valores de `key`.
+- **Fechas, GeoPoints y relaciones en ScyllaDB.** El adaptador recibía los valores de Parse tal cual, no tenía
+  consultas geográficas y sus nombres de tabla no admitían `_Join:<campo>:<Clase>`. Ahora guarda las fechas como
+  `timestamp` y las lee como con MongoDB, los GeoPoints como tuplas `(latitud, longitud)`, resuelve `$nearSphere`,
+  `$within` y `$geoWithin` (franja de latitudes en la base, condición exacta en Zenith) y lleva cada relación a su
+  tabla `_Join_<n>_<campo>_<Clase>`, que crea al usarla. Probarlo contra un nodo destapó que ninguna sentencia
+  funcionaba con un ScyllaDB real: los nombres sin comillas se pasaban a minúsculas (`_Session` ni siquiera era
+  válido) y el cliente no tenía keyspace. Ahora los nombres van entre comillas y la URI admite `/<keyspace>`
+  ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
 
 ### Revisión del 2026-12-13
 

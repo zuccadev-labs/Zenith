@@ -16,59 +16,34 @@
  *   GeoPoint too.
  */
 import { ObjectId } from "mongodb";
+import {
+  boxOf,
+  EARTH_RADIUS_M,
+  GEO_DISTANCE,
+  geoWithinOf,
+  isGeoPoint,
+  isoDate,
+  isPlain,
+  lngLat,
+  maxRadians,
+  TIMESTAMPS,
+} from "./parse-values.ts";
+
+export {
+  EARTH_RADIUS_M,
+  GeoQueryError,
+  isGeoPoint,
+  isoDate,
+  isParseDate,
+  isPlain,
+  TIMESTAMPS,
+} from "./parse-values.ts";
 
 type Doc = Record<string, any>;
-
-/** The timestamps the server owns: stored as dates, answered as ISO strings. */
-export const TIMESTAMPS = new Set(["createdAt", "updatedAt"]);
-
-/** Meters per radian on the Earth's surface (mean radius, as the Parse SDKs use: 6371 km). */
-export const EARTH_RADIUS_M = 6_371_000;
-const MILES_PER_RADIAN = 3958.8;
-const KM_PER_RADIAN = 6371.0;
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
-
-/** A plain JSON object (not a Date, ObjectId, Buffer, class instance…). */
-export const isPlain = (v: unknown): v is Doc => {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
-/** The `Date` of an ISO 8601 string with a time and zone, or `null`. */
-export function isoDate(v: unknown): Date | null {
-  if (typeof v !== "string" || !ISO_DATE.test(v)) return null;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-/** A Parse Date (`{__type: "Date", iso}`) with a valid ISO string. */
-export const isParseDate = (v: unknown): v is { __type: "Date"; iso: string } =>
-  isPlain(v) && v.__type === "Date" && isoDate(v.iso) !== null;
-
-/** A Parse GeoPoint with numbers in range. */
-export const isGeoPoint = (
-  v: unknown,
-): v is { __type: "GeoPoint"; latitude: number; longitude: number } =>
-  isPlain(v) && v.__type === "GeoPoint" && typeof v.latitude === "number" &&
-  typeof v.longitude === "number" && Math.abs(v.latitude) <= 90 && Math.abs(v.longitude) <= 180;
 
 const isStoredPoint = (v: unknown): v is { type: "Point"; coordinates: [number, number] } =>
   isPlain(v) && v.type === "Point" && Object.keys(v).length === 2 && Array.isArray(v.coordinates) &&
   v.coordinates.length === 2 && v.coordinates.every((n: unknown) => typeof n === "number");
-
-/** `[longitude, latitude]` of a GeoPoint, or of a `[longitude, latitude]` pair. */
-function lngLat(p: unknown): [number, number] {
-  if (isGeoPoint(p)) return [p.longitude, p.latitude];
-  if (Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) {
-    return [p[0], p[1]];
-  }
-  throw new GeoQueryError('Expected a GeoPoint ({__type: "GeoPoint", latitude, longitude}).');
-}
-
-/** A geo condition that cannot be run: the CRUD answers it as 102 (invalid query). */
-export class GeoQueryError extends Error {}
 
 /** A bare Parse Pointer: exactly `__type`, `className` and `objectId`, in any order. */
 const isBarePointer = (v: Doc): boolean =>
@@ -162,31 +137,6 @@ export const toId = (id: unknown): unknown =>
   typeof id === "string" && /^[0-9a-f]{24}$/i.test(id) ? new ObjectId(id) : id;
 
 const ID_OPS = new Set(["$eq", "$ne", "$in", "$nin"]);
-const GEO_DISTANCE = [
-  "$maxDistance",
-  "$maxDistanceInRadians",
-  "$maxDistanceInMiles",
-  "$maxDistanceInKilometers",
-];
-
-/** The maximum distance of a `$nearSphere`, in radians, or `undefined` when it has none. */
-function maxRadians(cond: Doc): number | undefined {
-  const n = (k: string) => {
-    const x = cond[k];
-    if (x === undefined) return undefined;
-    if (typeof x !== "number" || !Number.isFinite(x) || x < 0) {
-      throw new GeoQueryError(`${k} must be a non-negative number.`);
-    }
-    return x;
-  };
-  const r = n("$maxDistanceInRadians") ?? n("$maxDistance");
-  if (r !== undefined) return r;
-  const mi = n("$maxDistanceInMiles");
-  if (mi !== undefined) return mi / MILES_PER_RADIAN;
-  const km = n("$maxDistanceInKilometers");
-  return km === undefined ? undefined : km / KM_PER_RADIAN;
-}
-
 const polygon = (ring: [number, number][]) => {
   const closed = [...ring];
   const [a, z] = [ring[0], ring[ring.length - 1]];
@@ -219,29 +169,13 @@ function fieldCondition(key: string, cond: unknown, count: boolean): unknown {
     } else if (GEO_DISTANCE.includes(op)) {
       continue; // read with $nearSphere
     } else if (op === "$within") {
-      const box = (v as Doc)?.$box;
-      if (!Array.isArray(box) || box.length !== 2) {
-        throw new GeoQueryError("$within takes {$box: [southwest, northeast]}.");
-      }
-      const [[w, s], [e, n]] = [lngLat(box[0]), lngLat(box[1])];
-      if (w > e) {
-        throw new GeoQueryError("$box: the southwest corner must be west of the northeast one.");
-      }
+      const [[w, s], [e, n]] = boxOf(v);
       out.$geoWithin = polygon([[w, s], [e, s], [e, n], [w, n]]);
     } else if (op === "$geoWithin") {
-      const g = v as Doc;
-      if (Array.isArray(g?.$polygon)) {
-        if (g.$polygon.length < 3) throw new GeoQueryError("$polygon needs at least 3 points.");
-        out.$geoWithin = polygon(g.$polygon.map(lngLat));
-      } else if (Array.isArray(g?.$centerSphere) && g.$centerSphere.length === 2) {
-        const r = g.$centerSphere[1];
-        if (typeof r !== "number" || !Number.isFinite(r) || r < 0) {
-          throw new GeoQueryError("$centerSphere takes [center, radians].");
-        }
-        out.$geoWithin = { $centerSphere: [lngLat(g.$centerSphere[0]), r] };
-      } else {
-        throw new GeoQueryError("$geoWithin takes $polygon or $centerSphere.");
-      }
+      const g = geoWithinOf(v);
+      out.$geoWithin = "polygon" in g
+        ? polygon(g.polygon)
+        : { $centerSphere: [g.center, g.radians] };
     } else if (
       op === "$inQuery" || op === "$notInQuery" || op === "$select" || op === "$dontSelect"
     ) {

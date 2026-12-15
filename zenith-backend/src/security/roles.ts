@@ -130,7 +130,7 @@ const byCrud = new WeakMap<object, RoleResolver>();
 
 /**
  * A {@link RoleFinder} over a database adapter: the roles that list the ids in their pointer arrays, plus the
- * roles that hold them through a Relation (`_Join:<field>:_Role`). A store without join collections (ScyllaDB)
+ * roles that hold them through a Relation (`_Join:<field>:_Role`). A store that cannot read the join collection
  * contributes only the arrays: fewer roles only ever means fewer permissions.
  */
 export function roleFinderFor(crud: RoleCrud): RoleFinder {

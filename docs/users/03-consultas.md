@@ -95,7 +95,7 @@ texto ISO 8601.
 
 ### Consultas geográficas
 
-Sobre un campo `GeoPoint`, con MongoDB:
+Sobre un campo `GeoPoint`, con MongoDB o con ScyllaDB:
 
 | Operador en `where`                                                   | Encuentra                                          |
 | --------------------------------------------------------------------- | -------------------------------------------------- |
@@ -118,6 +118,16 @@ Un campo declarado `GeoPoint` en el esquema tiene su índice `2dsphere` desde qu
 consulta con `$nearSphere` lo crea, como Parse Server. Los lados de `$box` y `$polygon` son arcos sobre la esfera,
 no líneas rectas en el mapa: en distancias grandes, el borde no coincide con el de Parse. Con `count`, `$nearSphere`
 cuenta los objetos dentro de la distancia máxima. LiveQuery no admite estos operadores.
+
+:::note[Diferente de Parse]
+
+Con ScyllaDB no hay índice geográfico. La base lee los objetos de la franja de latitudes que la condición permite y
+Zenith comprueba la condición exacta y ordena por distancia. Una consulta que leería más de 10 000 objetos responde
+102: añade una distancia máxima u otra condición. Ahí `$box` es un rango de latitudes y longitudes y `$polygon` se
+comprueba sobre el plano de las coordenadas, como en Parse Server con PostgreSQL
+([ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
+
+:::
 
 ### Objetos de una relación
 

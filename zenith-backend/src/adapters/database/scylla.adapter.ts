@@ -1,9 +1,41 @@
 /**
  * ScyllaDB / Cassandra adapter for Zenith — Wide-column database integration.
+ *
+ * Parse values, with the column type each one needs (the tables are not created here, except the join tables):
+ *
+ * - `createdAt`, `updatedAt` and Parse Dates (`{__type: "Date", iso}`): `timestamp`. Read back as ISO strings
+ *   (`createdAt`, `updatedAt`) and as `Date` (the rest; the REST CRUD answers `{__type: "Date", iso}`), as with
+ *   MongoDB.
+ * - GeoPoints: `frozen<tuple<double, double>>`, latitude first. Read back as `{__type: "GeoPoint"}`.
+ * - Pointers, Files and the marker of a Relation field: `frozen<map<text, text>>`.
+ * - Relations: their members live in the join table of `_Join:<field>:<Class>`, named
+ *   `_Join_<length of field>_<field>_<Class>` (a CQL table name cannot have `:`), with `owningId` and `relatedId`
+ *   columns. The adapter creates it, with an index on each column, the first time it is used.
+ *
+ * Geo queries (`$nearSphere`, `$within`, `$geoWithin`) have no index here: the database narrows the rows to the band
+ * of latitudes the condition allows, and the adapter checks the exact condition and sorts by distance. A geo query
+ * that would read more than {@link MAX_GEO_SCAN} rows is refused with 102.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
+import { ZenithErrors } from "../../core/errors.ts";
+import cassandra from "cassandra-driver";
 import type { Client } from "cassandra-driver";
+import {
+  type GeoCondition,
+  geoCondition,
+  GeoQueryError,
+  isGeoOperator,
+  isGeoPoint,
+  isoDate,
+  isParseDate,
+  isPlain,
+  type RelationWrite,
+  relationWrite,
+  TIMESTAMPS,
+} from "./parse-values.ts";
+
+const { Tuple, Long, Uuid } = cassandra.types;
 
 /** The subset of the cassandra-driver Client the adapter uses (a fake one in the tests). */
 export type CqlClient = Pick<Client, "execute">;
@@ -16,8 +48,59 @@ function ident(name: string): string {
   return name;
 }
 
+/**
+ * A quoted identifier: CQL folds unquoted names to lower case (`leaseUntil` would come back as `leaseuntil`) and
+ * does not take one that starts with `_` (`_Session`).
+ */
+const quoted = (name: string) => `"${ident(name)}"`;
+
+const JOIN = /^_Join:([A-Za-z0-9_]+):([A-Za-z0-9_]+)$/;
+
+/**
+ * The table of a collection: the class name, or `_Join_<n>_<field>_<Class>` for the join collection
+ * `_Join:<field>:<Class>` of a Relation (`n` is the length of the field name, so no two collections share a table).
+ */
+export function scyllaTable(collection: string): string {
+  const m = JOIN.exec(collection);
+  return ident(m ? `_Join_${m[1].length}_${m[1]}_${m[2]}` : collection);
+}
+
 /** Zenith's `objectId` is the table's `id` primary key column. */
-const column = (key: string) => (key === "objectId" ? "id" : ident(key));
+const column = (key: string) => (key === "objectId" ? "id" : quoted(key));
+
+/** Rows a geo query may read before its exact check: past this, it is refused (102) and has to be narrowed. */
+export const MAX_GEO_SCAN = 10_000;
+
+/** A value as CQL takes it: dates as `Date` (a `timestamp` column), GeoPoints as `(latitude, longitude)` tuples. */
+function toCql(key: string, v: unknown): unknown {
+  if (TIMESTAMPS.has(key)) {
+    const d = isoDate(v) ?? (isParseDate(v) ? isoDate(v.iso) : null);
+    if (d) return d;
+  }
+  if (isParseDate(v)) return isoDate(v.iso);
+  if (isGeoPoint(v)) return new Tuple(v.latitude, v.longitude);
+  if (Array.isArray(v)) return v.map((x) => toCql("", x));
+  return v;
+}
+
+/** A value as the database returns it, as Zenith reads it (the reverse of toCql). */
+function fromCql(key: string, v: unknown): unknown {
+  if (v instanceof Date) return TIMESTAMPS.has(key) ? v.toISOString() : v;
+  if (v instanceof Tuple) {
+    const [lat, lng] = [v.get(0), v.get(1)];
+    if (v.length === 2 && typeof lat === "number" && typeof lng === "number") {
+      return { __type: "GeoPoint", latitude: lat, longitude: lng };
+    }
+    return v.values().map((x: unknown) => fromCql("", x));
+  }
+  if (v instanceof Long) return v.toNumber();
+  if (v instanceof Uuid) return v.toString();
+  if (Array.isArray(v)) return v.map((x) => fromCql("", x));
+  if (isPlain(v)) {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromCql("", x)]));
+  }
+  return v;
+}
 
 const OPERATORS: Record<string, string> = {
   $eq: "=",
@@ -30,13 +113,12 @@ const OPERATORS: Record<string, string> = {
 };
 
 const isOperatorObject = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) &&
-  Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
+  isPlain(v) && Object.keys(v).length > 0 && Object.keys(v).every((k) => k.startsWith("$"));
 
 /**
- * Parse/Mongo conditions as CQL: `{a: 1, b: {$lt: 5}, c: null}` → `a = ? AND b < ? AND c = null`.
+ * Parse/Mongo conditions as CQL: `{a: 1, b: {$lt: 5}, c: null}` → `"a" = ? AND "b" < ? AND "c" = null`.
  * `null` and `$exists` compare with the literal `null`, as CQL wants. `allowNe` is for `IF` clauses:
- * `WHERE` has no `!=`.
+ * `WHERE` has no `!=`. Values go as parameters, as CQL stores them (toCql).
  */
 function cqlConditions(
   where: Record<string, unknown>,
@@ -61,14 +143,14 @@ function cqlConditions(
           clause.push(`${col} ${cql === "!=" ? "!=" : "="} null`);
         } else {
           clause.push(`${col} ${cql} ?`);
-          params.push(operand);
+          params.push(toCql(key, operand));
         }
       }
     } else if (value === null || value === undefined) {
       clause.push(`${col} = null`);
     } else {
       clause.push(`${col} = ?`);
-      params.push(value);
+      params.push(toCql(key, value));
     }
   }
   return { clause, params };
@@ -76,16 +158,18 @@ function cqlConditions(
 
 /** The same conditions, checked on a row the database returned (the current values of a failed IF). */
 function rowMatches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  const same = (x: unknown, y: unknown) =>
+    x instanceof Date && y instanceof Date ? x.getTime() === y.getTime() : x === y;
   const cmp = (a: unknown, op: string, b: unknown): boolean => {
     const x = a ?? null;
     const y = b ?? null;
     switch (op) {
       case "$eq":
-        return x === y;
+        return same(x, y);
       case "$ne":
-        return x !== y;
+        return !same(x, y);
       case "$in":
-        return Array.isArray(b) && b.includes(x);
+        return Array.isArray(b) && b.some((z) => same(x, z));
       case "$exists":
         return (x !== null) === !!b;
     }
@@ -94,20 +178,55 @@ function rowMatches(row: Record<string, unknown>, where: Record<string, unknown>
     return op === "$lt" ? p < q : op === "$lte" ? p <= q : op === "$gt" ? p > q : p >= q;
   };
   return Object.entries(where).every(([key, value]) => {
-    const current = row[column(key)];
+    const current = fromCql("", row[key === "objectId" ? "id" : key]);
     return isOperatorObject(value)
-      ? Object.entries(value).every(([op, operand]) => cmp(current, op, operand))
-      : cmp(current, "$eq", value);
+      ? Object.entries(value).every(([op, operand]) =>
+        cmp(
+          current,
+          op,
+          Array.isArray(operand) ? operand.map((o) => toCql("", o)) : toCql("", operand),
+        )
+      )
+      : cmp(current, "$eq", toCql("", value));
   });
 }
 
-/** A row as a Zenith object: the `id` column back to `objectId`, as a string. */
+/** A row as a Zenith object: the `id` column back to `objectId`, Parse values back (fromCql), no null columns. */
 function toObject(row: Record<string, unknown>): ZenithObject {
-  const { id, ...rest } = row;
-  return (id === undefined ? rest : { ...rest, objectId: String(id) }) as ZenithObject;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (v === null || v === undefined) continue; // a column the row never set
+    if (k === "id") out.objectId = String(v);
+    else out[k] = fromCql(k, v);
+  }
+  return out as ZenithObject;
+}
+
+/** The geo conditions of a `where`, taken out of it: the database runs the rest. */
+function splitGeo(where: Record<string, unknown>) {
+  const rest: Record<string, unknown> = {};
+  const geo: Array<[string, GeoCondition]> = [];
+  for (const [key, value] of Object.entries(where)) {
+    if (!isPlain(value) || !Object.keys(value).some(isGeoOperator)) {
+      rest[key] = value;
+      continue;
+    }
+    const g = geoCondition(value);
+    if (!g) throw new GeoQueryError(`${key}: a distance needs $nearSphere.`);
+    geo.push([key, g]);
+    const others = Object.entries(value).filter(([op]) => !isGeoOperator(op));
+    if (others.length) rest[key] = Object.fromEntries(others);
+  }
+  return { rest, geo };
 }
 
 const appliedOf = (rows: Record<string, unknown>[]) => rows[0]?.["[applied]"] === true;
+
+/** The id of a join row: one per (owningId, relatedId), so adding a member twice writes the same row. */
+const joinId = (owningId: string, relatedId: string) => JSON.stringify([owningId, relatedId]);
+
+/** Fields an update never writes: the key, and the timestamps the adapter owns. */
+const NOT_UPDATED = new Set(["objectId", "createdAt", "updatedAt"]);
 
 /** Attempts of a compare-and-set that lost to a concurrent write while its conditions still held. */
 const CAS_ATTEMPTS = 5;
@@ -115,7 +234,9 @@ const CAS_ATTEMPTS = 5;
 /**
  * Creates a pure ScyllaDB / Cassandra adapter implementing the standard DatabaseAdapter interface.
  * Tables have an `id` primary key (Zenith's `objectId`); class and field names must be plain CQL
- * identifiers. Statements are prepared, with values always as parameters.
+ * identifiers, and are quoted, so a table and its columns are created with the same names, quoted
+ * (`CREATE TABLE "_Session" (id text PRIMARY KEY, "leaseUntil" bigint, …)`). Statements are prepared, with
+ * values always as parameters. The client has to be connected to a keyspace.
  *
  * @param client - Connected Cassandra Client instance
  * @returns DatabaseAdapter — standard CRUD interface consumed by the Zenith pipeline
@@ -127,16 +248,101 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       unknown
     >[];
 
+  /** Join tables this adapter has created (or found), by collection. */
+  const joins = new Map<string, Promise<void>>();
+
+  /** The quoted table of `collection`; a join table is created the first time it is used. */
+  const tableOf = async (collection: string): Promise<string> => {
+    const table = quoted(scyllaTable(collection));
+    if (!JOIN.test(collection)) return table;
+    let ready = joins.get(collection);
+    if (!ready) {
+      ready = (async () => {
+        await run(
+          `CREATE TABLE IF NOT EXISTS ${table} (id text PRIMARY KEY, "owningId" text, "relatedId" text)`,
+          [],
+        );
+        for (const col of ["owningId", "relatedId"]) {
+          try {
+            await run(`CREATE INDEX IF NOT EXISTS ON ${table} ("${col}")`, []);
+          } catch (e) {
+            // Without the index the lookups still run, filtering the table.
+            console.warn(`[ScyllaAdapter] no index on ${table}.${col}:`, (e as Error).message);
+          }
+        }
+      })();
+      joins.set(collection, ready);
+      ready.catch(() => joins.delete(collection));
+    }
+    await ready;
+    return table;
+  };
+
+  /** Relation changes of an update, in their join table, as Parse Server keeps them. */
+  const writeRelations = async (collection: string, objectId: string, rels: RelationWrite[]) => {
+    for (const r of rels) {
+      const join = await tableOf(`_Join:${r.key}:${collection}`);
+      for (const relatedId of new Set(r.add)) {
+        await run(`INSERT INTO ${join} (id, "owningId", "relatedId") VALUES (?, ?, ?)`, [
+          joinId(objectId, relatedId),
+          objectId,
+          relatedId,
+        ]);
+      }
+      for (const relatedId of new Set(r.remove)) {
+        await run(`DELETE FROM ${join} WHERE id = ?`, [joinId(objectId, relatedId)]);
+      }
+    }
+  };
+
   const select = async (collection: string, query: ZenithQuery, limit?: number) => {
-    const { clause, params } = cqlConditions(query.where ?? {}, false);
-    const onlyKey = clause.length === 1 && Object.keys(query.where ?? {})[0] === "objectId";
+    const table = await tableOf(collection);
+    let split: ReturnType<typeof splitGeo>;
+    try {
+      split = splitGeo(query.where ?? {});
+    } catch (e) {
+      if (e instanceof GeoQueryError) throw ZenithErrors.invalidQuery(e.message);
+      throw e;
+    }
+    const { rest, geo } = split;
+    const { clause, params } = cqlConditions(rest, false);
+    const onlyKey = clause.length === 1 && !geo.length && Object.keys(rest)[0] === "objectId";
+    for (const [key, g] of geo) {
+      if (!g.lat) continue;
+      if (g.lat[0] > g.lat[1]) return []; // no latitude meets every condition
+      // Tuples compare latitude first: this is the band of latitudes, whatever the longitude.
+      clause.push(`${column(key)} >= ?`, `${column(key)} <= ?`);
+      params.push(new Tuple(g.lat[0], -180), new Tuple(g.lat[1], 180));
+    }
     const n = limit ?? query.limit;
-    const cql = `SELECT * FROM ${ident(collection)}${
-      clause.length ? ` WHERE ${clause.join(" AND ")}` : ""
-    }${n ? ` LIMIT ${Math.max(1, Math.floor(n))}` : ""}${
-      clause.length && !onlyKey ? " ALLOW FILTERING" : ""
-    }`;
-    return (await run(cql, params)).map(toObject);
+    const cqlLimit = geo.length ? MAX_GEO_SCAN + 1 : n;
+    const cql = `SELECT * FROM ${table}${clause.length ? ` WHERE ${clause.join(" AND ")}` : ""}${
+      cqlLimit ? ` LIMIT ${Math.max(1, Math.floor(cqlLimit))}` : ""
+    }${clause.length && !onlyKey ? " ALLOW FILTERING" : ""}`;
+    const rows = (await run(cql, params)).map(toObject);
+    if (!geo.length) return rows;
+    if (rows.length > MAX_GEO_SCAN) {
+      throw ZenithErrors.invalidQuery(
+        `The geo query reads more than ${MAX_GEO_SCAN} objects; add a maximum distance or other conditions.`,
+      );
+    }
+    const at = (row: ZenithObject, key: string): [number, number] | null => {
+      const p = row[key];
+      return isGeoPoint(p) ? [p.longitude, p.latitude] : null;
+    };
+    const matches = rows.filter((row) =>
+      geo.every(([key, g]) => {
+        const p = at(row, key);
+        return p !== null && g.test(p);
+      })
+    );
+    const near = geo.find(([, g]) => g.distance);
+    if (near) {
+      const [key, g] = near;
+      const d = new Map(matches.map((row) => [row, g.distance!(at(row, key)!)]));
+      matches.sort((a, b) => d.get(a)! - d.get(b)!);
+    }
+    return n ? matches.slice(0, Math.max(1, Math.floor(n))) : matches;
   };
 
   return {
@@ -150,39 +356,55 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       (await select(collection, query, 1))[0] ?? null,
 
     insert: async (collection: string, data: ZenithObject): Promise<ZenithObject> => {
+      const table = await tableOf(collection);
       // The id is chosen here (not uuid() in CQL) so the caller gets its objectId back.
       const objectId = typeof data.objectId === "string" && data.objectId
         ? data.objectId
+        : JOIN.test(collection) && typeof data.owningId === "string" &&
+            typeof data.relatedId === "string"
+        ? joinId(data.owningId, data.relatedId)
         : crypto.randomUUID();
       const keys = Object.keys(data).filter((k) => k !== "objectId" && data[k] !== undefined);
-      const cols = ["id", ...keys.map(ident)];
+      const cols = ["id", ...keys.map(quoted)];
       await run(
-        `INSERT INTO ${ident(collection)} (${cols.join(", ")}) VALUES (${
-          cols.map(() => "?").join(", ")
-        })`,
-        [objectId, ...keys.map((k) => data[k])],
+        `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+        [objectId, ...keys.map((k) => toCql(k, data[k]))],
       );
       return { ...data, objectId };
     },
 
+    /**
+     * Sets the fields of `data` and stamps `updatedAt` with the time of the write (the adapter owns it, as with
+     * MongoDB). `AddRelation`, `RemoveRelation` and their `Batch` change the join table and leave the field as its
+     * Relation marker.
+     */
     update: async (
       collection: string,
       objectId: string,
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject> => {
-      const keys = Object.keys(data).filter((k) => k !== "objectId");
-      const setClause = keys.map((k) => `${ident(k)} = ?`).join(", ");
+      const table = await tableOf(collection);
+      const relations: RelationWrite[] = [];
+      const set: Record<string, unknown> = {};
+      for (const k of Object.keys(data).filter((k) => !NOT_UPDATED.has(k))) {
+        const rel = relationWrite(k, data[k]);
+        if (rel) relations.push(rel);
+        set[k] = rel ? { __type: "Relation", className: rel.className } : data[k];
+      }
+      if (!JOIN.test(collection)) set.updatedAt = new Date();
+      const keys = Object.keys(set);
       await run(
-        `UPDATE ${ident(collection)} SET ${setClause} WHERE id = ?`,
-        [...keys.map((k) => data[k]), objectId],
+        `UPDATE ${table} SET ${keys.map((k) => `${quoted(k)} = ?`).join(", ")} WHERE id = ?`,
+        [...keys.map((k) => toCql(k, set[k])), objectId],
       );
+      await writeRelations(collection, objectId, relations);
       return { objectId, ...data } as ZenithObject;
     },
 
     /**
      * Compare-and-set with a lightweight transaction: `UPDATE … WHERE id = ? IF <conditions>`, applied
      * only if the database reports `[applied] = true`. Returns the object with `data`, or `null` when
-     * the conditions did not hold (or the row does not exist).
+     * the conditions did not hold (or the row does not exist). It stamps `updatedAt`, as update does.
      *
      * CQL cannot add to a regular column, so an `Increment` reads the value and adds a guard
      * `IF col = <read value>`. If only that guard failed (another write changed it while the
@@ -195,10 +417,10 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       conditions: Record<string, unknown>,
       data: Partial<ZenithObject>,
     ): Promise<ZenithObject | null> => {
-      const table = ident(collection);
+      const table = await tableOf(collection);
       const { objectId: condId, ...where } = conditions;
       if (condId !== undefined && condId !== objectId) return null;
-      const keys = Object.keys(data).filter((k) => k !== "objectId");
+      const keys = Object.keys(data).filter((k) => !NOT_UPDATED.has(k));
       const increments = keys.filter((k) => (data[k] as { __op?: string })?.__op === "Increment");
       for (const k of keys) {
         const op = (data[k] as { __op?: string })?.__op;
@@ -212,7 +434,7 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
         let current: Record<string, unknown> | undefined;
         if (increments.length) {
           const rows = await run(
-            `SELECT ${increments.map(ident).join(", ")} FROM ${table} WHERE id = ?`,
+            `SELECT ${increments.map(quoted).join(", ")} FROM ${table} WHERE id = ?`,
             [objectId],
           );
           if (!rows.length) return null;
@@ -224,19 +446,21 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
         for (const k of keys) {
           const v = data[k] as { __op?: string; amount?: number } | undefined;
           if (v?.__op === "Delete") {
-            set.push(`${ident(k)} = null`);
+            set.push(`${quoted(k)} = null`);
             result[k] = undefined;
           } else if (v?.__op === "Increment") {
-            const next = Number(current![k] ?? 0) + Number(v.amount ?? 0);
-            set.push(`${ident(k)} = ?`);
+            const next = Number(fromCql(k, current![k]) ?? 0) + Number(v.amount ?? 0);
+            set.push(`${quoted(k)} = ?`);
             setParams.push(next);
             result[k] = next;
           } else {
-            set.push(`${ident(k)} = ?`);
-            setParams.push(v);
+            set.push(`${quoted(k)} = ?`);
+            setParams.push(toCql(k, v));
             result[k] = v;
           }
         }
+        set.push(`"updatedAt" = ?`);
+        setParams.push(new Date());
         const guard = cqlConditions(
           Object.fromEntries(increments.map((k) => [k, current![k] ?? null])),
           true,
@@ -258,7 +482,7 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
     },
 
     delete: async (collection: string, objectId: string): Promise<void> => {
-      await run(`DELETE FROM ${ident(collection)} WHERE id = ?`, [objectId]);
+      await run(`DELETE FROM ${await tableOf(collection)} WHERE id = ?`, [objectId]);
     },
 
     ping: async (): Promise<void> => {
