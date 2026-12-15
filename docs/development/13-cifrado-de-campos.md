@@ -29,8 +29,8 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 
 ## El contrato con el engine-vault
 
-`vault_keywrap` 0.2.0 y `vault` 1.2.0, publicados y firmados en registry.zucca.dev. JSON por
-`Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
+`vault_keywrap` 0.3.0 y `vault` 1.3.0 (engine-vault 0.3.0, con `keyring_hashicorp` 0.1.0), publicados y firmados en
+registry.zucca.dev. JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
 
 | Función         | Operación       | Argumentos                                           | Respuesta                     |
 | --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
@@ -40,27 +40,42 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 | `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
 | `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
 | `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
-| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`                  | `{value, sealed, current}`    |
+| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`    |
 
 - **`keyring`** es `fieldEncryption.keyring`, `{provider, ref}`, y va en cada operación de `vault_keywrap`. Es
-  obligatorio: `configure` falla sin él (`keyringOf` en `key-wrap-provider.ts`), y también si el `keyring` o
-  `fieldEncryption` traen `key`, `keyPath` o `masterKey`. `vault_keywrap` acepta también una clave maestra (`key`,
-  `keyPath`), y rechaza `keyring` junto a ella salvo en `dek.unwrap` y `dek.rewrap`; Zenith no usa nunca ese camino.
-  Su esquema no admite más campos que `provider` y `ref` (`additionalProperties: false`), y `provider` solo `local`
-  en esta versión.
+  obligatorio: `configure` falla sin él (`keyringOf` en `key-wrap-provider.ts`), si `provider` no es `local` ni
+  `hashicorp`, si trae otro campo que `provider` y `ref` (un `token`, una dirección o un `namespace` de Vault no
+  entran nunca en la configuración) y si el `keyring` o `fieldEncryption` traen `key`, `keyPath` o `masterKey`.
+  `vault_keywrap` acepta también una clave maestra (`key`, `keyPath`), y rechaza `keyring` junto a ella salvo en
+  `dek.unwrap` y `dek.rewrap`; Zenith no usa nunca ese camino. Su esquema tampoco admite más campos que `provider` y
+  `ref` (`additionalProperties: false`).
 - **`local`** crea el directorio `ref` con 0700 y `master.key` con 0600 al primer uso, o toma la maestra de
   `SYNCBIN_KEYRING_MASTER` (64 hex) sin crear archivo. Dentro guarda una KEK por tenant (`tenants/`).
+- **`hashicorp`** es la función `keyring_hashicorp`, que `vault_keywrap` carga del mismo directorio. `ref` es la ruta
+  del motor Transit (`transit`). El conector lee `VAULT_ADDR`, `VAULT_TOKEN` (o `~/.vault-token`) y
+  `VAULT_NAMESPACE` del entorno del proceso; Zenith no los lee ni los pasa. Cada tenant es una clave de Transit
+  `syncbin-<32 hex>`, y un tenant destruido deja otra, `syncbin-<32 hex>-destroyed`, que es la marca. Usa de Transit
+  `keys/<nombre>` (leer, crear, `config` con `deletion_allowed` y borrar), `encrypt/`, `decrypt/` y `hmac/`: la
+  política está en la [guía de uso](../users/22-cifrado-de-campos.md#hashicorp-vault).
 - **`kid`** es el id de la KEK del tenant (16 hex), creada al primer uso. `wrapped` es
-  `zwrap:v2:aes256gcm-wrap:<kid>:<base64url>`; `alg`, `aes256gcm-wrap`. `dek` son 64 hex: el adaptador los pasa a
-  bytes para la caché (que se pone a cero) y otra vez a hex como `key` de `envelope.*`.
-- **`current: false`** en `dek.unwrap` dice que la abrió una maestra anterior; con `local` no pasa todavía, porque no
-  hay rotación de la maestra.
-- **`dek.destroy`** borra la KEK del tenant y responde su `kid` (`null` si no tenía, así que repetirlo no falla).
-  Después `dek.unwrap` y `dek.rewrap` de lo que envolvía fallan con código `invalid` y «tenant key destroyed
-  (<kid>)»: el adaptador lo convierte en `TenantKeyDestroyedError` y `revealRow` lo lee como un tenant destruido
-  (`null`, no el error 1). `immediate: false` diría que el keyring solo lo programó; la pieza lo devuelve como
-  `keyringImmediate: false` y lo audita (`zenith.keyring_immediate`). `info().operations` siempre la lista en 0.2.0;
-  si faltara, `loadFeature` para el arranque.
+  `zwrap:v2:<alg>:<kid>:<base64url>`, con `alg` `aes256gcm-wrap` (`local`) o `hc-transit` (`hashicorp`). Lo que
+  guardó la 0.2.0 con `local` (`zwrap:v2`, sobres e índices ciegos) se abre igual con la 0.3.0; el esquema admite
+  también `zwrap:v1`. `dek` son 64 hex: el adaptador los pasa a bytes para la caché (que se pone a cero) y otra vez a
+  hex como `key` de `envelope.*`.
+- **`current: false`** en `dek.unwrap` dice que la abrió una maestra anterior: el adaptador llama a `dek.rewrap`. Con
+  `local` no pasa todavía, porque no hay rotación de la maestra; con `hashicorp` pasa al rotar la clave de Transit
+  (`keys/<nombre>/rotate`), y el `kid` reenvuelto es el mismo.
+- **`dek.destroy`** borra la KEK del tenant y responde su `kid` (`null` si no tenía, así que repetirlo no falla). Es
+  definitivo: después `dek.unwrap` y `dek.rewrap` de lo que envolvía fallan con código `invalid` y «tenant key
+  destroyed (<kid>)», y `dek.new` y `blind` de ese tenant también, con «tenant key destroyed (<kid>): pass
+  allowRecreate…». El adaptador convierte las cuatro en `TenantKeyDestroyedError`. Zenith **nunca** manda
+  `allowRecreate`: devolverle claves a un cliente destruido no es una decisión del servidor. `immediate: false` diría
+  que el keyring solo lo programó; la pieza lo devuelve como `keyringImmediate: false` y lo audita
+  (`zenith.keyring_immediate`). `info().operations` siempre la lista desde la 0.2.0; si faltara, `loadFeature` para
+  el arranque.
+- **Una clave envuelta de otro tenant** falla con `invalid` (en la 0.2.0 era `bad_args`), como una que no se abre.
+  El adaptador no la confunde con un tenant destruido, y `KeyRing` ya rechaza antes un valor que nombra la clave de
+  otro tenant (error 1).
 - **`blind`** es un MAC de 16 bytes en base64url (22 caracteres), con una clave derivada de la KEK del tenant: un
   `dek.destroy` invalida también los `_bi_*`. `tenant`, `field` y `purpose` no pueden llevar `|`: el adaptador lo
   comprueba antes de llamar, y `configure` rechaza un `appId` con `|` (el tenant es `appId` o `appId/tenantId`, y
@@ -68,9 +83,10 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
   es la forma canónica del valor (`s:`, `n:`, `b:`, `d:<ISO>`), para que una fecha en ISO y
   un `Date` den el mismo.
 - **`envelope.seal/open`**: `aad`, `plaintext` y `value` son texto UTF-8 (Zenith sella JSON, y el AAD es
-  `tenant|clase|objectId|campo`); `key` y `previousKeys`, 64 hex. `envelope.open` responde `sealed: false` cuando lo
-  que recibe no es un sobre y lo devuelve tal cual: el adaptador lo rechaza. Con `current: false` (lo abrió una de
-  `previousKeys`) el adaptador lo vuelve a sellar con `key`, que es lo que usa el recifrado.
+  `tenant|clase|objectId|campo`); `key` y `previousKeys`, 64 hex. `envelope.open` va siempre con `strict: true`: lo
+  que no es un sobre falla con `invalid` en vez de volver tal cual. Si aun así una respuesta dijera `sealed: false`,
+  el adaptador la rechaza. Abrir nunca vuelve a sellar: con `current: false` (lo abrió una de `previousKeys`) el
+  adaptador lo sella otra vez con `key` mediante `envelope.seal`, que es lo que usa el recifrado.
 - No uso `seal`/`open` a secas: no llevan AAD.
 - Las operaciones de claves van por `callAsync`; `envelope.*` por `call`.
 
@@ -78,11 +94,25 @@ La carga abre las dos funciones (de `libDir`, `$SYNCBIN_LIB_DIR` o, con `install
 su sha256) y comprueba con `info()` que están las operaciones, `dek.destroy` incluida. Si syncbin renombra algo,
 cambia solo `key-wrap-provider.ts`.
 
-### Qué hace la biblioteca real que el adaptador no impide
+### Una copia restaurada sin la lápida
 
-Tras `dek.destroy`, `dek.new` y `blind` para ese tenant crean una KEK nueva. Zenith no los llama para un tenant
-destruido gracias a la lápida (`_TenantKeyShred`); si alguien borra la lápida (una copia restaurada de toda la base),
-una consulta de igualdad crea una KEK nueva que no abre nada viejo. La prueba con la biblioteca real lo recorre.
+La lápida (`_TenantKeyShred`) es la primera barrera, y el keyring la segunda. Si una copia de toda la base anterior a
+la destrucción vuelve sin la lápida y con las filas de `_TenantKey`, el keyring sigue negándose:
+
+| Operación                          | Qué responde el keyring             | Qué hace Zenith                                         |
+| ---------------------------------- | ----------------------------------- | ------------------------------------------------------- |
+| Leer (`dek.unwrap`)                | `invalid`, «tenant key destroyed»   | `revealRow` lee `null`                                  |
+| Igualdad (`blind`)                 | `invalid`, «…: pass allowRecreate…» | `rewriteWhere` no pone MAC de ese tenant: no hay filas  |
+| Escribir (`dek.unwrap`, `dek.new`) | `invalid`                           | 119, como con la lápida (`asShredded`)                  |
+| `rotate`                           | `invalid` en `dek.new`              | 119; no se crea ninguna fila en `_TenantKey`            |
+| `reencrypt`, `encrypt`             | `invalid`                           | Se salta la fila; lo que frenaría una migración, `null` |
+
+Zenith no vuelve a escribir la lápida por su cuenta: `zen fields status` no lista al cliente en `shredded` hasta que
+se repite `zen fields shred`, que lo hace sin daño. Lo prueban el doble y la biblioteca real con los dos keyrings.
+
+Con `local`, `dek.destroy` de un tenant que nunca tuvo KEK responde `kid: null` y no deja marca: un `dek.new`
+posterior le crea una. Con `hashicorp` sí deja la marca y lo rechaza. Para Zenith solo importa sin la lápida, y en
+ese caso el tenant no tenía nada cifrado.
 
 ## Claves de datos
 
@@ -179,9 +209,15 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
 
 ## Lo que no he comprobado
 
-- La biblioteca real solo en linux/amd64, con el keyring `local` y MongoDB
+- La biblioteca real solo en linux/amd64, con MongoDB y los keyrings `local` y `hashicorp`
   (`tests/integration/field-encryption-engine-vault.test.ts`, que se omite sin `SYNCBIN_LIB_DIR` o sin
-  `ZENITH_TEST_MONGO_URI`). El CI no la descarga: allí solo corre el doble.
+  `ZENITH_TEST_MONGO_URI`, y la pasada de `hashicorp` sin `ZENITH_TEST_VAULT_TRANSIT` y `VAULT_ADDR`). `hashicorp`,
+  contra un Vault 2.2.2 en modo dev, con un token que solo tiene la política de la guía; no contra OpenBao, ni con
+  `VAULT_NAMESPACE` (Vault Enterprise), ni por TLS. El CI no la descarga: allí solo corre el doble.
+- `zwrap:v1`: el esquema de la 0.3.0 lo admite, pero Zenith nunca lo guardó con un keyring; no tengo valores en v1
+  que probar.
+- `zen fields rewrap` con `hashicorp` cuenta `rewrapped` por cambio de `kid`, y tras rotar la clave de Transit el
+  `kid` no cambia: reenvuelve, pero cuenta 0.
 - ScyllaDB: sin prueba; su `INSERT` sobrescribe, así que la carrera de la primera clave no está protegida.
 - `_User`: no admite campos sensibles; engine-auth y el perfil leen `_User` por campos.
 - `immediate: false`: ningún keyring publicado lo responde; solo el doble de pruebas.

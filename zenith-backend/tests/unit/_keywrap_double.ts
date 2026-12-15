@@ -1,13 +1,15 @@
 /**
- * TEST ONLY. An in-memory stand-in for syncbin's engine-vault features (`vault_keywrap` 0.2.0 and `vault` 1.2.0)
+ * TEST ONLY. An in-memory stand-in for syncbin's engine-vault features (`vault_keywrap` 0.3.0 and `vault` 1.3.0)
  * that speaks their wire contract (JSON in and out, the same shapes and error codes), wrapped by the real adapter of
  * src/traits/fieldencryption/key-wrap-provider.ts, so the tests exercise it too. It is marked `testOnly`, so the
  * fieldEncryption piece refuses it in production mode; nothing under src/ imports it.
  *
  * What it imitates: a `local` keyring with one key-encryption key (KEK) per tenant, created on first use; `wrapped`
  * as `zwrap:v2:aes256gcm-wrap:<kid>:…`; `dek` as 64 hex; `dek.destroy` dropping the tenant's KEK (and the blind key
- * derived from it), after which `dek.unwrap` fails with code `invalid`, "tenant key destroyed (<kid>)"; `blind` as a
- * 22-character base64url MAC keyed by the tenant's KEK; `envelope.seal/open` over UTF-8 `aad` and `plaintext`.
+ * derived from it), after which `dek.unwrap` and `dek.rewrap` fail with code `invalid`, "tenant key destroyed
+ * (<kid>)", and `dek.new` and `blind` too unless `allowRecreate` (which Zenith never sends: `recreated` counts it);
+ * a wrapped key of another tenant fails with `invalid`; `blind` as a 22-character base64url MAC keyed by the tenant's
+ * KEK; `envelope.seal/open` over UTF-8 `aad` and `plaintext`, `strict` refusing a value that is not an envelope.
  * `rotateKek()` gives every tenant a new KEK (the real `local` keyring has no rotation yet) to exercise the rewrap
  * path; the blind key stays the one derived from the tenant's first KEK.
  */
@@ -29,6 +31,8 @@ export interface KeyWrapDouble extends KeyWrapProvider {
   /** Every plaintext the double sealed (to prove nothing else reaches the database). */
   readonly sealed: string[];
   readonly calls: Record<string, number>;
+  /** How many calls carried `allowRecreate` (Zenith must never send it). */
+  readonly recreated: () => number;
 }
 
 type Args = Record<string, any>;
@@ -69,6 +73,9 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
   /** Each tenant's blind key, derived from its first KEK: it goes with `dek.destroy`. */
   const blindKeys = new Map<string, Uint8Array>();
   const destroyed = new Set<string>();
+  /** The tenants `dek.destroy` reached, with the kid it destroyed: `dek.new` and `blind` refuse them. */
+  const destroyedTenants = new Map<string, string>();
+  let recreated = 0;
 
   const fail = (feature: string, op: string, code: string, message: string): never => {
     throw new SyncbinError(code, message, feature, op);
@@ -90,7 +97,9 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
     if (typeof a.tenant !== "string" || !a.tenant) bad("`tenant` is required");
     const k = a.keyring;
     if (!k) bad("`keyring` is required");
-    if (k.provider !== "local") bad(`unknown keyring provider \`${k.provider}\``);
+    if (k.provider !== "local" && k.provider !== "hashicorp") {
+      bad(`unknown keyring provider \`${k.provider}\``);
+    }
     for (const f of Object.keys(k)) {
       if (f !== "provider" && f !== "ref") bad(`unknown field \`${f}\``);
     }
@@ -99,13 +108,36 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
       bad("give `keyring` or the master key (`key`, `keyPath`…), not both");
     }
     const tenant: string = a.tenant;
+    if ("allowRecreate" in a) recreated++;
+    /** `dek.new` and `blind` of a destroyed tenant, as engine-vault 0.3.0 answers them. */
+    const refuseDestroyed = () => {
+      const kid = destroyedTenants.get(tenant);
+      if (kid === undefined) return;
+      if (a.allowRecreate === true) {
+        destroyedTenants.delete(tenant);
+        return;
+      }
+      fail(
+        "vault_keywrap",
+        op,
+        "invalid",
+        `tenant key destroyed (${kid}): pass allowRecreate to give the tenant a new key`,
+      );
+    };
     const unwrap = () => {
       const m = /^zwrap:v2:aes256gcm-wrap:([0-9a-f]{16}):([A-Za-z0-9_-]+)$/.exec(a.wrapped ?? "");
       if (!m) return bad("not a wrapped data key");
       const kid = m[1];
       if (destroyed.has(kid)) fail("vault_keywrap", op, "invalid", `tenant key destroyed (${kid})`);
       const kek = keks.get(kid);
-      if (!kek || kek.tenant !== tenant) bad(`the keyring has no key ${kid} for this tenant`);
+      if (!kek || kek.tenant !== tenant) {
+        fail(
+          "vault_keywrap",
+          op,
+          "invalid",
+          `the keyring has no key ${kid} for this tenant (another tenant's key, or altered data)`,
+        );
+      }
       const all = fromB64url(m[2]);
       try {
         return { kid, dek: gcmOpen(kek!.key, all.slice(0, 12), all.slice(12), enc.encode(tenant)) };
@@ -123,6 +155,7 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
     };
     switch (op) {
       case "dek.new": {
+        refuseDestroyed();
         const dek = new Uint8Array(randomBytes(32));
         const w = wrap(dek);
         return { kid: w.kid, alg: "aes256gcm-wrap", wrapped: w.wrapped, dek: hex(dek) };
@@ -143,6 +176,7 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
           }
         }
         current.delete(tenant);
+        if (kid) destroyedTenants.set(tenant, kid);
         blindKeys.get(tenant)?.fill(0);
         blindKeys.delete(tenant);
         return { destroyed: true, kid, immediate: opts.immediate !== false };
@@ -151,6 +185,7 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
         for (const f of ["tenant", "field", "purpose"]) {
           if (String(a[f] ?? "").includes("|")) bad(`\`${f}\` must not contain \`|\``);
         }
+        refuseDestroyed();
         kekOf(tenant);
         const blindKey = blindKeys.get(tenant)!;
         const mac = createHmac("sha256", blindKey)
@@ -175,7 +210,17 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
     }
     if (op === "envelope.open") {
       const s = String(a.sealed ?? "");
-      if (!s.startsWith("zseal:")) return { value: s, sealed: false, current: true };
+      if (!s.startsWith("zseal:")) {
+        if (a.strict === true) {
+          fail(
+            "vault",
+            op,
+            "invalid",
+            "not an envelope (zseal:v1:…); without `strict` it would come back as plain text",
+          );
+        }
+        return { value: s, sealed: false, current: true };
+      }
       const m = /^zseal:v1:([A-Za-z0-9+/]{16}):([A-Za-z0-9+/]+={0,2})$/.exec(s);
       if (!m) bad("not a zseal:v1 envelope");
       const keys = [a.key, ...(a.previousKeys ?? [])];
@@ -224,6 +269,7 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
     testOnly: true,
     sealed,
     calls,
+    recreated: () => recreated,
     rotateKek: () => {
       for (const tenant of [...current.keys()]) newKek(tenant);
     },

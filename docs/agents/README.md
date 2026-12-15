@@ -187,12 +187,13 @@ deno test --allow-all --no-check --unstable-kv --frozen \
   tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 ```
 
-| Variable                                     | Sin ella                                                                                                             |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `ZENITH_TEST_MONGO`, `ZENITH_TEST_MONGO_URI` | Se omiten las pruebas contra MongoDB, y `zen init` + `zen dev` en el CLI                                             |
-| `MONGO_TEST_URI`                             | Se omiten `MongoDBStore` (change streams) y la prueba de carga                                                       |
-| `ENGINE_AUTH_BIN`, `ZUTOOL_LIB_DIR`          | Se omiten las de punta a punta con sesiones reales (`boot`, `classes`, `pieces-e2e`, `realtime-e2e`, `engine-auth`…) |
-| `ZENITH_TEST_SURREAL_URL`, `VAULT_TEST_ADDR` | Se omiten las de SurrealDB y Vault                                                                                   |
+| Variable                                                                        | Sin ella                                                                                                                 |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `ZENITH_TEST_MONGO`, `ZENITH_TEST_MONGO_URI`                                    | Se omiten las pruebas contra MongoDB, y `zen init` + `zen dev` en el CLI                                                 |
+| `MONGO_TEST_URI`                                                                | Se omiten `MongoDBStore` (change streams) y la prueba de carga                                                           |
+| `ENGINE_AUTH_BIN`, `ZUTOOL_LIB_DIR`                                             | Se omiten las de punta a punta con sesiones reales (`boot`, `classes`, `pieces-e2e`, `realtime-e2e`, `engine-auth`…)     |
+| `ZENITH_TEST_SURREAL_URL`, `VAULT_TEST_ADDR`                                    | Se omiten las de SurrealDB y Vault                                                                                       |
+| `SYNCBIN_LIB_DIR`; `ZENITH_TEST_VAULT_TRANSIT` con `VAULT_ADDR` y `VAULT_TOKEN` | Se omite `field-encryption-engine-vault` (las bibliotecas reales de engine-vault); sin Vault, solo su pasada `hashicorp` |
 
 `tests/integration/engine.test.ts` necesita el laboratorio entero y se lanza aparte
 ([El laboratorio completo](../development/02-pruebas.md#el-laboratorio-completo-en-local)).

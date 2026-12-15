@@ -31,13 +31,15 @@
   first, deletes every `_TenantKey` generation of the tenant and zeroizes its cached keys; the
   tenant never gets a data key again (no `dek.new`), and its id cannot be reused by the
   multiTenant piece. Its sensitive values read as `null`, writing them answers 119, and every
-  instance checks the tombstone before using a cached key (at most 5 s late). When
-  `vault_keywrap` offers the optional `dek.destroy` operation, the new optional
-  `KeyWrapProvider.destroyTenant` asks the keyring to destroy the tenant's own keys, so backups
-  of `_TenantKey` no longer unwrap; without it they still do with the master key (documented).
-  `fieldEncryption.keyring` is passed through to `dek.destroy` as is; a `pendingUntil` answer
-  (a keyring that only schedules the deletion) is returned and audited, and a later
-  `dek.unwrap` failing with "tenant key destroyed" reads as a shredded tenant (`null`).
+  instance checks the tombstone before using a cached key (at most 5 s late). Then
+  `KeyWrapProvider.destroyTenant` calls the keyring's `dek.destroy` (required at boot), which
+  destroys the tenant's key-encryption key and the blind-index key derived from it, so backups
+  of `_TenantKey` no longer unwrap. `immediate: true` means the destruction is final; a keyring
+  that only schedules it answers `immediate: false`, returned as `keyringImmediate: false` and
+  audited (a `pendingUntil` date may be added later, only alongside `immediate: false`). After
+  it the keyring refuses that tenant for good, even if a database restore brings back its
+  `_TenantKey` rows without the tombstone: reads are `null`, equality queries match none of its
+  rows and writes answer 119; Zenith never asks the keyring to recreate it (`allowRecreate`).
   Each shred writes an audit line (`zenith.field_encryption`, `field_encryption.shred`).
 - `DELETE /tenants/:tenantId` (master) and `zen tenants delete --id <id> --yes`: shreds the
   tenant's data keys first when fieldEncryption is on (a failed shred deletes nothing), then
@@ -54,13 +56,21 @@
 
 ### Changed
 
-- fieldEncryption follows the published engine-vault contract (`vault_keywrap` 0.2.0,
-  `vault` 1.2.0). `fieldEncryption.keyring` (`{provider, ref}`, e.g. `{provider: "local",
+- fieldEncryption follows the published engine-vault 0.3.0 contract (`vault_keywrap` 0.3.0,
+  `vault` 1.3.0). `fieldEncryption.keyring` (`{provider, ref}`, e.g. `{provider: "local",
   ref: "<dir>"}`) is now required and validated, and every key operation names it; the
-  boot fails without it or when `vault_keywrap` lacks `dek.destroy`. A keyring or config
-  carrying `key`/`keyPath` is refused: Zenith never holds a master key. Data keys are
-  64 hex, wrapped keys `zwrap:v2:…`, and `envelope.seal/open` take UTF-8 `aad` and
-  `plaintext`; a value opened with a previous key is resealed by the adapter. `blind`
+  boot fails without it or when `vault_keywrap` lacks `dek.destroy`. `provider` is `local`
+  or `hashicorp` (`keyring_hashicorp` 0.1.0: `ref` is the Transit mount path, and the
+  connector reads `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and `VAULT_NAMESPACE`
+  from the server's environment). A keyring or config carrying `key`/`keyPath`, or any
+  field other than `provider` and `ref` (such as a token), is refused: Zenith never holds a
+  master key or a Vault credential. Data keys are 64 hex, wrapped keys `zwrap:v2:…` (keys
+  stored with 0.2.0 still open), and `envelope.seal/open` take UTF-8 `aad` and `plaintext`;
+  `envelope.open` is always `strict` (a value that is not an envelope fails) and a
+  `sealed: false` answer is still refused; a value opened with a previous key is resealed by
+  the adapter with `envelope.seal`. "Tenant key destroyed" from `dek.new` and `blind`, as
+  from `dek.unwrap` and `dek.rewrap`, is `TenantKeyDestroyedError`; a wrapped key of another
+  tenant (`invalid` since 0.3.0) is never taken for a destroyed one. `blind`
   refuses `|` in the tenant or field, and an `appId` with `|` is refused when the piece
   is on. `KeyWrapProvider.destroyTenant` is required; a shred answers `keyring:
   "destroyed"` or `"failed"` and, when the keyring only schedules it,

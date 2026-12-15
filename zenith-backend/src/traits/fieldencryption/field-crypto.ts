@@ -111,13 +111,21 @@ const undecryptable = () =>
     500,
   );
 
+const SHREDDED_MESSAGE =
+  "The data keys of this tenant were shredded: its sensitive fields cannot be written.";
+
 /** A write that needs a shredded tenant's data key. */
 export const shreddedError = () =>
-  new ZenithError(
-    ZenithErrorCode.OPERATION_FORBIDDEN,
-    "The data keys of this tenant were shredded: its sensitive fields cannot be written.",
-    403,
-  );
+  new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, SHREDDED_MESSAGE, 403);
+
+/** Whether `e` is {@link shreddedError}. */
+const isShreddedError = (e: unknown) => e instanceof ZenithError && e.message === SHREDDED_MESSAGE;
+
+/** "Tenant key destroyed" from the keyring, on a write: 119, as for a shredded tenant. Anything else as it is. */
+const asShredded = (e: unknown): never => {
+  if (isTenantKeyDestroyed(e)) throw shreddedError();
+  throw e;
+};
 
 /** A value in its JSON (wire) form: dates as Parse Dates, the rest walked. */
 function toWire(v: unknown): unknown {
@@ -428,7 +436,8 @@ export class KeyRing {
   async rotate(tenant: string): Promise<string> {
     await this.#assertLive(tenant, true);
     const row = await this.#newest(tenant);
-    const kid = await this.#create(tenant, (Number(row?.generation) || 0) + 1);
+    // The keyring refuses a new key to a tenant it destroyed (a restore without the tombstone): 119.
+    const kid = await this.#create(tenant, (Number(row?.generation) || 0) + 1).catch(asShredded);
     this.#active.set(tenant, { kid, at: Date.now() });
     return kid;
   }
@@ -758,7 +767,8 @@ export class FieldCrypto {
     field: string,
     value: unknown,
   ): Promise<EncryptedValue> {
-    const { kid, dek } = await this.keys.active(tenant);
+    // A tenant the keyring destroyed, even without its tombstone (a restored database): 119, never a new key.
+    const { kid, dek } = await this.keys.active(tenant).catch(asShredded);
     const plaintext = enc.encode(JSON.stringify(toWire(value)));
     const ct = await this.#provider.seal(
       dek,
@@ -857,7 +867,8 @@ export class FieldCrypto {
       }
       out[field] = await this.encryptValue(tenant, className, objectId, field, v);
       if (opts.searchable) {
-        out[blindKey(field)] = await this.blindOf(tenant, className, field, v, opts.type);
+        out[blindKey(field)] = await this.blindOf(tenant, className, field, v, opts.type)
+          .catch(asShredded);
       }
     }
     return out;
@@ -953,7 +964,14 @@ export class FieldCrypto {
       for (const t of tenants.list) {
         // A shredded tenant's rows match no value: their sealed values read as null.
         if (await this.keys.isShredded(t)) continue;
-        for (const v of values) out.push(await this.blindOf(t, className, field, v, opts.type));
+        try {
+          const mine: string[] = [];
+          for (const v of values) mine.push(await this.blindOf(t, className, field, v, opts.type));
+          out.push(...mine);
+        } catch (e) {
+          // The keyring destroyed this tenant (a restore without the tombstone): its rows match nothing either.
+          if (!isTenantKeyDestroyed(e)) throw e;
+        }
       }
       return out;
     };
@@ -1227,9 +1245,41 @@ export class FieldCrypto {
       if (v === null || v === undefined) continue;
       const id = String(row.objectId);
       const tenant = this.tenantOf(className, row);
-      let patch: Doc;
-      let condition: Doc;
-      if (await this.keys.isShredded(tenant)) {
+      let patch: Doc | undefined;
+      let condition: Doc = {};
+      let shredded = await this.keys.isShredded(tenant);
+      if (!shredded) {
+        try {
+          if (isEncrypted(v)) {
+            if (!opts.searchable || typeof row[blindKey(field)] === "string") continue;
+            const plain = await this.decryptValue(tenant, className, id, field, v);
+            patch = {
+              [blindKey(field)]: await this.blindOf(tenant, className, field, plain, opts.type),
+            };
+            condition = { [`${field}.ct`]: v.ct };
+          } else {
+            patch = await this.#sealFields(
+              className,
+              id,
+              tenant,
+              { [field]: v },
+              new Map([[field, opts]]),
+            );
+            // Scalars and dates are matched by value; objects and arrays by the row's updatedAt, when it has one.
+            const scalar = v instanceof Date || typeof v !== "object";
+            condition = scalar
+              ? { [field]: toWire(v) }
+              : row.updatedAt !== undefined
+              ? { updatedAt: row.updatedAt }
+              : {};
+          }
+        } catch (e) {
+          // Destroyed in the keyring though the tombstone is gone (a restore): treated as shredded.
+          if (!isTenantKeyDestroyed(e) && !isShreddedError(e)) throw e;
+          shredded = true;
+        }
+      }
+      if (shredded) {
         // A shredded tenant's value cannot be sealed, or opened to index it: what would hold the migration back is
         // erased, as it already reads.
         if (isEncrypted(v) && (!opts.searchable || typeof row[blindKey(field)] === "string")) {
@@ -1238,29 +1288,8 @@ export class FieldCrypto {
         patch = { [field]: null };
         if (opts.searchable) patch[blindKey(field)] = { __op: "Delete" };
         condition = isEncrypted(v) ? { [`${field}.ct`]: v.ct } : {};
-      } else if (isEncrypted(v)) {
-        if (!opts.searchable || typeof row[blindKey(field)] === "string") continue;
-        const plain = await this.decryptValue(tenant, className, id, field, v);
-        patch = {
-          [blindKey(field)]: await this.blindOf(tenant, className, field, plain, opts.type),
-        };
-        condition = { [`${field}.ct`]: v.ct };
-      } else {
-        patch = await this.#sealFields(
-          className,
-          id,
-          tenant,
-          { [field]: v },
-          new Map([[field, opts]]),
-        );
-        // Scalars and dates are matched by value; objects and arrays by the row's updatedAt, when it has one.
-        const scalar = v instanceof Date || typeof v !== "object";
-        condition = scalar
-          ? { [field]: toWire(v) }
-          : row.updatedAt !== undefined
-          ? { updatedAt: row.updatedAt }
-          : {};
       }
+      if (!patch) continue;
       const done = this.#store.updateIf && Object.keys(condition).length
         ? await this.#store.updateIf(className, id, condition, patch)
         : await this.#store.update(className, id, patch);
@@ -1312,7 +1341,14 @@ export class FieldCrypto {
       if (await this.keys.isShredded(tenant)) continue;
       for (const [field, v] of Object.entries(row)) {
         if (!isEncrypted(v)) continue;
-        const active = await this.keys.active(tenant);
+        let active: { kid: string; dek: Uint8Array };
+        try {
+          active = await this.keys.active(tenant);
+        } catch (e) {
+          // Destroyed in the keyring (a restore without the tombstone): no key to move to.
+          if (isTenantKeyDestroyed(e)) break;
+          throw e;
+        }
         if (v.kid === active.kid) continue;
         let sealed: string;
         try {

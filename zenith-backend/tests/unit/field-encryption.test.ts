@@ -589,7 +589,7 @@ Deno.test("blind index canonical forms", () => {
   assertThrows(() => canonical({ a: 1 }), ZenithError);
 });
 
-Deno.test("the syncbin adapter speaks engine-vault 0.2.0's contract", async () => {
+Deno.test("the syncbin adapter speaks engine-vault 0.3.0's contract", async () => {
   const sent: Array<[string, Doc]> = [];
   const feature = (answers: Record<string, unknown>) => ({
     call: <T>(op: string, args: unknown) => {
@@ -655,8 +655,11 @@ Deno.test("the syncbin adapter speaks engine-vault 0.2.0's contract", async () =
     previousKeys: ["cd".repeat(32)],
     aad: "app|Patient|id|ssn",
     sealed: "zseal:v1:old",
+    strict: true,
   });
-  // A value that is not an envelope is refused, not handed back as plaintext.
+  // Zenith never asks the keyring to give a destroyed tenant a new key.
+  for (const [op, args] of sent) assert(!("allowRecreate" in args), op);
+  // Defence in depth: an answer of `sealed: false` (a value that is not an envelope) is refused all the same.
   const plain = syncbinKeyWrapProvider({
     keywrap: feature({}) as never,
     vault: feature({ "envelope.open": { value: "x", sealed: false, current: true } }) as never,
@@ -822,11 +825,12 @@ Deno.test("shred: after dek.destroy a backup of _TenantKey no longer opens", asy
   const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
   assertEquals([row.ssn, row.notes, row.label], [null, null, "a"]);
   assertEquals((await db.findOne("Chart", { where: { objectId: g.objectId } })).ssn, "G-1");
-  // The blind key was derived from the destroyed KEK: the old index no longer matches.
+  // The blind key was derived from the destroyed KEK: the keyring refuses `blind`, so nothing matches.
   assertEquals(await db.find("Chart", { where: { tenantId: "acme", ssn: "A-1" } }), []);
-  // A second shred retries dek.destroy (idempotent). The lookup above, without the tombstone, made the keyring
-  // create a new KEK for acme (engine-vault's `blind` does too): this destroy takes that one.
-  assertEquals((await fe.shred({ tenantId: "acme" })).keyring, "destroyed");
+  // A second shred retries dek.destroy (idempotent): nothing is left to destroy.
+  const again = await fe.shred({ tenantId: "acme" });
+  assertEquals([again.keyring, again.keyringKid], ["destroyed", undefined]);
+  assertEquals(provider.recreated(), 0);
 });
 
 Deno.test("shred: a keyring that only schedules the destroy says so in the answer and the audit", async () => {
@@ -971,6 +975,13 @@ Deno.test("the keyring is required, never carries a master key, and blind refuse
   assertThrows(make({ ref: "/x" }), Error, "keyring.provider");
   assertThrows(make({ provider: "local", ref: "/x", key: "00".repeat(32) }), Error, "master key");
   assertThrows(make({ provider: "local", ref: "/x", keyPath: "/k" }), Error, "master key");
+  // local and hashicorp only; credentials never go in the config.
+  make({ provider: "hashicorp", ref: "transit" })();
+  assertThrows(make({ provider: "aws", ref: "x" }), Error, "local or hashicorp");
+  assertThrows(make({ provider: "Local", ref: "/x" }), Error, "local or hashicorp");
+  for (const f of ["token", "address", "namespace", "allowRecreate"]) {
+    assertThrows(make({ provider: "hashicorp", ref: "transit", [f]: "x" }), Error, "VAULT_TOKEN");
+  }
   assertEquals(REQUIRED_OPERATIONS[KEYWRAP_FEATURE].includes("dek.destroy"), true);
 
   const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
@@ -1008,4 +1019,54 @@ Deno.test("dek.unwrap of a destroyed tenant key is TenantKeyDestroyedError", asy
       TenantKeyDestroyedError,
   );
   assertEquals(await p.destroyTenant("app/acme"), { destroyed: true, kid: null, immediate: true });
+});
+
+Deno.test("dek.new and blind of a destroyed tenant are TenantKeyDestroyedError; another tenant's key is invalid", async () => {
+  const p = keyWrapDouble();
+  const fresh = await p.newDek("app/acme");
+  // A wrapped key presented under another tenant: code invalid, never read as destroyed.
+  const wrong = await p.unwrapDek("app/globex", fresh.wrapped).catch((e) => e);
+  assertEquals([wrong.code, wrong instanceof TenantKeyDestroyedError], ["invalid", false]);
+  await p.destroyTenant("app/acme");
+  assert((await p.newDek("app/acme").catch((e) => e)) instanceof TenantKeyDestroyedError);
+  assert(
+    (await p.blind("app/acme", "C.f", "s:1").catch((e) => e)) instanceof TenantKeyDestroyedError,
+  );
+  // Other tenants go on as before; Zenith never sent allowRecreate.
+  assertEquals((await p.blind("app/globex", "C.f", "s:1")).length, 22);
+  assertEquals(p.recreated(), 0);
+});
+
+Deno.test("shred: a restore without the tombstone does not bring the tenant back", async () => {
+  const { raw, fe, db, a, g, provider } = await tenantSetup();
+  const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
+  await fe.shred({ tenantId: "acme" });
+  // A database restored from before the shred: acme's wrapped keys are back and its tombstone is gone.
+  raw.rows[TENANT_KEY_CLASS] = backup;
+  raw.rows[SHRED_CLASS] = [];
+  fe.crypto().keys.close();
+  assertEquals((await fe.status()).shredded, []);
+  // Reads are null, equality matches nothing, and globex is untouched.
+  const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
+  assertEquals([row.ssn, row.notes, row.label], [null, null, "a"]);
+  assertEquals(await db.find("Chart", { where: { tenantId: "acme", ssn: "A-1" } }), []);
+  assertEquals((await db.find("Chart", { where: { ssn: "G-1" } })).map((r: Doc) => r.objectId), [
+    g.objectId,
+  ]);
+  // The keyring refuses to unwrap the old keys and to issue a new one: a write and a rotation are 119.
+  assertEquals(
+    await codeOf(db.insert("Chart", { tenantId: "acme", ssn: "A-2", label: "b" })),
+    119,
+  );
+  assertEquals(await codeOf(db.update("Chart", a.objectId, { ssn: "A-3" })), 119);
+  assertEquals(await codeOf(fe.rotate({ tenantId: "acme" })), 119);
+  assertEquals(
+    raw.rows[TENANT_KEY_CLASS].filter((r: Doc) => r.tenant === "app/acme").length,
+    backup.filter((r: Doc) => r.tenant === "app/acme").length,
+    "no new data key for acme",
+  );
+  // Re-encryption skips it; globex still writes.
+  assertEquals((await fe.reencryptStep({ className: "Chart" })).done, true);
+  await db.insert("Chart", { tenantId: "globex", ssn: "G-2" });
+  assertEquals(provider.recreated(), 0);
 });
