@@ -123,17 +123,26 @@ export class AccountSocketClient implements AccountApi, SessionMinter {
     }
   }
 
-  codeIssue(p: { email: string; purpose: "reset" | "verify"; code: string; ttlS?: number }) {
+  codeIssue(
+    p: { email: string; purpose: "reset" | "verify"; code: string; ttlS?: number },
+  ): Promise<{
+    issued: boolean;
+    user?: AccountView;
+  }> {
     return this.call<{ issued: boolean; user?: AccountView }>("account/code-issue", p);
   }
-  codeRedeem(p: { email: string; purpose: "reset" | "verify"; code: string; password?: string }) {
+  codeRedeem(
+    p: { email: string; purpose: "reset" | "verify"; code: string; password?: string },
+  ): Promise<AccountView> {
     return this.call<AccountView>("account/code-redeem", p);
   }
   /** engine-auth 0.1.5 answers `{user, currentChecked, keptSession, allSessionsRevoked, revokedSessions}`. */
-  async setPassword(p: { userId: string; current: string; password: string; keepSid?: string }) {
+  async setPassword(
+    p: { userId: string; current: string; password: string; keepSid?: string },
+  ): Promise<AccountView> {
     return (await this.call<{ user: AccountView }>("account/set-password", p)).user;
   }
-  checkPassword(p: { userId: string; password: string }) {
+  checkPassword(p: { userId: string; password: string }): Promise<{ ok: true }> {
     return this.call<{ ok: true }>("account/check-password", p);
   }
   /**
@@ -141,18 +150,20 @@ export class AccountSocketClient implements AccountApi, SessionMinter {
    * `{userId, clientId, audience, parentSid}` → `/api/login`'s `{access_token, token_type, expires_in, refresh_token,
    * scope}` (default scope `openid email profile`, so also `id_token`). Zenith calls it only with `engineAuth.handoff`.
    */
-  issueSession(p: { userId: string; clientId: string; audience: string[]; parentSid: string }) {
+  issueSession(
+    p: { userId: string; clientId: string; audience: string[]; parentSid: string },
+  ): Promise<MintedTokens> {
     return this.call<MintedTokens>("account/session-issue", p);
   }
   /**
    * Creates accounts with the ids given (`account/import`); idempotent: an id already there counts as `existing`.
    * Used by `zen parse import` to give each `_User` copied from Parse Server its account.
    */
-  importAccounts(users: ImportedAccount[]) {
+  importAccounts(users: ImportedAccount[]): Promise<AccountImportResult> {
     return this.call<AccountImportResult>("account/import", { users });
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
-  async update(p: { userId: string; email?: string; username?: string }) {
+  async update(p: { userId: string; email?: string; username?: string }): Promise<AccountView> {
     return (await this.call<{ user: AccountView }>("account/update", p)).user;
   }
 }
