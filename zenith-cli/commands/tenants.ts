@@ -131,7 +131,7 @@ export async function run(argv: string[]): Promise<void> {
       if (r.shred) {
         console.log(
           `🗑️  ${r.shred.deleted} claves de datos destruidas; keyring: ${r.shred.keyring}${
-            r.shred.pendingUntil ? ` (programado hasta ${r.shred.pendingUntil})` : ""
+            r.shred.keyringImmediate === false ? " (solo programado)" : ""
           }.`,
         );
       }

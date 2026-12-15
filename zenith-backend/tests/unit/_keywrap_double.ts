@@ -1,166 +1,231 @@
 /**
- * TEST ONLY. An in-memory stand-in for syncbin's engine-vault (`vault_keywrap` + `vault`), on WebCrypto, with the
- * contract of src/traits/fieldencryption/key-wrap-provider.ts. It is marked `testOnly`, so the fieldEncryption piece
- * refuses it in production mode; nothing under src/ imports it.
+ * TEST ONLY. An in-memory stand-in for syncbin's engine-vault features (`vault_keywrap` 0.2.0 and `vault` 1.2.0)
+ * that speaks their wire contract (JSON in and out, the same shapes and error codes), wrapped by the real adapter of
+ * src/traits/fieldencryption/key-wrap-provider.ts, so the tests exercise it too. It is marked `testOnly`, so the
+ * fieldEncryption piece refuses it in production mode; nothing under src/ imports it.
+ *
+ * What it imitates: a `local` keyring with one key-encryption key (KEK) per tenant, created on first use; `wrapped`
+ * as `zwrap:v2:aes256gcm-wrap:<kid>:…`; `dek` as 64 hex; `dek.destroy` dropping the tenant's KEK (and the blind key
+ * derived from it), after which `dek.unwrap` fails with code `invalid`, "tenant key destroyed (<kid>)"; `blind` as a
+ * 22-character base64url MAC keyed by the tenant's KEK; `envelope.seal/open` over UTF-8 `aad` and `plaintext`.
+ * `rotateKek()` gives every tenant a new KEK (the real `local` keyring has no rotation yet) to exercise the rewrap
+ * path; the blind key stays the one derived from the tenant's first KEK.
  */
-import type { KeyWrapProvider } from "../../src/traits/fieldencryption/key-wrap-provider.ts";
-import { fromBase64Url, toBase64Url } from "../../src/core/crypto.ts";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { SyncbinError } from "@zuccadev-labs/syncbin-ffi";
+import {
+  type FeatureCalls,
+  type KeyringRef,
+  type KeyWrapProvider,
+  syncbinKeyWrapProvider,
+} from "../../src/traits/fieldencryption/key-wrap-provider.ts";
 
-const subtle = crypto.subtle;
-const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n));
-const aesKey = (raw: Uint8Array) =>
-  subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
-
-async function gcmSeal(raw: Uint8Array, data: Uint8Array, aad?: Uint8Array): Promise<string> {
-  const iv = rand(12);
-  const ct = new Uint8Array(
-    await subtle.encrypt(
-      { name: "AES-GCM", iv, ...(aad ? { additionalData: aad as BufferSource } : {}) },
-      await aesKey(raw),
-      data as BufferSource,
-    ),
-  );
-  const out = new Uint8Array(iv.length + ct.length);
-  out.set(iv);
-  out.set(ct, iv.length);
-  return toBase64Url(out);
-}
-
-async function gcmOpen(raw: Uint8Array, b64: string, aad?: Uint8Array): Promise<Uint8Array> {
-  const all = fromBase64Url(b64);
-  return new Uint8Array(
-    await subtle.decrypt(
-      {
-        name: "AES-GCM",
-        iv: all.slice(0, 12),
-        ...(aad ? { additionalData: aad as BufferSource } : {}),
-      },
-      await aesKey(raw),
-      all.slice(12),
-    ),
-  );
-}
+/** The keyring the tests configure: the double never touches it. */
+export const TEST_KEYRING: KeyringRef = { provider: "local", ref: "test-keyring" };
 
 export interface KeyWrapDouble extends KeyWrapProvider {
-  /** Rotates the key-encryption key of every tenant: data keys wrapped before answer `current: false`. */
+  /** Gives every tenant a new key-encryption key: data keys wrapped before answer `current: false`. */
   rotateKek(): void;
-  /** Every plaintext the double sealed, decoded as text (to prove nothing else reaches the database). */
+  /** Every plaintext the double sealed (to prove nothing else reaches the database). */
   readonly sealed: string[];
   readonly calls: Record<string, number>;
 }
 
-/**
- * `destroy: true` offers `destroyTenant` (`dek.destroy`): the tenant's key-encryption and blind keys are dropped, and
- * `dek.unwrap` for it then fails like engine-vault's (code `invalid`, "tenant key destroyed"). `pendingUntil` answers
- * a scheduled destruction, as a cloud KMS would.
- */
-export function keyWrapDouble(
-  opts: { destroy?: boolean; pendingUntil?: string } = {},
-): KeyWrapDouble {
-  let version = 1;
-  const keks = new Map<string, Uint8Array>();
-  const blinds = new Map<string, Uint8Array>();
-  const kek = (tenant: string, v: number) => {
-    const k = `${tenant}#${v}`;
-    if (!keks.has(k)) keks.set(k, rand(32));
-    return keks.get(k)!;
-  };
-  const calls: Record<string, number> = {};
-  const count = (op: string) => void (calls[op] = (calls[op] ?? 0) + 1);
-  const sealed: string[] = [];
-  const destroyed = new Set<string>();
-  const unwrap = async (tenant: string, wrapped: string) => {
-    if (destroyed.has(tenant)) {
-      throw Object.assign(new Error("tenant key destroyed"), { code: "invalid" });
-    }
-    const m = /^v(\d+)\.(.+)$/.exec(wrapped);
-    if (!m) throw new Error("bad wrapped key");
-    const v = Number(m[1]);
-    return { dek: await gcmOpen(kek(tenant, v), m[2], new TextEncoder().encode(tenant)), v };
-  };
-  const wrap = async (tenant: string, dek: Uint8Array) =>
-    `v${version}.${await gcmSeal(kek(tenant, version), dek, new TextEncoder().encode(tenant))}`;
-  const seal = async (key: Uint8Array, aad: Uint8Array, plaintext: Uint8Array) =>
-    `zseal:v1:${await gcmSeal(key, plaintext, aad)}`;
+type Args = Record<string, any>;
 
-  const destroy = opts.destroy
-    ? {
-      destroyTenant(tenant: string) {
-        count("dek.destroy");
-        for (const k of [...keks.keys()]) if (k.startsWith(`${tenant}#`)) keks.delete(k);
-        blinds.delete(tenant);
-        destroyed.add(tenant);
-        return Promise.resolve({
-          destroyed: true,
-          kid: `kek-${tenant}`,
-          ...(opts.pendingUntil ? { pendingUntil: opts.pendingUntil } : {}),
-        });
-      },
+const b64url = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64url = (s: string) =>
+  Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+const fromHex = (s: string) => Uint8Array.from(s.match(/../g)!.map((h) => parseInt(h, 16)));
+
+function gcmSeal(key: Uint8Array, data: Uint8Array, aad: Uint8Array): [Uint8Array, Uint8Array] {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key, iv);
+  c.setAAD(aad);
+  const ct = new Uint8Array([...c.update(data), ...c.final(), ...c.getAuthTag()]);
+  return [new Uint8Array(iv), ct];
+}
+
+function gcmOpen(key: Uint8Array, iv: Uint8Array, ct: Uint8Array, aad: Uint8Array): Uint8Array {
+  const d = createDecipheriv("aes-256-gcm", key, iv);
+  d.setAAD(aad);
+  d.setAuthTag(ct.slice(-16));
+  return new Uint8Array([...d.update(ct.slice(0, -16)), ...d.final()]);
+}
+
+const enc = new TextEncoder();
+
+/** `immediate: false` answers `dek.destroy` as a keyring that only schedules the deletion. */
+export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble {
+  const calls: Record<string, number> = {};
+  const sealed: string[] = [];
+  /** Every KEK by kid; the current one per tenant; the kids `dek.destroy` dropped. */
+  const keks = new Map<string, { tenant: string; key: Uint8Array }>();
+  const current = new Map<string, string>();
+  /** Each tenant's blind key, derived from its first KEK: it goes with `dek.destroy`. */
+  const blindKeys = new Map<string, Uint8Array>();
+  const destroyed = new Set<string>();
+
+  const fail = (feature: string, op: string, code: string, message: string): never => {
+    throw new SyncbinError(code, message, feature, op);
+  };
+  const newKek = (tenant: string) => {
+    const kid = hex(randomBytes(8));
+    const key = new Uint8Array(randomBytes(32));
+    keks.set(kid, { tenant, key });
+    current.set(tenant, kid);
+    if (!blindKeys.has(tenant)) {
+      blindKeys.set(tenant, new Uint8Array(createHmac("sha256", key).update("blind").digest()));
     }
-    : {};
-  return {
-    name: "test double",
-    testOnly: true,
-    ...destroy,
-    sealed,
-    calls,
-    rotateKek: () => void version++,
-    async newDek(tenant) {
-      count("dek.new");
-      if (destroyed.has(tenant)) throw new Error("the tenant's keys were destroyed");
-      const dek = rand(32);
+    return kid;
+  };
+  const kekOf = (tenant: string) => current.get(tenant) ?? newKek(tenant);
+
+  const keywrapOp = (op: string, a: Args): unknown => {
+    const bad = (m: string) => fail("vault_keywrap", op, "bad_args", m);
+    if (typeof a.tenant !== "string" || !a.tenant) bad("`tenant` is required");
+    const k = a.keyring;
+    if (!k) bad("`keyring` is required");
+    if (k.provider !== "local") bad(`unknown keyring provider \`${k.provider}\``);
+    for (const f of Object.keys(k)) {
+      if (f !== "provider" && f !== "ref") bad(`unknown field \`${f}\``);
+    }
+    const masterToo = "key" in a || "keyPath" in a;
+    if (masterToo && op !== "dek.unwrap" && op !== "dek.rewrap") {
+      bad("give `keyring` or the master key (`key`, `keyPath`…), not both");
+    }
+    const tenant: string = a.tenant;
+    const unwrap = () => {
+      const m = /^zwrap:v2:aes256gcm-wrap:([0-9a-f]{16}):([A-Za-z0-9_-]+)$/.exec(a.wrapped ?? "");
+      if (!m) return bad("not a wrapped data key");
+      const kid = m[1];
+      if (destroyed.has(kid)) fail("vault_keywrap", op, "invalid", `tenant key destroyed (${kid})`);
+      const kek = keks.get(kid);
+      if (!kek || kek.tenant !== tenant) bad(`the keyring has no key ${kid} for this tenant`);
+      const all = fromB64url(m[2]);
+      try {
+        return { kid, dek: gcmOpen(kek!.key, all.slice(0, 12), all.slice(12), enc.encode(tenant)) };
+      } catch (_e) {
+        return fail("vault_keywrap", op, "invalid", "the wrapped key does not open");
+      }
+    };
+    const wrap = (dek: Uint8Array) => {
+      const kid = kekOf(tenant);
+      const [iv, ct] = gcmSeal(keks.get(kid)!.key, dek, enc.encode(tenant));
       return {
-        kid: `kek-${version}`,
-        alg: "aes256gcm-wrap",
-        wrapped: await wrap(tenant, dek),
-        dek,
+        kid,
+        wrapped: `zwrap:v2:aes256gcm-wrap:${kid}:${b64url(new Uint8Array([...iv, ...ct]))}`,
       };
-    },
-    async unwrapDek(tenant, wrapped) {
-      count("dek.unwrap");
-      const { dek, v } = await unwrap(tenant, wrapped);
-      return { dek, kid: `kek-${v}`, current: v === version };
-    },
-    async rewrapDek(tenant, wrapped) {
-      count("dek.rewrap");
-      const { dek } = await unwrap(tenant, wrapped);
-      return { wrapped: await wrap(tenant, dek), kid: `kek-${version}` };
-    },
-    async blind(tenant, field, value) {
-      count("blind");
-      if (!blinds.has(tenant)) blinds.set(tenant, rand(32));
-      const key = await subtle.importKey(
-        "raw",
-        blinds.get(tenant)! as BufferSource,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"],
-      );
-      const mac = await subtle.sign(
-        "HMAC",
-        key,
-        new TextEncoder().encode(`zenith|${field}|${value}`),
-      );
-      return toBase64Url(new Uint8Array(mac).slice(0, 16));
-    },
-    async seal(key, aad, plaintext) {
-      count("envelope.seal");
-      sealed.push(new TextDecoder().decode(plaintext));
-      return await seal(key, aad, plaintext);
-    },
-    async open(key, aad, value, previousKeys) {
-      count("envelope.open");
-      if (!value.startsWith("zseal:v1:")) throw new Error("not a zseal:v1 value");
-      const body = value.slice("zseal:v1:".length);
-      for (const [i, k] of [key, ...(previousKeys ?? [])].entries()) {
+    };
+    switch (op) {
+      case "dek.new": {
+        const dek = new Uint8Array(randomBytes(32));
+        const w = wrap(dek);
+        return { kid: w.kid, alg: "aes256gcm-wrap", wrapped: w.wrapped, dek: hex(dek) };
+      }
+      case "dek.unwrap": {
+        const { kid, dek } = unwrap();
+        return { dek: hex(dek), kid, current: current.get(tenant) === kid };
+      }
+      case "dek.rewrap":
+        return wrap(unwrap().dek);
+      case "dek.destroy": {
+        const kid = current.get(tenant) ?? null;
+        for (const [id, kek] of keks) {
+          if (kek.tenant === tenant) {
+            kek.key.fill(0);
+            keks.delete(id);
+            destroyed.add(id);
+          }
+        }
+        current.delete(tenant);
+        blindKeys.get(tenant)?.fill(0);
+        blindKeys.delete(tenant);
+        return { destroyed: true, kid, immediate: opts.immediate !== false };
+      }
+      case "blind": {
+        for (const f of ["tenant", "field", "purpose"]) {
+          if (String(a[f] ?? "").includes("|")) bad(`\`${f}\` must not contain \`|\``);
+        }
+        kekOf(tenant);
+        const blindKey = blindKeys.get(tenant)!;
+        const mac = createHmac("sha256", blindKey)
+          .update(`${a.purpose ?? ""}|${a.field}|${a.value}`)
+          .digest();
+        return { mac: b64url(new Uint8Array(mac).slice(0, 16)) };
+      }
+    }
+    return bad(`unknown operation ${op}`);
+  };
+
+  const vaultOp = (op: string, a: Args): unknown => {
+    const bad = (m: string) => fail("vault", op, "bad_args", m);
+    const keyOf = (k: unknown) =>
+      typeof k === "string" && /^[0-9a-f]{64}$/.test(k) ? fromHex(k) : bad("a key is 64 hex");
+    const aad = enc.encode(typeof a.aad === "string" ? a.aad : "");
+    if (op === "envelope.seal") {
+      if (typeof a.plaintext !== "string") bad("`plaintext` is required");
+      sealed.push(a.plaintext);
+      const [iv, ct] = gcmSeal(keyOf(a.key), enc.encode(a.plaintext), aad);
+      return `zseal:v1:${b64(iv)}:${b64(ct)}`;
+    }
+    if (op === "envelope.open") {
+      const s = String(a.sealed ?? "");
+      if (!s.startsWith("zseal:")) return { value: s, sealed: false, current: true };
+      const m = /^zseal:v1:([A-Za-z0-9+/]{16}):([A-Za-z0-9+/]+={0,2})$/.exec(s);
+      if (!m) bad("not a zseal:v1 envelope");
+      const keys = [a.key, ...(a.previousKeys ?? [])];
+      for (const [i, k] of keys.entries()) {
         try {
-          const plain = await gcmOpen(k, body, aad);
-          return i === 0
-            ? { value: plain, sealed: value, current: true }
-            : { value: plain, sealed: await seal(key, aad, plain), current: false };
+          const plain = gcmOpen(keyOf(k), fromB64(m![1]), fromB64(m![2]), aad);
+          return { value: new TextDecoder().decode(plain), sealed: true, current: i === 0 };
         } catch (_e) { /* next key */ }
       }
-      throw new Error("does not open");
+      return fail(
+        "vault",
+        op,
+        "invalid",
+        "Decryption failed (wrong key, wrong associated data or tampered data)",
+      );
+    }
+    return bad(`unknown operation ${op}`);
+  };
+
+  const feature = (run: (op: string, a: Args) => unknown): FeatureCalls => {
+    const call = <T>(op: string, args?: unknown): T => {
+      calls[op] = (calls[op] ?? 0) + 1;
+      // A round trip through JSON, like the FFI boundary.
+      return JSON.parse(JSON.stringify(run(op, JSON.parse(JSON.stringify(args ?? {}))))) as T;
+    };
+    return {
+      call,
+      callAsync: <T>(op: string, args?: unknown) => {
+        try {
+          return Promise.resolve(call<T>(op, args));
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      },
+    } as FeatureCalls;
+  };
+
+  const provider = syncbinKeyWrapProvider({
+    keywrap: feature(keywrapOp),
+    vault: feature(vaultOp),
+    keyring: TEST_KEYRING,
+  });
+  return {
+    ...provider,
+    name: "test double",
+    testOnly: true,
+    sealed,
+    calls,
+    rotateKek: () => {
+      for (const tenant of [...current.keys()]) newKek(tenant);
     },
   };
 }

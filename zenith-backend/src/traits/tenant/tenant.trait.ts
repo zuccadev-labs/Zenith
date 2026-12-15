@@ -923,7 +923,7 @@ export const TenantTrait = createTraitDescriptor({
         if (!(await getTenant(tenantId))) {
           throw Object.assign(new Error("Tenant not found."), { code: 101, status: 404 });
         }
-        let shred: { deleted: number; keyring: string; pendingUntil?: string } | null = null;
+        let shred: { deleted: number; keyring: string; keyringImmediate?: false } | null = null;
         const fe = deps.traits["field-encryption"];
         if (typeof fe?.shred === "function") {
           try {
@@ -931,7 +931,7 @@ export const TenantTrait = createTraitDescriptor({
             shred = {
               deleted: r.deleted,
               keyring: r.keyring,
-              ...(r.pendingUntil ? { pendingUntil: r.pendingUntil } : {}),
+              ...(r.keyringImmediate === false ? { keyringImmediate: false as const } : {}),
             };
           } catch (e) {
             entry("failure", { reason: "shred_failed" });
@@ -975,7 +975,7 @@ export const TenantTrait = createTraitDescriptor({
             ? {
               "zenith.keys_shredded": shred.deleted,
               "zenith.keyring": shred.keyring,
-              ...(shred.pendingUntil ? { "zenith.keyring_pending_until": shred.pendingUntil } : {}),
+              ...(shred.keyringImmediate === false ? { "zenith.keyring_immediate": false } : {}),
             }
             : {}),
         });

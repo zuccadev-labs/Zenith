@@ -21,7 +21,12 @@ import {
   sensitiveFieldsOf,
   sensitiveOptionError,
 } from "./field-crypto.ts";
-import { type KeyWrapProvider, loadSyncbinKeyWrapProvider } from "./key-wrap-provider.ts";
+import {
+  keyringOf,
+  type KeyringRef,
+  type KeyWrapProvider,
+  loadSyncbinKeyWrapProvider,
+} from "./key-wrap-provider.ts";
 import type { FieldEncryptionConfig } from "../../core/types.ts";
 
 /** `fieldEncryption` in the app's configuration (core/types.ts). */
@@ -48,8 +53,8 @@ export interface FieldEncryptionActor {
   clientIp?: string;
 }
 
-/** What the keyring did with a shredded tenant's own keys. */
-export type KeyringShred = "destroyed" | "unsupported" | "failed";
+/** What the keyring did with a shredded tenant's own keys (`dek.destroy`). */
+export type KeyringShred = "destroyed" | "failed";
 
 /** One JSON line per shred or settings change (`event.dataset: zenith.field_encryption`): never key material. */
 function audit(
@@ -96,6 +101,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
     let appId = "";
     let production = false;
     let config: FieldEncryptionConfig = {};
+    let keyring: KeyringRef | null = null;
     let provider: KeyWrapProvider | null = null;
     let crypto: FieldCrypto | null = null;
 
@@ -139,6 +145,19 @@ export const FieldEncryptionTrait = createTraitDescriptor({
         appId = o.appId;
         production = o.production === true;
         config = o.config ?? {};
+        const master = ["key", "keyPath", "masterKey", "previousKeys"].filter((k) => k in config);
+        if (master.length) {
+          throw new Error(
+            `fieldEncryption cannot take ${master.join(", ")}: Zenith never holds a master key. ` +
+              `Configure fieldEncryption.keyring; the keyring keeps it.`,
+          );
+        }
+        // The keyring is required: without it there is no per-tenant key to destroy (dek.destroy).
+        keyring = keyringOf(config.keyring);
+        // A blind index's tenant (appId or appId/tenantId) cannot contain "|" (engine-vault's `blind`).
+        if (typeof appId !== "string" || !appId || appId.includes("|")) {
+          throw new Error('fieldEncryption: the appId cannot be empty or contain "|".');
+        }
         const ttl = config.cacheTtlSeconds;
         if (ttl !== undefined && (!Number.isFinite(ttl) || ttl < 1 || ttl > 3600)) {
           throw new Error("fieldEncryption.cacheTtlSeconds must be 1 to 3600.");
@@ -162,7 +181,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
       },
       /** Opens engine-vault's features. Throws when they are missing: the boot stops. */
       load: async () => {
-        provider ??= await loadSyncbinKeyWrapProvider(config);
+        provider ??= await loadSyncbinKeyWrapProvider({ ...config, keyring });
         if (production && provider.testOnly) {
           throw new Error("fieldEncryption: a test key provider cannot run in production mode.");
         }
@@ -287,7 +306,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
 
       /**
        * Crypto-shredding of a customer (GDPR art. 17): deletes every data key of `tenantId`, leaves a tombstone so it
-       * never gets one again, and asks the keyring to destroy its own keys for it (`dek.destroy`) when it can. The
+       * never gets one again, and asks the keyring to destroy the tenant's key-encryption key (`dek.destroy`). The
        * app's own keys (no tenantId) cannot be shredded. Runs again safely (a failed keyring step is retried).
        */
       shred: async (body: Doc, by: FieldEncryptionActor = {}) => {
@@ -304,43 +323,35 @@ export const FieldEncryptionTrait = createTraitDescriptor({
           audit("shred", "failure", by, { "tenant.id": tenantId });
           throw e;
         }
-        let keyring: KeyringShred = "unsupported";
-        let destroyed: { kid?: string; pendingUntil?: string } = {};
-        if (provider?.destroyTenant) {
-          try {
-            const d = await provider.destroyTenant(tenant);
-            destroyed = {
-              ...(d.kid ? { kid: d.kid } : {}),
-              ...(d.pendingUntil ? { pendingUntil: d.pendingUntil } : {}),
-            };
-            keyring = "destroyed";
-          } catch (e) {
-            keyring = "failed";
-            console.error(
-              `[fieldEncryption] the keyring did not destroy the keys of ${tenant}:`,
-              (e as Error)?.name ?? "error",
-            );
-          }
+        let outcome: KeyringShred = "failed";
+        let destroyed: { kid?: string; immediate?: boolean } = {};
+        try {
+          const d = await provider!.destroyTenant(tenant);
+          destroyed = { ...(d.kid ? { kid: d.kid } : {}), immediate: d.immediate };
+          outcome = "destroyed";
+        } catch (e) {
+          console.error(
+            `[fieldEncryption] the keyring did not destroy the keys of ${tenant}:`,
+            (e as Error)?.name ?? "error",
+          );
         }
         audit("shred", "success", by, {
           "tenant.id": tenantId,
           "zenith.keys_deleted": result.deleted,
           "zenith.already_shredded": result.already,
-          "zenith.keyring": keyring,
+          "zenith.keyring": outcome,
           ...(destroyed.kid ? { "zenith.keyring_kid": destroyed.kid } : {}),
-          // Scheduled, not done: the keyring (a cloud KMS) still holds the key until then.
-          ...(destroyed.pendingUntil
-            ? { "zenith.keyring_pending_until": destroyed.pendingUntil }
-            : {}),
-        }, keyring === "failed");
+          // Scheduled, not done: the keyring still holds the key for a while.
+          ...(destroyed.immediate === false ? { "zenith.keyring_immediate": false } : {}),
+        }, outcome === "failed");
         console.info(`[fieldEncryption] data keys of ${tenant} shredded (${result.deleted} rows)`);
         return {
           tenant,
           tenantId,
           ...result,
-          keyring,
+          keyring: outcome,
           ...(destroyed.kid ? { keyringKid: destroyed.kid } : {}),
-          ...(destroyed.pendingUntil ? { pendingUntil: destroyed.pendingUntil } : {}),
+          ...(destroyed.immediate === false ? { keyringImmediate: false } : {}),
         };
       },
 
@@ -372,7 +383,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
 
       status: async () => ({
         provider: crypto?.providerName ?? null,
-        keyringDestroys: typeof provider?.destroyTenant === "function",
+        keyring: keyring?.provider ?? null,
         classes: await api.sensitiveClasses(),
         keys: crypto ? await crypto.keys.list() : [],
         shredded: crypto ? await crypto.keys.shreddedTenants() : [],
@@ -465,7 +476,7 @@ export const FieldEncryptionTrait = createTraitDescriptor({
         _openapi: {
           summary: "Destruye las claves de datos de un tenant (RGPD art. 17)",
           description:
-            "Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y, si el keyring ofrece `dek.destroy`, destruye sus claves en el keyring. Sus campos sensibles se leen como null.",
+            "Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y destruye su clave de cifrado de claves en el keyring (`dek.destroy`). Sus campos sensibles se leen como null.",
           requestBody: objectBody({ tenantId: { type: "string" } }, ["tenantId"]),
         },
         handler: async (req: Request, ctx: any) =>

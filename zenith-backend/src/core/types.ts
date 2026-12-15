@@ -33,10 +33,16 @@ export interface FieldEncryptionConfig {
    */
   readonly liveQueryOnSensitive?: "equality" | "any";
   /**
-   * The keyring syncbin's `dek.destroy` acts on when a tenant is shredded, passed through as it is (its shape,
-   * `{provider, ref, …}`, is syncbin's). Never a secret: a reference to where the keyring is.
+   * Required when the piece is on: where syncbin's keyring keeps each tenant's key-encryption key, named in every key
+   * operation. `{provider: "local", ref: "<dir>"}` keeps them in a directory (created 0700, `master.key` 0600 on first
+   * use, or the master from `$SYNCBIN_KEYRING_MASTER`). A reference, never a secret: Zenith never holds a master key,
+   * and a keyring carrying `key` or `keyPath` is refused.
    */
-  readonly keyring?: Record<string, unknown>;
+  readonly keyring?: {
+    readonly provider: string;
+    readonly ref: string;
+    readonly [option: string]: unknown;
+  };
 }
 
 /**

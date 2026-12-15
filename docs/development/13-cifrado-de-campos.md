@@ -25,46 +25,64 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 | `field-crypto.ts`               | `KeyRing` (claves de datos), `FieldCrypto` (sellar, abrir, reescribir consultas, decorar el adaptador, migrar, recifrar) |
 | `field-encryption.trait.ts`     | La pieza: configuración, carga, rutas `/field-encryption/*` (master), auditoría de destrucciones y ajustes               |
 | `boot.ts`                       | Las comprobaciones del arranque                                                                                          |
-| `tests/unit/_keywrap_double.ts` | El doble de pruebas del engine-vault, en WebCrypto, marcado `testOnly`                                                   |
+| `tests/unit/_keywrap_double.ts` | El doble de las dos funciones del engine-vault (mismo JSON, formas y códigos), detrás del adaptador real, `testOnly`     |
 
 ## El contrato con el engine-vault
 
-JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`, binarios en base64url:
+`vault_keywrap` 0.2.0 y `vault` 1.2.0, publicados y firmados en registry.zucca.dev. JSON por
+`Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
 
-| Función         | Operación       | Argumentos                                  | Respuesta                         |
-| --------------- | --------------- | ------------------------------------------- | --------------------------------- |
-| `vault_keywrap` | `dek.new`       | `{tenant}`                                  | `{kid, alg, wrapped, dek}`        |
-| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped}`                         | `{dek, kid, current}`             |
-| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped}`                         | `{wrapped, kid}`                  |
-| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith"}` | `{mac}`                           |
-| `vault_keywrap` | `dek.destroy`   | `{tenant, keyring?}` (opcional)             | `{destroyed, kid, pendingUntil?}` |
-| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                     | `"zseal:v1:…"`                    |
-| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`         | `{value, sealed, current}`        |
+| Función         | Operación       | Argumentos                                           | Respuesta                     |
+| --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
+| `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`    |
+| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`         |
+| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`              |
+| `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
+| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
+| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
+| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`                  | `{value, sealed, current}`    |
 
-- `kid` y `alg` de una clave de datos nombran la clave maestra que la envuelve: `aes256gcm-wrap` o
-  `x25519-mlkem768` (entonces la maestra es un par de claves que solo tiene el keyring). `current: false` en
-  `dek.unwrap` significa que la maestra rotó.
-- `envelope.open` con `previousKeys` abre lo sellado con cualquiera de ellas y lo devuelve sellado otra vez con `key`
-  (`current: false`). Es lo que usa el recifrado.
+- **`keyring`** es `fieldEncryption.keyring`, `{provider, ref}`, y va en cada operación de `vault_keywrap`. Es
+  obligatorio: `configure` falla sin él (`keyringOf` en `key-wrap-provider.ts`), y también si el `keyring` o
+  `fieldEncryption` traen `key`, `keyPath` o `masterKey`. `vault_keywrap` acepta también una clave maestra (`key`,
+  `keyPath`), y rechaza `keyring` junto a ella salvo en `dek.unwrap` y `dek.rewrap`; Zenith no usa nunca ese camino.
+  Su esquema no admite más campos que `provider` y `ref` (`additionalProperties: false`), y `provider` solo `local`
+  en esta versión.
+- **`local`** crea el directorio `ref` con 0700 y `master.key` con 0600 al primer uso, o toma la maestra de
+  `SYNCBIN_KEYRING_MASTER` (64 hex) sin crear archivo. Dentro guarda una KEK por tenant (`tenants/`).
+- **`kid`** es el id de la KEK del tenant (16 hex), creada al primer uso. `wrapped` es
+  `zwrap:v2:aes256gcm-wrap:<kid>:<base64url>`; `alg`, `aes256gcm-wrap`. `dek` son 64 hex: el adaptador los pasa a
+  bytes para la caché (que se pone a cero) y otra vez a hex como `key` de `envelope.*`.
+- **`current: false`** en `dek.unwrap` dice que la abrió una maestra anterior; con `local` no pasa todavía, porque no
+  hay rotación de la maestra.
+- **`dek.destroy`** borra la KEK del tenant y responde su `kid` (`null` si no tenía, así que repetirlo no falla).
+  Después `dek.unwrap` y `dek.rewrap` de lo que envolvía fallan con código `invalid` y «tenant key destroyed
+  (<kid>)»: el adaptador lo convierte en `TenantKeyDestroyedError` y `revealRow` lo lee como un tenant destruido
+  (`null`, no el error 1). `immediate: false` diría que el keyring solo lo programó; la pieza lo devuelve como
+  `keyringImmediate: false` y lo audita (`zenith.keyring_immediate`). `info().operations` siempre la lista en 0.2.0;
+  si faltara, `loadFeature` para el arranque.
+- **`blind`** es un MAC de 16 bytes en base64url (22 caracteres), con una clave derivada de la KEK del tenant: un
+  `dek.destroy` invalida también los `_bi_*`. `tenant`, `field` y `purpose` no pueden llevar `|`: el adaptador lo
+  comprueba antes de llamar, y `configure` rechaza un `appId` con `|` (el tenant es `appId` o `appId/tenantId`, y
+  `tenantId` cumple `TENANT_ID_PATTERN`; `field` es `Clase.campo`, y ni la clase ni el campo admiten `|`). `value`
+  es la forma canónica del valor (`s:`, `n:`, `b:`, `d:<ISO>`), para que una fecha en ISO y
+  un `Date` den el mismo.
+- **`envelope.seal/open`**: `aad`, `plaintext` y `value` son texto UTF-8 (Zenith sella JSON, y el AAD es
+  `tenant|clase|objectId|campo`); `key` y `previousKeys`, 64 hex. `envelope.open` responde `sealed: false` cuando lo
+  que recibe no es un sobre y lo devuelve tal cual: el adaptador lo rechaza. Con `current: false` (lo abrió una de
+  `previousKeys`) el adaptador lo vuelve a sellar con `key`, que es lo que usa el recifrado.
 - No uso `seal`/`open` a secas: no llevan AAD.
-- `blind` es un HMAC-SHA256 truncado a 16 bytes, en base64url. `field` es `Clase.campo`; `value`, la forma canónica
-  del valor (`s:`, `n:`, `b:`, `d:<ISO>`), para que una fecha en ISO y un `Date` den el mismo.
-- Las operaciones de claves van por `callAsync` (pueden ir a un keyring remoto); `envelope.*` por `call`.
-- `dek.destroy` es la única opcional: si `info().operations` la anuncia, el proveedor tiene `destroyTenant`; si no,
-  la destrucción de claves de un cliente se queda en Zenith. Lo que syncbin debe hacer con ella: destruir lo que el
-  keyring guarda solo para ese `tenant` (una clave maestra por cliente y la clave de sus índices ciegos), de modo que
-  un `wrapped` de ese cliente ya no se desenvuelva. Con una sola clave maestra para todos, no hay nada que destruir y
-  no debería anunciarla. Según syncbin (en diseño, sin publicar), solo la anuncia con un keyring configurado.
-- `keyring` es `fieldEncryption.keyring` tal cual (`{provider, ref, …}`): Zenith no lo interpreta, y solo viaja en
-  `dek.destroy`; el resto de llamadas no cambia. Su forma la fijará una versión posterior del adaptador.
-- `pendingUntil` llega cuando el keyring solo programa el borrado (un KMS de nube tarda de 7 a 30 días): hasta esa
-  fecha la clave existe. Va en la respuesta de la ruta y en la línea de auditoría (`zenith.keyring_pending_until`).
-- Tras `dek.destroy`, `dek.unwrap` de ese tenant falla con código `invalid` y «tenant key destroyed». El adaptador lo
-  convierte en `TenantKeyDestroyedError` y `revealRow` lo lee como un tenant destruido: `null`, no el error 1.
+- Las operaciones de claves van por `callAsync`; `envelope.*` por `call`.
 
 La carga abre las dos funciones (de `libDir`, `$SYNCBIN_LIB_DIR` o, con `installed`, del manifiesto de syncbin con
-su sha256) y comprueba con `info()` que están las operaciones. Si syncbin renombra algo, cambia solo
-`key-wrap-provider.ts`. Supuesto que debe confirmar syncbin: `key`, `aad`, `plaintext` y `value` van en base64url.
+su sha256) y comprueba con `info()` que están las operaciones, `dek.destroy` incluida. Si syncbin renombra algo,
+cambia solo `key-wrap-provider.ts`.
+
+### Qué hace la biblioteca real que el adaptador no impide
+
+Tras `dek.destroy`, `dek.new` y `blind` para ese tenant crean una KEK nueva. Zenith no los llama para un tenant
+destruido gracias a la lápida (`_TenantKeyShred`); si alguien borra la lápida (una copia restaurada de toda la base),
+una consulta de igualdad crea una KEK nueva que no abre nada viejo. La prueba con la biblioteca real lo recorre.
 
 ## Claves de datos
 
@@ -74,7 +92,8 @@ su sha256) y comprueba con `info()` que están las operaciones. Si syncbin renom
 - La primera clave de un tenant se crea al primer uso. Dos instancias a la vez chocan en el `objectId` (E11000 en
   MongoDB) y la segunda usa la de la primera.
 - Desenvueltas, en un mapa con TTL (`cacheTtlSeconds`, 5 min por defecto) y un máximo de 1000; al salir, `fill(0)`. La
-  clave viaja al engine-vault en base64url en cada sellado: esa copia en texto no se puede poner a cero.
+  clave viaja al engine-vault en hex en cada sellado, y el valor en claro como texto: esas copias en cadenas de
+  JavaScript no se pueden poner a cero.
 - La generación activa de un tenant se recuerda 30 s: tras una rotación en otra instancia, se sigue sellando con la
   anterior como mucho ese tiempo, y lo sellado sigue abriéndose.
 
@@ -86,8 +105,8 @@ su sha256) y comprueba con `info()` que están las operaciones. Si syncbin renom
    `objectId` fijo hace que una segunda destrucción choque (E11000) y diga `already: true`. No se borra nunca.
 2. Borra cada fila de `_TenantKey` de ese tenant (las busca primero, por páginas de 200, y luego las borra).
 3. Olvida y pone a cero sus claves en memoria y su generación activa.
-4. La pieza llama a `destroyTenant` si el proveedor lo tiene (`keyring: destroyed`, `failed` o `unsupported`) y
-   escribe la línea de auditoría.
+4. La pieza llama a `destroyTenant` (`dek.destroy`; `keyring: destroyed` o `failed`) y escribe la línea de
+   auditoría.
 
 **Que ninguna instancia vuelva a crearle una clave.** `#create` lee la lápida sin memoria antes de pedir `dek.new`, y
 otra vez después de insertar la fila: si la destrucción llegó entre las dos, borra la fila que acaba de crear, pone la
@@ -107,9 +126,10 @@ de igualdad, `rewriteWhere` no calcula MAC para un tenant destruido, así que no
 se salta sus filas; `encryptPage` pone a `null` lo que de ese tenant frenaría una migración (un valor en claro, o uno
 sellado sin índice ciego en un campo que pasa a `searchable`).
 
-**El límite que no puedo cerrar desde aquí.** Una copia de seguridad de `_TenantKey` (o de toda la base) más la clave
-maestra del keyring desenvuelve las claves destruidas. Solo `dek.destroy`, destruyendo una clave por cliente en el
-keyring, alcanza a las copias. Hay una prueba que lo enseña en los dos sentidos.
+**El límite que no puedo cerrar desde aquí.** `dek.destroy` borra la KEK del keyring vivo, no de sus copias: una copia
+del directorio del keyring (`local`) hecha antes, más una de `_TenantKey`, desenvuelve las claves destruidas. Por eso
+la guía de uso pide dejar ese directorio fuera de las copias generales o con retención corta. Una copia de
+`_TenantKey` sola ya no abre nada (lo prueban el doble y la biblioteca real).
 
 ## El ajuste de LiveQuery
 
@@ -159,12 +179,13 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
 
 ## Lo que no he comprobado
 
-- Las funciones reales del engine-vault (no publicadas): solo el doble de pruebas y una prueba del adaptador con
-  funciones falsas que comprueba nombres y argumentos.
+- La biblioteca real solo en linux/amd64, con el keyring `local` y MongoDB
+  (`tests/integration/field-encryption-engine-vault.test.ts`, que se omite sin `SYNCBIN_LIB_DIR` o sin
+  `ZENITH_TEST_MONGO_URI`). El CI no la descarga: allí solo corre el doble.
 - ScyllaDB: sin prueba; su `INSERT` sobrescribe, así que la carrera de la primera clave no está protegida.
 - `_User`: no admite campos sensibles; engine-auth y el perfil leen `_User` por campos.
-- `dek.destroy` contra un keyring real: ninguno publicado lo ofrece; solo el doble de pruebas y el adaptador con
-  funciones falsas.
+- `immediate: false`: ningún keyring publicado lo responde; solo el doble de pruebas.
+- Varias instancias sobre un mismo directorio `local` compartido por red.
 - Una suscripción de LiveQuery hecha con `any` no se revisa al pasar a `equality`: sigue hasta que el cliente la
   renueve.
 - La destrucción de claves y el ajuste de LiveQuery sobre ScyllaDB: sin prueba (sí sobre MongoDB real).

@@ -123,7 +123,7 @@ La master key solo se acepta desde localhost.
 
 Destruye las claves de datos de un tenant (RGPD art. 17)
 
-Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y, si el keyring ofrece `dek.destroy`, destruye sus claves en el keyring. Sus campos sensibles se leen como null.
+Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y destruye su clave de cifrado de claves en el keyring (`dek.destroy`). Sus campos sensibles se leen como null.
 
 **Cuerpo** (`application/json`)
 

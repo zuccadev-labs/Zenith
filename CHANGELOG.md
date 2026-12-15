@@ -54,6 +54,19 @@
 
 ### Changed
 
+- fieldEncryption follows the published engine-vault contract (`vault_keywrap` 0.2.0,
+  `vault` 1.2.0). `fieldEncryption.keyring` (`{provider, ref}`, e.g. `{provider: "local",
+  ref: "<dir>"}`) is now required and validated, and every key operation names it; the
+  boot fails without it or when `vault_keywrap` lacks `dek.destroy`. A keyring or config
+  carrying `key`/`keyPath` is refused: Zenith never holds a master key. Data keys are
+  64 hex, wrapped keys `zwrap:v2:…`, and `envelope.seal/open` take UTF-8 `aad` and
+  `plaintext`; a value opened with a previous key is resealed by the adapter. `blind`
+  refuses `|` in the tenant or field, and an `appId` with `|` is refused when the piece
+  is on. `KeyWrapProvider.destroyTenant` is required; a shred answers `keyring:
+  "destroyed"` or `"failed"` and, when the keyring only schedules it,
+  `keyringImmediate: false` (audited as `zenith.keyring_immediate`) instead of
+  `pendingUntil`. `GET /field-encryption/status` reports `keyring` (the provider) instead
+  of `keyringDestroys`.
 - `/schemas` refuses (119) turning a populated field sensitive or back, and deleting a
   populated sensitive column; `zen fields encrypt` migrates it instead.
 - `compliance`'s `encryptPII` uses the fieldEncryption piece when it is on: PII fields that

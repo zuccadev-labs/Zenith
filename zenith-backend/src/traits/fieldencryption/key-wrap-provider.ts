@@ -1,43 +1,43 @@
 /**
  * @module @zenith/traits/fieldencryption/key-wrap-provider
  *
- * The one place that knows the contract with syncbin's engine-vault. Zenith does no cryptography of its own for
- * sensitive fields: data keys, key wrapping, envelope sealing and blind indexes are operations of two native
- * features loaded over FFI (`@zuccadev-labs/syncbin-ffi`), JSON in and out, binary values as base64url:
+ * The one place that knows the contract with syncbin's engine-vault (vault_keywrap 0.2.0, vault 1.2.0). Zenith does
+ * no cryptography of its own for sensitive fields: data keys, key wrapping, envelope sealing and blind indexes are
+ * operations of two native features loaded over FFI (`@zuccadev-labs/syncbin-ffi`), JSON in and out:
  *
- * | Feature         | Operation        | Arguments                                   | Result                          |
- * | --------------- | ---------------- | ------------------------------------------- | ------------------------------- |
- * | `vault_keywrap` | `dek.new`        | `{tenant}`                                  | `{kid, alg, wrapped, dek}`      |
- * | `vault_keywrap` | `dek.unwrap`     | `{tenant, wrapped}`                         | `{dek, kid, current}`           |
- * | `vault_keywrap` | `dek.rewrap`     | `{tenant, wrapped}`                         | `{wrapped, kid}`                |
- * | `vault_keywrap` | `blind`          | `{tenant, field, value, purpose: "zenith"}` | `{mac}`                         |
- * | `vault_keywrap` | `dek.destroy`    | `{tenant, keyring?}` (optional operation)   | `{destroyed, kid, pendingUntil?}` |
- * | `vault`         | `envelope.seal`  | `{key, aad, plaintext}`                     | `"zseal:v1:…"`                  |
- * | `vault`         | `envelope.open`  | `{key, previousKeys?, aad, sealed}`         | `{value, sealed, current}`      |
+ * | Feature         | Operation       | Arguments                                            | Result                        |
+ * | --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
+ * | `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`    |
+ * | `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`         |
+ * | `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`              |
+ * | `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
+ * | `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
+ * | `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
+ * | `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`                  | `{value, sealed, current}`    |
  *
- * `kid` and `alg` of a data key name the key-encryption key that wraps it (`aes256gcm-wrap`, or `x25519-mlkem768`,
- * whose private half never leaves the keyring); `current: false` means that key was rotated and the data key must be
- * rewrapped. Which keyring holds the key-encryption key (Vault, a cloud KMS…) is syncbin's `keyring_*` connectors'
- * business, configured on the syncbin side. `envelope.open` with `previousKeys` opens a value sealed under any of
- * them and answers it sealed again under `key` (`current: false`).
- *
- * `dek.destroy` is optional (in `info().operations` only when a keyring is configured): it destroys what the keyring
- * keeps for one tenant (a per-tenant key-encryption key, its blind-index key), so a backup of `_TenantKey` can no
- * longer be unwrapped. `pendingUntil` says the keyring only scheduled it (a cloud KMS waits 7 to 30 days). Afterwards
- * `dek.unwrap` for that tenant fails with code `invalid`, "tenant key destroyed": {@link TenantKeyDestroyedError}.
- * `keyring` is passed as configured (`fieldEncryption.keyring`), opaque to Zenith. Without the operation, the wrapped
- * data keys of a shredded tenant that survive in a backup still open with the master key.
+ * - `keyring` is `fieldEncryption.keyring` (`{provider, ref}`; `local` keeps the tenant keys in the directory `ref`).
+ *   It is the only way Zenith names its keys: no master key (`key`, `keyPath`) ever goes through Zenith.
+ * - `kid` is the tenant's key-encryption key, created by the keyring on first use; `wrapped` is `zwrap:v2:…`; `dek`
+ *   is 64 hex characters, the `key` of `envelope.seal/open`. `current: false` means: rewrap it (`dek.rewrap`).
+ * - `dek.destroy` destroys the tenant's key-encryption key, and with it the key of its blind indexes (derived from
+ *   it), so a backup of `_TenantKey` no longer unwraps. Afterwards `dek.unwrap` fails with code `invalid`, "tenant key
+ *   destroyed (<kid>)": {@link TenantKeyDestroyedError}. It is idempotent (`kid: null` when there was none).
+ *   `immediate: false` would mean the keyring only scheduled it.
+ * - `blind` is a 16-byte MAC in base64url (22 characters); `tenant`, `field` and `purpose` cannot contain `|`.
+ * - `aad`, `plaintext` and `value` are UTF-8 text (Zenith seals JSON); `key` and `previousKeys` are 64 hex
+ *   characters. `envelope.open` answers `sealed: false` for a value that was not an envelope (refused here) and
+ *   `current: false` when one of `previousKeys` opened it; this adapter then seals it again under `key`.
  *
  * If syncbin renames an operation or a field, this file is the only one that changes.
  */
 import { type Feature, findInstalled, openFeature } from "@zuccadev-labs/syncbin-ffi";
-import { fromBase64Url, sha256Hex, toBase64Url } from "../../core/crypto.ts";
+import { sha256Hex, toHex } from "../../core/crypto.ts";
 
 /** A data key for one tenant, as the keyring issues it: the raw key (only in memory) and its wrapped form. */
 export interface NewDataKey {
   /** The key-encryption key that wraps it. */
   readonly kid: string;
-  /** How it is wrapped: `aes256gcm-wrap` or `x25519-mlkem768`. */
+  /** How it is wrapped (`aes256gcm-wrap`). */
   readonly alg: string;
   /** The wrapped key, opaque: the only form that is stored. */
   readonly wrapped: string;
@@ -49,17 +49,17 @@ export interface NewDataKey {
 export interface UnwrappedDataKey {
   readonly dek: Uint8Array;
   readonly kid: string;
-  /** False when the key-encryption key that wraps it was rotated: rewrap it. */
+  /** False when it is not wrapped the current way: rewrap it. */
   readonly current: boolean;
 }
 
 /** What `dek.destroy` answers. */
 export interface DestroyedTenant {
-  readonly destroyed: boolean;
-  /** The key-encryption key destroyed (an id, never key material). */
-  readonly kid?: string;
-  /** Set when the keyring only scheduled the destruction (ISO date): until then the key still exists. */
-  readonly pendingUntil?: string;
+  readonly destroyed: true;
+  /** The key-encryption key destroyed (an id, never key material); null when the tenant had none (already gone). */
+  readonly kid: string | null;
+  /** False when the keyring only scheduled the destruction: until then the key still exists. */
+  readonly immediate: boolean;
 }
 
 /** `dek.unwrap` of a tenant whose keyring keys were destroyed: its values read as erased, like a shredded tenant's. */
@@ -97,13 +97,13 @@ export interface KeyWrapProvider {
   unwrapDek(tenant: string, wrapped: string): Promise<UnwrappedDataKey>;
   rewrapDek(tenant: string, wrapped: string): Promise<{ wrapped: string; kid: string }>;
   /**
-   * Destroys what the keyring keeps for `tenant` (a per-tenant key-encryption key, its blind-index key): crypto-shredding
-   * that reaches backups of `_TenantKey`. Absent when the keyring does not offer it (`dek.destroy`).
+   * Destroys the tenant's key-encryption key in the keyring (and the blind-index key derived from it):
+   * crypto-shredding that reaches backups of `_TenantKey`.
    */
-  destroyTenant?(tenant: string): Promise<DestroyedTenant>;
+  destroyTenant(tenant: string): Promise<DestroyedTenant>;
   /** A deterministic MAC of `value` (blind index), keyed per tenant by the keyring. */
   blind(tenant: string, field: string, value: string): Promise<string>;
-  /** Seals `plaintext` under `key`, bound to `aad`: a `zseal:v1:` string. */
+  /** Seals `plaintext` (UTF-8) under `key`, bound to `aad` (UTF-8): a `zseal:v1:` string. */
   seal(key: Uint8Array, aad: Uint8Array, plaintext: Uint8Array): Promise<string>;
   /** Opens a sealed value; fails when the key, the AAD or the value do not match. */
   open(
@@ -114,127 +114,173 @@ export interface KeyWrapProvider {
   ): Promise<OpenedValue>;
 }
 
-/** The feature that issues, wraps and unwraps data keys and computes blind indexes. */
+/**
+ * Where the keyring keeps the tenants' key-encryption keys: `fieldEncryption.keyring`. `local` is a directory
+ * (`ref`) created 0700, with `master.key` (0600) created on first use, or the master in `$SYNCBIN_KEYRING_MASTER`
+ * (64 hex) of the server's environment. A reference, never key material.
+ */
+export interface KeyringRef {
+  readonly provider: string;
+  readonly ref: string;
+  readonly [option: string]: unknown;
+}
+
+/** Fields that would carry a master key: Zenith never holds or passes one. */
+const MASTER_FIELDS = ["key", "keyPath", "previousKeys", "previousKeyPaths", "master", "masterKey"];
+
+/** `fieldEncryption.keyring`, checked: throws, with the reason, when it is missing or malformed. */
+export function keyringOf(v: unknown): KeyringRef {
+  const hint =
+    'set fieldEncryption.keyring, e.g. { provider: "local", ref: "/var/lib/zenith/keyring" }';
+  if (v === undefined || v === null) throw new Error(`fieldEncryption: no keyring: ${hint}.`);
+  if (typeof v !== "object" || Array.isArray(v)) {
+    throw new Error(`fieldEncryption.keyring must be an object: ${hint}.`);
+  }
+  const k = v as Record<string, unknown>;
+  if (typeof k.provider !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(k.provider)) {
+    throw new Error(`fieldEncryption.keyring.provider must name a keyring provider: ${hint}.`);
+  }
+  if (typeof k.ref !== "string" || !k.ref.trim()) {
+    throw new Error(`fieldEncryption.keyring.ref must say where the keyring is: ${hint}.`);
+  }
+  const master = MASTER_FIELDS.filter((f) => f in k);
+  if (master.length) {
+    throw new Error(
+      `fieldEncryption.keyring cannot carry ${
+        master.join(", ")
+      }: Zenith never holds a master key ` +
+        `(the keyring keeps it; for local, in its directory or $SYNCBIN_KEYRING_MASTER).`,
+    );
+  }
+  return k as KeyringRef;
+}
+
+/** The feature that issues, wraps and unwraps data keys, destroys tenant keys and computes blind indexes. */
 export const KEYWRAP_FEATURE = "vault_keywrap";
 /** The feature that seals and opens values. */
 export const VAULT_FEATURE = "vault";
 /** `purpose` of every blind index Zenith asks for: separates them from other users of the same keyring. */
 export const BLIND_PURPOSE = "zenith";
 
-/** The optional operation of `vault_keywrap` that destroys a tenant's keys in the keyring. */
+/** The operation of `vault_keywrap` that destroys a tenant's keys in the keyring. */
 export const DESTROY_OPERATION = "dek.destroy";
 
-/** The operations each feature must offer, as its `info` lists them. */
+/** The operations each feature must offer, as its `info` lists them: without one, the boot stops. */
 export const REQUIRED_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
-  [KEYWRAP_FEATURE]: ["dek.new", "dek.unwrap", "dek.rewrap", "blind"],
+  [KEYWRAP_FEATURE]: ["dek.new", "dek.unwrap", "dek.rewrap", DESTROY_OPERATION, "blind"],
   [VAULT_FEATURE]: ["envelope.seal", "envelope.open"],
 };
 
 /** The part of a loaded feature this adapter uses (a `Feature` of syncbin-ffi, or a stand-in in tests). */
 export type FeatureCalls = Pick<Feature, "call" | "callAsync">;
 
-const b64 = (bytes: Uint8Array) => toBase64Url(bytes);
+const enc = new TextEncoder();
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
 const str = (v: unknown, what: string): string => {
   if (typeof v !== "string" || !v) throw new Error(`engine-vault answered without ${what}`);
   return v;
 };
+const HEX_KEY = /^[0-9a-f]{64}$/;
+/** A 32-byte key from its 64 hex characters. */
+const keyBytes = (v: unknown, what: string): Uint8Array => {
+  const hex = str(v, what);
+  if (!HEX_KEY.test(hex)) throw new Error(`engine-vault answered a malformed ${what}`);
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+/** `blind` refuses `|` in these: say which one, before the call. */
+const noPipe = (v: string, what: string) => {
+  if (v.includes("|")) {
+    throw new Error(`fieldEncryption: a blind index ${what} cannot contain "|" (${what}: ${v})`);
+  }
+};
+const destroyedOr = (e: unknown): never => {
+  if (isTenantKeyDestroyed(e)) throw new TenantKeyDestroyedError();
+  throw e;
+};
 
-/**
- * The provider over two loaded features: `vault_keywrap` and `vault`. `destroy` says whether `vault_keywrap` offers
- * `dek.destroy` (its `info().operations`); only then has the provider `destroyTenant`.
- */
+/** The provider over two loaded features, `vault_keywrap` and `vault`, and the keyring every key call names. */
 export function syncbinKeyWrapProvider(
-  features: {
-    keywrap: FeatureCalls;
-    vault: FeatureCalls;
-    destroy?: boolean;
-    /** `keyring` of `dek.destroy`, as configured: opaque here (its shape is syncbin's). */
-    keyring?: unknown;
-  },
+  features: { keywrap: FeatureCalls; vault: FeatureCalls; keyring: KeyringRef },
 ): KeyWrapProvider {
   const { keywrap, vault } = features;
-  const destroy = features.destroy === true
-    ? {
-      async destroyTenant(tenant: string): Promise<DestroyedTenant> {
-        const r = await keywrap.callAsync<Record<string, unknown>>(DESTROY_OPERATION, {
-          tenant,
-          ...(features.keyring !== undefined ? { keyring: features.keyring } : {}),
-        });
-        if (r?.destroyed !== true) throw new Error("engine-vault did not destroy the tenant key");
-        return {
-          destroyed: true,
-          ...(typeof r.kid === "string" ? { kid: r.kid } : {}),
-          ...(typeof r.pendingUntil === "string" ? { pendingUntil: r.pendingUntil } : {}),
-        };
-      },
-    }
-    : {};
+  const keyring = keyringOf(features.keyring);
+  // Key operations may reach a remote keyring: off the event loop.
+  const kw = (op: string, args: Record<string, unknown>) =>
+    keywrap.callAsync<Record<string, unknown>>(op, { ...args, keyring });
+  // Pure computation in memory: a synchronous call is cheaper than a trip to the worker pool.
+  const sealWith = (key: string, aad: string, plaintext: string): string =>
+    str(vault.call<unknown>("envelope.seal", { key, aad, plaintext }), "the sealed value");
+
   return {
     name: "syncbin engine-vault",
-    ...destroy,
     async newDek(tenant) {
-      // Key operations may reach a remote keyring (Vault, a KMS): off the event loop.
-      const r = await keywrap.callAsync<Record<string, unknown>>("dek.new", { tenant });
+      const r = await kw("dek.new", { tenant });
       return {
         kid: str(r?.kid, "kid"),
         alg: str(r?.alg, "alg"),
         wrapped: str(r?.wrapped, "wrapped"),
-        dek: fromBase64Url(str(r?.dek, "dek")),
+        dek: keyBytes(r?.dek, "dek"),
       };
     },
     async unwrapDek(tenant, wrapped) {
-      let r: Record<string, unknown>;
-      try {
-        r = await keywrap.callAsync<Record<string, unknown>>("dek.unwrap", { tenant, wrapped });
-      } catch (e) {
-        if (isTenantKeyDestroyed(e)) throw new TenantKeyDestroyedError();
-        throw e;
-      }
+      const r = await kw("dek.unwrap", { tenant, wrapped }).catch(destroyedOr);
       return {
-        dek: fromBase64Url(str(r?.dek, "dek")),
+        dek: keyBytes(r?.dek, "dek"),
         kid: str(r?.kid, "kid"),
         current: r?.current !== false,
       };
     },
     async rewrapDek(tenant, wrapped) {
-      const r = await keywrap.callAsync<Record<string, unknown>>("dek.rewrap", { tenant, wrapped });
+      const r = await kw("dek.rewrap", { tenant, wrapped }).catch(destroyedOr);
       return { wrapped: str(r?.wrapped, "wrapped"), kid: str(r?.kid, "kid") };
     },
+    async destroyTenant(tenant) {
+      const r = await kw(DESTROY_OPERATION, { tenant });
+      if (r?.destroyed !== true) throw new Error("engine-vault did not destroy the tenant key");
+      return {
+        destroyed: true,
+        kid: typeof r.kid === "string" ? r.kid : null,
+        immediate: r.immediate !== false,
+      };
+    },
     async blind(tenant, field, value) {
-      const r = await keywrap.callAsync<Record<string, unknown>>("blind", {
-        tenant,
-        field,
-        value,
-        purpose: BLIND_PURPOSE,
-      });
+      noPipe(tenant, "tenant");
+      noPipe(field, "field");
+      const r = await kw("blind", { tenant, field, value, purpose: BLIND_PURPOSE });
       return str(r?.mac, "mac");
     },
-    seal(key, aad, plaintext) {
-      // Pure computation in memory: a synchronous call is cheaper than a trip to the worker pool.
-      const sealed = vault.call<unknown>("envelope.seal", {
-        key: b64(key),
-        aad: b64(aad),
-        plaintext: b64(plaintext),
-      });
-      return Promise.resolve(str(sealed, "the sealed value"));
+    // async: a failure is a rejection, never a synchronous throw.
+    // deno-lint-ignore require-await
+    async seal(key, aad, plaintext) {
+      return sealWith(toHex(key), utf8.decode(aad), utf8.decode(plaintext));
     },
-    open(key, aad, sealed, previousKeys) {
+    // deno-lint-ignore require-await
+    async open(key, aad, sealed, previousKeys) {
+      const hexKey = toHex(key);
+      const text = utf8.decode(aad);
       const r = vault.call<Record<string, unknown>>("envelope.open", {
-        key: b64(key),
-        ...(previousKeys?.length ? { previousKeys: previousKeys.map(b64) } : {}),
-        aad: b64(aad),
+        key: hexKey,
+        ...(previousKeys?.length ? { previousKeys: previousKeys.map((k) => toHex(k)) } : {}),
+        aad: text,
         sealed,
       });
-      return Promise.resolve({
-        value: fromBase64Url(str(r?.value, "value")),
-        sealed: str(r?.sealed, "sealed"),
-        current: r?.current !== false,
-      });
+      // engine-vault hands back a value that is not an envelope as it is: here that is never a sealed value.
+      if (r?.sealed !== true) throw new Error("engine-vault: not a sealed value");
+      if (typeof r.value !== "string") throw new Error("engine-vault answered without value");
+      const current = r.current !== false;
+      return {
+        value: enc.encode(r.value),
+        sealed: current ? sealed : sealWith(hexKey, text, r.value),
+        current,
+      };
     },
   };
 }
 
-/** Where the features are loaded from. */
+/** Where the features are loaded from, and the keyring. */
 export interface KeyWrapLoadOptions {
   /** Directory holding `libzutool_vault_keywrap` and `libzutool_vault` (default `$SYNCBIN_LIB_DIR`). */
   readonly libDir?: string;
@@ -243,15 +289,12 @@ export interface KeyWrapLoadOptions {
    * library checked against the sha256 its manifest pins. `true` takes the first engine that ships each feature.
    */
   readonly installed?: boolean | { readonly engine?: string; readonly enginesDir?: string };
-  /** The keyring `dek.destroy` acts on, passed through as it is (its shape is syncbin's). */
+  /** The keyring every key operation names (required). */
   readonly keyring?: unknown;
 }
 
 /** Opens one feature and checks that it offers the operations this adapter calls. */
-async function loadFeature(
-  id: string,
-  opts: KeyWrapLoadOptions,
-): Promise<{ feature: Feature; offered: Set<string> }> {
+async function loadFeature(id: string, opts: KeyWrapLoadOptions): Promise<Feature> {
   let feature: Feature;
   if (opts.installed) {
     const where = typeof opts.installed === "object" ? opts.installed : {};
@@ -270,25 +313,22 @@ async function loadFeature(
     feature.close();
     throw new Error(`feature ${id} lacks ${missing.join(", ")}: update syncbin's engine-vault`);
   }
-  return { feature, offered };
+  return feature;
 }
 
 /**
- * The provider over the installed features. Throws, with the reason, when either library is missing, does not
- * match its manifest or lacks an operation: the boot stops instead of storing sensitive fields in plaintext.
+ * The provider over the installed features. Throws, with the reason, when the keyring is missing, either library
+ * is missing, does not match its manifest or lacks an operation (`dek.destroy` included): the boot stops instead of
+ * storing sensitive fields in plaintext.
  */
 export async function loadSyncbinKeyWrapProvider(
   opts: KeyWrapLoadOptions = {},
 ): Promise<KeyWrapProvider> {
+  const keyring = keyringOf(opts.keyring);
   try {
     const keywrap = await loadFeature(KEYWRAP_FEATURE, opts);
     const vault = await loadFeature(VAULT_FEATURE, opts);
-    return syncbinKeyWrapProvider({
-      keywrap: keywrap.feature,
-      vault: vault.feature,
-      destroy: keywrap.offered.has(DESTROY_OPERATION),
-      ...(opts.keyring !== undefined ? { keyring: opts.keyring } : {}),
-    });
+    return syncbinKeyWrapProvider({ keywrap, vault, keyring });
   } catch (e) {
     throw new Error(
       `fieldEncryption: cannot load syncbin's engine-vault features (${KEYWRAP_FEATURE}, ${VAULT_FEATURE}): ` +

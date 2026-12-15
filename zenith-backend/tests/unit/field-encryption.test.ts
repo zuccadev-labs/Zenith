@@ -23,13 +23,15 @@ import {
 import { defineSchema } from "../../src/core/cloud-schema.ts";
 import {
   BLIND_PURPOSE,
+  KEYWRAP_FEATURE,
+  REQUIRED_OPERATIONS,
   syncbinKeyWrapProvider,
   TenantKeyDestroyedError,
 } from "../../src/traits/fieldencryption/key-wrap-provider.ts";
 import { fieldEncryptionBootChecks } from "../../src/traits/fieldencryption/boot.ts";
 import { codecFanout, type LiveQueryEvent } from "../../src/traits/realtime/fanout.ts";
 import { ZenithError } from "../../src/core/errors.ts";
-import { keyWrapDouble } from "./_keywrap_double.ts";
+import { keyWrapDouble, TEST_KEYRING } from "./_keywrap_double.ts";
 
 type Doc = Record<string, any>;
 
@@ -161,17 +163,21 @@ const OPEN = {
 };
 
 async function setup(
-  opts: { production?: boolean; destroy?: boolean; pendingUntil?: string; config?: Doc } = {},
+  opts: { production?: boolean; immediate?: boolean; config?: Doc } = {},
 ) {
   const raw = memoryAdapter();
-  const provider = keyWrapDouble({ destroy: opts.destroy, pendingUntil: opts.pendingUntil });
+  const provider = keyWrapDouble({ immediate: opts.immediate });
   const traits: Doc = {};
   let adapter: Doc = raw;
   traits.db = createDb(() => adapter as never);
   traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
   const fe = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
   traits["field-encryption"] = fe;
-  fe.configure({ appId: "app", production: opts.production, config: opts.config });
+  fe.configure({
+    appId: "app",
+    production: opts.production,
+    config: { keyring: TEST_KEYRING, ...opts.config },
+  });
   fe.useProvider(provider);
   await fe.load();
   adapter = fe.wrapAdapter(raw);
@@ -368,7 +374,7 @@ Deno.test("_TenantKey and _FieldEncryptionState never leave the adapter", async 
   await crud.createObject("Patient", { ssn: "1" }, ana);
   assertEquals(raw.rows[TENANT_KEY_CLASS].length, 1);
   const key = raw.rows[TENANT_KEY_CLASS][0];
-  assert(key.wrapped.startsWith("v1."), "stored wrapped");
+  assert(key.wrapped.startsWith("zwrap:v2:aes256gcm-wrap:"), "stored wrapped");
   assertEquals(key.dek, undefined, "never the raw key");
   const db = adapter() as any;
   assertEquals(await db.find(TENANT_KEY_CLASS, {}), []);
@@ -404,12 +410,17 @@ Deno.test("rotation: a rotated key-encryption key rewraps the data key; a new da
   const { raw, crud, fe, provider } = await setup();
   const o = await crud.createObject("Patient", { ssn: "1", notes: "keep me" }, ana);
   const firstKid = raw.rows.Patient[0].ssn.kid;
+  const firstWrap = raw.rows[TENANT_KEY_CLASS][0].wrapped.split(":")[3];
 
   provider.rotateKek();
   fe.crypto().keys.close(); // forget the unwrapped key, as after its TTL
   assertEquals((await crud.getObject("Patient", o.objectId, {}, ana)).notes, "keep me");
   assertEquals(provider.calls["dek.rewrap"], 1);
-  assert(raw.rows[TENANT_KEY_CLASS][0].wrapped.startsWith("v2."), "rewrapped under the new KEK");
+  assertNotEquals(
+    raw.rows[TENANT_KEY_CLASS][0].wrapped.split(":")[3],
+    firstWrap,
+    "rewrapped under the new KEK",
+  );
   assertEquals((await fe.rewrap()).total, 1);
 
   const { kid } = await fe.rotate({});
@@ -515,11 +526,15 @@ Deno.test("boot: a sensitive field without the piece stops it", async () => {
 
 Deno.test("production refuses the test double; a missing library stops load()", async () => {
   const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
-  fe.configure({ appId: "app", production: true });
+  fe.configure({ appId: "app", production: true, config: { keyring: TEST_KEYRING } });
   assertThrows(() => fe.useProvider(keyWrapDouble()), Error, "production");
   const empty = await Deno.makeTempDir();
   try {
-    fe.configure({ appId: "app", production: true, config: { libDir: empty } });
+    fe.configure({
+      appId: "app",
+      production: true,
+      config: { libDir: empty, keyring: TEST_KEYRING },
+    });
     await assertRejects(() => fe.load(), Error, "vault_keywrap");
   } finally {
     await Deno.remove(empty, { recursive: true });
@@ -574,7 +589,7 @@ Deno.test("blind index canonical forms", () => {
   assertThrows(() => canonical({ a: 1 }), ZenithError);
 });
 
-Deno.test("the syncbin adapter speaks the agreed contract", async () => {
+Deno.test("the syncbin adapter speaks engine-vault 0.2.0's contract", async () => {
   const sent: Array<[string, Doc]> = [];
   const feature = (answers: Record<string, unknown>) => ({
     call: <T>(op: string, args: unknown) => {
@@ -586,49 +601,82 @@ Deno.test("the syncbin adapter speaks the agreed contract", async () => {
       return Promise.resolve(answers[op] as T);
     },
   });
+  const dekHex = "01".repeat(32);
+  const keyring = { provider: "local", ref: "/var/lib/zenith/keyring" };
   const p = syncbinKeyWrapProvider({
     keywrap: feature({
-      "dek.new": { kid: "k1", alg: "x25519-mlkem768", wrapped: "W", dek: "AQID" },
-      "dek.unwrap": { dek: "AQID", kid: "k1", current: false },
-      "dek.rewrap": { wrapped: "W2", kid: "k2" },
+      "dek.new": { kid: "k1", alg: "aes256gcm-wrap", wrapped: "zwrap:v2:W", dek: dekHex },
+      "dek.unwrap": { dek: dekHex, kid: "k1", current: false },
+      "dek.rewrap": { wrapped: "zwrap:v2:W2", kid: "k2" },
+      "dek.destroy": { destroyed: true, kid: null, immediate: true },
       "blind": { mac: "M" },
     }) as never,
     vault: feature({
-      "envelope.seal": "zseal:v1:abc",
-      "envelope.open": { value: "aGk", sealed: "zseal:v1:abc", current: true },
+      "envelope.seal": "zseal:v1:new",
+      "envelope.open": { value: "hi", sealed: true, current: false },
     }) as never,
+    keyring,
   });
   const fresh = await p.newDek("app");
-  assertEquals([fresh.alg, [...fresh.dek]], ["x25519-mlkem768", [1, 2, 3]]);
-  assertEquals((await p.unwrapDek("app", "W")).current, false);
-  assertEquals(await p.rewrapDek("app", "W"), { wrapped: "W2", kid: "k2" });
+  assertEquals([fresh.alg, fresh.dek.length, fresh.dek[0]], ["aes256gcm-wrap", 32, 1]);
+  assertEquals((await p.unwrapDek("app", "zwrap:v2:W")).current, false);
+  assertEquals(await p.rewrapDek("app", "zwrap:v2:W"), { wrapped: "zwrap:v2:W2", kid: "k2" });
+  assertEquals(await p.destroyTenant("app/acme"), { destroyed: true, kid: null, immediate: true });
   assertEquals(await p.blind("app", "Patient.ssn", "s:1"), "M");
-  const key = new Uint8Array([1, 2, 3]);
-  assertEquals(await p.seal(key, new Uint8Array([4]), new Uint8Array([104, 105])), "zseal:v1:abc");
-  const opened = await p.open(key, new Uint8Array([4]), "zseal:v1:abc", [new Uint8Array([9])]);
+  const key = new Uint8Array(32).fill(0xab);
+  const aad = new TextEncoder().encode("app|Patient|id|ssn");
+  assertEquals(await p.seal(key, aad, new TextEncoder().encode('"hi"')), "zseal:v1:new");
+  const opened = await p.open(key, aad, "zseal:v1:old", [new Uint8Array(32).fill(0xcd)]);
   assertEquals(new TextDecoder().decode(opened.value), "hi");
-  const byOp = Object.fromEntries(sent);
-  assertEquals(byOp["blind"], {
+  // Opened with a previous key: sealed again under `key` by the adapter.
+  assertEquals([opened.current, opened.sealed], [false, "zseal:v1:new"]);
+  const byOp = (op: string) => sent.filter(([o]) => o === op).map(([, a]) => a);
+  // Every key operation names the keyring; none carries a master key.
+  for (const op of ["dek.new", "dek.unwrap", "dek.rewrap", "dek.destroy", "blind"]) {
+    assertEquals(byOp(op)[0].keyring, keyring, op);
+    assert(!("key" in byOp(op)[0]) && !("keyPath" in byOp(op)[0]), op);
+  }
+  assertEquals(byOp("blind")[0], {
     tenant: "app",
     field: "Patient.ssn",
     value: "s:1",
     purpose: BLIND_PURPOSE,
+    keyring,
   });
-  assertEquals(byOp["dek.new"], { tenant: "app" });
-  assertEquals(byOp["envelope.seal"], { key: "AQID", aad: "BA", plaintext: "aGk" });
-  assertEquals(byOp["envelope.open"], {
-    key: "AQID",
-    previousKeys: ["CQ"],
-    aad: "BA",
-    sealed: "zseal:v1:abc",
+  assertEquals(byOp("dek.new")[0], { tenant: "app", keyring });
+  // aad and plaintext as UTF-8 text, keys as 64 hex.
+  assertEquals(byOp("envelope.seal")[0], {
+    key: "ab".repeat(32),
+    aad: "app|Patient|id|ssn",
+    plaintext: '"hi"',
   });
+  assertEquals(byOp("envelope.open")[0], {
+    key: "ab".repeat(32),
+    previousKeys: ["cd".repeat(32)],
+    aad: "app|Patient|id|ssn",
+    sealed: "zseal:v1:old",
+  });
+  // A value that is not an envelope is refused, not handed back as plaintext.
+  const plain = syncbinKeyWrapProvider({
+    keywrap: feature({}) as never,
+    vault: feature({ "envelope.open": { value: "x", sealed: false, current: true } }) as never,
+    keyring,
+  });
+  await assertRejects(() => plain.open(key, aad, "x"), Error, "not a sealed value");
+  // A malformed data key is refused.
+  const short = syncbinKeyWrapProvider({
+    keywrap: feature({ "dek.new": { kid: "k", alg: "a", wrapped: "w", dek: "AQID" } }) as never,
+    vault: feature({}) as never,
+    keyring,
+  });
+  await assertRejects(() => short.newDek("app"), Error, "malformed dek");
 });
 
 // ─── Crypto-shredding ─────────────────────────────────────────────────────────
 
 /** `Chart` is tenant-scoped: each customer's rows are sealed under its own data keys. */
 async function tenantSetup(
-  opts: { destroy?: boolean; pendingUntil?: string; config?: Doc } = {},
+  opts: { immediate?: boolean; config?: Doc } = {},
 ) {
   defineSchema("Chart", {}, { tenantScoped: true });
   const t = await setup(opts);
@@ -673,7 +721,8 @@ Deno.test("shred: a tenant's keys go, its sensitive values read as null, and it 
   const before = JSON.stringify(raw.rows[TENANT_KEY_CLASS]);
 
   const r = await fe.shred({ tenantId: "acme" }, { actor: "master" });
-  assertEquals([r.tenant, r.deleted, r.already, r.keyring], ["app/acme", 1, false, "unsupported"]);
+  assertEquals([r.tenant, r.deleted, r.already, r.keyring], ["app/acme", 1, false, "destroyed"]);
+  assertEquals(r.keyringKid?.length, 16, "the tenant's KEK id, never key material");
   assertEquals(raw.rows[TENANT_KEY_CLASS].map((k: Doc) => k.tenant), ["app/globex"]);
   assertEquals(raw.rows[SHRED_CLASS].length, 1);
   assert(before.includes("app/acme"));
@@ -757,48 +806,41 @@ Deno.test("shred: a key created while the tenant is being shredded is deleted an
   other.close();
 });
 
-Deno.test("shred: with dek.destroy a backup of _TenantKey no longer opens; without it, it still does", async () => {
-  // Without dek.destroy: restoring the wrapped keys (and dropping the tombstone) brings the data back.
-  {
-    const { raw, fe, db, a } = await tenantSetup();
-    const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
-    assertEquals((await fe.shred({ tenantId: "acme" })).keyring, "unsupported");
-    assertEquals((await fe.status()).keyringDestroys, false);
-    raw.rows[TENANT_KEY_CLASS] = backup;
-    raw.rows[SHRED_CLASS] = [];
-    fe.crypto().keys.close();
-    assertEquals(
-      (await db.findOne("Chart", { where: { objectId: a.objectId } })).ssn,
-      "A-1",
-      "the documented limit: a backup plus the master key still unwrap",
-    );
-  }
-  // With dek.destroy: the keyring's per-tenant key is gone, so the same backup does not unwrap.
-  {
-    const { raw, fe, db, a, g, provider } = await tenantSetup({
-      destroy: true,
-      pendingUntil: "2027-01-14T00:00:00.000Z",
-    });
-    const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
+Deno.test("shred: after dek.destroy a backup of _TenantKey no longer opens", async () => {
+  const { raw, fe, db, a, g, provider } = await tenantSetup();
+  const backup = structuredClone(raw.rows[TENANT_KEY_CLASS]);
+  const r = await fe.shred({ tenantId: "acme" });
+  assertEquals(r.keyring, "destroyed");
+  assertEquals(r.keyringImmediate, undefined, "immediate: only a scheduled destroy says so");
+  assertEquals(provider.calls["dek.destroy"], 1);
+  assertEquals((await fe.status()).keyring, "local");
+  // Restore the wrapped keys and drop the tombstone, as a restored backup would.
+  raw.rows[TENANT_KEY_CLASS] = backup;
+  raw.rows[SHRED_CLASS] = [];
+  fe.crypto().keys.close();
+  // "tenant key destroyed" from the keyring reads as erased, like a shredded tenant; others still open.
+  const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
+  assertEquals([row.ssn, row.notes, row.label], [null, null, "a"]);
+  assertEquals((await db.findOne("Chart", { where: { objectId: g.objectId } })).ssn, "G-1");
+  // The blind key was derived from the destroyed KEK: the old index no longer matches.
+  assertEquals(await db.find("Chart", { where: { tenantId: "acme", ssn: "A-1" } }), []);
+  // A second shred retries dek.destroy (idempotent). The lookup above, without the tombstone, made the keyring
+  // create a new KEK for acme (engine-vault's `blind` does too): this destroy takes that one.
+  assertEquals((await fe.shred({ tenantId: "acme" })).keyring, "destroyed");
+});
+
+Deno.test("shred: a keyring that only schedules the destroy says so in the answer and the audit", async () => {
+  const { fe } = await tenantSetup({ immediate: false });
+  const lines = await logged(async () => {
     const r = await fe.shred({ tenantId: "acme" });
-    assertEquals(
-      [r.keyring, r.keyringKid, r.pendingUntil],
-      ["destroyed", "kek-app/acme", "2027-01-14T00:00:00.000Z"],
-    );
-    assertEquals(provider.calls["dek.destroy"], 1);
-    assertEquals((await fe.status()).keyringDestroys, true);
-    raw.rows[TENANT_KEY_CLASS] = backup;
-    raw.rows[SHRED_CLASS] = [];
-    fe.crypto().keys.close();
-    // "tenant key destroyed" from the keyring reads as erased, like a shredded tenant; others still open.
-    const row = await db.findOne("Chart", { where: { objectId: a.objectId } });
-    assertEquals([row.ssn, row.notes, row.label], [null, null, "a"]);
-    assertEquals((await db.findOne("Chart", { where: { objectId: g.objectId } })).ssn, "G-1");
-  }
+    assertEquals([r.keyring, r.keyringImmediate], ["destroyed", false]);
+  });
+  const line = lines.find((l) => l["event.action"] === "field_encryption.shred");
+  assertEquals(line?.["zenith.keyring_immediate"], false);
 });
 
 Deno.test("shred: one audit line with who, which tenant and when; never key material", async () => {
-  const { raw, fe } = await tenantSetup({ destroy: true });
+  const { raw, fe } = await tenantSetup();
   const wrapped = raw.rows[TENANT_KEY_CLASS].map((k: Doc) => k.wrapped);
   const lines = await logged(() =>
     fe.shred({ tenantId: "acme" }, { actor: "master", clientIp: "127.0.0.1" })
@@ -894,59 +936,76 @@ Deno.test("LiveQuery setting: config gives the first value, a stored one wins, c
   traits.db = createDb(() => raw as never);
   traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
   const other = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
-  other.configure({ appId: "app", config: { liveQueryOnSensitive: "any" } });
+  other.configure({
+    appId: "app",
+    config: { liveQueryOnSensitive: "any", keyring: TEST_KEYRING },
+  });
   other.useProvider(keyWrapDouble());
   await other.load();
   other.wrapAdapter(raw);
   assertEquals((await other.settings()).liveQueryOnSensitive, "equality");
   assertThrows(
-    () => other.configure({ appId: "app", config: { liveQueryOnSensitive: "range" } }),
+    () =>
+      other.configure({
+        appId: "app",
+        config: { liveQueryOnSensitive: "range", keyring: TEST_KEYRING },
+      }),
     Error,
     "liveQueryOnSensitive",
   );
 });
 
-Deno.test("the syncbin adapter calls dek.destroy only when vault_keywrap offers it", async () => {
-  const sent: Array<[string, Doc]> = [];
+Deno.test("the keyring is required, never carries a master key, and blind refuses |", async () => {
   const feature = {
-    call: <T>(op: string, args: unknown) => (sent.push([op, args as Doc]), {} as T),
-    callAsync: <T>(
-      op: string,
-      args: unknown,
-    ) => (sent.push([op, args as Doc]), Promise.resolve({} as T)),
+    call: () => ({}),
+    callAsync: () => Promise.resolve({}),
   };
-  const without = syncbinKeyWrapProvider({ keywrap: feature as never, vault: feature as never });
-  assertEquals(without.destroyTenant, undefined);
-  const keyring = { provider: "vault", ref: "transit/zenith" };
-  const answering = (answer: unknown, fail?: Error) => ({
-    call: feature.call,
-    callAsync: <T>(op: string, args: unknown) => {
-      sent.push([op, args as Doc]);
-      return fail ? Promise.reject(fail) : Promise.resolve(answer as T);
-    },
-  });
-  const withIt = syncbinKeyWrapProvider({
-    keywrap: answering({ destroyed: true, kid: "kek-7", pendingUntil: "2027-01-01" }) as never,
-    vault: feature as never,
-    destroy: true,
-    keyring,
-  });
-  assertEquals(await withIt.destroyTenant!("app/acme"), {
-    destroyed: true,
-    kid: "kek-7",
-    pendingUntil: "2027-01-01",
-  });
-  assertEquals(sent, [["dek.destroy", { tenant: "app/acme", keyring }]]);
-  // dek.unwrap of a destroyed tenant: code invalid, "tenant key destroyed".
-  const gone = syncbinKeyWrapProvider({
-    keywrap: answering(
-      null,
-      Object.assign(new Error("tenant key destroyed"), { code: "invalid" }),
-    ) as never,
-    vault: feature as never,
-  });
-  const err = await gone.unwrapDek("app/acme", "W").catch((e) => e);
-  assert(err instanceof TenantKeyDestroyedError);
-  // Other calls do not carry the keyring.
-  assertEquals(sent.at(-1), ["dek.unwrap", { tenant: "app/acme", wrapped: "W" }]);
+  const make = (keyring: unknown) => () =>
+    syncbinKeyWrapProvider({
+      keywrap: feature as never,
+      vault: feature as never,
+      keyring: keyring as never,
+    });
+  assertThrows(make(undefined), Error, "no keyring");
+  assertThrows(make({ provider: "local" }), Error, "keyring.ref");
+  assertThrows(make({ ref: "/x" }), Error, "keyring.provider");
+  assertThrows(make({ provider: "local", ref: "/x", key: "00".repeat(32) }), Error, "master key");
+  assertThrows(make({ provider: "local", ref: "/x", keyPath: "/k" }), Error, "master key");
+  assertEquals(REQUIRED_OPERATIONS[KEYWRAP_FEATURE].includes("dek.destroy"), true);
+
+  const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
+  assertThrows(() => fe.configure({ appId: "app" }), Error, "no keyring");
+  assertThrows(
+    () => fe.configure({ appId: "app", config: { keyring: TEST_KEYRING, key: "00".repeat(32) } }),
+    Error,
+    "never holds a master key",
+  );
+  assertThrows(
+    () => fe.configure({ appId: "a|b", config: { keyring: TEST_KEYRING } }),
+    Error,
+    '"|"',
+  );
+
+  const p = keyWrapDouble();
+  await assertRejects(() => p.blind("app|x", "Patient.ssn", "s:1"), Error, '"|"');
+  await assertRejects(() => p.blind("app", "Patient|ssn", "s:1"), Error, '"|"');
+  const mac = await p.blind("app", "Patient.ssn", "s:1");
+  assertEquals(mac.length, 22);
+});
+
+Deno.test("dek.unwrap of a destroyed tenant key is TenantKeyDestroyedError", async () => {
+  const p = keyWrapDouble();
+  const fresh = await p.newDek("app/acme");
+  assertEquals(fresh.wrapped.startsWith(`zwrap:v2:aes256gcm-wrap:${fresh.kid}:`), true);
+  assertEquals((await p.unwrapDek("app/acme", fresh.wrapped)).kid, fresh.kid);
+  assertEquals((await p.destroyTenant("app/acme")).kid, fresh.kid);
+  assert(
+    (await p.unwrapDek("app/acme", fresh.wrapped).catch((e) => e)) instanceof
+      TenantKeyDestroyedError,
+  );
+  assert(
+    (await p.rewrapDek("app/acme", fresh.wrapped).catch((e) => e)) instanceof
+      TenantKeyDestroyedError,
+  );
+  assertEquals(await p.destroyTenant("app/acme"), { destroyed: true, kid: null, immediate: true });
 });
