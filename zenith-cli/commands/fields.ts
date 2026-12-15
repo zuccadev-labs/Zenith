@@ -150,9 +150,7 @@ export async function run(
         for (const k of keys) console.log(`  clave ${k.kid}  gen ${k.generation}  ${k.createdAt}`);
         if (!keys.length) console.log("  (no tiene claves guardadas; quedaría marcado igualmente)");
         console.log(
-          s.keyringDestroys
-            ? "El keyring destruiría también sus claves propias (dek.destroy)."
-            : "El keyring no ofrece dek.destroy: una copia de _TenantKey y la clave maestra aún las abrirían.",
+          `El keyring (${s.keyring}) destruiría también su clave de cifrado de claves (dek.destroy).`,
         );
         console.log(
           "Sus campos sensibles se leerán como null y el cliente no podrá tener claves nunca más.",
@@ -170,15 +168,10 @@ export async function run(
           "El keyring no destruyó sus claves (dek.destroy falló): repite el comando para reintentarlo.",
         );
       }
-      if (r.keyring === "destroyed" && r.pendingUntil) {
-        return void console.log(
-          `El keyring solo ha programado el borrado de sus claves: existen hasta ${r.pendingUntil}.`,
-        );
-      }
       return void console.log(
-        r.keyring === "destroyed"
-          ? "El keyring destruyó también sus claves propias."
-          : "El keyring no ofrece dek.destroy: las copias de seguridad de _TenantKey siguen abriéndose con la clave maestra.",
+        r.keyringImmediate === false
+          ? "El keyring solo ha programado el borrado de su clave: hasta entonces sigue existiendo."
+          : "El keyring destruyó también su clave de cifrado de claves.",
       );
     }
     case "config": {

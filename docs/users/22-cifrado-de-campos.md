@@ -11,8 +11,9 @@ de siempre: el formato de cable no cambia. Quien lea la base de datos, una copia
 valor cifrado.
 
 Zenith no hace criptografía propia para esto. El cifrado, las claves y los índices ciegos son funciones nativas del
-engine-vault de syncbin, que Zenith carga por FFI; las claves maestras viven en un keyring (Vault, un KMS…) que
-configuras en syncbin. Así cada parte se actualiza por su cuenta.
+engine-vault de syncbin (`vault_keywrap` 0.2.0 y `vault` 1.2.0), que Zenith carga por FFI. Cada tenant tiene una
+clave de cifrado de claves (KEK) que guarda el keyring de syncbin; Zenith solo le dice dónde está el keyring y nunca
+ve ni pasa una clave maestra.
 
 ## Encender la pieza
 
@@ -28,19 +29,37 @@ export default {
     cacheTtlSeconds: 300, // cuánto vive en memoria una clave de datos desenvuelta (1 a 3600)
     // Valor inicial de lo que admite un where de LiveQuery; el guardado con zen fields config gana.
     liveQueryOnSensitive: "equality",
-    // El keyring sobre el que actúa dek.destroy al destruir un cliente; se pasa tal cual a syncbin.
-    // keyring: { provider: "vault", ref: "…" },
+    // Obligatorio: dónde guarda el keyring la KEK de cada tenant.
+    keyring: { provider: "local", ref: "/var/lib/zenith/keyring" },
   },
 };
 ```
 
-Al arrancar, Zenith abre las dos funciones del engine-vault (`vault_keywrap` y `vault`) y comprueba que tienen las
-operaciones que usa. Si falta la biblioteca o una operación, **el arranque falla** con el motivo: nunca se guarda en
-claro lo que debía ir cifrado. También falla si un esquema (en `_SCHEMA` o en código) tiene campos sensibles y la
-pieza está apagada.
+Al arrancar, Zenith abre las dos funciones del engine-vault y comprueba que tienen las operaciones que usa, también
+`dek.destroy`. **El arranque falla**, con el motivo, si falta `keyring`, si falta la biblioteca o si le falta una
+operación: nunca se guarda en claro lo que debía ir cifrado. También falla si un esquema (en `_SCHEMA` o en código)
+tiene campos sensibles y la pieza está apagada.
 
-Las claves maestras y el proveedor que las guarda (las conexiones `keyring_*` de syncbin: Vault, KMS de la nube…) se
-configuran en syncbin, no en Zenith. Zenith nunca ve una clave maestra.
+### El keyring
+
+`fieldEncryption.keyring` es `{provider, ref}`: una referencia, nunca un secreto. Zenith rechaza un `keyring` (o un
+`fieldEncryption`) que traiga `key` o `keyPath`: la clave maestra no pasa nunca por Zenith.
+
+| `provider` | `ref`         | Dónde está la clave maestra del keyring                                                                                                                                 |
+| ---------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`    | Un directorio | `master.key` (0600) dentro del directorio (0700), creada al primer uso; o, si el servidor tiene `SYNCBIN_KEYRING_MASTER` (64 hex) en su entorno, esa, sin crear archivo |
+
+El proveedor `local` sirve para desarrollo y para un despliegue de un solo nodo: el directorio tiene que estar en
+cada instancia que cifra, y ser el mismo. Los conectores de HashiCorp Vault y de los KMS de nube todavía no están
+disponibles en el engine-vault; un `provider` que no conoce hace fallar la primera operación de claves.
+
+:::caution[Copias del directorio del keyring]
+Una copia de seguridad o una instantánea del directorio del keyring conserva las KEK de cada tenant, también las de
+un cliente destruido: con esa copia y una de `_TenantKey` se vuelven a abrir sus datos. Deja ese directorio fuera de
+las copias generales del servidor, o dale una retención corta y sepárala de las copias de la base de datos.
+:::
+
+Para el keyring `local` todavía no hay rotación de la clave maestra.
 
 ## Marcar un campo
 
@@ -76,8 +95,9 @@ Cada valor sensible se guarda como:
 - **El valor va atado a su sitio:** `tenant|clase|objectId|campo` es el dato asociado (AAD) del sellado. Un valor
   copiado a otra fila, otro campo, otra clase u otro cliente no se abre: la lectura responde 1 y el log dice qué
   clase, campo y objeto, nunca el valor.
-- **Un campo `searchable`** guarda también `_bi_<campo>`: un HMAC-SHA256 del valor, truncado a 16 bytes, con una
-  clave por tenant que guarda el keyring. Es el mismo para valores iguales, por eso permite buscar por igualdad.
+- **Un campo `searchable`** guarda también `_bi_<campo>`: un MAC del valor de 16 bytes (22 caracteres en base64url)
+  con una clave que el keyring deriva de la KEK del tenant. Es el mismo para valores iguales, por eso permite buscar
+  por igualdad.
 - **Ni `{"__type": "Encrypted"}` ni `_bi_*` salen nunca** hacia un cliente: ni por `/classes`, `/batch`, GraphQL,
   LiveQuery, Cloud Code, exportaciones o agregaciones. Un cliente tampoco puede escribirlos (111).
 
@@ -85,8 +105,8 @@ Cada valor sensible se guarda como:
 
 Cada tenant tiene su propia clave de datos (DEK). El tenant es la app; en una clase `tenantScoped`
 ([Cloud Code](./07-cloud-code.md#clases-definidas-en-código)), cada cliente de la pieza `multiTenant` tiene la suya.
-Las claves de datos se guardan **envueltas** por la clave maestra del keyring en `_TenantKey`, una clase que nada por
-encima de la base de datos puede leer ni escribir, tampoco la master key. Desenvueltas, viven en memoria
+Las claves de datos se guardan **envueltas** por la KEK del tenant (`zwrap:v2:…`) en `_TenantKey`, una clase que nada
+por encima de la base de datos puede leer ni escribir, tampoco la master key. Desenvueltas, viven en memoria
 `cacheTtlSeconds` y se sobrescriben con ceros al salir.
 
 ## Consultas
@@ -183,11 +203,14 @@ después.
 
 | Qué rotas                      | Cómo                                                                   | Qué pasa                                                                                                                              |
 | ------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| La clave maestra               | En el keyring (syncbin)                                                | Al cargar una clave de datos envuelta con la anterior, Zenith la reenvuelve con la nueva. `zen fields rewrap` las reenvuelve todas ya |
+| La KEK o la clave maestra      | En el keyring (syncbin)                                                | Al cargar una clave de datos envuelta con la anterior, Zenith la reenvuelve con la nueva. `zen fields rewrap` las reenvuelve todas ya |
 | La clave de datos de un tenant | `zen fields rotate` (la de la app) o `zen fields rotate --tenant acme` | Crea una clave nueva y recifra cada clase con campos sensibles; los valores viejos se leen mientras tanto                             |
 
+El keyring `local` no rota todavía ni la clave maestra ni las KEK: `zen fields rewrap` reenvuelve cada clave de datos
+con la misma KEK. Rotar la clave de datos de un tenant sí funciona.
+
 `zen fields status` lista las clases con campos sensibles, los campos en migración, las claves de cada tenant (sin
-la clave envuelta) y los clientes destruidos. `zen fields reencrypt <Clase>` recifra una sola clase.
+la clave envuelta), el proveedor del keyring y los clientes destruidos. `zen fields reencrypt <Clase>` recifra una sola clase.
 
 ## Destruir las claves de un cliente
 
@@ -202,14 +225,15 @@ zen fields shred --tenant acme --yes    # POST /field-encryption/keys/shred {"te
 1. Escribe una lápida para el cliente (`_TenantKeyShred`, oculta como `_TenantKey`) **antes** de nada: desde ese
    momento ninguna instancia le crea una clave nueva ni pide `dek.new` al keyring.
 2. Borra cada generación de su clave en `_TenantKey` y olvida las que tenía en memoria, puestas a cero.
-3. Si el keyring ofrece `dek.destroy` (`vault_keywrap`), le pide que destruya sus claves propias para ese cliente.
+3. Pide al keyring que destruya la KEK de ese cliente (`dek.destroy`), y con ella la clave de sus índices ciegos, que
+   se deriva de la KEK.
 4. Deja una línea de auditoría: `event.dataset: zenith.field_encryption`, `event.action: field_encryption.shred`,
    quién (`zenith.actor`), qué cliente (`tenant.id`), cuándo (`@timestamp`), cuántas claves y qué hizo el keyring.
    Nunca una clave, envuelta o no.
 
 Es irreversible y no tiene vuelta atrás a propósito: un cliente destruido no vuelve a tener claves, ni de forma
 explícita. Su id queda quemado: la pieza `multiTenant` no deja crear otro cliente con él (137). Repetir el comando
-no hace daño (`already: true`) y reintenta el paso del keyring si falló. Las claves de la app (sin `--tenant`) no se
+no hace daño (`already: true`) y reintenta el paso del keyring si falló (`keyring: failed` en la respuesta). Las claves de la app (sin `--tenant`) no se
 pueden destruir: para eso se borra la base de datos.
 
 **Qué pasa después** con las filas de ese cliente:
@@ -238,17 +262,15 @@ quita sus miembros, sus invitaciones y su registro. Las filas de sus clases `ten
 sensibles se leen como `null`.
 
 :::caution[Las copias de seguridad y el keyring]
-Lo que guarda Zenith son las claves de datos **envueltas** por la clave maestra del keyring. Borrarlas de
-`_TenantKey` no las borra de una copia de seguridad: con esa copia **y** la clave maestra se pueden desenvolver y
-abrir los datos viejos. Solo deja de ser así si el keyring destruye una clave por cliente (una clave maestra propia
-de ese cliente, y la de sus índices ciegos), que es lo que hace `dek.destroy`. `zen fields shred` dice si el keyring
-lo ofrece (`keyringDestroys` en el estado). Sin él, el borrado alcanza a la base de datos en vivo, no a sus copias.
-El borrado es tan real como lo haga el proveedor del keyring: algunos (los KMS de nube) solo lo programan, de 7 a 30
-días después. Entonces la respuesta y la auditoría traen `pendingUntil`, y hasta esa fecha la clave sigue existiendo
-en el keyring. Una copia restaurada después de `dek.destroy` se lee como un cliente destruido: sus campos sensibles,
-`null`.
-Los índices ciegos (`_bi_*`) de sus filas siguen en la base y en las copias: mientras el keyring conserve la clave
-de índices de ese cliente (sin `dek.destroy`), quien pueda usarla puede comprobar si una fila tenía un valor dado.
+Lo que guarda Zenith son las claves de datos **envueltas** por la KEK del tenant. `dek.destroy` borra esa KEK del
+keyring, así que una copia de `_TenantKey` restaurada después ya no se desenvuelve: el keyring responde «tenant key
+destroyed» y sus campos sensibles se leen como `null`. Con la KEK se va también la clave de sus índices ciegos, así
+que sus `_bi_*` dejan de servir para comprobar valores.
+
+El borrado es tan real como lo haga el keyring. Con `local` es inmediato. Un keyring que solo programe el borrado
+responde `keyringImmediate: false` (también en la auditoría, `zenith.keyring_immediate`), y hasta entonces la KEK
+sigue existiendo. Una copia del directorio del keyring hecha antes de destruir al cliente conserva su KEK: por eso
+ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 :::
 
 ## RGPD
@@ -258,8 +280,8 @@ de índices de ese cliente (sin `dek.destroy`), quien pueda usarla puede comprob
 - **Art. 25 (protección desde el diseño):** la pieza está apagada por defecto; el esquema dice qué es sensible, y no
   se puede dejar de cifrar un campo con datos.
 - **Art. 17 (supresión):** borrar el objeto borra el valor cifrado. Para un cliente entero, `zen fields shred`
-  destruye sus claves, y con `dek.destroy` en el keyring eso alcanza también a las copias de seguridad
-  ([Destruir las claves de un cliente](#destruir-las-claves-de-un-cliente)).
+  destruye sus claves y su KEK en el keyring (`dek.destroy`), y eso alcanza también a las copias de `_TenantKey`
+  ([Destruir las claves de un cliente](#destruir-las-claves-de-un-cliente)), no a una copia del directorio del keyring.
 - **Art. 20 (portabilidad):** la exportación da el valor en claro a quien puede pedirla.
 - **Lo que no cubre:** quien tiene la master key o una sesión con permiso ve los valores en claro, como debe. El
   cifrado protege la base de datos, sus copias y sus volcados, no una credencial robada.
@@ -275,14 +297,14 @@ de índices de ese cliente (sin `dek.destroy`), quien pueda usarla puede comprob
 
 ## Lo que no he comprobado
 
-- Las funciones reales `vault_keywrap` y `vault` del engine-vault: aún no están publicadas. Las pruebas usan un doble
-  de pruebas en memoria que cumple el mismo contrato, y la de integración corre contra MongoDB real con ese doble.
+- Las funciones reales están probadas solo en linux/amd64 (`vault_keywrap` 0.2.0 y `vault` 1.2.0, firmadas, de
+  registry.zucca.dev), con el keyring `local` y MongoDB: sellar y leer, igualdad por índice ciego, rotar y recifrar,
+  reenvolver y destruir (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.
 - ScyllaDB: el adaptador no tiene escrituras condicionales en todos los casos, y su `INSERT` sobrescribe; dos
   instancias que crean a la vez la primera clave de un tenant podrían pisarse. Con MongoDB la clave única lo impide.
-- `dek.destroy` en el keyring real: el adaptador lo llama si `vault_keywrap` lo anuncia en `info().operations`, pero
-  ningún keyring publicado lo ofrece todavía; la prueba usa el doble de pruebas, que lo imita.
-- Que una copia de seguridad restaurada no devuelva los datos de un cliente destruido sin `dek.destroy`: no lo
-  impide nada. La prueba lo comprueba al revés, para que la limitación quede a la vista.
+- Varias instancias con el keyring `local`: tienen que compartir el directorio (o la misma
+  `SYNCBIN_KEYRING_MASTER` y las mismas KEK). No lo he probado con un directorio compartido por red.
+- Un keyring que solo programe el borrado (`immediate: false`): ninguno publicado lo hace; solo el doble de pruebas.
 
 ## Relacionado
 

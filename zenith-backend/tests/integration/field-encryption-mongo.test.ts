@@ -2,7 +2,8 @@
  * fieldEncryption against a real MongoDB: the decorated adapter (MongoDB adapter + schema + REST CRUD) stores only
  * sealed values and blind indexes, answers equality through them, migrates a populated field with conditional
  * writes, re-encrypts under a new data key and keeps `_TenantKey` out of reach. engine-vault is the test double
- * (tests/unit/_keywrap_double.ts): its library is not published yet.
+ * (tests/unit/_keywrap_double.ts); field-encryption-engine-vault.test.ts runs the same paths through the real
+ * library.
  *
  *   ZENITH_TEST_MONGO_URI=mongodb://127.0.0.1:27999/?directConnection=true
  */
@@ -24,7 +25,7 @@ import {
 } from "../../src/traits/fieldencryption/field-crypto.ts";
 import { defineSchema } from "../../src/core/cloud-schema.ts";
 import { ZenithError } from "../../src/core/errors.ts";
-import { keyWrapDouble } from "../unit/_keywrap_double.ts";
+import { keyWrapDouble, TEST_KEYRING } from "../unit/_keywrap_double.ts";
 
 const URI = Deno.env.get("ZENITH_TEST_MONGO_URI");
 type Doc = Record<string, any>;
@@ -58,7 +59,7 @@ Deno.test({
       traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
       const fe = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
       traits["field-encryption"] = fe;
-      fe.configure({ appId: "app" });
+      fe.configure({ appId: "app", config: { keyring: TEST_KEYRING } });
       fe.useProvider(keyWrapDouble());
       await fe.load();
       adapter = fe.wrapAdapter(raw as never);
@@ -205,7 +206,7 @@ Deno.test({
         traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
         const fe = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
         traits["field-encryption"] = fe;
-        fe.configure({ appId: "app", config });
+        fe.configure({ appId: "app", config: { keyring: TEST_KEYRING, ...config } });
         fe.useProvider(provider);
         await fe.load();
         adapter = fe.wrapAdapter(raw as never);
@@ -219,7 +220,7 @@ Deno.test({
         }
         return { fe, db: adapter };
       };
-      const provider = keyWrapDouble({ destroy: true });
+      const provider = keyWrapDouble();
       const one = await boot();
       const two = await boot({ liveQueryOnSensitive: "any" });
 

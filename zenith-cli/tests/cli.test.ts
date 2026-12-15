@@ -813,7 +813,7 @@ Deno.test("fields shred: without --yes it only says what it would destroy and fa
     if (path === "/field-encryption/status") {
       return {
         provider: "x",
-        keyringDestroys: false,
+        keyring: "local",
         classes: [],
         keys: [
           { kid: "t.1", tenant: "app1/acme", generation: 1, createdAt: "2026-01-01" },
@@ -822,7 +822,7 @@ Deno.test("fields shred: without --yes it only says what it would destroy and fa
       };
     }
     if (path === "/field-encryption/keys/shred") {
-      return { tenant: "app1/acme", deleted: 1, already: false, keyring: "unsupported" };
+      return { tenant: "app1/acme", deleted: 1, already: false, keyring: "destroyed" };
     }
     if (path === "/field-encryption/settings") {
       return req.method === "PUT"

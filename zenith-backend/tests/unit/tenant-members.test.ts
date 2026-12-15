@@ -594,7 +594,7 @@ Deno.test("tenant delete: shreds the keys first, revokes keys, removes members a
       if (failShred) throw new Error("keyring down");
       shreds.push([body, by]);
       burnt.add(body.tenantId);
-      return { deleted: 2, already: false, keyring: "unsupported" };
+      return { deleted: 2, already: false, keyring: "destroyed" };
     },
     isTenantShredded: async (t: string) => burnt.has(t),
   };
@@ -621,7 +621,7 @@ Deno.test("tenant delete: shreds the keys first, revokes keys, removes members a
   r = await e.call("DELETE", "/tenants/acme", master);
   assertEquals(r.status, 200);
   assertEquals([r.body.deleted, r.body.keysRevoked, r.body.members], [true, 1, 1]);
-  assertEquals(r.body.shred, { deleted: 2, keyring: "unsupported" });
+  assertEquals(r.body.shred, { deleted: 2, keyring: "destroyed" });
   assertEquals(shreds[0][0], { tenantId: "acme" });
   assertEquals(await e.traits.tenant.getTenant("acme"), null);
   assertEquals(await e.traits.tenant.memberRole("acme", "ana"), null);
