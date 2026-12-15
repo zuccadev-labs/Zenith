@@ -19,6 +19,12 @@
   5 subqueries per query. Other shapes are 102; a `key` that is not a field name, or is
   `ACL`, is 105.
 
+### Fixed
+
+- API keys: a rotation grace capped by a manager's expiry could end a few milliseconds
+  after it (the grace and its end came from two clock readings). It now ends at the cap
+  at most.
+
 ## [0.3.16] — 2026-12-14
 
 Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).
