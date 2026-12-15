@@ -31,6 +31,28 @@
 - `scylla://host:port/<keyspace>`: the keyspace the adapter's client connects to.
 - `tests/integration/scylla-adapter.test.ts`, against a real ScyllaDB node (`ZENITH_TEST_SCYLLA`).
 
+- `zen parse import` copies a MongoDB database written by Parse Server into the
+  database of a Zenith app: every class in Parse's `_SCHEMA` (converted to how
+  Zenith stores it: `_created_at`/`_updated_at` → `createdAt`/`updatedAt`,
+  `_p_<field>` → Pointer, `_acl`/`_rperm`/`_wperm` → `ACL`, `[lng, lat]`
+  GeoPoints → GeoJSON with a `2dsphere` index, File names →
+  `{__type: "File", name}`, Polygons and Bytes to their Parse values), the
+  class definitions into `_SCHEMA` (fields, CLP, indexes; the engine keeps its
+  own for `_User`, `_Role`, `_Session` and `_Installation`), the
+  `_Join:<field>:<Class>` relations, `_User` and `_Role`. Fields that start
+  with `_` (password hashes, tokens, `authData`, lockout counters) are dropped
+  unread; `_Session`, Parse Server's internal classes and, unless
+  `--installations`, `_Installation` are skipped. Writes are upserts by
+  objectId, so a re-run gives the same result; a target that already holds
+  data for those classes is refused unless `--merge`. `--dry-run`,
+  `--classes`, `--batch` and `--json`; URIs are printed without credentials or
+  query string. With `--accounts <socket>`, each copied `_User` with an e-mail
+  gets an engine-auth account with the same id through `account/import`,
+  without a password (Parse's bcrypt hashes are not sent).
+- The engine exports `AccountSocketClient` (engine-auth's local account API)
+  with `importAccounts`, and the types `ImportedAccount` and
+  `AccountImportResult`.
+
 ### Changed
 
 - ScyllaDB adapter: class and field names are quoted in CQL, so tables are created with quoted,

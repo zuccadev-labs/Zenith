@@ -73,7 +73,6 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | Lotes de más de 50 operaciones                            | Responden 400; un lote no es una transacción       |
 | Listar `/sessions`                                        | No existe: las sesiones están en engine-auth       |
 | Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico         |
-| Copiar los datos de una base de Parse                     | No hay herramienta                                 |
 
 Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
 `/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
@@ -125,6 +124,78 @@ mandaba el cliente. La migración `002_parse_values_as_bson` los convierte al ar
 los dos formatos, así que responde lo mismo antes y después. Un campo de texto que no es `createdAt` ni `updatedAt`
 sigue siendo texto aunque parezca una fecha.
 
+## Copiar los datos de Parse Server
+
+`zen parse import` copia una base MongoDB de Parse Server en la de tu app. Lee el origen y escribe en el destino
+directamente; el servidor no tiene que estar en marcha. Primero mira qué haría:
+
+```bash
+export PARSE_SERVER_DATABASE_URI="mongodb://usuario:clave@parse-db:27017/parse"
+zen parse import --dry-run
+```
+
+`--dry-run` lee y convierte todo, imprime cuántos objetos hay por clase y qué campos se omiten, y no escribe nada.
+Después, desde la carpeta del proyecto (el destino sale de `ZENITH_DATABASE_URI` en `.env`, o de `--to`):
+
+```bash
+zen parse import
+zen parse import --classes GameScore,Player   # solo esas clases y sus relaciones
+```
+
+El comando se niega si el destino ya tiene objetos o esquemas de las clases que copia. Con `--merge` escribe
+encima: cada objeto se reemplaza por el de Parse por su `objectId` y cada relación se añade si falta, así que
+repetirlo da el mismo resultado. Lo que cambiaste en el destino para esos objetos se pierde. Las URI se imprimen sin
+contraseña y sin parámetros, y la progresión sale tras cada lote de `--batch` documentos (500 por defecto).
+
+### Qué se copia y qué se convierte
+
+| En Parse Server                                                                | En Zenith                                                                |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `_id`                                                                          | `_id`, el mismo `objectId`                                               |
+| `_created_at`, `_updated_at`                                                   | `createdAt`, `updatedAt`, fechas BSON                                    |
+| `_p_<campo>: "Clase$id"`                                                       | `<campo>`, un `Pointer`                                                  |
+| `_acl` (o, sin él, `_rperm` y `_wperm`)                                        | `ACL`, con los mismos usuarios, roles y `*`                              |
+| Un `GeoPoint` (`[longitud, latitud]`)                                          | Un punto GeoJSON, con su índice `2dsphere`                               |
+| Un `File` (el nombre)                                                          | `{"__type": "File", "name": …}`                                          |
+| Un `Polygon` y unos `Bytes`                                                    | Sus valores de Parse (`{"__type": "Polygon"}`, `{"__type": "Bytes"}`)    |
+| Las fechas, números, textos, listas y objetos                                  | Igual                                                                    |
+| `_Join:<campo>:<Clase>` (relaciones, también `users` y `roles` de `_Role`)     | Igual, `{owningId, relatedId}`                                           |
+| La entrada de `_SCHEMA` de una clase tuya: campos, CLP, índices y obligatorios | Su entrada en `_SCHEMA`, con los tipos de la API de Parse (`"Pointer"`…) |
+| `_User` y `_Role`                                                              | Sus objetos; el esquema lo pone el motor                                 |
+
+Se omiten:
+
+- **Los campos que empiezan por `_`** que no están arriba: el hash de la contraseña (`_hashed_password`), los tokens
+  de verificación y de recuperación, `authData` (`_auth_data_<proveedor>`) y los contadores de bloqueo. No se leen
+  para el informe: solo sus nombres.
+- **`_Session`:** las sesiones están en engine-auth. Cada usuario inicia sesión otra vez.
+- **`_Installation`,** salvo con `--installations`.
+- **Las clases internas de Parse Server:** `_PushStatus`, `_JobStatus`, `_JobSchedule`, `_Hooks`, `_GlobalConfig`,
+  `_GraphQLConfig`, `_Audience` y `_Idempotency`.
+- **Los archivos:** solo se copia su nombre. El contenido (GridFS o S3) se mueve aparte al almacenamiento de Zenith
+  ([Archivos](./06-archivos.md)).
+- **Los índices** que usan campos internos de Parse (`_p_…`, `_rperm`…).
+
+El informe final dice, por clase, cuántos objetos no tenían ACL. En Parse eran públicos; en Zenith los lee y los
+cambia cualquier usuario con sesión, y nadie sin ella. Si tu app contaba con que fueran públicos, dales
+`{"*": {"read": true}}`. También lista los campos propios de `_User`, `_Role` e `_Installation`, que el esquema del
+motor no declara.
+
+### Las cuentas
+
+Las contraseñas no se copian: Parse Server guarda un hash bcrypt y engine-auth no lo comprueba. Con `--accounts` y
+la ruta del socket local de engine-auth (`engineAuth.accountSocket`), el comando crea en engine-auth la cuenta de cada
+`_User` con email, con su `objectId` como id, así que su `sub` es el perfil copiado:
+
+```bash
+zen parse import --accounts /run/engine-auth/account.sock
+```
+
+Las cuentas se crean sin contraseña y con el email verificado si lo estaba en Parse. Cada usuario pone la suya con
+`/account/resetPassword` ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)). Un usuario sin email no recibe
+cuenta, y uno cuyo email ya tiene otra cuenta en engine-auth sale en el informe como conflicto. Repetirlo no
+duplica nada: una cuenta que ya existe cuenta como «ya estaba».
+
 ## Cómo preparar tu app
 
 1. **Define tus clases** con `/schemas` o con `Zen.Cloud.defineSchema`, con sus CLP en `classLevelPermissions`
@@ -134,8 +205,8 @@ sigue siendo texto aunque parezca una fecha.
 3. **Abre tus funciones de Cloud Code** con `requireUser: true` o `public: true` ([Cloud Code](./07-cloud-code.md)).
 4. **Saca la master key de los clientes.** Lo que hacían con ella pasa a una función de Cloud Code, a una API key
    o a un `Zen-Internal-Token`.
-5. **Mueve las cuentas a engine-auth.** Las contraseñas pasan a engine-auth y el `objectId` de cada `_User` pasa a
-   ser su `sub` de engine-auth ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
+5. **Mueve las cuentas a engine-auth.** El `objectId` de cada `_User` pasa a ser su `sub` de engine-auth, y cada
+   usuario pone una contraseña nueva ([Las cuentas](#las-cuentas), [Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 6. **Revisa los roles.** `_Role` cuenta como en Parse, con `users` y `roles` como listas de punteros; los grupos
    de engine-auth cuentan también ([Roles](./05-seguridad.md#roles)).
 7. **Revisa lo que se lee sin sesión.** Lo que deba verse sin sesión necesita `*` en su ACL, y escribir sin sesión,
@@ -145,7 +216,8 @@ sigue siendo texto aunque parezca una fecha.
 9. **Compara los códigos de error** que tu app trata a mano con [Errores](./18-errores.md#diferencias-con-parse-server).
 
 :::caution
-Servir con Zenith una base MongoDB creada por Parse Server no está probado.
+`zen parse import` está probado con una base que imita la de Parse Server, no con una escrita por un Parse Server de
+verdad. Servir con Zenith una base de Parse Server sin pasarla por `zen parse import` no está probado.
 :::
 
 ## Relacionado

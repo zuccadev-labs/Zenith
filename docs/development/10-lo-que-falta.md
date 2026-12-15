@@ -88,8 +88,6 @@ con lo que hay detrás en el código:
 
 - **Sin listar `/sessions`:** las sesiones están en engine-auth.
 - **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
-- **Copiar los datos de una base de Parse:** Zenith lee una base MongoDB creada por Parse Server, pero no hay
-  herramienta para copiarla a otra base.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   `authData`, usuarios anónimos y OAuth no existen.
 
@@ -97,7 +95,10 @@ con lo que hay detrás en el código:
 
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
-- **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith.
+- **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith, y `zen parse import` contra una
+  escrita por un Parse Server de verdad (la prueba siembra una con su forma), y su `--accounts` contra un engine-auth real (la prueba usa un socket
+  falso con la misma respuesta). Que engine-auth compruebe los hashes
+  bcrypt de Parse, para no pedir una contraseña nueva a cada usuario.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
   la API). Faltan Firefox y Safari, y React Native.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
@@ -168,6 +169,10 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   funcionaba con un ScyllaDB real: los nombres sin comillas se pasaban a minúsculas (`_Session` ni siquiera era
   válido) y el cliente no tenía keyspace. Ahora los nombres van entre comillas y la URI admite `/<keyspace>`
   ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
+- **Copiar los datos de una base de Parse:** `zen parse import` copia una base MongoDB de Parse Server en la de una
+  app: objetos convertidos a como los guarda Zenith, `_SCHEMA`, relaciones `_Join`, `_User` sin hashes ni tokens y
+  `_Role`; con `--accounts`, las cuentas en engine-auth (`account/import`) sin contraseña. Se niega a escribir sobre
+  datos sin `--merge` y repetirlo da lo mismo ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server)).
 
 ### Revisión del 2026-12-13
 

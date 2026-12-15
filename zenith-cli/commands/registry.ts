@@ -117,6 +117,12 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     () => import("./generate.ts"),
   ),
   command(
+    "parse",
+    "Operaciones",
+    "Datos de Parse Server  import --from <uri> [--to <uri>] [--classes A,B] [--dry-run] [--merge]",
+    () => import("./parse.ts"),
+  ),
+  command(
     "plugin",
     "Plugins",
     "Firma de plugins (Ed25519)  keygen | sign | verify | trust | revoke | list",

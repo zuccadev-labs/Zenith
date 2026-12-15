@@ -56,6 +56,27 @@ export interface AccountApi {
   update(p: { userId: string; email?: string; username?: string }): Promise<AccountView>;
 }
 
+/**
+ * An account for engine-auth's one-time import (`account/import`): the id is kept, so it stays the `sub` of the
+ * `_User` profile with the same objectId. It carries no password hash on purpose: the account gets a password with
+ * the reset flow (`/account/resetPassword`).
+ */
+export interface ImportedAccount {
+  id: string;
+  email?: string;
+  emailVerified?: boolean;
+  disabled?: boolean;
+  /** Unix seconds. */
+  createdAt?: number;
+}
+
+/** What `account/import` answers: ids created, ids already there, and the ones refused (`email_taken`…). */
+export interface AccountImportResult {
+  imported: string[];
+  existing: string[];
+  conflicts: { id: string; reason: string; message?: string }[];
+}
+
 /** {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`). */
 export class AccountSocketClient implements AccountApi, SessionMinter {
   #nextId = 1;
@@ -122,6 +143,13 @@ export class AccountSocketClient implements AccountApi, SessionMinter {
    */
   issueSession(p: { userId: string; clientId: string; audience: string[]; parentSid: string }) {
     return this.call<MintedTokens>("account/session-issue", p);
+  }
+  /**
+   * Creates accounts with the ids given (`account/import`); idempotent: an id already there counts as `existing`.
+   * Used by `zen parse import` to give each `_User` copied from Parse Server its account.
+   */
+  importAccounts(users: ImportedAccount[]) {
+    return this.call<AccountImportResult>("account/import", { users });
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
   async update(p: { userId: string; email?: string; username?: string }) {

@@ -131,6 +131,9 @@ export {
   verifyInternalToken,
 } from "./security/internal-token.ts";
 export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
+// engine-auth's local account API (a Unix socket): `zen parse import` creates the accounts of the users it copies.
+export { AccountApiError, AccountSocketClient } from "./traits/auth/account-client.ts";
+export type { AccountImportResult, ImportedAccount } from "./traits/auth/account-client.ts";
 // Vault's HTTP client (`Zen.Plugins.Vault.client()`), to type it or build one outside the engine.
 export { VaultClient } from "./security/secrets/vault-client.ts";
 export type {

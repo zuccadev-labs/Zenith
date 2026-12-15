@@ -49,6 +49,7 @@ Deno.test("registry: one barrits trait per command, aliases, generated help", ()
       "licenses",
       "agent",
       "generate",
+      "parse",
       "plugin",
       "mtls-gen-dev",
     ]
