@@ -25,11 +25,16 @@ import {
 } from "../../src/adapters/database/mongo.adapter.ts";
 import { MongoClient } from "mongodb";
 import { ZenCloud } from "../../src/core/cloud.ts";
+import { AccountSocketClient } from "../../src/traits/auth/account-client.ts";
 
-import { AUD, BIN, EngineAuth, LIB_DIR, PASSWORD } from "./_engine_auth_lab.ts";
+import { AUD, BIN, EngineAuth, engineAuthAtLeast, LIB_DIR, PASSWORD } from "./_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const ignore = !BIN || !LIB_DIR;
+// The account socket's session operations and the richer account/import (username, bcrypt hashes, warnings).
+const ignoreBefore0113 = ignore || !engineAuthAtLeast("0.1.13");
+// User names under RFC 8265 (PRECIS): account/username-check, the username refusals and the prompt of imports.
+const ignoreBefore0114 = ignore || !engineAuthAtLeast("0.1.14");
 const SESSION_KEY = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 // ─── A database with the semantics the facade relies on ─────────────────────
@@ -177,9 +182,16 @@ function zenith(
   const call = async (
     method: string,
     path: string,
-    opts: { body?: unknown; token?: string; bearer?: string; ip?: string } = {},
+    opts: {
+      body?: unknown;
+      token?: string;
+      bearer?: string;
+      ip?: string;
+      master?: boolean;
+    } = {},
   ) => {
     const headers: Record<string, string> = { "content-type": "application/json" };
+    if (opts.master) headers["x-parse-master-key"] = "m";
     if (opts.token) headers["x-parse-session-token"] = opts.token;
     if (opts.bearer) headers["authorization"] = `Bearer ${opts.bearer}`;
     const req = new Request(`http://zenith.test${path}`, {
@@ -187,7 +199,9 @@ function zenith(
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     });
-    (req as any).__socketAddr = { hostname: opts.ip ?? "198.51.100.20" };
+    (req as any).__socketAddr = {
+      hostname: opts.ip ?? (opts.master ? "127.0.0.1" : "198.51.100.20"),
+    };
     const r = await handle(req);
     return { status: r.status, body: await r.json().catch(() => null) };
   };
@@ -726,6 +740,264 @@ Deno.test({
         (await z.call("POST", "/login", { body: { username: "eva", password: PASSWORD } })).status,
         200,
       );
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "engine-auth account socket (0.1.13): a user lists and ends only their own sessions; the master key any user's",
+  ignore: ignoreBefore0113,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({}, { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      z.composed["user-manager"].configureSessions({ api: new AccountSocketClient(ea.socket!) });
+
+      const su = await z.call("POST", "/users", {
+        body: { username: "sara", email: "sara@example.test", password: PASSWORD },
+      });
+      assertEquals(su.status, 201, JSON.stringify(su.body));
+      const a = su.body.sessionToken as string;
+      const login = async () =>
+        (await z.call("POST", "/login", { body: { username: "sara", password: PASSWORD } })).body
+          .sessionToken as string;
+      const b = await login();
+      const c = await login();
+      const bob = await z.call("POST", "/users", {
+        body: { username: "bruno", email: "bruno@example.test", password: PASSWORD },
+      });
+      const bobToken = bob.body.sessionToken as string;
+
+      const list = await z.call("GET", "/account/sessions", { token: a });
+      assertEquals(list.status, 200, JSON.stringify(list.body));
+      const rows = list.body.results as Record<string, any>[];
+      assertEquals(rows.length, 3);
+      assertEquals(rows.filter((r) => r.current).length, 1);
+      // A session's engine-auth id, as its own user sees it (the one marked current).
+      const sidOf = async (token: string) =>
+        (await z.call("GET", "/account/sessions", { token })).body.results.find((
+          r: Record<string, any>,
+        ) => r.current).sid as string;
+      const [sa, sb] = [await sidOf(a), await sidOf(b)];
+      for (const r of rows) {
+        assertEquals(r.clientId, "zenith");
+        assertMatch(r.createdAt, /^\d{4}-\d\d-\d\dT/);
+        assertEquals(r.expiresAt.__type, "Date");
+        assert(typeof r.objectId === "string", "each one is a _Session of this Zenith");
+      }
+
+      // Someone else's session is the same 404 as one that does not exist.
+      const bobSid = (await z.call("GET", "/account/sessions", { token: bobToken })).body.results[0]
+        .sid;
+      for (const sid of [bobSid, "eas_doesnotexist"]) {
+        const r = await z.call("DELETE", `/account/sessions/${sid}`, { token: a });
+        assertEquals([r.status, r.body.code], [404, 101], JSON.stringify(r.body));
+      }
+      assertEquals((await z.call("GET", "/users/me", { token: bobToken })).status, 200);
+
+      // Ending one: its handle stops at once, the others keep working.
+      const one = await z.call("DELETE", `/account/sessions/${sb}`, { token: a });
+      assertEquals([one.status, one.body.revoked], [200, 1], JSON.stringify(one.body));
+      assertEquals((await z.call("GET", "/users/me", { token: b })).body.code, 209);
+      assertEquals((await z.call("GET", "/users/me", { token: c })).status, 200);
+
+      // Ending the others keeps the caller's.
+      const others = await z.call("POST", "/account/sessions/revoke-others", { token: a });
+      assertEquals([others.status, others.body.revoked], [200, 1], JSON.stringify(others.body));
+      assertEquals((await z.call("GET", "/users/me", { token: c })).body.code, 209);
+      assertEquals((await z.call("GET", "/users/me", { token: a })).status, 200);
+      const left = await z.call("GET", "/account/sessions", { token: a });
+      assertEquals(left.body.results.map((r: Record<string, any>) => r.sid), [sa]);
+      // engine-auth ended them too: an expired access token cannot be refreshed into a session again.
+      await t.expireAccess();
+      assertEquals((await z.call("GET", "/users/me", { token: a })).status, 200);
+
+      // The master key: a user's list, without a current one, and ending them all.
+      assertEquals(
+        (await z.call("GET", `/account/users/${bob.body.objectId}/sessions`)).status,
+        401,
+      );
+      const m = await z.call("GET", `/account/users/${bob.body.objectId}/sessions`, {
+        master: true,
+      });
+      assertEquals(m.status, 200, JSON.stringify(m.body));
+      assertEquals(m.body.results.map((r: Record<string, any>) => [r.sid, r.current]), [[
+        bobSid,
+        false,
+      ]]);
+      const all = await z.call("POST", `/account/users/${bob.body.objectId}/sessions/revoke`, {
+        master: true,
+      });
+      assertEquals([all.status, all.body.revoked], [200, 1], JSON.stringify(all.body));
+      assertEquals((await z.call("GET", "/users/me", { token: bobToken })).body.code, 209);
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "engine-auth account socket (0.1.13): account/import keeps the username and a Parse bcrypt hash; warns of what it drops",
+  ignore: ignoreBefore0113,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({}, { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      // The bcrypt test vector of OpenBSD's suite: "U*U" with cost 5 (Parse Server writes $2b$10$…).
+      const bcrypt = "$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW";
+      const r = await new AccountSocketClient(ea.socket!).importAccounts([
+        {
+          id: "pAna000001",
+          email: "ana.parse@example.test",
+          emailVerified: true,
+          username: "ana_parse",
+          passwordHash: bcrypt,
+        },
+        { id: "pBad000002", email: "bad.parse@example.test", username: "no vale" },
+        { id: "pMd5000003", email: "md5.parse@example.test", passwordHash: "$md5$abc$def" },
+      ]);
+      assertEquals(r.imported.sort(), ["pAna000001", "pBad000002", "pMd5000003"]);
+      assertEquals(r.conflicts, []);
+      assertEquals(
+        (r.warnings ?? []).map((w) => [w.id, w.reason]).sort(),
+        [["pBad000002", "bad_username"], ["pMd5000003", "unsupported_hash"]],
+      );
+      // An account that is already there is `existing`, untouched.
+      const again = await new AccountSocketClient(ea.socket!).importAccounts([
+        { id: "pAna000001", email: "ana.parse@example.test", username: "otro_nombre" },
+      ]);
+      assertEquals(again.existing, ["pAna000001"]);
+
+      // The user signs in through Zenith with the username and the password Parse had, twice (the first sign-in
+      // rehashes it with Argon2id).
+      for (let i = 0; i < 2; i++) {
+        const li = await z.call("POST", "/login", {
+          body: { username: "ana_parse", password: "U*U" },
+        });
+        assertEquals(li.status, 200, JSON.stringify(li.body));
+        assertEquals(li.body.objectId, "pAna000001");
+      }
+      const wrong = await z.call("POST", "/login", {
+        body: { username: "ana_parse", password: "U*U*" },
+      });
+      assertEquals(wrong.body.code, 101);
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "engine-auth 0.1.14: username check, PRECIS refusals as 142, and the username prompt of an imported account",
+  ignore: ignoreBefore0114,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({}, { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      const api = new AccountSocketClient(ea.socket!);
+      const um = z.composed["user-manager"];
+      um.configureAccountLookup({ api });
+      um.configureAccount({
+        api,
+        mail: {
+          sendMail: async () => {},
+          sendPasswordResetEmail: async () => {},
+          sendVerificationEmail: async () => {},
+        },
+        links: { resetPassword: "https://x/r?t={token}", verifyEmail: "https://x/v?t={token}" },
+        appName: "test",
+      });
+
+      const su = await z.call("POST", "/users", {
+        body: { username: "Pérez", email: "perez@example.test", password: PASSWORD },
+      });
+      assertEquals(su.status, 201, JSON.stringify(su.body));
+
+      // The check: valid and free, taken whatever the case (one key for Pérez and pérez), invalid with its reason.
+      const check = (username: string) =>
+        z.call("POST", "/account/username/check", { body: { username } });
+      assertEquals((await check("maría.josé")).body, { available: true, username: "maría.josé" });
+      assertEquals((await check("pérez")).body, { available: false, username: "pérez" });
+      assertEquals((await check("ＡＢＣ")).body, { available: true, username: "ABC" });
+      for (
+        const [name, reason] of [
+          ["jo", "username_length"],
+          ["juan pérez", "username_character"],
+          ["pаypal", "username_mixed_script"],
+        ]
+      ) {
+        const r = await check(name);
+        assertEquals([r.status, r.body.code, r.body.reason], [400, 142, reason], name);
+      }
+
+      // Sign-up and rename refuse the same names with the same answer.
+      const bad = await z.call("POST", "/users", {
+        body: { username: "pаypal", email: "mixed@example.test", password: PASSWORD },
+      });
+      assertEquals([bad.status, bad.body.code, bad.body.reason], [
+        400,
+        142,
+        "username_mixed_script",
+      ]);
+      const rename = await z.call("POST", "/account/username", {
+        token: su.body.sessionToken,
+        body: { username: "jo" },
+      });
+      assertEquals([rename.status, rename.body.code, rename.body.reason], [
+        400,
+        142,
+        "username_length",
+      ]);
+
+      // An account imported from Parse with a name engine-auth does not accept: a suggestion, then the prompt.
+      const imp = await api.importAccounts([{
+        id: "pJuan00001",
+        email: "juan@example.test",
+        username: "juan pérez",
+        passwordHash: "$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW",
+      }]);
+      assertEquals(imp.warnings?.map((w) => [w.id, w.reason, w.suggestion]), [[
+        "pJuan00001",
+        "bad_username",
+        "juan-pérez",
+      ]]);
+      const li = await z.call("POST", "/login", {
+        body: { email: "juan@example.test", password: "U*U" },
+      });
+      assertEquals(li.status, 200, JSON.stringify(li.body));
+      assertEquals([li.body.usernameRequired, li.body.usernameSuggestion], [true, "juan-pérez"]);
+      const token = li.body.sessionToken as string;
+      const me = await z.call("GET", "/users/me", { token });
+      assertEquals([me.body.usernameRequired, me.body.usernameSuggestion], [true, "juan-pérez"]);
+      // Choosing one ends the prompt.
+      const chosen = await z.call("POST", "/account/username", {
+        token,
+        body: { username: "juan-pérez" },
+      });
+      assertEquals(
+        [chosen.status, chosen.body.username],
+        [200, "juan-pérez"],
+        JSON.stringify(chosen.body),
+      );
+      const after = await z.call("GET", "/users/me", { token });
+      assertEquals([after.body.usernameRequired, after.body.username], [undefined, "juan-pérez"]);
     } finally {
       await ea.stop();
       await closeAll();

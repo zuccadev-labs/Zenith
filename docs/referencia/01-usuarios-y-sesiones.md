@@ -11,20 +11,27 @@ generado: zen generate docs
 
 Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 
-| Operación                                                                         | Ruta                             | Acceso  |
-| --------------------------------------------------------------------------------- | -------------------------------- | ------- |
-| [Estado del segundo factor del usuario de la sesión](#get-account-mfa)            | `GET /account/mfa`               | Usuario |
-| [Desactiva el segundo factor](#post-account-mfa-disable)                          | `POST /account/mfa/disable`      | Usuario |
-| [Genera códigos de recuperación nuevos](#post-account-mfa-recovery)               | `POST /account/mfa/recovery`     | Usuario |
-| [Confirma el segundo factor con el primer código](#post-account-mfa-totp-confirm) | `POST /account/mfa/totp/confirm` | Usuario |
-| [Empieza a activar el segundo factor](#post-account-mfa-totp-enroll)              | `POST /account/mfa/totp/enroll`  | Usuario |
-| [Rechazado](#get-login)                                                           | `GET /login`                     | Pública |
-| [Inicia sesión](#post-login)                                                      | `POST /login`                    | Pública |
-| [Completa un inicio de sesión con segundo factor](#post-login-mfa)                | `POST /login/mfa`                | Pública |
-| [Cierra la sesión](#post-logout)                                                  | `POST /logout`                   | Pública |
-| [Sesión actual](#get-sessions-me)                                                 | `GET /sessions/me`               | Pública |
-| [Registra un usuario](#post-users)                                                | `POST /users`                    | Pública |
-| [Usuario actual](#get-users-me)                                                   | `GET /users/me`                  | Pública |
+| Operación                                                                                  | Ruta                                              | Acceso  |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ------- |
+| [Estado del segundo factor del usuario de la sesión](#get-account-mfa)                     | `GET /account/mfa`                                | Usuario |
+| [Desactiva el segundo factor](#post-account-mfa-disable)                                   | `POST /account/mfa/disable`                       | Usuario |
+| [Genera códigos de recuperación nuevos](#post-account-mfa-recovery)                        | `POST /account/mfa/recovery`                      | Usuario |
+| [Confirma el segundo factor con el primer código](#post-account-mfa-totp-confirm)          | `POST /account/mfa/totp/confirm`                  | Usuario |
+| [Empieza a activar el segundo factor](#post-account-mfa-totp-enroll)                       | `POST /account/mfa/totp/enroll`                   | Usuario |
+| [Sesiones abiertas del usuario de la sesión](#get-account-sessions)                        | `GET /account/sessions`                           | Usuario |
+| [Cierra una sesión del usuario de la sesión](#delete-account-sessions-sid)                 | `DELETE /account/sessions/{sid}`                  | Usuario |
+| [Cierra las demás sesiones del usuario de la sesión](#post-account-sessions-revoke-others) | `POST /account/sessions/revoke-others`            | Usuario |
+| [Comprueba si un nombre de usuario es válido y está libre](#post-account-username-check)   | `POST /account/username/check`                    | Pública |
+| [Sesiones abiertas de un usuario](#get-account-users-objectid-sessions)                    | `GET /account/users/{objectId}/sessions`          | Master  |
+| [Cierra una sesión de un usuario](#delete-account-users-objectid-sessions-sid)             | `DELETE /account/users/{objectId}/sessions/{sid}` | Master  |
+| [Cierra todas las sesiones de un usuario](#post-account-users-objectid-sessions-revoke)    | `POST /account/users/{objectId}/sessions/revoke`  | Master  |
+| [Rechazado](#get-login)                                                                    | `GET /login`                                      | Pública |
+| [Inicia sesión](#post-login)                                                               | `POST /login`                                     | Pública |
+| [Completa un inicio de sesión con segundo factor](#post-login-mfa)                         | `POST /login/mfa`                                 | Pública |
+| [Cierra la sesión](#post-logout)                                                           | `POST /logout`                                    | Pública |
+| [Sesión actual](#get-sessions-me)                                                          | `GET /sessions/me`                                | Pública |
+| [Registra un usuario](#post-users)                                                         | `POST /users`                                     | Pública |
+| [Usuario actual](#get-users-me)                                                            | `GET /users/me`                                   | Pública |
 
 ## Estado del segundo factor del usuario de la sesión {#get-account-mfa}
 
@@ -130,6 +137,187 @@ curl -X POST "http://localhost:1337/account/mfa/totp/enroll" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
+
+## Sesiones abiertas del usuario de la sesión {#get-account-sessions}
+
+`GET /account/sessions`
+
+**Acceso:** usuario con sesión.
+
+Responde `{results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, installationId?, app?}]}`: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la \_Session de este Zenith, si la hay. Sin engineAuth.accountSocket, 501.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/account/sessions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra una sesión del usuario de la sesión {#delete-account-sessions-sid}
+
+`DELETE /account/sessions/{sid}`
+
+**Acceso:** usuario con sesión.
+
+Cierra en engine-auth la sesión sid de la cuenta y las traspasadas desde ella, y sus \_Session aquí. Responde `{revoked}`. Un sid que no es una sesión viva de la cuenta responde 404 (101), exista o no.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `sid`  | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/account/sessions/<sid>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra las demás sesiones del usuario de la sesión {#post-account-sessions-revoke-others}
+
+`POST /account/sessions/revoke-others`
+
+**Acceso:** usuario con sesión.
+
+Cierra en engine-auth todas las sesiones de la cuenta menos esta (y las traspasadas desde esta), y sus \_Session aquí. Responde `{revoked}`: cuántas sesiones de engine-auth se cerraron.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/sessions/revoke-others" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Comprueba si un nombre de usuario es válido y está libre {#post-account-username-check}
+
+`POST /account/username/check`
+
+**Acceso:** pública, sin credenciales.
+
+`{username}`. Responde `{available, username}`: si está libre y la forma en que se guardaría (RFC 8265). Un nombre no válido responde 400 (142) con reason: username_length, username_character o username_mixed_script. 30 por minuto por IP. Sin engineAuth.accountSocket, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/username/check" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Sesiones abiertas de un usuario {#get-account-users-objectid-sessions}
+
+`GET /account/users/{objectId}/sessions`
+
+**Acceso:** master key.
+
+Sesiones abiertas de un usuario (master)
+
+Como GET /account/sessions para el usuario objectId, sin marcar ninguna como actual. Sin engineAuth.accountSocket, 501.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/account/users/xWMyZ4YYGX/sessions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cierra una sesión de un usuario {#delete-account-users-objectid-sessions-sid}
+
+`DELETE /account/users/{objectId}/sessions/{sid}`
+
+**Acceso:** master key.
+
+Cierra una sesión de un usuario (master)
+
+Cierra en engine-auth la sesión sid del usuario objectId y las traspasadas desde ella, y sus \_Session aquí. Responde `{revoked}`; 404 (101) si no es una sesión viva de ese usuario.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+| `sid`      | ruta | `string` | Sí        |                        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/account/users/xWMyZ4YYGX/sessions/<sid>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cierra todas las sesiones de un usuario {#post-account-users-objectid-sessions-revoke}
+
+`POST /account/users/{objectId}/sessions/revoke`
+
+**Acceso:** master key.
+
+Cierra todas las sesiones de un usuario (master)
+
+Cierra en engine-auth todas las sesiones del usuario objectId y sus \_Session aquí. Responde `{revoked}`.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/users/xWMyZ4YYGX/sessions/revoke" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
 
 ## Rechazado {#get-login}
 

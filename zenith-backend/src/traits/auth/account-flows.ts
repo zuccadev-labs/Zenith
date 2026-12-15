@@ -19,11 +19,10 @@
 import type { EmailAdapter } from "../../adapters/email/types.ts";
 import { randomBytes, toBase64Url } from "../../core/crypto.ts";
 import { type AccountApi, AccountApiError, type AccountView } from "./account-client.ts";
-import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
+import { type AuthCrud, P, ParseError, USERNAME_REFUSALS, usernameRefusal } from "./engine-auth.ts";
 
 const USERS = "_User";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
 
 /** Where the mailed links point: the app's pages, with `{token}` and `{email}` filled in (URL-encoded). */
 export interface AccountLinks {
@@ -214,19 +213,20 @@ export class AccountFlows {
     return { email: account.email ?? email, emailVerified: false };
   }
 
-  /** `POST /account/username {username}`. */
+  /**
+   * `POST /account/username {username}`. engine-auth (0.1.14+: RFC 8265 PRECIS, 3 to 64 letters, marks, digits, `.`,
+   * `_` or `-`, one alphabet) decides whether the name is valid; the profile keeps the form it stored.
+   */
   async changeUsername(userId: string, body: Record<string, unknown>) {
     if (!this.#changeByUser.take(userId)) throw limited();
     const username = typeof body.username === "string" ? body.username.trim() : "";
-    if (!USERNAME.test(username)) {
-      throw new ParseError(
-        P.VALIDATION_ERROR,
-        "username: 3 to 64 letters, digits, '.', '_' or '-'.",
-      );
-    }
+    if (!username) throw new ParseError(P.USERNAME_MISSING, "username is required.");
+    // Only a bound on what is sent: 64 code points can take up to 4 bytes each, and NFC may grow a name a little.
+    if (username.length > 512) throw usernameRefusal("username_length");
     const account = await this.#call(() => this.#o.api.update({ userId, username }));
-    await this.#setProfile(userId, { username });
-    return { username: account.username ?? username };
+    const stored = account.username ?? username;
+    await this.#setProfile(userId, { username: stored });
+    return { username: stored };
   }
 
   // ── helpers ───────────────────────────────────────────────────────────────
@@ -294,6 +294,7 @@ export class AccountFlows {
   #parse(e: unknown): ParseError {
     if (e instanceof ParseError) return e;
     if (!(e instanceof AccountApiError)) return e as ParseError;
+    if (USERNAME_REFUSALS.has(e.code)) return usernameRefusal(e.code, e.message);
     switch (e.code) {
       case "bad_code":
         return new ParseError(

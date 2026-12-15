@@ -33,6 +33,9 @@ env:
   NODE_VERSION: "26"
   # devzucca/zutool at a fixed commit, so the e2e is reproducible: a new commit there does not change this CI.
   # To move to a newer engine-auth, replace it with the commit you want and let the e2e job run.
+  # engine-auth 0.1.11 and later live in devzucca/syncbin, not here: this ref builds 0.1.10, so the integration tests
+  # that need 0.1.13 or 0.1.14 (the account socket's sessions, account/import with usernames and hashes, user names
+  # under RFC 8265) are ignored in it. They run locally against the signed release (docs/development/02-pruebas.md).
   ZUTOOL_REF: 74516f5df528a03baba6509f9e1d9d756241aba1
 
 jobs:

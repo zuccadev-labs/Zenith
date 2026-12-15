@@ -633,22 +633,24 @@ admin: { role: "superadmin", allowedIps: ["203.0.113.0/24"] }, // allowedIps es 
 
 Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` con su token, como cualquier otra petición del SDK:
 
-| Ruta                                                            | Lo que hace                                                                                  |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET`, `POST /admin/tenants`                                    | Lista y crea clientes                                                                        |
-| `GET`, `PUT /admin/tenants/<id>`                                | Lee, cambia o suspende un cliente                                                            |
-| `GET`, `POST /admin/tenants/<id>/members`                       | Lista (con username y email) y añade                                                         |
-| `DELETE /admin/tenants/<id>/members/<userId>`                   | Lo quita                                                                                     |
-| `GET /admin/licenses/apps`                                      | Las micro-apps, sus límites y sus planes                                                     |
-| `GET`, `PUT`, `DELETE /admin/plans/<app>/<plan>`                | Lee un plan con sus clientes afectados, lo cambia o lo devuelve a lo declarado               |
-| `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>`       | Lista, da, cambia, suspende o revoca                                                         |
-| `GET /admin/usage`, `GET /admin/usage.csv`                      | Consumo por cliente y micro-app                                                              |
-| `GET /admin/users`, `GET /admin/users/<id>`                     | Busca y lee usuarios, sin credenciales                                                       |
-| `GET /admin/me`                                                 | Mis roles y permisos efectivos (cualquier sesión)                                            |
-| `GET`, `POST /admin/roles`, `PUT`, `DELETE /admin/roles/<rol>`  | Roles con sus permisos: ver, crear, editar y borrar                                          |
-| `POST`, `DELETE /admin/roles/<rol>/users[/<userId>]`            | Dar o quitar un rol a un usuario                                                             |
-| `GET`, `POST`, `PUT /admin/apps`, `/admin/apps/releases[/<id>]` | [Catálogo de apps](./21-catalogo-y-equipos.md#desde-el-panel-de-administración)              |
-| `GET /admin/devices`, `POST /admin/devices/<id>/update`         | [Equipos](./21-catalogo-y-equipos.md#desde-el-panel-de-administración) de todos los usuarios |
+| Ruta                                                                | Lo que hace                                                                                                      |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET`, `POST /admin/tenants`                                        | Lista y crea clientes                                                                                            |
+| `GET`, `PUT /admin/tenants/<id>`                                    | Lee, cambia o suspende un cliente                                                                                |
+| `GET`, `POST /admin/tenants/<id>/members`                           | Lista (con username y email) y añade                                                                             |
+| `DELETE /admin/tenants/<id>/members/<userId>`                       | Lo quita                                                                                                         |
+| `GET /admin/licenses/apps`                                          | Las micro-apps, sus límites y sus planes                                                                         |
+| `GET`, `PUT`, `DELETE /admin/plans/<app>/<plan>`                    | Lee un plan con sus clientes afectados, lo cambia o lo devuelve a lo declarado                                   |
+| `GET`, `POST /admin/licenses`, `PUT /admin/licenses/<id>`           | Lista, da, cambia, suspende o revoca                                                                             |
+| `GET /admin/usage`, `GET /admin/usage.csv`                          | Consumo por cliente y micro-app                                                                                  |
+| `GET /admin/users`, `GET /admin/users/<id>`                         | Busca y lee usuarios, sin credenciales                                                                           |
+| `GET /admin/users/<id>/sessions`                                    | Sus sesiones abiertas en engine-auth ([Sesiones](./04-usuarios-y-sesiones.md#ver-y-cerrar-las-propias-sesiones)) |
+| `DELETE /admin/users/<id>/sessions/<sid>`, `POST …/sessions/revoke` | Cierra una de sus sesiones, o todas                                                                              |
+| `GET /admin/me`                                                     | Mis roles y permisos efectivos (cualquier sesión)                                                                |
+| `GET`, `POST /admin/roles`, `PUT`, `DELETE /admin/roles/<rol>`      | Roles con sus permisos: ver, crear, editar y borrar                                                              |
+| `POST`, `DELETE /admin/roles/<rol>/users[/<userId>]`                | Dar o quitar un rol a un usuario                                                                                 |
+| `GET`, `POST`, `PUT /admin/apps`, `/admin/apps/releases[/<id>]`     | [Catálogo de apps](./21-catalogo-y-equipos.md#desde-el-panel-de-administración)                                  |
+| `GET /admin/devices`, `POST /admin/devices/<id>/update`             | [Equipos](./21-catalogo-y-equipos.md#desde-el-panel-de-administración) de todos los usuarios                     |
 
 Cada ruta acepta lo mismo que su original de master ([Clientes](../referencia/56-clientes.md),
 [Licencias](../referencia/57-licencias.md), [Consumo](../referencia/58-consumo.md)). Una API key no entra, aunque
@@ -656,7 +658,8 @@ tenga scope `*`, y cada llamada queda en el log con `event.dataset: zenith.admin
 configuración siguen siendo solo de la master key.
 
 Cada ruta pide un permiso ([Roles y permisos](./05-seguridad.md#roles-y-permisos)): `tenants:read` o
-`tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read`, `roles:read` o `roles:manage`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`. Desde
+`tenants:manage`, `licenses:read` o `licenses:manage`, `plans:manage`, `usage:read`, `users:read` (y `users:manage`
+para cerrar sesiones), `roles:read` o `roles:manage`, `apps:read` o `apps:publish`, `devices:read` o `devices:manage`. Desde
 `/admin/roles` se crean roles propios y se dan a los usuarios, solo con permisos que uno tiene. `superadmin` nunca: lo
 da la master key.
 

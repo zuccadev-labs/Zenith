@@ -1,0 +1,136 @@
+{
+ "source": "devzucca/syncbin, syncbin/engines/apps/engine-auth/tests/data/username-vectors.json at 4b1f1fb",
+ "version": "engine-auth 0.1.14",
+ "note": "Vendored unchanged below (about, cases): test user names only. Update it from that file when engine-auth changes its rule.",
+ "about": "User name vectors: RFC 8265 UsernameCasePreserved (display) and UsernameCaseMapped (key), plus engine-auth's rule (3-64 characters; letters, marks, digits, '.', '_', '-'; one script, UTS #39). Shared by engine-auth and any client that checks names before sending.",
+ "cases": [
+  {
+   "input": "ana",
+   "ok": true,
+   "display": "ana",
+   "key": "ana"
+  },
+  {
+   "input": "Ana_2",
+   "ok": true,
+   "display": "Ana_2",
+   "key": "ana_2"
+  },
+  {
+   "input": "pérez",
+   "ok": true,
+   "display": "pérez",
+   "key": "pérez"
+  },
+  {
+   "input": "Pérez",
+   "ok": true,
+   "display": "Pérez",
+   "key": "pérez"
+  },
+  {
+   "input": "María.José",
+   "ok": true,
+   "display": "María.José",
+   "key": "maría.josé"
+  },
+  {
+   "input": "  eva  ",
+   "ok": true,
+   "display": "eva",
+   "key": "eva"
+  },
+  {
+   "input": "ána",
+   "ok": true,
+   "display": "ána",
+   "key": "ána"
+  },
+  {
+   "input": "ＡＢＣ",
+   "ok": true,
+   "display": "ABC",
+   "key": "abc"
+  },
+  {
+   "input": "хуан",
+   "ok": true,
+   "display": "хуан",
+   "key": "хуан"
+  },
+  {
+   "input": "山田太郎",
+   "ok": true,
+   "display": "山田太郎",
+   "key": "山田太郎"
+  },
+  {
+   "input": "山田たろう",
+   "ok": true,
+   "display": "山田たろう",
+   "key": "山田たろう"
+  },
+  {
+   "input": "علي",
+   "ok": true,
+   "display": "علي",
+   "key": "علي"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": true,
+   "display": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "input": "juan pérez",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "jo",
+   "ok": false,
+   "error": "username_length"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": false,
+   "error": "username_length"
+  },
+  {
+   "input": "",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "x@y.com",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "pаypal",
+   "ok": false,
+   "error": "username_mixed_script"
+  },
+  {
+   "input": "ab²",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "😀abc",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "user​name",
+   "ok": false,
+   "error": "username_character"
+  },
+  {
+   "input": "Ⅻabc",
+   "ok": false,
+   "error": "username_character"
+  }
+ ]
+}

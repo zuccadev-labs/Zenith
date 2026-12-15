@@ -9,6 +9,29 @@ export const LIB_DIR = Deno.env.get("ZUTOOL_LIB_DIR");
 export const AUD = "https://zenith.example.test";
 export const PASSWORD = "una frase larga y fácil";
 
+/** The engine-auth version of `ENGINE_AUTH_BIN` (`engine-auth --version`), or null when it does not say. */
+export const VERSION: number[] | null = (() => {
+  if (!BIN) return null;
+  try {
+    const out = new Deno.Command(BIN, { args: ["--version"], stdout: "piped", stderr: "null" })
+      .outputSync();
+    const m = new TextDecoder().decode(out.stdout).match(/(\d+)\.(\d+)\.(\d+)/);
+    return m ? m.slice(1).map(Number) : null;
+  } catch {
+    return null;
+  }
+})();
+
+/** Whether `ENGINE_AUTH_BIN` is at least `v` (`"0.1.13"`): tests of newer operations are ignored on older ones. */
+export function engineAuthAtLeast(v: string): boolean {
+  if (!VERSION) return false;
+  const want = v.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (VERSION[i] !== want[i]) return VERSION[i] > want[i];
+  }
+  return true;
+}
+
 // The apps these tests boot compose the cells piece; its local provider writes under `.zenith/cells` in the
 // working directory unless told otherwise. Point it at a temporary directory so a test run leaves the tree clean.
 if (!Deno.env.get("ZENITH_CELLS_DIR")) {
@@ -18,9 +41,18 @@ if (!Deno.env.get("ZENITH_CELLS_DIR")) {
 // ─── engine-auth ─────────────────────────────────────────────────────────────
 
 export class EngineAuth {
-  constructor(readonly url: string, readonly dir: string, readonly child: Deno.ChildProcess) {}
+  constructor(
+    readonly url: string,
+    readonly dir: string,
+    readonly child: Deno.ChildProcess,
+    /** The local account API socket, when started with `{socket: true}`. */
+    readonly socket?: string,
+  ) {}
 
-  static async start(extra: Record<string, unknown> = {}): Promise<EngineAuth> {
+  static async start(
+    extra: Record<string, unknown> = {},
+    opts: { socket?: boolean } = {},
+  ): Promise<EngineAuth> {
     const dir = await Deno.makeTempDir({ prefix: "zenith-engine-auth-" });
     await Deno.mkdir(`${dir}/features`);
     await Deno.copyFile(`${LIB_DIR}/libzutool_auth.so`, `${dir}/features/libzutool_auth.so`);
@@ -50,8 +82,16 @@ export class EngineAuth {
     };
     await Deno.writeTextFile(`${dir}/config.json`, JSON.stringify(cfg));
     const log = await Deno.open(`${dir}/engine.log`, { write: true, create: true });
+    const socket = opts.socket ? `${dir}/account.sock` : undefined;
     const child = new Deno.Command(BIN!, {
-      args: ["--state-dir", dir, "--manifest", `${dir}/features/features.json`, "serve"],
+      args: [
+        "--state-dir",
+        dir,
+        "--manifest",
+        `${dir}/features/features.json`,
+        ...(socket ? ["--socket", socket] : []),
+        "serve",
+      ],
       stdout: "null",
       stderr: "piped",
     }).spawn();
@@ -59,7 +99,8 @@ export class EngineAuth {
     const t = Date.now();
     for (;;) {
       try {
-        if ((await fetch(`${url}/healthz`)).ok) break;
+        const up = (await fetch(`${url}/healthz`)).ok;
+        if (up && (!socket || (await Deno.stat(socket).then(() => true, () => false)))) break;
       } catch { /* not yet */ }
       if (Date.now() - t > 20_000) {
         throw new Error(
@@ -68,7 +109,7 @@ export class EngineAuth {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    return new EngineAuth(url, dir, child);
+    return new EngineAuth(url, dir, child, socket);
   }
 
   async cli(args: string[], stdin = ""): Promise<{ ok: boolean; out: any }> {

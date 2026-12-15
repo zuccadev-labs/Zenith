@@ -67,7 +67,13 @@ docker run -d --rm --name zenith-it-mongo   -p 127.0.0.1:27999:27017 --memory 2g
 docker run -d --rm --name zenith-it-mongors -p 127.0.0.1:28000:27017 --memory 2g mongo:9.0.8 --replSet rs0 --bind_ip_all
 docker exec zenith-it-mongors mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
 
-# engine-auth y libzutool_auth.so, compilados en un clon de zutool (cargo build -p engine-auth -p zutool-auth)
+# engine-auth y libzutool_auth.so, compilados en un clon de zutool (cargo build -p engine-auth -p zutool-auth),
+# que llega a la 0.1.10; o la versión firmada de registry.zucca.dev, instalada en un directorio temporal:
+#   SYNCBIN_HOME=$TMPDIR/sb SYNCBIN_ENGINES_DIR=$TMPDIR/engines syncbin engine install engine-auth \
+#     --from registry.zucca.dev/engines/engine-auth:0.1.14 --require-signature
+#   (con ~/.syncbin/trusted-keys copiado en $SYNCBIN_HOME; luego
+#   ENGINE_AUTH_BIN=$TMPDIR/engines/engine-auth/bin/engine-auth ZUTOOL_LIB_DIR=$TMPDIR/engines/engine-auth/features)
+# Las pruebas de las sesiones (0.1.13) y de los nombres de usuario (0.1.14) se omiten con una versión anterior.
 export ENGINE_AUTH_BIN=<zutool>/target/debug/engine-auth ZUTOOL_LIB_DIR=<zutool>/target/debug
 export ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
 export ZENITH_TEST_MONGO_URI="mongodb://127.0.0.1:27999/?directConnection=true"

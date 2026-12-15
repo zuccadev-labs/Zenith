@@ -90,6 +90,15 @@ class FakeEngineAuth implements AccountApi {
     if (p.email && this.accounts.some((o) => o !== a && o.email === p.email)) {
       return Promise.reject(new AccountApiError("email_taken", "taken"));
     }
+    // engine-auth 0.1.14 checks the name (RFC 8265), with a code per refusal.
+    if (p.username && [...p.username].length < 3) {
+      return Promise.reject(
+        new AccountApiError("username_length", "A user name has 3 to 64 characters."),
+      );
+    }
+    if (p.username && /\s|@/.test(p.username)) {
+      return Promise.reject(new AccountApiError("username_character", "Bad character."));
+    }
     if (p.username && this.accounts.some((o) => o !== a && o.username === p.username)) {
       return Promise.reject(new AccountApiError("username_taken", "taken"));
     }
@@ -339,10 +348,18 @@ Deno.test("change username: format and uniqueness", async () => {
     emailVerified: true,
     sessions: new Set(),
   });
-  assertEquals(await code(s.flows.changeUsername("u1", { username: "a" })), 142);
+  // engine-auth's refusals: 142 with the reason, its message for the user.
+  for (const [name, reason] of [["a", "username_length"], ["ana r", "username_character"]]) {
+    const e = await s.flows.changeUsername("u1", { username: name }).then(() => null, (x) => x);
+    assert(e instanceof ParseError);
+    assertEquals([e.code, e.status, e.extra?.reason], [142, 400, reason], name);
+  }
+  assertEquals(await code(s.flows.changeUsername("u1", { username: "  " })), 200);
   assertEquals(await code(s.flows.changeUsername("u1", { username: "bea" })), 202);
   assertEquals(await s.flows.changeUsername("u1", { username: "ana.r" }), { username: "ana.r" });
   assertEquals(s.profiles.get("u1")!.username, "ana.r");
+  // A name beyond ASCII is engine-auth's to judge (0.1.14 accepts it); the profile keeps what it stored.
+  assertEquals(await s.flows.changeUsername("u1", { username: "pérez" }), { username: "pérez" });
 });
 
 Deno.test("engine-auth down: 503 with a clear message; a failed mail is 503 and never logs the link", async () => {

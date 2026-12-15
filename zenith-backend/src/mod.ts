@@ -138,7 +138,16 @@ export {
 export type { InternalTokenClaims, InternalTokenResult } from "./security/internal-token.ts";
 // engine-auth's local account API (a Unix socket): `zen parse import` creates the accounts of the users it copies.
 export { AccountApiError, AccountSocketClient } from "./traits/auth/account-client.ts";
-export type { AccountImportResult, ImportedAccount } from "./traits/auth/account-client.ts";
+export type {
+  AccountImportResult,
+  AccountImportWarning,
+  AccountLookupApi,
+  AccountView,
+  EngineSession,
+  ImportedAccount,
+  SessionsApi,
+  UsernameCheck,
+} from "./traits/auth/account-client.ts";
 // Vault's HTTP client (`Zen.Plugins.Vault.client()`), to type it or build one outside the engine.
 export { VaultClient } from "./security/secrets/vault-client.ts";
 export type {
@@ -634,6 +643,21 @@ export async function createZenithApp(
       } else {
         console.log(
           "[ZenithBoot] account e-mails off: password reset and verification answer 501 (engineAuth.accountSocket, email, accountLinks).",
+        );
+      }
+      // The user's sessions (list, end one, end the others): engine-auth 0.1.13's account/sessions*.
+      // Username checks and the username prompt of imported accounts: engine-auth 0.1.14's account/username-check
+      // and account/user.
+      const sm = userManager as unknown as {
+        configureSessions?: (o: unknown) => void;
+        configureAccountLookup?: (o: unknown) => void;
+      };
+      if (config.engineAuth.accountSocket && sm.configureSessions) {
+        const api = new AccountSocketClient(config.engineAuth.accountSocket);
+        sm.configureSessions({ api });
+        sm.configureAccountLookup?.({ api });
+        console.log(
+          "[ZenithBoot] session management and username checks on (/account/sessions, /account/username/check)",
         );
       }
       // Session handoff between webs: needs an engine-auth that mints sessions (account/session-issue).

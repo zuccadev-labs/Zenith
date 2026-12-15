@@ -15,6 +15,8 @@ import {
 import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
+import { AccountSessions, type AccountSessionsOptions } from "./account-sessions.ts";
+import { AccountLookup, type AccountLookupOptions } from "./account-lookup.ts";
 import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
 import { MfaPolicy, mfaPolicyGate } from "./mfa-policy.ts";
 
@@ -55,6 +57,8 @@ export const UserManagementTrait = createTraitDescriptor({
     let facade: EngineAuthFacade | null = null;
     let account: AccountFlows | null = null;
     let handoff: SessionHandoff | null = null;
+    let sessions: AccountSessions | null = null;
+    let lookup: AccountLookup | null = null;
     /** Functions every session limited to a micro-app may call (`engineAuth.scopedSessionFunctions`). */
     let sharedFunctions: ReadonlySet<string> = new Set();
     /** Who must sign in with a second factor (`engineAuth.mfa`, mfa-policy.ts); off until configured. */
@@ -109,6 +113,28 @@ export const UserManagementTrait = createTraitDescriptor({
       },
       isHandoffConfigured: () => handoff !== null,
       /**
+       * Wires the session list and revocation (after `configure`): `api` is engine-auth's account socket (0.1.13+).
+       * Without it `/account/sessions…` and `/account/users/:objectId/sessions…` answer 501.
+       */
+      configureSessions: (opts: Omit<AccountSessionsOptions, "db" | "dropSessions">) => {
+        const f = current();
+        sessions = new AccountSessions({
+          ...opts,
+          db: caps["database-crud"] as AuthCrud,
+          dropSessions: (userId, sids) => f.dropSessionsBySid(userId, sids),
+        });
+      },
+      isSessionsConfigured: () => sessions !== null,
+      /**
+       * Wires the username check (`POST /account/username/check`) and the username prompt of imported accounts
+       * (`usernameRequired`, `usernameSuggestion`) to engine-auth's account socket (0.1.14+), after `configure`.
+       */
+      configureAccountLookup: (opts: AccountLookupOptions) => {
+        const next = new AccountLookup(opts);
+        current().setUsernameHint((userId) => next.usernameHint(userId));
+        lookup = next;
+      },
+      /**
        * The Cloud Code functions every session limited to a micro-app may call besides its app's own
        * (`engineAuth.scopedSessionFunctions`, session-scope.ts). Throws on a bad list, so the boot stops.
        */
@@ -162,16 +188,17 @@ export const UserManagementTrait = createTraitDescriptor({
       },
     };
 
-    const routes = userRoutes(current, () => account, () => handoff).map((r) => ({
-      ...r,
-      handler: (req: Request, ctx: any) =>
-        facade ? r.handler(req, ctx) : Promise.resolve(
-          new Response(JSON.stringify({ code: 1, error: NOT_CONFIGURED }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          }),
-        ),
-    }));
+    const routes = userRoutes(current, () => account, () => handoff, () => sessions, () => lookup)
+      .map((r) => ({
+        ...r,
+        handler: (req: Request, ctx: any) =>
+          facade ? r.handler(req, ctx) : Promise.resolve(
+            new Response(JSON.stringify({ code: 1, error: NOT_CONFIGURED }), {
+              status: 503,
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+      }));
 
     return {
       "user-routes": routes,

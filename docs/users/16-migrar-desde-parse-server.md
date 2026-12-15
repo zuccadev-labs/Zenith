@@ -187,18 +187,39 @@ motor no declara.
 
 ### Las cuentas
 
-Las contraseñas no se copian: Parse Server guarda un hash bcrypt y engine-auth no lo comprueba. Con `--accounts` y
-la ruta del socket local de engine-auth (`engineAuth.accountSocket`), el comando crea en engine-auth la cuenta de cada
-`_User` con email, con su `objectId` como id, así que su `sub` es el perfil copiado:
+Con `--accounts` y la ruta del socket local de engine-auth (`engineAuth.accountSocket`), el comando crea en
+engine-auth la cuenta de cada `_User` que tiene email o nombre de usuario, con su `objectId` como id, así que su `sub`
+es el perfil copiado:
 
 ```bash
 zen parse import --accounts /run/engine-auth/account.sock
 ```
 
-Las cuentas se crean sin contraseña y con el email verificado si lo estaba en Parse. Cada usuario pone la suya con
-`/account/resetPassword` ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)). Un usuario sin email no recibe
-cuenta, y uno cuyo email ya tiene otra cuenta en engine-auth sale en el informe como conflicto. Repetirlo no
-duplica nada: una cuenta que ya existe cuenta como «ya estaba».
+Cada cuenta lleva el email (verificado si lo estaba en Parse), el nombre de usuario y el hash bcrypt de la contraseña
+que Parse Server guarda en `_hashed_password`. Con engine-auth 0.1.13 o posterior, el usuario entra con la contraseña
+que tenía; engine-auth comprueba el bcrypt y lo cambia por Argon2id en su primer inicio de sesión. El hash solo va al
+socket: no sale en el informe, ni en el JSON de `--json`, ni en un log. Un `_hashed_password` que no tiene la forma de
+un bcrypt (`$2a$`, `$2b$` o `$2y$`) no se manda, y esa cuenta pone su contraseña con `/account/resetPassword`
+([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
+
+El informe dice cuántas cuentas se crearon, cuántas ya estaban, cuántas llevaron su contraseña y cuántos usuarios se
+quedaron sin cuenta por no tener ni email ni nombre de usuario. Además lista, por motivo:
+
+| Motivo             | Qué pasó                                                                                                                                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `email_taken`      | Conflicto: otra cuenta de engine-auth tiene ese email. No se crea                                                                                                                                                                            |
+| `username_taken`   | Conflicto: otra cuenta tiene ese nombre de usuario. No se crea                                                                                                                                                                               |
+| `bad_username`     | Aviso: engine-auth no acepta ese nombre ([Nombres de usuario](./04-usuarios-y-sesiones.md#nombres-de-usuario)); la cuenta se crea sin él y, con engine-auth 0.1.14, con una sugerencia (`juan pérez` → `juan-pérez`), que el informe muestra |
+| `unsupported_hash` | Aviso: engine-auth no sabe comprobar ese hash; la cuenta se crea sin contraseña                                                                                                                                                              |
+
+Una cuenta sin nombre de usuario entra con su email. Con engine-auth 0.1.14, la que perdió el suyo por no ser válido
+recibe al iniciar sesión `usernameRequired` y `usernameSuggestion`, para que la app le pida uno
+([Elegir un nombre de usuario tras migrar](./04-usuarios-y-sesiones.md#elegir-un-nombre-de-usuario-tras-migrar-desde-parse)).
+Un usuario de Parse sin email y con un nombre que engine-auth no acepta queda con una cuenta sin forma de iniciar
+sesión: cambia su nombre en Parse antes de copiarlo, o dale un email.
+Repetirlo no duplica nada: una cuenta que ya existe cuenta como «ya estaba» y se queda como estaba (no recibe el
+nombre ni el hash de esta pasada). Con un engine-auth anterior a 0.1.13, las cuentas se crean como antes: sin nombre
+de usuario, sin contraseña y sin avisos.
 
 ## Cómo preparar tu app
 
@@ -209,8 +230,9 @@ duplica nada: una cuenta que ya existe cuenta como «ya estaba».
 3. **Abre tus funciones de Cloud Code** con `requireUser: true` o `public: true` ([Cloud Code](./07-cloud-code.md)).
 4. **Saca la master key de los clientes.** Lo que hacían con ella pasa a una función de Cloud Code, a una API key
    o a un `Zen-Internal-Token`.
-5. **Mueve las cuentas a engine-auth.** El `objectId` de cada `_User` pasa a ser su `sub` de engine-auth, y cada
-   usuario pone una contraseña nueva ([Las cuentas](#las-cuentas), [Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
+5. **Mueve las cuentas a engine-auth.** El `objectId` de cada `_User` pasa a ser su `sub` de engine-auth, con su
+   nombre de usuario y su contraseña de Parse; quien no la tenga pone una nueva ([Las cuentas](#las-cuentas),
+   [Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 6. **Revisa los roles.** `_Role` cuenta como en Parse, con `users` y `roles` como listas de punteros; los grupos
    de engine-auth cuentan también ([Roles](./05-seguridad.md#roles)).
 7. **Revisa lo que se lee sin sesión.** Lo que deba verse sin sesión necesita `*` en su ACL, y escribir sin sesión,

@@ -54,8 +54,50 @@
   audited; `fieldEncryption.liveQueryOnSensitive` in the config only applies until a value is
   stored.
 
+- A signed-in user's engine-auth sessions (engine-auth 0.1.13+ over `engineAuth.accountSocket`):
+  `GET /account/sessions` lists the account's live sessions of every client (`{results: [{sid,
+  current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?,
+  installationId?, app?}]}`), `DELETE /account/sessions/:sid` ends one and those handed off
+  from it, `POST /account/sessions/revoke-others` ends all but the caller's. `user` routes for
+  a full Parse session only; the account is always the caller's, and a `sid` that is not one
+  of its live sessions answers 404 (101). Zenith deletes the `_Session` rows of what ended, so
+  their tokens stop at once. 30 revocations per account per 15 min. Master-only
+  `GET /account/users/:objectId/sessions`, `DELETE …/sessions/:sid` and
+  `POST …/sessions/revoke`, republished by the admin piece as `/admin/users/:objectId/sessions…`
+  (`users:read` to list, `users:manage` to end). 501 without the socket or with an older
+  engine-auth. SDK: `ZenithUser.sessions()`, `revokeSession(sid)`, `revokeOtherSessions()`.
+- Public `POST /account/username/check {username}` (engine-auth 0.1.14's
+  `account/username-check`): `{available, username}` (the form engine-auth would store), 400
+  (142) with `reason` for an invalid name, nothing else about any account; 30 per minute per
+  client IP. SDK: `validateUsername()` (RFC 8265 PRECIS and engine-auth's rule, checked
+  against engine-auth's shared vectors, vendored in `sdk/Typescript/test/data/`) and
+  `ZenithUser.checkUsername()`.
+- `POST /login`, `POST /login/mfa` and `GET /users/me` carry `usernameRequired: true` and
+  `usernameSuggestion` for an account imported from Parse with a username engine-auth 0.1.14
+  does not accept, until it chooses one with `POST /account/username`. SDK:
+  `user.usernameRequired`, `user.usernameSuggestion`.
+- `AccountSocketClient` gains `listSessions`, `revokeSession`, `revokeOtherSessions`,
+  `accountView` and `checkUsername`; new exported types `SessionsApi`, `EngineSession`,
+  `AccountLookupApi`, `AccountView`, `UsernameCheck`, `AccountImportWarning`.
+
 ### Changed
 
+- engine-auth's username refusals (0.1.14: `username_length`, `username_character`,
+  `username_mixed_script`) answer 400 with code 142 and a `reason` field, at sign-up and in
+  `POST /account/username`. That route no longer applies its own ASCII-only pattern: engine-auth
+  decides (RFC 8265 PRECIS, one script), and the profile keeps the form engine-auth stored.
+- `zen parse import --accounts` sends each `_User`'s username and Parse Server's bcrypt
+  `_hashed_password` to engine-auth's `account/import` (0.1.13+ verifies bcrypt and rehashes it
+  with Argon2id at the first sign-in), so users keep their password. Users with a username but
+  no e-mail now get an account too. The hash goes only to the socket, never to the output. The
+  report's `accounts` has `withoutLogin` (no e-mail and no username) instead of `withoutEmail`,
+  `withPassword`, conflicts with their `reason`, and engine-auth's `warnings` (`bad_username`
+  with its `suggestion`, `unsupported_hash`) by id.
+- The fieldEncryption `hashicorp` keyring docs and errors recommend `SYNCBIN_KEYRING_VAULT_ADDR`,
+  `SYNCBIN_KEYRING_VAULT_TOKEN` and `SYNCBIN_KEYRING_VAULT_NAMESPACE` (keyring_hashicorp 0.1.1,
+  engine-vault 0.3.1), which keep the keyring apart from Zenith's Vault plugin (`VAULT_ADDR`);
+  the connector falls back to `VAULT_*` and never mixes the two sets. The real-library test
+  accepts either set.
 - fieldEncryption follows the published engine-vault 0.3.0 contract (`vault_keywrap` 0.3.0,
   `vault` 1.3.0). `fieldEncryption.keyring` (`{provider, ref}`, e.g. `{provider: "local",
   ref: "<dir>"}`) is now required and validated, and every key operation names it; the

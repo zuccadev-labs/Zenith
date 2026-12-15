@@ -57,6 +57,12 @@ await ZenithUser.verifyEmail(email, token);                         // POST /acc
 await ZenithUser.changePassword("current", "new passphrase");       // signed in; the other sessions end
 await ZenithUser.changeEmail("new@example.com", "current password"); // the new address starts unverified
 await ZenithUser.changeUsername("ana2");
+validateUsername("Pérez");                       // {ok: true, display, key}, offline; the server checks again
+await ZenithUser.checkUsername("Pérez");         // POST /account/username/check: {available, username}
+if (user.usernameRequired) { /* after zen parse import: offer user.usernameSuggestion, then changeUsername */ }
+await ZenithUser.sessions();                     // GET /account/sessions: every live session of the account
+await ZenithUser.revokeSession(sid);             // DELETE /account/sessions/:sid (and those handed off from it)
+await ZenithUser.revokeOtherSessions();          // POST /account/sessions/revoke-others
 
 // Pass the session to another web of yours on another origin, without a token in a URL (PKCE):
 // 1. the receiving web keeps a verifier and sends its challenge (and a state) to the signed-in web

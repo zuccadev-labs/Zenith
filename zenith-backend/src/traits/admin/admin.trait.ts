@@ -8,14 +8,16 @@
  *
  * - **Who.** A user session (API keys are refused: the routes are `user` without a scope) holding the permission
  *   each route needs (RBAC, security/permissions.ts): `tenants:read`/`tenants:manage`, `licenses:read`/
- *   `licenses:manage`, `plans:manage`, `usage:read`, `users:read`, `roles:read`/`roles:manage`. `superadmin` holds
- *   them all, and so does `admin.role` if it is set to another role. `plans:manage` (no base role but superadmin
+ *   `licenses:manage`, `plans:manage`, `usage:read`, `users:read`/`users:manage` (a user's engine-auth sessions),
+ *   `roles:read`/`roles:manage`. `superadmin` holds them all, and so does `admin.role` if it is set to another
+ *   role. `plans:manage` (no base role but superadmin
  *   holds it) changes plans and is also what a license body that lifts a limit needs (`unlimited: true`, or a limit
  *   set to `null`): `licenses:manage` only moves numbers.
  * - **From where.** `admin.allowedIps`, when set, limits the callers' addresses (the pipeline's client address, so
  *   behind `trustedProxies` the real client).
  * - **What.** Only the routes in {@link ADMIN_ROUTES} (customers and their members, licenses and the micro-app
- *   catalogue, usage, reading users) and `/admin/roles`. Not schemas, API keys, hooks, config, Cloud Code or shell.
+ *   catalogue, usage, reading users and ending their sessions) and `/admin/roles`. Not schemas, API keys, hooks,
+ *   config, Cloud Code or shell.
  *   Each republished call runs the original route's handler with master rights, so the rules stay in one place.
  * - **Roles.** Base roles and custom ones, each a list of permissions. Nobody creates, edits or hands out a role
  *   with permissions they lack, and `superadmin` (and `admin.role`) is never managed here: only the master key
@@ -176,6 +178,32 @@ export const ADMIN_ROUTES: Array<
       params: { className: "_User" },
     },
   },
+  {
+    method: "GET",
+    path: "/admin/users/:objectId/sessions",
+    summary: "Sesiones abiertas de un usuario",
+    target: { capability: "user-routes", method: "GET", path: "/account/users/:objectId/sessions" },
+  },
+  {
+    method: "POST",
+    path: "/admin/users/:objectId/sessions/revoke",
+    summary: "Cierra todas las sesiones de un usuario",
+    target: {
+      capability: "user-routes",
+      method: "POST",
+      path: "/account/users/:objectId/sessions/revoke",
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/users/:objectId/sessions/:sid",
+    summary: "Cierra una sesión de un usuario",
+    target: {
+      capability: "user-routes",
+      method: "DELETE",
+      path: "/account/users/:objectId/sessions/:sid",
+    },
+  },
 ];
 
 /** Fields of a `_User` the dashboard never needs. */
@@ -195,6 +223,8 @@ export function permissionOf(r: (typeof ADMIN_ROUTES)[number]): string {
       return r.target.path.startsWith("/plans/") ? "plans:manage" : "licenses:manage";
     case "metering-routes":
       return "usage:read";
+    case "user-routes":
+      return read ? "users:read" : "users:manage";
     default:
       return "users:read";
   }

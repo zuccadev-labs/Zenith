@@ -30,7 +30,8 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 ## El contrato con el engine-vault
 
 `vault_keywrap` 0.3.0 y `vault` 1.3.0 (engine-vault 0.3.0, con `keyring_hashicorp` 0.1.0), publicados y firmados en
-registry.zucca.dev. JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
+registry.zucca.dev; la prueba de integración pasa igual con engine-vault 0.3.1 (`vault_keywrap` 0.3.1,
+`keyring_hashicorp` 0.1.1). JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
 
 | Función         | Operación       | Argumentos                                           | Respuesta                     |
 | --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
@@ -52,8 +53,12 @@ registry.zucca.dev. JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncb
 - **`local`** crea el directorio `ref` con 0700 y `master.key` con 0600 al primer uso, o toma la maestra de
   `SYNCBIN_KEYRING_MASTER` (64 hex) sin crear archivo. Dentro guarda una KEK por tenant (`tenants/`).
 - **`hashicorp`** es la función `keyring_hashicorp`, que `vault_keywrap` carga del mismo directorio. `ref` es la ruta
-  del motor Transit (`transit`). El conector lee `VAULT_ADDR`, `VAULT_TOKEN` (o `~/.vault-token`) y
-  `VAULT_NAMESPACE` del entorno del proceso; Zenith no los lee ni los pasa. Cada tenant es una clave de Transit
+  del motor Transit (`transit`). El conector lee del entorno del proceso `SYNCBIN_KEYRING_VAULT_ADDR`,
+  `SYNCBIN_KEYRING_VAULT_TOKEN` (obligatoria con la dirección) y `SYNCBIN_KEYRING_VAULT_NAMESPACE` (desde la 0.1.1);
+  sin `SYNCBIN_KEYRING_VAULT_ADDR`, `VAULT_ADDR`, `VAULT_TOKEN` (o `~/.vault-token`) y `VAULT_NAMESPACE`, sin mezclar
+  nunca los dos juegos. Recomiendo las `SYNCBIN_KEYRING_VAULT_*`: `VAULT_ADDR` es también la del plugin de Vault de
+  Zenith (`adapters/vault.adapter.ts`, las claves de `Zen-Internal-Token`), y con ella los dos compartirían Vault y
+  token. Zenith no lee ni pasa ninguna de ellas. Cada tenant es una clave de Transit
   `syncbin-<32 hex>`, y un tenant destruido deja otra, `syncbin-<32 hex>-destroyed`, que es la marca. Usa de Transit
   `keys/<nombre>` (leer, crear, `config` con `deletion_allowed` y borrar), `encrypt/`, `decrypt/` y `hmac/`: la
   política está en la [guía de uso](../users/22-cifrado-de-campos.md#hashicorp-vault).
@@ -211,9 +216,11 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
 
 - La biblioteca real solo en linux/amd64, con MongoDB y los keyrings `local` y `hashicorp`
   (`tests/integration/field-encryption-engine-vault.test.ts`, que se omite sin `SYNCBIN_LIB_DIR` o sin
-  `ZENITH_TEST_MONGO_URI`, y la pasada de `hashicorp` sin `ZENITH_TEST_VAULT_TRANSIT` y `VAULT_ADDR`). `hashicorp`,
-  contra un Vault 2.2.2 en modo dev, con un token que solo tiene la política de la guía; no contra OpenBao, ni con
-  `VAULT_NAMESPACE` (Vault Enterprise), ni por TLS. El CI no la descarga: allí solo corre el doble.
+  `ZENITH_TEST_MONGO_URI`, y la pasada de `hashicorp` sin `ZENITH_TEST_VAULT_TRANSIT` y `SYNCBIN_KEYRING_VAULT_ADDR`
+  o `VAULT_ADDR`). `hashicorp`, contra un Vault 2.2.2 en modo dev, con un token que solo tiene la política de la guía;
+  con la 0.1.1, por `SYNCBIN_KEYRING_VAULT_*` (con un `VAULT_ADDR` que apuntaba a otra parte) y por `VAULT_*`, y
+  `SYNCBIN_KEYRING_VAULT_ADDR` sin su token falla al arrancar el keyring. No contra OpenBao, ni con un namespace
+  (Vault Enterprise), ni por TLS. El CI no la descarga: allí solo corre el doble.
 - `zwrap:v1`: el esquema de la 0.3.0 lo admite, pero Zenith nunca lo guardó con un keyring; no tengo valores en v1
   que probar.
 - `zen fields rewrap` con `hashicorp` cuenta `rewrapped` por cambio de `kid`, y tras rotar la clave de Transit el
