@@ -41,7 +41,7 @@ delega en engine-auth manteniendo la API de Parse Server.
   un lease con `updateIf`. Si dos instancias presentaran el mismo refresh token, engine-auth lo tomaría como robo y
   cerraría la sesión.
 - **Los access tokens de otros servicios** (`Authorization: Bearer`) se verifican en local por FFI
-  (`@zuccadev-labs/zutool-ffi`, `auth.verify`) con la JWKS en caché. Se comprueban el emisor, la audiencia, el
+  (`@zuccadev-labs/syncbin-ffi`, `auth.verify`) con la JWKS en caché. Se comprueban el emisor, la audiencia, el
   `typ at+jwt`, la caducidad y el algoritmo de la clave.
 - **`_User`** es el perfil Parse y se indexa por el `sub` de engine-auth (`objectId = sub`), así que los ACL y los
   punteros siguen funcionando. No guarda contraseña. Se crea en el primer contacto, también para las cuentas de LDAP

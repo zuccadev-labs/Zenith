@@ -33,7 +33,7 @@ export default {
 ```
 
 Zenith comprueba los tokens en local, contra las claves públicas de engine-auth (su JWKS) en caché, con la biblioteca
-`libzutool_auth`. Si no está en `$ZUTOOL_LIB_DIR`, indica su carpeta con `libDir`. La biblioteca se abre la primera vez
+`libzutool_auth`. Si no está en `$SYNCBIN_LIB_DIR` (o en `$ZUTOOL_LIB_DIR`, que se sigue leyendo), indica su carpeta con `libDir`. La biblioteca se abre la primera vez
 que hay que comprobar un token, no al arrancar: un proyecto con `engineAuth` arranca sin ella. En producción
 (`--mode=production`) se abre al arrancar y, si falta, el servidor no arranca. Sin ella, un token `Bearer` se rechaza
 con 503 (código 100), nunca se da por bueno.
@@ -604,13 +604,13 @@ Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-segur
 
 ## Problemas frecuentes
 
-| Síntoma                            | Causa                                 | Solución                                 |
-| ---------------------------------- | ------------------------------------- | ---------------------------------------- |
-| 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts` | Configurarlo y reiniciar                 |
-| 405 en `/login`                    | Se mandó con `GET`                    | `POST` con las credenciales en el cuerpo |
-| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP  | Esperar un minuto; en pruebas, abajo     |
-| 400 con código 204 al registrar    | Falta `email`                         | Mandarlo                                 |
-| 503, código 100, con un `Bearer`   | Falta `libzutool_auth`                | `ZUTOOL_LIB_DIR` o `engineAuth.libDir`   |
+| Síntoma                            | Causa                                 | Solución                                                     |
+| ---------------------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts` | Configurarlo y reiniciar                                     |
+| 405 en `/login`                    | Se mandó con `GET`                    | `POST` con las credenciales en el cuerpo                     |
+| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP  | Esperar un minuto; en pruebas, abajo                         |
+| 400 con código 204 al registrar    | Falta `email`                         | Mandarlo                                                     |
+| 503, código 100, con un `Bearer`   | Falta `libzutool_auth`                | `SYNCBIN_LIB_DIR` (o `ZUTOOL_LIB_DIR`) o `engineAuth.libDir` |
 
 ### El límite de registros en pruebas
 

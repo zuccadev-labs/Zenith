@@ -136,7 +136,7 @@ desde sus triggers.
 ### Antigüedad mínima de las dependencias
 
 `deno.json` mantiene la protección de Deno (no instala versiones con menos de 24 h) para todo lo de terceros y
-exime solo nuestros paquetes, `@zuccadev-labs/barrits` y `@zuccadev-labs/zutool-ffi`. Los `.npmrc` hacen lo mismo
+exime solo nuestros paquetes, `@zuccadev-labs/barrits` y `@zuccadev-labs/syncbin-ffi`. Los `.npmrc` hacen lo mismo
 con `min-release-age=1`.
 
 `deno.lock` está versionado desde el 2026-11-10. La imagen Docker instala con `deno install --frozen`, así que se

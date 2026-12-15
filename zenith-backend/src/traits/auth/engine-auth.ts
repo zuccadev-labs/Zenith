@@ -14,7 +14,7 @@
  *   at once never present the same refresh token (engine-auth would take that as theft and end the
  *   session). A revoked or disabled account stops working at the next refresh.
  * - **`Authorization: Bearer <access token>`** from any service or agent of the ecosystem is
- *   verified locally through FFI (`@zuccadev-labs/zutool-ffi`, `auth.verify`) against the cached
+ *   verified locally through FFI (`@zuccadev-labs/syncbin-ffi`, `auth.verify`) against the cached
  *   JWKS: issuer, audience (`engineAuth.audience`), `typ: at+jwt`, expiry and the key's algorithm.
  * - **`_User`** is the Parse profile, keyed by the engine-auth subject (`objectId = sub`), so ACLs
  *   and pointers keep working. It holds no password.
@@ -29,7 +29,7 @@
  * its sign-in passed a second factor (`_Session.mfa`), which the MFA policy (mfa-policy.ts) reads.
  */
 
-import { type Feature, openFeature } from "@zuccadev-labs/zutool-ffi";
+import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
 import {
   fromBase64Url as unb64u,
   randomBytes,
@@ -56,7 +56,7 @@ export interface EngineAuthConfig {
   readonly audience: string;
   /** 32 random bytes, base64 or base64url: seals refresh tokens in `_Session`. Same on every instance. */
   readonly sessionKey: string;
-  /** Directory of `libzutool_auth` (default `$ZUTOOL_LIB_DIR`). */
+  /** Directory of `libzutool_auth` (default `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`). */
   readonly libDir?: string;
   /** Password provider for `/login`: `local` (default) or the id of an LDAP provider. */
   readonly provider?: string;
@@ -1105,7 +1105,7 @@ export class EngineAuthFacade {
       });
     } catch (e) {
       // auth.verify answers a bad token with `refused` (malformed, expired, bad signature…). It throws
-      // (ZutoolError) only when the verifier itself cannot run: arguments it rejects (a JWKS it cannot
+      // (SyncbinError) only when the verifier itself cannot run: arguments it rejects (a JWKS it cannot
       // parse, no issuer) or an internal failure. That is the server's fault, not the caller's: 503,
       // never an escaped 500.
       const code = (e as { code?: unknown })?.code;

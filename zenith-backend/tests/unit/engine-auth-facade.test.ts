@@ -4,7 +4,7 @@
  * sign-up field names, refresh failures that must not end a session, and the JWKS backoff.
  */
 import { assert, assertEquals, assertRejects } from "@std/assert";
-import { ZutoolError } from "@zuccadev-labs/zutool-ffi";
+import { SyncbinError } from "@zuccadev-labs/syncbin-ffi";
 import {
   type AuthCrud,
   EngineAuthFacade,
@@ -154,10 +154,10 @@ Deno.test("engine-auth facade: without a JWKS yet, a failed fetch is not retried
   assertEquals(engine.calls.filter((p) => p === "/.well-known/jwks.json").length, 1);
 });
 
-Deno.test("engine-auth facade: a verifier that throws (ZutoolError) is a 503 on /users/me, never a 500", async () => {
+Deno.test("engine-auth facade: a verifier that throws (SyncbinError) is a 503 on /users/me, never a 500", async () => {
   const { f, engine } = facade();
   engine.feature.call = () => {
-    throw new ZutoolError("bad_args", "`jwks`: invalid type", "auth", "auth.verify");
+    throw new SyncbinError("bad_args", "`jwks`: invalid type", "auth", "auth.verify");
   };
   const bearer = jwt({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 900 });
   const e = await assertRejects(() => f.me(bearer), ParseError);
