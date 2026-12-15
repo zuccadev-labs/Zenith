@@ -145,6 +145,12 @@ comprueba sobre el plano de las coordenadas, como en Parse Server con PostgreSQL
 Solo con objetos que puedes leer, dueño incluido: si no puedes leer el `Post`, o no existe, responde 404 con el
 código 101. Cuenta como una de las 5 subconsultas, y una relación de más de 10 000 objetos responde 400.
 
+## Campos cifrados
+
+Un campo `sensitive` (pieza `fieldEncryption`) solo admite `$exists` y, si es `searchable`, la igualdad (`$eq`,
+`$in`, `$ne`, `$nin`). Cualquier otra restricción, ordenar por él o mirar dentro de él responde 102
+([Cifrado de campos](./22-cifrado-de-campos.md#consultas)).
+
 ## Orden
 
 ```ts title="SDK"

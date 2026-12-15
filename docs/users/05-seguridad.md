@@ -763,6 +763,15 @@ El token de Vault necesita solo las rutas de su clave (`transit/encrypt/support-
 `transit/decrypt/support-secrets` y las que uses), no `transit/*`. `VaultClient` se exporta del paquete para tiparlo
 o usarlo fuera del motor.
 
+## Campos sensibles cifrados
+
+Con la pieza `fieldEncryption`, los campos que el esquema marca `sensitive: true` se guardan cifrados en la base de
+datos, con una clave de datos por tenant envuelta por un keyring y el engine-vault de syncbin, sin que cambie lo que
+ven tu app ni los SDK de Parse. Un campo `searchable` admite consultas de igualdad por su índice ciego. Todo, con la
+migración de un campo que ya tiene datos y la rotación de claves, está en
+[Cifrado de campos](./22-cifrado-de-campos.md). Es distinto de `Zen.Plugins.Vault` (arriba): aquel cifra lo que tu
+código le pasa; este, lo que el esquema dice.
+
 ## Errores
 
 | Respuesta | Cuándo                                                                                    |

@@ -47,6 +47,26 @@ export const localFanout = (): LiveQueryFanout => ({
   stop: () => Promise.resolve(),
 });
 
+/**
+ * A fan-out whose events are transformed on their way out and back (`encode` before they are stored, `decode` when
+ * another replica reads them): the fieldEncryption piece seals the sensitive fields of the objects they carry.
+ */
+export function codecFanout(
+  inner: LiveQueryFanout,
+  codec: {
+    encode: (e: LiveQueryEvent) => Promise<LiveQueryEvent>;
+    decode: (e: LiveQueryEvent) => Promise<LiveQueryEvent>;
+  },
+): LiveQueryFanout {
+  return {
+    kind: inner.kind,
+    ...(inner.prune ? { prune: () => inner.prune!() } : {}),
+    publish: async (event) => await inner.publish(await codec.encode(event)),
+    start: (onRemote) => inner.start(async (event) => await onRemote(await codec.decode(event))),
+    stop: () => inner.stop(),
+  };
+}
+
 export interface MongoFanoutOptions {
   /** Capped collection that carries the events. */
   collection?: string;

@@ -14,6 +14,10 @@ export interface CloudSchemaField {
   required?: boolean;
   defaultValue?: unknown;
   targetClass?: string;
+  /** Stored encrypted (fieldEncryption piece); reads answer the plain value. */
+  sensitive?: boolean;
+  /** With `sensitive`: also a blind index, so equality queries (`$eq`, `$in`, `$ne`, `$nin`) work. */
+  searchable?: boolean;
 }
 
 /** Options of a class: its CLP (Parse shape), indexes, and hints such as `x-database`. */

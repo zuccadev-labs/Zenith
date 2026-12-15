@@ -395,6 +395,8 @@ Zen.Cloud.defineSchema("Todo", {
 - **`/schemas`** la lista con `definedBy: "cloud"`. Un campo o un CLP que añadas después por `/schemas` se guarda, y
   desde entonces manda lo guardado.
 - **Si la defines dos veces** con campos distintos, gana la última y el log lo avisa.
+- **`sensitive: true`** (y `searchable: true`) en un campo lo guarda cifrado, con la pieza `fieldEncryption`: ver
+  [Cifrado de campos](./22-cifrado-de-campos.md). Sin la pieza, el arranque falla.
 - **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver abajo).
 - **`tenantScoped: true`**: cada objeto es de un cliente, en su campo `tenantId`, y la clase queda **aislada por
   cliente**. Vale para `/classes` (también dentro de `/batch`), `Zen.DB` sin `useMasterKey` y LiveQuery:

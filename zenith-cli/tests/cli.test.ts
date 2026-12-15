@@ -47,6 +47,7 @@ Deno.test("registry: one barrits trait per command, aliases, generated help", ()
       "api-keys",
       "tenants",
       "licenses",
+      "fields",
       "agent",
       "generate",
       "parse",
@@ -765,4 +766,43 @@ Deno.test("zen deploy --help answers and exits (no import cycle through zen.ts's
     assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
     assertStringIncludes(new TextDecoder().decode(out.stdout), "--dockerfile");
   }
+});
+
+Deno.test("fields: drives the fieldEncryption routes page by page until done", async () => {
+  let encryptCalls = 0;
+  await withFakeServer((req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/field-encryption/encrypt") {
+      return [
+        { done: false, next: 200, written: 200 },
+        { done: false, next: 0, waitMs: 1, written: 3 },
+        { done: true, written: 0 },
+      ][encryptCalls++];
+    }
+    if (path === "/field-encryption/status") {
+      return { provider: "x", classes: [{ className: "Patient", fields: [] }], keys: [] };
+    }
+    if (path === "/field-encryption/keys/rotate") return { kid: "k.2", tenant: "app1/acme" };
+    if (path === "/field-encryption/reencrypt") return { done: true, written: 4 };
+    return { total: 1, rewrapped: 1 };
+  }, async (seen) => {
+    assertEquals(await main(["fields", "encrypt", "Patient", "ssn", "--searchable"]), 0);
+    assertEquals(await main(["fields", "rotate", "--tenant", "acme"]), 0);
+    assertEquals(await main(["fields", "rewrap"]), 0);
+    assertEquals(await main(["fields", "encrypt", "Patient"]), 1, "needs the field");
+    const encrypts = seen.filter((s) => s.path === "/field-encryption/encrypt");
+    assertEquals(encrypts.map((s) => (s.body as Record<string, unknown>).skip), [0, 200, 0]);
+    assertEquals((encrypts[0].body as Record<string, unknown>).searchable, true);
+    assertEquals(
+      seen.slice(3).map((s) => `${s.method} ${s.path}`),
+      [
+        "POST /field-encryption/keys/rotate",
+        "GET /field-encryption/status",
+        "POST /field-encryption/reencrypt",
+        "POST /field-encryption/keys/rewrap",
+      ],
+    );
+    assertEquals((seen[3].body as Record<string, unknown>).tenantId, "acme");
+    assert(seen.every((s) => s.headers.get("x-parse-master-key")));
+  });
 });

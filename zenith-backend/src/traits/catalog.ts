@@ -62,6 +62,7 @@ import { LicensesTrait } from "./licenses/licenses.trait.ts";
 import { McpTrait } from "./mcp/mcp.trait.ts";
 import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
+import { FieldEncryptionTrait } from "./fieldencryption/field-encryption.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
 import { EnginePushTrait } from "./push/engine-push.trait.ts";
 import { PushTrait } from "./push/push.trait.ts";
@@ -470,6 +471,14 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: false,
     summary: "Cumplimiento y auditoría inmutable",
     traits: [ComplianceTrait],
+  },
+  {
+    id: "fieldEncryption",
+    group: "security",
+    default: false,
+    summary:
+      "Cifrado en reposo de los campos sensibles: claves por tenant e índices ciegos con el engine-vault de syncbin",
+    traits: [FieldEncryptionTrait],
   },
   {
     id: "cache",

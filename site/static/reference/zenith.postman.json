@@ -2755,6 +2755,187 @@
       ]
     },
     {
+      "name": "Field Encryption",
+      "item": [
+        {
+          "name": "Cifra los valores de un campo existente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/encrypt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "encrypt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reenvuelve las claves de datos con la clave maestra vigente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/keys/rewrap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "keys",
+                "rewrap"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una clave de datos nueva para un tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/keys/rotate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "keys",
+                "rotate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recifra una clase con la clave de datos vigente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/reencrypt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "reencrypt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Estado del cifrado de campos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Storage",
       "item": [
         {

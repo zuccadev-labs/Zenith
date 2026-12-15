@@ -208,6 +208,9 @@ Un campo `Date` acepta también un texto ISO 8601 con hora y zona, como manda el
 JavaScript. Parse Server lo rechaza con 111. El texto se guarda como texto (ver [Fechas](#fechas)).
 :::
 
+Un campo con `sensitive: true` en el esquema se guarda cifrado y se lee en claro (pieza `fieldEncryption`); sus
+consultas se limitan a la igualdad, ver [Cifrado de campos](./22-cifrado-de-campos.md).
+
 Los nombres de campo empiezan por una letra y llevan letras, números o `_`, hasta 128 caracteres. Dentro de un
 `Object`, una clave no puede empezar por `$` ni llevar un punto (código 121).
 

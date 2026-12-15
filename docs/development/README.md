@@ -35,6 +35,7 @@ laboratorio.
 | [Lo que falta](./10-lo-que-falta.md)                 | ¿Qué falta o falla, y con qué prioridad?                  |
 | [Acceso por pieza](./11-acceso-por-pieza.md)         | ¿Qué abre cada pieza del motor a los usuarios?            |
 | [Defensas del motor](./12-defensas-del-motor.md)     | ¿Cómo se defiende el motor de una petición hostil?        |
+| [Cifrado de campos](./13-cifrado-de-campos.md)       | ¿Cómo cifra Zenith los campos sensibles por dentro?       |
 
 ## Documentación
 

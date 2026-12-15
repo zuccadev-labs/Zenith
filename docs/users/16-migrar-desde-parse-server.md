@@ -147,6 +147,10 @@ encima: cada objeto se reemplaza por el de Parse por su `objectId` y cada relaci
 repetirlo da el mismo resultado. Lo que cambiaste en el destino para esos objetos se pierde. Las URI se imprimen sin
 contraseña y sin parámetros, y la progresión sale tras cada lote de `--batch` documentos (500 por defecto).
 
+Una clase del destino con campos sensibles (pieza `fieldEncryption`) se rechaza siempre, también con `--merge`: el
+comando escribe directamente en MongoDB y dejaría valores en claro. Importa antes de marcar los campos y cífralos
+después con `zen fields encrypt` ([Cifrado de campos](./22-cifrado-de-campos.md)).
+
 ### Qué se copia y qué se convierte
 
 | En Parse Server                                                                | En Zenith                                                                |

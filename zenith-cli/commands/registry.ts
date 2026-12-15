@@ -178,6 +178,12 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
     () => import("./licenses.ts"),
   ),
   command(
+    "fields",
+    "Seguridad",
+    "Campos sensibles cifrados  status | encrypt | reencrypt | rotate | rewrap",
+    () => import("./fields.ts"),
+  ),
+  command(
     "agent",
     "Seguridad",
     "Agentes del backend  list | get | run | chat",
