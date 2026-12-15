@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.18] — 2026-12-15
+
+Also `zen` 0.4.19 (new projects depend on the engine `^0.3.18`).
+
 ### Changed
 
 - The engine loads `libzutool_auth` through `@zuccadev-labs/syncbin-ffi` ^0.3.1, which replaces
