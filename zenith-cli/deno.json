@@ -21,7 +21,7 @@
     "age": "1440",
     "exclude": [
       "jsr:@zuccadev-labs/barrits",
-      "jsr:@zuccadev-labs/zutool-ffi"
+      "jsr:@zuccadev-labs/syncbin-ffi"
     ]
   },
   "tasks": {

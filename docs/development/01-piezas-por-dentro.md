@@ -54,11 +54,11 @@ Un motor del ecosistema, como engine-auth o los motores de zutool, se acopla sie
 que publica una capacidad**. Las demás piezas consumen la capacidad, sin saber si detrás hay un servicio HTTP,
 una biblioteca nativa o una implementación en memoria.
 
-| Cómo corre el motor                       | Cómo se acopla                                                                                                                      | Ejemplo en Zenith                                                        |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Servicio aparte (HTTP/gRPC)               | El trait llama a su API con `fetch` o el cliente gRPC, con la URL y las credenciales de `zen.config.ts`                             | engine-auth: login, refresco y revocación (`traits/auth/engine-auth.ts`) |
-| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/zutool-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | Verificación local de JWT con `auth.verify` (`engine-auth.ts`)           |
-| Dentro del proceso                        | El trait implementa la capacidad directamente                                                                                       | Caché LRU, cola de trabajos                                              |
+| Cómo corre el motor                       | Cómo se acopla                                                                                                                       | Ejemplo en Zenith                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Servicio aparte (HTTP/gRPC)               | El trait llama a su API con `fetch` o el cliente gRPC, con la URL y las credenciales de `zen.config.ts`                              | engine-auth: login, refresco y revocación (`traits/auth/engine-auth.ts`) |
+| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/syncbin-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | Verificación local de JWT con `auth.verify` (`engine-auth.ts`)           |
+| Dentro del proceso                        | El trait implementa la capacidad directamente                                                                                        | Caché LRU, cola de trabajos                                              |
 
 Reglas:
 
@@ -70,7 +70,7 @@ Reglas:
 - **Opcional cuando se puede.** Si las demás piezas pueden vivir sin el motor, lo declaran con `uses:` y el
   adaptador es una pieza más del catálogo, que se enciende y se apaga como las otras.
 - **Versionado independiente.** Cada motor publica su paquete (JSR, npm o la biblioteca nativa) y Zenith declara
-  un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.1`, `@zuccadev-labs/zutool-ffi@^0.1.0`); la
+  un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.1`, `@zuccadev-labs/syncbin-ffi@^0.3.1`); la
   versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
   entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.
 

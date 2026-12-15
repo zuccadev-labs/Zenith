@@ -11,7 +11,7 @@
     "jsr:@std/path@^1.1.5": "1.1.6",
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@zuccadev-labs/barrits@~0.3.2": "0.3.2",
-    "jsr:@zuccadev-labs/zutool-ffi@0.1": "0.1.0",
+    "jsr:@zuccadev-labs/syncbin-ffi@~0.3.1": "0.3.1",
     "npm:@anthropic-ai/sdk@^1.20.0": "1.20.0",
     "npm:@aws-sdk/client-s3@^3.1189.0": "3.1189.0",
     "npm:@aws-sdk/client-sesv2@^3.1189.0": "3.1189.0",
@@ -71,8 +71,8 @@
         "npm:typescript"
       ]
     },
-    "@zuccadev-labs/zutool-ffi@0.1.0": {
-      "integrity": "8b934007ff956239d2f66dc0937c2bb3543d61329346249e754909370cc93341"
+    "@zuccadev-labs/syncbin-ffi@0.3.1": {
+      "integrity": "c0f8641ffcb7e2165c8fd5a8d871a75bac3086731beaaef1c0e9db3fa8497cda"
     }
   },
   "npm": {
@@ -845,7 +845,7 @@
       "jsr:@std/fs@^1.0.24",
       "jsr:@std/path@^1.1.6",
       "jsr:@zuccadev-labs/barrits@~0.3.2",
-      "jsr:@zuccadev-labs/zutool-ffi@0.1",
+      "jsr:@zuccadev-labs/syncbin-ffi@~0.3.1",
       "npm:@anthropic-ai/sdk@^1.20.0",
       "npm:@aws-sdk/client-s3@^3.1189.0",
       "npm:@aws-sdk/client-sesv2@^3.1189.0",

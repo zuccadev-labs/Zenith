@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Changed
+
+- The engine loads `libzutool_auth` through `@zuccadev-labs/syncbin-ffi` ^0.3.1, which replaces
+  `@zuccadev-labs/zutool-ffi` (same API; `ZutoolError` is now `SyncbinError`). It opens the
+  new `syncbin_<id>_*` libraries and the current `zutool_<id>_*` ones, and reads
+  `SYNCBIN_LIB_DIR`, then `ZUTOOL_LIB_DIR`.
+
 ## [0.3.17] — 2026-12-15
 
 Also `zen` 0.4.18 (new projects depend on the engine `^0.3.17`). 0.3.16 and `zen` 0.4.17
