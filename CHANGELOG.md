@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+## [0.3.17] — 2026-12-15
+
+Also `zen` 0.4.18 (new projects depend on the engine `^0.3.17`). 0.3.16 and `zen` 0.4.17
+were never published; their changes are in this release.
+
 ### Added
 
 - The `$select` and `$dontSelect` query operators in `/classes` queries (and `count`),
@@ -53,29 +58,6 @@
   with `importAccounts`, and the types `ImportedAccount` and
   `AccountImportResult`.
 
-### Changed
-
-- ScyllaDB adapter: class and field names are quoted in CQL, so tables are created with quoted,
-  case-preserving names (`"_Session"`, `"leaseUntil"`). Unquoted, CQL folded camelCase to lower
-  case and rejected names starting with `_`, so no statement on `_Session` or `_User` could run.
-- ScyllaDB adapter: `update` and `updateIf` stamp `updatedAt` and ignore a given
-  `createdAt`/`updatedAt`, as the MongoDB adapter does; columns a row never set are left out of
-  the object instead of read as `null`; `bigint` values read back as numbers.
-- The database-agnostic Parse value helpers (dates, GeoPoints, geo conditions, Relation
-  operations) moved from `mongo-values.ts` to `parse-values.ts`, shared by both adapters.
-
-### Fixed
-
-- API keys: a rotation grace capped by a manager's expiry could end a few milliseconds
-  after it (the grace and its end came from two clock readings). It now ends at the cap
-  at most.
-
-## [0.3.16] — 2026-12-14
-
-Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).
-
-### Added
-
 - `POST /batch` takes `/users/<objectId>` and `/roles[/<objectId>]` operations (with or
   without the `/parse` mount prefix), as Parse Server does. Each resolves to `_User` or
   `_Role` like the router's Parse aliases, so it runs the same CRUD call and checks as the
@@ -86,6 +68,15 @@ Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).
   (a difference from Parse Server).
 
 ### Changed
+
+- ScyllaDB adapter: class and field names are quoted in CQL, so tables are created with quoted,
+  case-preserving names (`"_Session"`, `"leaseUntil"`). Unquoted, CQL folded camelCase to lower
+  case and rejected names starting with `_`, so no statement on `_Session` or `_User` could run.
+- ScyllaDB adapter: `update` and `updateIf` stamp `updatedAt` and ignore a given
+  `createdAt`/`updatedAt`, as the MongoDB adapter does; columns a row never set are left out of
+  the object instead of read as `null`; `bigint` values read back as numbers.
+- The database-agnostic Parse value helpers (dates, GeoPoints, geo conditions, Relation
+  operations) moved from `mongo-values.ts` to `parse-values.ts`, shared by both adapters.
 
 - Writes through `/classes` and `/batch` are checked against every Parse field
   type the class schema declares, as Parse Server does: String, Number,
@@ -122,17 +113,21 @@ Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).
   skips its delete triggers (other objects of the class still run theirs). An
   `afterSave` that saves its own object used to loop forever.
 
+### Fixed
+
+- API keys: a rotation grace capped by a manager's expiry could end a few milliseconds
+  after it (the grace and its end came from two clock readings). It now ends at the cap
+  at most.
+
+- Tenant invitations: when two accepts of the same invitation race, the loser always gets
+  404 (already used); before, it got 409 or 404 depending on timing. An existing member
+  still gets 409, and the invitation stays pending.
+
 ### Security
 
 - A customer's identity-provider token without a `sub` claim is refused (401). Before,
   every such token became the same OAuth principal with an empty `sub`, so code keyed on
   `req.principal.sub` would mix different people's data.
-
-### Fixed
-
-- Tenant invitations: when two accepts of the same invitation race, the loser always gets
-  404 (already used); before, it got 409 or 404 depending on timing. An existing member
-  still gets 409, and the invitation stays pending.
 
 ## [0.3.15] — 2026-12-13
 
