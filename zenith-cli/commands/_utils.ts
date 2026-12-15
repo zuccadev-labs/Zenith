@@ -19,15 +19,8 @@ export interface ZenCLIConfig {
   apiKey?: string;
 }
 
-/**
- * Carga la configuración desde variables de entorno o .env del directorio actual.
- *
- * Credencial: la master key (ZENITH_MASTER_KEY) por defecto. Con `opts.apiKey` (el valor de `--api-key`), una
- * API key: la del argumento, o ZENITH_API_KEY si el argumento viene vacío. Sin master key y con ZENITH_API_KEY
- * en el entorno, también la API key. Nunca se mandan las dos.
- */
-export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<ZenCLIConfig> {
-  // Intentar cargar .env
+/** Carga el .env del directorio actual en el entorno, sin pisar lo que ya está definido (.env es opcional). */
+export async function loadDotEnv(): Promise<void> {
   const envPath = join(Deno.cwd(), ".env");
   try {
     const raw = await Deno.readTextFile(envPath);
@@ -39,6 +32,17 @@ export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<Zen
       }
     }
   } catch { /* .env opcional */ }
+}
+
+/**
+ * Carga la configuración desde variables de entorno o .env del directorio actual.
+ *
+ * Credencial: la master key (ZENITH_MASTER_KEY) por defecto. Con `opts.apiKey` (el valor de `--api-key`), una
+ * API key: la del argumento, o ZENITH_API_KEY si el argumento viene vacío. Sin master key y con ZENITH_API_KEY
+ * en el entorno, también la API key. Nunca se mandan las dos.
+ */
+export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<ZenCLIConfig> {
+  await loadDotEnv();
 
   const port = Deno.env.get("ZENITH_PORT") ?? "1337"; // zen init's default
   const serverURL = Deno.env.get("ZENITH_SERVER_URL") ?? `http://localhost:${port}`;

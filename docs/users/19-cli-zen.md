@@ -54,6 +54,7 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 | `logs [--follow] [--level] [--service] [--tail N] [--json]`                                                        | Operaciones   | Las últimas entradas del log estructurado del servidor, o en directo con `--follow`                                                                               |
 | `migrate run\|status\|rollback [--steps N]\|create <nombre>`                                                       | Operaciones   | Crea, aplica, revisa y revierte las migraciones de `migrations/`                                                                                                  |
 | `generate docs\|openapi\|schema\|sdk`                                                                              | Operaciones   | Especificación OpenAPI 3.1 y lo que sale de ella ([Referencia rápida](./17-referencia-rapida.md))                                                                 |
+| `parse import --from <uri> [--to <uri>] [--classes A,B] [--dry-run] [--merge]`                                     | Operaciones   | Copia una base MongoDB de Parse Server en la de la app ([Migrar desde Parse Server](./16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server))          |
 | `plugin keygen\|sign\|verify\|trust\|revoke\|list`                                                                 | Plugins       | Firma de plugins con Ed25519 ([ADR-004](../investigations/adr/04-plugin-signing.md))                                                                              |
 | `plugins-lock [dir]`                                                                                               | Plugins       | `plugins.lock.json`, con el SHA-256 de cada plugin. Alias: `plugins:lock`                                                                                         |
 | `webhook list\|create\|verify\|delete\|pause\|resume\|test\|rotate-secret\|messages\|attempts\|redeliver\|recover` | Integraciones | Webhooks ([Webhooks y Cloud Code Hooks](./09-webhooks-y-hooks.md))                                                                                                |
@@ -70,16 +71,18 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 
 ### Variables de entorno
 
-| Variable            | Quién la lee                                                            | Por defecto                                             |
-| ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
-| `ZENITH_SERVER_URL` | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>`                        |
-| `ZENITH_PORT`       | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                                                  |
-| `ZENITH_HOSTNAME`   | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
-| `ZENITH_APP_ID`     | Lo mismo                                                                | `my_app`                                                |
-| `ZENITH_MASTER_KEY` | Lo mismo                                                                | Obligatoria si no hay la siguiente                      |
-| `ZENITH_API_KEY`    | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                                                 |
-| `ZENITH_ENGINE`     | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`                           |
-| `ZENITH_PLUGIN_KEY` | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`                           |
+| Variable                    | Quién la lee                                                            | Por defecto                                             |
+| --------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
+| `ZENITH_SERVER_URL`         | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>`                        |
+| `ZENITH_PORT`               | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1337`                                                  |
+| `ZENITH_HOSTNAME`           | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
+| `ZENITH_APP_ID`             | Lo mismo                                                                | `my_app`                                                |
+| `ZENITH_MASTER_KEY`         | Lo mismo                                                                | Obligatoria si no hay la siguiente                      |
+| `ZENITH_API_KEY`            | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                                                 |
+| `ZENITH_ENGINE`             | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`                           |
+| `ZENITH_PLUGIN_KEY`         | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`                           |
+| `ZENITH_DATABASE_URI`       | `zen parse import`: la base de destino, si no hay `--to`                | Ninguna                                                 |
+| `PARSE_SERVER_DATABASE_URI` | `zen parse import`: la base de Parse Server, si no hay `--from`         | Ninguna                                                 |
 
 Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
@@ -167,6 +170,26 @@ decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se c
 `apps.config.ts`) sí aplica al arrancar las que tiene registradas: la del esquema inicial y las de las piezas
 (`crm_001_owner_acl`, `erp_001_order_class`…).
 
+### `zen parse import`
+
+Copia una base MongoDB de Parse Server en la base de la app. No habla con el servidor: lee el origen y escribe en el
+destino directamente, así que no pide la master key.
+
+| Opción            | Valor                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--from`          | La URI de la base de Parse Server, con el nombre de la base. Sin ella, `PARSE_SERVER_DATABASE_URI`                  |
+| `--to`            | La URI de destino, con el nombre de la base. Sin ella, `ZENITH_DATABASE_URI` del entorno o del `.env`               |
+| `--classes`       | Solo esas clases, separadas por comas, con sus relaciones                                                           |
+| `--dry-run`       | Lee y convierte todo, y dice qué escribiría, sin escribir nada                                                      |
+| `--merge`         | Escribe aunque el destino ya tenga objetos o esquemas de esas clases; sin ella, el comando se niega                 |
+| `--batch`         | Documentos por escritura, de 1 a 10000 (500 por defecto). La progresión se imprime tras cada lote                   |
+| `--installations` | Copia también `_Installation`, que se omite por defecto                                                             |
+| `--accounts`      | La ruta del socket local de engine-auth: crea la cuenta de cada `_User` con email, con el mismo id y sin contraseña |
+| `--json`          | Solo el informe final, en JSON                                                                                      |
+
+Las URI se imprimen sin contraseña y sin parámetros. Qué se copia, qué se convierte y qué se omite está en
+[Migrar desde Parse Server](./16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server).
+
 ### `zen api-keys`
 
 | Opción          | Subcomando         | Valor                                                                                                                                                            |
@@ -219,6 +242,7 @@ zen webhook create --url https://api.example.com/zenith --events "Todo.*,CRM.dea
 zen plugin keygen acme
 zen plugin sign plugins/my-plugin.ts --author=acme
 zen plugins-lock
+zen parse import --from "$PARSE_SERVER_DATABASE_URI" --dry-run
 zen compile --output my-app-server
 ```
 
