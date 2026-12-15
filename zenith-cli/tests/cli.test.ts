@@ -806,3 +806,51 @@ Deno.test("fields: drives the fieldEncryption routes page by page until done", a
     assert(seen.every((s) => s.headers.get("x-parse-master-key")));
   });
 });
+
+Deno.test("fields shred: without --yes it only says what it would destroy and fails; with it, it shreds", async () => {
+  await withFakeServer((req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/field-encryption/status") {
+      return {
+        provider: "x",
+        keyringDestroys: false,
+        classes: [],
+        keys: [
+          { kid: "t.1", tenant: "app1/acme", generation: 1, createdAt: "2026-01-01" },
+          { kid: "g.1", tenant: "app1/globex", generation: 1, createdAt: "2026-01-01" },
+        ],
+      };
+    }
+    if (path === "/field-encryption/keys/shred") {
+      return { tenant: "app1/acme", deleted: 1, already: false, keyring: "unsupported" };
+    }
+    if (path === "/field-encryption/settings") {
+      return req.method === "PUT"
+        ? { liveQueryOnSensitive: "any", source: "stored" }
+        : { liveQueryOnSensitive: "equality", source: "default" };
+    }
+    if (path === "/tenants/acme") return { deleted: true, keysRevoked: 1, members: 2, shred: null };
+    return {};
+  }, async (seen) => {
+    assertEquals(await main(["fields", "shred", "--tenant", "acme"]), 1, "needs --yes");
+    assert(!seen.some((s) => s.path === "/field-encryption/keys/shred"), "nothing destroyed");
+    assertEquals(await main(["fields", "shred"]), 1, "needs --tenant");
+    assertEquals(await main(["fields", "shred", "--tenant", "acme", "--yes"]), 0);
+    const shred = seen.find((s) => s.path === "/field-encryption/keys/shred");
+    assertEquals([shred?.method, shred?.body], ["POST", { tenantId: "acme" }]);
+
+    assertEquals(await main(["fields", "config"]), 0);
+    assertEquals(await main(["fields", "config", "live-query", "any"]), 0);
+    assertEquals(await main(["fields", "config", "live-query", "regex"]), 1);
+    const put = seen.filter((s) => s.method === "PUT");
+    assertEquals(put.map((s) => [s.path, s.body]), [
+      ["/field-encryption/settings", { liveQueryOnSensitive: "any" }],
+    ]);
+
+    assertEquals(await main(["tenants", "delete", "--id", "acme"]), 1, "needs --yes");
+    assert(!seen.some((s) => s.method === "DELETE"));
+    assertEquals(await main(["tenants", "delete", "--id", "acme", "--yes"]), 0);
+    assert(seen.some((s) => s.method === "DELETE" && s.path === "/tenants/acme"));
+    assert(seen.every((s) => s.headers.get("x-parse-master-key")));
+  });
+});

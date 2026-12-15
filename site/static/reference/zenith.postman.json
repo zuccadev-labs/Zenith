@@ -2867,6 +2867,47 @@
           "response": []
         },
         {
+          "name": "Destruye las claves de datos de un tenant (RGPD art. 17)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/keys/shred",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "keys",
+                "shred"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Recifra una clase con la clave de datos vigente",
           "request": {
             "method": "POST",
@@ -2901,6 +2942,73 @@
               "path": [
                 "field-encryption",
                 "reencrypt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ajustes del cifrado de campos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "settings"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia los ajustes del cifrado de campos",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/field-encryption/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "field-encryption",
+                "settings"
               ]
             }
           },
@@ -5304,6 +5412,33 @@
           "name": "Cambia un cliente",
           "request": {
             "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/:tenantId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                ":tenantId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un cliente",
+          "request": {
+            "method": "DELETE",
             "header": [
               {
                 "key": "X-Parse-Application-Id",

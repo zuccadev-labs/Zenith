@@ -1,5 +1,5 @@
 ---
-description: "Guardar cifrados los campos con datos sensibles (RGPD art. 32): la opción sensitive del esquema, consultas de igualdad con índice ciego, claves por tenant, migrar un campo con datos, rotar claves y lo que no se puede consultar."
+description: "Guardar cifrados los campos con datos sensibles (RGPD art. 32): la opción sensitive del esquema, consultas de igualdad con índice ciego, claves por tenant, migrar un campo con datos, rotar claves, destruir las claves de un cliente (art. 17), LiveQuery y lo que no se puede consultar."
 tipo: guia
 ---
 
@@ -26,6 +26,10 @@ export default {
     // O las que instaló syncbin, comprobadas contra el sha256 de su manifiesto:
     // installed: true,
     cacheTtlSeconds: 300, // cuánto vive en memoria una clave de datos desenvuelta (1 a 3600)
+    // Valor inicial de lo que admite un where de LiveQuery; el guardado con zen fields config gana.
+    liveQueryOnSensitive: "equality",
+    // El keyring sobre el que actúa dek.destroy al destruir un cliente; se pasa tal cual a syncbin.
+    // keyring: { provider: "vault", ref: "…" },
   },
 };
 ```
@@ -110,6 +114,33 @@ resto responde 102 con un mensaje que lo explica. Un índice declarado sobre un 
 Un índice ciego revela qué filas tienen el mismo valor, no cuál es. Marca `searchable` solo los campos que de verdad
 buscas por igualdad, y nunca uno con pocos valores posibles (un sí o no, un código postal), que se adivinan probando.
 
+### LiveQuery
+
+LiveQuery evalúa el `where` de cada suscripción en memoria, sobre el objeto ya descifrado, así que podría responder
+cualquier operador. No lo dejo: con un rango o un `$regex` sobre un campo sensible, un suscriptor deduce el valor por
+qué eventos le llegan (prueba `ssn` empieza por `1`, luego por `12`…). Por defecto un `where` de LiveQuery admite en
+un campo sensible lo mismo que `/classes`: `$exists`, la igualdad con `null` y, si el campo es `searchable`, `$eq`,
+`$in`, `$ne` y `$nin`. El resto responde 102 al suscribirse (también en un `update` de la suscripción, y también con
+la master key).
+
+| `liveQueryOnSensitive` | Qué admite un `where` de LiveQuery en un campo sensible  |
+| ---------------------- | -------------------------------------------------------- |
+| `equality` (defecto)   | Lo mismo que `/classes`; el resto, 102                   |
+| `any`                  | Todo lo que LiveQuery evalúa (rangos, `$regex` literal…) |
+
+El ajuste se guarda en el servidor (`_FieldEncryptionSettings`, una clase oculta como `_TenantKey`) y solo lo cambia
+la master key:
+
+```bash
+zen fields config                      # el valor y de dónde sale: stored, config o default
+zen fields config live-query any       # PUT /field-encryption/settings {"liveQueryOnSensitive": "any"}
+```
+
+Se queda como lo dejaste hasta que lo cambies otra vez, y cada cambio deja una línea de auditoría
+(`event.action: field_encryption.settings.change`, con el valor anterior, el nuevo y quién). `liveQueryOnSensitive`
+en la configuración solo da el valor mientras no haya uno guardado. Cada instancia relee el ajuste cada 10 segundos.
+Se comprueba al suscribirse: una suscripción hecha con `any` sigue viva tras pasar a `equality` hasta que se renueve.
+
 ## Qué ven el resto de caminos
 
 El cifrado está en el adaptador de la base de datos, así que todo lo que pasa por él lo cumple:
@@ -155,8 +186,70 @@ después.
 | La clave maestra               | En el keyring (syncbin)                                                | Al cargar una clave de datos envuelta con la anterior, Zenith la reenvuelve con la nueva. `zen fields rewrap` las reenvuelve todas ya |
 | La clave de datos de un tenant | `zen fields rotate` (la de la app) o `zen fields rotate --tenant acme` | Crea una clave nueva y recifra cada clase con campos sensibles; los valores viejos se leen mientras tanto                             |
 
-`zen fields status` lista las clases con campos sensibles, los campos en migración y las claves de cada tenant (sin
-la clave envuelta). `zen fields reencrypt <Clase>` recifra una sola clase.
+`zen fields status` lista las clases con campos sensibles, los campos en migración, las claves de cada tenant (sin
+la clave envuelta) y los clientes destruidos. `zen fields reencrypt <Clase>` recifra una sola clase.
+
+## Destruir las claves de un cliente
+
+Para borrar de verdad los datos sensibles de un cliente, también los de las copias de seguridad (RGPD art. 17), se
+destruyen sus claves de datos: lo que esté cifrado con ellas, esté donde esté, ya no se puede abrir.
+
+```bash
+zen fields shred --tenant acme          # dice qué destruiría y sale con error: no hace nada
+zen fields shred --tenant acme --yes    # POST /field-encryption/keys/shred {"tenantId": "acme"}
+```
+
+1. Escribe una lápida para el cliente (`_TenantKeyShred`, oculta como `_TenantKey`) **antes** de nada: desde ese
+   momento ninguna instancia le crea una clave nueva ni pide `dek.new` al keyring.
+2. Borra cada generación de su clave en `_TenantKey` y olvida las que tenía en memoria, puestas a cero.
+3. Si el keyring ofrece `dek.destroy` (`vault_keywrap`), le pide que destruya sus claves propias para ese cliente.
+4. Deja una línea de auditoría: `event.dataset: zenith.field_encryption`, `event.action: field_encryption.shred`,
+   quién (`zenith.actor`), qué cliente (`tenant.id`), cuándo (`@timestamp`), cuántas claves y qué hizo el keyring.
+   Nunca una clave, envuelta o no.
+
+Es irreversible y no tiene vuelta atrás a propósito: un cliente destruido no vuelve a tener claves, ni de forma
+explícita. Su id queda quemado: la pieza `multiTenant` no deja crear otro cliente con él (137). Repetir el comando
+no hace daño (`already: true`) y reintenta el paso del keyring si falló. Las claves de la app (sin `--tenant`) no se
+pueden destruir: para eso se borra la base de datos.
+
+**Qué pasa después** con las filas de ese cliente:
+
+| Operación                                     | Resultado                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| Leer un campo sensible                        | `null`, como un valor borrado; el resto de la fila, igual           |
+| Escribir un campo sensible                    | 119 («The data keys of this tenant were shredded…»); `null` vale    |
+| Igualdad sobre un campo `searchable`          | No encuentra ninguna fila de ese cliente                            |
+| `zen fields rotate --tenant acme`             | 119                                                                 |
+| `zen fields reencrypt` y `zen fields encrypt` | Se saltan sus valores; los que frenarían una migración pasan a null |
+| Campos que no son sensibles                   | Como siempre                                                        |
+
+Elegí `null` y no un error porque una lista que mezcla clientes (la master key leyendo una clase `tenantScoped`) no
+debe romperse por uno borrado, y `null` es lo que se lee de un dato suprimido. Para saber si un cliente está
+destruido, `zen fields status` lo lista en `shredded`.
+
+**Otras instancias:** cada una comprueba la lápida antes de usar una clave que tiene en memoria, y recuerda que un
+cliente _no_ está destruido como mucho **5 segundos**. Así que, como mucho 5 segundos después de destruirlo (más lo
+que tarde una petición ya en marcha), ninguna instancia descifra ni cifra nada de ese cliente, aunque
+`cacheTtlSeconds` sea mayor.
+
+Borrar un cliente con la pieza `multiTenant` (`zen tenants delete --id acme --yes`, `DELETE /tenants/acme`) destruye
+antes sus claves si `fieldEncryption` está encendida; si eso falla, no borra nada. Después revoca sus API keys y
+quita sus miembros, sus invitaciones y su registro. Las filas de sus clases `tenantScoped` no se borran: sus campos
+sensibles se leen como `null`.
+
+:::caution[Las copias de seguridad y el keyring]
+Lo que guarda Zenith son las claves de datos **envueltas** por la clave maestra del keyring. Borrarlas de
+`_TenantKey` no las borra de una copia de seguridad: con esa copia **y** la clave maestra se pueden desenvolver y
+abrir los datos viejos. Solo deja de ser así si el keyring destruye una clave por cliente (una clave maestra propia
+de ese cliente, y la de sus índices ciegos), que es lo que hace `dek.destroy`. `zen fields shred` dice si el keyring
+lo ofrece (`keyringDestroys` en el estado). Sin él, el borrado alcanza a la base de datos en vivo, no a sus copias.
+El borrado es tan real como lo haga el proveedor del keyring: algunos (los KMS de nube) solo lo programan, de 7 a 30
+días después. Entonces la respuesta y la auditoría traen `pendingUntil`, y hasta esa fecha la clave sigue existiendo
+en el keyring. Una copia restaurada después de `dek.destroy` se lee como un cliente destruido: sus campos sensibles,
+`null`.
+Los índices ciegos (`_bi_*`) de sus filas siguen en la base y en las copias: mientras el keyring conserve la clave
+de índices de ese cliente (sin `dek.destroy`), quien pueda usarla puede comprobar si una fila tenía un valor dado.
+:::
 
 ## RGPD
 
@@ -164,19 +257,21 @@ la clave envuelta). `zen fields reencrypt <Clase>` recifra una sola clase.
   de datos y del proceso, y ningún valor, clave ni texto cifrado en el log.
 - **Art. 25 (protección desde el diseño):** la pieza está apagada por defecto; el esquema dice qué es sensible, y no
   se puede dejar de cifrar un campo con datos.
-- **Art. 17 (supresión) y art. 20 (portabilidad):** siguen como siempre: borrar el objeto borra el valor cifrado, y
-  la exportación lo da en claro a quien puede pedirla.
+- **Art. 17 (supresión):** borrar el objeto borra el valor cifrado. Para un cliente entero, `zen fields shred`
+  destruye sus claves, y con `dek.destroy` en el keyring eso alcanza también a las copias de seguridad
+  ([Destruir las claves de un cliente](#destruir-las-claves-de-un-cliente)).
+- **Art. 20 (portabilidad):** la exportación da el valor en claro a quien puede pedirla.
 - **Lo que no cubre:** quien tiene la master key o una sesión con permiso ve los valores en claro, como debe. El
   cifrado protege la base de datos, sus copias y sus volcados, no una credencial robada.
 
 ## Errores
 
-| Código | Cuándo                                                                                                                                                |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 102    | Una consulta, un orden, un `distinct` o una agregación que el campo cifrado no puede responder                                                        |
-| 111    | `sensitive`/`searchable` mal puestos; escribir `{"__type": "Encrypted"}`, un `_bi_*` o una operación (`Increment`, `AddUnique`…) en un campo sensible |
-| 119    | Marcar o desmarcar un campo con datos por `/schemas` (usa `zen fields encrypt`), o un campo sensible sin la pieza                                     |
-| 1      | Un valor que no se abre (movido, alterado o de otro tenant), o en claro fuera de una migración                                                        |
+| Código | Cuándo                                                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 102    | Una consulta, un orden, un `distinct` o una agregación que el campo cifrado no puede responder; un `where` de LiveQuery que el ajuste no admite         |
+| 111    | `sensitive`/`searchable` mal puestos; escribir `{"__type": "Encrypted"}`, un `_bi_*` o una operación (`Increment`, `AddUnique`…) en un campo sensible   |
+| 119    | Marcar o desmarcar un campo con datos por `/schemas` (usa `zen fields encrypt`), un campo sensible sin la pieza, o escribir uno de un cliente destruido |
+| 1      | Un valor que no se abre (movido, alterado o de otro tenant), o en claro fuera de una migración                                                          |
 
 ## Lo que no he comprobado
 
@@ -184,6 +279,10 @@ la clave envuelta). `zen fields reencrypt <Clase>` recifra una sola clase.
   de pruebas en memoria que cumple el mismo contrato, y la de integración corre contra MongoDB real con ese doble.
 - ScyllaDB: el adaptador no tiene escrituras condicionales en todos los casos, y su `INSERT` sobrescribe; dos
   instancias que crean a la vez la primera clave de un tenant podrían pisarse. Con MongoDB la clave única lo impide.
+- `dek.destroy` en el keyring real: el adaptador lo llama si `vault_keywrap` lo anuncia en `info().operations`, pero
+  ningún keyring publicado lo ofrece todavía; la prueba usa el doble de pruebas, que lo imita.
+- Que una copia de seguridad restaurada no devuelva los datos de un cliente destruido sin `dek.destroy`: no lo
+  impide nada. La prueba lo comprueba al revés, para que la limitación quede a la vista.
 
 ## Relacionado
 

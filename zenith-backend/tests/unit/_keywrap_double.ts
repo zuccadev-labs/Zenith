@@ -49,7 +49,14 @@ export interface KeyWrapDouble extends KeyWrapProvider {
   readonly calls: Record<string, number>;
 }
 
-export function keyWrapDouble(): KeyWrapDouble {
+/**
+ * `destroy: true` offers `destroyTenant` (`dek.destroy`): the tenant's key-encryption and blind keys are dropped, and
+ * `dek.unwrap` for it then fails like engine-vault's (code `invalid`, "tenant key destroyed"). `pendingUntil` answers
+ * a scheduled destruction, as a cloud KMS would.
+ */
+export function keyWrapDouble(
+  opts: { destroy?: boolean; pendingUntil?: string } = {},
+): KeyWrapDouble {
   let version = 1;
   const keks = new Map<string, Uint8Array>();
   const blinds = new Map<string, Uint8Array>();
@@ -61,7 +68,11 @@ export function keyWrapDouble(): KeyWrapDouble {
   const calls: Record<string, number> = {};
   const count = (op: string) => void (calls[op] = (calls[op] ?? 0) + 1);
   const sealed: string[] = [];
+  const destroyed = new Set<string>();
   const unwrap = async (tenant: string, wrapped: string) => {
+    if (destroyed.has(tenant)) {
+      throw Object.assign(new Error("tenant key destroyed"), { code: "invalid" });
+    }
     const m = /^v(\d+)\.(.+)$/.exec(wrapped);
     if (!m) throw new Error("bad wrapped key");
     const v = Number(m[1]);
@@ -72,14 +83,31 @@ export function keyWrapDouble(): KeyWrapDouble {
   const seal = async (key: Uint8Array, aad: Uint8Array, plaintext: Uint8Array) =>
     `zseal:v1:${await gcmSeal(key, plaintext, aad)}`;
 
+  const destroy = opts.destroy
+    ? {
+      destroyTenant(tenant: string) {
+        count("dek.destroy");
+        for (const k of [...keks.keys()]) if (k.startsWith(`${tenant}#`)) keks.delete(k);
+        blinds.delete(tenant);
+        destroyed.add(tenant);
+        return Promise.resolve({
+          destroyed: true,
+          kid: `kek-${tenant}`,
+          ...(opts.pendingUntil ? { pendingUntil: opts.pendingUntil } : {}),
+        });
+      },
+    }
+    : {};
   return {
     name: "test double",
     testOnly: true,
+    ...destroy,
     sealed,
     calls,
     rotateKek: () => void version++,
     async newDek(tenant) {
       count("dek.new");
+      if (destroyed.has(tenant)) throw new Error("the tenant's keys were destroyed");
       const dek = rand(32);
       return {
         kid: `kek-${version}`,

@@ -60,6 +60,13 @@ Cada petición pertenece a un cliente, y Zenith lo decide sin fiarse de lo que d
 
 Un cliente suspendido (`zen tenants suspend --id acme`) recibe 403 en todas sus peticiones.
 
+`zen tenants delete --id acme --yes` (`DELETE /tenants/acme`, master) lo borra: revoca sus API keys y quita sus
+miembros (sus sockets de LiveQuery se cierran), sus invitaciones y su registro, y deja una línea de auditoría
+(`tenant.delete`). Sin `--yes` solo dice qué borraría. Con la pieza `fieldEncryption`, antes destruye sus claves de
+datos; si eso falla no borra nada, y su id no se puede volver a usar
+([Destruir las claves de un cliente](./22-cifrado-de-campos.md#destruir-las-claves-de-un-cliente)). Las filas de
+sus clases `tenantScoped` no se borran.
+
 Zenith guarda un solo rol por miembro y cliente. Los roles propios de una micro-app (quién aprueba, quién solo lee)
 los guarda la micro-app; puede partir de `tenantRole`, por ejemplo para que un `admin` del cliente gestione los
 suyos. Desde Cloud Code, `Zen.Tenants.memberRole(tenantId, userId)` y `Zen.Tenants.members(tenantId, { role })`

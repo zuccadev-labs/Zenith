@@ -20,7 +20,10 @@ Pieza opcional: estas rutas se montan con `features.fieldEncryption: true` en `z
 | [Cifra los valores de un campo existente](#post-field-encryption-encrypt)                         | `POST /field-encryption/encrypt`     | Master |
 | [Reenvuelve las claves de datos con la clave maestra vigente](#post-field-encryption-keys-rewrap) | `POST /field-encryption/keys/rewrap` | Master |
 | [Crea una clave de datos nueva para un tenant](#post-field-encryption-keys-rotate)                | `POST /field-encryption/keys/rotate` | Master |
+| [Destruye las claves de datos de un tenant](#post-field-encryption-keys-shred)                    | `POST /field-encryption/keys/shred`  | Master |
 | [Recifra una clase con la clave de datos vigente](#post-field-encryption-reencrypt)               | `POST /field-encryption/reencrypt`   | Master |
+| [Ajustes del cifrado de campos](#get-field-encryption-settings)                                   | `GET /field-encryption/settings`     | Master |
+| [Cambia los ajustes del cifrado de campos](#put-field-encryption-settings)                        | `PUT /field-encryption/settings`     | Master |
 | [Estado del cifrado de campos](#get-field-encryption-status)                                      | `GET /field-encryption/status`       | Master |
 
 ## Cifra los valores de un campo existente {#post-field-encryption-encrypt}
@@ -112,6 +115,39 @@ curl -X POST "http://localhost:1337/field-encryption/keys/rotate" \
 La master key solo se acepta desde localhost.
 :::
 
+## Destruye las claves de datos de un tenant {#post-field-encryption-keys-shred}
+
+`POST /field-encryption/keys/shred`
+
+**Acceso:** master key.
+
+Destruye las claves de datos de un tenant (RGPD art. 17)
+
+Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápida que impide crearle otra y, si el keyring ofrece `dek.destroy`, destruye sus claves en el keyring. Sus campos sensibles se leen como null.
+
+**Cuerpo** (`application/json`)
+
+| Nombre     | Tipo     | Requerido |
+| ---------- | -------- | --------- |
+| `tenantId` | `string` | Sí        |
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/field-encryption/keys/shred" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"<tenantId>"}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
 ## Recifra una clase con la clave de datos vigente {#post-field-encryption-reencrypt}
 
 `POST /field-encryption/reencrypt`
@@ -139,6 +175,60 @@ curl -X POST "http://localhost:1337/field-encryption/reencrypt" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"className":"<className>"}'
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Ajustes del cifrado de campos {#get-field-encryption-settings}
+
+`GET /field-encryption/settings`
+
+**Acceso:** master key.
+
+`liveQueryOnSensitive` y de dónde sale: guardado, configuración o valor por defecto.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/field-encryption/settings" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Cambia los ajustes del cifrado de campos {#put-field-encryption-settings}
+
+`PUT /field-encryption/settings`
+
+**Acceso:** master key.
+
+`liveQueryOnSensitive`: `equality` (por defecto) o `any`. Se guarda y vale hasta el siguiente cambio; queda en la auditoría.
+
+**Cuerpo** (`application/json`)
+
+| Nombre                 | Tipo                  | Requerido |
+| ---------------------- | --------------------- | --------- |
+| `liveQueryOnSensitive` | `"equality" \| "any"` | Sí        |
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/field-encryption/settings" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"liveQueryOnSensitive":"equality"}'
 ```
 
 :::info

@@ -16,7 +16,13 @@ import {
   FieldEncryptionTrait,
   MIGRATION_SETTLE_MS,
 } from "../../src/traits/fieldencryption/field-encryption.trait.ts";
-import { isEncrypted, TENANT_KEY_CLASS } from "../../src/traits/fieldencryption/field-crypto.ts";
+import {
+  isEncrypted,
+  SETTINGS_CLASS,
+  SHRED_CLASS,
+  TENANT_KEY_CLASS,
+} from "../../src/traits/fieldencryption/field-crypto.ts";
+import { defineSchema } from "../../src/core/cloud-schema.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 import { keyWrapDouble } from "../unit/_keywrap_double.ts";
 
@@ -172,6 +178,93 @@ Deno.test({
       );
       assertEquals([...kids], [kid]);
       assertEquals(await find({ ssn: "222" }), ["B"]);
+    } finally {
+      await mdb.dropDatabase().catch(() => {});
+      await client.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "fieldEncryption (MongoDB): shredding a tenant and the stored LiveQuery setting",
+  ignore: !URI,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const client = new MongoClient(URI!);
+    await client.connect();
+    const mdb = client.db(`zenith_fenc_shred_${Date.now()}`);
+    try {
+      defineSchema("MChart", {}, { tenantScoped: true });
+      const raw = createMongoAdapter(mdb) as unknown as Doc;
+      let first = true;
+      const boot = async (config: Doc = {}) => {
+        const traits: Doc = {};
+        let adapter: Doc = raw;
+        traits.db = createDb(() => adapter as never);
+        traits.schema = (SchemaManagementTrait as any).create({ traits }).schema;
+        const fe = (FieldEncryptionTrait as any).create({ traits })["field-encryption"];
+        traits["field-encryption"] = fe;
+        fe.configure({ appId: "app", config });
+        fe.useProvider(provider);
+        await fe.load();
+        adapter = fe.wrapAdapter(raw as never);
+        // The second instance reads the class from _SCHEMA, as a replica does.
+        if (first) {
+          first = false;
+          await traits.schema.defineClass("MChart", {
+            ssn: { type: "String", sensitive: true, searchable: true },
+            label: { type: "String" },
+          }, { clp: OPEN });
+        }
+        return { fe, db: adapter };
+      };
+      const provider = keyWrapDouble({ destroy: true });
+      const one = await boot();
+      const two = await boot({ liveQueryOnSensitive: "any" });
+
+      const a = await one.db.insert("MChart", { tenantId: "acme", ssn: "A-1", label: "a" });
+      await one.db.insert("MChart", { tenantId: "globex", ssn: "G-1" });
+      assert(isEncrypted((await mdb.collection("MChart").findOne({ tenantId: "acme" }))?.ssn));
+      // The second instance caches acme's key.
+      assertEquals(
+        (await two.db.findOne("MChart", { where: { objectId: a.objectId } })).ssn,
+        "A-1",
+      );
+
+      const r = await one.fe.shred({ tenantId: "acme" }, { actor: "master" });
+      assertEquals([r.deleted, r.keyring, r.already], [1, "destroyed", false]);
+      assertEquals(
+        await mdb.collection(TENANT_KEY_CLASS).countDocuments({ tenant: "app/acme" }),
+        0,
+      );
+      assertEquals(await mdb.collection(SHRED_CLASS).countDocuments(), 1);
+      assertEquals((await one.fe.shred({ tenantId: "acme" })).already, true, "unique tombstone");
+      assertEquals(await mdb.collection(SHRED_CLASS).countDocuments(), 1);
+
+      // The other instance sees it within its tombstone memo (5 s).
+      await new Promise((res) => setTimeout(res, 5_100));
+      const row = await two.db.findOne("MChart", { where: { objectId: a.objectId } });
+      assertEquals([row.ssn, row.label], [null, "a"]);
+      await assertRejects(
+        () => two.db.update("MChart", a.objectId, { ssn: "A-2" }),
+        ZenithError,
+        "shredded",
+      );
+      assertEquals(await two.fe.isTenantShredded("acme"), true);
+      assertEquals(
+        (await two.db.find("MChart", { where: { tenantId: "globex", ssn: "G-1" } })).length,
+        1,
+      );
+
+      // The LiveQuery setting: the stored value wins over the second instance's configuration.
+      assertEquals((await two.fe.settings()).source, "config");
+      await one.fe.changeSettings({ liveQueryOnSensitive: "equality" }, { actor: "master" });
+      await one.fe.changeSettings({ liveQueryOnSensitive: "any" }, { actor: "master" });
+      await one.fe.changeSettings({ liveQueryOnSensitive: "equality" }, { actor: "master" });
+      assertEquals(await mdb.collection(SETTINGS_CLASS).countDocuments(), 1);
+      const s = await two.fe.settings();
+      assertEquals([s.liveQueryOnSensitive, s.source], ["equality", "stored"]);
     } finally {
       await mdb.dropDatabase().catch(() => {});
       await client.close();

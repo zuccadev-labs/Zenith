@@ -30,6 +30,7 @@ Pieza opcional: estas rutas se montan con `features.multiTenant: true` en `zen.c
 | [Crea un cliente](#post-tenants)                                                         | `POST /tenants`                                       | Master  |
 | [Lee un cliente](#get-tenants-tenantid)                                                  | `GET /tenants/{tenantId}`                             | Master  |
 | [Cambia un cliente](#put-tenants-tenantid)                                               | `PUT /tenants/{tenantId}`                             | Master  |
+| [Borra un cliente](#delete-tenants-tenantid)                                             | `DELETE /tenants/{tenantId}`                          | Master  |
 | [Lista los usuarios de un cliente](#get-tenants-tenantid-members)                        | `GET /tenants/{tenantId}/members`                     | Master  |
 | [Añade un usuario a un cliente](#post-tenants-tenantid-members)                          | `POST /tenants/{tenantId}/members`                    | Master  |
 | [Quita un usuario de un cliente](#delete-tenants-tenantid-members-userid)                | `DELETE /tenants/{tenantId}/members/{userId}`         | Master  |
@@ -359,6 +360,35 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X PUT "http://localhost:1337/tenants/<tenantId>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
+```
+
+:::info
+La master key solo se acepta desde localhost.
+:::
+
+## Borra un cliente {#delete-tenants-tenantid}
+
+`DELETE /tenants/{tenantId}`
+
+**Acceso:** master key.
+
+Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Las filas de sus clases tenantScoped quedan, con los campos sensibles a null.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido |
+| ---------- | ---- | -------- | --------- |
+| `tenantId` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

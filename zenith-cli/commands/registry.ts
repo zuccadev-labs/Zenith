@@ -168,7 +168,7 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
   command(
     "tenants",
     "Micro-apps",
-    "Clientes del servidor  list | create | suspend | activate | oauth | member",
+    "Clientes del servidor  list | create | suspend | activate | oauth | member | delete",
     () => import("./tenants.ts"),
   ),
   command(
@@ -180,7 +180,7 @@ export const COMMANDS: readonly AnyTraitDescriptor[] = [
   command(
     "fields",
     "Seguridad",
-    "Campos sensibles cifrados  status | encrypt | reencrypt | rotate | rewrap",
+    "Campos sensibles cifrados  status | encrypt | reencrypt | rotate | rewrap | shred | config",
     () => import("./fields.ts"),
   ),
   command(

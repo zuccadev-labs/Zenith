@@ -1,5 +1,5 @@
 ---
-description: "Cómo funciona por dentro la pieza fieldEncryption: el adaptador decorado, el contrato con el engine-vault de syncbin, las claves por tenant, los índices ciegos, la migración y la rotación, y qué camino de datos cubre cada parte."
+description: "Cómo funciona por dentro la pieza fieldEncryption: el adaptador decorado, el contrato con el engine-vault de syncbin, las claves por tenant, los índices ciegos, la migración, la rotación, la destrucción de claves de un cliente, el ajuste de LiveQuery y qué camino de datos cubre cada parte."
 tipo: explicacion
 ---
 
@@ -23,7 +23,7 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `key-wrap-provider.ts`          | La interfaz `KeyWrapProvider` y su adaptador al engine-vault. El único archivo que conoce el contrato                    |
 | `field-crypto.ts`               | `KeyRing` (claves de datos), `FieldCrypto` (sellar, abrir, reescribir consultas, decorar el adaptador, migrar, recifrar) |
-| `field-encryption.trait.ts`     | La pieza: configuración, carga, rutas `/field-encryption/*` (master)                                                     |
+| `field-encryption.trait.ts`     | La pieza: configuración, carga, rutas `/field-encryption/*` (master), auditoría de destrucciones y ajustes               |
 | `boot.ts`                       | Las comprobaciones del arranque                                                                                          |
 | `tests/unit/_keywrap_double.ts` | El doble de pruebas del engine-vault, en WebCrypto, marcado `testOnly`                                                   |
 
@@ -31,14 +31,15 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 
 JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`, binarios en base64url:
 
-| Función         | Operación       | Argumentos                                  | Respuesta                  |
-| --------------- | --------------- | ------------------------------------------- | -------------------------- |
-| `vault_keywrap` | `dek.new`       | `{tenant}`                                  | `{kid, alg, wrapped, dek}` |
-| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped}`                         | `{dek, kid, current}`      |
-| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped}`                         | `{wrapped, kid}`           |
-| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith"}` | `{mac}`                    |
-| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                     | `"zseal:v1:…"`             |
-| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`         | `{value, sealed, current}` |
+| Función         | Operación       | Argumentos                                  | Respuesta                         |
+| --------------- | --------------- | ------------------------------------------- | --------------------------------- |
+| `vault_keywrap` | `dek.new`       | `{tenant}`                                  | `{kid, alg, wrapped, dek}`        |
+| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped}`                         | `{dek, kid, current}`             |
+| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped}`                         | `{wrapped, kid}`                  |
+| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith"}` | `{mac}`                           |
+| `vault_keywrap` | `dek.destroy`   | `{tenant, keyring?}` (opcional)             | `{destroyed, kid, pendingUntil?}` |
+| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                     | `"zseal:v1:…"`                    |
+| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed}`         | `{value, sealed, current}`        |
 
 - `kid` y `alg` de una clave de datos nombran la clave maestra que la envuelve: `aes256gcm-wrap` o
   `x25519-mlkem768` (entonces la maestra es un par de claves que solo tiene el keyring). `current: false` en
@@ -49,6 +50,17 @@ JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`, binarios en
 - `blind` es un HMAC-SHA256 truncado a 16 bytes, en base64url. `field` es `Clase.campo`; `value`, la forma canónica
   del valor (`s:`, `n:`, `b:`, `d:<ISO>`), para que una fecha en ISO y un `Date` den el mismo.
 - Las operaciones de claves van por `callAsync` (pueden ir a un keyring remoto); `envelope.*` por `call`.
+- `dek.destroy` es la única opcional: si `info().operations` la anuncia, el proveedor tiene `destroyTenant`; si no,
+  la destrucción de claves de un cliente se queda en Zenith. Lo que syncbin debe hacer con ella: destruir lo que el
+  keyring guarda solo para ese `tenant` (una clave maestra por cliente y la clave de sus índices ciegos), de modo que
+  un `wrapped` de ese cliente ya no se desenvuelva. Con una sola clave maestra para todos, no hay nada que destruir y
+  no debería anunciarla. Según syncbin (en diseño, sin publicar), solo la anuncia con un keyring configurado.
+- `keyring` es `fieldEncryption.keyring` tal cual (`{provider, ref, …}`): Zenith no lo interpreta, y solo viaja en
+  `dek.destroy`; el resto de llamadas no cambia. Su forma la fijará una versión posterior del adaptador.
+- `pendingUntil` llega cuando el keyring solo programa el borrado (un KMS de nube tarda de 7 a 30 días): hasta esa
+  fecha la clave existe. Va en la respuesta de la ruta y en la línea de auditoría (`zenith.keyring_pending_until`).
+- Tras `dek.destroy`, `dek.unwrap` de ese tenant falla con código `invalid` y «tenant key destroyed». El adaptador lo
+  convierte en `TenantKeyDestroyedError` y `revealRow` lo lee como un tenant destruido: `null`, no el error 1.
 
 La carga abre las dos funciones (de `libDir`, `$SYNCBIN_LIB_DIR` o, con `installed`, del manifiesto de syncbin con
 su sha256) y comprueba con `info()` que están las operaciones. Si syncbin renombra algo, cambia solo
@@ -65,6 +77,52 @@ su sha256) y comprueba con `info()` que están las operaciones. Si syncbin renom
   clave viaja al engine-vault en base64url en cada sellado: esa copia en texto no se puede poner a cero.
 - La generación activa de un tenant se recuerda 30 s: tras una rotación en otra instancia, se sigue sellando con la
   anterior como mucho ese tiempo, y lo sellado sigue abriéndose.
+
+## Destruir las claves de un cliente
+
+`KeyRing.shred(tenant)`, desde `POST /field-encryption/keys/shred` o desde `deleteTenant` de la pieza `multiTenant`:
+
+1. Inserta la lápida en `_TenantKeyShred`: `{objectId: "<sha256(tenant)[0..24]>", tenant, shreddedAt}`. El
+   `objectId` fijo hace que una segunda destrucción choque (E11000) y diga `already: true`. No se borra nunca.
+2. Borra cada fila de `_TenantKey` de ese tenant (las busca primero, por páginas de 200, y luego las borra).
+3. Olvida y pone a cero sus claves en memoria y su generación activa.
+4. La pieza llama a `destroyTenant` si el proveedor lo tiene (`keyring: destroyed`, `failed` o `unsupported`) y
+   escribe la línea de auditoría.
+
+**Que ninguna instancia vuelva a crearle una clave.** `#create` lee la lápida sin memoria antes de pedir `dek.new`, y
+otra vez después de insertar la fila: si la destrucción llegó entre las dos, borra la fila que acaba de crear, pone la
+clave a cero y responde 119 sin haber sellado nada. Lo decidí así, y no con una vuelta atrás auditada, porque un
+«reactivar» tendría que crear claves nuevas para un id cuyos datos viejos ya no se abren: es un cliente nuevo, y para
+eso hay otro id. La pieza `multiTenant` se niega a crear un cliente con un id destruido.
+
+**Cuánto tarda otra instancia en enterarse.** `KeyRing.dek()` comprueba la lápida antes de mirar la caché, así que una
+clave en memoria no sirve más allá de `shredCheckMs` (5 s): «destruido» se recuerda para siempre, «no destruido» como
+mucho 5 s. Cuesta una lectura de `_TenantKeyShred` por tenant y por instancia cada 5 s, con el mapa acotado. No me
+fié solo de `cacheTtlSeconds` (300 s por defecto). `active()`, `rotate()` y `revealRow` pasan por la misma
+comprobación.
+
+**Cómo se leen sus filas.** `revealRow` devuelve `null` en cada valor sellado de un tenant destruido, en vez del error
+1: una lista con varios clientes no se rompe por uno, y `null` es lo que se lee de un dato suprimido. En una consulta
+de igualdad, `rewriteWhere` no calcula MAC para un tenant destruido, así que no encuentra sus filas. `reencryptPage`
+se salta sus filas; `encryptPage` pone a `null` lo que de ese tenant frenaría una migración (un valor en claro, o uno
+sellado sin índice ciego en un campo que pasa a `searchable`).
+
+**El límite que no puedo cerrar desde aquí.** Una copia de seguridad de `_TenantKey` (o de toda la base) más la clave
+maestra del keyring desenvuelve las claves destruidas. Solo `dek.destroy`, destruyendo una clave por cliente en el
+keyring, alcanza a las copias. Hay una prueba que lo enseña en los dos sentidos.
+
+## El ajuste de LiveQuery
+
+`_FieldEncryptionSettings` guarda una fila, `{objectId: "settings", liveQueryOnSensitive, updatedAt}`, escrita por
+`PUT /field-encryption/settings` (master) y auditada. `FieldCrypto.settings()` la lee con 10 s de memoria; si no hay
+fila, vale `fieldEncryption.liveQueryOnSensitive` de la configuración, y si no, `equality`. Lo guardado gana siempre,
+así que una réplica arrancada con otra configuración sigue lo que se guardó.
+
+La pieza `realtime` llama a `checkLiveQueryWhere` (opcional, `uses:field-encryption`) al final de cada `subscribe` y
+`update`, después de `beforeSubscribe` y de sus propias comprobaciones. Con `equality` recorre el `where` (también
+`$or`, `$and`, `$nor`, hasta 16 niveles; más, 102) y acepta en un campo sensible lo mismo que `fieldCondition` acepta
+en `/classes`: `$exists`, igualdad con `null` y, si es `searchable`, `$eq`, `$in`, `$ne`, `$nin`. El resto, un camino
+dentro del campo o un `_bi_*` responden 102. No distingue la master key: `/classes` tampoco lo hace.
 
 ## Consultas
 
@@ -105,8 +163,10 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
   funciones falsas que comprueba nombres y argumentos.
 - ScyllaDB: sin prueba; su `INSERT` sobrescribe, así que la carrera de la primera clave no está protegida.
 - `_User`: no admite campos sensibles; engine-auth y el perfil leen `_User` por campos.
-- LiveQuery evalúa el `where` de cada suscripción en memoria, sobre el objeto ya descifrado: ahí un campo sensible
-  admite cualquier operador (`$regex` incluido), siempre sobre objetos que el suscriptor puede leer. No lo limité a
-  la igualdad; está por decidir si debe responder 102 como `/classes`.
+- `dek.destroy` contra un keyring real: ninguno publicado lo ofrece; solo el doble de pruebas y el adaptador con
+  funciones falsas.
+- Una suscripción de LiveQuery hecha con `any` no se revisa al pasar a `equality`: sigue hasta que el cliente la
+  renueve.
+- La destrucción de claves y el ajuste de LiveQuery sobre ScyllaDB: sin prueba (sí sobre MongoDB real).
 - El rendimiento: cada valor sensible es una llamada FFI al leer y otra al escribir, y cada consulta de igualdad una
   por valor y tenant. No lo he medido.

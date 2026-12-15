@@ -438,3 +438,41 @@ Deno.test("livequery: the session recheck refreshes the subscriber's roles", asy
     await r.stop();
   }
 });
+
+Deno.test("livequery: whereGuard (fieldEncryption) refuses a where at subscribe and update time", async () => {
+  const { ZenithError, ZenithErrorCode } = await import("../../src/core/errors.ts");
+  const seen: Array<[string, unknown]> = [];
+  const r = rig({
+    whereGuard: async (className, where) => {
+      seen.push([className, where]);
+      if (JSON.stringify(where).includes("$regex")) {
+        throw new ZenithError(ZenithErrorCode.INVALID_QUERY, "Note.ssn is encrypted.", 400);
+      }
+    },
+  });
+  try {
+    const ana = await r.client("t-ana");
+    await ana.nextOf("connected");
+    ana.send({
+      op: "subscribe",
+      requestId: 1,
+      query: { className: "Note", where: { ssn: { $regex: "^12" } } },
+    });
+    const err = await ana.nextOf("error");
+    assertEquals([err.requestId, err.code], [1, 102]);
+    ana.send({ op: "subscribe", requestId: 2, query: { className: "Note", where: { ssn: "1" } } });
+    assertEquals((await ana.nextOf("subscribed")).requestId, 2);
+    ana.send({
+      op: "update",
+      requestId: 2,
+      query: { className: "Note", where: { ssn: { $regex: "1" } } },
+    });
+    assertEquals((await ana.nextOf("error")).code, 102);
+    assertEquals(seen.map(([c]) => c), ["Note", "Note", "Note"]);
+    await r.lq.publish("create", "Note", note("n1", { ssn: "1", ACL: { ana: { r: true } } }));
+    assertEquals((await ana.nextOf("create")).object.objectId, "n1", "the refused update left it");
+    await ana.close();
+  } finally {
+    await r.stop();
+  }
+});

@@ -19,6 +19,10 @@
  * - **The operator** (`superadmin` from `_Role`) acts in a customer it is not a member of only when it asks, with
  *   `Zen-Tenant-Id` and `Zen-Act-As-Operator: 1`: its principal says `operator: true` (no `tenantRole`), the
  *   customer's licences still apply, and every such request is audited (`zenith.tenant`).
+ * - **Deleting a customer** (master, `DELETE /tenants/:tenantId`): with the fieldEncryption piece its data keys are
+ *   shredded first (GDPR art. 17; if that fails nothing is deleted), then its keys are revoked and its members,
+ *   invitations and `_Tenant` row deleted. Rows of tenant-scoped classes stay: their sensitive fields read as null.
+ *   A shredded customer's id cannot be used again.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
@@ -29,6 +33,7 @@ import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { ownerRoles } from "../../core/micro-apps.ts";
+import { errRes } from "../../core/trait-utils.ts";
 
 export const TENANT_CLASS = "_Tenant";
 export const MEMBER_CLASS = "_TenantMember";
@@ -200,7 +205,7 @@ export function resourceUrl(req: Request, path: string, publicServerURL?: string
  * @barrits-summary ZenithTenant
  * @barrits-provides tenant-routes, tenant, tenantManager, tenant-gate
  * @barrits-consumes db
- * @barrits-tags uses:api-key-manager
+ * @barrits-tags uses:api-key-manager, uses:field-encryption
  * @barrits-state tenants
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -209,7 +214,7 @@ export const TenantTrait = createTraitDescriptor({
   name: "ZenithTenant",
   provides: ["tenant-routes", "tenant", "tenantManager", "tenant-gate"],
   consumes: ["db"],
-  tags: ["uses:api-key-manager"],
+  tags: ["uses:api-key-manager", "uses:field-encryption"],
   state: ["tenants"],
   runtimes: ["deno"],
   summary:
@@ -862,6 +867,14 @@ export const TenantTrait = createTraitDescriptor({
         if (await db.findOne(TENANT_CLASS, { tenantId: t.tenantId })) {
           throw Object.assign(new Error("A tenant with this id exists."), { code: 137 });
         }
+        // A shredded customer's id stays burnt: its keys would never be created again.
+        const fe = deps.traits["field-encryption"];
+        if (typeof fe?.isTenantShredded === "function" && await fe.isTenantShredded(t.tenantId)) {
+          throw Object.assign(
+            new Error("This tenant id belonged to a deleted tenant whose keys were shredded."),
+            { code: 137 },
+          );
+        }
         const tenant: Tenant = {
           tenantId: t.tenantId,
           name: t.name,
@@ -882,6 +895,91 @@ export const TenantTrait = createTraitDescriptor({
         await db.update(TENANT_CLASS, { tenantId }, allowed);
         cache.delete(tenantId);
         return await getTenant(tenantId);
+      },
+      /**
+       * Deletes a customer: shreds its data keys first when the fieldEncryption piece is on (a failure stops the
+       * deletion), revokes its API keys, and deletes its members (their LiveQuery sockets close), invitations and
+       * `_Tenant` row. Rows of tenant-scoped classes are not deleted. Audited (`tenant.delete`).
+       */
+      deleteTenant: async (
+        appId: string,
+        tenantId: string,
+        by: { actor?: string; clientIp?: string } = {},
+      ) => {
+        const entry = (outcome: "success" | "failure", extra: Record<string, unknown>) =>
+          console.log(JSON.stringify({
+            "@timestamp": new Date().toISOString(),
+            "log.level": outcome === "success" ? "info" : "warn",
+            "event.kind": "event",
+            "event.category": "iam",
+            "event.action": "tenant.delete",
+            "event.dataset": "zenith.tenant",
+            "event.outcome": outcome,
+            "tenant.id": tenantId,
+            "zenith.actor": by.actor ?? null,
+            "client.ip": by.clientIp ?? null,
+            ...extra,
+          }));
+        if (!(await getTenant(tenantId))) {
+          throw Object.assign(new Error("Tenant not found."), { code: 101, status: 404 });
+        }
+        let shred: { deleted: number; keyring: string; pendingUntil?: string } | null = null;
+        const fe = deps.traits["field-encryption"];
+        if (typeof fe?.shred === "function") {
+          try {
+            const r = await fe.shred({ tenantId }, by);
+            shred = {
+              deleted: r.deleted,
+              keyring: r.keyring,
+              ...(r.pendingUntil ? { pendingUntil: r.pendingUntil } : {}),
+            };
+          } catch (e) {
+            entry("failure", { reason: "shred_failed" });
+            throw e;
+          }
+        }
+        let keysRevoked = 0;
+        const m = manager();
+        if (m) {
+          for (const k of await ownKeys(appId, tenantId)) {
+            if (!active(k)) continue;
+            await m.revoke(k.id, by.actor ?? "master", "tenant deleted");
+            keysRevoked++;
+          }
+        }
+        let members = 0;
+        for (let round = 0; round < 1000; round++) {
+          const rows = await db.find(MEMBER_CLASS, { tenantId }, { limit: 1000 }) as Array<
+            { objectId?: string; userId?: string }
+          >;
+          if (!rows.length) break;
+          for (const r of rows) {
+            if (r.objectId) await db.delete(MEMBER_CLASS, r.objectId);
+            if (r.userId) memberLeft(tenantId, r.userId, r.objectId);
+            members++;
+          }
+        }
+        for (let round = 0; round < 1000; round++) {
+          const rows = await db.find(INVITATION_CLASS, { tenantId }, { limit: 1000 }) as Array<
+            { objectId?: string }
+          >;
+          if (!rows.length) break;
+          for (const r of rows) if (r.objectId) await db.delete(INVITATION_CLASS, r.objectId);
+        }
+        await db.delete(TENANT_CLASS, { tenantId });
+        cache.delete(tenantId);
+        entry("success", {
+          "zenith.keys_revoked": keysRevoked,
+          "zenith.members_removed": members,
+          ...(shred
+            ? {
+              "zenith.keys_shredded": shred.deleted,
+              "zenith.keyring": shred.keyring,
+              ...(shred.pendingUntil ? { "zenith.keyring_pending_until": shred.pendingUntil } : {}),
+            }
+            : {}),
+        });
+        return { tenantId, deleted: true, keysRevoked, members, shred };
       },
       listTenants: async () =>
         (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" })).map(strip),
@@ -1269,6 +1367,32 @@ export const TenantTrait = createTraitDescriptor({
             return refuse(400, 142, "status: active or suspended.");
           }
           return json(await traitApi.updateTenant(ctx.params.tenantId, b));
+        },
+      },
+      {
+        method: "DELETE" as const,
+        path: "/tenants/:tenantId",
+        _openapi: {
+          tag: "Tenant",
+          summary: "Borra un cliente",
+          description:
+            "Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Las filas de sus clases tenantScoped quedan, con los campos sensibles a null.",
+          parameters: [tidParam],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          try {
+            return json(
+              await traitApi.deleteTenant(ctx.appId, ctx.params.tenantId, {
+                ...(typeof ctx.actor === "string" ? { actor: ctx.actor } : {}),
+                ...(typeof ctx.clientIp === "string" ? { clientIp: ctx.clientIp } : {}),
+              }),
+            );
+          } catch (e) {
+            const err = e as { status?: number; code?: number; message?: string };
+            if (err?.status === 404) return refuse(404, 101, "Tenant not found.");
+            // A refusal of the shred (a ZenithError) as it is; anything else, generic, detail to the log.
+            return errRes(e);
+          }
         },
       },
       {
