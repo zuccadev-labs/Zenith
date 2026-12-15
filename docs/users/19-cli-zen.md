@@ -64,6 +64,7 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 | `api-keys list\|create\|revoke\|rotate`                                                                            | Seguridad     | API keys de la app ([Acceso y API keys](./05-seguridad.md))                                                                                                       |
 | `tenants list\|create\|suspend\|activate\|oauth\|member`                                                           | Micro-apps    | Clientes del servidor ([Micro-apps](./20-micro-apps.md))                                                                                                          |
 | `licenses apps\|list\|grant\|set\|usage`                                                                           | Micro-apps    | Licencias de micro-apps y consumo del mes, también en CSV ([Micro-apps](./20-micro-apps.md))                                                                      |
+| `fields status\|encrypt\|reencrypt\|rotate\|rewrap`                                                                | Seguridad     | Campos sensibles cifrados: migrar un campo, rotar y reenvolver claves ([Cifrado de campos](./22-cifrado-de-campos.md))                                            |
 | `agent list\|get\|run\|chat`                                                                                       | Seguridad     | Agentes del backend                                                                                                                                               |
 | `mtls-gen-dev [--out] [--cn] [--days]`                                                                             | Seguridad     | CA y certificados mTLS de desarrollo ([ADR-002](../investigations/adr/02-mtls.md)). Alias: `mtls:gen-dev`                                                         |
 
@@ -84,7 +85,7 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 | `ZENITH_DATABASE_URI`       | `zen parse import`: la base de destino, si no hay `--to`                | Ninguna                                                 |
 | `PARSE_SERVER_DATABASE_URI` | `zen parse import`: la base de Parse Server, si no hay `--from`         | Ninguna                                                 |
 
-Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `webhook`, `email`, `calendar`, `automation`, `agent`,
+Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `fields`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
 Usan la master key, que solo vale desde localhost. Sin `ZENITH_MASTER_KEY` y con `ZENITH_API_KEY`, mandan esa API key;
 `zen api-keys --api-key` la manda aunque haya master key. Nunca mandan las dos.

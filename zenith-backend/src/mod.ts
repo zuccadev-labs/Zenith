@@ -79,11 +79,16 @@ import {
 } from "./core/cloud.ts";
 import { EVENT_JOB_TYPE } from "./core/cloud-events.ts";
 import {
+  codecFanout,
   liveQueryEventTtlMs,
   type LiveQueryFanout,
   localFanout,
   mongoFanout,
 } from "./traits/realtime/fanout.ts";
+import {
+  type FieldEncryptionBoot,
+  fieldEncryptionBootChecks,
+} from "./traits/fieldencryption/boot.ts";
 import {
   memoryRateLimitStore,
   mongoRateLimitStore,
@@ -495,6 +500,29 @@ export async function createZenithApp(
       );
     }
 
+    // Sensitive fields (fieldEncryption): engine-vault's features open now, so a missing library stops the boot
+    // before anything is stored; the database adapter is decorated before it is injected.
+    const fieldEncryption = (engine as unknown as Record<string, unknown>)["field-encryption"] as
+      | FieldEncryptionBoot
+      | undefined;
+    if (fieldEncryption) {
+      fieldEncryption.configure({
+        appId: config.appId,
+        production: isProductionMode(),
+        config: config.fieldEncryption,
+      });
+      await fieldEncryption.load();
+      console.log("[ZenithBoot] 🔐 fieldEncryption: sensitive fields are encrypted at rest");
+    }
+    const injectDatabase = (inject: string, adapter: unknown) => {
+      if (typeof (engine as unknown as Record<string, unknown>)[inject] !== "function") return;
+      optionalCall(
+        engine,
+        inject,
+        fieldEncryption ? fieldEncryption.wrapAdapter(adapter as never) : adapter,
+      );
+    };
+
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
@@ -529,10 +557,10 @@ export async function createZenithApp(
         ...(scyllaKeyspace ? { keyspace: scyllaKeyspace } : {}),
       });
       await scyllaClient.connect();
-      optionalCall(engine, "injectScyllaPlugin", createScyllaAdapter(scyllaClient));
+      injectDatabase("injectScyllaPlugin", createScyllaAdapter(scyllaClient));
     }
 
-    optionalCall(engine, "injectMongoPlugin", mongoPlugin);
+    injectDatabase("injectMongoPlugin", mongoPlugin);
 
     // Zen.DB (Cloud Code) resolves this app's adapter, CRUD (its writes run through /classes's pipeline) and
     // LiveQuery here.
@@ -549,10 +577,17 @@ export async function createZenithApp(
       | undefined;
     if (liveQueryServer?.useFanout) {
       const fanoutKind = liveQueryFanoutKind(config);
+      const fanout = fanoutKind === "mongo"
+        ? mongoFanout(appDb, { ttlMs: liveQueryEventTtlMs(config.liveQuery?.eventTtlSeconds) })
+        : localFanout();
+      // The events stored on their way to other replicas carry whole objects: their sensitive fields stay sealed.
       await liveQueryServer.useFanout(
-        fanoutKind === "mongo"
-          ? mongoFanout(appDb, { ttlMs: liveQueryEventTtlMs(config.liveQuery?.eventTtlSeconds) })
-          : localFanout(),
+        fieldEncryption && fanout.kind !== "local"
+          ? codecFanout(fanout, {
+            encode: (e) => fieldEncryption.sealEvent(e),
+            decode: (e) => fieldEncryption.openEvent(e),
+          })
+          : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
     }
@@ -991,6 +1026,9 @@ export async function createZenithApp(
       | { ensureCodeIndexes?: () => Promise<string[]> }
       | undefined;
     if (schemaCap?.ensureCodeIndexes) await schemaCap.ensureCodeIndexes();
+    // Sensitive fields declared without the piece, or malformed, stop the boot; populated ones declared in code
+    // start their migration (traits/fieldencryption/boot.ts).
+    await fieldEncryptionBootChecks(engine as unknown as Record<string, unknown>);
 
     if (engine.buildSchema) await engine.buildSchema();
 

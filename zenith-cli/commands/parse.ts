@@ -513,6 +513,23 @@ async function copy(
     ).toArray();
     for (const d of defined) nonEmpty.push(`_SCHEMA (${d.className})`);
   }
+  // A class with sensitive fields (fieldEncryption) in the target would get plaintext written past the server's
+  // encryption, and its definition replaced by Parse's: refused even with --merge.
+  const sensitive = await dst.collection("_SCHEMA").find(
+    { className: { $in: classes } },
+    { projection: { className: 1, fields: 1 } },
+  ).toArray();
+  const encrypted = sensitive.filter((d) =>
+    Object.values((d.fields ?? {}) as Doc).some((f) => f?.sensitive === true)
+  ).map((d) => String(d.className));
+  if (encrypted.length) {
+    throw new Error(
+      `El destino tiene campos sensibles (cifrados) en ${
+        encrypted.join(", ")
+      }: importa antes de declararlos ` +
+        "sensibles y luego cífralos con zen fields encrypt.",
+    );
+  }
   if (nonEmpty.length && !opts.merge) {
     const msg =
       `El destino ya tiene datos de: ${nonEmpty.join(", ")}. Usa --merge para escribir encima ` +

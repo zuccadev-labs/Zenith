@@ -54,6 +54,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "workflow",
   "multiTenant",
   "compliance",
+  "fieldEncryption",
   "push",
   "metering",
   "licenses",
@@ -271,6 +272,11 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Admin",
     "Administración",
     "Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key.",
+  ],
+  [
+    "Field Encryption",
+    "Cifrado de campos",
+    "Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.",
   ],
 ];
 

@@ -57,7 +57,7 @@ export type DataClassification =
  * @barrits-summary ZenithCompliance
  * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
  * @barrits-consumes db
- * @barrits-tags uses:vault
+ * @barrits-tags uses:vault, uses:field-encryption
  * @barrits-state auditLog, piiFields
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -66,7 +66,7 @@ export const ComplianceTrait = createTraitDescriptor({
   name: "ZenithCompliance",
   provides: ["compliance-routes", "compliance", "auditLogger", "piiRegistry"],
   consumes: ["db"],
-  tags: ["uses:vault"],
+  tags: ["uses:vault", "uses:field-encryption"],
   state: ["auditLog", "piiFields"],
   runtimes: ["deno"],
   summary:
@@ -137,12 +137,31 @@ export const ComplianceTrait = createTraitDescriptor({
         return masked;
       },
 
+      /**
+       * With the fieldEncryption piece, the PII fields that require encryption are sensitive fields of the schema:
+       * the database adapter seals them at rest with engine-vault, so `data` is returned as it is, and a field that is
+       * not declared sensitive throws (it would be stored in plaintext). Without the piece, each one is replaced by a
+       * Vault transit ciphertext in `<field>__encrypted`, as before.
+       */
       encryptPII: async (
         className: string,
         data: Record<string, any>,
       ): Promise<Record<string, any>> => {
         const piiList = traitApi.piiFields.get(className);
         if (!piiList) return data;
+        const fieldEncryption = deps.traits["field-encryption"];
+        if (fieldEncryption?.isSensitive) {
+          for (const pii of piiList) {
+            if (
+              pii.encryptionRequired && !(await fieldEncryption.isSensitive(className, pii.field))
+            ) {
+              throw new Error(
+                `${className}.${pii.field} requires encryption: declare it sensitive: true in the schema.`,
+              );
+            }
+          }
+          return data;
+        }
         const encrypted = { ...data };
         for (const pii of piiList) {
           if (pii.encryptionRequired && encrypted[pii.field] && vault?.transitEncrypt) {

@@ -11,6 +11,7 @@ import {
   getSchemaOptions,
 } from "../../core/cloud-schema.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -421,6 +422,47 @@ export const SchemaManagementTrait = createTraitDescriptor({
         : undefined;
     };
 
+    /** Whether `className` has objects with `field` set (a field that changes sensitivity must not). */
+    const populated = async (className: string, field: string) =>
+      (await db.count(className, { [field]: { $exists: true } }).catch(() => 0)) > 0;
+
+    /**
+     * The `sensitive` and `searchable` options of a schema change (fieldEncryption): well formed, only with the
+     * piece on, and never turning a populated field to or from encrypted in one step (that would leave plaintext
+     * and ciphertext mixed). `changes` maps each field to its new definition, or null when it is removed.
+     */
+    const checkSensitive = async (className: string, changes: Record<string, any>) => {
+      const forbidden = (msg: string) => schemaError(ZenithErrorCode.OPERATION_FORBIDDEN, msg, 403);
+      const old: Record<string, any> = (await traitApi.resolve(className))?.fields ?? {};
+      for (const [field, def] of Object.entries(changes)) {
+        const before = Object.hasOwn(old, field) ? old[field] : undefined;
+        if (def) {
+          const err = sensitiveOptionError(className, field, def);
+          if (err) throw schemaError(ZenithErrorCode.INCORRECT_TYPE, err);
+        }
+        const now = def?.sensitive === true;
+        const was = before?.sensitive === true;
+        if (now && !deps.traits["field-encryption"]) {
+          throw forbidden(
+            `${className}.${field}: sensitive fields need the fieldEncryption piece.`,
+          );
+        }
+        const toEncrypted = now &&
+          (!was || (def.searchable === true && before?.searchable !== true));
+        if (toEncrypted && await populated(className, field)) {
+          throw forbidden(
+            `${className}.${field} already has values: encrypt them with \`zen fields encrypt ${className} ${field}\`` +
+              `${def.searchable === true ? " --searchable" : ""} instead of changing the schema.`,
+          );
+        }
+        if (was && !now && await populated(className, field)) {
+          throw forbidden(
+            `${className}.${field} holds encrypted values: it stays sensitive while the class has values in it.`,
+          );
+        }
+      }
+    };
+
     const traitApi: any = {
       schemas: new Map<string, any>(),
       systemClasses: [
@@ -481,6 +523,11 @@ export const SchemaManagementTrait = createTraitDescriptor({
             status: 403,
           });
         }
+        const previous = (await traitApi.resolve(className))?.fields ?? {};
+        await checkSensitive(className, {
+          ...Object.fromEntries(Object.keys(previous).map((f) => [f, null])),
+          ...fields,
+        });
         const schemaRecord = {
           className,
           fields: {
@@ -644,6 +691,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
       ) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
+        await checkSensitive(className, { [fieldName]: { type: fieldType, ...options } });
         schema.fields[fieldName] = { type: fieldType, ...options };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
@@ -654,11 +702,57 @@ export const SchemaManagementTrait = createTraitDescriptor({
       deleteColumn: async (className: string, fieldName: string) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
+        await checkSensitive(className, { [fieldName]: null });
         delete schema.fields[fieldName];
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
         loaded.delete(className);
         return schema;
+      },
+
+      /**
+       * Sets options of a declared field without the checks of `addColumn`: for the fieldEncryption migration, which
+       * marks a populated field sensitive while it encrypts its values.
+       */
+      setFieldOptions: async (
+        className: string,
+        fieldName: string,
+        patch: Record<string, unknown>,
+      ) => {
+        await traitApi.resolve(className);
+        const schema = traitApi.own(className);
+        if (!schema?.fields?.[fieldName]) {
+          throw new Error(`field not found: ${className}.${fieldName}`);
+        }
+        schema.fields[fieldName] = { ...schema.fields[fieldName], ...patch };
+        schema.updatedAt = new Date().toISOString();
+        await db.upsert("_SCHEMA", { className }, schema);
+        loaded.delete(className);
+        return schema;
+      },
+
+      /**
+       * The `sensitive` options of the classes defined in code (Zen.Cloud.defineSchema, defineTraitSchema), checked at
+       * boot: a malformed one, or one without the fieldEncryption piece, stops it. Returns `Class.field` of each.
+       */
+      checkCodeSensitive: (): string[] => {
+        const out: string[] = [];
+        for (const c of new Set([...definedSchemaNames(), ...traitClasses.keys()])) {
+          for (const [field, def] of Object.entries<any>(codeSchema(c)?.fields ?? {})) {
+            const err = sensitiveOptionError(c, field, def);
+            if (err) throw new Error(`[schema] ${err}`);
+            if (def?.sensitive === true) out.push(`${c}.${field}`);
+          }
+        }
+        if (out.length && !deps.traits["field-encryption"]) {
+          throw new Error(
+            `[schema] ${out.join(", ")} ${
+              out.length === 1 ? "is" : "are"
+            } sensitive: turn on the fieldEncryption ` +
+              `piece (features.fieldEncryption) or the values would be stored in plaintext.`,
+          );
+        }
+        return out;
       },
 
       setCLP: async (className: string, clp: any) => {

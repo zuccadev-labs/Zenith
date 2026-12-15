@@ -16,6 +16,19 @@ import type {
 
 // ─── Configuración del Servidor ───────────────────────────────────────────────
 
+/** `fieldEncryption` in the configuration: where syncbin's engine-vault features come from (traits/fieldencryption/). */
+export interface FieldEncryptionConfig {
+  /** Directory holding `libzutool_vault_keywrap` and `libzutool_vault` (default `$SYNCBIN_LIB_DIR`). */
+  readonly libDir?: string;
+  /**
+   * Load them from the engines syncbin installed, each library checked against the sha256 its manifest pins. `true`
+   * takes the first engine that ships each feature.
+   */
+  readonly installed?: boolean | { readonly engine?: string; readonly enginesDir?: string };
+  /** How long an unwrapped data key stays in memory, in seconds (default 300, at most 3600). */
+  readonly cacheTtlSeconds?: number;
+}
+
 /**
  * Configuration of one Zenith application (one entry of `apps.config.ts`). It decides which traits
  * are composed (`features`, `topology`), how clients authenticate and which external services the
@@ -164,6 +177,12 @@ export interface ZenithConfig {
   };
 
   /** LiveQuery (Parse parity): the classes whose changes are pushed to subscribers. */
+  /**
+   * Sensitive fields (features.fieldEncryption): where syncbin's engine-vault features are loaded from and how long
+   * an unwrapped data key stays in memory. See traits/fieldencryption/.
+   */
+  readonly fieldEncryption?: FieldEncryptionConfig;
+
   readonly liveQuery?: {
     readonly classNames?: string[];
     /**

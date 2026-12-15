@@ -8,6 +8,32 @@
 
 ## Unreleased
 
+### Added
+
+- The `fieldEncryption` piece (off by default): schema fields marked `sensitive: true` are
+  stored encrypted at rest (`{"__type": "Encrypted", "v": 1, "kid", "ct"}`), bound to
+  `tenant|class|objectId|field`, with per-tenant data keys wrapped by a keyring and kept in
+  the hidden `_TenantKey` class. Zenith does no cryptography of its own: sealing, key
+  wrapping and blind indexes are syncbin engine-vault features (`vault_keywrap`, `vault`)
+  loaded over FFI; boot fails if the piece is on and they are missing. The database adapter
+  is decorated, so REST, `/batch`, GraphQL, triggers, `Zen.DB`, LiveQuery (also between
+  replicas) and exports read plaintext and the Parse wire format is unchanged.
+- `searchable: true` on a sensitive field keeps a blind index (`_bi_<field>`, never sent to
+  clients) for `$eq`, `$in`, `$ne` and `$nin`; other operators, sorting, `distinct` and
+  aggregations on a sensitive field answer 102.
+- Master-only `/field-encryption/*` routes and `zen fields status|encrypt|reencrypt|rotate|rewrap`:
+  migrate a populated field to encryption (resumable, conditional writes, refuses to leave
+  plaintext mixed in), rotate a tenant's data key and re-encrypt, rewrap data keys after a
+  key-encryption key rotation.
+
+### Changed
+
+- `/schemas` refuses (119) turning a populated field sensitive or back, and deleting a
+  populated sensitive column; `zen fields encrypt` migrates it instead.
+- `compliance`'s `encryptPII` uses the fieldEncryption piece when it is on: PII fields that
+  require encryption must be declared sensitive and are sealed by the adapter.
+- `zen parse import` refuses a target class that has sensitive fields.
+
 ## [0.3.18] — 2026-12-15
 
 Also `zen` 0.4.19 (new projects depend on the engine `^0.3.18`).

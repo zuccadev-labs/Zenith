@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 390 rutas con todas las piezas: 279 se montan con las piezas por defecto y 111 son de piezas opcionales, marcadas en su página.
+Documenta 395 rutas con todas las piezas: 279 se montan con las piezas por defecto y 116 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 165 son master, 170 son de usuario y 55 son públicas.
+De ellas, 170 son master, 170 son de usuario y 55 son públicas.
 
 ## Errores
 
@@ -107,30 +107,32 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Workflows](./63-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./64-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
 | [Administración](./65-administracion.md)                   | 33    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
+| [Cifrado de campos](./66-cifrado-de-campos.md)             | 5     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 
 ## Piezas opcionales
 
 Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.ts`, con `features.<clave>: true`.
 
-| Clave         | Rutas | Secciones                                                                |
-| ------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`       | 33    | [Administración](./65-administracion.md)                                 |
-| `agents`      | 3     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
-| `ai`          | 2     | [IA](./45-ia.md)                                                         |
-| `compliance`  | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
-| `e2ee_media`  | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
-| `edge`        | 2     | [Edge (WASM)](./51-edge-wasm.md)                                         |
-| `events`      | 2     | [Eventos](./52-eventos.md)                                               |
-| `federation`  | 2     | [Federación](./53-federacion.md)                                         |
-| `gdpr`        | 4     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
-| `iot`         | 6     | [IoT](./54-iot.md)                                                       |
-| `licenses`    | 8     | [Licencias](./57-licencias.md)                                           |
-| `mcp`         | 5     | [MCP](./59-mcp.md)                                                       |
-| `metering`    | 2     | [Consumo](./58-consumo.md)                                               |
-| `multiTenant` | 19    | [Clientes](./56-clientes.md)                                             |
-| `push`        | 1     | [Push](./55-push.md)                                                     |
-| `saas`        | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
-| `timeseries`  | 3     | [Series temporales](./60-series-temporales.md)                           |
-| `vectordb`    | 3     | [Base vectorial](./61-base-vectorial.md)                                 |
-| `web3`        | 3     | [Web3](./62-web3.md)                                                     |
-| `workflow`    | 2     | [Workflows](./63-workflows.md)                                           |
+| Clave             | Rutas | Secciones                                                                |
+| ----------------- | ----- | ------------------------------------------------------------------------ |
+| `admin`           | 33    | [Administración](./65-administracion.md)                                 |
+| `agents`          | 3     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
+| `ai`              | 2     | [IA](./45-ia.md)                                                         |
+| `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
+| `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
+| `edge`            | 2     | [Edge (WASM)](./51-edge-wasm.md)                                         |
+| `events`          | 2     | [Eventos](./52-eventos.md)                                               |
+| `federation`      | 2     | [Federación](./53-federacion.md)                                         |
+| `fieldEncryption` | 5     | [Cifrado de campos](./66-cifrado-de-campos.md)                           |
+| `gdpr`            | 4     | [Segmentos y RGPD](./47-segmentos-y-rgpd.md)                             |
+| `iot`             | 6     | [IoT](./54-iot.md)                                                       |
+| `licenses`        | 8     | [Licencias](./57-licencias.md)                                           |
+| `mcp`             | 5     | [MCP](./59-mcp.md)                                                       |
+| `metering`        | 2     | [Consumo](./58-consumo.md)                                               |
+| `multiTenant`     | 19    | [Clientes](./56-clientes.md)                                             |
+| `push`            | 1     | [Push](./55-push.md)                                                     |
+| `saas`            | 3     | [Facturación con Stripe](./46-facturacion-con-stripe.md)                 |
+| `timeseries`      | 3     | [Series temporales](./60-series-temporales.md)                           |
+| `vectordb`        | 3     | [Base vectorial](./61-base-vectorial.md)                                 |
+| `web3`            | 3     | [Web3](./62-web3.md)                                                     |
+| `workflow`        | 2     | [Workflows](./63-workflows.md)                                           |
