@@ -8,6 +8,17 @@
 
 ## Unreleased
 
+### Added
+
+- The `$select` and `$dontSelect` query operators in `/classes` queries (and `count`),
+  with Parse Server semantics: `{field: {$select: {query: {className, where}, key}}}`
+  keeps the objects whose `field` equals the `key` value (a dotted path) of some object
+  the subquery matches; `$dontSelect` keeps the others. As with `$inQuery`, the CRUD
+  runs the subquery as the caller, with the CLP `find` and read ACL of its class, so
+  hidden objects add no value; it matches at most 1000 objects and counts towards the
+  5 subqueries per query. Other shapes are 102; a `key` that is not a field name, or is
+  `ACL`, is 105.
+
 ## [0.3.16] — 2026-12-14
 
 Also `zen` 0.4.17 (new projects depend on the engine `^0.3.16`).

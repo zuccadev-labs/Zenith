@@ -70,7 +70,6 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | Qué                                                       | Qué pasa hoy                                       |
 | --------------------------------------------------------- | -------------------------------------------------- |
 | Registro sin email, usuarios anónimos, `authData` y OAuth | No existen: engine-auth pide el email al registrar |
-| `$select` y `$dontSelect`                                 | No existen                                         |
 | Fechas, GeoPoints y relaciones con ScyllaDB               | Solo con MongoDB                                   |
 | Lotes de más de 50 operaciones                            | Responden 400; un lote no es una transacción       |
 | Listar `/sessions`                                        | No existe: las sesiones están en engine-auth       |

@@ -79,7 +79,8 @@ new ZenithQuery("Todo").equalTo("owner", ZenithObject.pointer("_User", user.id!)
 - Hasta 6 niveles de anidamiento.
 - No puedes filtrar por `ACL`.
 
-Cualquier otro operador responde 400 con el código 102. No existen `$select`, `$dontSelect`, `$text` ni `$where`.
+Cualquier otro operador responde 400 con el código 102. No existen `$text` ni `$where`. Las subconsultas (`$inQuery`,
+`$notInQuery`, `$select` y `$dontSelect`) están en [Subconsultas](#subconsultas).
 
 ### Fechas
 
@@ -245,7 +246,30 @@ const live = await new ZenithQuery("Todo").matchesQuery("project", projects).fin
 `doesNotMatchQuery` (`$notInQuery`) hace lo contrario. La subconsulta corre con tus permisos: solo cuenta los
 objetos de `Project` que puedes leer.
 
-- Hasta 5 subconsultas por consulta, contando las anidadas.
+`$select` compara un campo cualquiera, no solo un puntero, con un campo de los objetos que cumplen otra consulta. Por
+ejemplo, los aficionados cuya ciudad es la de algún equipo con más de la mitad de victorias:
+
+```json title="where"
+{
+  "hometown": {
+    "$select": {
+      "query": { "className": "Team", "where": { "winPct": { "$gt": 0.5 } } },
+      "key": "city"
+    }
+  }
+}
+```
+
+`$dontSelect` hace lo contrario: los objetos cuyo campo no coincide con ningún valor. Con el SDK de Parse para JS
+son `matchesKeyInQuery` y `doesNotMatchKeyInQuery`. `key` admite una ruta con puntos (`info.country`); los objetos
+de la subconsulta sin ese campo no aportan valor. Las fechas y los punteros se comparan como en `$in`. Como
+`$inQuery`, la subconsulta corre con tus permisos: un objeto de `Team` que no puedes leer no aporta su ciudad, ni
+para incluir ni para excluir.
+
+`$select` lleva exactamente `query` y `key`, y `query` lleva solo `className` y `where`, igual que `$inQuery`. Otra
+forma responde 400 con el código 102; un `key` que no es un nombre de campo válido, o que es `ACL`, con el 105.
+
+- Hasta 5 subconsultas por consulta, contando las anidadas y las de `$select`.
 - Una subconsulta puede encontrar hasta 1000 objetos. Si encuentra más, la consulta responde 400 en vez de cortar
   la lista: estrecha su `where`.
 

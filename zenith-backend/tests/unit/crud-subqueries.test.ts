@@ -1,10 +1,12 @@
 /**
- * `$inQuery` / `$notInQuery` in /classes: the CRUD runs each subquery as the caller, with the CLP and
- * read ACL of its class, and the database only sees `field.objectId` `$in`/`$nin` a list of ids.
+ * `$inQuery` / `$notInQuery` and `$select` / `$dontSelect` in /classes: the CRUD runs each subquery as
+ * the caller, with the CLP and read ACL of its class, and the database only sees `field.objectId`
+ * `$in`/`$nin` a list of ids, or `field` `$in`/`$nin` a list of values.
  */
-import { assert, assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { RestCrudTrait } from "../../src/traits/rest/crud.trait.ts";
 import { ZenithError } from "../../src/core/errors.ts";
+import { listQuery } from "../../src/traits/rest/owned-records.ts";
 
 type Doc = Record<string, any>;
 
@@ -23,6 +25,7 @@ function matches(o: Doc, where: Doc): boolean {
       return Object.entries(cond).every(([op, x]) => {
         if (op === "$in") return (x as unknown[]).includes(v);
         if (op === "$nin") return !(x as unknown[]).includes(v);
+        if (op === "$ne") return v !== x;
         if (op === "$exists") return (v !== undefined) === x;
         throw new Error(`fake db: unexpected operator ${op}`);
       });
@@ -42,6 +45,17 @@ function setup(clp: Record<string, Doc> = {}) {
       { objectId: "c1", post: { __type: "Pointer", className: "Post", objectId: "p1" } },
       { objectId: "c2", post: { __type: "Pointer", className: "Post", objectId: "p2" } },
       { objectId: "c3", post: { __type: "Pointer", className: "Post", objectId: "p3" } },
+    ],
+    Team: [
+      { objectId: "t1", city: "Bogota", info: { country: "CO" } },
+      { objectId: "t2", city: "Lima", info: { country: "PE" }, ACL: { u1: { r: true, w: true } } },
+      { objectId: "t3", city: "Quito", info: { country: "EC" } },
+      { objectId: "t4", info: { country: "CO" } },
+    ],
+    Fan: [
+      { objectId: "f1", hometown: "Bogota", country: "CO" },
+      { objectId: "f2", hometown: "Lima", country: "PE" },
+      { objectId: "f3", hometown: "Cali", country: "CO" },
     ],
     _Session: [{ objectId: "s1", user: "u1" }],
   };
@@ -132,4 +146,130 @@ Deno.test("$inQuery: nested and inside $or; bounded count", async () => {
   };
   const err = await assertRejects(() => crud.listClass("Comment", many, ben), ZenithError);
   assertEquals(err.httpStatus, 400);
+});
+
+const selectTeams = (where: Doc, key = "city", op = "$select") => ({
+  where: { hometown: { [op]: { query: { className: "Team", where }, key } } },
+});
+
+Deno.test("$select: keeps the objects whose field equals the key of a matched object", async () => {
+  const { crud } = setup();
+  assertEquals(ids(await crud.listClass("Fan", selectTeams({}), ana)), ["f1", "f2"]);
+  assertEquals(ids(await crud.listClass("Fan", selectTeams({ city: "Quito" }), ana)), []);
+  assertEquals(ids(await crud.listClass("Fan", selectTeams({ city: "Nowhere" }), ana)), []);
+  // A dotted key reads into nested objects; t4 has no city and adds nothing.
+  const byCountry = {
+    where: {
+      country: {
+        $select: { query: { className: "Team", where: { city: "Bogota" } }, key: "info.country" },
+      },
+    },
+  };
+  assertEquals(ids(await crud.listClass("Fan", byCountry, ana)), ["f1", "f3"]);
+  // Next to other conditions on the same field.
+  const both = { where: { hometown: { $ne: "Bogota", ...selectTeams({}).where.hometown } } };
+  assertEquals(ids(await crud.listClass("Fan", both, ana)), ["f2"]);
+});
+
+Deno.test("$select / $dontSelect: objects the caller may not read in the subquery do not leak", async () => {
+  const { crud } = setup();
+  assertEquals(ids(await crud.listClass("Fan", selectTeams({}), ben)), ["f1"], "t2 hidden");
+  assertEquals(
+    ids(await crud.listClass("Fan", selectTeams({ city: "Lima" }), ben)),
+    [],
+    "a subquery cannot probe a hidden object",
+  );
+  const dont = (where: Doc) => selectTeams(where, "city", "$dontSelect");
+  assertEquals(ids(await crud.listClass("Fan", dont({}), ana)), ["f3"]);
+  // Ben cannot read t2, so Lima is not excluded for him: the result does not reveal that t2 exists.
+  assertEquals(ids(await crud.listClass("Fan", dont({}), ben)), ["f2", "f3"]);
+  assertEquals(ids(await crud.listClass("Fan", dont({ city: "Lima" }), ben)), ["f1", "f2", "f3"]);
+});
+
+Deno.test("$select: the database never sees the subquery, only values", async () => {
+  const { crud, seen } = setup();
+  await crud.listClass("Fan", selectTeams({ city: "Bogota" }), ben);
+  const main = seen.find((s) => s.className === "Fan")!;
+  assert(!JSON.stringify(main.where).includes("$select"), JSON.stringify(main.where));
+  assert(JSON.stringify(main.where).includes('"hometown":{"$in":["Bogota"]}'));
+  const sub = seen.find((s) => s.className === "Team")!;
+  assert(JSON.stringify(sub.where).includes("ACL"), "the subquery carries the read ACL");
+});
+
+Deno.test("$select / $dontSelect: the CLP find of the subclass and server classes are enforced", async () => {
+  const { crud } = setup({ Team: { find: { "role:admin": true } } });
+  for (const op of ["$select", "$dontSelect"]) {
+    const err = await assertRejects(
+      () => crud.listClass("Fan", selectTeams({}, "city", op), ben),
+      ZenithError,
+    );
+    assertEquals(err.httpStatus, 403, op);
+  }
+  const server = {
+    where: { hometown: { $select: { query: { className: "_Session", where: {} }, key: "user" } } },
+  };
+  const err = await assertRejects(() => crud.listClass("Fan", server, ben), ZenithError);
+  assertEquals(err.httpStatus, 403);
+  const master = await crud.listClass("Fan", selectTeams({}), { master: true });
+  assertEquals(ids(master), ["f1", "f2"], "the master key bypasses CLP and ACL");
+});
+
+Deno.test("$select / $dontSelect: wrong shapes are 102, for users and for the master key", async () => {
+  const { crud } = setup();
+  const bad: unknown[] = [
+    "Team",
+    [],
+    { query: { className: "Team", where: {} } },
+    { key: "city" },
+    { query: "Team", key: "city" },
+    { query: { className: "Team", where: {} }, key: 5 },
+    { query: { className: "Team", where: {} }, key: "city", extra: true },
+    { query: { className: "Team", where: {}, limit: 1 }, key: "city" },
+    { query: { className: "Team", where: { $where: "1" } }, key: "city" },
+  ];
+  for (const op of ["$select", "$dontSelect"]) {
+    for (const sel of bad) {
+      const q = { where: { hometown: { [op]: sel } } };
+      const err = await assertRejects(() => crud.listClass("Fan", q, ben), ZenithError);
+      assertEquals([err.code, err.httpStatus], [102, 400], `${op} ${JSON.stringify(sel)}`);
+    }
+    for (const sel of ["Team", { query: { className: "Team", where: {} } }, { key: "city" }]) {
+      const q = { where: { hometown: { [op]: sel } } };
+      const err = await assertRejects(
+        () => crud.listClass("Fan", q, { master: true }),
+        ZenithError,
+      );
+      assertEquals(err.code, 102, `master ${op} ${JSON.stringify(sel)}`);
+    }
+  }
+  const acl = selectTeams({}, "ACL");
+  const err = await assertRejects(() => crud.listClass("Fan", acl, ben), ZenithError);
+  assertEquals(err.code, 105, "the ACL is not a key a client may select");
+});
+
+Deno.test("$select: counts against the subquery budget", async () => {
+  const { crud } = setup();
+  const many = {
+    where: Object.fromEntries(
+      Array.from(
+        { length: 6 },
+        (_, i) => [`f${i}`, { $select: { query: { className: "Team", where: {} }, key: "city" } }],
+      ),
+    ),
+  };
+  const err = await assertRejects(() => crud.listClass("Fan", many, ben), ZenithError);
+  assertEquals([err.code, err.httpStatus], [102, 400]);
+});
+
+Deno.test("the business pieces' lists refuse every subquery: only the /classes CRUD resolves them", () => {
+  for (const op of ["$inQuery", "$notInQuery"]) {
+    const where = { owner: { [op]: { className: "Team", where: {} } } };
+    const err = assertThrows(() => listQuery({ where }), ZenithError);
+    assertEquals(err.code, 102, op);
+  }
+  for (const op of ["$select", "$dontSelect"]) {
+    const where = { city: { [op]: { query: { className: "Team", where: {} }, key: "city" } } };
+    const err = assertThrows(() => listQuery({ where }), ZenithError);
+    assertEquals(err.code, 102, op);
+  }
 });

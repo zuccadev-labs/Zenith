@@ -137,10 +137,17 @@ const cloudAcl = (acl: unknown) =>
     ? { __op: "Delete" }
     : normalizeCloudAcl(acl);
 
-/** Subqueries (`$inQuery`/`$notInQuery`) per query, nested ones included. */
+/** Subqueries (`$inQuery`, `$notInQuery`, `$select`, `$dontSelect`, `$relatedTo`) per query, nested ones included. */
 export const MAX_SUBQUERIES = 5;
 /** Objects one subquery may match. */
 export const MAX_SUBQUERY_RESULTS = 1000;
+/** Each field-level subquery operator and the condition its answer becomes. */
+const SUBQUERIES = [
+  ["$inQuery", "$in"],
+  ["$notInQuery", "$nin"],
+  ["$select", "$in"],
+  ["$dontSelect", "$nin"],
+] as const;
 /** Members of one Relation a `$relatedTo` may resolve to. */
 export const MAX_RELATED = 10_000;
 /** Objects one request's `include` may bring, over all its paths (distinct pointers per path). */
@@ -500,12 +507,13 @@ export const RestCrudTrait = createTraitDescriptor({
     };
 
     /**
-     * Runs the `$inQuery`/`$notInQuery` of `where` as the caller and replaces each with a condition
-     * on the pointer's objectId (`field.objectId` `$in`/`$nin` the ids it may read). Each subquery
-     * passes the CLP `find` of its class and its read ACL, as a find on that class would, so a
-     * subquery cannot tell whether hidden objects exist. A subquery that matches more than
-     * MAX_SUBQUERY_RESULTS objects is an error rather than a cut list: a cut `$nin` would let
-     * hidden objects through.
+     * Runs the subqueries of `where` as the caller and replaces each with a plain condition:
+     * `$inQuery`/`$notInQuery` with one on the pointer's objectId (`field.objectId` `$in`/`$nin` the
+     * ids it may read), `$select`/`$dontSelect` with `field` `$in`/`$nin` the `key` values of the
+     * objects it may read. Each subquery passes the CLP `find` of its class and its read ACL, as a
+     * find on that class would, so a subquery cannot tell whether hidden objects exist. A subquery
+     * that matches more than MAX_SUBQUERY_RESULTS objects is an error rather than a cut list: a cut
+     * `$nin` would let hidden objects through.
      */
     const resolveSubqueries = async (
       where: Doc,
@@ -536,16 +544,22 @@ export const RestCrudTrait = createTraitDescriptor({
         }
         if (
           v && typeof v === "object" && !Array.isArray(v) &&
-          ("$inQuery" in v || "$notInQuery" in v)
+          SUBQUERIES.some(([op]) => op in v)
         ) {
-          const { $inQuery, $notInQuery, ...rest } = v as Doc;
+          const rest: Doc = { ...v };
+          for (const [op] of SUBQUERIES) delete rest[op];
           if (Object.keys(rest).length) out[k] = rest;
-          for (const [op, sub] of [["$in", $inQuery], ["$nin", $notInQuery]] as const) {
+          for (const [op, to] of SUBQUERIES) {
+            const sub = (v as Doc)[op];
             if (sub === undefined) continue;
             if (--budget.left < 0) {
               throw ZenithErrors.invalidQuery(`At most ${MAX_SUBQUERIES} subqueries per query.`);
             }
-            extra.push({ [`${k}.objectId`]: { [op]: await subqueryIds(sub, caller, budget) } });
+            extra.push(
+              op === "$select" || op === "$dontSelect"
+                ? { [k]: { [to]: await subqueryValues(op, sub, caller, budget) } }
+                : { [`${k}.objectId`]: { [to]: await subqueryIds(op, sub, caller, budget) } },
+            );
           }
           continue;
         }
@@ -555,12 +569,17 @@ export const RestCrudTrait = createTraitDescriptor({
       return out;
     };
 
-    const subqueryIds = async (
+    /** The objects of a `{ className, where }` subquery the caller may read, at most MAX_SUBQUERY_RESULTS. */
+    const subqueryRows = async (
+      op: string,
       sub: Doc,
       caller: Caller,
       budget: { left: number },
-    ): Promise<string[]> => {
-      const className = sub?.className;
+    ): Promise<Doc[]> => {
+      if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
+        throw ZenithErrors.invalidQuery(`${op} needs a subquery { className, where }.`);
+      }
+      const className = sub.className;
       await classFor(className, "find", caller);
       const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
       const filter = readFilter(className, await resolveSubqueries(inner, caller, budget), caller);
@@ -570,7 +589,44 @@ export const RestCrudTrait = createTraitDescriptor({
           `A subquery on ${className} matches more than ${MAX_SUBQUERY_RESULTS} objects; narrow its where.`,
         );
       }
-      return rows.filter((r) => rowReadable(className, r, caller)).map((r) => String(r.objectId));
+      return rows.filter((r) => rowReadable(className, r, caller));
+    };
+
+    const subqueryIds = async (op: string, sub: Doc, caller: Caller, budget: { left: number }) =>
+      (await subqueryRows(op, sub, caller, budget)).map((r) => String(r.objectId));
+
+    /**
+     * The distinct `key` values of the objects a `$select`/`$dontSelect` subquery matches for the caller, as Parse
+     * collects them (a dotted key reads into nested objects); objects without the key add nothing.
+     */
+    const subqueryValues = async (
+      op: string,
+      sel: Doc,
+      caller: Caller,
+      budget: { left: number },
+    ): Promise<unknown[]> => {
+      if (
+        !sel || typeof sel !== "object" || Array.isArray(sel) || typeof sel.key !== "string" ||
+        !sel.key || !sel.query || typeof sel.query !== "object"
+      ) {
+        throw ZenithErrors.invalidQuery(`${op} takes { query: { className, where }, key }.`);
+      }
+      const rows = await subqueryRows(op, sel.query, caller, budget);
+      const path = sel.key.split(".");
+      const values = new Map<string, unknown>();
+      for (const row of rows) {
+        let x: unknown = row;
+        for (const part of path) {
+          x = x && typeof x === "object" && Object.hasOwn(x, part) ? (x as Doc)[part] : undefined;
+        }
+        if (x === undefined) continue;
+        // The adapter answers the timestamps as ISO strings: compared as the dates they are.
+        if ((sel.key === "createdAt" || sel.key === "updatedAt") && typeof x === "string") {
+          x = { __type: "Date", iso: x };
+        }
+        values.set(`${x instanceof Date ? "date" : typeof x}:${JSON.stringify(x)}`, x);
+      }
+      return [...values.values()];
     };
 
     /**

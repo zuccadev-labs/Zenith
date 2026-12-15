@@ -58,6 +58,14 @@ Deno.test("where: Parse operators pass, code and cross-collection operators do n
     code(() => clientWhere({ post: { $inQuery: { className: "bad name", where: {} } } })),
     103,
   );
+  const sel = { city: { $select: { query: { className: "Team", where: { a: 1 } }, key: "city" } } };
+  assertEquals(clientWhere(sel), sel);
+  assertEquals(
+    code(() =>
+      clientWhere({ c: { $dontSelect: { query: { className: "T", where: {} }, key: "ACL" } } })
+    ),
+    105,
+  );
   assertEquals(clientWhere(undefined), {});
   for (
     const bad of [
@@ -66,7 +74,11 @@ Deno.test("where: Parse operators pass, code and cross-collection operators do n
       { owner: { $inQuery: "ApiKey" } },
       { owner: { $inQuery: { className: "ApiKey", where: {}, keys: "x" } } },
       { owner: { $notInQuery: { className: "Post", where: { $where: "1" } } } },
-      { owner: { $select: { query: { className: "ApiKey" }, key: "x" } } },
+      { owner: { $select: "ApiKey" } },
+      { owner: { $select: { query: { className: "ApiKey", where: {} } } } },
+      { owner: { $dontSelect: { query: { className: "ApiKey", where: {} }, key: 1 } } },
+      { owner: { $select: { query: { className: "ApiKey", where: {} }, key: "x", y: 1 } } },
+      { owner: { $select: { query: { className: "ApiKey", keys: "x" }, key: "x" } } },
       { a: { $function: {} } },
       { a: { $eq: { $gt: 1 } } },
     ]
