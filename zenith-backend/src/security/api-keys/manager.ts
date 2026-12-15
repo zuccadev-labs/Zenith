@@ -392,14 +392,16 @@ export class ApiKeyManager {
       ...(old.tenantId ? { tenantId: old.tenantId } : {}),
     });
 
-    let grace = opts.gracePeriodMs ?? 24 * 60 * 60 * 1000; // 24h
+    // One clock reading: computing the grace and its end from two could let the end pass the bound by a few ms.
+    const now = Date.now();
+    let ends = now + (opts.gracePeriodMs ?? 24 * 60 * 60 * 1000); // 24h
     // The old key's grace never outlives the bound either (a manager's own expiry).
     if (opts.maxExpiresAt) {
-      grace = Math.max(0, Math.min(grace, new Date(opts.maxExpiresAt).getTime() - Date.now()));
+      ends = Math.max(now, Math.min(ends, new Date(opts.maxExpiresAt).getTime()));
     }
     await this.store.update(oldId, {
       rotatedFrom: newKey.record.id,
-      rotationExpiresAt: new Date(Date.now() + grace).toISOString(),
+      rotationExpiresAt: new Date(ends).toISOString(),
     });
 
     return newKey;
