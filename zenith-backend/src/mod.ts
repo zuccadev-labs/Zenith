@@ -145,9 +145,16 @@ export type {
   AccountView,
   EngineSession,
   ImportedAccount,
+  PurgedAccount,
+  PurgedApi,
+  PurgedCursor,
   SessionsApi,
   UsernameCheck,
 } from "./traits/auth/account-client.ts";
+export type { AccountHint } from "./traits/auth/account-lookup.ts";
+// The purge sync (engine-auth's account/purged-since): to run it or a cleanup outside the boot.
+export { forgetAccount, PURGE_SYNC_CLASS, PurgeSync } from "./traits/auth/purge-sync.ts";
+export type { ForgetDeps, PurgeCleanup, PurgeSyncOptions } from "./traits/auth/purge-sync.ts";
 // Vault's HTTP client (`Zen.Plugins.Vault.client()`), to type it or build one outside the engine.
 export { VaultClient } from "./security/secrets/vault-client.ts";
 export type {
@@ -659,6 +666,27 @@ export async function createZenithApp(
         console.log(
           "[ZenithBoot] session management and username checks on (/account/sessions, /account/username/check)",
         );
+      }
+      // Accounts engine-auth deleted (emailVerification.mode: grace, an e-mail not confirmed in time): their
+      // _User, sessions, installations and memberships go too. engine-auth 0.1.15's account/purged-since.
+      const ps = userManager as unknown as {
+        configurePurgeSync?: (o: unknown) => { start(): void };
+      };
+      const purgeCfg = config.engineAuth.purgeSync;
+      if (config.engineAuth.accountSocket && purgeCfg !== false && ps.configurePurgeSync) {
+        const every = typeof purgeCfg === "object" ? purgeCfg.intervalSeconds : undefined;
+        if (every !== undefined && !(Number.isInteger(every) && every >= 30 && every <= 3600)) {
+          throw new Error(
+            "engineAuth.purgeSync.intervalSeconds must be an integer from 30 to 3600",
+          );
+        }
+        ps.configurePurgeSync({
+          api: new AccountSocketClient(config.engineAuth.accountSocket),
+          crud: engineCaps["crud"],
+          tenant: engineCaps["tenant"],
+          ...(every ? { intervalMs: every * 1000 } : {}),
+        }).start();
+        console.log(`[ZenithBoot] engine-auth purge sync on (every ${every ?? 180} s)`);
       }
       // Session handoff between webs: needs an engine-auth that mints sessions (account/session-issue).
       const hm = userManager as unknown as {

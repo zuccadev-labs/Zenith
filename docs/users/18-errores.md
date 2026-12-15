@@ -75,21 +75,21 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 
 ## Usuarios y sesiones (200 a 212)
 
-| Nombre                   | Código | Significado                                          |
-| ------------------------ | ------ | ---------------------------------------------------- |
-| `USERNAME_MISSING`       | 200    | Falta el nombre de usuario                           |
-| `PASSWORD_MISSING`       | 201    | Falta la contraseña                                  |
-| `USERNAME_TAKEN`         | 202    | El nombre de usuario ya existe                       |
-| `EMAIL_TAKEN`            | 203    | El email ya está en otra cuenta                      |
-| `MISSING_EMAIL`          | 204    | Falta el email                                       |
-| `AUTH_DATA_ERROR`        | 205    | `authData` de un proveedor externo no válida         |
-| `SESSION_MISSING`        | 206    | La ruta necesita una sesión                          |
-| `MUST_CREATE_USER`       | 207    | El usuario tiene que existir antes                   |
-| `ACCOUNT_ALREADY_LINKED` | 208    | El proveedor externo ya está vinculado a otra cuenta |
-| `INVALID_SESSION_TOKEN`  | 209    | Token de sesión caducado, revocado o no válido       |
-| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor (login o política)      |
-| `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                     |
-| `UNAUTHORIZED`           | 212    | Petición no autorizada                               |
+| Nombre                   | Código | Significado                                                                                 |
+| ------------------------ | ------ | ------------------------------------------------------------------------------------------- |
+| `USERNAME_MISSING`       | 200    | Falta el nombre de usuario                                                                  |
+| `PASSWORD_MISSING`       | 201    | Falta la contraseña                                                                         |
+| `USERNAME_TAKEN`         | 202    | El nombre de usuario ya existe                                                              |
+| `EMAIL_TAKEN`            | 203    | El email ya está en otra cuenta (engine-auth anterior a 0.1.15 responde 202 sin distinguir) |
+| `MISSING_EMAIL`          | 204    | Falta el email                                                                              |
+| `AUTH_DATA_ERROR`        | 205    | `authData` de un proveedor externo no válida                                                |
+| `SESSION_MISSING`        | 206    | La ruta necesita una sesión                                                                 |
+| `MUST_CREATE_USER`       | 207    | El usuario tiene que existir antes                                                          |
+| `ACCOUNT_ALREADY_LINKED` | 208    | El proveedor externo ya está vinculado a otra cuenta                                        |
+| `INVALID_SESSION_TOKEN`  | 209    | Token de sesión caducado, revocado o no válido                                              |
+| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor (login o política)                                             |
+| `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                                                            |
+| `UNAUTHORIZED`           | 212    | Petición no autorizada                                                                      |
 
 ## Zenith: LiveQuery (300 a 349)
 

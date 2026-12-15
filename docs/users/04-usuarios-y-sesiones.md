@@ -83,15 +83,24 @@ engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` 
 | Un campo que empieza por `_` o lleva `$` o `.`  | 400, 105               |
 | Más de 10 intentos por minuto desde la misma IP | 429, 155               |
 | Un `username` que engine-auth no acepta (abajo) | 400, 142, con `reason` |
+| Un `username` que ya tiene otra cuenta          | 400, 202               |
+| Un `email` que ya tiene otra cuenta             | 400, 202 o 203         |
 
 :::note[Diferente de Parse]
 
-El email es obligatorio, porque engine-auth identifica las cuentas por él: su `POST /api/signup` lo pide (lo
-comprobé con engine-auth 0.1.1, que responde «Enter a valid e-mail address.» sin él). Registrar solo con usuario y
-contraseña, como Parse, necesita ese cambio en engine-auth antes que en Zenith. Tampoco hay usuarios anónimos ni
-registro con `authData` (Facebook, Apple…).
+El email es obligatorio: es por donde se llega a la cuenta y se recupera. engine-auth lo exige en todo registro desde
+0.1.15 (`email_required`, que Zenith responde con el 204 de Parse, como cuando lo comprueba él antes de preguntar).
+No hay registro solo con usuario y contraseña, ni usuarios anónimos, ni registro con `authData` (Facebook, Apple…).
 
 :::
+
+Los SDK de Parse piden un `username` al registrar; muchas apps mandan el propio correo. Si el `username` es el mismo
+`email` (sin distinguir mayúsculas), Zenith no se lo pasa a engine-auth como nombre: la cuenta entra con su correo y
+el perfil guarda el `username` que mandó la app. Un nombre de usuario de engine-auth nunca lleva `@`.
+
+engine-auth decide con `accounts.identifiers` en su `config.json` con qué se entra: `["email", "username"]` (por
+defecto) o `["email"]`. Con `["email"]`, un registro o un cambio de nombre con un `username` distinto del correo
+responde 400, 142 con `reason: "identifier_not_allowed"`.
 
 ### Nombres de usuario
 
@@ -104,11 +113,12 @@ compara sin mayúsculas: `Pérez` y `pérez` son el mismo nombre y no pueden ser
 Un nombre que engine-auth no acepta, al registrarse (`POST /users`) o al cambiarlo (`POST /account/username`), responde
 400 con el código 142, el mensaje de engine-auth y `reason`, para que la app lo traduzca:
 
-| `reason`                | Por qué                                                         |
-| ----------------------- | --------------------------------------------------------------- |
-| `username_length`       | Menos de 3 caracteres o más de 64                               |
-| `username_character`    | Un espacio, un símbolo, un emoji, un `@`, un carácter invisible |
-| `username_mixed_script` | Mezcla alfabetos, como latino y cirílico                        |
+| `reason`                 | Por qué                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `username_length`        | Menos de 3 caracteres o más de 64                                            |
+| `username_character`     | Un espacio, un símbolo, un emoji, un `@`, un carácter invisible              |
+| `username_mixed_script`  | Mezcla alfabetos, como latino y cirílico                                     |
+| `identifier_not_allowed` | El servidor no admite nombres de usuario (`accounts.identifiers: ["email"]`) |
 
 ```json
 HTTP 400
@@ -270,6 +280,83 @@ engine-auth 0.1.14, `POST /login`, `POST /login/mfa` y `GET /users/me` lo dicen 
 nombre (en el SDK, `user.usernameRequired` y `user.usernameSuggestion`) y lo guarda con `POST /account/username`
 (`ZenithUser.changeUsername`); desde ahí los dos campos dejan de salir. Zenith los lee de engine-auth en cada una de
 esas respuestas (`account/user` por el socket); si no puede, la respuesta sale sin ellos.
+
+## Confirmar el correo a tiempo
+
+engine-auth (0.1.15 o posterior) puede dar a cada cuenta nueva un plazo para confirmar su correo: entra en el acto,
+y si no lo confirma a tiempo engine-auth la borra, y su correo y su nombre quedan libres. Es lo que recomiendo en
+producción, con un día de plazo. Va en el `config.json` de engine-auth, que necesita también su bloque `mail` para
+mandar el código:
+
+```json title="config.json de engine-auth"
+{
+  "mail": { "from": "Mi app <no-reply@example.com>", "smtp": { "host": "smtp.example.com" } },
+  "emailVerification": { "mode": "grace", "graceS": 86400 }
+}
+```
+
+`graceS` va de una hora (3600) a 30 días; por defecto, un día. Pedir el código otra vez no alarga el plazo. Las
+cuentas importadas desde Parse no tienen plazo. Los otros modos de engine-auth son `off`, `send` (manda el código,
+sin plazo) y `required` (no deja entrar hasta confirmar).
+
+Mientras la cuenta no confirma, `POST /users`, `POST /login`, `POST /login/mfa` y `GET /users/me` llevan
+`emailVerified: false` y `verifyBy`, la hora límite, para que la app muestre la cuenta atrás:
+
+```json
+{
+  "objectId": "6750c3…",
+  "sessionToken": "r:…",
+  "emailVerified": false,
+  "verifyBy": { "__type": "Date", "iso": "2026-12-16T18:00:00.000Z" }
+}
+```
+
+En el SDK, `user.verifyBy` es esa fecha (`undefined` cuando no hay plazo). Al confirmar el correo,
+`emailVerified` pasa a `true` y `verifyBy` deja de salir. Zenith los lee de engine-auth (`account/user` por el
+socket, `engineAuth.accountSocket`); sin socket, o si engine-auth no responde, las respuestas salen sin ellos.
+
+### Lo que Zenith borra de una cuenta caducada
+
+engine-auth barre las cuentas caducadas cada 5 minutos y las lista 30 días en `account/purged-since`. Zenith consulta
+esa lista (cada 3 minutos por defecto) y borra lo suyo de cada cuenta:
+
+- su `_User`, por la misma vía que un `DELETE` con la master key: corren `beforeDelete` y `afterDelete` de `_User`, y
+  LiveQuery cierra los sockets del usuario en todas las réplicas (4001);
+- sus filas de `_Session`, así que sus tokens dejan de valer en el acto;
+- las `_Installation` cuyo `user` apunta a él;
+- con la pieza de clientes (`multiTenant`), sus membresías en todos los clientes (también si era el último dueño) y
+  las invitaciones pendientes que mandó. Las invitaciones dirigidas a su correo se quedan: son de quien tenga esa
+  dirección.
+
+No toca nada más: los objetos de la app que el usuario creó se quedan. Si tu app debe borrarlos o pasarlos a otro,
+hazlo en un `afterDelete` de `_User`:
+
+```ts title="cloud/main.ts"
+Zen.Cloud.afterDelete("_User", async (req) => {
+  // req.master es true: lo borró el servidor. Borra o reasigna aquí lo que era de req.object.objectId.
+});
+```
+
+Un `beforeDelete` de `_User` que lance un error detiene la limpieza de esa cuenta: Zenith la reintenta en la
+siguiente vuelta y no avanza a las siguientes hasta que pase. Cada cuenta limpiada deja una línea de auditoría
+(`event.action: zenith.account.purge`) con solo su id y la razón (`email_unverified`).
+
+Dónde va la lista lo guarda la clase oculta `_AuthPurgeSync` (solo master), así que un reinicio sigue donde se quedó.
+Con varias instancias, una sola recorre la lista en cada vuelta: la toma con una actualización condicional y la
+suelta al acabar, o la retoma otra si la primera cae a medias (2 minutos). Una cuenta vista dos veces no hace daño.
+
+En la configuración de Zenith:
+
+```ts title="zenith.config.ts"
+engineAuth: {
+  accountSocket: "/run/engine-auth/account.sock",
+  // purgeSync: false,                       // apagarla
+  // purgeSync: { intervalSeconds: 60 },     // de 30 a 3600; por defecto 180
+}
+```
+
+Va encendida siempre que hay `accountSocket`. Con un engine-auth anterior a 0.1.15, la primera vuelta ve que no
+existe `account/purged-since`, lo avisa una vez en el log y se apaga.
 
 ## Recuperar la contraseña, verificar el correo y cambiar los datos de acceso
 
@@ -768,6 +855,12 @@ así que las pruebas que no tocan sesiones no la necesitan.
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
   Zenith y la base en memoria o en MongoDB: listar, cerrar una, cerrar las demás y las rutas de la master key. Que un
   cierre se lleve la familia de un traspaso lo cubre una prueba unitaria con un engine-auth falso.
+- El modo de gracia contra engine-auth 0.1.16 real: `verifyBy` y `emailVerified` al registrarse, en `/login` y en
+  `/users/me`; 202 y 204 al registrarse; `identifier_not_allowed`; y una cuenta caducada que barre engine-auth y
+  borra la sincronización (adelantando su plazo en la base de engine-auth y esperando su barrido, porque `graceS` no
+  baja de una hora). Esa prueba borra el `_User` directamente: el borrado por la CRUD, con sus triggers y LiveQuery,
+  lo comprueban las pruebas unitarias. No he comprobado la sincronización con varias instancias reales a la vez, solo
+  con dos en la misma prueba.
 - Los nombres de usuario contra engine-auth 0.1.14 real: la comprobación, las tres razones al registrarse y al
   cambiarlo, y el aviso de una cuenta importada hasta que elige nombre. Con un `_User` creado al registrarse, el perfil
   guarda el nombre como lo mandó el cliente, no la forma que guarda engine-auth (`ＡＢＣ` frente a `ABC`); al cambiarlo

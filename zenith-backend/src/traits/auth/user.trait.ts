@@ -17,6 +17,7 @@ import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
 import { AccountSessions, type AccountSessionsOptions } from "./account-sessions.ts";
 import { AccountLookup, type AccountLookupOptions } from "./account-lookup.ts";
+import { forgetAccount, type ForgetDeps, PurgeSync, type PurgeSyncOptions } from "./purge-sync.ts";
 import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
 import { MfaPolicy, mfaPolicyGate } from "./mfa-policy.ts";
 
@@ -131,8 +132,25 @@ export const UserManagementTrait = createTraitDescriptor({
        */
       configureAccountLookup: (opts: AccountLookupOptions) => {
         const next = new AccountLookup(opts);
-        current().setUsernameHint((userId) => next.usernameHint(userId));
+        current().setAccountHint((userId) => next.accountHint(userId));
         lookup = next;
+      },
+      /**
+       * Wires the purge sync (after `configure`): polls engine-auth's `account/purged-since` (0.1.15+) and deletes
+       * Zenith's side of each account it lists (purge-sync.ts). `crud` and `tenant` are the composed capabilities;
+       * returns the job, not started.
+       */
+      configurePurgeSync: (
+        opts: Omit<PurgeSyncOptions, "db" | "forget"> & Omit<ForgetDeps, "endSessions">,
+      ) => {
+        const f = current();
+        const { crud, tenant, ...rest } = opts;
+        return new PurgeSync({
+          ...rest,
+          db: caps["database-crud"] as PurgeSyncOptions["db"],
+          forget: (userId) =>
+            forgetAccount({ endSessions: (id) => f.endUserSessions(id), crud, tenant }, userId),
+        });
       },
       /**
        * The Cloud Code functions every session limited to a micro-app may call besides its app's own

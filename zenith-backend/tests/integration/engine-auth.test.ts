@@ -26,6 +26,7 @@ import {
 import { MongoClient } from "mongodb";
 import { ZenCloud } from "../../src/core/cloud.ts";
 import { AccountSocketClient } from "../../src/traits/auth/account-client.ts";
+import { DatabaseSync } from "node:sqlite";
 
 import { AUD, BIN, EngineAuth, engineAuthAtLeast, LIB_DIR, PASSWORD } from "./_engine_auth_lab.ts";
 
@@ -35,6 +36,10 @@ const ignore = !BIN || !LIB_DIR;
 const ignoreBefore0113 = ignore || !engineAuthAtLeast("0.1.13");
 // User names under RFC 8265 (PRECIS): account/username-check, the username refusals and the prompt of imports.
 const ignoreBefore0114 = ignore || !engineAuthAtLeast("0.1.14");
+// E-mail required at sign-up, accounts.identifiers, grace mode (verifyBy) and account/purged-since.
+const ignoreBefore0116 = ignore || !engineAuthAtLeast("0.1.16");
+// The purge flow waits for engine-auth's sweep, which runs every 5 minutes: opt in with ENGINE_AUTH_PURGE_WAIT=1.
+const ignorePurgeWait = ignoreBefore0116 || Deno.env.get("ENGINE_AUTH_PURGE_WAIT") !== "1";
 const SESSION_KEY = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 // ─── A database with the semantics the facade relies on ─────────────────────
@@ -998,6 +1003,163 @@ Deno.test({
       );
       const after = await z.call("GET", "/users/me", { token });
       assertEquals([after.body.usernameRequired, after.body.username], [undefined, "juan-pérez"]);
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+/** engine-auth's mail and grace mode, with the messages left in a directory (no SMTP in tests). */
+async function graceConfig(graceS = 3600) {
+  const outbox = await Deno.makeTempDir({ prefix: "zenith-ea-outbox-" });
+  return {
+    mail: { from: "auth@example.test", outbox },
+    emailVerification: { mode: "grace", graceS },
+  };
+}
+
+Deno.test({
+  name:
+    "engine-auth 0.1.16: grace mode puts emailVerified and verifyBy in sign-up and /users/me; the new refusals map to Parse",
+  ignore: ignoreBefore0116,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start(await graceConfig(), { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      z.composed["user-manager"].configureAccountLookup({
+        api: new AccountSocketClient(ea.socket!),
+      });
+
+      // A Parse SDK signs up with the e-mail as its username: accepted, no name sent to engine-auth.
+      const before = Date.now();
+      const su = await z.call("POST", "/users", {
+        body: { username: "ana@example.test", email: "ana@example.test", password: PASSWORD },
+      });
+      assertEquals(su.status, 201, JSON.stringify(su.body));
+      assertEquals([su.body.emailVerified, su.body.verifyBy?.__type], [false, "Date"]);
+      const by = Date.parse(su.body.verifyBy.iso);
+      assert(
+        by >= before + 3_590_000 && by <= Date.now() + 3_601_000,
+        `verifyBy ${su.body.verifyBy.iso} is an hour away`,
+      );
+      // The verifier (libzutool_auth) reads the session: /users/me and a bearer access token both work.
+      const me = await z.call("GET", "/users/me", { token: su.body.sessionToken });
+      assertEquals([me.status, me.body.verifyBy?.iso], [200, su.body.verifyBy.iso]);
+      const li = await z.call("POST", "/login", {
+        body: { email: "ana@example.test", password: PASSWORD },
+      });
+      assertEquals([li.status, li.body.verifyBy?.iso], [200, su.body.verifyBy.iso]);
+
+      // A username another account has: 202; the same e-mail: 202 (engine-auth's account_exists) or 203.
+      const first = await z.call("POST", "/users", {
+        body: { username: "eva", email: "eva@example.test", password: PASSWORD },
+      });
+      assertEquals(first.status, 201, JSON.stringify(first.body));
+      const taken = await z.call("POST", "/users", {
+        body: { username: "Eva", email: "eva2@example.test", password: PASSWORD },
+      });
+      assertEquals([taken.status, taken.body.code], [400, 202], JSON.stringify(taken.body));
+      const noEmail = await z.call("POST", "/users", {
+        body: { username: "zoe", password: PASSWORD },
+      });
+      assertEquals([noEmail.status, noEmail.body.code], [400, 204]);
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+    // accounts.identifiers: ["email"]: a username is refused (142, identifier_not_allowed), the e-mail as one is not.
+    const only = await EngineAuth.start({ accounts: { identifiers: ["email"] } });
+    try {
+      const t = await testDb();
+      const z = zenith(only, t.crud);
+      const named = await z.call("POST", "/users", {
+        body: { username: "eva", email: "eva@example.test", password: PASSWORD },
+      });
+      assertEquals([named.status, named.body.code, named.body.reason], [
+        400,
+        142,
+        "identifier_not_allowed",
+      ]);
+      const plain = await z.call("POST", "/users", {
+        body: { username: "eva@example.test", email: "eva@example.test", password: PASSWORD },
+      });
+      assertEquals(plain.status, 201, JSON.stringify(plain.body));
+    } finally {
+      await only.stop();
+      await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "engine-auth 0.1.16: an account past its grace period is swept by engine-auth and the purge sync deletes Zenith's side",
+  ignore: ignorePurgeWait,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start(await graceConfig(), { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      const api = new AccountSocketClient(ea.socket!);
+      const um = z.composed["user-manager"];
+      um.configureAccountLookup({ api });
+      const late = await z.call("POST", "/users", {
+        body: { username: "late", email: "late@example.test", password: PASSWORD },
+      });
+      const kept = await z.call("POST", "/users", {
+        body: { username: "kept", email: "kept@example.test", password: PASSWORD },
+      });
+      assertEquals([late.status, kept.status], [201, 201]);
+      const lateId = late.body.objectId as string;
+      // graceS is an hour at least: move this account's deadline into the past in engine-auth's own database.
+      const sql = new DatabaseSync(`${ea.dir}/auth.db`);
+      sql.prepare("UPDATE users SET verify_by = ? WHERE id = ?").run(
+        Math.floor(Date.now() / 1000) - 5,
+        lateId,
+      );
+      sql.close();
+      // engine-auth sweeps 5 minutes after it starts, then every 5 minutes.
+      const deadline = Date.now() + 330_000;
+      let listed: { id: string; reason: string }[] = [];
+      while (Date.now() < deadline) {
+        listed = (await api.purgedSince({ since: 0 })).accounts;
+        if (listed.length) break;
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+      assertEquals(listed.map((a) => [a.id, a.reason]), [[lateId, "email_unverified"]]);
+      assert(await t.user(lateId), "Zenith still has the profile before the sync");
+
+      const audit: unknown[] = [];
+      const sync = um.configurePurgeSync({
+        api,
+        // The CRUD is not composed here (its pipeline runs in tests/unit/purge-sync.test.ts): a plain delete.
+        crud: {
+          listClass: async () => ({ results: [] }),
+          cloudDelete: async (c: string, id: string) => {
+            if (!(await t.crud.findOne(c, { where: { objectId: id } }))) {
+              throw Object.assign(new Error("not found"), { code: 101 });
+            }
+            await t.crud.delete(c, id);
+          },
+        },
+        log: () => {},
+        audit: (e: unknown) => audit.push(e),
+      });
+      assertEquals(await sync.tick(), 1);
+      assertEquals(await t.user(lateId), null);
+      assert((await t.sessions()).every((s) => s.sub !== lateId), "its sessions are gone");
+      assert(await t.user(kept.body.objectId), "the other account stays");
+      assertEquals(audit, [{ userId: lateId, reason: "email_unverified", outcome: "success" }]);
+      const gone = await z.call("GET", "/users/me", { token: late.body.sessionToken });
+      assertEquals(gone.status, 400);
+      // The cursor is past it: another round does nothing.
+      assertEquals(await sync.tick(), 0);
     } finally {
       await ea.stop();
       await closeAll();

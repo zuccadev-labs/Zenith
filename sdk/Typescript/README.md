@@ -60,6 +60,7 @@ await ZenithUser.changeUsername("ana2");
 validateUsername("Pérez");                       // {ok: true, display, key}, offline; the server checks again
 await ZenithUser.checkUsername("Pérez");         // POST /account/username/check: {available, username}
 if (user.usernameRequired) { /* after zen parse import: offer user.usernameSuggestion, then changeUsername */ }
+if (user.verifyBy) { /* grace mode: confirm the e-mail before user.verifyBy (a Date) or the account is deleted */ }
 await ZenithUser.sessions();                     // GET /account/sessions: every live session of the account
 await ZenithUser.revokeSession(sid);             // DELETE /account/sessions/:sid (and those handed off from it)
 await ZenithUser.revokeOtherSessions();          // POST /account/sessions/revoke-others

@@ -45,7 +45,7 @@ import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
 import type { AccountSessions } from "./account-sessions.ts";
-import type { AccountLookup, UsernameHint } from "./account-lookup.ts";
+import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -101,6 +101,13 @@ export interface EngineAuthConfig {
     readonly requiredRoles?: string[];
     readonly requiredUsers?: string[];
   };
+  /**
+   * The purge sync (purge-sync.ts): Zenith deletes its side (`_User`, sessions, installations, memberships) of the
+   * accounts engine-auth deleted for not confirming their e-mail in time (`emailVerification.mode: grace`, engine-auth
+   * 0.1.15+). On with `accountSocket`; `false` turns it off, `{intervalSeconds}` sets the round (30 to 3600, default
+   * 180).
+   */
+  readonly purgeSync?: boolean | { readonly intervalSeconds?: number };
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -271,6 +278,17 @@ function fromEngine(
         "Account already exists for this username or email.",
         400,
       );
+    // engine-auth 0.1.15+ names which one; Parse answers 202 for a username and 203 for an e-mail.
+    case "username_taken":
+      return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.", 400);
+    case "email_taken":
+      return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.", 400);
+    // Every account has an e-mail (engine-auth 0.1.15+): Parse's 204, as Zenith answers before asking.
+    case "email_required":
+      return new ParseError(P.EMAIL_MISSING, msg, 400);
+    // `accounts.identifiers: ["email"]`: this server takes no usernames (142, with the reason, like the others).
+    case "identifier_not_allowed":
+      return usernameRefusal("identifier_not_allowed", msg);
     case "slow_down":
       return new ParseError(P.CONNECTION_FAILED, msg, 429);
     // Two-factor sign-in (engine-auth 0.1.9). The `mfaToken` of `mfa_required` is added by #call.
@@ -389,7 +407,7 @@ export class EngineAuthFacade {
   readonly #cache = new Map<string, { id: Identity; until: number }>();
   #mfaPolicy: MfaRequirement | null = null;
   /** The username prompt of imported accounts (account-lookup.ts); off without the account socket. */
-  #usernameHint: ((userId: string) => Promise<UsernameHint>) | null = null;
+  #accountHint: ((userId: string) => Promise<AccountHint>) | null = null;
 
   constructor(cfg: EngineAuthConfig, db: AuthCrud, opts: FacadeOptions = {}) {
     for (const k of ["issuer", "clientId", "audience", "sessionKey"] as const) {
@@ -446,12 +464,15 @@ export class EngineAuthFacade {
     // insert fail after the account existed.
     const bad = Object.keys(body).find((k) => !RESERVED.has(k) && /^_|[$.]/.test(k));
     if (bad) throw new ParseError(P.INVALID_KEY_NAME, `Invalid field name: ${bad}.`, 400);
+    // A Parse client that signs up with its e-mail as the username (the SDK requires a username) sends no username
+    // to engine-auth: a name is never an address there, and `accounts.identifiers: ["email"]` takes none at all.
+    const asName = username && username.toLowerCase() !== email.toLowerCase() ? username : "";
     const tokens = await this.#engine<Tokens>("/api/signup", {
       clientId: this.#cfg.clientId,
       email,
       password,
       audience: [this.#cfg.audience],
-      ...(username ? { username } : {}),
+      ...(asName ? { username: asName } : {}),
       ...(typeof body.name === "string" ? { name: body.name } : {}),
     }, ip);
     const id = this.#verifyOrThrow(tokens.access_token);
@@ -464,7 +485,15 @@ export class EngineAuthFacade {
       ...extra,
     });
     const sessionToken = await this.#createSession(id, tokens, "signup", installationId);
-    return { objectId: profile.objectId, createdAt: profile.createdAt, sessionToken };
+    // `emailVerified` and, with `emailVerification.mode: grace`, the `verifyBy` deadline the app counts down.
+    const hint = await this.#hint(id.sub);
+    return {
+      objectId: profile.objectId,
+      createdAt: profile.createdAt,
+      sessionToken,
+      ...(hint.verifyBy ? { verifyBy: hint.verifyBy } : {}),
+      ...(typeof hint.emailVerified === "boolean" ? { emailVerified: hint.emailVerified } : {}),
+    };
   }
 
   /** Parse `POST /login` (`username` or `email`, and `password`). */
@@ -692,15 +721,16 @@ export class EngineAuthFacade {
   }
 
   /**
-   * Where `usernameRequired` and `usernameSuggestion` come from (account-lookup.ts, engine-auth 0.1.14+): added to
-   * the answers of `/login`, `/login/mfa` and `/users/me`. `null` turns it off.
+   * Where `usernameRequired`, `usernameSuggestion`, `emailVerified` and `verifyBy` come from (account-lookup.ts,
+   * engine-auth 0.1.14+): added to the answers of `POST /users`, `/login`, `/login/mfa` and `/users/me`. `null`
+   * turns it off.
    */
-  setUsernameHint(fn: ((userId: string) => Promise<UsernameHint>) | null): void {
-    this.#usernameHint = fn;
+  setAccountHint(fn: ((userId: string) => Promise<AccountHint>) | null): void {
+    this.#accountHint = fn;
   }
 
-  async #hint(userId: string): Promise<UsernameHint> {
-    return this.#usernameHint ? await this.#usernameHint(userId) : {};
+  async #hint(userId: string): Promise<AccountHint> {
+    return this.#accountHint ? await this.#accountHint(userId) : {};
   }
 
   /** The MFA policy (mfa-policy.ts); `null` turns it off. */

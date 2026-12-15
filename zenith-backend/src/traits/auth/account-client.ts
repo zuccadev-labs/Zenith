@@ -37,6 +37,11 @@ export interface AccountView {
    */
   usernameRequired?: boolean;
   usernameSuggestion?: string | null;
+  /**
+   * engine-auth 0.1.15+ (`emailVerification.mode: grace`): until when (RFC 3339, UTC) a new account has to confirm its
+   * e-mail before engine-auth deletes it. Absent once confirmed, for imported accounts and in the other modes.
+   */
+  verifyBy?: string | null;
 }
 
 /** What `account/username-check` answers (engine-auth 0.1.14+): the stored form and whether it is free, or why not. */
@@ -143,12 +148,35 @@ export interface SessionsApi {
   revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }>;
 }
 
+/** An account engine-auth deleted (`account/purged-since`, engine-auth 0.1.15+). `purgedAt` in Unix seconds. */
+export interface PurgedAccount {
+  id: string;
+  purgedAt: number;
+  reason: string;
+}
+
+/** Where the next page of `account/purged-since` starts: after `after` at `since`, or later. */
+export interface PurgedCursor {
+  since: number;
+  after: string;
+}
+
 /**
- * {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`) and the
- * {@link SessionsApi} of the session routes.
+ * The accounts engine-auth deleted on its own (engine-auth 0.1.15+: `emailVerification.mode: grace`, an e-mail not
+ * confirmed in time), oldest first, kept 30 days. `next` is `null` at the end of the list.
+ */
+export interface PurgedApi {
+  purgedSince(
+    p: { since: number; after?: string; limit?: number },
+  ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }>;
+}
+
+/**
+ * {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`), the
+ * {@link SessionsApi} of the session routes and the {@link PurgedApi} of the purge sync.
  */
 export class AccountSocketClient
-  implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi {
+  implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi, PurgedApi {
   #nextId = 1;
   constructor(readonly socket: string, readonly timeoutMs = 15_000) {}
 
@@ -238,6 +266,11 @@ export class AccountSocketClient
   }
   checkUsername(p: { username: string }): Promise<UsernameCheck> {
     return this.call<UsernameCheck>("account/username-check", { username: p.username });
+  }
+  purgedSince(
+    p: { since: number; after?: string; limit?: number },
+  ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }> {
+    return this.call("account/purged-since", p);
   }
   listSessions(
     p: { userId: string; currentSid?: string },

@@ -97,6 +97,20 @@ export class ZenithUser extends ZenithObject {
     return typeof v === "string" && v ? v : undefined;
   }
 
+  /** Whether the account confirmed its e-mail (engine-auth's answer on sign-up, log-in and `/users/me`). */
+  public get emailVerified(): boolean { return this.get("emailVerified") === true; }
+
+  /**
+   * Until when a new account has to confirm its e-mail before the server deletes it (engine-auth's grace mode), for
+   * a countdown; `undefined` once confirmed or when the server sets no deadline.
+   */
+  public get verifyBy(): Date | undefined {
+    const v = this.get("verifyBy");
+    const iso = typeof v === "string" ? v : v instanceof Date ? v.toISOString() : v?.iso;
+    const d = typeof iso === "string" ? new Date(iso) : undefined;
+    return d && !isNaN(d.getTime()) ? d : undefined;
+  }
+
   /** Write-only. Never returned from backend. */
   public set password(val: string) { this.set("password", val); }
 
@@ -352,6 +366,7 @@ export class ZenithUser extends ZenithObject {
     const me = ZenithUser._currentUser;
     if (me && me.email === email.trim().toLowerCase()) {
       me.set("emailVerified", true);
+      me._forget("verifyBy"); // confirmed: no deadline any more
       await me._saveCurrentUser();
     }
   }

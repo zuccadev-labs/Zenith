@@ -23,7 +23,17 @@ export interface AccountLookupOptions {
 }
 
 /** The username prompt of an imported account; empty when there is nothing to ask. */
-export type UsernameHint = { usernameRequired?: true; usernameSuggestion?: string };
+/**
+ * What `/login`, `/login/mfa`, `/users/me` and `POST /users` add from engine-auth's account view: the username prompt
+ * of an imported account (0.1.14) and, for a new account that must confirm its e-mail in time
+ * (`emailVerification.mode: grace`, 0.1.15), `emailVerified` and `verifyBy` (a Parse date).
+ */
+export type AccountHint = {
+  usernameRequired?: true;
+  usernameSuggestion?: string;
+  emailVerified?: boolean;
+  verifyBy?: { __type: "Date"; iso: string };
+};
 
 export class AccountLookup {
   readonly #api: AccountLookupApi;
@@ -68,17 +78,27 @@ export class AccountLookup {
     return { available: r.available === true, username: r.username };
   }
 
-  /** `usernameRequired` and `usernameSuggestion` of `userId`'s account, or `{}` (also when engine-auth fails). */
-  async usernameHint(userId: string): Promise<UsernameHint> {
+  /**
+   * `userId`'s {@link AccountHint}, or `{}` when engine-auth fails (the answer then goes out without it). `verifyBy`
+   * only while the e-mail is unconfirmed; engine-auth's RFC 3339 time becomes a Parse date.
+   */
+  async accountHint(userId: string): Promise<AccountHint> {
     try {
       const v = await this.#api.accountView({ userId });
-      if (v?.usernameRequired !== true) return {};
-      return {
-        usernameRequired: true,
-        ...(typeof v.usernameSuggestion === "string" && v.usernameSuggestion
-          ? { usernameSuggestion: v.usernameSuggestion }
-          : {}),
-      };
+      if (!v) return {};
+      const out: AccountHint = {};
+      if (typeof v.emailVerified === "boolean") out.emailVerified = v.emailVerified;
+      const by = typeof v.verifyBy === "string" ? Date.parse(v.verifyBy) : NaN;
+      if (v.emailVerified !== true && Number.isFinite(by)) {
+        out.verifyBy = { __type: "Date", iso: new Date(by).toISOString() };
+      }
+      if (v.usernameRequired === true) {
+        out.usernameRequired = true;
+        if (typeof v.usernameSuggestion === "string" && v.usernameSuggestion) {
+          out.usernameSuggestion = v.usernameSuggestion;
+        }
+      }
+      return out;
     } catch (e) {
       this.#log(`account view of ${userId} failed: ${(e as Error)?.message ?? e}`);
       return {};

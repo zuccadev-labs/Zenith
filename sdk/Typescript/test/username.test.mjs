@@ -67,3 +67,12 @@ test("usernameRequired and usernameSuggestion reflect the server's prompt", () =
   assert.equal(new ZenithUser({}).usernameRequired, false);
   assert.equal(new ZenithUser({}).usernameSuggestion, undefined);
 });
+
+test("emailVerified and verifyBy read the grace mode's deadline", () => {
+  const u = new ZenithUser({ emailVerified: false, verifyBy: { __type: "Date", iso: "2026-12-16T18:00:00.000Z" } });
+  assert.equal(u.emailVerified, false);
+  assert.equal(u.verifyBy?.toISOString(), "2026-12-16T18:00:00.000Z");
+  const done = new ZenithUser({ emailVerified: true });
+  assert.equal(done.emailVerified, true);
+  assert.equal(done.verifyBy, undefined);
+});

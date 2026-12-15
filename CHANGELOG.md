@@ -76,12 +76,33 @@
   `usernameSuggestion` for an account imported from Parse with a username engine-auth 0.1.14
   does not accept, until it chooses one with `POST /account/username`. SDK:
   `user.usernameRequired`, `user.usernameSuggestion`.
+- engine-auth 0.1.15/0.1.16 grace mode (`emailVerification: {mode: "grace", graceS}` in
+  engine-auth's config, recommended in production with 86400): `POST /users`, `POST /login`,
+  `POST /login/mfa` and `GET /users/me` carry `emailVerified` and, until it is confirmed,
+  `verifyBy` (a Parse date) read from engine-auth's account view. SDK: `user.emailVerified`,
+  `user.verifyBy`.
+- Purge sync (`engineAuth.purgeSync`, on with `accountSocket`; `false` or
+  `{intervalSeconds}`): polls engine-auth's `account/purged-since` and deletes Zenith's side of
+  each account engine-auth deleted: `_User` through the CRUD as the server (`beforeDelete` and
+  `afterDelete` on `_User` run, LiveQuery closes the user's sockets on every replica with
+  4001), its `_Session` rows, the `_Installation` rows pointing to it, and with the tenant
+  piece its memberships and the pending invitations it sent. Nothing else the user owns is
+  deleted. The cursor lives in the hidden class `_AuthPurgeSync` behind a lease, so it resumes
+  after a restart and one instance walks the list at a time. Each account is audited
+  (`zenith.account.purge`) with its id and reason only. It turns itself off on an engine-auth
+  without the operation.
+- `TenantTrait` `forgetUser(userId)`; LiveQuery closes a deleted `_User`'s sockets.
 - `AccountSocketClient` gains `listSessions`, `revokeSession`, `revokeOtherSessions`,
   `accountView` and `checkUsername`; new exported types `SessionsApi`, `EngineSession`,
-  `AccountLookupApi`, `AccountView`, `UsernameCheck`, `AccountImportWarning`.
+  `AccountLookupApi`, `AccountView`, `UsernameCheck`, `AccountImportWarning`, `PurgedApi`,
+  `PurgedAccount`, `PurgedCursor`, `AccountHint`, and `PurgeSync` with `forgetAccount`.
 
 ### Changed
 
+- Sign-up and sign-in data changes map engine-auth 0.1.15's refusals: `email_required` is 204,
+  `username_taken` 202, `email_taken` 203, and `identifier_not_allowed` (`accounts.identifiers:
+  ["email"]`) 142 with `reason`. A sign-up whose `username` equals its `email` (what many Parse
+  apps send) no longer passes it to engine-auth as a user name.
 - engine-auth's username refusals (0.1.14: `username_length`, `username_character`,
   `username_mixed_script`) answer 400 with code 142 and a `reason` field, at sign-up and in
   `POST /account/username`. That route no longer applies its own ASCII-only pattern: engine-auth

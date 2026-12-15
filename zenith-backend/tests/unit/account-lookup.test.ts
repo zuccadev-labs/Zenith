@@ -88,10 +88,12 @@ class FakeLookup implements AccountLookupApi {
 
 function setup(opts: { configured?: boolean; signupError?: string } = {}) {
   const api = new FakeLookup();
-  const fetchFn = (async (input: string | URL | Request) => {
+  const signups: Row[] = [];
+  const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input instanceof Request ? input.url : input)).pathname;
     if (path === "/.well-known/jwks.json") return Response.json({ keys: [] });
     if (path === "/api/signup") {
+      signups.push(JSON.parse(await (init?.body ? new Response(init.body).text() : "{}")));
       if (opts.signupError) {
         return Response.json(
           { error: opts.signupError, error_description: "engine-auth says no." },
@@ -119,7 +121,7 @@ function setup(opts: { configured?: boolean; signupError?: string } = {}) {
   const lookup = opts.configured === false
     ? null
     : new AccountLookup({ api, now: () => now, log: () => {} });
-  if (lookup) f.setUsernameHint((id) => lookup.usernameHint(id));
+  if (lookup) f.setAccountHint((id) => lookup.accountHint(id));
   const router = new ZenithRouter();
   for (const r of userRoutes(() => f, () => null, () => null, () => null, () => lookup)) {
     router.on(r.method, r.path, r.handler as any, r.access ?? "master", (r as any).scope);
@@ -136,7 +138,7 @@ function setup(opts: { configured?: boolean; signupError?: string } = {}) {
     );
     return { status: res.status, body: await res.json() };
   };
-  return { f, api, call, advance: (ms: number) => (now += ms) };
+  return { f, api, call, signups, advance: (ms: number) => (now += ms) };
 }
 
 Deno.test("username check: valid and free, valid and taken, and nothing else about the account", async () => {
@@ -204,4 +206,59 @@ Deno.test("sign-up: engine-auth 0.1.14's username refusals are 142 with the reas
       "engine-auth says no.",
     ]);
   }
+});
+
+Deno.test("grace mode: sign-up and /users/me carry emailVerified and the verifyBy deadline as a Parse date", async () => {
+  const s = setup();
+  s.api.views.uImp = { id: "uImp", emailVerified: false, verifyBy: "2026-12-16T18:00:00Z" };
+  const out = await s.f.signUp({ email: "new@example.test", password: "Str0ng!Pass" }, "1.2.3.4");
+  assertEquals([out.emailVerified, out.verifyBy], [false, {
+    __type: "Date",
+    iso: "2026-12-16T18:00:00.000Z",
+  }]);
+  const me = await s.f.me(out.sessionToken as string);
+  assertEquals([me.emailVerified, me.verifyBy?.iso], [false, "2026-12-16T18:00:00.000Z"]);
+  // Confirmed: no deadline; engine-auth's word wins over the profile's.
+  s.api.views.uImp = { id: "uImp", emailVerified: true, verifyBy: null };
+  const after = await s.f.me(out.sessionToken as string);
+  assertEquals([after.emailVerified, "verifyBy" in after], [true, false]);
+  // Other modes and older engine-auth: no verifyBy; a view engine-auth cannot give: neither field.
+  s.api.views.uImp = { id: "uImp", emailVerified: false };
+  assertEquals("verifyBy" in (await s.f.me(out.sessionToken as string)), false);
+});
+
+Deno.test("sign-up: email_required is 204, username_taken 202, email_taken 203, identifier_not_allowed 142 with the reason", async () => {
+  const cases: [string, number, string | undefined][] = [
+    ["email_required", 204, undefined],
+    ["username_taken", 202, undefined],
+    ["email_taken", 203, undefined],
+    ["identifier_not_allowed", 142, "identifier_not_allowed"],
+  ];
+  for (const [error, code, reason] of cases) {
+    const s = setup({ signupError: error });
+    const e = await s.f.signUp({
+      email: "x@example.test",
+      password: "Str0ng!Pass",
+      username: "eva",
+    }, "1.2.3.4")
+      .then(() => null, (x) => x);
+    assert(e instanceof ParseError, error);
+    assertEquals([e.code, e.status, e.extra?.reason], [code, 400, reason], error);
+  }
+});
+
+Deno.test("sign-up: a username equal to the e-mail (Parse SDKs need one) is not sent to engine-auth as a name", async () => {
+  const s = setup();
+  await s.f.signUp({
+    email: "Ana@Example.test",
+    password: "Str0ng!Pass",
+    username: "ana@example.test",
+  }, "1.2.3.4");
+  await s.f.signUp(
+    { email: "bea@example.test", password: "Str0ng!Pass", username: "bea" },
+    "1.2.3.4",
+  );
+  assertEquals(s.signups.map((b) => b.username), [undefined, "bea"]);
+  // Zenith's profile keeps what the client sent.
+  assertEquals("username" in s.signups[0], false);
 });

@@ -294,7 +294,9 @@ export class AccountFlows {
   #parse(e: unknown): ParseError {
     if (e instanceof ParseError) return e;
     if (!(e instanceof AccountApiError)) return e as ParseError;
-    if (USERNAME_REFUSALS.has(e.code)) return usernameRefusal(e.code, e.message);
+    if (USERNAME_REFUSALS.has(e.code) || e.code === "identifier_not_allowed") {
+      return usernameRefusal(e.code, e.message);
+    }
     switch (e.code) {
       case "bad_code":
         return new ParseError(
@@ -307,6 +309,8 @@ export class AccountFlows {
         return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.");
       case "username_taken":
         return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.");
+      case "email_required":
+        return new ParseError(P.EMAIL_MISSING, e.message);
       case "weak_password":
       case "bad_args":
       case "invalid_request":
