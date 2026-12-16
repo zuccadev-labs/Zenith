@@ -298,6 +298,7 @@ export interface CapabilityNeeds {
   provider?: string;
   social?: { providers?: readonly string[] };
   passkeys?: boolean;
+  cookieSessions?: unknown;
 }
 
 /**
@@ -328,6 +329,11 @@ export function missingCapabilities(cfg: CapabilityNeeds, status: EngineAuthStat
         } but engine-auth has no oidc or oauth2 provider with that id (add it to its providers)`,
       );
     }
+  }
+  if (cfg.cookieSessions && !has.has("signatures")) {
+    out.push(
+      'engineAuth.cookieSessions is on but engine-auth offers no signatures (add its "sign": {} block; engine-auth 0.4.0+)',
+    );
   }
   if (cfg.passkeys === true && !has.has("passkeys")) {
     out.push(
@@ -461,6 +467,26 @@ export class AccountSocketClient
         conn.close();
       } catch { /* closed */ }
     }
+  }
+
+  /**
+   * engine-auth 0.4.0's `signatures` capability (syncbin `sign`): checks a signature. A signature of the wrong size or
+   * that does not verify is `{valid: false}`; a public key of the wrong size is an error (`bad_args`).
+   */
+  async signVerify(
+    p: { alg: string; pub: string; msg: string; sig: string; ctx: string },
+  ): Promise<{ valid: boolean }> {
+    const r = await this.call<{ valid?: unknown }>("sign/verify", p);
+    return { valid: r?.valid === true };
+  }
+
+  /** The `kid` of a public key (`signatures` capability); `bad_args` for a malformed key. */
+  async signThumbprint(p: { alg: string; pub: string }): Promise<{ kid: string }> {
+    const r = await this.call<{ kid?: unknown }>("sign/thumbprint", p);
+    if (typeof r?.kid !== "string" || !r.kid) {
+      throw new AccountApiError("error", "engine-auth: no kid");
+    }
+    return { kid: r.kid };
   }
 
   async codeIssue(

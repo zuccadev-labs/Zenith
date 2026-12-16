@@ -38,6 +38,8 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Inicia sesión con una passkey, sin contraseña](#post-login-passkey)                          | `POST /login/passkey`                             | Pública |
 | [Opciones de WebAuthn para iniciar sesión con una passkey](#post-login-passkey-options)       | `POST /login/passkey/options`                     | Pública |
 | [Cierra la sesión](#post-logout)                                                              | `POST /logout`                                    | Pública |
+| [Cierra una sesión por cookie](#post-session-logout)                                          | `POST /session/logout`                            | Pública |
+| [Renueva una sesión por cookie](#post-session-refresh)                                        | `POST /session/refresh`                           | Pública |
 | [Sesión actual](#get-sessions-me)                                                             | `GET /sessions/me`                                | Pública |
 | [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
 | [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
@@ -595,6 +597,46 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1409/logout" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Cierra una sesión por cookie {#post-session-logout}
+
+`POST /session/logout`
+
+**Acceso:** pública, sin credenciales.
+
+Con la cookie de la sesión: la cierra (también en engine-auth) y borra la cookie. Responde `{}` aunque la cookie no exista. Solo desde los orígenes de engineAuth.cookieSessions; sin configurar, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/session/logout" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Renueva una sesión por cookie {#post-session-refresh}
+
+`POST /session/refresh`
+
+**Acceso:** pública, sin credenciales.
+
+Con la cookie de la sesión y la cabecera Zen-Session-Proof (la prueba firmada con la clave del navegador). Responde como POST /login, con un sessionToken nuevo, accessExpiresAt y sessionExpiresAt, y una cookie nueva; la anterior deja de valer. Una cookie desconocida, una prueba que no vale o una cookie ya usada (que revoca la sesión) responden 400 (209) y borran la cookie; una carrera con otra pestaña, 409 (reason: refresh_raced): reintenta. Solo desde los orígenes de engineAuth.cookieSessions; sin configurar, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/session/refresh" \
   -H "X-Parse-Application-Id: miapp"
 ```
 

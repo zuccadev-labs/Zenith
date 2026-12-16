@@ -14,6 +14,8 @@ const SENSITIVE_KEYS = new Set([
   "authData",
   "_auth_data",
   "tokenHash",
+  "cookieHash",
+  "cookiePrevHash",
   "keyHash",
   "hash",
   "secret",

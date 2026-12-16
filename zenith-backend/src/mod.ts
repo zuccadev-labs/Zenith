@@ -54,7 +54,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
-import { getCORSHeaders, proxyBootWarnings } from "./core/pipeline.ts";
+import { corsHeadersFor, proxyBootWarnings, setCredentialedOrigins } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
@@ -701,6 +701,27 @@ export async function createZenithApp(
           );
         }
       }
+      // Cookie sessions bound to a browser key (cookie-session.ts): engine-auth 0.4.0's sign/verify and sign/thumbprint
+      // (syncbin `sign`). A bad origin list stops the boot; without the account socket they stay off.
+      if (config.engineAuth.cookieSessions) {
+        const cm = userManager as unknown as {
+          configureCookieSessions?: (o: unknown) => ReadonlySet<string>;
+        };
+        if (!config.engineAuth.accountSocket || !cm.configureCookieSessions) {
+          throw new Error("engineAuth.cookieSessions needs engineAuth.accountSocket");
+        }
+        const api = new AccountSocketClient(config.engineAuth.accountSocket);
+        const origins = cm.configureCookieSessions({
+          config: config.engineAuth.cookieSessions,
+          signer: {
+            verify: (p: Parameters<AccountSocketClient["signVerify"]>[0]) => api.signVerify(p),
+            thumbprint: (p: Parameters<AccountSocketClient["signThumbprint"]>[0]) =>
+              api.signThumbprint(p),
+          },
+        });
+        setCredentialedOrigins(origins);
+        console.log(`[ZenithBoot] cookie sessions on (${[...origins].join(", ")})`);
+      }
       // Accounts engine-auth deleted (emailVerification.mode: grace, an e-mail not confirmed in time): their
       // _User, sessions, installations and memberships go too. engine-auth 0.1.15's account/purged-since.
       const ps = userManager as unknown as {
@@ -1265,7 +1286,7 @@ if (import.meta.main) {
           if (req.method === "OPTIONS") {
             return new Response(null, {
               status: 204,
-              headers: getCORSHeaders(),
+              headers: corsHeadersFor(req),
             });
           }
 
@@ -1309,7 +1330,7 @@ if (import.meta.main) {
               }),
               {
                 status: 403,
-                headers: { "Content-Type": "application/json", ...getCORSHeaders() },
+                headers: { "Content-Type": "application/json", ...corsHeadersFor(req) },
               },
             );
           }

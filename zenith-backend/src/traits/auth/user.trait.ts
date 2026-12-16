@@ -21,6 +21,18 @@ import { forgetAccount, type ForgetDeps, PurgeSync, type PurgeSyncOptions } from
 import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
 import { MfaPolicy, mfaPolicyGate } from "./mfa-policy.ts";
 import {
+  type CookieSessionsConfig,
+  type CookieSessionsOptions,
+  cookieSessionsOptions,
+  type SessionSigner,
+} from "./cookie-session.ts";
+import {
+  COOKIE_SIGN_IN_ROUTES,
+  type CookieSessionDeps,
+  cookieSessionRoutes,
+  withCookieSignIn,
+} from "./cookie-routes.ts";
+import {
   AccountIdentities,
   type AccountIdentitiesOptions,
   socialProviderList,
@@ -72,6 +84,9 @@ export const UserManagementTrait = createTraitDescriptor({
     let sharedFunctions: ReadonlySet<string> = new Set();
     /** Who must sign in with a second factor (`engineAuth.mfa`, mfa-policy.ts); off until configured. */
     let mfaPolicy: MfaPolicy | null = null;
+    /** Cookie sessions bound to a browser key (`engineAuth.cookieSessions`, cookie-session.ts); off until configured. */
+    let cookieOptions: CookieSessionsOptions | null = null;
+    let cookieSigner: SessionSigner | null = null;
 
     const current = (): EngineAuthFacade => {
       if (!facade) throw new Error(NOT_CONFIGURED);
@@ -239,6 +254,20 @@ export const UserManagementTrait = createTraitDescriptor({
       configureSessionScope: (opts: { sharedFunctions?: unknown } = {}) => {
         sharedFunctions = new Set(sharedFunctionList(opts.sharedFunctions));
       },
+      /**
+       * Wires cookie sessions (after `configure`): `config` is `engineAuth.cookieSessions` (throws on a bad one, so the
+       * boot stops) and `signer` engine-auth's `signatures` capability (0.4.0, syncbin `sign`). Without them the
+       * cookie mode of the sign-in routes and `/session/*` answer 501. Returns the origins, for CORS.
+       */
+      configureCookieSessions: (
+        opts: { config: CookieSessionsConfig; signer: SessionSigner },
+      ): ReadonlySet<string> => {
+        current();
+        cookieOptions = cookieSessionsOptions(opts.config);
+        cookieSigner = opts.signer;
+        return cookieOptions.origins;
+      },
+      isCookieSessionsConfigured: () => cookieOptions !== null,
       /** Opens engine-auth's token verifier now (production boot: a missing library stops the server). */
       loadVerifier: () => current().loadVerifier(),
       /**
@@ -286,14 +315,26 @@ export const UserManagementTrait = createTraitDescriptor({
       },
     };
 
-    const routes = userRoutes(
-      current,
-      () => account,
-      () => handoff,
-      () => sessions,
-      () => lookup,
-      () => identities,
-    )
+    const cookieDeps: CookieSessionDeps = {
+      facade: current,
+      signer: () => cookieSigner,
+      options: () => cookieOptions,
+    };
+    const routes = [
+      ...userRoutes(
+        current,
+        () => account,
+        () => handoff,
+        () => sessions,
+        () => lookup,
+        () => identities,
+      ).map((r) =>
+        COOKIE_SIGN_IN_ROUTES.has(`${r.method} ${r.path}`)
+          ? { ...r, handler: withCookieSignIn(r.handler, cookieDeps) }
+          : r
+      ),
+      ...cookieSessionRoutes(cookieDeps),
+    ]
       .map((r) => ({
         ...r,
         handler: (req: Request, ctx: any) =>

@@ -674,11 +674,16 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 Cada cabecera de Parse (`X-Parse-*`) tiene su nombre propio `Zen-*`, y el servidor acepta las dos: los SDK de Parse
 siguen funcionando y el SDK de Zenith manda las dos. Las cabeceras nuevas de Zenith solo existen como `Zen-*`.
 
-No hay `Access-Control-Allow-Credentials`: el navegador no manda cookies a la API, y las credenciales van en cabeceras
-que una página de otro origen no puede leer ni inventar. Por eso `*` no expone sesiones.
+Por defecto no hay `Access-Control-Allow-Credentials`: el navegador no manda cookies a la API, y las credenciales van
+en cabeceras que una página de otro origen no puede leer ni inventar. Por eso `*` no expone sesiones.
 
-No hay un ajuste para limitar los orígenes: el `*` está fijo en el pipeline (`getCORSHeaders` y `createRequestHandler`,
-en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, hazlo en el proxy de delante: que
+La excepción son los orígenes de `engineAuth.cookieSessions.origins`, que usan la
+[sesión por cookie](./04-usuarios-y-sesiones.md#sesión-por-cookie-con-clave-del-navegador). A ellos se les responde
+con su propio origen, `Access-Control-Allow-Credentials: true` y `Vary: Origin`. Las cabeceras `Zen-Session-Mode` y
+`Zen-Session-Proof` están en la lista de permitidas. Los demás orígenes siguen con `*`.
+
+Fuera de esa lista no hay un ajuste para limitar los orígenes: el `*` está fijo en el pipeline (`corsHeadersFor` y
+`createRequestHandler`, en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, hazlo en el proxy de delante: que
 responda él a `OPTIONS` y sustituya `Access-Control-Allow-Origin` por el origen de la petición cuando está en tu lista
 (con `Vary: Origin`), y lo quite cuando no.
 

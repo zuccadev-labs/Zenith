@@ -521,6 +521,8 @@ export const CORS_ALLOW_HEADERS = [
   "X-Parse-Client-Key",
   "X-Parse-Installation-Id",
   "X-Parse-Client-Version",
+  "Zen-Session-Mode",
+  "Zen-Session-Proof",
 ].join(", ");
 
 /** Response headers a browser on another origin may read (it sees only the CORS-safelisted ones otherwise). */
@@ -530,6 +532,31 @@ export const CORS_EXPOSE_HEADERS = [
   "Zen-Max-Records",
   "Retry-After",
 ].join(", ");
+
+/** Origins answered with credentials (cookie sessions, `engineAuth.cookieSessions.origins`); none by default. */
+let credentialedOrigins: ReadonlySet<string> = new Set();
+
+/** Sets the origins CORS answers with credentials: their own origin instead of `*`, and `Vary: Origin`. */
+export function setCredentialedOrigins(origins: Iterable<string>): void {
+  credentialedOrigins = new Set(origins);
+}
+
+/**
+ * CORS headers for `req`: `*` without credentials, as always; for an origin listed in {@link setCredentialedOrigins},
+ * that origin with `Access-Control-Allow-Credentials: true`, so its cookie session can send the refresh cookie.
+ * `Vary: Origin` whenever some origin is listed (the answer depends on it).
+ */
+export function corsHeadersFor(req: Request, allowedOrigin = "*"): Record<string, string> {
+  const h = getCORSHeaders(allowedOrigin);
+  if (credentialedOrigins.size === 0) return h;
+  h["Vary"] = "Origin";
+  const origin = req.headers.get("origin");
+  if (origin && credentialedOrigins.has(origin)) {
+    h["Access-Control-Allow-Origin"] = origin;
+    h["Access-Control-Allow-Credentials"] = "true";
+  }
+  return h;
+}
 
 export function getCORSHeaders(allowedOrigin = "*"): Record<string, string> {
   return {
@@ -807,7 +834,6 @@ export function createRequestHandler(
   corsOrigin = "*",
   security: SecurityHeaderOpts = {},
 ): (req: Request) => Promise<Response> {
-  const corsHeaders = getCORSHeaders(corsOrigin);
   const emptyCtx: ZenithRequestContext = { appId: "" };
 
   return async (req: Request): Promise<Response> => {
@@ -825,6 +851,7 @@ export function createRequestHandler(
   };
 
   async function handle(req: Request): Promise<Response> {
+    const corsHeaders = corsHeadersFor(req, corsOrigin);
     // Preflight CORS
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
@@ -846,7 +873,8 @@ export function createRequestHandler(
       // Inyectar CORS en todas las respuestas exitosas
       const newHeaders = new Headers(response.headers);
       for (const [k, v] of Object.entries(corsHeaders)) {
-        newHeaders.set(k, v);
+        if (k === "Vary") newHeaders.append(k, v);
+        else newHeaders.set(k, v);
       }
       return new Response(response.body, {
         status: response.status,
