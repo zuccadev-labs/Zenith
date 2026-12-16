@@ -89,6 +89,7 @@ engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` 
 | ----------------------------------------------- | ---------------------- |
 | Sin `email`                                     | 400, 204               |
 | Sin `password`                                  | 400, 201               |
+| `authData.anonymous` (usuario anónimo de Parse) | 400, 252               |
 | Un campo que empieza por `_` o lleva `$` o `.`  | 400, 105               |
 | Más de 10 intentos por minuto desde la misma IP | 429, 155               |
 | Un `username` que engine-auth no acepta (abajo) | 400, 142, con `reason` |
@@ -99,7 +100,35 @@ engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` 
 
 El email es obligatorio: es por donde se llega a la cuenta y se recupera. engine-auth lo exige en todo registro desde
 0.1.15 (`email_required`, que Zenith responde con el 204 de Parse, como cuando lo comprueba él antes de preguntar).
-No hay registro solo con usuario y contraseña, ni usuarios anónimos, ni registro con `authData` (Facebook, Apple…).
+No hay registro solo con usuario y contraseña, ni usuarios anónimos ([abajo](#usuarios-anónimos)), ni registro con
+`authData` (Facebook, Apple…).
+
+:::
+
+### Usuarios anónimos
+
+Zenith no tiene usuarios anónimos, por diseño: toda cuenta tiene un email, que es por donde se llega a ella y se
+recupera. Lo rechaza en todas partes, diga lo que diga la configuración de engine-auth:
+
+| Qué llega                                                                                         | Respuesta                                   |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `POST /users` o `POST /login` con `authData.anonymous` (`Parse.AnonymousUtils.logIn`, `linkWith`) | 400, 252, antes de preguntar a engine-auth  |
+| `PUT /users/<su id>` con `authData` (vincular un proveedor a un usuario que ya existe)            | 403, 119, como cualquier `authData`         |
+| Un token de engine-auth cuyo `amr` lleva `anon`                                                   | Lo de un token no válido: 209 donde lo pide |
+| Una vista de cuenta de engine-auth con `kind: "anonymous"` (`/users/me`, los flujos de cuenta)    | 400, 209                                    |
+| Una sesión de engine-auth con `amr` `anon` en `GET /account/sessions`                             | No aparece en la lista                      |
+
+Así, una cuenta anónima nunca llega a tener un `_User` ni una `_Session` en Zenith.
+
+engine-auth 0.1.17 y posteriores sí pueden crear cuentas anónimas (`POST /api/anonymous`). Vienen apagadas
+(`"anonymous": {"enabled": false}` en su `config.json`) y deben seguir así en todo engine-auth que use Zenith: aunque
+Zenith rechace sus tokens, engine-auth las crearía y las guardaría. Su `engine/status` no dice si están encendidas (en
+0.2.1, `capabilities` no cambia), así que Zenith no puede avisar al arrancar.
+
+:::note[Diferente de Parse]
+
+Parse Server tiene usuarios anónimos encendidos por defecto (`enableAnonymousUsers`). Zenith responde siempre como
+Parse Server con ellos apagados: 252, «This authentication method is unsupported».
 
 :::
 
@@ -802,7 +831,7 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                          |
 | `ZenithUser.verifyEmail(token)` sin correo y `ZenithUser.linkWith`                                        | Fallan en el cliente con 108 |
-| Usuarios anónimos, `authData`, OAuth                                                                      | No existen                   |
+| Usuarios anónimos ([Usuarios anónimos](#usuarios-anónimos)), `authData`, OAuth                            | No existen                   |
 | Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
 | La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
 | `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
@@ -862,6 +891,10 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
+- Los usuarios anónimos con el SDK de Parse (`Parse.AnonymousUtils.logIn`): las pruebas mandan la petición que hace
+  (`POST /users` con `authData.anonymous`) sin el SDK. El rechazo de un token anónimo real lo prueba una de
+  integración contra engine-auth 0.2.1 con `anonymous.enabled`; el refresco que trae un token anónimo y la vista de
+  cuenta anónima en `/users/me` y en los flujos de cuenta, solo pruebas unitarias con un engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
   bibliotecas y solo con la fachada, y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
   unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
@@ -886,7 +919,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth 0.1.10.
+  engine-auth (0.2.1 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 

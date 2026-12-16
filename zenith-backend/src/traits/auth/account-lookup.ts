@@ -13,7 +13,7 @@
  *   (`POST /account/username`). A failure to read the view only leaves the hint out.
  */
 import { P, ParseError, usernameRefusal } from "./engine-auth.ts";
-import { AccountApiError, type AccountLookupApi } from "./account-client.ts";
+import { AccountApiError, type AccountLookupApi, isAnonymousAccount } from "./account-client.ts";
 import { Limiter } from "./account-flows.ts";
 
 export interface AccountLookupOptions {
@@ -80,28 +80,37 @@ export class AccountLookup {
 
   /**
    * `userId`'s {@link AccountHint}, or `{}` when engine-auth fails (the answer then goes out without it). `verifyBy`
-   * only while the e-mail is unconfirmed; engine-auth's RFC 3339 time becomes a Parse date.
+   * only while the e-mail is unconfirmed; engine-auth's RFC 3339 time becomes a Parse date. An anonymous account
+   * (`kind: "anonymous"`) is refused with 209, as a bad session token: Zenith accepts none.
    */
   async accountHint(userId: string): Promise<AccountHint> {
+    let v;
     try {
-      const v = await this.#api.accountView({ userId });
-      if (!v) return {};
-      const out: AccountHint = {};
-      if (typeof v.emailVerified === "boolean") out.emailVerified = v.emailVerified;
-      const by = typeof v.verifyBy === "string" ? Date.parse(v.verifyBy) : NaN;
-      if (v.emailVerified !== true && Number.isFinite(by)) {
-        out.verifyBy = { __type: "Date", iso: new Date(by).toISOString() };
-      }
-      if (v.usernameRequired === true) {
-        out.usernameRequired = true;
-        if (typeof v.usernameSuggestion === "string" && v.usernameSuggestion) {
-          out.usernameSuggestion = v.usernameSuggestion;
-        }
-      }
-      return out;
+      v = await this.#api.accountView({ userId });
     } catch (e) {
+      // An anonymous account is not a hint that failed: the answer it was for must not go out (209).
+      if (e instanceof AccountApiError && e.code === "anonymous_account") throw anonymousRefusal();
       this.#log(`account view of ${userId} failed: ${(e as Error)?.message ?? e}`);
       return {};
     }
+    if (!v) return {};
+    if (isAnonymousAccount(v)) throw anonymousRefusal();
+    const out: AccountHint = {};
+    if (typeof v.emailVerified === "boolean") out.emailVerified = v.emailVerified;
+    const by = typeof v.verifyBy === "string" ? Date.parse(v.verifyBy) : NaN;
+    if (v.emailVerified !== true && Number.isFinite(by)) {
+      out.verifyBy = { __type: "Date", iso: new Date(by).toISOString() };
+    }
+    if (v.usernameRequired === true) {
+      out.usernameRequired = true;
+      if (typeof v.usernameSuggestion === "string" && v.usernameSuggestion) {
+        out.usernameSuggestion = v.usernameSuggestion;
+      }
+    }
+    return out;
   }
 }
+
+/** An anonymous account reached Zenith (it accepts none): the answer a bad session token gets. */
+const anonymousRefusal = () =>
+  new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);

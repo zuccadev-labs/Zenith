@@ -28,6 +28,9 @@
  * the output or a log. What engine-auth imports with less than it got comes back as warnings (`bad_username`,
  * `unsupported_hash`), listed by id; with engine-auth 0.1.14+, a `bad_username` brings a suggested name, and the
  * account is asked to choose one at its next sign-in (`usernameRequired`).
+ *
+ * Parse's anonymous users (`_auth_data_anonymous`, with the random username Parse gives them) that have neither an
+ * e-mail nor a password are not sent: Zenith has no anonymous users. They are counted as `anonymousSkipped`.
  */
 import { parseArgs } from "@std/cli/parse-args";
 import { type AnyBulkWriteOperation, Binary, type Db, MongoClient } from "mongodb";
@@ -442,6 +445,8 @@ export interface ImportReport {
     conflicts: { id: string; reason: string }[];
     /** Users skipped: no e-mail and no username to sign in with. */
     withoutLogin: number;
+    /** Parse anonymous users (`authData.anonymous`) without an e-mail or a password: skipped, Zenith has none. */
+    anonymousSkipped: number;
     /** Accounts sent with Parse's bcrypt hash (the rest get a password through the reset flow). */
     bcryptImported: number;
     /**
@@ -694,6 +699,7 @@ async function importAccounts(
     existing: 0,
     conflicts: [],
     withoutLogin: 0,
+    anonymousSkipped: 0,
     bcryptImported: 0,
     warnings: [],
   };
@@ -715,7 +721,8 @@ async function importAccounts(
     users = [];
     log(`  cuentas: ${out.imported} creadas, ${out.existing} ya estaban`);
   };
-  // Only the fields an account needs: tokens and auth data are not even read.
+  // Only the fields an account needs: tokens are not even read, and of the auth data only whether an anonymous one
+  // exists (its id is never used).
   const cursor = src.collection("_User").find({}, {
     projection: {
       _id: 1,
@@ -724,6 +731,7 @@ async function importAccounts(
       username: 1,
       _hashed_password: 1,
       _created_at: 1,
+      _auth_data_anonymous: 1,
     },
   });
   for await (const u of cursor) {
@@ -738,6 +746,11 @@ async function importAccounts(
     const hash = typeof u._hashed_password === "string" && BCRYPT.test(u._hashed_password)
       ? u._hashed_password
       : undefined;
+    // A Parse anonymous user: its username is a random one Parse made up, and it has no way to sign in.
+    if (isAnonymousParseUser(u) && !email && !hash) {
+      out.anonymousSkipped++;
+      continue;
+    }
     if (hash) out.bcryptImported++;
     const created = asDate(u._created_at);
     users.push({
@@ -751,6 +764,12 @@ async function importAccounts(
   }
   await flush();
   return out;
+}
+
+/** Whether a Parse Server `_User` document has anonymous auth data (`_auth_data_anonymous`, not unlinked). */
+export function isAnonymousParseUser(u: Doc): boolean {
+  const a = u._auth_data_anonymous;
+  return !!a && typeof a === "object";
 }
 
 /** The summary printed after a run. */
@@ -777,6 +796,12 @@ export function summary(r: ImportReport): string {
         `${r.accounts.conflicts.length} en conflicto, ${r.accounts.bcryptImported} con su contraseña de Parse, ` +
         `${r.accounts.withoutLogin} sin email ni nombre de usuario`,
     );
+    if (r.accounts.anonymousSkipped) {
+      lines.push(
+        `  Usuarios anónimos de Parse omitidos (sin email ni contraseña; Zenith no tiene usuarios anónimos): ` +
+          `${r.accounts.anonymousSkipped}`,
+      );
+    }
     const byReason = (list: { id: string; reason: string; suggestion?: string }[]) => {
       const m = new Map<string, string[]>();
       for (const x of list) {

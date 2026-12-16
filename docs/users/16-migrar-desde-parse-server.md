@@ -74,6 +74,11 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 | Listar `/sessions`                                        | No existe: las sesiones están en engine-auth       |
 | Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico         |
 
+Los usuarios anónimos no existen por diseño, no por falta de tiempo: `POST /users` y `POST /login` con
+`authData.anonymous` responden 400, 252, como Parse Server con `enableAnonymousUsers: false`. engine-auth puede crear
+cuentas anónimas desde 0.1.17; en el engine-auth de Zenith, `anonymous.enabled` tiene que seguir en `false`, y Zenith
+rechaza sus tokens aunque no lo esté ([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)).
+
 Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
 `/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
 `/account/username`), no por las rutas de Parse; sin un proveedor de correo configurado, las que envían correo
@@ -202,8 +207,15 @@ socket: no sale en el informe, ni en el JSON de `--json`, ni en un log. Un `_has
 un bcrypt (`$2a$`, `$2b$` o `$2y$`) no se manda, y esa cuenta pone su contraseña con `/account/resetPassword`
 ([Usuarios y sesiones](./04-usuarios-y-sesiones.md)).
 
-El informe dice cuántas cuentas se crearon, cuántas ya estaban, cuántas llevaron su contraseña y cuántos usuarios se
-quedaron sin cuenta por no tener ni email ni nombre de usuario. Además lista, por motivo:
+Los usuarios anónimos de Parse (con `_auth_data_anonymous` y el nombre de usuario al azar que les pone Parse Server)
+que no tienen ni email ni contraseña no se mandan a engine-auth: Zenith no tiene usuarios anónimos
+([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)). Su perfil `_User` sí se copia, para que los
+punteros y relaciones que lo nombran sigan valiendo, pero no tiene cuenta y nadie puede iniciar sesión con él. Uno que
+llegó a tener email o contraseña en Parse se manda como cualquier otro.
+
+El informe dice cuántas cuentas se crearon, cuántas ya estaban, cuántas llevaron su contraseña, cuántos usuarios se
+quedaron sin cuenta por no tener ni email ni nombre de usuario y cuántos usuarios anónimos se omitieron. Además lista,
+por motivo:
 
 | Motivo             | Qué pasó                                                                                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

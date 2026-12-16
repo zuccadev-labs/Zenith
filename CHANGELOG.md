@@ -16,6 +16,27 @@
   `engineAuth.libDir`, then `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`, with syncbin-ffi's
   `syncbin_*` then `zutool_*` symbols. One log line says which feature and version answers
   tokens (and, for the facade, why `auth_core` was not used).
+- Anonymous users are refused everywhere, by design and whatever engine-auth's
+  `anonymous.enabled` says (engine-auth 0.1.17+ can create anonymous accounts):
+  - an engine-auth token whose `amr` contains `anon` is refused like a bad token (209
+    where a session is required), at sign-in, as a bearer and when a session refreshes (the
+    session is ended), so an anonymous account never gets a `_User` or a `_Session`;
+  - `POST /users` and `POST /login` with `authData.anonymous` (Parse's anonymous login and
+    `linkWith("anonymous")`) answer 400, code 252 (`UNSUPPORTED_SERVICE`, as Parse Server with
+    anonymous users off), before engine-auth is called;
+  - an engine-auth account view with `kind: "anonymous"` is refused by the account socket
+    client (`anonymous_account`) and answered 209 by `/users/me` and the account flows; an
+    engine-auth session with `amr` `anon` is left out of `GET /account/sessions`.
+- `zen parse import --accounts` no longer sends Parse anonymous users
+  (`_auth_data_anonymous`) without an e-mail or a password to engine-auth's `account/import`;
+  the report counts them (`anonymousSkipped`). Their `_User` profiles are still copied.
+- CI: the `e2e (engine-auth, MongoDB)` job pulls engine-auth 0.2.1 (binary and feature
+  libraries) from registry.zucca.dev with oras (pinned, checksum-verified) and a read-only
+  robot account, checks the manifest digest and every file's sha256 before running, and
+  runs every integration file that starts engine-auth, so the tests gated on newer
+  engine-auth versions run in CI. It no longer builds engine-auth 0.1.10 from zutool. Pull
+  requests from forks and Dependabot skip it with a notice; on `main` and same-repository
+  pull requests a missing registry secret fails it.
 
 ### Added
 

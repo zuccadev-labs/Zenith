@@ -3,8 +3,8 @@
 # - engine:      format, lint, typecheck and unit tests of zenith-backend with deno.lock frozen; JSR dry-run.
 # - integration: integration tests against MongoDB 9.0.8 (standalone, and a one-node replica set for
 #                change streams), SurrealDB 4 and Vault 2 (TLS).
-# - e2e-engine-auth: the tests that also need engine-auth (boot, pieces-e2e…), only with ZUTOOL_E2E=true:
-#                see docs/development/02-pruebas.md.
+# - e2e-engine-auth: the tests that also need engine-auth (boot, pieces-e2e…), on engine-auth pulled from
+#                registry.zucca.dev and checked by sha256: see docs/development/02-pruebas.md.
 # - cli:         typecheck and tests of zenith-cli with its lock frozen; JSR dry-run; docs coverage.
 # - sdk:         clean install (npm ci) and typecheck of @zuccadev-labs/zenith-client.
 # - image:       Docker build, Trivy scan (CRITICAL/HIGH with a fix available fail the build) and SBOM.
@@ -31,13 +31,24 @@ concurrency:
 env:
   DENO_VERSION: "2.9.8"
   NODE_VERSION: "26"
-  # devzucca/zutool at a fixed commit, so the e2e is reproducible: a new commit there does not change this CI.
-  # To move to a newer engine-auth, replace it with the commit you want and let the e2e job run.
-  # engine-auth 0.1.11 and later live in devzucca/syncbin, not here: this ref builds 0.1.10, so the integration tests
-  # that need 0.1.13 to 0.1.16 (the account socket's sessions, account/import with usernames and hashes, user names
-  # under RFC 8265, grace mode and account/purged-since) are ignored in it. They run locally against the signed
-  # release (docs/development/02-pruebas.md); pinning 0.1.16 here needs a registry credential or a syncbin deploy key.
-  ZUTOOL_REF: 74516f5df528a03baba6509f9e1d9d756241aba1
+  # engine-auth for the e2e job, from the private registry (read-only robot account, secrets REGISTRY_READ_USER and
+  # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
+  # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
+  # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
+  ENGINE_AUTH_VERSION: "0.2.1"
+  ENGINE_AUTH_SHA256: |
+    2da36d0d7e9070ae84afc329738db1f5d7e259a86ba03c22b401f41f586734da  manifest.json
+    ff82dbf921ea962c9db7ddd44adee8bca25be712050c395cfac4aa47db912ffc  bin/engine-auth
+    e1f117fa01d9de76fcb641d296af86e596ca3673330708ba0b52c8aa2ae8df6f  features/libzutool_auth_core.so
+    75045dae073aa3967b3559f43f41dd7ca11dfb25b72bca593e66f793dc428947  features/libzutool_auth.so
+    0ac0b2350be232c9ed2f14ef3c2818486747e2e7de45435ae92ffa16b716c49f  features/libzutool_auth_password.so
+    5048b4a8f0dc15c087d56304bfbb425475ffe9b6d24467647a2977ad8141e3cc  features/libzutool_auth_totp.so
+    90e45e8bccb1962c143fa844995ca97164e3785677a2378a3980c38fee59e8b4  features/libzutool_auth_ldap.so
+    6f6e32493bf052326373272361445667e6d29843efa32028904a8cf764c394a4  features/libzutool_auth_oidc.so
+    f5bd21116f14dc7b4c7509a0c10f95da535b56a4d3d9bffed1f7addd8184dec1  features/libzutool_auth_webauthn.so
+  # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
+  ORAS_VERSION: "1.4.0"
+  ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
 
 jobs:
   engine:
@@ -119,72 +130,97 @@ jobs:
           deno test --allow-all --no-check --unstable-kv --frozen \
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 
-  # End to end with the real engine-auth: it builds engine-auth and libzutool_auth from devzucca/zutool
-  # (private, another account) at ZUTOOL_REF. Enabled with the repository variable ZUTOOL_E2E=true and two
-  # read-only deploy keys, each valid for one repository and unable to write:
-  # - ZUTOOL_DEPLOY_KEY, of devzucca/zutool, for the checkout;
-  # - ENGINES_DEPLOY_KEY, of zuccadev-labs/engines, for cargo: zutool takes zutool-core, engine-kit and
-  #   zutool-capture from there as a git dependency at a tag.
-  # Dependabot runs get no repository secrets, so the job is skipped on its pull requests (the run on main after the
-  # merge still covers it).
+  # End to end with the real engine-auth, pulled from registry.zucca.dev at ENGINE_AUTH_VERSION: the binary and its
+  # feature libraries, checked against ENGINE_AUTH_SHA256 (manifest and files) before anything runs. The robot
+  # account reads engines/** and features/** only. Pull requests from forks and Dependabot get no secrets: there the
+  # job says so and stops green; on main and on pull requests from this repository a missing secret fails it.
   e2e-engine-auth:
     name: e2e (engine-auth, MongoDB)
     runs-on: ubuntu-24.04
     needs: engine
-    if: vars.ZUTOOL_E2E == 'true' && github.actor != 'dependabot[bot]'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: devzucca/zutool
-          ref: ${{ env.ZUTOOL_REF }}
-          ssh-key: ${{ secrets.ZUTOOL_DEPLOY_KEY }}
-          path: zutool
-      # cargo fetches with the git CLI (zutool's .cargo/config.toml sets git-fetch-with-cli). Only the URL of
-      # zuccadev-labs/engines is rewritten to SSH, with its own key and GitHub's published host key: no other
-      # fetch sees the key, and a host that is not GitHub is refused.
-      - name: Read access to zuccadev-labs/engines
+      - name: Registry credentials
+        id: creds
         env:
-          ENGINES_DEPLOY_KEY: ${{ secrets.ENGINES_DEPLOY_KEY }}
+          REGISTRY_READ_USER: ${{ secrets.REGISTRY_READ_USER }}
+          REGISTRY_READ_PASSWORD: ${{ secrets.REGISTRY_READ_PASSWORD }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          ACTOR: ${{ github.actor }}
         run: |
-          if [ -z "${ENGINES_DEPLOY_KEY:-}" ]; then
-            echo "::error title=ENGINES_DEPLOY_KEY::Missing secret: cargo cannot fetch the private git dependency github.com/zuccadev-labs/engines. Add a read-only deploy key to that repository and its private half as this secret."
+          if [ -n "${REGISTRY_READ_USER:-}" ] && [ -n "${REGISTRY_READ_PASSWORD:-}" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif [ "$FORK" = "true" ] || [ "$ACTOR" = "dependabot[bot]" ]; then
+            echo "::notice title=e2e (engine-auth) skipped::This run gets no repository secrets (a fork or Dependabot), so it cannot pull engine-auth from registry.zucca.dev. The run on main after the merge covers it."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error title=REGISTRY_READ_USER / REGISTRY_READ_PASSWORD::Missing secret: the e2e job pulls engine-auth from registry.zucca.dev with the read-only robot account. Add both repository secrets."
             exit 1
           fi
-          key="$RUNNER_TEMP/engines_deploy_key"
-          hosts="$RUNNER_TEMP/github_known_hosts"
-          ( umask 077; printf '%s\n' "$ENGINES_DEPLOY_KEY" > "$key" )
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
-          git config --global url."ssh://git@github.com/zuccadev-labs/engines".insteadOf "https://github.com/zuccadev-labs/engines"
-          git config --global core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.creds.outputs.ok == 'true'
         with:
-          workspaces: zutool
-      - name: Build engine-auth and libzutool_auth
-        working-directory: zutool
-        run: cargo build -p engine-auth -p zutool-auth
+          persist-credentials: false
+      - name: Install oras
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          tgz="oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$tgz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/${tgz}"
+          echo "${ORAS_SHA256}  ${tgz}" | sha256sum -c -
+          mkdir -p oras-bin && tar -xzf "$tgz" -C oras-bin oras
+          echo "$RUNNER_TEMP/oras-bin" >> "$GITHUB_PATH"
+      # The registry login lives in a file of this job's temporary directory, read from stdin and never echoed; it is
+      # deleted by the last step whatever happens.
+      - name: Pull engine-auth and check it
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          REGISTRY_READ_USER: ${{ secrets.REGISTRY_READ_USER }}
+          REGISTRY_READ_PASSWORD: ${{ secrets.REGISTRY_READ_PASSWORD }}
+        run: |
+          auth="$RUNNER_TEMP/oras-auth.json"
+          ref="registry.zucca.dev/engines/engine-auth"
+          printf '%s' "$REGISTRY_READ_PASSWORD" |
+            oras login registry.zucca.dev --registry-config "$auth" -u "$REGISTRY_READ_USER" --password-stdin
+          dir="$RUNNER_TEMP/engine-auth"
+          mkdir -p "$dir"
+          # The manifest's sha256 is its digest: the files are pulled by it, and oras checks each layer against it.
+          oras manifest fetch --registry-config "$auth" --platform linux/amd64 \
+            --output "$dir/manifest.json" "${ref}:${ENGINE_AUTH_VERSION}"
+          digest="sha256:$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)"
+          echo "engine-auth ${ENGINE_AUTH_VERSION} linux/amd64 manifest: ${digest}"
+          oras pull --registry-config "$auth" -o "$dir" "${ref}@${digest}"
+          cd "$dir"
+          printf '%s' "$ENGINE_AUTH_SHA256" | sha256sum --strict -c -
+          chmod 0755 bin/engine-auth
+          v=$(bin/engine-auth --version)
+          echo "$v"
+          [ "$v" = "engine-auth ${ENGINE_AUTH_VERSION}" ] || { echo "::error::expected engine-auth ${ENGINE_AUTH_VERSION}, got: $v"; exit 1; }
+      - name: Forget the registry login
+        if: always() && steps.creds.outputs.ok == 'true'
+        run: rm -f "$RUNNER_TEMP/oras-auth.json"
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        if: steps.creds.outputs.ok == 'true'
         with:
           deno-version: ${{ env.DENO_VERSION }}
       - name: Start MongoDB
+        if: steps.creds.outputs.ok == 'true'
         run: |
           docker run -d --name mongo -p 127.0.0.1:27999:27017 mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
           until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1; do sleep 1; done
+      # Every integration file that starts engine-auth (tests/integration/_engine_auth_lab.ts); the rest run in the
+      # integration job. The tests gated on a newer engine-auth (engineAuthAtLeast) run here.
       - name: End-to-end tests
+        if: steps.creds.outputs.ok == 'true'
         working-directory: zenith-backend
         env:
           ZENITH_TEST_MONGO: mongodb://127.0.0.1:27999
-          ENGINE_AUTH_BIN: ${{ github.workspace }}/zutool/target/debug/engine-auth
-          ZUTOOL_LIB_DIR: ${{ github.workspace }}/zutool/target/debug
+          ENGINE_AUTH_BIN: ${{ runner.temp }}/engine-auth/bin/engine-auth
+          ZUTOOL_LIB_DIR: ${{ runner.temp }}/engine-auth/features
         run: |
           deno test --allow-all --no-check --unstable-kv --frozen tests/integration/engine-auth.test.ts \
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
-            tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts
+            tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
+            tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts
 
   cli:
     name: cli

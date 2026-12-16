@@ -23,9 +23,41 @@ export class AccountApiError extends Error {
   }
 }
 
+/**
+ * Zenith never accepts an anonymous account, whatever engine-auth's `anonymous.enabled` says (engine-auth 0.1.17+ can
+ * create them; every token of one carries `amr` with `anon`, and its account view `kind: "anonymous"`).
+ */
+export const ANONYMOUS_AMR = "anon";
+
+/** Whether an `amr` claim (or an engine-auth session's `amr`) marks an anonymous sign-in. */
+export function isAnonymousAmr(amr: unknown): boolean {
+  return Array.isArray(amr) && amr.some((x) => x === ANONYMOUS_AMR);
+}
+
+/** Whether an engine-auth account view is an anonymous account (`kind: "anonymous"`). */
+export function isAnonymousAccount(view: unknown): boolean {
+  return !!view && typeof view === "object" && (view as { kind?: unknown }).kind === "anonymous";
+}
+
+/** The refusal of an anonymous account that reached Zenith: `anonymous_account`, as engine-auth names it. */
+export function anonymousAccountError(): AccountApiError {
+  return new AccountApiError(
+    "anonymous_account",
+    "engine-auth answered with an anonymous account; Zenith does not accept them.",
+  );
+}
+
+/** `view`, or the refusal when it is an anonymous account. */
+export function acceptedView<T>(view: T): T {
+  if (isAnonymousAccount(view)) throw anonymousAccountError();
+  return view;
+}
+
 /** An account as engine-auth shows it (never a password hash). */
 export interface AccountView {
   id: string;
+  /** engine-auth 0.1.17+: `regular`, or `anonymous`, which Zenith refuses ({@link acceptedView}). */
+  kind?: string;
   email?: string | null;
   emailVerified?: boolean;
   username?: string | null;
@@ -289,24 +321,26 @@ export class AccountSocketClient
     }
   }
 
-  codeIssue(
+  async codeIssue(
     p: { email: string; purpose: "reset" | "verify"; code: string; ttlS?: number },
   ): Promise<{
     issued: boolean;
     user?: AccountView;
   }> {
-    return this.call<{ issued: boolean; user?: AccountView }>("account/code-issue", p);
+    const r = await this.call<{ issued: boolean; user?: AccountView }>("account/code-issue", p);
+    if (r?.user) acceptedView(r.user);
+    return r;
   }
-  codeRedeem(
+  async codeRedeem(
     p: { email: string; purpose: "reset" | "verify"; code: string; password?: string },
   ): Promise<AccountView> {
-    return this.call<AccountView>("account/code-redeem", p);
+    return acceptedView(await this.call<AccountView>("account/code-redeem", p));
   }
   /** engine-auth 0.1.5 answers `{user, currentChecked, keptSession, allSessionsRevoked, revokedSessions}`. */
   async setPassword(
     p: { userId: string; current: string; password: string; keepSid?: string },
   ): Promise<AccountView> {
-    return (await this.call<{ user: AccountView }>("account/set-password", p)).user;
+    return acceptedView((await this.call<{ user: AccountView }>("account/set-password", p)).user);
   }
   checkPassword(p: { userId: string; password: string }): Promise<{ ok: true }> {
     return this.call<{ ok: true }>("account/check-password", p);
@@ -329,8 +363,8 @@ export class AccountSocketClient
   importAccounts(users: ImportedAccount[]): Promise<AccountImportResult> {
     return this.call<AccountImportResult>("account/import", { users });
   }
-  accountView(p: { userId: string }): Promise<AccountView> {
-    return this.call<AccountView>("account/user", p);
+  async accountView(p: { userId: string }): Promise<AccountView> {
+    return acceptedView(await this.call<AccountView>("account/user", p));
   }
   checkUsername(p: { username: string }): Promise<UsernameCheck> {
     return this.call<UsernameCheck>("account/username-check", { username: p.username });
@@ -357,7 +391,7 @@ export class AccountSocketClient
     return this.call<EngineAuthStatus>("engine/status", {});
   }
   async update(p: { userId: string; email?: string; username?: string }): Promise<AccountView> {
-    return (await this.call<{ user: AccountView }>("account/update", p)).user;
+    return acceptedView((await this.call<{ user: AccountView }>("account/update", p)).user);
   }
 }
 
