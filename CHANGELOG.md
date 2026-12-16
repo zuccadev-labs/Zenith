@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.22] — 2026-12-16
+
+Also `zen` 0.4.23 (new projects depend on the engine `^0.3.22`).
+
 ### Added
 
 - fieldEncryption checks its keyring at boot with engine-vault's `keyring.check`
