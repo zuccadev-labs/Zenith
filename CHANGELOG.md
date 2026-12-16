@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.23] — 2026-12-16
+
+Also `zen` 0.4.24 (new projects depend on the engine `^0.3.23`).
+
 ### Added
 
 - `Zen.Permissions.declare([{ name, description }])` and `Zen.Permissions.list()`: cloud
