@@ -12,7 +12,11 @@
 import { assert, assertEquals, assertMatch, assertNotEquals } from "@std/assert";
 import { composeTraitDescriptors, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { UserManagementTrait } from "../../src/traits/auth/user.trait.ts";
-import { type AuthCrud, EngineAuthFacade } from "../../src/traits/auth/engine-auth.ts";
+import {
+  type AuthCrud,
+  EngineAuthFacade,
+  openVerifier,
+} from "../../src/traits/auth/engine-auth.ts";
 import { buildDynamicRouter } from "../../src/core/router.ts";
 import {
   createRequestHandler,
@@ -25,7 +29,7 @@ import {
 } from "../../src/adapters/database/mongo.adapter.ts";
 import { MongoClient } from "mongodb";
 import { ZenCloud } from "../../src/core/cloud.ts";
-import { AccountSocketClient } from "../../src/traits/auth/account-client.ts";
+import { AccountSocketClient, missingCapabilities } from "../../src/traits/auth/account-client.ts";
 import { DatabaseSync } from "node:sqlite";
 
 import { AUD, BIN, EngineAuth, engineAuthAtLeast, LIB_DIR, PASSWORD } from "./_engine_auth_lab.ts";
@@ -40,6 +44,8 @@ const ignoreBefore0114 = ignore || !engineAuthAtLeast("0.1.14");
 const ignoreBefore0116 = ignore || !engineAuthAtLeast("0.1.16");
 // The purge flow waits for engine-auth's sweep, which runs every 5 minutes: opt in with ENGINE_AUTH_PURGE_WAIT=1.
 const ignorePurgeWait = ignoreBefore0116 || Deno.env.get("ENGINE_AUTH_PURGE_WAIT") !== "1";
+// engine/status with features and capabilities (the auth facade split into auth_core and auth_* features).
+const ignoreBefore020 = ignore || !engineAuthAtLeast("0.2.0");
 const SESSION_KEY = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 // ─── A database with the semantics the facade relies on ─────────────────────
@@ -1163,6 +1169,90 @@ Deno.test({
     } finally {
       await ea.stop();
       await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "FFI verifier: auth_core answers when ZUTOOL_LIB_DIR has it, the auth facade when not; both verify a real token",
+  ignore,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start();
+    try {
+      const v = openVerifier(LIB_DIR);
+      const hasCore = await Deno.stat(`${LIB_DIR}/libzutool_auth_core.so`).then(
+        () => true,
+        () => false,
+      );
+      assertEquals(v.id, hasCore ? "auth_core" : "auth");
+      assertEquals(v.skipped.length, hasCore ? 0 : 1);
+
+      const r = await fetch(`${ea.url}/api/signup`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          clientId: "zenith",
+          email: "ffi@example.test",
+          password: PASSWORD,
+          audience: [AUD],
+        }),
+      });
+      const tokens = await r.json();
+      assertEquals(r.status, 201, tokens.error);
+      const jwks = await (await fetch(`${ea.url}/.well-known/jwks.json`)).json();
+      const ok = v.feature.call<Record<string, unknown>>("auth.verify", {
+        token: tokens.access_token,
+        jwks,
+        issuer: ea.url,
+        audience: AUD,
+      });
+      assertEquals(ok.refused, undefined, JSON.stringify(ok));
+      assert(typeof ok.sub === "string" && ok.sub.length > 0);
+      const bad = v.feature.call<Record<string, unknown>>("auth.verify", {
+        token: tokens.access_token,
+        jwks,
+        issuer: ea.url,
+        audience: "https://otro.example.test",
+      });
+      assert(bad.refused, "another audience is refused");
+      v.feature.close();
+    } finally {
+      await ea.stop();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "engine/status (0.2.0): features and capabilities, and what an app asks that engine-auth lacks",
+  ignore: ignoreBefore020,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const plain = await EngineAuth.start({}, { socket: true });
+    try {
+      const st = await new AccountSocketClient(plain.socket!).engineStatus();
+      assert(Array.isArray(st.features), JSON.stringify(st));
+      assert(st.features!.some((f) => f.id === "auth_core"), JSON.stringify(st.features));
+      assert(st.capabilities!.includes("tokens"), JSON.stringify(st.capabilities));
+      assert(!st.capabilities!.includes("totp"), "no mfa.totp in its config");
+      assertEquals(missingCapabilities({ mfa: { enabled: true } }, st).length, 1);
+      assertEquals(missingCapabilities({ provider: "corp-ldap" }, st).length, 1);
+    } finally {
+      await plain.stop();
+    }
+    const mfa = await EngineAuth.start({
+      mfa: { totp: true, providers: ["local"], issuerLabel: "Zenith test" },
+    }, { socket: true });
+    try {
+      const st = await new AccountSocketClient(mfa.socket!).engineStatus();
+      assert(st.capabilities!.includes("totp"), JSON.stringify(st.capabilities));
+      assertEquals(missingCapabilities({ mfa: { enabled: true } }, st), []);
+    } finally {
+      await mfa.stop();
     }
   },
 });

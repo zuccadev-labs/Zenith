@@ -1,11 +1,16 @@
 /**
- * The real engine-auth for Zenith's integration tests: its binary, its FFI library and a temporary
- * state directory. Needs ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR (see engine-auth.test.ts).
+ * The real engine-auth for Zenith's integration tests: its binary, its FFI libraries and a temporary
+ * state directory. Needs ENGINE_AUTH_BIN and ZUTOOL_LIB_DIR (see engine-auth.test.ts). ZUTOOL_LIB_DIR is also where
+ * Zenith's token verifier is loaded from; ENGINE_AUTH_LIB_DIR, when set, is where engine-auth's own libraries come
+ * from instead, so Zenith can be tested with the auth facade alone against an engine-auth 0.2.0, which needs
+ * auth_core and the other auth_* features.
  */
 import { assert } from "@std/assert";
 
 export const BIN = Deno.env.get("ENGINE_AUTH_BIN");
 export const LIB_DIR = Deno.env.get("ZUTOOL_LIB_DIR");
+/** Where engine-auth's own feature libraries come from (default: LIB_DIR). */
+export const ENGINE_LIB_DIR = Deno.env.get("ENGINE_AUTH_LIB_DIR") || LIB_DIR;
 export const AUD = "https://zenith.example.test";
 export const PASSWORD = "una frase larga y fácil";
 
@@ -55,7 +60,13 @@ export class EngineAuth {
   ): Promise<EngineAuth> {
     const dir = await Deno.makeTempDir({ prefix: "zenith-engine-auth-" });
     await Deno.mkdir(`${dir}/features`);
-    await Deno.copyFile(`${LIB_DIR}/libzutool_auth.so`, `${dir}/features/libzutool_auth.so`);
+    // Every auth library there: engine-auth 0.2.0 splits the facade into auth_core, auth_password, auth_totp,
+    // auth_ldap and auth_oidc; before, libzutool_auth was the only one.
+    for await (const e of Deno.readDir(ENGINE_LIB_DIR!)) {
+      if (/^libzutool_auth(_[a-z]+)?\.so$/.test(e.name)) {
+        await Deno.copyFile(`${ENGINE_LIB_DIR}/${e.name}`, `${dir}/features/${e.name}`);
+      }
+    }
     const built = await new Deno.Command(BIN!, {
       args: ["manifest", "build", `${dir}/features`],
       stdout: "null",

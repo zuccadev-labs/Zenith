@@ -57,7 +57,7 @@ una biblioteca nativa o una implementación en memoria.
 | Cómo corre el motor                       | Cómo se acopla                                                                                                                       | Ejemplo en Zenith                                                        |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | Servicio aparte (HTTP/gRPC)               | El trait llama a su API con `fetch` o el cliente gRPC, con la URL y las credenciales de `zen.config.ts`                              | engine-auth: login, refresco y revocación (`traits/auth/engine-auth.ts`) |
-| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/syncbin-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | Verificación local de JWT con `auth.verify` (`engine-auth.ts`)           |
+| Biblioteca nativa (`.so`/`.dll`/`.dylib`) | `openFeature("<feature>")` de `@zuccadev-labs/syncbin-ffi` carga la biblioteca de esa feature por FFI; el trait expone sus funciones | JWT con `auth.verify` de `auth_core` o `auth` (`engine-auth.ts`)         |
 | Dentro del proceso                        | El trait implementa la capacidad directamente                                                                                        | Caché LRU, cola de trabajos                                              |
 
 Reglas:

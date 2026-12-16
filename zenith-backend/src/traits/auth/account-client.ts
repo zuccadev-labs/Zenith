@@ -172,6 +172,74 @@ export interface PurgedApi {
 }
 
 /**
+ * What engine-auth's `engine/status` answers. engine-auth 0.2.0 adds `features` (the libraries it loaded) and
+ * `capabilities`: what its configuration turns on (`tokens`, `passwords`, `totp`, `ldap`, `oidc`).
+ */
+export interface EngineAuthStatus {
+  running?: boolean;
+  version?: string;
+  features?: { id: string; version: string }[];
+  capabilities?: string[];
+}
+
+/**
+ * What this app's `engineAuth` asks of engine-auth that its `engine/status` says it lacks: the MFA policy needs `totp`,
+ * a `provider` other than `local` needs `ldap`. Empty when nothing is missing, and for an engine-auth before 0.2.0,
+ * which does not report `capabilities`.
+ */
+export function missingCapabilities(
+  cfg: { mfa?: { enabled?: boolean }; provider?: string },
+  status: EngineAuthStatus,
+): string[] {
+  if (!Array.isArray(status?.capabilities)) return [];
+  const has = new Set(status.capabilities);
+  const out: string[] = [];
+  if (cfg.mfa?.enabled === true && !has.has("totp")) {
+    out.push("engineAuth.mfa is on but engine-auth offers no totp (turn on its `mfa.totp`)");
+  }
+  if (cfg.provider && cfg.provider !== "local" && !has.has("ldap")) {
+    out.push(
+      `engineAuth.provider is ${
+        JSON.stringify(cfg.provider)
+      } but engine-auth offers no ldap (configure that provider)`,
+    );
+  }
+  return out;
+}
+
+/**
+ * Reads `engine/status` once at boot and logs what engine-auth runs, and a warning for each thing this app's
+ * `engineAuth` asks that it lacks ({@link missingCapabilities}). Never throws: an engine-auth that does not answer yet
+ * is a warning, not a failed boot. Returns the warnings.
+ */
+export async function reportEngineAuthStatus(
+  api: { engineStatus(): Promise<EngineAuthStatus> },
+  cfg: { mfa?: { enabled?: boolean }; provider?: string },
+  log: { info: (m: string) => void; warn: (m: string) => void } = {
+    info: (m) => console.log(`[ZenithBoot] ${m}`),
+    warn: (m) => console.warn(`[ZenithBoot] ⚠️ ${m}`),
+  },
+): Promise<string[]> {
+  let status: EngineAuthStatus;
+  try {
+    status = await api.engineStatus();
+  } catch (e) {
+    log.warn(`engine-auth engine/status did not answer: ${e instanceof Error ? e.message : e}`);
+    return [];
+  }
+  if (Array.isArray(status?.features)) {
+    log.info(
+      `engine-auth ${status.version ?? "?"}: features ${
+        status.features.map((f) => `${f.id} ${f.version}`).join(", ")
+      }; capabilities ${(status.capabilities ?? []).join(", ")}`,
+    );
+  }
+  const missing = missingCapabilities(cfg, status);
+  for (const m of missing) log.warn(m);
+  return missing;
+}
+
+/**
  * {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`), the
  * {@link SessionsApi} of the session routes and the {@link PurgedApi} of the purge sync.
  */
@@ -284,6 +352,10 @@ export class AccountSocketClient
     return this.call<{ revoked: number }>("account/sessions-revoke", p);
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
+  /** engine-auth's `engine/status`: its version and, from 0.2.0, its `features` and `capabilities`. */
+  engineStatus(): Promise<EngineAuthStatus> {
+    return this.call<EngineAuthStatus>("engine/status", {});
+  }
   async update(p: { userId: string; email?: string; username?: string }): Promise<AccountView> {
     return (await this.call<{ user: AccountView }>("account/update", p)).user;
   }

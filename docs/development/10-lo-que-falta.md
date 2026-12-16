@@ -25,6 +25,10 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 - **Registrar solo con usuario y contraseña.** `POST /api/signup` de engine-auth exige `email` (con engine-auth
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
 - **Usuarios anónimos, `authData` y login social (OAuth)** de Parse.
+- **Dejar la fachada `auth`.** Zenith verifica los tokens con `auth_core` (engine-auth 0.2.0) y, si no está, con la
+  fachada `libzutool_auth`. Cuando syncbin retire la fachada, se quita ese segundo intento; hasta entonces un
+  despliegue con engine-auth anterior a la 0.2.0 sigue funcionando. Zenith no tiene una opción `installed` para
+  cargar el verificador desde el manifiesto de syncbin, como la tiene `fieldEncryption`: se carga de `libDir`.
 
 ## Probar contra servicios reales
 
