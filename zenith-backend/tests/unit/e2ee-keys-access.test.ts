@@ -143,3 +143,47 @@ Deno.test("e2ee: keys generated on the server before this design (no status) are
   });
   assertEquals((await call(user("u1"), "GET", "/e2ee/keys/old")).status, 404);
 });
+
+const b64url = (bytes: Uint8Array) => {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+Deno.test("e2ee: post-quantum keys (X-Wing, MLDSA65-Ed25519) are raw base64url of their exact size", async () => {
+  const xwing = b64url(crypto.getRandomValues(new Uint8Array(1216)));
+  assertEquals(await normalizePublicKey(xwing, "X-Wing"), xwing);
+  const composite = crypto.getRandomValues(new Uint8Array(1984));
+  assertEquals(await normalizePublicKey(b64url(composite), "MLDSA65-Ed25519"), b64url(composite));
+
+  const refused = [
+    [b64url(new Uint8Array(1215)), "X-Wing"], // one byte short
+    [b64url(new Uint8Array(1217)), "X-Wing"], // one byte long
+    [btoa("x".repeat(1216)), "X-Wing"], // standard base64 with padding is not base64url
+    [b64url(new Uint8Array(1216)), "MLDSA65-Ed25519"], // the size of another algorithm
+    [{ kty: "OKP" }, "X-Wing"], // no JWK for raw keys
+    [xwing, "toString"], // inherited names are not algorithms
+  ] as const;
+  for (const [input, alg] of refused) {
+    let code = 0;
+    try {
+      await normalizePublicKey(input, alg);
+    } catch (e) {
+      code = (e as { code?: number }).code ?? -1;
+    }
+    assertEquals(code, 142, `${alg} ${typeof input === "string" ? input.length : "object"}`);
+  }
+});
+
+Deno.test("e2ee: the route publishes an X-Wing key and serves it back unchanged", async () => {
+  const { call } = setup();
+  const xwing = b64url(crypto.getRandomValues(new Uint8Array(1216)));
+  const res = await call(user("u1"), "POST", "/e2ee/keys", {
+    publicKey: xwing,
+    algorithm: "X-Wing",
+  });
+  assertEquals(res.status, 201);
+  const got = await call(user("u2"), "GET", "/e2ee/keys/u1");
+  assertEquals(got.body.publicKey, xwing);
+  assertEquals(got.body.keys[0].algorithm, "X-Wing");
+});

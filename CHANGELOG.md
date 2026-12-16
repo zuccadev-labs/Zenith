@@ -10,6 +10,17 @@
 
 ### Added
 
+- E2EE key directory (`/e2ee/keys`): post-quantum public keys. `X-Wing` (X25519 +
+  ML-KEM-768, draft-connolly-cfrg-xwing-kem, 1216 bytes) for key agreement and
+  `MLDSA65-Ed25519` (the composite signature of RFC 10073, 1984 bytes). WebCrypto
+  cannot import them, so they travel raw in base64url without padding and are
+  checked by their exact size; the server still never receives a private part.
+- SDK (`zenith-client`): `ZenithE2EE.publishPostQuantumKey()` and
+  `getPeerPostQuantumKeys()`, for the keys syncbin's `kem` and `sign` WASM produce.
+  `getPeerKeys()` keeps returning only the keys WebCrypto imports.
+
+### Added
+
 - SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in Parse.
   - `persist: "local" | "session" | "memory"` in `Zenith.initialize`, and
     `Zenith.setPersistence()`, which moves the session across: a "keep me signed in"

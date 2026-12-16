@@ -32,6 +32,42 @@ export const E2EE_ALGORITHMS: Record<
   "Ed25519": { params: { name: "Ed25519" }, usages: ["verify"] },
 };
 
+/**
+ * Post-quantum keys a client may publish: no SPKI for them, so the raw key travels as base64url without padding and
+ * is checked by its exact size (syncbin's `kem` and `sign` features, same vectors in the SDK).
+ * - "X-Wing": X25519 + ML-KEM-768 (draft-connolly-cfrg-xwing-kem), for key agreement; 1216 bytes.
+ * - "MLDSA65-Ed25519": the composite signature of RFC 10073 (ML-DSA-65 + Ed25519); 1984 bytes.
+ */
+export const E2EE_RAW_ALGORITHMS: Record<string, { bytes: number }> = {
+  "X-Wing": { bytes: 1216 },
+  "MLDSA65-Ed25519": { bytes: 1984 },
+};
+
+/** Every algorithm the directory takes. */
+export const E2EE_ALGORITHM_NAMES = [
+  ...Object.keys(E2EE_ALGORITHMS),
+  ...Object.keys(E2EE_RAW_ALGORITHMS),
+];
+
+function fromB64url(s: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(s)) return null;
+  try {
+    const std = s.replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(
+      atob(std + "=".repeat((4 - (std.length % 4)) % 4)),
+      (c) => c.charCodeAt(0),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function toB64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /** JWK members that only a private (or symmetric) key has. */
 const PRIVATE_JWK_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "k", "oth"];
 const DEVICE_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -54,10 +90,24 @@ function fromB64(s: string): Uint8Array | null {
  * not a valid public key of that algorithm, or if it carries private material.
  */
 export async function normalizePublicKey(input: unknown, algorithm: string): Promise<string> {
-  const alg = E2EE_ALGORITHMS[algorithm];
+  const raw = Object.hasOwn(E2EE_RAW_ALGORITHMS, algorithm)
+    ? E2EE_RAW_ALGORITHMS[algorithm]
+    : undefined;
+  if (raw) {
+    const bytes = typeof input === "string" && input.length <= 4096
+      ? fromB64url(input.trim())
+      : null;
+    if (!bytes || bytes.length !== raw.bytes) {
+      throw ZenithErrors.validationFailed(
+        `publicKey must be a ${algorithm} public key: ${raw.bytes} bytes in base64url without padding.`,
+      );
+    }
+    return toB64url(bytes);
+  }
+  const alg = Object.hasOwn(E2EE_ALGORITHMS, algorithm) ? E2EE_ALGORITHMS[algorithm] : undefined;
   if (!alg) {
     throw ZenithErrors.validationFailed(
-      `algorithm must be one of ${Object.keys(E2EE_ALGORITHMS).join(", ")}.`,
+      `algorithm must be one of ${E2EE_ALGORITHM_NAMES.join(", ")}.`,
     );
   }
   let key: CryptoKey;
@@ -214,14 +264,14 @@ export const E2EEKeysTrait = createTraitDescriptor({
         _openapi: {
           summary: "Publica la clave pública de un dispositivo del usuario",
           description:
-            "Cuerpo: { publicKey: SPKI base64 | JWK, algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
+            "Cuerpo: { publicKey: SPKI base64 | JWK (o, para X-Wing y MLDSA65-Ed25519, la clave cruda en base64url sin relleno), algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
           tags: ["E2EE"],
         },
         handler: async (req: Request, ctx: any) => {
           try {
             const body = pickFields(await req.json(), {
               publicKey: { type: "json", maxBytes: 4096 },
-              algorithm: { type: "enum", values: Object.keys(E2EE_ALGORITHMS) },
+              algorithm: { type: "enum", values: E2EE_ALGORITHM_NAMES },
               deviceId: { type: "string", max: 64 },
               userId: { type: "string", max: 64 },
             }, ["publicKey", "algorithm"]);
