@@ -50,10 +50,13 @@
 
 ### Changed
 
-- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.2.3 (was 0.2.1) and the new
+- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.0 (was 0.2.1) and the new
   `tests/integration/engine-auth-identities.test.ts` (passkeys with a software authenticator,
-  social sign-in with local OIDC and oauth2 providers). The anonymous-account test runs on
-  0.1.17 to 0.2.2 only: engine-auth 0.2.3 removed anonymous accounts.
+  social sign-in with local OIDC and oauth2 providers). engine-auth 0.3.0 no longer ships the
+  `auth` facade (`libzutool_auth.so`): it is dropped from the pinned checksums and Zenith's
+  verifier runs on `auth_core` alone (the facade fallback stays in code). The
+  anonymous-account test runs on 0.1.17 to 0.2.2 only: engine-auth 0.2.3 removed anonymous
+  accounts.
 
 ## [0.3.20] — 2026-12-16
 

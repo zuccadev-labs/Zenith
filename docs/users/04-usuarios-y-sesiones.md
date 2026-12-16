@@ -34,7 +34,7 @@ export default {
 
 Zenith comprueba los tokens en local, contra las claves públicas de engine-auth (su JWKS) en caché, con la biblioteca
 `libzutool_auth_core` (la feature `auth_core`, que trae engine-auth 0.2.0). Si no la encuentra, usa
-`libzutool_auth`, la fachada `auth` de las versiones anteriores, que syncbin retirará más adelante. Las busca en
+`libzutool_auth`, la fachada `auth` de las versiones anteriores (engine-auth 0.3.0 ya no la trae). Las busca en
 `libDir`, luego en `$SYNCBIN_LIB_DIR` y luego en `$ZUTOOL_LIB_DIR`, y usa la primera cuya lista de operaciones tiene
 `auth.verify`. Al abrirla escribe una línea en el log con la que usa (`token verifier: auth_core 1.0.0`), y, si es la
 fachada, por qué no usó `auth_core`. La biblioteca se abre la primera vez que hay que comprobar un token, no al
@@ -1090,7 +1090,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
 ## Lo que no he comprobado
 
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
-  0.2.3 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
+  0.2.3 y 0.3.0 reales con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el perfil y los correos de GitHub. El canje de `code` (PKCE) de `oauth2` lo
   cubre una prueba unitaria; contra engine-auth real, no.
 - `Parse.User.logInWith` y `linkWith` del SDK de Parse: las pruebas mandan las peticiones que hacen, sin el SDK. La
@@ -1104,7 +1104,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   token anónimo y la vista de cuenta anónima en `/users/me` y en los flujos de cuenta, solo pruebas unitarias con un
   engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
-  bibliotecas y solo con la fachada, y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
+  bibliotecas y solo con la fachada (el CI, con engine-auth 0.3.0, ya solo prueba `auth_core`), y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
   unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
 
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
@@ -1127,7 +1127,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.2.3 en el CI).
+  engine-auth (0.3.0 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 

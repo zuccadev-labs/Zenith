@@ -18,16 +18,16 @@ Nada abierto. Lo que queda abajo no es un fallo del código de este repositorio:
 
 engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
-- **Passkeys (WebAuthn).** El MFA con TOTP funciona desde la 0.3.15 (`/account/mfa`, engine-auth 0.1.10); las
-  passkeys no existen ni en engine-auth ni en Zenith. Serían la forma de entrar sin contraseña.
-- **`ZenithUser.verifyEmail` y `ZenithUser.linkWith`** del SDK siguen marcados como obsoletos y rechazan al momento
-  con el código 108: verificar el correo va por `/account/verifyEmail`, y vincular cuentas no existe.
+- **`ZenithUser.verifyEmail(token)`** del SDK sigue marcado como obsoleto y rechaza al momento con el código 108:
+  verificar el correo va por `/account/verifyEmail`.
 - **Registrar solo con usuario y contraseña.** `POST /api/signup` de engine-auth exige `email` (con engine-auth
   0.1.1, sin él responde 422 «missing field `email`», y con `""`, 400 «Enter a valid e-mail address.»).
-- **Usuarios anónimos, `authData` y login social (OAuth)** de Parse.
-- **Dejar la fachada `auth`.** Zenith verifica los tokens con `auth_core` (engine-auth 0.2.0) y, si no está, con la
-  fachada `libzutool_auth`. Cuando syncbin retire la fachada, se quita ese segundo intento; hasta entonces un
-  despliegue con engine-auth anterior a la 0.2.0 sigue funcionando. Zenith no tiene una opción `installed` para
+- **Usuarios anónimos** de Parse (por diseño). El `authData` de proveedores y las llaves de acceso funcionan con
+  engine-auth 0.2.3 ([Usuarios y sesiones](../users/04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
+- **Quitar el intento con la fachada `auth`.** Zenith verifica los tokens con `auth_core` (engine-auth 0.2.0) y, si no
+  está, con la fachada `libzutool_auth`. engine-auth 0.3.0 ya no trae la fachada y el CI prueba solo con `auth_core`;
+  el segundo intento queda para despliegues con un engine-auth anterior a la 0.2.0, y se puede quitar cuando no
+  quede ninguno. Zenith no tiene una opción `installed` para
   cargar el verificador desde el manifiesto de syncbin, como la tiene `fieldEncryption`: se carga de `libDir`.
 
 ## Probar contra servicios reales
@@ -93,7 +93,7 @@ con lo que hay detrás en el código:
 - **Sin listar `/sessions`:** las sesiones están en engine-auth.
 - **Esquema GraphQL de Parse:** `/graphql` existe, pero con un esquema genérico, no el de Parse Server.
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
-  `authData`, usuarios anónimos y OAuth no existen.
+  no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
 
 ## Lo que la guía de uso no ha comprobado
 
