@@ -68,7 +68,7 @@ delega en engine-auth manteniendo la API de Parse Server.
   "clientId": "zenith",                      // cliente firstParty en engine-auth
   "audience": "https://api.example.com",     // aud que deben llevar los tokens
   "sessionKey": "<32 bytes en base64>",      // la misma en todas las instancias
-  "libDir": "/opt/zutool/lib",               // libzutool_auth (o $ZUTOOL_LIB_DIR)
+  "libDir": "/opt/zutool/lib",               // libzutool_auth_core o libzutool_auth (o $SYNCBIN_LIB_DIR)
   "provider": "local"                        // o el id de un proveedor LDAP
 }
 ```
@@ -89,10 +89,17 @@ El proceso necesita `--allow-ffi`.
 - Revocación: un logout llega a las demás instancias en 5 s como máximo. Una cuenta deshabilitada en engine-auth
   deja de funcionar al siguiente refresh, en 15 min como máximo.
 
+- La biblioteca del verificador cambia sin cambiar la decisión. engine-auth 0.2.0 parte la fachada `auth` en
+  features (`auth_core`, `auth_password`, `auth_totp`, `auth_ldap`, `auth_oidc`), y `auth_core` es la que responde
+  `auth.verify`. Zenith abre `libzutool_auth_core` primero y, si no está o no ofrece `auth.verify`, la fachada
+  `libzutool_auth`, que syncbin retirará cuando sus consumidores pasen a `auth_core`
+  ([Usuarios y sesiones](../../users/04-usuarios-y-sesiones.md)).
+
 ## Verificación
 
 `tests/integration/engine-auth.test.ts` usa el binario real de engine-auth y su librería FFI, y corre en memoria o
-sobre MongoDB (`ZENITH_TEST_MONGO`; probado con MongoDB 9.0.4).
+sobre MongoDB (`ZENITH_TEST_MONGO`; probado con MongoDB 9.0.4). Con engine-auth 0.2.0 pasa con `auth_core` y solo con
+la fachada `auth` (`ZUTOOL_LIB_DIR` sin `libzutool_auth_core.so` y `ENGINE_AUTH_LIB_DIR` con todas).
 
 ## Referencias
 

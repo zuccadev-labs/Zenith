@@ -62,7 +62,10 @@ export interface EngineAuthConfig {
   readonly audience: string;
   /** 32 random bytes, base64 or base64url: seals refresh tokens in `_Session`. Same on every instance. */
   readonly sessionKey: string;
-  /** Directory of `libzutool_auth` (default `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`). */
+  /**
+   * Directory of the token verifier: `libzutool_auth_core` (engine-auth 0.2.0+) or, without it, the `libzutool_auth`
+   * facade (default `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`).
+   */
   readonly libDir?: string;
   /** Password provider for `/login`: `local` (default) or the id of an LDAP provider. */
   readonly provider?: string;
@@ -352,12 +355,74 @@ function factorOf(body: Record<string, unknown>): { code: string } | { recoveryC
   );
 }
 
+// ─── The token verifier (FFI) ────────────────────────────────────────────────
+
+/**
+ * The features that answer `auth.verify`, in the order they are tried: `auth_core` (engine-auth 0.2.0+, tokens only),
+ * then the `auth` facade of every operation, which syncbin will retire once its consumers move to `auth_core`.
+ * syncbin-ffi tries the `syncbin_<id>_*` symbols of each library, then the older `zutool_<id>_*`.
+ */
+export const VERIFIER_FEATURES = ["auth_core", "auth"] as const;
+
+/** The verifier that loaded, and why the ones before it did not. */
+export interface LoadedVerifier {
+  readonly feature: Feature;
+  /** `auth_core` or `auth`. */
+  readonly id: string;
+  readonly version: string;
+  /** `{id, reason}` of each feature tried before this one. */
+  readonly skipped: { id: string; reason: string }[];
+}
+
+/**
+ * Opens the first of {@link VERIFIER_FEATURES} found in `libDir` (or `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`) whose
+ * `info()` lists `auth.verify`. Throws, naming each feature and why it was not used, when none does.
+ */
+export function openVerifier(
+  libDir?: string,
+  open: (id: string, o: { dir?: string }) => Feature = openFeature,
+): LoadedVerifier {
+  const skipped: { id: string; reason: string }[] = [];
+  for (const id of VERIFIER_FEATURES) {
+    let f: Feature;
+    try {
+      f = open(id, libDir ? { dir: libDir } : {});
+    } catch (e) {
+      skipped.push({ id, reason: e instanceof Error ? e.message : String(e) });
+      continue;
+    }
+    let version = "";
+    try {
+      const info = f.info();
+      version = info.version;
+      if (info.operations.some((o) => o.name === "auth.verify")) {
+        return { feature: f, id, version, skipped };
+      }
+      skipped.push({ id, reason: `${id} ${version} does not offer auth.verify` });
+    } catch (e) {
+      skipped.push({ id, reason: `info failed: ${e instanceof Error ? e.message : e}` });
+    }
+    f.close();
+  }
+  throw new Error(
+    `no token verifier (auth.verify): ${skipped.map((s) => `${s.id}: ${s.reason}`).join("; ")}`,
+  );
+}
+
+/** The one line logged when the verifier loads: which feature answers tokens. No token material. */
+export function verifierNotice(v: Pick<LoadedVerifier, "id" | "version" | "skipped">): string {
+  const line = `token verifier: ${v.id} ${v.version}`.trimEnd();
+  if (v.id === VERIFIER_FEATURES[0]) return line;
+  return `${line} (the facade syncbin will retire; engine-auth 0.2.0+ ships auth_core)` +
+    (v.skipped.length ? `; ${v.skipped.map((s) => `${s.id}: ${s.reason}`).join("; ")}` : "");
+}
+
 // ─── The facade ───────────────────────────────────────────────────────────────
 
 export interface FacadeOptions {
   /** Injected for tests; defaults to the global fetch. */
   readonly fetch?: typeof fetch;
-  /** Injected for tests; defaults to `openFeature("auth", {dir: libDir})`. */
+  /** Injected for tests; defaults to {@link openVerifier} on `libDir`. */
   readonly feature?: Pick<Feature, "call">;
   readonly log?: (msg: string) => void;
 }
@@ -1230,14 +1295,18 @@ export class EngineAuthFacade {
     };
   }
 
-  /** Opens libzutool_auth the first time a token must be verified. Throws (the caller refuses) when it cannot. */
+  /** Opens the verifier the first time a token must be verified. Throws (the caller refuses) when it cannot. */
   #verifier(): Pick<Feature, "call"> {
-    this.#ffi ??= openFeature("auth", this.#libDir ? { dir: this.#libDir } : {});
+    if (!this.#ffi) {
+      const v = openVerifier(this.#libDir);
+      this.#log(verifierNotice(v));
+      this.#ffi = v.feature;
+    }
     return this.#ffi;
   }
 
   /**
-   * Opens the verifier now: production calls it at boot so a missing `libzutool_auth` stops the server instead of
+   * Opens the verifier now: production calls it at boot so a missing verifier library stops the server instead of
    * turning every sign-in into a 503.
    */
   loadVerifier(): void {

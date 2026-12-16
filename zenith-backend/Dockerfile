@@ -3,8 +3,8 @@
 #   docker build -t zenith-backend zenith-backend/
 #   docker run -p 1337:1337 -e APP1_MASTER_KEY=… -e MONGO_URI=… zenith-backend
 #
-# The engine-auth facade loads libzutool through FFI: mount the libraries and point
-# `engineAuth.libDir` (or ZUTOOL_LIB_DIR) at them.
+# The engine-auth facade verifies tokens through FFI with libzutool_auth_core (engine-auth 0.2.0) or
+# the older libzutool_auth: mount the libraries and point `engineAuth.libDir` (or SYNCBIN_LIB_DIR) at them.
 
 # 1. Build — Debian (glibc), the same libc as the runtime image.
 FROM denoland/deno:2.9.9@sha256:e67caa938875cd44bfa65eb1eca61b5a3f8468da63180d0bdbec293523af3458 AS builder

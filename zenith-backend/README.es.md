@@ -39,8 +39,9 @@ Zen.Cloud.beforeSave("Todo", (req) => { if (!req.object.title) throw new Error("
 - MongoDB (el adaptador de base de datos por defecto). Sin `databaseURI` el motor se conecta a
   `mongodb://localhost:27614`.
 - Los usuarios y las sesiones vienen de engine-auth (`config.engineAuth`, ADR-012): un engine-auth en marcha y
-  la biblioteca nativa `libzutool_auth`, que el motor carga por FFI (`--allow-ffi`) desde `engineAuth.libDir` o
-  `$ZUTOOL_LIB_DIR` para verificar los access tokens. Sin `engineAuth` las rutas de usuario responden 503.
+  la biblioteca nativa `libzutool_auth_core` (engine-auth 0.2.0; si no, la fachada anterior `libzutool_auth`), que
+  el motor carga por FFI (`--allow-ffi`) desde `engineAuth.libDir`, `$SYNCBIN_LIB_DIR` o `$ZUTOOL_LIB_DIR` para
+  verificar los access tokens. Sin `engineAuth` las rutas de usuario responden 503.
 
 No he ejecutado el motor en Deno 2.4 propiamente; 2.9.8 es la versión que usa la CI.
 

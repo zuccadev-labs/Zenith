@@ -70,11 +70,14 @@ docker exec zenith-it-mongors mongosh --quiet --eval 'rs.initiate({_id:"rs0",mem
 # engine-auth y libzutool_auth.so, compilados en un clon de zutool (cargo build -p engine-auth -p zutool-auth),
 # que llega a la 0.1.10; o la versión firmada de registry.zucca.dev, instalada en un directorio temporal:
 #   SYNCBIN_HOME=$TMPDIR/sb SYNCBIN_ENGINES_DIR=$TMPDIR/engines syncbin engine install engine-auth \
-#     --from registry.zucca.dev/engines/engine-auth:0.1.16 --require-signature
+#     --from registry.zucca.dev/engines/engine-auth:0.2.0 --require-signature
 #   (con ~/.syncbin/trusted-keys copiado en $SYNCBIN_HOME; luego
 #   ENGINE_AUTH_BIN=$TMPDIR/engines/engine-auth/bin/engine-auth ZUTOOL_LIB_DIR=$TMPDIR/engines/engine-auth/features)
-# Las pruebas de las sesiones (0.1.13), de los nombres de usuario (0.1.14) y del modo de gracia (0.1.16) se omiten
-# con una versión anterior. ENGINE_AUTH_PURGE_WAIT=1 añade la que espera el barrido de engine-auth (unos 5 minutos).
+# Las pruebas de las sesiones (0.1.13), de los nombres de usuario (0.1.14), del modo de gracia (0.1.16) y de
+# engine/status (0.2.0) se omiten con una versión anterior. La 0.2.0 trae libzutool_auth_core.so y la fachada
+# libzutool_auth.so; el laboratorio copia a engine-auth todas las libzutool_auth*.so de ZUTOOL_LIB_DIR, o de
+# ENGINE_AUTH_LIB_DIR si existe. Para probar a Zenith solo con la fachada: ZUTOOL_LIB_DIR en una copia sin
+# libzutool_auth_core.so y ENGINE_AUTH_LIB_DIR en la carpeta completa (engine-auth 0.2.0 necesita auth_core). ENGINE_AUTH_PURGE_WAIT=1 añade la que espera el barrido de engine-auth (unos 5 minutos).
 export ENGINE_AUTH_BIN=<zutool>/target/debug/engine-auth ZUTOOL_LIB_DIR=<zutool>/target/debug
 export ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
 export ZENITH_TEST_MONGO_URI="mongodb://127.0.0.1:27999/?directConnection=true"

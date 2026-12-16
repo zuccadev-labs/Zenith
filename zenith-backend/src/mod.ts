@@ -66,7 +66,7 @@ import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bso
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
-import { AccountSocketClient } from "./traits/auth/account-client.ts";
+import { AccountSocketClient, reportEngineAuthStatus } from "./traits/auth/account-client.ts";
 import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
 import type { EmailAdapter } from "./adapters/email/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
@@ -720,7 +720,16 @@ export async function createZenithApp(
       if (config.engineAuth.mfa?.enabled === true) {
         console.log("[ZenithBoot] MFA policy on (engineAuth.mfa)");
       }
-      // The token verifier loads on first use; production opens it now so a missing libzutool_auth stops the boot.
+      // What engine-auth runs (engine/status; 0.2.0+ adds features and capabilities), and what this app asks of it
+      // that it lacks (MFA without totp, an LDAP provider without ldap). Warnings only; at most 2 s.
+      if (config.engineAuth.accountSocket) {
+        await reportEngineAuthStatus(
+          new AccountSocketClient(config.engineAuth.accountSocket, 2_000),
+          config.engineAuth,
+        );
+      }
+      // The token verifier (auth_core, else the auth facade) loads on first use; production opens it now so a
+      // missing library stops the boot.
       if (isProductionMode()) hm.loadVerifier?.();
       if (mail) {
         const app = ZenAppRegistry.get(config.appId) as { mailAdapter?: unknown } | undefined;

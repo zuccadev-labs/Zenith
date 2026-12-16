@@ -8,6 +8,25 @@
 
 ## Unreleased
 
+### Changed
+
+- The engine-auth token verifier opens `auth_core` (`libzutool_auth_core`, engine-auth 0.2.0)
+  first and falls back to the `auth` facade (`libzutool_auth`), which syncbin will retire,
+  when `auth_core` is absent or does not list `auth.verify`. Both are looked up in
+  `engineAuth.libDir`, then `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`, with syncbin-ffi's
+  `syncbin_*` then `zutool_*` symbols. One log line says which feature and version answers
+  tokens (and, for the facade, why `auth_core` was not used).
+
+### Added
+
+- With `engineAuth.accountSocket`, the boot reads engine-auth's `engine/status` once (2 s at
+  most) and logs its `features` and `capabilities` (engine-auth 0.2.0+). It warns when the
+  app asks for something that engine-auth does not offer: `engineAuth.mfa.enabled` without
+  `totp`, or a non-`local` `provider` without `ldap`. Warnings only; the boot goes on.
+- Integration lab: engine-auth gets every `libzutool_auth*.so` of `ZUTOOL_LIB_DIR`, or of
+  the new optional `ENGINE_AUTH_LIB_DIR`, so Zenith can be tested with the facade alone
+  against engine-auth 0.2.0.
+
 ## [0.3.19] — 2026-12-16
 
 Also `zen` 0.4.20 (new projects depend on the engine `^0.3.19`) and `zenith-client` 0.5.4.

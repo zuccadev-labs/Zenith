@@ -33,10 +33,19 @@ export default {
 ```
 
 Zenith comprueba los tokens en local, contra las claves públicas de engine-auth (su JWKS) en caché, con la biblioteca
-`libzutool_auth`. Si no está en `$SYNCBIN_LIB_DIR` (o en `$ZUTOOL_LIB_DIR`, que se sigue leyendo), indica su carpeta con `libDir`. La biblioteca se abre la primera vez
-que hay que comprobar un token, no al arrancar: un proyecto con `engineAuth` arranca sin ella. En producción
-(`--mode=production`) se abre al arrancar y, si falta, el servidor no arranca. Sin ella, un token `Bearer` se rechaza
-con 503 (código 100), nunca se da por bueno.
+`libzutool_auth_core` (la feature `auth_core`, que trae engine-auth 0.2.0). Si no la encuentra, usa
+`libzutool_auth`, la fachada `auth` de las versiones anteriores, que syncbin retirará más adelante. Las busca en
+`libDir`, luego en `$SYNCBIN_LIB_DIR` y luego en `$ZUTOOL_LIB_DIR`, y usa la primera cuya lista de operaciones tiene
+`auth.verify`. Al abrirla escribe una línea en el log con la que usa (`token verifier: auth_core 1.0.0`), y, si es la
+fachada, por qué no usó `auth_core`. La biblioteca se abre la primera vez que hay que comprobar un token, no al
+arrancar: un proyecto con `engineAuth` arranca sin ella. En producción (`--mode=production`) se abre al arrancar y, si
+falta, el servidor no arranca. Sin ella, un token `Bearer` se rechaza con 503 (código 100), nunca se da por bueno.
+
+Con `accountSocket`, Zenith pregunta al arrancar a engine-auth qué tiene (`engine/status`). Desde la 0.2.0 la
+respuesta trae sus `features` y sus `capabilities` (`tokens`, `passwords`, `totp`, `ldap`, `oidc`), y Zenith las
+escribe en el log. Si la app pide algo que ese engine-auth no ofrece, lo avisa: `engineAuth.mfa.enabled` sin `totp`
+(falta `mfa.totp` en la configuración de engine-auth) o un `provider` que no es `local` sin `ldap`. Es un aviso: el
+servidor arranca igual, y si engine-auth no responde en 2 s también lo avisa y sigue.
 
 :::note[¿Por qué engine-auth?]
 
@@ -811,13 +820,13 @@ Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-segur
 
 ## Problemas frecuentes
 
-| Síntoma                            | Causa                                 | Solución                                                     |
-| ---------------------------------- | ------------------------------------- | ------------------------------------------------------------ |
-| 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts` | Configurarlo y reiniciar                                     |
-| 405 en `/login`                    | Se mandó con `GET`                    | `POST` con las credenciales en el cuerpo                     |
-| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP  | Esperar un minuto; en pruebas, abajo                         |
-| 400 con código 204 al registrar    | Falta `email`                         | Mandarlo                                                     |
-| 503, código 100, con un `Bearer`   | Falta `libzutool_auth`                | `SYNCBIN_LIB_DIR` (o `ZUTOOL_LIB_DIR`) o `engineAuth.libDir` |
+| Síntoma                            | Causa                                            | Solución                                                     |
+| ---------------------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| 503 en `/users` o `/login`         | Falta `engineAuth` en `zen.config.ts`            | Configurarlo y reiniciar                                     |
+| 405 en `/login`                    | Se mandó con `GET`                               | `POST` con las credenciales en el cuerpo                     |
+| 429 en `/login` o en `POST /users` | Más de 10 intentos por minuto por IP             | Esperar un minuto; en pruebas, abajo                         |
+| 400 con código 204 al registrar    | Falta `email`                                    | Mandarlo                                                     |
+| 503, código 100, con un `Bearer`   | Falta `libzutool_auth_core` (o `libzutool_auth`) | `SYNCBIN_LIB_DIR` (o `ZUTOOL_LIB_DIR`) o `engineAuth.libDir` |
 
 ### El límite de registros en pruebas
 
@@ -848,10 +857,14 @@ en producción. Hay dos formas:
   una opción del código, no de `zen.config.ts`: un servidor arrancado con `zen dev` o en producción siempre usa el
   engine-auth y la biblioteca reales.
 
-Sin `libzutool_auth`, un proyecto con `engineAuth` ya arranca (la biblioteca se abre la primera vez que hace falta),
+Sin `libzutool_auth_core` ni `libzutool_auth`, un proyecto con `engineAuth` ya arranca (la biblioteca se abre la primera vez que hace falta),
 así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
+
+- `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
+  bibliotecas y solo con la fachada, y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
+  unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
 
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
   Zenith y la base en memoria o en MongoDB: listar, cerrar una, cerrar las demás y las rutas de la master key. Que un

@@ -39,8 +39,9 @@ Zen.Cloud.beforeSave("Todo", (req) => { if (!req.object.title) throw new Error("
 - MongoDB (the default database adapter). Without `databaseURI` the engine connects to
   `mongodb://localhost:27614`.
 - Users and sessions come from engine-auth (`config.engineAuth`, ADR-012): a running engine-auth, and the
-  native library `libzutool_auth`, which the engine loads through FFI (`--allow-ffi`) from
-  `engineAuth.libDir` or `$ZUTOOL_LIB_DIR` to verify access tokens. Without `engineAuth` the user routes
+  native library `libzutool_auth_core` (engine-auth 0.2.0; else the older `libzutool_auth` facade), which the
+  engine loads through FFI (`--allow-ffi`) from `engineAuth.libDir`, `$SYNCBIN_LIB_DIR` or `$ZUTOOL_LIB_DIR` to
+  verify access tokens. Without `engineAuth` the user routes
   answer 503.
 
 I have not run the engine on Deno 2.4 itself; 2.9.8 is the version CI uses.
