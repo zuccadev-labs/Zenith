@@ -5,7 +5,7 @@ export { RESTController } from "./rest/RESTController.js";
 export type { RequestOptions } from "./rest/RESTController.js";
 export type { ZenithConfig, ZenithContext } from "./types/ZenithConfig.js";
 export { ZenithStorage, WebStorageAdapter, MemoryStorageAdapter, CookieStorageAdapter } from "./core/StorageController.js";
-export type { StorageController } from "./core/StorageController.js";
+export type { StorageController, ZenithPersistence } from "./core/StorageController.js";
 
 // ─── Data Objects ─────────────────────────────────────────────────────────────
 export { ZenithObject } from "./objects/ZenithObject.js";
@@ -20,6 +20,7 @@ export type {
   ZenithPasskey,
   ZenithPasskeyAssertion,
   ZenithPasskeyOptions,
+  ZenithCurrentSession,
   ZenithSessionInfo,
   ZenithSocialIdentity,
 } from "./objects/ZenithUser.js";

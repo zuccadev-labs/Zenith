@@ -6,7 +6,7 @@
  * - useSyncExternalStore: concurrent-safe, no tearing in React 18 Concurrent Mode
  * - Single network request per app lifetime (not per component mount)
  * - All components share the SAME user object — no de-sync
- * - Cross-tab logout sync via storage events
+ * - Cross-tab sign-in/sign-out sync (BroadcastChannel), sign-out on a 209 or at expiresAt
  * - ZenithProvider integration calls init() exactly once
  */
 
@@ -30,6 +30,13 @@ export function useZenithUser() {
     () => true,
   );
 
+  // When the session expires (from /sessions/me); null while unknown or signed out. The store signs out then.
+  const expiresAt = useSyncExternalStore(
+    useCallback((cb) => userStore.subscribe(cb), []),
+    userStore.getExpiresAt,
+    () => null,
+  );
+
   // userStore.init() is called by ZenithProvider — no need to call here.
 
   // ── Actions ────────────────────────────────────────────────────────────────
@@ -50,5 +57,5 @@ export function useZenithUser() {
     userStore.setUser(u);
   }, []);
 
-  return { user, loading, logOut, setUser };
+  return { user, loading, expiresAt, logOut, setUser };
 }

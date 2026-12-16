@@ -65,6 +65,10 @@ export class RESTController {
     const config = Zenith.getConfig();
     const url = `${config.serverURL}${path.startsWith("/") ? path : `/${path}`}`;
     const headers = RESTController.headers(options);
+    // The stored session went with this request (not one passed for this call, not the master key).
+    const storedToken = !options.sessionToken && !(options.useMasterKey && config.masterKey)
+      ? Zenith.sessionToken
+      : undefined;
 
     const fetchOptions: RequestInit = {
       method,
@@ -100,6 +104,11 @@ export class RESTController {
       if (result && typeof result === "object" && !Array.isArray(result)) {
         const { code: _c, error: _e, message: _m, ...rest } = result;
         data = rest;
+      }
+      // 209: the server no longer knows this session (signed out elsewhere, revoked, expired). Drop it here and in
+      // every tab, unless another sign-in replaced it while the request was in flight.
+      if (code === 209 && storedToken && Zenith.sessionToken === storedToken) {
+        await Zenith.endSession("invalid");
       }
       throw new ZenithError(code, error, data);
     }

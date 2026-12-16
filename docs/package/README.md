@@ -15,7 +15,7 @@ procedencia. Un proyecto, como el backend de producción, depende de la versión
 | ------------------------------ | ------- | -------- | ----------------- | ----------------------- |
 | `@zuccadev-labs/zenith`        | 0.3.24  | JSR      | `zenith-backend/` | `zenith-v*`             |
 | `@zuccadev-labs/zenith-cli`    | 0.4.25  | JSR      | `zenith-cli/`     | `zenith-cli-v*`         |
-| `@zuccadev-labs/zenith-client` | 0.5.5   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
+| `@zuccadev-labs/zenith-client` | 0.5.6   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
 | `@zuccadev-labs/create-zenith` | 0.1.1   | npm      | `create-zenith/`  | `create-zenith-v*`      |
 
 Todas salieron el 2026-11-19. Ese día, antes de las de la tabla, también se publicaron `@zuccadev-labs/zenith` 0.1.0

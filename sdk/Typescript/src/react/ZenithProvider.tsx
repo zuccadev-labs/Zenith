@@ -41,8 +41,10 @@ export const ZenithProvider: React.FC<{
   javascriptKey?: string;
   clientKey?: string;
   restApiKey?: string;
+  /** Where the session is kept: "local" (default), "session" (this tab) or "memory". See ZenithConfig.persist. */
+  persist?: ZenithConfig["persist"];
   children: React.ReactNode;
-}> = ({ appId, serverURL, masterKey, javascriptKey, clientKey, restApiKey, children }) => {
+}> = ({ appId, serverURL, masterKey, javascriptKey, clientKey, restApiKey, persist, children }) => {
 
   // ── Phase 1: Synchronous SDK config init ────────────────────────────────
   // useRef ensures this runs exactly once per component instance,
@@ -56,7 +58,7 @@ export const ZenithProvider: React.FC<{
     sdkRef.current.initialized = true;
     // Zenith.initialize() is idempotent — safe to call in render.
     // It only sets config properties and reads localStorage; no network calls.
-    Zenith.initialize({ appId, serverURL, masterKey, javascriptKey, clientKey, restApiKey });
+    Zenith.initialize({ appId, serverURL, masterKey, javascriptKey, clientKey, restApiKey, ...(persist ? { persist } : {}) });
     sdkRef.current.config = Zenith.getConfig();
   }
 

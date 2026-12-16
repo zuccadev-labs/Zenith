@@ -10,6 +10,13 @@ export interface ZenithConfig {
    * Change it later with `Zenith.setTenant()`, or per call with `{ tenantId }`.
    */
   tenantId?: string;
+  /**
+   * EN: Where the session (token and current user) is kept. "local" (default in a browser): between visits, until it
+   * expires or signs out. "session": this tab only, gone when it closes (a "keep me signed in" left unticked).
+   * "memory": nowhere, gone on reload. Change it later with `Zenith.setPersistence()`. Ignored after
+   * `ZenithStorage.setController()`.
+   */
+  persist?: "local" | "session" | "memory";
 }
 
 export interface ZenithContext {

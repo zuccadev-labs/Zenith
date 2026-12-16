@@ -234,6 +234,58 @@ curl http://localhost:1337/users/me \
 cargar la página vale `null` hasta que `currentAsync()` lee el almacenamiento. En React tienes `useZenithUser`, de
 `@zuccadev-labs/zenith-client/react`.
 
+### El usuario actual en el navegador
+
+El SDK guarda el token y el usuario actual, como el de Parse, y los mantiene al día solo:
+
+- **Dónde se guarda.** `persist` en `Zenith.initialize` elige el almacenamiento:
+  - `"local"`, el valor por defecto, guarda la sesión entre visitas hasta que caduca o se cierra;
+  - `"session"` la guarda solo en esa pestaña y se pierde al cerrarla;
+  - `"memory"` no la guarda: se pierde al recargar.
+
+  `Zenith.setPersistence()` cambia de almacenamiento y se lleva la sesión: sirve para una casilla «Mantener la sesión
+  iniciada».
+- **Un 209 cierra la sesión.** Si el servidor responde 209 a cualquier petición, el SDK borra el token y el usuario
+  guardados y avisa a las demás pestañas. Lo mismo hace LiveQuery con el 209 de su conexión. Un 209 de un token que
+  pasaste a esa llamada, o de uno que otro inicio de sesión ya sustituyó, no cierra nada.
+- **Caducidad.** `ZenithUser.currentSession()` lee `GET /sessions/me` y devuelve `expiresAt` como `Date`, sin el token.
+- **Varias pestañas.** Las pestañas de la misma app se avisan por `BroadcastChannel` al entrar o salir; donde no lo hay,
+  por el evento `storage`. El mensaje no lleva el token: cada pestaña vuelve a leer su almacenamiento.
+- **Sin conexión.** `fetchCurrent()` solo devuelve `null` cuando el servidor da la sesión por terminada (209). Si falla
+  la red, lanza el error y conserva la sesión.
+
+`Zenith.onSessionChange(fn)` avisa de cada cambio con su motivo:
+
+| Motivo    | Qué pasó                                   |
+| --------- | ------------------------------------------ |
+| `signin`  | Se inició sesión en esta pestaña           |
+| `signout` | Se cerró la sesión en esta pestaña         |
+| `invalid` | El servidor respondió 209                  |
+| `expired` | Pasó `expiresAt`                           |
+| `remote`  | Otra pestaña de la misma app entró o salió |
+
+```ts title="SDK"
+Zenith.initialize({ appId: "miapp", serverURL, persist: "session" });
+
+// «Mantener la sesión iniciada»: elegir antes de entrar.
+await Zenith.setPersistence(keepSignedIn ? "local" : "session");
+await ZenithUser.logIn(username, password);
+
+const session = await ZenithUser.currentSession(); // {expiresAt, restricted, mfa, …} o null
+const stop = Zenith.onSessionChange((reason) => console.log("sesión:", reason));
+```
+
+En React, `ZenithProvider` acepta `persist`, y `useZenithUser()` devuelve `{user, loading, expiresAt, logOut, setUser}`.
+Al cargar, el hook muestra el usuario guardado. Luego lo comprueba con `/users/me` y `/sessions/me`, y cierra la sesión
+en todas las pestañas cuando pasa `expiresAt`.
+
+:::caution
+
+Con `"local"`, el token queda en `localStorage`, al alcance de cualquier script de la página, como en el SDK de Parse.
+Una política CSP estricta es lo que lo protege de un XSS. `"session"` acorta cuánto vive, pero no cambia esto.
+
+:::
+
 ## Cerrar sesión
 
 ```ts title="SDK"
