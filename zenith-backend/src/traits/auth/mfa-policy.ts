@@ -7,7 +7,8 @@
  * has no `mfa`, or a bearer token whose `amr` lacks `otp`/`mfa`) is **restricted**: it reaches only
  *
  * - its own session: `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`, and signing in again
- *   (`POST /login`, `POST /login/mfa`);
+ *   (`POST /login`, `POST /login/mfa` and its passkey options, `POST /login/passkey…`, and `POST /users`, which
+ *   also signs in with `authData`);
  * - the set-up of the second factor: `GET /account/mfa`, `POST /account/mfa/totp/enroll`,
  *   `POST /account/mfa/totp/confirm`, `POST /account/mfa/recovery`.
  *
@@ -38,6 +39,10 @@ export const MFA_SETUP_ROUTES: ReadonlySet<string> = new Set([
   "GET /health",
   "POST /login",
   "POST /login/mfa",
+  "POST /login/mfa/webauthn/options",
+  "POST /login/passkey/options",
+  "POST /login/passkey",
+  "POST /users",
   "GET /account/mfa",
   "POST /account/mfa/totp/enroll",
   "POST /account/mfa/totp/confirm",

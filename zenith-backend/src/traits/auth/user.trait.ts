@@ -20,6 +20,12 @@ import { AccountLookup, type AccountLookupOptions } from "./account-lookup.ts";
 import { forgetAccount, type ForgetDeps, PurgeSync, type PurgeSyncOptions } from "./purge-sync.ts";
 import { sessionScopeGate, sharedFunctionList } from "./session-scope.ts";
 import { MfaPolicy, mfaPolicyGate } from "./mfa-policy.ts";
+import {
+  AccountIdentities,
+  type AccountIdentitiesOptions,
+  socialProviderList,
+} from "./account-identities.ts";
+import { ZenithError } from "../../core/errors.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -60,6 +66,8 @@ export const UserManagementTrait = createTraitDescriptor({
     let handoff: SessionHandoff | null = null;
     let sessions: AccountSessions | null = null;
     let lookup: AccountLookup | null = null;
+    /** Social sign-in and passkeys (`engineAuth.social`, `engineAuth.passkeys`); off until configured. */
+    let identities: AccountIdentities | null = null;
     /** Functions every session limited to a micro-app may call (`engineAuth.scopedSessionFunctions`). */
     let sharedFunctions: ReadonlySet<string> = new Set();
     /** Who must sign in with a second factor (`engineAuth.mfa`, mfa-policy.ts); off until configured. */
@@ -70,9 +78,38 @@ export const UserManagementTrait = createTraitDescriptor({
       return facade;
     };
 
+    /**
+     * Whether the session `sessionToken` may apply `authData` to the profile `objectId`: social sign-in on (else 252),
+     * the session's own profile (else 404), a recent sign-in when it links (`engineAuth.reauthWindowSeconds`, else
+     * 403/210), and an `authData` engine-auth would take. Changes nothing.
+     */
+    const checkAuthData = async (sessionToken: string, objectId: string, authData: unknown) => {
+      if (!identities?.socialEnabled) {
+        throw new ParseError(
+          P.UNSUPPORTED_SERVICE,
+          "This authentication method is unsupported.",
+          400,
+        );
+      }
+      const me = await current().sessionUser(sessionToken);
+      if (me.userId !== objectId) {
+        throw new ParseError(P.OBJECT_NOT_FOUND, "Object not found.", 404);
+      }
+      await identities.planAuthData(authData);
+      // Linking adds a way in: it needs a recent sign-in; unlinking does not.
+      const links = Object.values(authData as Record<string, unknown>).some((v) => v !== null);
+      if (links) await current().sessionUser(sessionToken, { recent: true });
+      return identities;
+    };
+
     const manager = {
       /** Wires engine-auth. Throws on a bad configuration so the server never starts half-secure. */
       configure: (cfg: EngineAuthConfig, opts: FacadeOptions = {}) => {
+        // `engineAuth.social`: a bad value throws here, so the boot stops.
+        socialProviderList(cfg.social);
+        if (cfg.passkeys !== undefined && typeof cfg.passkeys !== "boolean") {
+          throw new Error("engineAuth.passkeys must be true or false.");
+        }
         const next = new EngineAuthFacade(cfg, caps["database-crud"] as AuthCrud, opts);
         // `engineAuth.mfa`: a bad value throws here, so the boot stops.
         const policy = new MfaPolicy(
@@ -134,6 +171,49 @@ export const UserManagementTrait = createTraitDescriptor({
         const next = new AccountLookup(opts);
         current().setAccountHint((userId) => next.accountHint(userId));
         lookup = next;
+      },
+      /**
+       * Wires social sign-in and passkeys (after `configure`) to engine-auth's account socket (0.2.3): `social` are the
+       * `engineAuth.social.providers`, `passkeys` is `engineAuth.passkeys`. Without it `/account/socials`,
+       * `/account/passkeys…` and `/login/passkey…` answer 501, and `authData` is refused (252).
+       */
+      configureIdentities: (opts: AccountIdentitiesOptions) => {
+        current();
+        identities = new AccountIdentities({
+          ...opts,
+          // The account e-mails (configureAccount), when on: a notice after a provider or a passkey is added.
+          notify: opts.notify ??
+            (async (userId, what) => {
+              await account?.notifyNewWayIn(userId, what);
+            }),
+        });
+      },
+      isIdentitiesConfigured: () => identities !== null,
+      /**
+       * `PUT /users/:objectId` with `authData` (crud.trait.ts): links or unlinks providers of the caller's own account.
+       * Only a full Parse session of that same user (`sessionUser` refuses bearers and app-scoped sessions); a profile
+       * of anyone else is 404. Throws `ZenithError` with Parse's code.
+       */
+      linkAuthData: async (sessionToken: string, objectId: string, authData: unknown) => {
+        try {
+          const ids = await checkAuthData(sessionToken, objectId, authData);
+          await ids.applyAuthData(objectId, authData);
+        } catch (e) {
+          if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
+          throw e;
+        }
+      },
+      /**
+       * What {@link linkAuthData} checks, without changing anything: the CRUD calls it before writing the profile, so a
+       * write whose `authData` would be refused saves nothing.
+       */
+      checkAuthData: async (sessionToken: string, objectId: string, authData: unknown) => {
+        try {
+          await checkAuthData(sessionToken, objectId, authData);
+        } catch (e) {
+          if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
+          throw e;
+        }
       },
       /**
        * Wires the purge sync (after `configure`): polls engine-auth's `account/purged-since` (0.1.15+) and deletes
@@ -206,7 +286,14 @@ export const UserManagementTrait = createTraitDescriptor({
       },
     };
 
-    const routes = userRoutes(current, () => account, () => handoff, () => sessions, () => lookup)
+    const routes = userRoutes(
+      current,
+      () => account,
+      () => handoff,
+      () => sessions,
+      () => lookup,
+      () => identities,
+    )
       .map((r) => ({
         ...r,
         handler: (req: Request, ctx: any) =>

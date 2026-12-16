@@ -7,6 +7,55 @@ import { validateUsername } from "../core/username.js";
 /** The second factor of a step that needs one: the authenticator's `code` or a `recoveryCode`. */
 export type ZenithMfaFactor = { code: string; recoveryCode?: never } | { recoveryCode: string; code?: never };
 
+/**
+ * A passkey's answer to a ceremony: what `navigator.credentials.create()` or `.get()` returned, as JSON
+ * (`PublicKeyCredential.toJSON()`, or the same fields base64url-encoded), with the ceremony the options came with.
+ */
+export interface ZenithPasskeyAssertion {
+  /** The `ceremony` of the options the server gave. Single use, a few minutes. */
+  ceremony: string;
+  /** The credential as JSON: `id`, `rawId`, `type` and `response`. */
+  response: Record<string, any>;
+}
+
+/** The second factor of a sign-in (`logInWithMfa`): a code, a recovery code or a passkey (`mfaPasskeyOptions`). */
+export type ZenithMfaLoginFactor = ZenithMfaFactor | { webauthn: ZenithPasskeyAssertion; code?: never; recoveryCode?: never };
+
+/** Options for `navigator.credentials.create()` or `.get()`, with the ceremony to send back. */
+export interface ZenithPasskeyOptions {
+  ceremony: string;
+  /** WebAuthn's options, binary fields in base64url (`PublicKeyCredential.parseCreationOptionsFromJSON()`…). */
+  options: Record<string, any>;
+}
+
+/** One passkey of the signed-in user (`ZenithUser.passkeys()`). */
+export interface ZenithPasskey {
+  /** Pass it to {@link ZenithUser.renamePasskey} and {@link ZenithUser.deletePasskey}. */
+  id: string;
+  credentialId: string;
+  name: string;
+  aaguid?: string;
+  transports?: string[];
+  backupEligible?: boolean;
+  backupState?: boolean;
+  /** ISO 8601. */
+  createdAt: string | null;
+  lastUsedAt: { __type: "Date"; iso: string } | null;
+}
+
+/** One sign-in provider linked to the signed-in user (`ZenithUser.socials()`). */
+export interface ZenithSocialIdentity {
+  /** The `authData` key: `google`, `apple`, `github`… */
+  provider: string;
+  /** The provider's user id (Parse's `authData.<provider>.id`). */
+  id: string;
+  email: string | null;
+  /** Linked by the user (`true`) or brought by an import or a first sign-in (`false`). */
+  linked: boolean;
+  /** ISO 8601. */
+  createdAt: string | null;
+}
+
 /** `ZenithUser.mfaStatus()`. */
 export interface ZenithMfaStatus {
   /** The server offers two-factor sign-in to this account. */
@@ -133,9 +182,27 @@ export class ZenithUser extends ZenithObject {
    */
   public static async logIn(username: string, password: string): Promise<ZenithUser> {
     // POST: the server answers 405 to GET /login, and credentials must not travel in a URL.
+    return await ZenithUser._signIn("/login", { username, password });
+  }
+
+  /**
+   * Signs in, or signs up, with a provider the server takes (Parse's `logInWith`): `POST /users` with
+   * `authData: {[provider]: authData}`. `authData` is the provider's proof, as Parse names it: Google
+   * `{id, id_token, nonce}`, Apple `{id, token, nonce}`, GitHub `{id, code, redirect_uri, code_verifier}` (the OAuth
+   * authorization code; access tokens are refused). The server checks it with the
+   * provider (through engine-auth) and returns the user; `created` is `true` for a new account. An account with
+   * two-factor sign-in throws {@link ZenithMfaRequiredError}, finished with {@link ZenithUser.logInWithMfa}.
+   * A provider the server does not take is code 252; a proof the provider refuses, code 101.
+   */
+  public static async logInWith(provider: string, authData: Record<string, any>): Promise<ZenithUser> {
+    return await ZenithUser._signIn("/users", { authData: { [provider]: authData } });
+  }
+
+  /** `POST` a sign-in, keeping the user as the current one; a second factor owed throws ZenithMfaRequiredError. */
+  private static async _signIn(path: string, body: Record<string, any>): Promise<ZenithUser> {
     let res: any;
     try {
-      res = await RESTController.request("POST", "/login", { username, password });
+      res = await RESTController.request("POST", path, body);
     } catch (e) {
       // An account with two-factor sign-in: the server waits for the second step (logInWithMfa).
       if (e instanceof ZenithError && e.code === ZenithErrorCode.MFA_REQUIRED && typeof e.data?.mfaToken === "string") {
@@ -150,15 +217,94 @@ export class ZenithUser extends ZenithObject {
 
   /**
    * The second step of a sign-in that threw {@link ZenithMfaRequiredError} (`POST /login/mfa`): its `mfaToken` and
-   * the authenticator's `code` or a `recoveryCode`. Returns the signed-in user, kept as the current user like
-   * {@link ZenithUser.logIn}. A wrong code rejects with code 210 (try again with the same token); an expired or spent
-   * token, or 5 wrong codes, with code 101 (start again with `logIn`).
+   * the authenticator's `code`, a `recoveryCode` or a passkey (`{webauthn}`, after {@link ZenithUser.mfaPasskeyOptions}
+   * when `methods` has `webauthn`). Returns the signed-in user, kept as the current user like {@link ZenithUser.logIn}.
+   * A wrong code rejects with code 210 (try again with the same token); an expired or spent token, or 5 wrong codes,
+   * with code 101 (start again with `logIn`).
    */
-  public static async logInWithMfa(mfaToken: string, factor: ZenithMfaFactor): Promise<ZenithUser> {
-    const res = await RESTController.request("POST", "/login/mfa", { mfaToken, ...ZenithUser._factor(factor) });
+  public static async logInWithMfa(mfaToken: string, factor: ZenithMfaLoginFactor): Promise<ZenithUser> {
+    const proof = factor && "webauthn" in factor && factor.webauthn
+      ? { webauthn: ZenithUser._assertion(factor.webauthn) }
+      : ZenithUser._factor(factor as ZenithMfaFactor);
+    const res = await RESTController.request("POST", "/login/mfa", { mfaToken, ...proof });
     const user = new ZenithUser(res);
     await user._saveCurrentUser();
     return user;
+  }
+
+  // ─── Passkeys ─────────────────────────────────────────────────────────────
+  //
+  // Sign-in without a password: passkeyLoginOptions() → navigator.credentials.get({publicKey: options}) →
+  // logInWithPasskey({ceremony, response}). A passkey as the second step: logIn() throws ZenithMfaRequiredError with
+  // `webauthn` in `methods` → mfaPasskeyOptions(mfaToken) → navigator.credentials.get() → logInWithMfa(mfaToken,
+  // {webauthn: {ceremony, response}}). Adding one (signed in): passkeyRegisterOptions() →
+  // navigator.credentials.create({publicKey: options}) → registerPasskey({ceremony, response}, name). The server
+  // answers 501 when it has no passkeys configured.
+
+  /**
+   * Options for a passkey sign-in (`POST /login/passkey/options`). They name no account: the browser offers the
+   * passkeys it has for the site.
+   */
+  public static async passkeyLoginOptions(): Promise<ZenithPasskeyOptions> {
+    return await RESTController.request("POST", "/login/passkey/options", {});
+  }
+
+  /**
+   * Signs in with a passkey (`POST /login/passkey`): the ceremony of {@link ZenithUser.passkeyLoginOptions} and
+   * the browser's answer. It counts as a second factor. Any refused passkey is code 101; an expired or spent
+   * ceremony, code 142 (ask for new options).
+   */
+  public static async logInWithPasskey(assertion: ZenithPasskeyAssertion): Promise<ZenithUser> {
+    return await ZenithUser._signIn("/login/passkey", ZenithUser._assertion(assertion));
+  }
+
+  /** Options for the passkey of a sign-in's second step (`POST /login/mfa/webauthn/options`). */
+  public static async mfaPasskeyOptions(mfaToken: string): Promise<ZenithPasskeyOptions> {
+    return await RESTController.request("POST", "/login/mfa/webauthn/options", { mfaToken });
+  }
+
+  /** The signed-in user's passkeys (`GET /account/passkeys`). */
+  public static async passkeys(): Promise<ZenithPasskey[]> {
+    const res = await RESTController.request("GET", "/account/passkeys");
+    return Array.isArray(res?.results) ? res.results : [];
+  }
+
+  /**
+   * Options to add a passkey to the signed-in user (`POST /account/passkeys/register/options`). Like
+   * {@link ZenithUser.registerPasskey}, it needs a recent sign-in: an older session gets code 210 with
+   * `reason: "reauth_required"`.
+   */
+  public static async passkeyRegisterOptions(): Promise<ZenithPasskeyOptions> {
+    return await RESTController.request("POST", "/account/passkeys/register/options", {});
+  }
+
+  /** Adds the passkey the browser created (`POST /account/passkeys/register/verify`), with an optional name. */
+  public static async registerPasskey(assertion: ZenithPasskeyAssertion, name?: string): Promise<ZenithPasskey> {
+    const res = await RESTController.request("POST", "/account/passkeys/register/verify", {
+      ...ZenithUser._assertion(assertion),
+      ...(name ? { name } : {}),
+    });
+    return res?.passkey;
+  }
+
+  /** Renames one of the signed-in user's passkeys (`PUT /account/passkeys/:id`), 1 to 64 characters. */
+  public static async renamePasskey(id: string, name: string): Promise<void> {
+    await RESTController.request("PUT", `/account/passkeys/${encodeURIComponent(id)}`, { name });
+  }
+
+  /**
+   * Deletes one of the signed-in user's passkeys (`DELETE /account/passkeys/:id`). The account's only way in is
+   * refused with code 119.
+   */
+  public static async deletePasskey(id: string): Promise<void> {
+    await RESTController.request("DELETE", `/account/passkeys/${encodeURIComponent(id)}`);
+  }
+
+  private static _assertion(a: ZenithPasskeyAssertion): ZenithPasskeyAssertion {
+    if (!a || typeof a.ceremony !== "string" || !a.ceremony || !a.response || typeof a.response !== "object") {
+      throw new ZenithError(ZenithErrorCode.VALIDATION_ERROR, "Pass the options' ceremony and the passkey's response.");
+    }
+    return { ceremony: a.ceremony, response: a.response };
   }
 
   // ─── Two-factor sign-in (TOTP) of the signed-in user ──────────────────────
@@ -468,22 +614,41 @@ export class ZenithUser extends ZenithObject {
     return user;
   }
 
-  // ─── OAuth / Third-party Auth ─────────────────────────────────────────────
+  // ─── Sign-in providers (Parse's authData) ─────────────────────────────────
 
   /**
-   * @deprecated The Zenith server does not support it: sign-up through engine-auth does not accept
-   * Parse `authData`, so the request would always fail (400, code 201). It rejects at once with
-   * `ZenithError` code `COMMAND_UNAVAILABLE` (108) and sends nothing. Kept so existing code keeps
-   * compiling.
+   * Links a provider to the signed-in user (Parse's `linkWith`): `PUT /users/<id>` with
+   * `authData: {[provider]: authData}`, the same proof {@link ZenithUser.logInWith} takes. The user can then sign in
+   * with it. An identity already linked to another account is code 208. It needs a recent sign-in (10 minutes by
+   * default): an older session gets code 210 with `reason: "reauth_required"`; sign in again and retry. Returns the
+   * current user.
    */
-  public static async linkWith(
-    provider: string,
-    _authData: Record<string, any>
-  ): Promise<ZenithUser> {
-    throw new ZenithError(
-      ZenithErrorCode.COMMAND_UNAVAILABLE,
-      `ZenithUser.linkWith("${provider}") is not supported by the Zenith server: engine-auth sign-up does not accept authData.`,
-    );
+  public static async linkWith(provider: string, authData: Record<string, any>): Promise<ZenithUser> {
+    return await ZenithUser._writeAuthData(provider, authData);
+  }
+
+  /**
+   * Unlinks a provider from the signed-in user (Parse's `_unlinkFrom`): `authData: {[provider]: null}`. The account's
+   * only way in is refused with code 119.
+   */
+  public static async unlinkFrom(provider: string): Promise<ZenithUser> {
+    return await ZenithUser._writeAuthData(provider, null);
+  }
+
+  /** The providers linked to the signed-in user (`GET /account/socials`). */
+  public static async socials(): Promise<ZenithSocialIdentity[]> {
+    const res = await RESTController.request("GET", "/account/socials");
+    return Array.isArray(res?.results) ? res.results : [];
+  }
+
+  private static async _writeAuthData(provider: string, authData: Record<string, any> | null): Promise<ZenithUser> {
+    const me = ZenithUser._currentUser ?? await ZenithUser.currentAsync();
+    const id = me?.id ?? me?.get("objectId");
+    if (!me || !id) {
+      throw new ZenithError(ZenithErrorCode.INVALID_SESSION_TOKEN, "Sign in before linking a provider.");
+    }
+    await RESTController.request("PUT", `/users/${encodeURIComponent(id)}`, { authData: { [provider]: authData } });
+    return me;
   }
 }
 

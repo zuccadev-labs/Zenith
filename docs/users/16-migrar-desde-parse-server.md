@@ -67,17 +67,26 @@ cree clases desde el cliente, necesita cambios antes de migrar. Las decisiones e
 
 ## Lo que falta
 
-| Qué                                                       | Qué pasa hoy                                       |
-| --------------------------------------------------------- | -------------------------------------------------- |
-| Registro sin email, usuarios anónimos, `authData` y OAuth | No existen: engine-auth pide el email al registrar |
-| Lotes de más de 50 operaciones                            | Responden 400; un lote no es una transacción       |
-| Listar `/sessions`                                        | No existe: las sesiones están en engine-auth       |
-| Esquema GraphQL de Parse                                  | `/graphql` existe, con un esquema genérico         |
+| Qué                                                 | Qué pasa hoy                                       |
+| --------------------------------------------------- | -------------------------------------------------- |
+| Registro sin email y usuarios anónimos              | No existen: engine-auth pide el email al registrar |
+| `authData` de un proveedor que engine-auth no tiene | 252, o 501 si está en la lista y engine-auth no    |
+| Lotes de más de 50 operaciones                      | Responden 400; un lote no es una transacción       |
+| Listar `/sessions`                                  | No existe: las sesiones están en engine-auth       |
+| Esquema GraphQL de Parse                            | `/graphql` existe, con un esquema genérico         |
 
 Los usuarios anónimos no existen por diseño, no por falta de tiempo: `POST /users` y `POST /login` con
 `authData.anonymous` responden 400, 252, como Parse Server con `enableAnonymousUsers: false`. engine-auth puede crear
 cuentas anónimas desde 0.1.17; en el engine-auth de Zenith, `anonymous.enabled` tiene que seguir en `false`, y Zenith
 rechaza sus tokens aunque no lo esté ([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)).
+
+`authData` de Google, Apple, GitHub y cualquier proveedor OpenID Connect u `oauth2` funciona con engine-auth 0.2.3 y
+`engineAuth.social.providers`: `Parse.User.logInWith` es `POST /users` con `authData`, y `linkWith` y `_unlinkFrom` son
+`PUT /users/<id>` con la sesión del usuario. La clave de `authData` es el `id` del proveedor en engine-auth, así que
+llámalo como en Parse (`google`, `apple`, `github`). Lo que cambia: `authData` no se guarda en `_User` ni sale en
+`/users/me` (lo vinculado está en `GET /account/socials`), Google y Apple piden el `nonce`, GitHub entra con el código
+de OAuth (`{id, code, redirect_uri}`) y no con el `access_token` que mandaba el SDK de Parse, vincular pide un inicio
+de sesión de los últimos 10 minutos, y una cuenta con el mismo correo no se une sola ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
 
 Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
 `/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
@@ -213,9 +222,15 @@ que no tienen ni email ni contraseña no se mandan a engine-auth: Zenith no tien
 punteros y relaciones que lo nombran sigan valiendo, pero no tiene cuenta y nadie puede iniciar sesión con él. Uno que
 llegó a tener email o contraseña en Parse se manda como cualquier otro.
 
-El informe dice cuántas cuentas se crearon, cuántas ya estaban, cuántas llevaron su contraseña, cuántos usuarios se
-quedaron sin cuenta por no tener ni email ni nombre de usuario y cuántos usuarios anónimos se omitieron. Además lista,
-por motivo:
+Con engine-auth 0.2.3, cada cuenta lleva además el `id` de sus proveedores de Parse (`_auth_data_<proveedor>.id`,
+salvo `anonymous`): engine-auth vincula la cuenta a su proveedor de ese `id`, y el usuario entra con Google, Apple o
+GitHub como antes. El comando lee solo ese `id`, dentro de MongoDB: los tokens del proveedor no salen de la base, ni
+al socket ni al informe. Un proveedor que Parse dejó a `null` (desvinculado) no se manda. La identidad importada
+aparece en `GET /account/socials` con `linked: false`.
+
+El informe dice cuántas cuentas se crearon, cuántas ya estaban, cuántas llevaron su contraseña, cuántas llevaron
+proveedores de `authData`, cuántos usuarios se quedaron sin cuenta por no tener ni email ni nombre de usuario y
+cuántos usuarios anónimos se omitieron. Además lista, por motivo:
 
 | Motivo             | Qué pasó                                                                                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -223,6 +238,9 @@ por motivo:
 | `username_taken`   | Conflicto: otra cuenta tiene ese nombre de usuario. No se crea                                                                                                                                                                               |
 | `bad_username`     | Aviso: engine-auth no acepta ese nombre ([Nombres de usuario](./04-usuarios-y-sesiones.md#nombres-de-usuario)); la cuenta se crea sin él y, con engine-auth 0.1.14, con una sugerencia (`juan pérez` → `juan-pérez`), que el informe muestra |
 | `unsupported_hash` | Aviso: engine-auth no sabe comprobar ese hash; la cuenta se crea sin contraseña                                                                                                                                                              |
+| `authdata_unknown` | Aviso (0.2.3): engine-auth no tiene un proveedor con ese `id` (el informe lo muestra entre paréntesis); la cuenta se crea sin él                                                                                                             |
+| `authdata_invalid` | Aviso (0.2.3): el `authData` de ese proveedor no tiene un `id` válido; la cuenta se crea sin él                                                                                                                                              |
+| `identity_taken`   | Aviso (0.2.3): esa identidad del proveedor ya es de otra cuenta; la cuenta se crea sin ella                                                                                                                                                  |
 
 Una cuenta sin nombre de usuario entra con su email. Con engine-auth 0.1.14, la que perdió el suyo por no ser válido
 recibe al iniciar sesión `usernameRequired` y `usernameSuggestion`, para que la app le pida uno
@@ -257,6 +275,13 @@ de usuario, sin contraseña y sin avisos.
 `zen parse import` está probado con una base que imita la de Parse Server, no con una escrita por un Parse Server de
 verdad. Servir con Zenith una base de Parse Server sin pasarla por `zen parse import` no está probado.
 :::
+
+## Lo que no he comprobado
+
+- `zen parse import --accounts` con el `authData` de una base escrita por un Parse Server real: la prueba usa una base
+  que imita la suya (`_auth_data_<proveedor>` con `id` y token, y uno a `null`). La vinculación de lo importado, contra
+  engine-auth 0.2.3 real por su socket, con un proveedor OpenID Connect local, no con Google, Apple ni GitHub.
+- `Parse.User.logInWith` y `linkWith` del SDK de Parse contra Zenith: las pruebas mandan sus peticiones sin el SDK.
 
 ## Relacionado
 

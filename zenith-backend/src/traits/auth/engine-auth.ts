@@ -28,9 +28,15 @@
  * `/account/users/:objectId/sessions`. Both answer 501 until `accountSocket` is configured.
  *
  * Two-factor sign-in (TOTP, engine-auth 0.1.9+): when the account has it, `POST /login` answers 401 with code 210 and
- * a `mfaToken`, and `POST /login/mfa` finishes the sign-in. The signed-in user manages it under `/account/mfa`
+ * a `mfaToken`, and `POST /login/mfa` finishes the sign-in (with the authenticator's code, a recovery code or, with
+ * `engineAuth.passkeys`, a passkey). The signed-in user manages it under `/account/mfa`
  * (proxied to engine-auth's `/api/mfa` endpoints with the session's own access token). A session remembers whether
  * its sign-in passed a second factor (`_Session.mfa`), which the MFA policy (mfa-policy.ts) reads.
+ *
+ * Social sign-in (`engineAuth.social`, engine-auth 0.2.3): `POST /users` with Parse's `authData` signs in (or up) with
+ * engine-auth's `/api/login/social`; linking, unlinking and listing go through account-identities.ts. Passkeys
+ * (`engineAuth.passkeys`): `POST /login/passkey` signs in without a password (`/api/passkeys/login`), and the
+ * signed-in user manages them under `/account/passkeys` (account-identities.ts).
  */
 
 import { type Feature, openFeature } from "@zuccadev-labs/syncbin-ffi";
@@ -48,6 +54,7 @@ import { isAnonymousAmr } from "./account-client.ts";
 import type { AccountSessions } from "./account-sessions.ts";
 import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
+import type { AccountIdentities } from "./account-identities.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -112,6 +119,25 @@ export interface EngineAuthConfig {
    * 180).
    */
   readonly purgeSync?: boolean | { readonly intervalSeconds?: number };
+  /**
+   * Social sign-in with Parse's `authData` (account-identities.ts): `POST /users` signs in or up, `PUT /users/:objectId`
+   * links (`authData.<provider> = null` unlinks) and `GET /account/socials` lists. `providers` are ids of engine-auth's
+   * oidc and oauth2 providers, which are the `authData` keys too (`google`, `apple`, `github`…). Needs `accountSocket`
+   * and engine-auth 0.2.3; off by default.
+   */
+  readonly social?: { readonly providers?: string[] };
+  /**
+   * Passkeys (WebAuthn, account-identities.ts): sign-in without a password (`POST /login/passkey`), a passkey as the
+   * second factor of `POST /login/mfa`, and `/account/passkeys` for the signed-in user. Needs `accountSocket` and an
+   * engine-auth with its `webauthn` block (0.2.1+); off by default.
+   */
+  readonly passkeys?: boolean;
+  /**
+   * How recent a sign-in must be (seconds) for changes to the account's ways in: linking a provider (`PUT /users/:id`
+   * with `authData`) and registering a passkey. An older session answers 403 (code 210, `reason: "reauth_required"`):
+   * sign in again. 60 to 86400; default 600.
+   */
+  readonly reauthWindowSeconds?: number;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -184,6 +210,7 @@ export const P = {
   EMAIL_MISSING: 204,
   OPERATION_FORBIDDEN: 119,
   REQUEST_LIMIT_EXCEEDED: 155,
+  ACCOUNT_ALREADY_LINKED: 208,
   INVALID_SESSION_TOKEN: 209,
   MFA_REQUIRED: 210,
   UNSUPPORTED_SERVICE: 252,
@@ -198,8 +225,52 @@ export interface MfaRequirement {
   requires(userId: string, groups: readonly string[], roles?: readonly string[]): Promise<boolean>;
 }
 
-/** `amr` values that mean a second factor was checked (RFC 8176; engine-auth adds `otp` and `mfa`). */
+/** `amr` values that mean a second factor was checked (RFC 8176; engine-auth adds `otp` and `mfa`; a passkey `mfa`). */
 const MFA_AMR = new Set(["otp", "mfa"]);
+/** `amr` values of a hardware key alone: the key itself (`hwk`, `swk`), user verification (`user`) and `mfa`. */
+const KEY_ONLY_AMR = new Set(["hwk", "swk", "user", "mfa"]);
+
+/**
+ * Whether an engine-auth `amr` means two factors. A passkey alone (only `hwk`, `user`, `mfa`) counts only with user
+ * verification (`user`: a PIN or biometric unlocked the key); with another factor (`pwd`, `ext`…) the key is the
+ * second one, verified or not.
+ */
+export function passedMfa(amr: unknown): boolean {
+  if (!Array.isArray(amr)) return false;
+  const a = amr.map(String);
+  if (!a.some((x) => MFA_AMR.has(x))) return false;
+  if (a.includes("otp")) return true;
+  const keyOnly = a.every((x) => KEY_ONLY_AMR.has(x));
+  return !keyOnly || (a.includes("hwk") || a.includes("swk")) && a.includes("user");
+}
+
+/**
+ * The answer to a change of the account's ways in from a session whose sign-in is older than
+ * `engineAuth.reauthWindowSeconds`: 403, code 210 (`MFA_REQUIRED`, the step-up of the MFA policy), with
+ * `reason: "reauth_required"`. The client signs in again and retries with the new session.
+ */
+export function reauthRequired(): ParseError {
+  const e = new ParseError(
+    P.MFA_REQUIRED,
+    "Sign in again to confirm it is you: this change needs a recent sign-in.",
+    403,
+  );
+  e.extra = { reason: "reauth_required" };
+  return e;
+}
+
+/** The JWS algorithms of engine-auth's ID tokens Zenith verifies itself (WebCrypto). */
+const ID_TOKEN_ALGS: Record<
+  string,
+  { imp: EcKeyImportParams | RsaHashedImportParams | Algorithm; ver: EcdsaParams | Algorithm }
+> = {
+  ES256: { imp: { name: "ECDSA", namedCurve: "P-256" }, ver: { name: "ECDSA", hash: "SHA-256" } },
+  RS256: {
+    imp: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    ver: { name: "RSASSA-PKCS1-v1_5" },
+  },
+  EdDSA: { imp: { name: "Ed25519" }, ver: { name: "Ed25519" } },
+};
 
 /** The answer to a session limited to the micro-app `app` (session-scope.ts) outside that app: 403, code 119. */
 export function scopedSessionRefusal(app: string): ParseError {
@@ -311,6 +382,39 @@ function fromEngine(
       return usernameRefusal("identifier_not_allowed", msg);
     case "slow_down":
       return new ParseError(P.CONNECTION_FAILED, msg, 429);
+    case "rate_limited":
+      return new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
+    // Social sign-in (engine-auth 0.2.3). Parse answers a token its adapter refuses with 101.
+    case "bad_token":
+      return new ParseError(
+        P.OBJECT_NOT_FOUND,
+        "Invalid authData: the provider did not accept it.",
+        404,
+      );
+    case "provider_unknown":
+      return new ParseError(
+        P.UNSUPPORTED_SERVICE,
+        "This authentication method is unsupported.",
+        400,
+      );
+    // Parse's ACCOUNT_ALREADY_LINKED: the identity is another account's, or this one has another of the provider.
+    case "identity_taken":
+      return new ParseError(P.ACCOUNT_ALREADY_LINKED, "this auth is already used", 400);
+    case "already_linked":
+      return new ParseError(P.ACCOUNT_ALREADY_LINKED, msg, 400);
+    // The provider or passkey is the only way into the account.
+    case "last_factor":
+      return new ParseError(P.OPERATION_FORBIDDEN, msg, 403);
+    // A WebAuthn ceremony is single-use and lasts 5 minutes: start again (142, with the reason).
+    case "ceremony_expired": {
+      const e = new ParseError(P.VALIDATION_ERROR, msg, 400);
+      e.extra = { reason: "ceremony_expired" };
+      return e;
+    }
+    case "passwordless_disabled":
+    case "passkeys_unavailable":
+    case "webauthn_unavailable":
+      return new ParseError(P.OTHER_CAUSE, msg, 501);
     // Two-factor sign-in (engine-auth 0.1.9). The `mfaToken` of `mfa_required` is added by #call.
     case "mfa_required":
       return new ParseError(P.MFA_REQUIRED, "Two-factor authentication code required.", 401);
@@ -343,10 +447,13 @@ function fromEngine(
         msg,
         400,
       );
+    // A code Zenith does not map: never engine-auth's own description, which may say more than a client should see.
     default:
       return new ParseError(
         P.INTERNAL_SERVER_ERROR,
-        status >= 500 ? "The authentication service failed." : msg,
+        status >= 500
+          ? "The authentication service failed."
+          : "The authentication service refused the request.",
         status >= 500 ? 502 : 400,
       );
   }
@@ -370,6 +477,91 @@ function factorOf(body: Record<string, unknown>): { code: string } | { recoveryC
     "Send the authenticator's code or a recovery code (code or recoveryCode).",
     400,
   );
+}
+
+/** A WebAuthn assertion as a request sends it: the `ceremony` its options came with and the credential's `toJSON()`. */
+export type PasskeyAssertion = { ceremony: string; response: Record<string, unknown> };
+
+/** `{ceremony, response}` from `v`, or 142. Never logged: it is a credential. */
+export function passkeyAssertion(v: unknown): PasskeyAssertion {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const ceremony = typeof o.ceremony === "string" ? o.ceremony.trim() : "";
+  const response = o.response;
+  if (
+    !ceremony || ceremony.length > 512 || !response || typeof response !== "object" ||
+    Array.isArray(response)
+  ) {
+    throw new ParseError(
+      P.VALIDATION_ERROR,
+      "Send the `ceremony` the options came with and the credential's `response` (its toJSON()).",
+      400,
+    );
+  }
+  return { ceremony, response: response as Record<string, unknown> };
+}
+
+/** The second factor of `POST /login/mfa`: a passkey (`webauthn`) when sent, else {@link factorOf}. */
+function mfaFactorOf(
+  body: Record<string, unknown>,
+): { code: string } | { recoveryCode: string } | { webauthn: PasskeyAssertion } {
+  if (body.webauthn !== undefined && body.webauthn !== null) {
+    return { webauthn: passkeyAssertion(body.webauthn) };
+  }
+  return factorOf(body);
+}
+
+/** `mfaToken` from a body, or 142. */
+function mfaTokenOf(body: Record<string, unknown>): string {
+  const mfaToken = typeof body.mfaToken === "string" ? body.mfaToken.trim() : "";
+  if (!mfaToken || mfaToken.length > 512) {
+    throw new ParseError(P.VALIDATION_ERROR, "mfaToken is required.", 400);
+  }
+  return mfaToken;
+}
+
+/**
+ * engine-auth answers of a passkey sign-in that keep their own meaning; every other refusal (the passkey, its
+ * signature, user verification, the account's state…) gets one answer, so no account is ever told apart.
+ */
+const PASSKEY_KEPT = new Set([
+  "ceremony_expired",
+  "rate_limited",
+  "slow_down",
+  "passwordless_disabled",
+  "passkeys_unavailable",
+  "webauthn_unavailable",
+]);
+
+/** What a refused passkey sign-in answers, whatever the reason: 101, as a wrong password. */
+export const passkeyRefusal = () =>
+  new ParseError(P.OBJECT_NOT_FOUND, "The passkey was not accepted.", 404);
+
+/**
+ * engine-auth's refusal over the account socket (`AccountApiError`: `code` and message) as a Parse error: the same
+ * table as its HTTP answers, plus the socket's own `not_found`, `bad_args`, `unknown_operation` and `unavailable`.
+ */
+export function engineRefusal(code: string, message: string): ParseError {
+  switch (code) {
+    case "not_found":
+      return new ParseError(P.OBJECT_NOT_FOUND, message || "Not found.", 404);
+    case "bad_args":
+    case "invalid_request":
+      return new ParseError(P.VALIDATION_ERROR, message, 400);
+    case "unknown_operation":
+      return new ParseError(
+        P.OTHER_CAUSE,
+        "The engine-auth behind engineAuth.accountSocket does not offer this (engine-auth 0.2.3 or later).",
+        501,
+      );
+    case "unavailable":
+      return new ParseError(P.CONNECTION_FAILED, "The authentication service is unreachable.", 503);
+    // An account the socket does not know (deleted meanwhile): what a bad session gets.
+    case "unauthorized":
+    case "anonymous_account":
+      return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    default:
+      return fromEngine(400, { error: code, error_description: message });
+  }
 }
 
 // ─── The token verifier (FFI) ────────────────────────────────────────────────
@@ -465,6 +657,8 @@ type SessionDoc = {
   /** The last engine-auth access token, sealed like `refresh`: Zenith presents it to engine-auth's `/api/mfa`. */
   access?: string;
   createdWith: { action: string; authProvider: string };
+  /** When the user last proved who they are for this session (ms): its sign-in, or the parent's for a handoff. */
+  authAt?: number;
 };
 
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
@@ -472,7 +666,10 @@ type Tokens = { access_token: string; refresh_token: string; expires_in: number 
 export class EngineAuthFacade {
   readonly #cfg:
     & Required<
-      Pick<EngineAuthConfig, "issuer" | "clientId" | "audience" | "provider" | "sessionLength">
+      Pick<
+        EngineAuthConfig,
+        "issuer" | "clientId" | "audience" | "provider" | "sessionLength" | "reauthWindowSeconds"
+      >
     >
     & { url: string };
   readonly #db: AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
@@ -517,7 +714,12 @@ export class EngineAuthFacade {
       audience: cfg.audience,
       provider: cfg.provider ?? "local",
       sessionLength: cfg.sessionLength ?? 90 * 86_400,
+      reauthWindowSeconds: cfg.reauthWindowSeconds ?? 600,
     };
+    const w = this.#cfg.reauthWindowSeconds;
+    if (!Number.isInteger(w) || w < 60 || w > 86_400) {
+      throw new Error("engineAuth.reauthWindowSeconds must be an integer from 60 to 86400");
+    }
     this.#db = db as AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
     this.#fetch = opts.fetch ?? fetch;
     // Lazy: before, the constructor opened libzutool_auth, so configuring engine-auth without the library
@@ -612,17 +814,110 @@ export class EngineAuthFacade {
    * factor. Answers as `/login`. A wrong code is 400 (code 210, try again with the same `mfaToken`); an expired,
    * spent or worn-out `mfaToken` (5 wrong codes) is 400 (code 101): sign in again.
    */
-  async logInMfa(body: Record<string, unknown>, ip: string, installationId?: string) {
-    const mfaToken = typeof body.mfaToken === "string" ? body.mfaToken.trim() : "";
-    if (!mfaToken || mfaToken.length > 512) {
-      throw new ParseError(P.VALIDATION_ERROR, "mfaToken is required.", 400);
+  async logInMfa(
+    body: Record<string, unknown>,
+    ip: string,
+    installationId?: string,
+    opts: { passkeys?: boolean } = {},
+  ) {
+    const mfaToken = mfaTokenOf(body);
+    const factor = mfaFactorOf(body);
+    if ("webauthn" in factor && !opts.passkeys) {
+      throw new ParseError(
+        P.OTHER_CAUSE,
+        "Passkeys are not configured on this server (engineAuth.passkeys).",
+        501,
+      );
     }
     const tokens = await this.#engine<Tokens>("/api/login/mfa", {
       clientId: this.#cfg.clientId,
       mfaToken,
-      ...factorOf(body),
+      ...factor,
     }, ip);
     return await this.#completeLogin(tokens, {}, ip, installationId);
+  }
+
+  /**
+   * `POST /login/mfa/webauthn/options {mfaToken}`: the WebAuthn options for a passkey as the second factor of the
+   * sign-in that owes it (engine-auth's `/api/login/mfa/webauthn/options`). `{ceremony, options}`; the passkey's
+   * answer goes to `POST /login/mfa` as `webauthn: {ceremony, response}`.
+   */
+  async mfaWebauthnOptions(body: Record<string, unknown>, ip: string) {
+    const mfaToken = mfaTokenOf(body);
+    return await this.#post("/api/login/mfa/webauthn/options", {
+      clientId: this.#cfg.clientId,
+      mfaToken,
+    }, ip);
+  }
+
+  /**
+   * Social sign-in (engine-auth 0.2.3 `/api/login/social`): the provider's token (or `code`), checked by engine-auth;
+   * an account is created only when the provider vouches for the e-mail (`autoCreate`). Answers as `/login`, plus
+   * `created`. An account with TOTP answers 401 (210) with the `mfaToken` for `POST /login/mfa`, as `/login` does.
+   * `check` runs once the tokens are verified and before any session exists (Parse's `authData.id` must be the
+   * identity's): a refusal revokes what engine-auth issued.
+   */
+  async logInSocial(
+    provider: string,
+    proof: Record<string, string>,
+    ip: string,
+    installationId?: string,
+    check?: (userId: string) => Promise<void>,
+  ): Promise<{ created: boolean; user: Record<string, unknown> }> {
+    const t = await this.#engine<Tokens & { created?: boolean; id_token?: string }>(
+      "/api/login/social",
+      { clientId: this.#cfg.clientId, audience: [this.#cfg.audience], provider, ...proof },
+      ip,
+    );
+    // The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client)
+    // are verified, and only for the subject of the access token: the seed of a profile seen for the first time.
+    const c = typeof t.id_token === "string"
+      ? await this.#verifiedIdClaims(t.id_token, t.access_token)
+      : {};
+    const email = typeof c.email === "string" && c.email ? c.email.toLowerCase() : "";
+    const seed = email ? { email, username: email, emailVerified: c.email_verified === true } : {};
+    const user = await this.#completeLogin(t, seed, ip, installationId, {
+      authProvider: provider,
+      check,
+    });
+    return { created: t.created === true, user };
+  }
+
+  /**
+   * `POST /login/passkey/options`: the WebAuthn options of a passwordless sign-in. Always discoverable (no login is
+   * sent to engine-auth), so the answer is the same for everyone and never tells which accounts exist.
+   */
+  async passkeyLoginOptions(ip: string) {
+    return await this.#post("/api/passkeys/login/options", { clientId: this.#cfg.clientId }, ip);
+  }
+
+  /**
+   * `POST /login/passkey {ceremony, response}`: a passwordless sign-in (engine-auth `/api/passkeys/login`, `amr`
+   * `hwk`, `user`, `mfa`). Answers as `/login`. Every refusal about the passkey or the account is the same 101; an
+   * expired or spent ceremony is 142 with `reason: "ceremony_expired"`.
+   */
+  async logInPasskey(body: Record<string, unknown>, ip: string, installationId?: string) {
+    const a = passkeyAssertion(body);
+    let t: Tokens;
+    try {
+      t = await this.#engine<Tokens>("/api/passkeys/login", {
+        clientId: this.#cfg.clientId,
+        audience: [this.#cfg.audience],
+        ceremony: a.ceremony,
+        response: a.response,
+      }, ip);
+    } catch (e) {
+      // engine-auth refused (4xx): one answer, unless it is about the ceremony or the server. Unreachable (503) and
+      // engine-auth failures (5xx) keep theirs.
+      if (
+        e instanceof ParseError && e.status < 500 &&
+        !(e.engineError && PASSKEY_KEPT.has(e.engineError))
+      ) {
+        throw passkeyRefusal();
+      }
+      throw e;
+    }
+    return await this.#completeLogin(t, {}, ip, installationId, { authProvider: "passkey" });
   }
 
   /** The end of a sign-in, once engine-auth issued its tokens: profile, triggers and the Parse session. */
@@ -631,8 +926,22 @@ export class EngineAuthFacade {
     seed: Record<string, unknown>,
     ip: string,
     installationId?: string,
+    opts: { authProvider?: string; check?: (userId: string) => Promise<void> } = {},
   ) {
     const id = this.#verifyOrThrow(tokens.access_token);
+    if (opts.check) {
+      try {
+        await opts.check(id.sub);
+      } catch (e) {
+        await this.#form("/oauth/revoke", {
+          token: tokens.refresh_token,
+          token_type_hint: "refresh_token",
+        }).catch((r) =>
+          this.#log(`revocation after a refused sign-in failed: ${(r as Error).message}`)
+        );
+        throw e;
+      }
+    }
     const profile = await this.#ensureProfile(id.sub, seed);
     const user = this.#public(profile);
     const hook = { object: user, user, master: false, ip, installationId };
@@ -656,6 +965,7 @@ export class EngineAuthFacade {
       installationId,
       undefined,
       mfa,
+      opts.authProvider,
     );
     await runRegistryTrigger("afterLogin", "_User", hook).catch((e) =>
       this.#log(`afterLogin failed: ${(e as Error)?.message ?? e}`)
@@ -759,7 +1069,10 @@ export class EngineAuthFacade {
    * The signed-in user behind a session handle, and its engine-auth session id: account changes need a Parse
    * session (a bearer token from another service does not change a password).
    */
-  async sessionUser(token: string): Promise<{ userId: string; sid?: string }> {
+  async sessionUser(
+    token: string,
+    opts: { recent?: boolean } = {},
+  ): Promise<{ userId: string; sid?: string }> {
     if (!HANDLE.test(token)) {
       throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     }
@@ -769,6 +1082,12 @@ export class EngineAuthFacade {
     // too, since these routes read the token themselves.
     if (id.app) throw scopedSessionRefusal(id.app);
     const doc = await this.#session(await sha256(token));
+    // A new way into the account (a provider, a passkey) needs a recent sign-in, not just a live session: a stolen
+    // session must not be able to add its own way in.
+    if (opts.recent) {
+      const at = typeof doc?.authAt === "number" ? doc.authAt : 0;
+      if (Date.now() - at > this.#cfg.reauthWindowSeconds * 1000) throw reauthRequired();
+    }
     return { userId: id.sub, ...(doc?.sid ? { sid: doc.sid } : {}) };
   }
 
@@ -956,8 +1275,7 @@ export class EngineAuthFacade {
 
   /** Whether engine-auth's access token says its sign-in passed a second factor (`amr`). */
   #passedMfa(token: string): boolean {
-    const amr = this.#claims(token).amr;
-    return Array.isArray(amr) && amr.some((x) => MFA_AMR.has(String(x)));
+    return passedMfa(this.#claims(token).amr);
   }
 
   /**
@@ -1049,6 +1367,10 @@ export class EngineAuthFacade {
       // engine-auth marks a handoff `amr: ["handoff"]`: the second factor is the parent session's, as Zenith saw it.
       const parent = parentHash ? await this.#session(parentHash) : null;
       const mfa = parent?.sub === id.sub && parent.mfa === true;
+      // Nobody signed in for a handoff: the moment of proof is the parent's (a session without one is never recent).
+      const authAt = parent?.sub === id.sub && typeof parent.authAt === "number"
+        ? parent.authAt
+        : 0;
       const sessionToken = await this.#createSession(
         id,
         tokens,
@@ -1056,6 +1378,8 @@ export class EngineAuthFacade {
         installationId,
         app,
         mfa,
+        undefined,
+        authAt,
       );
       return { ...this.#public(profile), sessionToken, ...(app ? { sessionApp: app } : {}) };
     } catch (e) {
@@ -1102,6 +1426,8 @@ export class EngineAuthFacade {
     installationId?: string,
     app?: string,
     mfa = false,
+    authProvider?: string,
+    authAt = Date.now(),
   ): Promise<string> {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
@@ -1121,10 +1447,12 @@ export class EngineAuthFacade {
       expiresAt: Date.now() + this.#cfg.sessionLength * 1000,
       createdWith: {
         action,
-        authProvider: this.#cfg.provider === "local" ? "password" : this.#cfg.provider,
+        authProvider: authProvider ??
+          (this.#cfg.provider === "local" ? "password" : this.#cfg.provider),
       },
       restricted: !!app,
       mfa,
+      authAt,
       ...(installationId ? { installationId } : {}),
       ...(app ? { app } : {}),
     });
@@ -1275,6 +1603,40 @@ export class EngineAuthFacade {
     return id;
   }
 
+  /**
+   * The claims of engine-auth's ID token `idToken` once verified here (`auth.verify` takes access tokens only): its
+   * signature against engine-auth's JWKS (by `kid`; ES256, RS256 or EdDSA), `iss`, `aud` (this client), `exp`, and a
+   * `sub` equal to the access token's. `{}` otherwise: nothing is seeded from an ID token Zenith cannot verify.
+   */
+  async #verifiedIdClaims(idToken: string, accessToken: string): Promise<Record<string, unknown>> {
+    try {
+      const [h, p, sig] = idToken.split(".");
+      if (!h || !p || !sig) return {};
+      const header = JSON.parse(new TextDecoder().decode(unb64u(h))) as {
+        alg?: string;
+        kid?: string;
+      };
+      const keys = (this.#jwks?.keys ?? []) as (JsonWebKey & { kid?: string })[];
+      const jwk = keys.find((k) => k.kid === header.kid);
+      const alg = header.alg ? ID_TOKEN_ALGS[header.alg] : undefined;
+      if (!jwk || !alg) return {};
+      const { alg: _a, key_ops: _k, use: _u, ...bare } = jwk as Record<string, unknown>;
+      const key = await crypto.subtle.importKey("jwk", bare as JsonWebKey, alg.imp, false, [
+        "verify",
+      ]);
+      const signed = new TextEncoder().encode(`${h}.${p}`);
+      if (!(await crypto.subtle.verify(alg.ver, key, unb64u(sig), signed))) return {};
+      const c = this.#claims(idToken);
+      const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
+      const fresh = typeof c.exp === "number" && c.exp * 1000 > Date.now();
+      if (c.iss !== this.#cfg.issuer || !aud.includes(this.#cfg.clientId) || !fresh) return {};
+      return c.sub !== undefined && c.sub === this.#claims(accessToken).sub ? c : {};
+    } catch (e) {
+      this.#log(`engine-auth's ID token could not be verified: ${(e as Error)?.message ?? e}`);
+      return {};
+    }
+  }
+
   /** Identity, or the refusal code. */
   #check(token: string): Identity | string {
     if (!this.#jwks) return "no_jwks";
@@ -1394,6 +1756,15 @@ export class EngineAuthFacade {
     const t = r as unknown as Tokens;
     if (this.#check(t.access_token) === "unknown_key") await this.#loadJwks(true);
     return r as T;
+  }
+
+  /** A JSON POST to engine-auth that issues no tokens (the WebAuthn options). */
+  async #post(path: string, body: unknown, ip: string): Promise<Record<string, unknown>> {
+    return await this.#call(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": ip },
+      body: JSON.stringify(body),
+    });
   }
 
   async #form<T = unknown>(path: string, form: Record<string, string>): Promise<T> {
@@ -1630,6 +2001,33 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
   }
 };
 
+/** A social or passkey route: 501 until they are configured; errors as Parse errors. */
+const withIdentities = (
+  identities: () => AccountIdentities | null,
+  run: (ids: AccountIdentities, req: Request, ctx: Ctx) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const ids = identities();
+  if (!ids) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error:
+        "Social sign-in and passkeys are not configured on this server (engineAuth.social or engineAuth.passkeys, and accountSocket).",
+    }, 501);
+  }
+  try {
+    return await run(ids, req, ctx);
+  } catch (e) {
+    return fail(e);
+  }
+};
+
+/** Whether a sign-up body carries Parse's `authData` (an object with at least one provider). */
+function hasAuthData(body: Record<string, unknown>): boolean {
+  const a = body.authData;
+  return !!a && typeof a === "object" && !Array.isArray(a) && Object.keys(a).length > 0;
+}
+
 /** A handoff route: 501 until the handoff is configured; errors as Parse errors. */
 const withHandoff = (
   handoff: () => SessionHandoff | null,
@@ -1679,6 +2077,7 @@ export function userRoutes(
   handoff: () => SessionHandoff | null = () => null,
   sessions: () => AccountSessions | null = () => null,
   lookup: () => AccountLookup | null = () => null,
+  identities: () => AccountIdentities | null = () => null,
 ) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
@@ -1692,13 +2091,41 @@ export function userRoutes(
       method: "POST" as const,
       path: "/users",
       _openapi: {
-        summary: "Registra un usuario",
-        description: "Crea la cuenta de engine-auth y el perfil de Parse.",
+        summary: "Registra un usuario o inicia sesión con authData",
+        description:
+          "Crea la cuenta de engine-auth y el perfil de Parse. Con authData.<proveedor> (engineAuth.social) inicia sesión con ese proveedor, o crea la cuenta si el proveedor da el correo por verificado: 201 si la creó, 200 si ya existía; un token que el proveedor no acepta, 101; un proveedor que no está en engineAuth.social, 252.",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
         try {
           const body = await readJson(req);
+          refuseAnonymousAuthData(body);
+          if (hasAuthData(body)) {
+            // Parse's sign-up with authData (`logInWith`): a social sign-in, never together with a password.
+            if (body.password !== undefined) {
+              throw new ParseError(
+                P.VALIDATION_ERROR,
+                "Sign up with authData or with a password, not both: link the other once signed in.",
+              );
+            }
+            const ids = identities();
+            if (!ids?.socialEnabled) {
+              throw new ParseError(
+                P.UNSUPPORTED_SERVICE,
+                "This authentication method is unsupported.",
+                400,
+              );
+            }
+            const login = await ids.socialLogin(body.authData);
+            const r = await facade().logInSocial(
+              login.provider,
+              login.proof,
+              ip(ctx),
+              ctx.installationId,
+              (userId) => ids.checkSubject(userId, login.provider, login.id),
+            );
+            return json(r.user, r.created ? 201 : 200);
+          }
           const created = await facade().signUp(body, ip(ctx), ctx.installationId);
           // With the account flows on, the new address gets its verification link at once. Best effort: a mail that
           // cannot be sent (or a limit) never undoes the sign-up; the user can ask again (/verificationEmailRequest).
@@ -1742,16 +2169,79 @@ export function userRoutes(
       _openapi: {
         summary: "Completa un inicio de sesión con segundo factor",
         description:
-          "{mfaToken, code | recoveryCode}: el mfaToken de la respuesta 401 (código 210) de POST /login y el código de la app de autenticación o uno de recuperación. Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).",
+          "{mfaToken, code | recoveryCode | webauthn}: el mfaToken de la respuesta 401 (código 210) de POST /login (o de POST /users con authData) y el código de la app de autenticación, uno de recuperación o, con engineAuth.passkeys, una passkey (webauthn: {ceremony, response}, con las opciones de POST /login/mfa/webauthn/options). Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).",
         tags: ["User Management"],
       },
       handler: async (req: Request, ctx: Ctx) => {
         try {
-          return json(await facade().logInMfa(await readJson(req), ip(ctx), ctx.installationId));
+          const body = await readJson(req);
+          let passkeys = false;
+          if (body.webauthn !== undefined && body.webauthn !== null) {
+            const ids = identities();
+            if (!ids) {
+              throw new ParseError(
+                P.OTHER_CAUSE,
+                "Passkeys are not configured on this server (engineAuth.passkeys).",
+                501,
+              );
+            }
+            await ids.requirePasskeys();
+            passkeys = true;
+          }
+          return json(
+            await facade().logInMfa(body, ip(ctx), ctx.installationId, { passkeys }),
+          );
         } catch (e) {
           return fail(e);
         }
       },
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/login/mfa/webauthn/options",
+      _openapi: {
+        summary: "Opciones de WebAuthn para una passkey como segundo factor",
+        description:
+          "{mfaToken}: el de la respuesta 401 (código 210). Responde {ceremony, options}: options va a navigator.credentials.get() y su respuesta, con ceremony, a POST /login/mfa como webauthn. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        await ids.requirePasskeys();
+        return json(await facade().mfaWebauthnOptions(await readJson(req), ip(ctx)));
+      }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/login/passkey/options",
+      _openapi: {
+        summary: "Opciones de WebAuthn para iniciar sesión con una passkey",
+        description:
+          "Sin cuerpo. Responde {ceremony, options} para navigator.credentials.get(): siempre la misma forma (credencial detectable), sin nombrar ninguna cuenta. El ceremony vale 5 minutos y un solo uso. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, _req, ctx) => {
+        await ids.requirePasskeys();
+        return json(await facade().passkeyLoginOptions(ip(ctx)));
+      }),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/login/passkey",
+      _openapi: {
+        summary: "Inicia sesión con una passkey, sin contraseña",
+        description:
+          "{ceremony, response}: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor si hubo verificación de usuario (amr con hwk y user). Una passkey que no vale (también sin verificación de usuario) responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        await ids.requirePasskeys();
+        return json(
+          await facade().logInPasskey(await readJson(req), ip(ctx), ctx.installationId),
+        );
+      }),
     },
     {
       // Credentials in a URL end up in access logs and browser history (OWASP). Parse SDKs use POST.
@@ -2034,6 +2524,99 @@ export function userRoutes(
           return fail(e);
         }
       },
+    },
+    {
+      // A full Parse session only (sessionUser refuses bearers and sessions limited to a micro-app); the user id is the
+      // session's, so only the caller's own identities are listed.
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/account/socials",
+      _openapi: {
+        summary: "Proveedores de inicio de sesión vinculados a la cuenta",
+        description:
+          "Responde {results: [{provider, id, email, linked, createdAt}]}: las identidades de proveedores (Google, Apple, GitHub…) de la cuenta en engine-auth. id es el authData.<proveedor>.id de Parse. Se vinculan con PUT /users/<su id> y authData. Sin engineAuth.social, 501.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await ids.socials(me.userId));
+      }),
+    },
+    {
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/account/passkeys",
+      _openapi: {
+        summary: "Passkeys de la cuenta",
+        description:
+          "Responde {results: [{id, credentialId, name, transports, aaguid, backupEligible, backupState, createdAt, lastUsedAt}]}, la más antigua primero. Sin engineAuth.passkeys, 501.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await ids.list(me.userId));
+      }),
+    },
+    {
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/passkeys/register/options",
+      _openapi: {
+        summary: "Empieza a registrar una passkey",
+        description:
+          "Responde {ceremony, options}: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Pide un inicio de sesión reciente (engineAuth.reauthWindowSeconds, 600 s por defecto): si no, 403 (210) con reason: reauth_required. Sin engineAuth.passkeys, 501.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx), { recent: true });
+        return json(await ids.registerOptions(me.userId));
+      }),
+    },
+    {
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/passkeys/register/verify",
+      _openapi: {
+        summary: "Termina de registrar una passkey",
+        description:
+          "{ceremony, response, name?}: response es el toJSON() de la credencial creada. Responde {passkey}. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired. Pide un inicio de sesión reciente, como las opciones, y avisa por correo a la cuenta si los correos de cuenta están encendidos.",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx), { recent: true });
+        return json(await ids.registerVerify(me.userId, await readJson(req)));
+      }),
+    },
+    {
+      // The passkey must be the caller's own: engine-auth answers not_found otherwise (404, 101).
+      access: "user" as const,
+      method: "PUT" as const,
+      path: "/account/passkeys/:id",
+      _openapi: {
+        summary: "Cambia el nombre de una passkey",
+        description:
+          "{name}: de 1 a 64 caracteres. id es el de la passkey o su credentialId. Una que no es de la cuenta responde 404 (101).",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await ids.rename(me.userId, ctx.params?.id, await readJson(req)));
+      }),
+    },
+    {
+      access: "user" as const,
+      method: "DELETE" as const,
+      path: "/account/passkeys/:id",
+      _openapi: {
+        summary: "Borra una passkey",
+        description:
+          "id es el de la passkey o su credentialId. La única forma de entrar en la cuenta no se borra: 403 (119). Una que no es de la cuenta responde 404 (101).",
+        tags: ["User Management"],
+      },
+      handler: withIdentities(identities, async (ids, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await ids.remove(me.userId, ctx.params?.id));
+      }),
     },
     {
       // A full Parse session only (sessionUser refuses bearers and sessions limited to a micro-app); the user id is

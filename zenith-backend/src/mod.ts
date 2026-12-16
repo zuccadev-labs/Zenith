@@ -66,7 +66,11 @@ import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bso
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
 import type { ZenithConfig } from "./core/types.ts";
-import { AccountSocketClient, reportEngineAuthStatus } from "./traits/auth/account-client.ts";
+import {
+  AccountSocketClient,
+  EngineCapabilities,
+  reportEngineAuthStatus,
+} from "./traits/auth/account-client.ts";
 import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
 import type { EmailAdapter } from "./adapters/email/types.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
@@ -666,6 +670,35 @@ export async function createZenithApp(
         console.log(
           "[ZenithBoot] session management and username checks on (/account/sessions, /account/username/check)",
         );
+      }
+      // Social sign-in with Parse's authData and passkeys (engine-auth 0.2.3's account/login-social, link-social,
+      // passkey-*): off unless engineAuth.social or engineAuth.passkeys; both need the account socket.
+      const socialProviders = config.engineAuth.social?.providers ?? [];
+      const passkeys = config.engineAuth.passkeys === true;
+      if (socialProviders.length || passkeys) {
+        const im = userManager as unknown as { configureIdentities?: (o: unknown) => void };
+        if (config.engineAuth.accountSocket && im.configureIdentities) {
+          im.configureIdentities({
+            api: new AccountSocketClient(config.engineAuth.accountSocket),
+            capabilities: new EngineCapabilities(
+              new AccountSocketClient(config.engineAuth.accountSocket, 2_000),
+            ),
+            social: socialProviders,
+            passkeys,
+          });
+          console.log(
+            `[ZenithBoot] ${
+              [
+                socialProviders.length ? `social sign-in on (${socialProviders.join(", ")})` : "",
+                passkeys ? "passkeys on" : "",
+              ].filter(Boolean).join(", ")
+            }`,
+          );
+        } else {
+          console.warn(
+            "[ZenithBoot] ⚠️ engineAuth.social and engineAuth.passkeys need engineAuth.accountSocket: authData answers 252 and the passkey routes 501.",
+          );
+        }
       }
       // Accounts engine-auth deleted (emailVerification.mode: grace, an e-mail not confirmed in time): their
       // _User, sessions, installations and memberships go too. engine-auth 0.1.15's account/purged-since.

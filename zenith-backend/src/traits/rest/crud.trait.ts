@@ -211,7 +211,7 @@ export function batchTarget(
  * @barrits-summary ZenithRestCrud
  * @barrits-provides crud-routes, crud
  * @barrits-consumes cloud, db, schema
- * @barrits-tags uses:events, uses:federation, uses:storage
+ * @barrits-tags uses:events, uses:federation, uses:storage, uses:user-manager
  * @barrits-state registeredCollections
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -220,7 +220,7 @@ export const RestCrudTrait = createTraitDescriptor({
   name: "ZenithRestCrud",
   provides: ["crud-routes", "crud"],
   consumes: ["cloud", "db", "schema"],
-  tags: ["uses:events", "uses:federation", "uses:storage"],
+  tags: ["uses:events", "uses:federation", "uses:storage", "uses:user-manager"],
   state: ["registeredCollections"],
   runtimes: ["deno"],
   summary:
@@ -789,8 +789,27 @@ export const RestCrudTrait = createTraitDescriptor({
       const extracted = relationOps(sent, (k) => relationClassOf(existing, def, k));
       let fields = extracted.data;
       if (!(cw && caller.master)) await checkRelations(extracted.relations, caller);
-      // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields).
-      if (className === USER && !caller.master) fields = ownProfileWrite(fields, existing);
+      // A user saving its own profile: what users-self.ts lets it change (no credentials, no server fields). Parse's
+      // `authData` (`linkWith`, `_unlinkFrom`) links or unlinks providers of the caller's own account in engine-auth
+      // (`engineAuth.social`, account-identities.ts): only the owner with a Parse session, and it is never stored in
+      // the profile. The master key gets no linking path. The link runs last, once beforeSave, the validation and the
+      // profile write succeeded: a refused write links nothing.
+      let link: (() => Promise<void>) | undefined;
+      if (className === USER && !caller.master) {
+        const { authData, ...rest } = fields;
+        fields = ownProfileWrite(rest, existing);
+        if (authData !== undefined) {
+          const um = deps.traits["user-manager"];
+          const linker = um?.linkAuthData;
+          if (typeof linker !== "function") ownProfileWrite({ authData }, existing); // 119, as before
+          const token = typeof ctx?.sessionToken === "string" ? ctx.sessionToken : "";
+          // Everything the link needs is checked now, so a write it would refuse saves nothing.
+          if (typeof um?.checkAuthData === "function") {
+            await um.checkAuthData(token, objectId, authData);
+          }
+          link = () => linker(token, objectId, authData);
+        }
+      }
       if (className === INSTALLATION && !caller.master) {
         fields = installationWrite(fields, caller, false);
         for (const k of ["installationId", "deviceType"]) {
@@ -837,6 +856,8 @@ export const RestCrudTrait = createTraitDescriptor({
       if (extracted.relations.length) {
         await applyRelations(className, objectId, extracted.relations);
       }
+      // A refused link answers its error; the profile fields of the same write stay saved.
+      if (link) await link();
       rolesChanged(className);
       const original = forClient(existing);
       if (triggers) {

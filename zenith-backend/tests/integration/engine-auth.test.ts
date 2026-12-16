@@ -1260,8 +1260,9 @@ Deno.test({
 Deno.test({
   name:
     "no anonymous users: a real anonymous account (engine-auth with anonymous.enabled) is refused by Zenith",
-  // engine-auth 0.1.17 added anonymous accounts (POST /api/anonymous, `amr: ["anon"]`, `kind: "anonymous"`).
-  ignore: ignore || !engineAuthAtLeast("0.1.17"),
+  // engine-auth 0.1.17 added anonymous accounts (POST /api/anonymous, `amr: ["anon"]`, `kind: "anonymous"`); 0.2.3
+  // removed them (an `anonymous` block in its config stops it), so this runs on 0.1.17 to 0.2.2.
+  ignore: ignore || !engineAuthAtLeast("0.1.17") || engineAuthAtLeast("0.2.3"),
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
@@ -1319,6 +1320,53 @@ Deno.test({
         body: { username: "real", email: "real@example.test", password: PASSWORD },
       });
       assertEquals(ok.status, 201, JSON.stringify(ok.body));
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "no anonymous users: engine-auth 0.2.3 has none either (no /api/anonymous); Parse's anonymous sign-up stays 252",
+  ignore: ignore || !engineAuthAtLeast("0.2.3"),
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({}, { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+      const r = await fetch(`${ea.url}/api/anonymous`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clientId: "zenith", audience: [AUD] }),
+      });
+      await r.body?.cancel();
+      assert(r.status === 404 || r.status === 405, `engine-auth answered ${r.status}`);
+      const su = await z.call("POST", "/users", {
+        body: { authData: { anonymous: { id: crypto.randomUUID() } } },
+      });
+      assertEquals([su.status, su.body.code], [400, 252], JSON.stringify(su.body));
+      assertEquals(await t.sessions(), []);
+      // An `anonymous` block in its config stops engine-auth 0.2.3 before it serves anything.
+      const dir = await Deno.makeTempDir({ prefix: "zenith-ea-anon-" });
+      try {
+        await Deno.writeTextFile(
+          `${dir}/config.json`,
+          JSON.stringify({ issuer: "http://127.0.0.1:1", anonymous: { enabled: false } }),
+        );
+        const check = await new Deno.Command(BIN!, {
+          args: ["--state-dir", dir, "--manifest", `${ea.dir}/features/features.json`, "check"],
+          stdout: "null",
+          stderr: "piped",
+        }).output();
+        assertEquals(check.success, false);
+        assertMatch(new TextDecoder().decode(check.stderr), /anonymous/);
+      } finally {
+        await Deno.remove(dir, { recursive: true }).catch(() => {});
+      }
     } finally {
       await ea.stop();
       await closeAll();
