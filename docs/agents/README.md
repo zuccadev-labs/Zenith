@@ -180,8 +180,9 @@ docker exec zenith-it-mongors mongosh --quiet --eval 'rs.initiate({_id:"rs0",mem
 export ZENITH_TEST_MONGO=mongodb://127.0.0.1:27999
 export ZENITH_TEST_MONGO_URI="mongodb://127.0.0.1:27999/?directConnection=true"
 export MONGO_TEST_URI="mongodb://127.0.0.1:28000/?replicaSet=rs0&directConnection=true"
-# Punta a punta con engine-auth: binario y biblioteca compilados en un clon de zutool
-export ENGINE_AUTH_BIN=<zutool>/target/debug/engine-auth ZUTOOL_LIB_DIR=<zutool>/target/debug
+# Punta a punta con engine-auth: la versión firmada de registry.zucca.dev que fija el CI (ENGINE_AUTH_VERSION en
+# ci.yml), instalada con `syncbin engine install` como en docs/development/02-pruebas.md
+export ENGINE_AUTH_BIN=<engines>/engine-auth/bin/engine-auth ZUTOOL_LIB_DIR=<engines>/engine-auth/features
 cd zenith-backend
 deno test --allow-all --no-check --unstable-kv --frozen \
   tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
