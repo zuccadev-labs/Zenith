@@ -1070,3 +1070,69 @@ Deno.test("shred: a restore without the tombstone does not bring the tenant back
   await db.insert("Chart", { tenantId: "globex", ssn: "G-2" });
   assertEquals(provider.recreated(), 0);
 });
+
+/** Runs `fn` with console.log and console.warn captured. */
+async function captureLogs(fn: () => Promise<void>): Promise<{ log: string[]; warn: string[] }> {
+  const out = { log: [] as string[], warn: [] as string[] };
+  const { log, warn } = console;
+  console.log = (...a: unknown[]) => void out.log.push(a.join(" "));
+  console.warn = (...a: unknown[]) => void out.warn.push(a.join(" "));
+  try {
+    await fn();
+  } finally {
+    console.log = log;
+    console.warn = warn;
+  }
+  return out;
+}
+
+Deno.test("boot checks the keyring (keyring.check) and logs which connector serves it", async () => {
+  const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
+  fe.configure({ appId: "app", config: { keyring: TEST_KEYRING } });
+  const p = keyWrapDouble();
+  fe.useProvider(p);
+  const { log, warn } = await captureLogs(() => fe.load());
+  assertEquals(p.calls["keyring.check"], 1);
+  assertEquals(warn, []);
+  assertEquals(log, [
+    "[fieldEncryption] keyring checked: provider=local feature=vault_keywrap version=0.4.0 path=none (built in)",
+  ]);
+});
+
+Deno.test("boot with a vault_keywrap without keyring.check warns and goes on", async () => {
+  const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
+  fe.configure({ appId: "app", config: { keyring: TEST_KEYRING } });
+  const p = keyWrapDouble({ keyringCheck: false });
+  fe.useProvider(p);
+  const { log, warn } = await captureLogs(() => fe.load());
+  assertEquals(p.calls["keyring.check"], 1);
+  assertEquals(log, []);
+  assertEquals(warn.length, 1);
+  assert(warn[0].includes("no keyring.check") && warn[0].includes("local keyring"), warn[0]);
+  // And it works as before.
+  assertEquals((await p.newDek("app")).dek.length, 32);
+});
+
+Deno.test("keyring.check: a connector that is not installed stops the boot with engine-vault's message", async () => {
+  const notInstalled =
+    "the keyring provider `hashicorp` is not installed: keyring_hashicorp is in none of these folders: " +
+    "/lib (vault_keywrap's folder)";
+  const sent: Doc[] = [];
+  const keywrap = {
+    call: () => ({}),
+    callAsync: (op: string, args: Doc) => {
+      sent.push({ op, ...args });
+      return Promise.reject(Object.assign(new Error(notInstalled), { code: "bad_args" }));
+    },
+  };
+  const keyring = { provider: "hashicorp", ref: "transit" };
+  const p = syncbinKeyWrapProvider({ keywrap: keywrap as never, vault: keywrap as never, keyring });
+  const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
+  fe.configure({ appId: "app", config: { keyring } });
+  fe.useProvider(p);
+  const err = await assertRejects(() => fe.load(), Error);
+  assert(err.message.includes(notInstalled), err.message);
+  assert(err.message.includes("features.json") && err.message.includes("SYNCBIN_LIB_DIR"));
+  // Only the keyring goes: no tenant, no key.
+  assertEquals(sent, [{ op: "keyring.check", keyring }]);
+});

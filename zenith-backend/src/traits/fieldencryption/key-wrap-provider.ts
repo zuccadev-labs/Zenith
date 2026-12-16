@@ -1,19 +1,21 @@
 /**
  * @module @zenith/traits/fieldencryption/key-wrap-provider
  *
- * The one place that knows the contract with syncbin's engine-vault (vault_keywrap 0.3.0, vault 1.3.0). Zenith does
- * no cryptography of its own for sensitive fields: data keys, key wrapping, envelope sealing and blind indexes are
- * operations of two native features loaded over FFI (`@zuccadev-labs/syncbin-ffi`), JSON in and out:
+ * The one place that knows the contract with syncbin's engine-vault (vault_keywrap 0.3.0+, vault 1.3.0+; keyring.check
+ * from vault_keywrap 0.4.0, engine-vault 0.3.2). Zenith does no cryptography of its own for sensitive fields: data
+ * keys, key wrapping, envelope sealing and blind indexes are operations of two native features loaded over FFI
+ * (`@zuccadev-labs/syncbin-ffi`), JSON in and out:
  *
- * | Feature         | Operation       | Arguments                                            | Result                        |
- * | --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
- * | `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`    |
- * | `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`         |
- * | `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`              |
- * | `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
- * | `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
- * | `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
- * | `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`    |
+ * | Feature         | Operation       | Arguments                                            | Result                               |
+ * | --------------- | --------------- | ---------------------------------------------------- | ------------------------------------ |
+ * | `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`           |
+ * | `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`                |
+ * | `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`                     |
+ * | `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}`        |
+ * | `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                              |
+ * | `vault_keywrap` | `keyring.check` | `{keyring}`                                          | `{provider, feature, version, path}` |
+ * | `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                       |
+ * | `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`           |
  *
  * - `keyring` is `fieldEncryption.keyring` (`{provider, ref}`). `local` keeps the tenant keys in the directory `ref`;
  *   `hashicorp` keeps them in the Transit engine mounted at `ref` of a HashiCorp Vault (the feature
@@ -37,6 +39,12 @@
  *   characters. `envelope.open` gets `strict: true`, so a value that is not an envelope fails with `invalid`; an
  *   answer of `sealed: false` is still refused here. Opening never reseals: `current: false` means one of
  *   `previousKeys` opened it, and this adapter seals it again under `key` with `envelope.seal`.
+ * - `keyring.check` (vault_keywrap 0.4.0+) finds and loads the keyring's connector (`keyring_<provider>`, from the
+ *   first of `SYNCBIN_KEYRING_DIR`, `SYNCBIN_LIB_DIR` and vault_keywrap's own folder whose `features.json` lists it,
+ *   sha256 checked) and checks that it answers `kek.wrap`, `kek.unwrap`, `kek.destroy` and `kek.mac`, without
+ *   touching a key. `local` loads nothing (`path: null`). A connector that is not installed fails with `bad_args`,
+ *   "the keyring provider `<p>` is not installed: …"; a broken one with `external`. An older vault_keywrap answers
+ *   `unknown_operation`: {@link KeyWrapProvider.checkKeyring} returns null and the boot only warns.
  *
  * If syncbin renames an operation or a field, this file is the only one that changes.
  */
@@ -103,6 +111,17 @@ export interface OpenedValue {
   readonly current: boolean;
 }
 
+/** What `keyring.check` answers: which connector serves the keyring. Never a secret. */
+export interface KeyringCheck {
+  readonly provider: string;
+  /** The connector's feature (`keyring_<provider>`), or `vault_keywrap` for `local`, which is built in. */
+  readonly feature: string;
+  /** The version the connector's `info` gives. */
+  readonly version: string;
+  /** The library loaded, after its sha256 matched its features.json; null for `local`. */
+  readonly path: string | null;
+}
+
 /** The key-wrapping and sealing operations Zenith's field encryption needs. */
 export interface KeyWrapProvider {
   /** For the status route and the logs: never a secret. */
@@ -117,6 +136,11 @@ export interface KeyWrapProvider {
    * crypto-shredding that reaches backups of `_TenantKey`.
    */
   destroyTenant(tenant: string): Promise<DestroyedTenant>;
+  /**
+   * Checks the configured keyring without touching a key (`keyring.check`): throws, with engine-vault's message, when
+   * its connector is missing or broken; null when the loaded vault_keywrap is older and has no such operation.
+   */
+  checkKeyring?(): Promise<KeyringCheck | null>;
   /** A deterministic MAC of `value` (blind index), keyed per tenant by the keyring. */
   blind(tenant: string, field: string, value: string): Promise<string>;
   /** Seals `plaintext` (UTF-8) under `key`, bound to `aad` (UTF-8): a `zseal:v1:` string. */
@@ -206,6 +230,9 @@ export const BLIND_PURPOSE = "zenith";
 /** The operation of `vault_keywrap` that destroys a tenant's keys in the keyring. */
 export const DESTROY_OPERATION = "dek.destroy";
 
+/** The operation of `vault_keywrap` that checks a keyring's connector at boot (vault_keywrap 0.4.0+). */
+export const CHECK_OPERATION = "keyring.check";
+
 /** The operations each feature must offer, as its `info` lists them: without one, the boot stops. */
 export const REQUIRED_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   [KEYWRAP_FEATURE]: ["dek.new", "dek.unwrap", "dek.rewrap", DESTROY_OPERATION, "blind"],
@@ -286,6 +313,31 @@ export function syncbinKeyWrapProvider(
         destroyed: true,
         kid: typeof r.kid === "string" ? r.kid : null,
         immediate: r.immediate !== false,
+      };
+    },
+    async checkKeyring() {
+      let r: Record<string, unknown>;
+      try {
+        r = await keywrap.callAsync<Record<string, unknown>>(CHECK_OPERATION, { keyring });
+      } catch (e) {
+        // vault_keywrap before 0.4.0 (engine-vault before 0.3.2): nothing to check with.
+        if ((e as { code?: unknown })?.code === "unknown_operation") return null;
+        throw new Error(
+          `fieldEncryption: the ${keyring.provider} keyring failed engine-vault's ${CHECK_OPERATION}: ` +
+            `${e instanceof Error ? e.message : e}. ` +
+            (keyring.provider === "local"
+              ? ""
+              : `Put libzutool_keyring_${keyring.provider} and engine-vault's ` +
+                `features.json (which pins its sha256) next to libzutool_vault_keywrap ` +
+                `(fieldEncryption.libDir or SYNCBIN_LIB_DIR) or in SYNCBIN_KEYRING_DIR; `) +
+            `sensitive fields are never stored in plaintext instead.`,
+        );
+      }
+      return {
+        provider: str(r?.provider, "provider"),
+        feature: str(r?.feature, "feature"),
+        version: str(r?.version, "version"),
+        path: typeof r?.path === "string" && r.path ? r.path : null,
       };
     },
     async blind(tenant, field, value) {

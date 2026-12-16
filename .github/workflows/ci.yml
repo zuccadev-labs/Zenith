@@ -35,10 +35,10 @@ env:
   # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
   # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
   # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
-  ENGINE_AUTH_VERSION: "0.3.0"
+  ENGINE_AUTH_VERSION: "0.3.1"
   ENGINE_AUTH_SHA256: |
-    e019d3e01d514054e19a3094c165c72404578883d51e0ebeb264f5a8b1cb3dea  manifest.json
-    b08b8f82258bfa18a4cb0cbd6a559440223d3cdd4be1f50fbf23bf62873f4439  bin/engine-auth
+    4ba08d806a9385fdea952a519e50d49ef5330ab35d65dac54477e6123fa96895  manifest.json
+    15c4b21e01f5f44f4f0fe7696c458a25e467f50d2f33aa5f3b9cb9a06ccb846c  bin/engine-auth
     e1f117fa01d9de76fcb641d296af86e596ca3673330708ba0b52c8aa2ae8df6f  features/libzutool_auth_core.so
     0ac0b2350be232c9ed2f14ef3c2818486747e2e7de45435ae92ffa16b716c49f  features/libzutool_auth_password.so
     5048b4a8f0dc15c087d56304bfbb425475ffe9b6d24467647a2977ad8141e3cc  features/libzutool_auth_totp.so

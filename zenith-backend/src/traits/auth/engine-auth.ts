@@ -391,6 +391,14 @@ function fromEngine(
         "Invalid authData: the provider did not accept it.",
         404,
       );
+    // engine-auth 0.3.1: the provider (its token, profile or tokenCheck endpoint) did not answer, or answered 5xx.
+    // Its description names the provider's URL: never to the client.
+    case "upstream_unavailable":
+      return new ParseError(
+        P.CONNECTION_FAILED,
+        "The sign-in provider is unavailable; try again later.",
+        502,
+      );
     case "provider_unknown":
       return new ParseError(
         P.UNSUPPORTED_SERVICE,

@@ -717,25 +717,44 @@ nativas (el `aud` de iOS y Android es otro cliente). Los campos de `oauth2` (`au
 
 ### Lo que manda el cliente
 
-| Proveedor                   | `authData.<proveedor>`                      | Lo que comprueba engine-auth                      |
-| --------------------------- | ------------------------------------------- | ------------------------------------------------- |
-| Google (`oidc`)             | `{ id, id_token, nonce }`                   | La firma, `iss`, `aud`, la caducidad y el `nonce` |
-| Apple (`oidc`)              | `{ id, token, nonce }`                      | Lo mismo: `token` es el ID token de Apple         |
-| GitHub y cualquier `oauth2` | `{ id, code, redirect_uri, code_verifier }` | Canjea el código en `tokenUrl` y lee el perfil    |
+| Proveedor                    | `authData.<proveedor>`                      | Lo que comprueba engine-auth                                                    |
+| ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
+| Google (`oidc`)              | `{ id, id_token, nonce }`                   | La firma, `iss`, `aud`, la caducidad y el `nonce`                               |
+| Apple (`oidc`)               | `{ id, token, nonce }`                      | Lo mismo: `token` es el ID token de Apple                                       |
+| GitHub y cualquier `oauth2`  | `{ id, code, redirect_uri, code_verifier }` | Canjea el código en `tokenUrl` y lee el perfil                                  |
+| Un `oauth2` con `tokenCheck` | `{ id, access_token }`                      | Pregunta al proveedor a qué app se emitió el token; si es a esta, lee el perfil |
 
 GitHub entra con el flujo de código de OAuth: la app lleva al usuario a la página de autorización del proveedor, recibe
 el `code` en su `redirect_uri` y lo manda aquí (con el `code_verifier` si usó PKCE); engine-auth lo canjea con su
-`clientSecretFile`. Zenith rechaza un `access_token` con cualquier proveedor (404, 101), antes de preguntar a
-engine-auth: un proveedor OpenID Connect se prueba con su ID token, y engine-auth hasta 0.3.0 no comprueba para qué app
-se emitió un token de `oauth2` (solo lee el perfil con él), así que valdría uno emitido para otra app. También rechaza
-un `token` o `id_token` que no tiene forma de JWT, y un ID token para un proveedor `oauth2`.
+`clientSecretFile`.
 
-:::note[Pendiente]
+El `access_token` que mandaba el SDK de Parse para GitHub vale solo si el proveedor tiene `tokenCheck` en engine-auth
+(0.3.1 o posterior), que necesita `clientSecretFile`:
 
-Aceptar el `access_token` de los proveedores `oauth2` cuando engine-auth (0.3.1 o posterior) compruebe para qué app se
-emitió y lo diga en `engine/status`. Hasta entonces, solo el código.
+```json title="config.json de engine-auth (extracto)"
+{
+  "type": "oauth2",
+  "id": "github",
+  "clientId": "…",
+  "clientSecretFile": "/etc/engine-auth/github.secret",
+  "tokenCheck": { "url": "https://api.github.com/applications/{clientId}/token", "clientIdPointer": "/app/client_id" }
+}
+```
 
-:::
+Con `tokenCheck`, engine-auth pregunta al proveedor, con el secreto del cliente, para qué app se emitió el token, y lo
+rechaza si no es la suya. Zenith manda el `access_token` solo si el `engine/status` de engine-auth (que guarda 60
+segundos) dice que ese proveedor lo acepta: `accepts` incluye `"accessToken"`.
+
+| `accepts` del proveedor en `engine/status`                          | `access_token`                        |
+| ------------------------------------------------------------------- | ------------------------------------- |
+| `["idToken", "code"]` (`oidc`)                                      | 404, 101, sin preguntar a engine-auth |
+| `["code"]` (`oauth2` sin `tokenCheck`)                              | 404, 101, sin preguntar a engine-auth |
+| `["code", "accessToken"]` (`oauth2` con `tokenCheck`)               | Se manda a engine-auth                |
+| Sin `accepts` (engine-auth 0.3.0 o anterior), o sin `engine/status` | 404, 101, sin preguntar a engine-auth |
+
+Sin esa comprobación valdría un token emitido para cualquier otra app: engine-auth solo leería el perfil con él.
+Zenith también rechaza un `token` o `id_token` que no tiene forma de JWT, un ID token para un proveedor `oauth2` y un
+`access_token` junto a un `code`.
 
 `id` es el del usuario en el proveedor; Zenith comprueba que coincide con el de la identidad que da engine-auth y, si
 no, responde 404, 101 y cierra lo que engine-auth abrió. El `nonce` es obligatorio con `oidc`: el cliente lo genera,
@@ -770,6 +789,7 @@ activo, la respuesta es el 401, 210 con `mfaToken` del [inicio de sesión en dos
 | Un proveedor fuera de `engineAuth.social.providers`, o `anonymous`         | 400, 252             |
 | `authData.<proveedor>` sin prueba, prueba rechazada o `id` que no coincide | 404, 101             |
 | El proveedor no da un correo verificado y la cuenta sería nueva            | 400, 204             |
+| El proveedor no responde o falla (5xx), también su `tokenCheck`            | 502, 100             |
 | El correo ya es de otra cuenta (no se unen por correo)                     | 400, 203             |
 | engine-auth no tiene ese proveedor, o Zenith no tiene `accountSocket`      | 501, -1 (o 400, 252) |
 | Más de 10 peticiones por minuto desde la IP (con `/login`)                 | 429, 155             |
@@ -1131,12 +1151,16 @@ así que las pruebas que no tocan sesiones no la necesitan.
 ## Lo que no he comprobado
 
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
-  0.3.0 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
+  0.3.1 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`
   (PKCE) del canje solo lo cubre una prueba unitaria.
+- El `access_token` con `tokenCheck`: contra engine-auth 0.3.1 real y un `oauth2` local que imita
+  `POST /applications/{clientId}/token` de GitHub (por `http` en loopback), no contra la API de GitHub. Vincular con un
+  `access_token` (`PUT /users/<id>`) sigue el mismo camino en Zenith, pero solo el inicio de sesión tiene prueba con el
+  engine-auth real.
 - El aviso por correo de una forma de entrar nueva, con un correo falso que la prueba lee; no con un servidor SMTP.
 - Las firmas de los ID tokens de engine-auth que Zenith comprueba: la prueba de integración, con las de engine-auth
-  0.3.0; RS256 y EdDSA, solo por el código (WebCrypto), sin una prueba con claves de esos tipos.
+  0.3.1; RS256 y EdDSA, solo por el código (WebCrypto), sin una prueba con claves de esos tipos.
 - `Parse.User.logInWith` y `linkWith` del SDK de Parse: las pruebas mandan las peticiones que hacen, sin el SDK. La
   vinculación contra engine-auth real la prueban por el gestor de usuarios; el `PUT /users/<id>` por la CRUD, con un
   gestor falso.
@@ -1148,7 +1172,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   token anónimo y la vista de cuenta anónima en `/users/me` y en los flujos de cuenta, solo pruebas unitarias con un
   engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
-  bibliotecas y solo con la fachada (el CI, con engine-auth 0.3.0, ya solo prueba `auth_core`), y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
+  bibliotecas y solo con la fachada (el CI, con engine-auth 0.3.1, ya solo prueba `auth_core`), y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
   unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
 
 - Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
@@ -1171,7 +1195,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.3.0 en el CI).
+  engine-auth (0.3.1 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 
