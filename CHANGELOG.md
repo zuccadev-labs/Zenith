@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.20] — 2026-12-16
+
+Also `zen` 0.4.21 (new projects depend on the engine `^0.3.20`).
+
 ### Changed
 
 - The engine-auth token verifier opens `auth_core` (`libzutool_auth_core`, engine-auth 0.2.0)
