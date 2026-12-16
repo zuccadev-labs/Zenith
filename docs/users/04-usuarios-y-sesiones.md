@@ -324,14 +324,14 @@ engineAuth: {
 
 Qué comprueba Zenith en cada renovación:
 
-| Comprobación          | Qué pasa si falla                                                       |
-| --------------------- | ----------------------------------------------------------------------- |
-| `Origin` en la lista  | 403. Impide que otra web pida una renovación con la cookie (CSRF).      |
-| Firma con la clave    | 400 (209) y borra la cookie. La clave es la de ese inicio de sesión.    |
-| `iat` a ±60 s         | 400 (209).                                                              |
-| `jti` sin usar        | 400 (209). Cada prueba vale una vez.                                    |
-| Cookie vigente        | 400 (209).                                                              |
-| Cookie anterior       | En los 10 s tras renovar, 409 (`reason: refresh_raced`): otra pestaña renovó antes y basta reintentar. Más tarde, revoca la sesión: alguien usó una copia de la cookie. |
+| Comprobación         | Qué pasa si falla                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Origin` en la lista | 403. Impide que otra web pida una renovación con la cookie (CSRF).                                                                                                      |
+| Firma con la clave   | 400 (209) y borra la cookie. La clave es la de ese inicio de sesión.                                                                                                    |
+| `iat` a ±60 s        | 400 (209).                                                                                                                                                              |
+| `jti` sin usar       | 400 (209). Cada prueba vale una vez.                                                                                                                                    |
+| Cookie vigente       | 400 (209).                                                                                                                                                              |
+| Cookie anterior      | En los 10 s tras renovar, 409 (`reason: refresh_raced`): otra pestaña renovó antes y basta reintentar. Más tarde, revoca la sesión: alguien usó una copia de la cookie. |
 
 Solo los orígenes de la lista reciben CORS con credenciales: su propio origen en `Access-Control-Allow-Origin`, más
 `Access-Control-Allow-Credentials: true` y `Vary: Origin`. El resto sigue con `*` y sin credenciales.
