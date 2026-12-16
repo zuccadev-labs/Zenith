@@ -32,12 +32,12 @@ env:
   DENO_VERSION: "2.9.8"
   NODE_VERSION: "26"
   # engine-auth for the e2e job, from the private registry (read-only robot account, secrets REGISTRY_READ_USER and
-  # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version, the digest of its linux/amd64 manifest (the
-  # one syncbin checks the signature of: `syncbin engine install engine-auth --from <ref> --require-signature`) and
-  # the sha256 of the binary and of each feature library, as `sha256sum -c` reads them.
+  # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
+  # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
+  # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
   ENGINE_AUTH_VERSION: "0.2.1"
-  ENGINE_AUTH_MANIFEST: sha256:2da36d0d7e9070ae84afc329738db1f5d7e259a86ba03c22b401f41f586734da
   ENGINE_AUTH_SHA256: |
+    2da36d0d7e9070ae84afc329738db1f5d7e259a86ba03c22b401f41f586734da  manifest.json
     ff82dbf921ea962c9db7ddd44adee8bca25be712050c395cfac4aa47db912ffc  bin/engine-auth
     e1f117fa01d9de76fcb641d296af86e596ca3673330708ba0b52c8aa2ae8df6f  features/libzutool_auth_core.so
     75045dae073aa3967b3559f43f41dd7ca11dfb25b72bca593e66f793dc428947  features/libzutool_auth.so
@@ -131,7 +131,7 @@ jobs:
             tests/integration/ tests/unit/mongodb-store.test.ts tests/unit/vault-client.test.ts
 
   # End to end with the real engine-auth, pulled from registry.zucca.dev at ENGINE_AUTH_VERSION: the binary and its
-  # feature libraries, checked against ENGINE_AUTH_MANIFEST and ENGINE_AUTH_SHA256 before anything runs. The robot
+  # feature libraries, checked against ENGINE_AUTH_SHA256 (manifest and files) before anything runs. The robot
   # account reads engines/** and features/** only. Pull requests from forks and Dependabot get no secrets: there the
   # job says so and stops green; on main and on pull requests from this repository a missing secret fails it.
   e2e-engine-auth:
@@ -181,14 +181,13 @@ jobs:
           ref="registry.zucca.dev/engines/engine-auth"
           printf '%s' "$REGISTRY_READ_PASSWORD" |
             oras login registry.zucca.dev --registry-config "$auth" -u "$REGISTRY_READ_USER" --password-stdin
-          digest=$(oras manifest fetch --registry-config "$auth" --platform linux/amd64 --descriptor \
-            "${ref}:${ENGINE_AUTH_VERSION}" | jq -r .digest)
-          echo "engine-auth ${ENGINE_AUTH_VERSION} linux/amd64 manifest: ${digest}"
-          if [ "$digest" != "$ENGINE_AUTH_MANIFEST" ]; then
-            echo "::error title=engine-auth manifest::${ref}:${ENGINE_AUTH_VERSION} is ${digest}, not the pinned ${ENGINE_AUTH_MANIFEST}"
-            exit 1
-          fi
           dir="$RUNNER_TEMP/engine-auth"
+          mkdir -p "$dir"
+          # The manifest's sha256 is its digest: the files are pulled by it, and oras checks each layer against it.
+          oras manifest fetch --registry-config "$auth" --platform linux/amd64 \
+            --output "$dir/manifest.json" "${ref}:${ENGINE_AUTH_VERSION}"
+          digest="sha256:$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)"
+          echo "engine-auth ${ENGINE_AUTH_VERSION} linux/amd64 manifest: ${digest}"
           oras pull --registry-config "$auth" -o "$dir" "${ref}@${digest}"
           cd "$dir"
           printf '%s' "$ENGINE_AUTH_SHA256" | sha256sum --strict -c -
