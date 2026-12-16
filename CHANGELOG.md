@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.24] — 2026-12-16
+
+Also `zen` 0.4.25 (new projects depend on the engine `^0.3.24`).
+
 ### Fixed
 
 - Cloud Code's `Zen.DB.insert` keeps an `objectId` the server chose again
