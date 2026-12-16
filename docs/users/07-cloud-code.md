@@ -705,7 +705,11 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 ### Lo que `insert` y `update` escriben
 
 - `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de la escritura, en ISO. Un
-  `createdAt` que pasas tú (una cadena ISO o un `Date`) se respeta, para importar datos; un `objectId` no.
+  `createdAt` que pasas tú (una cadena ISO o un `Date`) se respeta, para importar datos.
+- Un `objectId` que eliges tú se respeta con `useMasterKey` (o en un job), como el `allowCustomObjectId` de Parse:
+  de 1 a 64 letras, cifras, `-` o `_` (111 si no). Un segundo `insert` con el mismo id responde 137, así que sirve
+  como clave de idempotencia. Como usuario responde 119. Funciona con MongoDB y ScyllaDB; SurrealDB pone su propio id.
+  Entre la 0.3.17 y la 0.3.23 se ignoraba sin avisar y se guardaba otro.
 - Los nombres de campo son los de Parse: empiezan por una letra y siguen con letras, cifras o `_` (105 si no).
 - El ACL se puede escribir como en Parse (`read` y `write`) o con las claves cortas (`r` y `w`): se guarda con las
   cortas, como lo guarda `/classes`, y uno mal formado responde 123. Las respuestas a los clientes lo devuelven con

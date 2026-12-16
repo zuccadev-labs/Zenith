@@ -8,6 +8,16 @@
 
 ## Unreleased
 
+### Fixed
+
+- Cloud Code's `Zen.DB.insert` keeps an `objectId` the server chose again
+  (`useMasterKey`, or a job), as before 0.3.17 (Parse's `allowCustomObjectId`): a
+  second insert with the same id is a 137, so it works as an idempotency key. Since
+  0.3.17 the CRUD pipeline dropped it silently and stored a generated id, which the
+  0.3.17 entry did not say (`triggers: false` did not write "exactly as before" for
+  this). As a user's Cloud Code it is now refused (119) instead of dropped; an id
+  that is not 1 to 64 letters, digits, `-` or `_` is a 111.
+
 ## [0.3.23] — 2026-12-16
 
 Also `zen` 0.4.24 (new projects depend on the engine `^0.3.23`).

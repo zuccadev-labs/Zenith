@@ -126,6 +126,37 @@ Deno.test("Zen.DB with useMasterKey (or outside a request): no CLP or default AC
   }
 });
 
+Deno.test("Zen.DB.insert keeps an objectId the server chose; a user cannot choose one", async () => {
+  const r = rig();
+  try {
+    const a = await r.as(
+      U1,
+      () => ZenDB.insert("Closed", { objectId: "card-0001", a: 1 }, { useMasterKey: true }),
+    );
+    assertEquals(a.objectId, "card-0001");
+    const b = await ZenDB.insert("Closed", { objectId: "Job42", a: 2 }, {
+      targetAppId: APP,
+      triggers: false,
+    });
+    assertEquals(b.objectId, "Job42");
+    assertEquals(r.db.rows.Closed.map((x: Doc) => x.objectId), ["card-0001", "Job42"]);
+    // A user's Cloud Code is refused, not silently given another id.
+    assertEquals(
+      await code(r.as(U1, () => ZenDB.insert("Note", { objectId: "mine1", a: 3 }))),
+      119,
+    );
+    for (const bad of ["", "has space", "x".repeat(65), 42]) {
+      assertEquals(
+        await code(ZenDB.insert("Closed", { objectId: bad, a: 4 }, { targetAppId: APP })),
+        111,
+      );
+    }
+    assertEquals(r.db.rows.Closed.length, 2);
+  } finally {
+    r.done();
+  }
+});
+
 Deno.test("Zen.DB.update and delete: CLP, the object's ACL (101) and the save and delete triggers", async () => {
   const r = rig({
     Note: [
