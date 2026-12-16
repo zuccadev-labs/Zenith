@@ -15,7 +15,12 @@
  * handles stop at once on this instance and within the 5 s cache on the others, instead of at the next refresh.
  */
 import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
-import { AccountApiError, type EngineSession, type SessionsApi } from "./account-client.ts";
+import {
+  AccountApiError,
+  type EngineSession,
+  isAnonymousAmr,
+  type SessionsApi,
+} from "./account-client.ts";
 import { Limiter } from "./account-flows.ts";
 
 const SESSIONS = "_Session";
@@ -151,8 +156,9 @@ export class AccountSessions {
     const r = await this.#call(() =>
       this.#o.api.listSessions({ userId, ...(currentSid ? { currentSid } : {}) })
     );
+    // A session of an anonymous sign-in (`amr` with `anon`) is not one Zenith accepts: it is left out of the list.
     return (Array.isArray(r?.sessions) ? r.sessions : []).filter((s) =>
-      typeof s?.id === "string" && s.id
+      typeof s?.id === "string" && s.id && !isAnonymousAmr(s.amr)
     );
   }
 
@@ -181,6 +187,9 @@ export class AccountSessions {
     switch (e.code) {
       case "not_found":
         return new ParseError(P.OBJECT_NOT_FOUND, "Session not found.", 404);
+      // An anonymous account (Zenith accepts none): what a bad session token gets.
+      case "anonymous_account":
+        return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
       case "bad_args":
         return new ParseError(P.VALIDATION_ERROR, e.message);
       case "unknown_operation":

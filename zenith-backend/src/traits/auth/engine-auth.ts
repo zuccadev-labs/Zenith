@@ -44,6 +44,7 @@ import {
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
+import { isAnonymousAmr } from "./account-client.ts";
 import type { AccountSessions } from "./account-sessions.ts";
 import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
@@ -185,6 +186,7 @@ export const P = {
   REQUEST_LIMIT_EXCEEDED: 155,
   INVALID_SESSION_TOKEN: 209,
   MFA_REQUIRED: 210,
+  UNSUPPORTED_SERVICE: 252,
 } as const;
 
 /**
@@ -263,6 +265,21 @@ export function usernameRefusal(reason: string, message?: string): ParseError {
   );
   e.extra = { reason };
   return e;
+}
+
+/**
+ * Parse's anonymous users (`authData.anonymous`, `Parse.AnonymousUtils.logIn`, `linkWith("anonymous")`): Zenith has
+ * none, by design, whatever engine-auth's `anonymous.enabled` says. Parse Server answers 252 when they are off.
+ */
+export function refuseAnonymousAuthData(body: Record<string, unknown>): void {
+  const authData = body.authData;
+  if (authData && typeof authData === "object" && "anonymous" in authData) {
+    throw new ParseError(
+      P.UNSUPPORTED_SERVICE,
+      "Anonymous users are not supported: sign up with an e-mail and a password.",
+      400,
+    );
+  }
 }
 
 /** engine-auth error codes → Parse codes. Messages come from engine-auth and are user-facing. */
@@ -514,6 +531,7 @@ export class EngineAuthFacade {
 
   /** Parse `POST /users`. Returns the profile plus a new session token. */
   async signUp(body: Record<string, unknown>, ip: string, installationId?: string) {
+    refuseAnonymousAuthData(body);
     const password = typeof body.password === "string" ? body.password : "";
     const email = typeof body.email === "string" ? body.email.trim() : "";
     const username = typeof body.username === "string" ? body.username.trim() : "";
@@ -563,6 +581,7 @@ export class EngineAuthFacade {
 
   /** Parse `POST /login` (`username` or `email`, and `password`). */
   async logIn(body: Record<string, unknown>, ip: string, installationId?: string) {
+    refuseAnonymousAuthData(body);
     const login = typeof body.username === "string" && body.username
       ? body.username
       : typeof body.email === "string"
@@ -1240,7 +1259,12 @@ export class EngineAuthFacade {
   }
 
   #verifyOrThrow(token: string): Identity {
-    const id = this.#verify(token);
+    const r = this.#check(token);
+    // An anonymous account's token (engine-auth with `anonymous.enabled`): what a bad session token gets.
+    if (r === "anonymous") {
+      throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    }
+    const id = typeof r === "object" ? r : null;
     if (!id) {
       throw new ParseError(
         P.INTERNAL_SERVER_ERROR,
@@ -1281,6 +1305,9 @@ export class EngineAuthFacade {
     }
     const refused = c.refused as { code?: string } | undefined;
     if (refused) return refused.code ?? "refused";
+    // Zenith accepts no anonymous account, whatever engine-auth's `anonymous.enabled` says: a token whose `amr` has
+    // `anon` (in what auth.verify answers or in the verified payload) is refused like a bad one.
+    if (isAnonymousAmr(c.amr) || isAnonymousAmr(this.#claims(token).amr)) return "anonymous";
     const act = c.act as { sub?: string } | undefined;
     return {
       sub: String(c.sub),

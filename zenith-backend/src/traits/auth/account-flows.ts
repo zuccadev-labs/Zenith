@@ -322,6 +322,9 @@ export class AccountFlows {
         return new ParseError(P.OBJECT_NOT_FOUND, "This account is disabled or does not exist.");
       case "not_applicable":
         return new ParseError(P.OPERATION_FORBIDDEN, e.message, 403);
+      // An anonymous account (Zenith accepts none): what a bad session token gets.
+      case "anonymous_account":
+        return new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
       case "unavailable":
         this.#o.log(`[account] engine-auth account API unavailable: ${e.message}`);
         return new ParseError(P.CONNECTION_FAILED, "Accounts are not available right now.", 503);

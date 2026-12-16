@@ -1256,3 +1256,82 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "no anonymous users: a real anonymous account (engine-auth with anonymous.enabled) is refused by Zenith",
+  // engine-auth 0.1.17 added anonymous accounts (POST /api/anonymous, `amr: ["anon"]`, `kind: "anonymous"`).
+  ignore: ignore || !engineAuthAtLeast("0.1.17"),
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const ea = await EngineAuth.start({ anonymous: { enabled: true } }, { socket: true });
+    try {
+      const t = await testDb();
+      const z = zenith(ea, t.crud);
+
+      // engine-auth hands out an anonymous account: its token is genuine and signed by engine-auth's key.
+      const r = await fetch(`${ea.url}/api/anonymous`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clientId: "zenith", audience: [AUD] }),
+      });
+      const tokens = await r.json();
+      assertEquals(r.status, 201, String(tokens.error));
+      const payload = JSON.parse(
+        atob(tokens.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      );
+      assertEquals(payload.amr, ["anon"]);
+      // The verifier itself accepts it (right issuer, audience and signature): the refusal is Zenith's own.
+      const jwks = await (await fetch(`${ea.url}/.well-known/jwks.json`)).json();
+      const v = openVerifier(LIB_DIR);
+      const verified = v.feature.call<Record<string, unknown>>("auth.verify", {
+        token: tokens.access_token,
+        jwks,
+        issuer: ea.url,
+        audience: AUD,
+      });
+      v.feature.close();
+      assertEquals(verified.refused, undefined, JSON.stringify(verified));
+      assertEquals(verified.sub, payload.sub);
+
+      // Zenith: what a bad token gets.
+      const me = await z.call("GET", "/users/me", { bearer: tokens.access_token });
+      assertEquals([me.status, me.body.code], [400, 209], JSON.stringify(me.body));
+      assertEquals((await z.call("GET", "/whoami", { bearer: tokens.access_token })).body, null);
+      assertEquals(await t.user(payload.sub), null, "no _User for the anonymous account");
+
+      // The account view engine-auth gives of it is refused by the socket client.
+      const view = await assertRejectsCode(
+        () => new AccountSocketClient(ea.socket!).accountView({ userId: payload.sub }),
+      );
+      assertEquals(view, "anonymous_account");
+
+      // Parse's anonymous sign-up, even with engine-auth offering anonymous accounts: 252, and no account at all.
+      const su = await z.call("POST", "/users", {
+        body: { authData: { anonymous: { id: crypto.randomUUID() } } },
+      });
+      assertEquals([su.status, su.body.code], [400, 252], JSON.stringify(su.body));
+      assertEquals(await t.sessions(), []);
+
+      // A regular account on the same engine-auth still signs in.
+      const ok = await z.call("POST", "/users", {
+        body: { username: "real", email: "real@example.test", password: PASSWORD },
+      });
+      assertEquals(ok.status, 201, JSON.stringify(ok.body));
+    } finally {
+      await ea.stop();
+      await closeAll();
+    }
+  },
+});
+
+/** The `code` of the AccountApiError `fn` rejects with. */
+async function assertRejectsCode(fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (e) {
+    return (e as { code?: string }).code ?? String(e);
+  }
+  throw new Error("it did not reject");
+}

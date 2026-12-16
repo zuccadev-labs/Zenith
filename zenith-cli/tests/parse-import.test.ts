@@ -14,6 +14,7 @@ import {
   convertSchema,
   databaseOf,
   importParse,
+  isAnonymousParseUser,
   newStats,
   planClasses,
   redactUri,
@@ -257,6 +258,14 @@ async function seedParse(client: MongoClient, name: string) {
       _created_at: t,
       _updated_at: t,
     },
+    // A Parse anonymous user: the random username Parse gives it, no e-mail, no password.
+    {
+      _id: "uAnon00003",
+      username: "k3j4h5g6f7d8s9a0q1w2e3r4t",
+      _auth_data_anonymous: { id: "5f2c7a61-0000-4000-8000-000000000003" },
+      _created_at: t,
+      _updated_at: t,
+    },
   ] as never[]);
   await db.collection("GameScore").insertMany(
     Array.from({ length: 7 }, (_, i) => ({
@@ -318,7 +327,7 @@ Deno.test({
       const dry = await importParse({ from, to, dryRun: true, batch: 3, log });
       assertEquals(dry.classes.map((c) => [c.className, c.objects]), [["GameScore", 7], [
         "_User",
-        2,
+        3,
       ], ["_Role", 1]]);
       assertEquals(dry.skipped.sort(), ["_PushStatus", "_Session"]);
       assertEquals((await dst.listCollections().toArray()).length, 0, "dry run writes nothing");
@@ -344,7 +353,7 @@ Deno.test({
       assertEquals(r.classes.find((c) => c.className === "GameScore")?.withoutAcl, 1);
 
       const users = await dst.collection("_User").find({}).toArray();
-      assertEquals(users.length, 2);
+      assertEquals(users.length, 3, "the profiles are copied, the anonymous one too");
       const raw = JSON.stringify(users);
       for (
         const secret of [
@@ -388,16 +397,18 @@ Deno.test({
         passwordHash: ANA_HASH,
         createdAt: sent[0].createdAt,
       });
-      // Bob has no e-mail and a malformed hash: the username only.
+      // Bob has no e-mail and a malformed hash: the username only. The anonymous user is not sent at all.
       assertEquals(Object.keys(sent[1]).sort(), ["createdAt", "id", "username"]);
       assertEquals(r.accounts, {
         imported: 2,
         existing: 0,
         conflicts: [],
         withoutLogin: 0,
+        anonymousSkipped: 1,
         bcryptImported: 1,
         warnings: [],
       });
+      assertStringIncludes(summary(r), "Usuarios anónimos de Parse omitidos");
 
       assert(!lines.join("\n").includes("$2b$"));
       assert(!summary(r).includes("$2b$") && !JSON.stringify(r).includes("$2b$"));
@@ -524,6 +535,33 @@ Deno.test({
   },
 });
 
+Deno.test("parse import: a Parse anonymous user is recognised by its anonymous auth data, and reported", () => {
+  assert(isAnonymousParseUser({ _id: "u1", _auth_data_anonymous: { id: "x" } }));
+  assert(
+    !isAnonymousParseUser({ _id: "u2", _auth_data_anonymous: null }),
+    "unlinked: not anonymous",
+  );
+  assert(!isAnonymousParseUser({ _id: "u3", username: "ana", _auth_data_facebook: { id: "1" } }));
+  const accounts = {
+    imported: 0,
+    existing: 0,
+    conflicts: [],
+    withoutLogin: 0,
+    anonymousSkipped: 0,
+    bcryptImported: 0,
+    warnings: [],
+  };
+  const base = { dryRun: false, classes: [], relations: [], skipped: [], nonEmpty: [] };
+  assert(
+    !summary({ ...base, accounts }).includes("anónimos"),
+    "nothing to say when there are none",
+  );
+  assertStringIncludes(
+    summary({ ...base, accounts: { ...accounts, anonymousSkipped: 4 } }),
+    "Usuarios anónimos de Parse omitidos (sin email ni contraseña; Zenith no tiene usuarios anónimos): 4",
+  );
+});
+
 Deno.test("parse import: the summary lists conflicts and engine-auth's warnings by reason, never a hash", () => {
   const text = summary({
     dryRun: false,
@@ -536,6 +574,7 @@ Deno.test("parse import: the summary lists conflicts and engine-auth's warnings 
       existing: 1,
       conflicts: [{ id: "u9", reason: "username_taken" }],
       withoutLogin: 2,
+      anonymousSkipped: 0,
       bcryptImported: 2,
       warnings: [
         { id: "u1", reason: "bad_username", suggestion: "juan-pérez" },

@@ -164,7 +164,9 @@ Comparado con `ParseError` del SDK de JavaScript de Parse, en el paquete `parse`
 | 600, 601, 602 | `SHELL_COMMAND_NOT_ALLOWED`, `SHELL_EXECUTION_FAILED`, `PLUGIN_INITIALIZATION_ERROR`                                 | `AGGREGATE_ERROR`, `FILE_READ_ERROR`, `X_DOMAIN_REQUEST` |
 
 Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y tamaño de archivos), 159
-(`DUPLICATE_REQUEST`), 161, 162 y 250 a 252 (`authData` vinculada).
+(`DUPLICATE_REQUEST`), 161, 162 y 250 a 252 (`authData` vinculada). De ellos, la fachada de engine-auth emite 252
+(`UNSUPPORTED_SERVICE` en Parse) a un registro o inicio de sesión de usuario anónimo, como Parse Server con los
+anónimos apagados ([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)).
 
 ## Códigos que todavía no llegan
 
