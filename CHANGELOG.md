@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.21] — 2026-12-16
+
+Also `zen` 0.4.22 (new projects depend on the engine `^0.3.21`) and `@zuccadev-labs/zenith-client` 0.5.5.
+
 ### Added
 
 - Social sign-in with Parse's `authData`, through engine-auth 0.2.3's `oidc` and `oauth2`
