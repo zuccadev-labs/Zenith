@@ -90,7 +90,7 @@
   deleted. The cursor lives in the hidden class `_AuthPurgeSync` behind a lease, so it resumes
   after a restart and one instance walks the list at a time. Each account is audited
   (`zenith.account.purge`) with its id and reason only. It turns itself off on an engine-auth
-  without the operation.
+  without the operation. Any `reason` in the list is cleaned the same way and recorded.
 - `TenantTrait` `forgetUser(userId)`; LiveQuery closes a deleted `_User`'s sockets.
 - `AccountSocketClient` gains `listSessions`, `revokeSession`, `revokeOtherSessions`,
   `accountView` and `checkUsername`; new exported types `SessionsApi`, `EngineSession`,

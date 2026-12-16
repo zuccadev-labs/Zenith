@@ -339,7 +339,8 @@ Zen.Cloud.afterDelete("_User", async (req) => {
 
 Un `beforeDelete` de `_User` que lance un error detiene la limpieza de esa cuenta: Zenith la reintenta en la
 siguiente vuelta y no avanza a las siguientes hasta que pase. Cada cuenta limpiada deja una línea de auditoría
-(`event.action: zenith.account.purge`) con solo su id y la razón (`email_unverified`).
+(`event.action: zenith.account.purge`) con solo su id y la razón que da engine-auth
+(`email_unverified` en el modo de gracia). Zenith limpia igual cualquier cuenta de la lista, sea cual sea la razón.
 
 Dónde va la lista lo guarda la clase oculta `_AuthPurgeSync` (solo master), así que un reinicio sigue donde se quedó.
 Con varias instancias, una sola recorre la lista en cada vuelta: la toma con una actualización condicional y la

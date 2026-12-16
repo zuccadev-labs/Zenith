@@ -297,3 +297,26 @@ Deno.test("tenant forgetUser: every membership ends (a last owner's too), invita
   ]);
   assertEquals(await tenant.forgetUser("u1"), { memberships: 0, invitations: 0 });
 });
+
+Deno.test("purge sync: any reason engine-auth gives is cleaned the same way and recorded in the audit line", async () => {
+  const { crud } = memCrud();
+  const api = new FakePurged([
+    { id: "u1", purgedAt: 10, reason: "email_unverified" },
+    { id: "u2", purgedAt: 11, reason: "anonymous_inactive" },
+    { id: "u3", purgedAt: 12, reason: "some_future_reason" },
+  ]);
+  const seen: string[] = [];
+  const audit: Row[] = [];
+  const forget = async (id: string, reason: string) => {
+    seen.push(`${id}:${reason}`);
+    return { user: true, sessions: 0, installations: 0, memberships: 0, invitations: 0 };
+  };
+  const s = new PurgeSync({ api, db: crud, forget, log: () => {}, audit: (e) => audit.push(e) });
+  assertEquals(await s.tick(), 3);
+  assertEquals(seen, ["u1:email_unverified", "u2:anonymous_inactive", "u3:some_future_reason"]);
+  assertEquals(audit.map((e) => [e.userId, e.reason, e.outcome]), [
+    ["u1", "email_unverified", "success"],
+    ["u2", "anonymous_inactive", "success"],
+    ["u3", "some_future_reason", "success"],
+  ]);
+});

@@ -11,6 +11,9 @@
  * - its `_User` row, through the CRUD as the server: `beforeDelete`/`afterDelete` on `_User` run and LiveQuery hears
  *   the delete, which closes the user's sockets on every replica.
  *
+ * Every account in the list is cleaned the same way whatever its `reason` (`email_unverified` today; later ones such
+ * as anonymous accounts' `anonymous_inactive` too); the audit line records it.
+ *
  * Other objects the user owns stay (an app reacts in its `afterDelete` on `_User`). Every step is idempotent, so an
  * account seen twice (a lease that expired mid-page, a restart) is harmless.
  *
