@@ -23,6 +23,16 @@
 
 ### Added
 
+- Cookie sessions bound to a browser key (`engineAuth.cookieSessions {origins,
+  accessSeconds}`). A sign-in with `Zen-Session-Mode: cookie` and a `sessionKey`
+  (ML-DSA-65 + Ed25519 composite, RFC 10073) returns a short access handle (5 min
+  by default) and sets an HttpOnly `__Host-zen-rt` cookie. `POST /session/refresh`
+  trades the cookie plus a `Zen-Session-Proof` signed by that key for a new handle
+  and a new cookie. Reusing an old cookie after a 10 s grace revokes the session.
+  `POST /session/logout` ends it. Signatures are checked by engine-auth 0.4.0's
+  `signatures` capability (syncbin `sign`). Listed origins get credentialed CORS
+  (their origin, `Access-Control-Allow-Credentials`, `Vary: Origin`); every other
+  origin keeps `*`.
 - E2EE key directory (`/e2ee/keys`): post-quantum public keys. `X-Wing` (X25519 +
   ML-KEM-768, draft-connolly-cfrg-xwing-kem, 1216 bytes) for key agreement and
   `MLDSA65-Ed25519` (the composite signature of RFC 10073, 1984 bytes). WebCrypto

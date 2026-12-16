@@ -286,6 +286,64 @@ Una política CSP estricta es lo que lo protege de un XSS. `"session"` acorta cu
 
 :::
 
+### Sesión por cookie con clave del navegador
+
+Para una web propia, la sesión puede vivir fuera del alcance de los scripts de la página. El token largo va en una
+cookie `HttpOnly` que ningún script lee. La página solo guarda en memoria un token corto, que dura 5 minutos. La cookie
+sola no basta para renovarlo: cada renovación va firmada con una clave que el navegador creó al iniciar sesión.
+
+La firma es compuesta: ML-DSA-65, que resiste a un ordenador cuántico, más Ed25519 (RFC 10073, `mldsa65-ed25519`).
+Zenith no la comprueba con código propio, sino con la capacidad `signatures` de engine-auth 0.4.0, que viene de la
+pieza `sign` de syncbin. La mitad Ed25519 de la clave es una clave WebCrypto no exportable.
+
+Se activa con `engineAuth.cookieSessions`, que necesita `accountSocket`. engine-auth necesita su bloque `"sign": {}`;
+si no lo tiene, el arranque avisa.
+
+```ts title="zenith.config.ts"
+engineAuth: {
+  // …
+  accountSocket: "/run/engine-auth/account.sock",
+  cookieSessions: {
+    origins: ["https://www.ejemplo.com"], // http solo para localhost
+    accessSeconds: 300, // vida del token corto: de 60 a 900
+  },
+},
+```
+
+1. **Iniciar sesión.** La web manda `POST /login` (o `/users`, `/login/mfa`, `/login/passkey`) con la cabecera
+   `Zen-Session-Mode: cookie` y, en el cuerpo, `sessionKey: {alg: "mldsa65-ed25519", pub}`. `pub` es la clave pública,
+   de 1984 bytes, en base64url. La respuesta es la de siempre, con tres cambios:
+   - `sessionToken` es el token corto;
+   - añade `accessExpiresAt` y `sessionExpiresAt`;
+   - trae `Set-Cookie: __Host-zen-rt=…; Secure; HttpOnly; SameSite=Strict`.
+2. **Renovar.** Antes de `accessExpiresAt`, la web manda `POST /session/refresh` con la cookie y la cabecera
+   `Zen-Session-Proof: <carga>.<firma>`. La carga es JSON en base64url: `{htm: "POST", htu: "/session/refresh",
+   origin, iat, jti, kid}`. La firma va sobre los bytes de la carga tal cual se mandan, con el contexto
+   `zenith-session-refresh-v1`. La respuesta trae el usuario, un token corto nuevo y una cookie nueva.
+3. **Salir.** `POST /session/logout` cierra la sesión, también en engine-auth, y borra la cookie.
+
+Qué comprueba Zenith en cada renovación:
+
+| Comprobación         | Qué pasa si falla                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Origin` en la lista | 403. Impide que otra web pida una renovación con la cookie (CSRF).                                                                                                      |
+| Firma con la clave   | 400 (209) y borra la cookie. La clave es la de ese inicio de sesión.                                                                                                    |
+| `iat` a ±60 s        | 400 (209).                                                                                                                                                              |
+| `jti` sin usar       | 400 (209). Cada prueba vale una vez.                                                                                                                                    |
+| Cookie vigente       | 400 (209).                                                                                                                                                              |
+| Cookie anterior      | En los 10 s tras renovar, 409 (`reason: refresh_raced`): otra pestaña renovó antes y basta reintentar. Más tarde, revoca la sesión: alguien usó una copia de la cookie. |
+
+Solo los orígenes de la lista reciben CORS con credenciales: su propio origen en `Access-Control-Allow-Origin`, más
+`Access-Control-Allow-Credentials: true` y `Vary: Origin`. El resto sigue con `*` y sin credenciales.
+
+:::note
+
+Los `jti` usados se recuerdan en la memoria del proceso. Con varias réplicas detrás de un balanceador, una prueba
+robada podría valer una vez en cada réplica durante su minuto de vida. Aun así necesita la cookie, que solo viaja
+a este dominio, y la cookie rota en cada renovación.
+
+:::
+
 ## Cerrar sesión
 
 ```ts title="SDK"
@@ -1202,6 +1260,8 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
+- La sesión por cookie con engine-auth 0.4.0 real: las pruebas usan un `signatures` falso. La firma compuesta de
+  verdad, con la pieza `sign` y un navegador, todavía no la he probado de punta a punta.
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
   0.3.1 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`

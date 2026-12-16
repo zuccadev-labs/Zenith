@@ -1032,6 +1032,52 @@
           "response": []
         },
         {
+          "name": "Cierra una sesión por cookie",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/session/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "session",
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Renueva una sesión por cookie",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/session/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "session",
+                "refresh"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Sesión actual (Parse Server)",
           "request": {
             "method": "GET",

@@ -51,6 +51,7 @@ import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
 import { isAnonymousAmr } from "./account-client.ts";
+import { GRACE_MS, newRefreshSecret, refreshHash } from "./cookie-session.ts";
 import type { AccountSessions } from "./account-sessions.ts";
 import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
@@ -119,6 +120,13 @@ export interface EngineAuthConfig {
    * 180).
    */
   readonly purgeSync?: boolean | { readonly intervalSeconds?: number };
+  /**
+   * Cookie sessions bound to a browser key (cookie-session.ts): `{origins, accessSeconds?}`. The listed webs sign in
+   * with `Zen-Session-Mode: cookie`, keep a short access handle in memory and renew it with an HttpOnly cookie and a
+   * proof signed by the browser's ML-DSA-65 + Ed25519 key. Needs `accountSocket` and engine-auth 0.4.0 with `sign`
+   * (the `signatures` capability); off by default.
+   */
+  readonly cookieSessions?: { readonly origins: string[]; readonly accessSeconds?: number };
   /**
    * Social sign-in with Parse's `authData` (account-identities.ts): `POST /users` signs in or up, `PUT /users/:objectId`
    * links (`authData.<provider> = null` unlinks) and `GET /account/socials` lists. `providers` are ids of engine-auth's
@@ -667,7 +675,33 @@ type SessionDoc = {
   createdWith: { action: string; authProvider: string };
   /** When the user last proved who they are for this session (ms): its sign-in, or the parent's for a handoff. */
   authAt?: number;
+  // A cookie session (cookie-session.ts): the access handle (`tokenHash`) dies at `accessUntil`; the refresh cookie's
+  // hash is `cookieHash`, the previous one's `cookiePrevHash` (answers "retry" until `cookiePrevUntil`, then revokes).
+  // `bindAlg`/`bindPub`/`bindKid`: the browser key every refresh proof must be signed with.
+  accessUntil?: number;
+  cookieHash?: string;
+  cookiePrevHash?: string;
+  cookiePrevUntil?: number;
+  bindAlg?: string;
+  bindPub?: string;
+  bindKid?: string;
 };
+
+/** A browser key a cookie session is bound to. */
+export interface SessionBinding {
+  alg: string;
+  pub: string;
+  kid: string;
+}
+
+/** What a cookie session gives the client: the access handle and the cookie's secret, with their lifetimes (ms). */
+export interface CookieGrant {
+  sessionToken: string;
+  secret: string;
+  accessUntil: number;
+  expiresAt: number;
+  userId: string;
+}
 
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
 
@@ -1014,6 +1048,134 @@ export class EngineAuthFacade {
     await runRegistryTrigger("afterLogout", "_Session", hook).catch((e) =>
       this.#log(`afterLogout failed: ${(e as Error)?.message ?? e}`)
     );
+  }
+
+  // ── Cookie sessions (cookie-session.ts) ────────────────────────────────────
+
+  /**
+   * Turns the session of `token` (just signed in) into a cookie session bound to `key`: `token` becomes an access
+   * handle that lives `accessSeconds`, and a new refresh secret (for the cookie) renews it. Throws 209 if the session
+   * is gone.
+   */
+  async bindCookie(
+    token: string,
+    key: SessionBinding,
+    accessSeconds: number,
+  ): Promise<CookieGrant> {
+    const invalid = new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    if (!HANDLE.test(token ?? "")) throw invalid;
+    const hash = await sha256(token);
+    const doc = await this.#session(hash);
+    if (!doc) throw invalid;
+    const secret = newRefreshSecret();
+    const accessUntil = Math.min(Date.now() + accessSeconds * 1000, doc.expiresAt);
+    const ok = await this.#db.updateIf(SESSIONS, doc.objectId, { tokenHash: hash }, {
+      accessUntil,
+      cookieHash: await refreshHash(secret),
+      bindAlg: key.alg,
+      bindPub: key.pub,
+      bindKid: key.kid,
+    });
+    if (!ok) throw invalid;
+    this.#cache.delete(hash);
+    return { sessionToken: token, secret, accessUntil, expiresAt: doc.expiresAt, userId: doc.sub };
+  }
+
+  /**
+   * `POST /session/refresh`: the cookie's `secret` for a new access handle and a new secret; the old ones stop
+   * working. `check` gets the session's browser key and throws when the request's proof is not signed with it.
+   * - An unknown secret is 209.
+   * - The previous secret within {@link GRACE_MS} of its refresh (another tab refreshed first) is 409 (retry: the
+   *   browser now holds the new cookie).
+   * - The previous secret later than that means a copy of the cookie was used: the session is revoked, 209.
+   */
+  async refreshCookie(
+    secret: string,
+    check: (key: SessionBinding) => Promise<void>,
+    accessSeconds: number,
+  ): Promise<CookieGrant> {
+    const invalid = new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
+    const raced = new ParseError(
+      P.OTHER_CAUSE,
+      "The session was refreshed at the same time: try again.",
+      409,
+    );
+    raced.extra = { reason: "refresh_raced" };
+    const now = Date.now();
+    const h = await refreshHash(secret);
+    const doc = (await this.#db.findOne(SESSIONS, { where: { cookieHash: h } })) as
+      | SessionDoc
+      | null;
+    if (!doc) {
+      const prev = (await this.#db.findOne(SESSIONS, { where: { cookiePrevHash: h } })) as
+        | SessionDoc
+        | null;
+      if (prev) {
+        if ((prev.cookiePrevUntil ?? 0) > now) throw raced;
+        this.#log(`a refresh cookie was used twice: session ${prev.sid ?? "?"} revoked`);
+        await this.#endSession(prev);
+      }
+      throw invalid;
+    }
+    if (doc.expiresAt <= now) {
+      await this.#db.delete(SESSIONS, doc.objectId);
+      throw invalid;
+    }
+    if (!doc.bindAlg || !doc.bindPub || !doc.bindKid) throw invalid;
+    await check({ alg: doc.bindAlg, pub: doc.bindPub, kid: doc.bindKid });
+
+    const token = `r:${hex(randomBytes(32))}`;
+    const hash = await sha256(token);
+    const next = newRefreshSecret();
+    const accessUntil = Math.min(now + accessSeconds * 1000, doc.expiresAt);
+    const refresh = await this.#open(doc.refresh, doc.tokenHash);
+    const access = doc.access ? await this.#open(doc.access, `${doc.tokenHash}:access`) : undefined;
+    // Not while engine-auth's tokens are being refreshed (the lease), nor after a refresh that finished since this
+    // read (`refresh` changed): both re-seal what the other reads.
+    const ok = await this.#db.updateIf(SESSIONS, doc.objectId, {
+      cookieHash: h,
+      tokenHash: doc.tokenHash,
+      refresh: doc.refresh,
+      leaseUntil: { $lt: now },
+    }, {
+      tokenHash: hash,
+      refresh: await this.#seal(refresh, hash),
+      ...(access ? { access: await this.#seal(access, `${hash}:access`) } : {}),
+      accessUntil,
+      cookieHash: await refreshHash(next),
+      cookiePrevHash: h,
+      cookiePrevUntil: now + GRACE_MS,
+    });
+    if (!ok) throw raced;
+    this.#cache.delete(doc.tokenHash);
+    return {
+      sessionToken: token,
+      secret: next,
+      accessUntil,
+      expiresAt: doc.expiresAt,
+      userId: doc.sub,
+    };
+  }
+
+  /** `POST /session/logout`: ends the session of the cookie's `secret` (also engine-auth's). Unknown: nothing. */
+  async logOutCookie(secret: string): Promise<void> {
+    const h = await refreshHash(secret);
+    const doc = (await this.#db.findOne(SESSIONS, { where: { cookieHash: h } })) as
+      | SessionDoc
+      | null;
+    if (doc) await this.#endSession(doc);
+  }
+
+  /** Deletes a session and revokes its engine-auth tokens; the logout triggers do not run (no caller asked). */
+  async #endSession(doc: SessionDoc): Promise<void> {
+    this.#cache.delete(doc.tokenHash);
+    await this.#db.delete(SESSIONS, doc.objectId);
+    try {
+      const refresh = await this.#open(doc.refresh, doc.tokenHash);
+      await this.#form("/oauth/revoke", { token: refresh, token_type_hint: "refresh_token" });
+    } catch (e) {
+      this.#log(`revocation of session ${doc.sid ?? "?"} failed: ${(e as Error).message}`);
+    }
   }
 
   /** Parse `GET /users/me`. */
@@ -1468,7 +1630,12 @@ export class EngineAuthFacade {
   }
 
   async #session(hash: string): Promise<SessionDoc | null> {
-    return (await this.#db.findOne(SESSIONS, { where: { tokenHash: hash } })) as SessionDoc | null;
+    const doc = (await this.#db.findOne(SESSIONS, { where: { tokenHash: hash } })) as
+      | SessionDoc
+      | null;
+    // A cookie session's access handle is short: past `accessUntil` it is no session (the cookie still renews it).
+    if (doc && typeof doc.accessUntil === "number" && doc.accessUntil <= Date.now()) return null;
+    return doc;
   }
 
   #identityOf(d: SessionDoc): Identity {
@@ -1502,7 +1669,11 @@ export class EngineAuthFacade {
       if (!doc) return null;
     }
     const id = this.#identityOf(doc);
-    this.#remember(hash, id, Math.min(Date.now() + CACHE_MS, doc.accessExp * 1000));
+    this.#remember(
+      hash,
+      id,
+      Math.min(Date.now() + CACHE_MS, doc.accessExp * 1000, doc.accessUntil ?? Infinity),
+    );
     return id;
   }
 
