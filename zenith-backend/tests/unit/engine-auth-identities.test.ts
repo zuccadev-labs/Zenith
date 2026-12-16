@@ -298,8 +298,8 @@ Deno.test("social: POST /users with authData signs in through /api/login/social;
     engine.calls.filter((c) => c.path === "/api/login/social").at(-1)!.body!.code,
     "c-1",
   );
-  // An access token is refused for every provider, before engine-auth (it cannot tell which app a GitHub token was
-  // issued to), and a non-JWT `token` is not an ID token.
+  // An access token is refused, before engine-auth, while engine/status does not say the provider accepts one (it
+  // could not tell which app a GitHub token was issued to), and a non-JWT `token` is not an ID token.
   const n = engine.calls.length;
   for (
     const ad of [
@@ -465,12 +465,19 @@ Deno.test("social: refusals keep Parse's codes and never reach engine-auth when 
     [409, "email_taken", 400, 203],
     [404, "provider_unknown", 400, 252],
     [429, "rate_limited", 429, 155],
+    // engine-auth 0.3.1: the provider is down or answered 5xx.
+    [502, "upstream_unavailable", 502, 100],
   ];
   for (const [st, error, status, code] of table) {
     engine.answers["/api/login/social"] = answer(st, error);
     const r = await call("POST", "/users", { authData: googleAuthData });
     assertEquals([r.status, r.body.code], [status, code], error);
   }
+
+  // The provider's URL in engine-auth's description never reaches the client.
+  engine.answers["/api/login/social"] = answer(502, "upstream_unavailable");
+  const down = await call("POST", "/users", { authData: googleAuthData });
+  assertEquals(down.body.error, "The sign-in provider is unavailable; try again later.");
 
   // A provider Zenith lists but engine-auth lacks: 501, never sent.
   socket.setStatus({
@@ -481,6 +488,46 @@ Deno.test("social: refusals keep Parse's codes and never reach engine-auth when 
   const missing = await call("POST", "/users", { authData: googleAuthData });
   assertEquals([missing.status, missing.body.code], [501, -1]);
   assertEquals(engine.calls.length, n);
+});
+
+Deno.test("social: an access token reaches engine-auth only for a provider whose engine/status accepts it", async () => {
+  const { engine, socket, call } = setup();
+  engine.answers["/api/login/social"] = () => Response.json(tokens(["ext"]));
+  socket.identities.push({ provider: "github", subject: "4242" });
+  const byToken = { github: { id: "4242", access_token: "gho_x" } };
+  const sent = () => engine.calls.filter((c) => c.path === "/api/login/social").length;
+  // engine-auth 0.3.1 with tokenCheck on github: the token goes as `accessToken`.
+  socket.setStatus({
+    version: "0.3.1",
+    capabilities: ["tokens", "oidc"],
+    providers: [
+      { id: "google", type: "oidc", accepts: ["idToken", "code"] },
+      { id: "github", type: "oauth2", accepts: ["code", "accessToken"] },
+    ],
+  });
+  const ok = await call("POST", "/users", { authData: byToken });
+  assertEquals(ok.status, 200, JSON.stringify(ok.body));
+  const body = engine.calls.filter((c) => c.path === "/api/login/social").at(-1)!.body!;
+  assertEquals([body.provider, body.accessToken, body.code], ["github", "gho_x", undefined]);
+  // Google (oidc) does not accept one; nor github without tokenCheck, nor an engine-auth that does not say.
+  for (
+    const [status, ad] of [
+      [{ providers: [{ id: "google", type: "oidc", accepts: ["idToken", "code"] }] }, {
+        google: { id: "g-1", access_token: "ya29.x" },
+      }],
+      [{ providers: [{ id: "github", type: "oauth2", accepts: ["code"] }] }, byToken],
+      [{ providers: [{ id: "github", type: "oauth2" }] }, byToken],
+      [null, byToken], // engine/status unknown
+    ] as const
+  ) {
+    socket.setStatus(
+      (status && { capabilities: ["tokens", "oidc"], ...status }) as EngineAuthStatus,
+    );
+    const n = sent();
+    const r = await call("POST", "/users", { authData: ad });
+    assertEquals([r.status, r.body.code], [404, 101], JSON.stringify(status));
+    assertEquals(sent(), n, "refused before engine-auth");
+  }
 });
 
 Deno.test("social: off (no engineAuth.social) answers 252 to authData, as Parse with the provider off", async () => {
@@ -921,14 +968,17 @@ Deno.test("identities: configuration and capabilities are checked; boot warns ab
   assert(warned.some((w) => w.includes('"github"')));
 
   // The proof of each Parse provider shape.
-  assertEquals(proofOf("google", { id: "1", id_token: "eyJ.a.b", nonce: "n" }, "oidc"), {
+  const oidc = { type: "oidc", accepts: ["idToken", "code"] };
+  const oauth2 = { type: "oauth2", accepts: ["code"] };
+  const checked = { type: "oauth2", accepts: ["code", "accessToken"] };
+  assertEquals(proofOf("google", { id: "1", id_token: "eyJ.a.b", nonce: "n" }, oidc), {
     proof: { idToken: "eyJ.a.b", nonce: "n" },
     id: "1",
   });
-  assertEquals(proofOf("apple", { id: "1", token: "eyJ.a.b" }, "oidc").proof, {
+  assertEquals(proofOf("apple", { id: "1", token: "eyJ.a.b" }, { type: "oidc" }).proof, {
     idToken: "eyJ.a.b",
   });
-  assertEquals(proofOf("github", { id: 7, code: "c" }, "oauth2"), {
+  assertEquals(proofOf("github", { id: 7, code: "c" }, oauth2), {
     proof: { code: "c" },
     id: "7",
   });
@@ -936,15 +986,23 @@ Deno.test("identities: configuration and capabilities are checked; boot warns ab
     proofOf("x", { code: "c", redirect_uri: "https://a/cb", code_verifier: "v" }).proof,
     { code: "c", redirectUri: "https://a/cb", codeVerifier: "v" },
   );
-  // Never an access token, never a non-JWT token; an oauth2 provider takes no ID token.
+  // An access token only when engine/status says the provider accepts it (an oauth2 provider with tokenCheck).
+  assertEquals(proofOf("github", { id: "7", access_token: "gho" }, checked), {
+    proof: { accessToken: "gho" },
+    id: "7",
+  });
+  assertEquals(proofOf("github", { accessToken: "gho" }, checked).proof, { accessToken: "gho" });
+  // Never an access token otherwise, never a non-JWT token; an oauth2 provider takes no ID token.
   for (
     const [p, d, t] of [
-      ["github", { access_token: "gho" }, "oauth2"],
-      ["github", { accessToken: "gho" }, undefined],
-      ["google", { access_token: "ya29" }, "oidc"],
-      ["apple", { token: "opaque" }, "oidc"],
-      ["google", { id_token: "a.b" }, "oidc"],
-      ["github", { id_token: "eyJ.a.b" }, "oauth2"],
+      ["github", { access_token: "gho" }, oauth2],
+      ["github", { access_token: "gho" }, { type: "oauth2" }], // engine-auth before 0.3.1: no `accepts`
+      ["github", { accessToken: "gho" }, undefined], // engine/status unknown
+      ["google", { access_token: "ya29" }, oidc],
+      ["github", { access_token: "gho", code: "c" }, checked], // one proof at a time
+      ["apple", { token: "opaque" }, oidc],
+      ["google", { id_token: "a.b" }, oidc],
+      ["github", { id_token: "eyJ.a.b" }, oauth2],
     ] as const
   ) {
     assertThrows(() => proofOf(p, d, t), Error, undefined, JSON.stringify(d));

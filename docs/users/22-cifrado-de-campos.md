@@ -11,7 +11,8 @@ de siempre: el formato de cable no cambia. Quien lea la base de datos, una copia
 valor cifrado.
 
 Zenith no hace criptografía propia para esto. El cifrado, las claves y los índices ciegos son funciones nativas del
-engine-vault de syncbin (`vault_keywrap` 0.3.0 o 0.3.1 y `vault` 1.3.0), que Zenith carga por FFI. Cada tenant tiene una
+engine-vault de syncbin (`vault_keywrap` 0.3.0 a 0.4.0 y `vault` 1.3.0 o 1.3.1; recomiendo engine-vault 0.3.2), que
+Zenith carga por FFI. Cada tenant tiene una
 clave de cifrado de claves (KEK) que guarda el keyring de syncbin; Zenith solo le dice dónde está el keyring y nunca
 ve ni pasa una clave maestra.
 
@@ -38,9 +39,21 @@ export default {
 ```
 
 Al arrancar, Zenith abre las dos funciones del engine-vault y comprueba que tienen las operaciones que usa, también
-`dek.destroy`. **El arranque falla**, con el motivo, si falta `keyring`, si falta la biblioteca o si le falta una
-operación: nunca se guarda en claro lo que debía ir cifrado. También falla si un esquema (en `_SCHEMA` o en código)
-tiene campos sensibles y la pieza está apagada.
+`dek.destroy`. Después comprueba el keyring con `keyring.check` de `vault_keywrap` (0.4.0, engine-vault 0.3.2): carga
+el conector del proveedor y mira que responde, sin tocar ninguna clave. **El arranque falla**, con el motivo, si falta
+`keyring`, si falta la biblioteca, si le falta una operación o si el conector del keyring no está instalado: nunca se
+guarda en claro lo que debía ir cifrado. También falla si un esquema (en `_SCHEMA` o en código) tiene campos sensibles
+y la pieza está apagada.
+
+Si el keyring está bien, el arranque lo dice en una línea:
+
+```text
+[fieldEncryption] keyring checked: provider=hashicorp feature=keyring_hashicorp version=0.1.2 path=/opt/syncbin/lib/libzutool_keyring_hashicorp.so
+```
+
+Con `local` no se carga nada: `feature=vault_keywrap` y `path=none (built in)`. Con un `vault_keywrap` anterior a la
+0.4.0, que no tiene `keyring.check`, Zenith arranca igual y avisa: un conector que falte aparecerá en la primera
+escritura de un campo sensible, ya en producción. Actualiza el engine-vault.
 
 ### El keyring
 
@@ -59,9 +72,26 @@ todavía no están disponibles en el engine-vault.
 
 ### HashiCorp Vault
 
-Con `provider: "hashicorp"`, la función `keyring_hashicorp` del engine-vault (instálala junto a las otras dos, en el
-mismo directorio) guarda la KEK de cada tenant como una clave del motor Transit montado en `ref`. Lee la conexión del
-entorno del proceso de Zenith, nunca de su configuración. Usa sus variables propias, `SYNCBIN_KEYRING_VAULT_*`:
+Con `provider: "hashicorp"`, la función `keyring_hashicorp` del engine-vault guarda la KEK de cada tenant como una
+clave del motor Transit montado en `ref`. `vault_keywrap` la carga solo de una carpeta cuyo `features.json` la liste
+con su sha256, así que en el directorio de `libDir` (o `SYNCBIN_LIB_DIR`) tienen que estar:
+
+- `libzutool_vault_keywrap.so`, `libzutool_vault.so` y `libzutool_keyring_hashicorp.so`;
+- el `features/features.json` del paquete de engine-vault, que fija el sha256 de cada una. Cópialo junto a las
+  bibliotecas, sin editarlo; al actualizarlas, cópialo otra vez.
+
+`vault_keywrap` busca el conector en el `features.json` de `SYNCBIN_KEYRING_DIR`, de `SYNCBIN_LIB_DIR` y de su propia
+carpeta, en ese orden, y usa la primera que lo lista. Con `installed: true` la carpeta es la del paquete que instaló
+syncbin, que ya trae las tres y su `features.json`. Si falta algo, el arranque falla con el mensaje del engine-vault,
+que dice qué pasa y en qué carpetas buscó:
+
+| Qué falta                                                                                                       | El mensaje empieza                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| El `features.json` (la biblioteca está)                                                                         | ``the keyring provider `hashicorp` is not installed: there is libzutool_keyring_hashicorp.so in <dir> but no features.json`` |
+| La entrada en `features.json`                                                                                   | ``the keyring provider `hashicorp` is not installed: the features.json in <dir> does not list keyring_hashicorp``            |
+| La biblioteca y su entrada, en todas las carpetas                                                               | ``the keyring provider `hashicorp` is not installed: keyring_hashicorp is in none of these folders``                         |
+| Una biblioteca cambiada: su sha256 no es el fijado                                                              | `… does not match the sha256 pinned in <dir>/features.json`                                                                  |
+| entorno del proceso de Zenith, nunca de su configuración. Usa sus variables propias, `SYNCBIN_KEYRING_VAULT_*`: |                                                                                                                              |
 
 | Variable                          | Qué es                                                                      |
 | --------------------------------- | --------------------------------------------------------------------------- |
@@ -359,11 +389,15 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 
 ## Lo que no he comprobado
 
-- Las funciones reales están probadas solo en linux/amd64 (engine-vault 0.3.0 y 0.3.1: `vault_keywrap` 0.3.0 y 0.3.1,
-  `vault` 1.3.0 y `keyring_hashicorp` 0.1.0 y 0.1.1, firmadas, de registry.zucca.dev), con MongoDB y los keyrings
-  `local` y `hashicorp`:
+- Las funciones reales están probadas solo en linux/amd64 (engine-vault 0.3.0, 0.3.1 y 0.3.2: `vault_keywrap` 0.3.0,
+  0.3.1 y 0.4.0, `vault` 1.3.0 y 1.3.1 y `keyring_hashicorp` 0.1.0, 0.1.1 y 0.1.2, firmadas, de registry.zucca.dev),
+  con MongoDB y los keyrings `local` y `hashicorp`:
   sellar y leer, igualdad por índice ciego, rotar y recifrar, reenvolver, destruir y restaurar sin la lápida
   (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.
+- La comprobación del keyring al arrancar, con las bibliotecas de engine-vault 0.3.2: `local`, `hashicorp` con su
+  `features.json`, sin la biblioteca y con la biblioteca sin `features.json`. El caso de un `features.json` que no
+  lista el conector y el de un sha256 que no coincide, no; ni `SYNCBIN_KEYRING_DIR`. El aviso de un `vault_keywrap`
+  sin `keyring.check`, con las bibliotecas de engine-vault 0.3.1 y con el doble de pruebas.
 - `hashicorp`, solo contra un Vault 2.2.2 en modo dev con un token que tenía únicamente la política de arriba: ni
   OpenBao, ni un namespace (`SYNCBIN_KEYRING_VAULT_NAMESPACE` o `VAULT_NAMESPACE`), ni TLS, ni un clúster. Con la
   0.1.1, las dos formas de darle la conexión: `SYNCBIN_KEYRING_VAULT_ADDR` y `SYNCBIN_KEYRING_VAULT_TOKEN` con un

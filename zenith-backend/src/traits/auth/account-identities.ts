@@ -134,7 +134,7 @@ export class AccountIdentities {
     }
     const [provider, data] = live[0];
     await this.#requireSocial(provider);
-    return { provider, ...proofOf(provider, data!, await this.#typeOf(provider)) };
+    return { provider, ...proofOf(provider, data!, await this.#providerOf(provider)) };
   }
 
   /**
@@ -203,7 +203,7 @@ export class AccountIdentities {
       plan.push(
         data === null
           ? { provider, unlink: true as const }
-          : { provider, ...proofOf(provider, data, await this.#typeOf(provider)) },
+          : { provider, ...proofOf(provider, data, await this.#providerOf(provider)) },
       );
     }
     return plan;
@@ -343,10 +343,13 @@ export class AccountIdentities {
     }
   }
 
-  /** The engine-auth type of `provider` (`oidc`, `oauth2`), or `undefined` when engine/status does not say. */
-  async #typeOf(provider: string): Promise<string | undefined> {
+  /**
+   * What engine/status says of `provider`: its type (`oidc`, `oauth2`) and, from engine-auth 0.3.1, the proofs it
+   * `accepts`; `undefined` when engine/status does not say.
+   */
+  async #providerOf(provider: string): Promise<ProviderInfo | undefined> {
     const status = await this.#o.capabilities.status();
-    return status ? socialProviderOf(status, provider)?.type : undefined;
+    return status ? socialProviderOf(status, provider) : undefined;
   }
 
   /** The account e-mail's notice of a new way in; never fails the request. */
@@ -402,21 +405,29 @@ export class AccountIdentities {
   }
 }
 
+/** What engine/status says of a social provider: its type and the proofs it accepts (engine-auth 0.3.1+). */
+export interface ProviderInfo {
+  readonly type?: string;
+  readonly accepts?: readonly string[];
+}
+
 /**
  * engine-auth's proof of an identity from Parse's `authData.<provider>`: an ID token (`id_token` for Google, `token`
- * for Apple; it must be a JWT) as `idToken`, or an authorization `code` (with `redirect_uri` and `code_verifier`), the
- * only proof an oauth2 provider (GitHub) takes; `nonce` with it. Parse's `id` is kept apart, to check it after.
+ * for Apple; it must be a JWT) as `idToken`, an authorization `code` (with `redirect_uri` and `code_verifier`), or an
+ * `access_token` (Parse's GitHub shape) as `accessToken`; `nonce` with it. Parse's `id` is kept apart, to check it
+ * after.
  *
- * Access tokens are refused for every provider: an OpenID Connect provider proves the user with its ID token, and
- * engine-auth up to 0.3.0 does not check which app an oauth2 access token was issued to (it only reads the profile
- * with it), so a token issued to any other app would sign in. TODO: take oauth2 access tokens once engine-auth
- * (0.3.1+) reports that it checks them.
+ * An access token is taken only when engine/status says the provider `accepts` `"accessToken"` (engine-auth 0.3.1+,
+ * an oauth2 provider with `tokenCheck`, which asks the provider whether the token was issued to this app). Otherwise
+ * (an OpenID Connect provider, an oauth2 one without `tokenCheck`, an older engine-auth or a status that cannot be
+ * read) it is refused before engine-auth is asked: a token issued to any other app would sign in.
  */
 export function proofOf(
   provider: string,
   data: Record<string, unknown>,
-  type?: string,
+  info?: ProviderInfo,
 ): { proof: Record<string, string>; id?: string } {
+  const type = info?.type;
   const str = (k: string, max = TOKEN_MAX) => {
     const v = data[k];
     if (v === undefined || v === null) return undefined;
@@ -426,7 +437,8 @@ export function proofOf(
     return v;
   };
   const proof: Record<string, string> = {};
-  if (str("access_token") !== undefined || str("accessToken") !== undefined) {
+  const accessToken = str("access_token") ?? str("accessToken");
+  if (accessToken !== undefined && !(info?.accepts ?? []).includes("accessToken")) {
     throw invalidAuthData(
       provider,
       type === "oidc"
@@ -436,6 +448,9 @@ export function proofOf(
   }
   const idToken = str("id_token") ?? str("idToken") ?? str("token");
   const code = str("code", 2048);
+  if (accessToken !== undefined && (idToken !== undefined || code !== undefined)) {
+    throw invalidAuthData(provider, "send one proof: an access token or an authorization code.");
+  }
   if (idToken && !looksLikeJwt(idToken)) {
     throw invalidAuthData(provider, "its id_token (or token) must be a JWT.");
   }
@@ -452,6 +467,8 @@ export function proofOf(
     const codeVerifier = str("code_verifier", 256) ?? str("codeVerifier", 256);
     if (redirectUri) proof.redirectUri = redirectUri;
     if (codeVerifier) proof.codeVerifier = codeVerifier;
+  } else if (accessToken) {
+    proof.accessToken = accessToken;
   } else {
     throw invalidAuthData(
       provider,

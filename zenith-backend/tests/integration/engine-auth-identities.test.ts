@@ -5,7 +5,9 @@
  * - an **OIDC provider** (`google`) is a local HTTP server with a discovery document and a JWKS of an RSA key made
  *   here; the test signs its ID tokens. engine-auth takes `http://` issuers only on loopback;
  * - an **oauth2 provider** (`github`) is a local HTTP server answering `profileUrl` and `emailsUrl` for one access
- *   token;
+ *   token; with engine-auth 0.3.1+, a second one (`forge`) has `tokenCheck` on the same kind of server, which says which
+ *   app each access token was issued to (GitHub's `POST /applications/{clientId}/token`). engine-auth takes `http://`
+ *   provider endpoints only on loopback;
  * - the **passkeys** come from a software authenticator (`_webauthn_authenticator.ts`, ES256, attestation `none`).
  *
  *   ENGINE_AUTH_BIN=…/engine-auth ZUTOOL_LIB_DIR=…/features deno test -A --no-check \
@@ -262,7 +264,8 @@ function zenith(ea: EngineAuth, db: AuthCrud, extra: Record<string, unknown> = {
   um.configureIdentities({
     api: new AccountSocketClient(ea.socket!),
     capabilities: new EngineCapabilities(new AccountSocketClient(ea.socket!, 2_000)),
-    social: ["google", "github"],
+    social: (extra.social as { providers?: string[] } | undefined)?.providers ??
+      ["google", "github"],
     passkeys: true,
   });
   const whoami = [{
@@ -653,7 +656,7 @@ Deno.test({
         },
       });
       assertEquals([badGh.status, badGh.body.code], [404, 101]);
-      // An access token is refused before engine-auth: up to 0.3.0 it cannot tell which app it was issued to.
+      // An access token is refused before engine-auth: github has no tokenCheck, so its accepts lacks accessToken.
       const sent = l.github.tokenRequests.length;
       const byToken = await z.call("POST", "/users", {
         body: { authData: { github: { id: "4242", access_token: "gho_good" } } },
@@ -786,6 +789,142 @@ Deno.test({
       assertEquals([imported.status, imported.body.objectId], [200, "pImp000001"]);
     } finally {
       await l.stop();
+    }
+  },
+});
+
+/**
+ * An oauth2 provider with GitHub's token check on loopback: `POST /applications/<clientId>/token` (Basic
+ * `clientId:secret`, `{"access_token"}`) answers `{app: {client_id}}` with the app each token was issued to, 404 for
+ * a token it does not know and 503 for `gho_down`. `gho_ours` reads a profile and its e-mails; `requests` keeps the
+ * path of every request.
+ */
+function tokenCheckProvider(clientId: string, secret: string) {
+  const requests: string[] = [];
+  const issuedTo: Record<string, string> = { gho_ours: clientId, gho_theirs: "another-app" };
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    if (req.method === "POST" && path === `/applications/${clientId}/token`) {
+      if (req.headers.get("authorization") !== `Basic ${btoa(`${clientId}:${secret}`)}`) {
+        return new Response("bad credentials", { status: 401 });
+      }
+      const { access_token } = await req.json();
+      if (access_token === "gho_down") return new Response("unavailable", { status: 503 });
+      const app = issuedTo[access_token];
+      if (!app) return Response.json({ message: "Not Found" }, { status: 404 });
+      return Response.json({ id: 1, token: access_token, app: { client_id: app, name: "x" } });
+    }
+    const auth = req.headers.get("authorization") ?? "";
+    if (!["Bearer gho_ours", "Bearer gho_theirs"].includes(auth)) {
+      return new Response("bad credentials", { status: 401 });
+    }
+    if (path === "/user") return Response.json({ id: 7777, login: "forgey", name: "Forgey" });
+    if (path === "/user/emails") {
+      return Response.json([{ email: "forgey@example.test", verified: true, primary: true }]);
+    }
+    return new Response("not found", { status: 404 });
+  });
+  return { url: `http://127.0.0.1:${server.addr.port}`, requests, close: () => server.shutdown() };
+}
+
+Deno.test({
+  name:
+    "engine-auth 0.3.1 social: an oauth2 access token signs in only through the provider's tokenCheck (engine/status accepts)",
+  ignore: ignore || !engineAuthAtLeast("0.3.1"),
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const SECRET = "forge-test-secret";
+    const forge = tokenCheckProvider("forge-client", SECRET);
+    const github = oauth2Provider();
+    const secretDir = await Deno.makeTempDir({ prefix: "zenith-ea-secret-" });
+    await Deno.writeTextFile(`${secretDir}/forge.secret`, SECRET);
+    await Deno.writeTextFile(`${secretDir}/github.secret`, "not-a-real-secret");
+    const oauth2 = (id: string, url: string, clientId: string, extra = {}) => ({
+      type: "oauth2",
+      id,
+      label: id,
+      issuer: url,
+      authorizeUrl: `${url}/authorize`,
+      tokenUrl: `${url}/token`,
+      profileUrl: `${url}/user`,
+      emailsUrl: `${url}/user/emails`,
+      clientId,
+      clientSecretFile: `${secretDir}/${id}.secret`,
+      scopes: ["read:user"],
+      autoCreate: true,
+      mapping: {
+        subject: "id",
+        name: "name",
+        username: "login",
+        emails: { email: "email", verified: "verified", primary: "primary" },
+      },
+      ...extra,
+    });
+    const ea = await EngineAuth.start({
+      providers: [
+        oauth2("forge", forge.url, "forge-client", {
+          tokenCheck: {
+            url: `${forge.url}/applications/{clientId}/token`,
+            clientIdPointer: "/app/client_id",
+          },
+        }),
+        oauth2("github", github.url, "gh-client"),
+      ],
+    }, { socket: true });
+    try {
+      // engine/status says what each provider accepts.
+      const st = await new AccountSocketClient(ea.socket!).engineStatus();
+      const accepts = Object.fromEntries((st.providers ?? []).map((p) => [p.id, p.accepts]));
+      assertEquals(accepts, { forge: ["code", "accessToken"], github: ["code"] });
+
+      const db = memoryDb();
+      const z = zenith(ea, db, { social: { providers: ["forge", "github"] }, passkeys: false });
+      const signIn = (provider: string, token: string, id?: string) =>
+        z.call("POST", "/users", {
+          body: { authData: { [provider]: { ...(id ? { id } : {}), access_token: token } } },
+        });
+
+      // A token the provider says was issued to our client: signs up, then signs in.
+      const up = await signIn("forge", "gho_ours", "7777");
+      assertEquals(up.status, 201, JSON.stringify(up.body));
+      assertEquals(up.body.email, "forgey@example.test");
+      const checks = forge.requests.filter((r) => r === "/applications/forge-client/token");
+      assertEquals(checks.length, 1, "engine-auth asked the provider's tokenCheck");
+      const again = await signIn("forge", "gho_ours", "7777");
+      assertEquals([again.status, again.body.objectId], [200, up.body.objectId]);
+
+      // Issued to another app, or unknown to the provider: 101, and the profile is never read with it.
+      const profileReads = forge.requests.filter((r) => r === "/user").length;
+      for (const token of ["gho_theirs", "gho_unknown"]) {
+        const r = await signIn("forge", token);
+        assertEquals([r.status, r.body.code], [404, 101], `${token}: ${JSON.stringify(r.body)}`);
+      }
+      assertEquals(forge.requests.filter((r) => r === "/user").length, profileReads);
+
+      // The provider's check is down: 502, Parse's 100, and a message that names no URL.
+      const down = await signIn("forge", "gho_down");
+      assertEquals([down.status, down.body.code], [502, 100], JSON.stringify(down.body));
+      assert(!String(down.body.error).includes("127.0.0.1"), down.body.error);
+
+      // Without tokenCheck (github): refused by Zenith before engine-auth, which never reaches the provider.
+      const before = github.tokenRequests.length;
+      const gh = await signIn("github", "gho_good", "4242");
+      assertEquals([gh.status, gh.body.code], [404, 101], JSON.stringify(gh.body));
+      assertEquals(github.tokenRequests.length, before);
+      // engine-auth would refuse it too (invalid_request), had Zenith sent it.
+      const direct = await fetch(`${ea.url}/api/login/social`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clientId: "zenith", provider: "github", accessToken: "gho_good" }),
+      });
+      assertEquals([direct.status, (await direct.json()).error], [400, "invalid_request"]);
+    } finally {
+      await ea.stop();
+      await forge.close();
+      await github.close();
+      await Deno.remove(secretDir, { recursive: true }).catch(() => {});
     }
   },
 });

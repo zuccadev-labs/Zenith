@@ -276,14 +276,17 @@ export interface PurgedApi {
 /**
  * What engine-auth's `engine/status` answers. engine-auth 0.2.0 adds `features` (the libraries it loaded) and
  * `capabilities`: what its configuration turns on (`tokens`, `passwords`, `totp`, `ldap`, `oidc`; 0.2.1 `passkeys`).
- * `providers` lists its configured sign-in providers (`{id, label, type}`, `type` `oidc` or `oauth2` for social ones).
+ * `providers` lists its configured sign-in providers (`{id, label, type}`, `type` `oidc` or `oauth2` for social ones);
+ * 0.3.1 adds `accepts`, the proofs each social provider takes: `["idToken", "code"]` for oidc, `["code"]` for oauth2,
+ * and `["code", "accessToken"]` for an oauth2 provider with `tokenCheck` (it asks the provider which app the token was
+ * issued to).
  */
 export interface EngineAuthStatus {
   running?: boolean;
   version?: string;
   features?: { id: string; version: string }[];
   capabilities?: string[];
-  providers?: { id: string; label?: string; type?: string }[];
+  providers?: { id: string; label?: string; type?: string; accepts?: string[] }[];
 }
 
 /** The provider types engine-auth signs in with a token from the provider's SDK (`account/login-social`). */
@@ -338,7 +341,7 @@ export function missingCapabilities(cfg: CapabilityNeeds, status: EngineAuthStat
 export function socialProviderOf(
   status: EngineAuthStatus,
   id: string,
-): { id: string; type?: string } | undefined {
+): { id: string; type?: string; accepts?: string[] } | undefined {
   return (Array.isArray(status?.providers) ? status.providers : []).find((p) =>
     p?.id === id && SOCIAL_PROVIDER_TYPES.has(String(p.type))
   );

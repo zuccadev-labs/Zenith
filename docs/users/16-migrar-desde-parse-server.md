@@ -85,8 +85,11 @@ rechaza sus tokens aunque no lo esté ([Usuarios anónimos](./04-usuarios-y-sesi
 `PUT /users/<id>` con la sesión del usuario. La clave de `authData` es el `id` del proveedor en engine-auth, así que
 llámalo como en Parse (`google`, `apple`, `github`). Lo que cambia: `authData` no se guarda en `_User` ni sale en
 `/users/me` (lo vinculado está en `GET /account/socials`), Google y Apple piden el `nonce`, GitHub entra con el código
-de OAuth (`{id, code, redirect_uri}`) y no con el `access_token` que mandaba el SDK de Parse, vincular pide un inicio
-de sesión de los últimos 10 minutos, y una cuenta con el mismo correo no se une sola ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
+de OAuth (`{id, code, redirect_uri}`), vincular pide un inicio de sesión de los últimos 10 minutos, y una cuenta con el
+mismo correo no se une sola ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
+El `access_token` que manda el SDK de Parse para GitHub (`{id, access_token}`) vale solo si ese proveedor tiene
+`tokenCheck` en engine-auth 0.3.1 o posterior, que comprueba con GitHub que el token se emitió para tu app; sin él,
+Zenith lo rechaza (404, 101) y la app tiene que pasar al código.
 
 Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
 `/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
@@ -282,6 +285,8 @@ verdad. Servir con Zenith una base de Parse Server sin pasarla por `zen parse im
   que imita la suya (`_auth_data_<proveedor>` con `id` y token, y uno a `null`). La vinculación de lo importado, contra
   engine-auth 0.2.3 real por su socket, con un proveedor OpenID Connect local, no con Google, Apple ni GitHub.
 - `Parse.User.logInWith` y `linkWith` del SDK de Parse contra Zenith: las pruebas mandan sus peticiones sin el SDK.
+- El `access_token` de GitHub con `tokenCheck`, contra la API de GitHub: la prueba usa engine-auth 0.3.1 real y un
+  proveedor local que imita `POST /applications/{clientId}/token`.
 
 ## Relacionado
 

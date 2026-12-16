@@ -1,10 +1,12 @@
 /**
- * fieldEncryption through syncbin's real engine-vault (0.3.1: vault_keywrap 0.3.1, vault 1.3.0) against a real
- * MongoDB, with a `local` keyring and, when a Vault is given, a `hashicorp` one (keyring_hashicorp 0.1.1): seal and
+ * fieldEncryption through syncbin's real engine-vault (0.3.2: vault_keywrap 0.4.0, vault 1.3.1) against a real
+ * MongoDB, with a `local` keyring and, when a Vault is given, a `hashicorp` one (keyring_hashicorp 0.1.2): seal and
  * read a sensitive field, an equality query through the blind index, a data key rotation with re-encryption and a rewrap,
  * then a shred: the values read as null, and `dek.unwrap`, `dek.new` and `blind` fail with "tenant key destroyed",
  * even after a restore that brings the wrapped keys back without the tombstone. Skipped without the libraries or
- * MongoDB; the `hashicorp` run without a Vault.
+ * MongoDB; the `hashicorp` run without a Vault. Apart, the boot's keyring check (`keyring.check`) with the real
+ * libraries and no MongoDB or Vault: a `hashicorp` keyring without its connector stops the boot, with it and with
+ * `local` the boot logs which connector serves it.
  *
  *   SYNCBIN_LIB_DIR=<dir with libzutool_vault_keywrap.so, libzutool_vault.so (and libzutool_keyring_hashicorp.so)>
  *   ZENITH_TEST_MONGO_URI=mongodb://127.0.0.1:27999/?directConnection=true
@@ -246,3 +248,115 @@ async function run(kind: "local" | "hashicorp") {
     await Deno.remove(tmp, { recursive: true }).catch(() => {});
   }
 }
+
+/** Runs `fn` with console.log and console.warn captured, and these variables unset. */
+async function quiet(unset: string[], fn: () => Promise<void>) {
+  const out = { log: [] as string[], warn: [] as string[] };
+  const { log, warn } = console;
+  const saved = unset.map((k) => [k, Deno.env.get(k)] as const);
+  for (const k of unset) Deno.env.delete(k);
+  console.log = (...a: unknown[]) => void out.log.push(a.join(" "));
+  console.warn = (...a: unknown[]) => void out.warn.push(a.join(" "));
+  try {
+    await fn();
+  } finally {
+    console.log = log;
+    console.warn = warn;
+    for (const [k, v] of saved) if (v !== undefined) Deno.env.set(k, v);
+  }
+  return out;
+}
+
+Deno.test({
+  name: "fieldEncryption boot checks the keyring with the real vault_keywrap (keyring.check)",
+  ignore: !LIB_DIR,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const probe = openFeature("vault_keywrap", { dir: LIB_DIR });
+    const info = probe.info();
+    probe.close();
+    const hasCheck = info.operations.some((o) => o.name === "keyring.check");
+    const boot = async (libDir: string, keyring: Doc) => {
+      const fe = (FieldEncryptionTrait as any).create({ traits: {} })["field-encryption"];
+      fe.configure({ appId: "app", production: true, config: { libDir, keyring } });
+      let error: Error | null = null;
+      // vault_keywrap also looks for a connector in SYNCBIN_KEYRING_DIR and SYNCBIN_LIB_DIR: only libDir counts here.
+      const logs = await quiet(
+        ["SYNCBIN_KEYRING_DIR", "SYNCBIN_LIB_DIR"],
+        () =>
+          fe.load().catch((e: Error) => {
+            error = e;
+          }),
+      );
+      return { ...logs, error: error as Error | null };
+    };
+    const tmp = await Deno.makeTempDir({ prefix: "zenith-keyring-check-" });
+    try {
+      // Each case in its own folder: a copied library is a new load, with no connector cached by an earlier one.
+      const libsIn = async (name: string, files: string[]) => {
+        const dir = `${tmp}/${name}`;
+        await Deno.mkdir(dir);
+        for (const f of files) await Deno.copyFile(`${LIB_DIR}/${f}`, `${dir}/${f}`);
+        return dir;
+      };
+      const CORE = ["libzutool_vault_keywrap.so", "libzutool_vault.so"];
+      const hashicorp = { provider: "hashicorp", ref: "transit" };
+
+      // local: nothing to load.
+      const local = await boot(await libsIn("local", CORE), {
+        provider: "local",
+        ref: `${tmp}/keyring`,
+      });
+      assertEquals(local.error, null);
+      if (!hasCheck) {
+        // An older vault_keywrap (engine-vault before 0.3.2): a warning, and the boot goes on.
+        assertMatch(local.warn.join("\n"), /no keyring\.check/);
+        return;
+      }
+      assertEquals(local.warn, []);
+      assertEquals(local.log, [
+        `[fieldEncryption] keyring checked: provider=local feature=vault_keywrap ` +
+        `version=${info.version} path=none (built in)`,
+      ]);
+
+      // hashicorp without its connector: refused, with engine-vault's message.
+      const none = await boot(await libsIn("none", CORE), hashicorp);
+      assertMatch(
+        none.error?.message ?? "",
+        /the keyring provider `hashicorp` is not installed: keyring_hashicorp is in none of these folders/,
+      );
+      assertMatch(
+        none.error!.message,
+        /SYNCBIN_KEYRING_DIR; sensitive fields are never stored in plaintext/,
+      );
+      // The library without engine-vault's features.json: refused, and the message says why.
+      const bare = await boot(
+        await libsIn("bare", [...CORE, "libzutool_keyring_hashicorp.so"]),
+        hashicorp,
+      );
+      assertMatch(
+        bare.error?.message ?? "",
+        /the keyring provider `hashicorp` is not installed: there is libzutool_keyring_hashicorp\.so in .* but no features\.json/,
+      );
+
+      // hashicorp with the connector and features.json: checked without touching a key (no Vault needed).
+      const dir = await libsIn("full", [
+        ...CORE,
+        "libzutool_keyring_hashicorp.so",
+        "features.json",
+      ]);
+      const ok = await boot(dir, hashicorp);
+      assertEquals(ok.error, null);
+      assertEquals(ok.warn, []);
+      const pinned = JSON.parse(await Deno.readTextFile(`${dir}/features.json`)).features
+        .find((f: Doc) => f.id === "keyring_hashicorp");
+      assertEquals(ok.log, [
+        `[fieldEncryption] keyring checked: provider=hashicorp feature=keyring_hashicorp ` +
+        `version=${pinned.version} path=${dir}/libzutool_keyring_hashicorp.so`,
+      ]);
+    } finally {
+      await Deno.remove(tmp, { recursive: true }).catch(() => {});
+    }
+  },
+});

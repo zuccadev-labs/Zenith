@@ -8,6 +8,31 @@
 
 ## Unreleased
 
+### Added
+
+- fieldEncryption checks its keyring at boot with engine-vault's `keyring.check`
+  (`vault_keywrap` 0.4.0, engine-vault 0.3.2): it loads the keyring's connector without
+  touching a key. A connector that is not installed (for `hashicorp`,
+  `libzutool_keyring_hashicorp` and engine-vault's `features.json` next to the libraries)
+  stops the boot with engine-vault's message; on success one line logs the provider,
+  feature, version and path. An older `vault_keywrap` without `keyring.check` only logs a
+  warning, so existing installs keep booting.
+- Social sign-in takes an oauth2 provider's `access_token` (Parse's GitHub shape
+  `{id, access_token}`) when engine-auth's `engine/status` says the provider `accepts`
+  `"accessToken"` (engine-auth 0.3.1, an oauth2 provider with `tokenCheck`, which asks the
+  provider which app the token was issued to). Without that, or with an engine-auth that
+  does not report `accepts`, the token is still refused before engine-auth (404/101), as is
+  an `access_token` sent with a `code`.
+
+### Changed
+
+- engine-auth's `upstream_unavailable` (the provider, or its token check, is down or
+  answered 5xx) answers 502 with Parse's code 100 and a generic message, instead of 502
+  with code 1.
+- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.1 (was 0.3.0). The docs
+  list engine-vault 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1, `keyring_hashicorp` 0.1.2)
+  as tested; the contract fieldEncryption uses is unchanged apart from `keyring.check`.
+
 ## [0.3.21] — 2026-12-16
 
 Also `zen` 0.4.22 (new projects depend on the engine `^0.3.21`) and `@zuccadev-labs/zenith-client` 0.5.5.

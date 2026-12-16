@@ -179,11 +179,31 @@ export const FieldEncryptionTrait = createTraitDescriptor({
         }
         provider = p;
       },
-      /** Opens engine-vault's features. Throws when they are missing: the boot stops. */
+      /**
+       * Opens engine-vault's features and checks the keyring (`keyring.check`). Throws when they are missing or the
+       * keyring's connector is not installed: the boot stops.
+       */
       load: async () => {
         provider ??= await loadSyncbinKeyWrapProvider({ ...config, keyring });
         if (production && provider.testOnly) {
           throw new Error("fieldEncryption: a test key provider cannot run in production mode.");
+        }
+        // engine-vault loads a keyring's connector on first use: check it now, so a missing one stops the boot
+        // instead of failing the first sensitive write.
+        if (provider.checkKeyring) {
+          const checked = await provider.checkKeyring();
+          if (checked) {
+            console.log(
+              `[fieldEncryption] keyring checked: provider=${checked.provider} feature=${checked.feature} ` +
+                `version=${checked.version} path=${checked.path ?? "none (built in)"}`,
+            );
+          } else {
+            console.warn(
+              `[fieldEncryption] the loaded vault_keywrap has no keyring.check (engine-vault before 0.3.2): the ` +
+                `${keyring?.provider} keyring is not checked at boot, so a missing connector shows up on the first ` +
+                `sensitive write. Update syncbin's engine-vault.`,
+            );
+          }
         }
       },
       /** The database adapter, decorated: called by mod.ts before the adapter is injected. */

@@ -1,5 +1,5 @@
 /**
- * TEST ONLY. An in-memory stand-in for syncbin's engine-vault features (`vault_keywrap` 0.3.0 and `vault` 1.3.0)
+ * TEST ONLY. An in-memory stand-in for syncbin's engine-vault features (`vault_keywrap` 0.4.0 and `vault` 1.3.1)
  * that speaks their wire contract (JSON in and out, the same shapes and error codes), wrapped by the real adapter of
  * src/traits/fieldencryption/key-wrap-provider.ts, so the tests exercise it too. It is marked `testOnly`, so the
  * fieldEncryption piece refuses it in production mode; nothing under src/ imports it.
@@ -63,8 +63,13 @@ function gcmOpen(key: Uint8Array, iv: Uint8Array, ct: Uint8Array, aad: Uint8Arra
 
 const enc = new TextEncoder();
 
-/** `immediate: false` answers `dek.destroy` as a keyring that only schedules the deletion. */
-export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble {
+/**
+ * `immediate: false` answers `dek.destroy` as a keyring that only schedules the deletion; `keyringCheck: false` is a
+ * vault_keywrap before 0.4.0, which answers `keyring.check` with `unknown_operation`.
+ */
+export function keyWrapDouble(
+  opts: { immediate?: boolean; keyringCheck?: boolean } = {},
+): KeyWrapDouble {
   const calls: Record<string, number> = {};
   const sealed: string[] = [];
   /** Every KEK by kid; the current one per tenant; the kids `dek.destroy` dropped. */
@@ -94,6 +99,16 @@ export function keyWrapDouble(opts: { immediate?: boolean } = {}): KeyWrapDouble
 
   const keywrapOp = (op: string, a: Args): unknown => {
     const bad = (m: string) => fail("vault_keywrap", op, "bad_args", m);
+    if (op === "keyring.check") {
+      if (opts.keyringCheck === false) {
+        fail("vault_keywrap", op, "unknown_operation", "unknown operation `keyring.check`");
+      }
+      // The built-in local keyring, as vault_keywrap 0.4.0 answers it: nothing loaded.
+      if (a.keyring?.provider !== "local") {
+        bad(`the keyring provider \`${a.keyring?.provider}\` is not installed`);
+      }
+      return { provider: "local", feature: "vault_keywrap", version: "0.4.0", path: null };
+    }
     if (typeof a.tenant !== "string" || !a.tenant) bad("`tenant` is required");
     const k = a.keyring;
     if (!k) bad("`keyring` is required");

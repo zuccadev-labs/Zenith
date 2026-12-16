@@ -30,18 +30,22 @@ saca de la fila (`tenantId` en una clase `tenantScoped`) o es la app.
 ## El contrato con el engine-vault
 
 `vault_keywrap` 0.3.0 y `vault` 1.3.0 (engine-vault 0.3.0, con `keyring_hashicorp` 0.1.0), publicados y firmados en
-registry.zucca.dev; la prueba de integración pasa igual con engine-vault 0.3.1 (`vault_keywrap` 0.3.1,
-`keyring_hashicorp` 0.1.1). JSON por `Feature.call`/`callAsync` de `@zuccadev-labs/syncbin-ffi`:
+registry.zucca.dev, más `keyring.check` de `vault_keywrap` 0.4.0. La prueba de integración pasa con engine-vault 0.3.1
+(`vault_keywrap` 0.3.1, `keyring_hashicorp` 0.1.1) y 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1,
+`keyring_hashicorp` 0.1.2). Entre la 0.3.1 y la 0.3.2 el esquema de cada operación que usa Zenith es el mismo
+(`features.json` de las dos, comparado): solo se añade `keyring.check`. JSON por `Feature.call`/`callAsync` de
+`@zuccadev-labs/syncbin-ffi`:
 
-| Función         | Operación       | Argumentos                                           | Respuesta                     |
-| --------------- | --------------- | ---------------------------------------------------- | ----------------------------- |
-| `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`    |
-| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`         |
-| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`              |
-| `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}` |
-| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                       |
-| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                |
-| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`    |
+| Función         | Operación       | Argumentos                                           | Respuesta                            |
+| --------------- | --------------- | ---------------------------------------------------- | ------------------------------------ |
+| `vault_keywrap` | `dek.new`       | `{tenant, keyring}`                                  | `{kid, alg, wrapped, dek}`           |
+| `vault_keywrap` | `dek.unwrap`    | `{tenant, wrapped, keyring}`                         | `{dek, kid, current}`                |
+| `vault_keywrap` | `dek.rewrap`    | `{tenant, wrapped, keyring}`                         | `{wrapped, kid}`                     |
+| `vault_keywrap` | `dek.destroy`   | `{tenant, keyring}`                                  | `{destroyed, kid, immediate}`        |
+| `vault_keywrap` | `blind`         | `{tenant, field, value, purpose: "zenith", keyring}` | `{mac}`                              |
+| `vault_keywrap` | `keyring.check` | `{keyring}`                                          | `{provider, feature, version, path}` |
+| `vault`         | `envelope.seal` | `{key, aad, plaintext}`                              | `"zseal:v1:…"`                       |
+| `vault`         | `envelope.open` | `{key, previousKeys?, aad, sealed, strict: true}`    | `{value, sealed, current}`           |
 
 - **`keyring`** es `fieldEncryption.keyring`, `{provider, ref}`, y va en cada operación de `vault_keywrap`. Es
   obligatorio: `configure` falla sin él (`keyringOf` en `key-wrap-provider.ts`), si `provider` no es `local` ni
@@ -52,7 +56,10 @@ registry.zucca.dev; la prueba de integración pasa igual con engine-vault 0.3.1 
   `ref` (`additionalProperties: false`).
 - **`local`** crea el directorio `ref` con 0700 y `master.key` con 0600 al primer uso, o toma la maestra de
   `SYNCBIN_KEYRING_MASTER` (64 hex) sin crear archivo. Dentro guarda una KEK por tenant (`tenants/`).
-- **`hashicorp`** es la función `keyring_hashicorp`, que `vault_keywrap` carga del mismo directorio. `ref` es la ruta
+- **`hashicorp`** es la función `keyring_hashicorp`, que `vault_keywrap` carga la primera vez que hace falta, de la
+  primera carpeta cuyo `features.json` la lista con su sha256: `SYNCBIN_KEYRING_DIR`, `SYNCBIN_LIB_DIR` o la carpeta
+  de `libzutool_vault_keywrap` (la de `libDir`). Una biblioteca sin esa entrada no se carga nunca, aunque esté al
+  lado: el despliegue lleva el `features/features.json` del paquete de engine-vault junto a las bibliotecas. `ref` es la ruta
   del motor Transit (`transit`). El conector lee del entorno del proceso `SYNCBIN_KEYRING_VAULT_ADDR`,
   `SYNCBIN_KEYRING_VAULT_TOKEN` (obligatoria con la dirección) y `SYNCBIN_KEYRING_VAULT_NAMESPACE` (desde la 0.1.1);
   sin `SYNCBIN_KEYRING_VAULT_ADDR`, `VAULT_ADDR`, `VAULT_TOKEN` (o `~/.vault-token`) y `VAULT_NAMESPACE`, sin mezclar
@@ -78,6 +85,23 @@ registry.zucca.dev; la prueba de integración pasa igual con engine-vault 0.3.1 
   que el keyring solo lo programó; la pieza lo devuelve como `keyringImmediate: false` y lo audita
   (`zenith.keyring_immediate`). `info().operations` siempre la lista desde la 0.2.0; si faltara, `loadFeature` para
   el arranque.
+- **`keyring.check`** (`vault_keywrap` 0.4.0) busca y carga el conector del keyring y comprueba que responde
+  `kek.wrap`, `kek.unwrap`, `kek.destroy` y `kek.mac`, sin tocar ninguna clave; `ref` se acepta pero no se usa. Con
+  `local` no carga nada (`feature: "vault_keywrap"`, `path: null`). engine-vault no tiene configuración de keyrings:
+  el keyring viaja en cada petición, así que sin esta llamada un conector mal instalado aparecería en la primera
+  operación que lo usa. `load()` de la pieza la llama una vez con `fieldEncryption.keyring`, por
+  `KeyWrapProvider.checkKeyring`, después de abrir las funciones:
+
+  | Respuesta                                                              | El arranque                                                                                  |
+  | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+  | `{provider, feature, version, path}`                                   | Sigue, y escribe una línea con los cuatro (`path=none (built in)` con `local`)               |
+  | `bad_args`, «the keyring provider `<p>` is not installed: …»           | Para, con el mensaje del engine-vault y qué poner en la carpeta de las bibliotecas           |
+  | `external` (un conector que no responde lo que debe, o un sha256 malo) | Para, con el mensaje del engine-vault                                                        |
+  | `unknown_operation` (`vault_keywrap` 0.3.x)                            | Sigue, con un aviso: así arrancan las instalaciones que todavía no tienen engine-vault 0.3.2 |
+
+  El mensaje de «not installed» distingue tres casos: la biblioteca sin `features.json`, un `features.json` que no
+  lista el conector y el conector en ninguna de las carpetas, que nombra. El doble de pruebas responde `keyring.check`
+  como la 0.4.0 con `local`, o `unknown_operation` con `keyringCheck: false`.
 - **Una clave envuelta de otro tenant** falla con `invalid` (en la 0.2.0 era `bad_args`), como una que no se abre.
   El adaptador no la confunde con un tenant destruido, y `KeyRing` ya rechaza antes un valor que nombra la clave de
   otro tenant (error 1).
@@ -221,6 +245,9 @@ calcula para la app y cada tenant con claves (hasta 200; más, 102 pidiendo `ten
   con la 0.1.1, por `SYNCBIN_KEYRING_VAULT_*` (con un `VAULT_ADDR` que apuntaba a otra parte) y por `VAULT_*`, y
   `SYNCBIN_KEYRING_VAULT_ADDR` sin su token falla al arrancar el keyring. No contra OpenBao, ni con un namespace
   (Vault Enterprise), ni por TLS. El CI no la descarga: allí solo corre el doble.
+- `keyring.check` con las bibliotecas reales de engine-vault 0.3.2 (`local`; `hashicorp` con su `features.json`, sin
+  la biblioteca y con ella pero sin `features.json`) y su ausencia con las de 0.3.1. No he probado un `features.json`
+  que no lista el conector, un sha256 que no coincide, un conector que responde `external` ni `SYNCBIN_KEYRING_DIR`.
 - `zwrap:v1`: el esquema de la 0.3.0 lo admite, pero Zenith nunca lo guardó con un keyring; no tengo valores en v1
   que probar.
 - `zen fields rewrap` con `hashicorp` cuenta `rewrapped` por cambio de `kid`, y tras rotar la clave de Transit el
