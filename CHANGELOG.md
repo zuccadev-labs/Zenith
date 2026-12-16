@@ -8,6 +8,30 @@
 
 ## Unreleased
 
+### Added
+
+- SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in Parse.
+  - `persist: "local" | "session" | "memory"` in `Zenith.initialize`, and
+    `Zenith.setPersistence()`, which moves the session across: a "keep me signed in"
+    left unticked uses `"session"`. `ZenithProvider` takes `persist`.
+  - A 209 on any REST request, or on LiveQuery's `connect`, drops the stored token
+    and user in every tab. A 209 for a token passed to that call, or for one that
+    another sign-in already replaced, does not.
+  - `ZenithUser.currentSession()` reads `GET /sessions/me`: `expiresAt` as a `Date`,
+    `restricted` and `mfa`, never the token.
+  - `Zenith.onSessionChange()` reports `signin`, `signout`, `invalid`, `expired` and
+    `remote`. Tabs of the same app tell each other over a `BroadcastChannel`, or the
+    `storage` event where there is none; the message carries no token.
+  - React: `useZenithUser()` adds `expiresAt`. The store checks the stored user with
+    `/users/me` and `/sessions/me` and signs out everywhere when it expires.
+
+### Changed
+
+- SDK: `ZenithUser.fetchCurrent()` returns `null` only when the server ended the
+  session (209). Offline or on a 5xx it throws and keeps the session; before, any
+  failure signed out. The cached user no longer stores a copy of the token: it lives
+  under its own key only.
+
 ## [0.3.24] — 2026-12-16
 
 Also `zen` 0.4.25 (new projects depend on the engine `^0.3.24`).

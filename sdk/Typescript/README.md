@@ -31,6 +31,21 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Current user and session
+
+The session (token and current user) is kept in `localStorage` by default, like Parse. `persist: "session"` keeps it in
+this tab only; `Zenith.setPersistence()` moves it, for a "keep me signed in" checkbox. A 209 on any request drops it in
+every tab, tabs tell each other over a `BroadcastChannel`, and `ZenithUser.currentSession()` gives its `expiresAt`:
+
+```ts
+await Zenith.setPersistence(keepSignedIn ? "local" : "session");
+await ZenithUser.logIn("alice", "s3cret");
+const { expiresAt } = (await ZenithUser.currentSession()) ?? {};
+Zenith.onSessionChange((reason) => {/* signin | signout | invalid | expired | remote */});
+```
+
+In React, `useZenithUser()` returns `{ user, loading, expiresAt, logOut, setUser }` and signs out when it expires.
+
 ### Customers (tenants)
 
 With the `multiTenant` piece, a user picks a customer with `Zen-Tenant-Id` and the server checks membership. The SDK

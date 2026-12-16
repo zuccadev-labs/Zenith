@@ -100,6 +100,8 @@ export class ZenithLiveQueryClient {
    * session): the socket that closes next is not reopened. open() (or the next subscribe()) clears it.
    */
   private _noReconnect = false;
+  /** The session token sent in the last `connect`: a 209 for it drops the session everywhere. */
+  private _connectToken: string | undefined;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
@@ -124,10 +126,11 @@ export class ZenithLiveQueryClient {
       // Send connect handshake. The customer (Zenith.setTenant / initialize({ tenantId })) scopes the socket: the
       // server checks the membership and sends only that customer's objects.
       const tenantId = Zenith.tenantId;
+      this._connectToken = Zenith.sessionToken;
       this._ws!.send(JSON.stringify({
         op: "connect",
         applicationId: config.appId,
-        sessionToken: Zenith.sessionToken,
+        sessionToken: this._connectToken,
         clientVersion: "1.0.0",
         ...(tenantId ? { tenantId } : {}),
       }));
@@ -194,6 +197,11 @@ export class ZenithLiveQueryClient {
         const error = msg.error ?? "Unknown LiveQuery error";
         // The server will refuse this connection again (209: the session ended): do not come back on close.
         if (msg.reconnect === false) this._noReconnect = true;
+        // The session this socket signed in with ended: drop it in every tab, as a REST 209 does.
+        if (Number(code) === ZenithErrorCode.INVALID_SESSION_TOKEN && !msg.requestId && this._connectToken &&
+          this._connectToken === Zenith.sessionToken) {
+          void Zenith.endSession("invalid");
+        }
         // Route to specific subscription if requestId given
         if (msg.requestId && this._subscriptions.has(msg.requestId)) {
           this._subscriptions.get(msg.requestId)!._emitError(code, error);

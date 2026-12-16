@@ -73,6 +73,20 @@ export interface ZenithMfaStatus {
 }
 
 /** One session of the signed-in user's account (`ZenithUser.sessions()`), from any client of the server's sign-in. */
+/** The session the SDK is using, from `GET /sessions/me`. */
+export interface ZenithCurrentSession {
+  /** The `_Session` row, if the server has one. */
+  objectId: string | null;
+  /** When the session stops working: sign in again then. Null if the server gave none. */
+  expiresAt: Date | null;
+  /** Limited to a micro-app, or held back by the MFA policy until a second factor. */
+  restricted: boolean;
+  /** Signed in with a second factor. */
+  mfa: boolean;
+  createdWith: unknown;
+  installationId: string | null;
+}
+
 export interface ZenithSessionInfo {
   /** The session's id: pass it to {@link ZenithUser.revokeSession}. */
   sid: string;
@@ -378,17 +392,26 @@ export class ZenithUser extends ZenithObject {
   // Local memory cache for the current user
   private static _currentUser: ZenithUser | null = null;
 
+  static {
+    // The session changed under this tab (a 209, its expiry, another tab): the cached user no longer holds, and
+    // currentAsync() reads storage again.
+    Zenith.onSessionChange((reason) => {
+      if (reason !== "signin") ZenithUser._currentUser = null;
+    });
+  }
+
   /**
    * Internal method to persist the current user and their session token locally.
    */
   private async _saveCurrentUser(): Promise<void> {
     ZenithUser._currentUser = this;
+    const { ZenithStorage } = await import('../core/StorageController.js');
+    const { password: _password, sessionToken: _token, ...stored } = this.toJSON();
+    // The user first: other tabs that hear of the new token read it at once.
+    await ZenithStorage.setItem(Zenith.userKey(), JSON.stringify(stored));
     if (this.sessionToken) {
       await Zenith.setSessionTokenAsync(this.sessionToken);
     }
-    const { ZenithStorage } = await import('../core/StorageController.js');
-    const { password: _password, ...stored } = this.toJSON();
-    await ZenithStorage.setItem(`Zenith/${Zenith.getConfig().appId}/currentUser`, JSON.stringify(stored));
   }
 
   /**
@@ -401,29 +424,38 @@ export class ZenithUser extends ZenithObject {
 
   /**
    * Asynchronously retrieves the current user from the StorageController.
-   * If found, caches it in memory. Does NOT make a network request.
+   * If found, caches it in memory. Does NOT make a network request: check it with fetchCurrent().
+   * A stored user without a stored session token is stale and is dropped.
    */
   public static async currentAsync(): Promise<ZenithUser | null> {
     if (ZenithUser._currentUser) return ZenithUser._currentUser;
-    
+
     const { ZenithStorage } = await import('../core/StorageController.js');
-    const stored = await ZenithStorage.getItem(`Zenith/${Zenith.getConfig().appId}/currentUser`);
-    if (stored) {
-      try {
-        const data = JSON.parse(stored);
-        ZenithUser._currentUser = new ZenithUser(data);
-        return ZenithUser._currentUser;
-      } catch (e) {
-        // Corrupted storage
-        await ZenithStorage.removeItem(`Zenith/${Zenith.getConfig().appId}/currentUser`);
-      }
+    const token = Zenith.sessionToken ?? (await ZenithStorage.getItem(Zenith.tokenKey())) ?? undefined;
+    const stored = await ZenithStorage.getItem(Zenith.userKey());
+    if (!stored) return null;
+    if (!token) {
+      await ZenithStorage.removeItem(Zenith.userKey());
+      return null;
     }
-    return null;
+    try {
+      const user = new ZenithUser(JSON.parse(stored));
+      user.set("sessionToken", token);
+      if (!Zenith.sessionToken) Zenith.getContext().sessionToken = token;
+      ZenithUser._currentUser = user;
+      return user;
+    } catch {
+      // Corrupted storage
+      await ZenithStorage.removeItem(Zenith.userKey());
+      return null;
+    }
   }
 
   /**
    * Fetches the user from the server using the current session token to validate it,
    * updates the local cache, and returns it.
+   * Returns null when there is no session or the server ended it (209: the SDK has already dropped it). Any other
+   * failure (offline, a 5xx) throws and keeps the session.
    */
   public static async fetchCurrent(): Promise<ZenithUser | null> {
     const token = Zenith.sessionToken;
@@ -431,11 +463,36 @@ export class ZenithUser extends ZenithObject {
     try {
       const res = await RESTController.request("GET", "/users/me");
       const user = new ZenithUser(res);
+      user.set("sessionToken", token);
       await user._saveCurrentUser();
       return user;
     } catch (e) {
-      await ZenithUser.logOut();
-      return null;
+      if (e instanceof ZenithError && e.code === ZenithErrorCode.INVALID_SESSION_TOKEN) return null;
+      throw e;
+    }
+  }
+
+  /**
+   * The session the SDK is using, from `GET /sessions/me`: when it expires, whether it is restricted, how it was
+   * made. Null when there is no session or the server ended it (209). Never returns the token.
+   */
+  public static async currentSession(): Promise<ZenithCurrentSession | null> {
+    if (!Zenith.sessionToken) return null;
+    try {
+      const res = await RESTController.request("GET", "/sessions/me");
+      const iso = res?.expiresAt?.iso ?? res?.expiresAt;
+      const expiresAt = typeof iso === "string" && !isNaN(new Date(iso).getTime()) ? new Date(iso) : null;
+      return {
+        objectId: typeof res?.objectId === "string" ? res.objectId : null,
+        expiresAt,
+        restricted: res?.restricted === true,
+        mfa: res?.mfa === true,
+        createdWith: res?.createdWith ?? null,
+        installationId: typeof res?.installationId === "string" ? res.installationId : null,
+      };
+    } catch (e) {
+      if (e instanceof ZenithError && e.code === ZenithErrorCode.INVALID_SESSION_TOKEN) return null;
+      throw e;
     }
   }
 
@@ -452,18 +509,16 @@ export class ZenithUser extends ZenithObject {
   }
 
   /**
-   * Logs out the current user and clears the local session and storage.
+   * Logs out the current user and clears the local session and storage, in every tab of the app.
    */
   public static async logOut(): Promise<void> {
     try {
-      await RESTController.request("POST", "/logout");
+      if (Zenith.sessionToken) await RESTController.request("POST", "/logout");
     } catch(e) {
       // Ignore network errors on logout
     } finally {
       ZenithUser._currentUser = null;
-      await Zenith.setSessionTokenAsync(undefined);
-      const { ZenithStorage } = await import('../core/StorageController.js');
-      await ZenithStorage.removeItem(`Zenith/${Zenith.getConfig().appId}/currentUser`);
+      await Zenith.endSession("signout");
     }
   }
 
