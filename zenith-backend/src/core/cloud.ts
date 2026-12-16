@@ -86,6 +86,11 @@ import {
 } from "../security/inbound-replay.ts";
 import { type InboundSpec, type RequestWithRawBody, withRawBody } from "./inbound.ts";
 import type { SurrealStore } from "../traits/stores/surrealdb.ts";
+import {
+  declarePermissions,
+  permissionCatalogue,
+  type PermissionInfo,
+} from "../security/permissions.ts";
 
 /**
  * Registro de Apps para Cross-Tenant Queries en la misma RAM.
@@ -2613,6 +2618,22 @@ export interface ZenLicensePatch {
  * const lic = await Zen.Licenses.effective("acme", "memory");
  * const cap = typeof lic?.limits.maxRecords === "number" ? lic.limits.maxRecords : Infinity;
  */
+/**
+ * The permissions roles can hold (rbac piece). Cloud code declares the ones its functions check, so the dashboard
+ * offers them and `/admin/roles` accepts them; checking them stays in the function.
+ *
+ * @example
+ * ```ts
+ * Zen.Permissions.declare([{ name: "orders:refund", description: "Refund an order" }]);
+ * ```
+ */
+export const ZenPermissions = {
+  /** Declares `area:action` permissions; a name a piece declared is refused. */
+  declare: (list: readonly PermissionInfo[]): void => declarePermissions(list),
+  /** Every declared permission (pieces' and code's), sorted by name. */
+  list: (): PermissionInfo[] => permissionCatalogue(),
+};
+
 export const ZenLicenses = {
   effective: async (tenantId: string, app: string): Promise<ZenEffectiveLicense | null> => {
     const lic = licensesPiece("Zen.Licenses.effective");
@@ -3242,6 +3263,8 @@ export const Zen = {
   Apps: ZenAppsApi,
   /** Customers' licenses of micro-apps and the plans' limits as they read now (licenses piece). */
   Licenses: ZenLicenses,
+  /** Permissions roles can hold: `declare` the ones your functions check, `list` them all. */
+  Permissions: ZenPermissions,
   Metering: ZenMetering,
   /** External stores of micro-apps (ADR-022, externalStores piece). */
   Stores: ZenStores,

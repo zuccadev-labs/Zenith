@@ -8,6 +8,13 @@
 
 ## Unreleased
 
+### Added
+
+- `Zen.Permissions.declare([{ name, description }])` and `Zen.Permissions.list()`: cloud
+  code declares the `area:action` permissions its own functions check, so roles can hold
+  them (`/admin/roles` refused any undeclared name) and the dashboard offers them. Only
+  concrete names; a name a piece declared is refused, and a refused list changes nothing.
+
 ## [0.3.22] — 2026-12-16
 
 Also `zen` 0.4.23 (new projects depend on the engine `^0.3.22`).
