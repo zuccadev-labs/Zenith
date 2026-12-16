@@ -79,7 +79,7 @@ export function queryDb(seed: Record<string, Doc[]> = {}) {
       const row = {
         createdAt: new Date().toISOString(),
         ...structuredClone(data),
-        objectId: `x${++seq}`,
+        objectId: typeof data.objectId === "string" ? data.objectId : `x${++seq}`,
       };
       t(c).push(row);
       return structuredClone(row);

@@ -126,7 +126,12 @@ export interface CloudRun {
 interface CloudWrite {
   triggers: boolean;
   createdAt?: string | Date;
+  /** The objectId the server's Cloud Code chose (useMasterKey): kept, so a second insert is a 137. */
+  objectId?: string;
 }
+
+/** An objectId Cloud Code may choose: what Parse's ids and Mongo's ObjectIds look like. */
+const CHOSEN_OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * An ACL from Cloud Code, read as Parse reads one (normalizeCloudAcl); `{__op: "Delete"}` stays an operation, so an
@@ -685,6 +690,8 @@ export const RestCrudTrait = createTraitDescriptor({
       for (const k of ["objectId", "createdAt", "updatedAt"]) delete data[k];
       // Cloud Code may date what it imports (Zen.DB.insert kept a createdAt it was given); a client never.
       if (cw?.createdAt !== undefined) data.createdAt = cw.createdAt;
+      // The server's Cloud Code may choose the id (Parse's allowCustomObjectId, as Zen.DB did before 0.3.17).
+      if (cw?.objectId !== undefined) data.objectId = cw.objectId;
       validate(className, data);
       const created = forClient(
         await db.create(className, data).catch(duplicateAs137(className)),
@@ -707,6 +714,25 @@ export const RestCrudTrait = createTraitDescriptor({
         throw forbidden("Skipping triggers (triggers: false) needs useMasterKey.");
       }
       return { triggers: run.triggers !== false };
+    };
+
+    /**
+     * The objectId Cloud Code passed to Zen.DB.insert: kept with useMasterKey (or in a job), refused (119) as a user
+     * rather than dropped, so code that relies on it for idempotency does not silently create twins.
+     */
+    const chosenObjectId = (id: unknown, caller: Caller): { objectId?: string } => {
+      if (id === undefined || id === null) return {};
+      if (!caller.master) {
+        throw forbidden("Choosing the objectId of a new object needs useMasterKey.");
+      }
+      if (typeof id !== "string" || !CHOSEN_OBJECT_ID.test(id)) {
+        throw new ZenithError(
+          ZenithErrorCode.INCORRECT_TYPE,
+          "objectId: 1 to 64 letters, digits, - or _.",
+          400,
+        );
+      }
+      return { objectId: id };
     };
 
     /** Creates an object: a request's (`createObject`) or Cloud Code's (`cloudCreate`, with `cw`). */
@@ -754,6 +780,7 @@ export const RestCrudTrait = createTraitDescriptor({
           ...(typeof body?.createdAt === "string" || body?.createdAt instanceof Date
             ? { createdAt: body.createdAt }
             : {}),
+          ...chosenObjectId(body?.objectId, caller),
         },
       );
     };
