@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+## [0.3.19] — 2026-12-16
+
+Also `zen` 0.4.20 (new projects depend on the engine `^0.3.19`) and `zenith-client` 0.5.4.
+
 ### Added
 
 - The `fieldEncryption` piece (off by default): schema fields marked `sensitive: true` are
