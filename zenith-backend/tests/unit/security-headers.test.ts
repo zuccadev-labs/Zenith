@@ -102,7 +102,7 @@ Deno.test("security headers: HSTS behind a TLS proxy only when a trusted proxy s
     },
   );
   const from = (ip: string, proto?: string) => {
-    const req = new Request("http://127.0.0.1:1337/health", {
+    const req = new Request("http://127.0.0.1:1409/health", {
       headers: proto ? { "X-Forwarded-Proto": proto } : {},
     });
     (req as unknown as { __socketAddr: { hostname: string } }).__socketAddr = { hostname: ip };

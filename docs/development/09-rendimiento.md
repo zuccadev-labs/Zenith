@@ -24,7 +24,7 @@ vez con varias instancias y MongoDB pausado.
 
 ```bash
 cd zenith-backend
-k6 run -e ZENITH_URL=http://localhost:1337 -e ZENITH_APP_ID=<appId> -e ZENITH_MASTER_KEY=<master key> \
+k6 run -e ZENITH_URL=http://localhost:1409 -e ZENITH_APP_ID=<appId> -e ZENITH_MASTER_KEY=<master key> \
   tests/load/scenarios/crud.js
 ```
 

@@ -119,6 +119,7 @@ Deno.test("jobs: POST /jobs/:name runs the Zen.Cloud.job, not a function, and re
   const res: Response = await post(name);
   assertEquals(res.status, 200);
   const id = res.headers.get("X-Parse-Job-Status-Id")!;
+  assertEquals(res.headers.get("Zen-Job-Status-Id"), id);
   assert(id);
   const started = await t.cloud.startJob(name, { n: 2 });
   await started.done;

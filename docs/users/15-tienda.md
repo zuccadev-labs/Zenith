@@ -86,7 +86,7 @@ cobre un impuesto supuesto. Sin una regla activa para el destino, `store_checkou
 Cada regla se carga con la master key, desde la máquina del servidor (la master key solo vale desde localhost):
 
 ```bash
-curl -X POST http://localhost:1337/functions/store_setCountryRule \
+curl -X POST http://localhost:1409/functions/store_setCountryRule \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "content-type: application/json" \
   -d '{"code": "ES", "currency": "EUR", "taxName": "IVA", "taxRate": 21, "taxIncluded": true,
@@ -113,7 +113,7 @@ El carrito tiene una sola moneda, la de su primer producto. Si el destino vende 
 de cambio activo que haya cargado el operador; no hay una fuente de tipos de cambio automática.
 
 ```bash
-curl -X POST http://localhost:1337/functions/store_setExchangeRate \
+curl -X POST http://localhost:1409/functions/store_setExchangeRate \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "content-type: application/json" -d '{"from": "USD", "to": "EUR", "rate": 0.9235}'
 ```

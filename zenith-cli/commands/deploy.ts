@@ -140,10 +140,10 @@ spec:
       - name: zenith
         image: ${dockerImage}
         ports:
-        - containerPort: 1337
+        - containerPort: 1409
         env:
         - name: ZENITH_PORT
-          value: "1337"
+          value: "1409"
         - name: ZENITH_APP_ID
           valueFrom:
             secretKeyRef: { name: zenith-secrets, key: app-id }
@@ -158,11 +158,11 @@ spec:
           limits:   { cpu: "2",    memory: "2Gi"  }
         # /healthz and /readyz answer without the Application-Id (.zenith/entry.ts); /readyz checks the database.
         livenessProbe:
-          httpGet: { path: /healthz, port: 1337 }
+          httpGet: { path: /healthz, port: 1409 }
           initialDelaySeconds: 15
           periodSeconds: 10
         readinessProbe:
-          httpGet: { path: /readyz, port: 1337 }
+          httpGet: { path: /readyz, port: 1409 }
           initialDelaySeconds: 10
           periodSeconds: 5
           timeoutSeconds: 3
@@ -176,7 +176,7 @@ spec:
   selector: { app: zenith }
   ports:
   - port: 80
-    targetPort: 1337
+    targetPort: 1409
   type: LoadBalancer
 `.trim();
 

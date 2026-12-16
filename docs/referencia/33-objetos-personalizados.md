@@ -35,7 +35,7 @@ Objetos y campos personalizados, sin escribir código.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/metadata/field-types" \
+curl "http://localhost:1409/zen/metadata/field-types" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -56,7 +56,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/metadata/objects" \
+curl "http://localhost:1409/zen/metadata/objects" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -81,7 +81,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/metadata/objects" \
+curl -X POST "http://localhost:1409/zen/metadata/objects" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -108,7 +108,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/metadata/objects/<name>" \
+curl "http://localhost:1409/zen/metadata/objects/<name>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -137,7 +137,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/metadata/objects/<name>" \
+curl -X PUT "http://localhost:1409/zen/metadata/objects/<name>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -164,7 +164,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/zen/metadata/objects/<name>" \
+curl -X DELETE "http://localhost:1409/zen/metadata/objects/<name>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -193,7 +193,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/metadata/objects/<name>/fields" \
+curl -X POST "http://localhost:1409/zen/metadata/objects/<name>/fields" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -223,7 +223,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/metadata/objects/<name>/fields/<fieldName>" \
+curl -X PUT "http://localhost:1409/zen/metadata/objects/<name>/fields/<fieldName>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -251,7 +251,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/zen/metadata/objects/<name>/fields/<fieldName>" \
+curl -X DELETE "http://localhost:1409/zen/metadata/objects/<name>/fields/<fieldName>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

@@ -68,7 +68,7 @@ Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la s
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/apps" \
+curl "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -89,7 +89,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/apps" \
+curl -X POST "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -112,7 +112,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/apps" \
+curl -X PUT "http://localhost:1409/admin/apps" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -135,7 +135,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/apps/releases" \
+curl -X POST "http://localhost:1409/admin/apps/releases" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -162,7 +162,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/apps/releases/<releaseId>" \
+curl -X PUT "http://localhost:1409/admin/apps/releases/<releaseId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -189,7 +189,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/apps/releases/<releaseId>" \
+curl -X DELETE "http://localhost:1409/admin/apps/releases/<releaseId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -208,7 +208,7 @@ Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos d
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/devices" \
+curl "http://localhost:1409/admin/devices" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -235,7 +235,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/devices/<deviceObjectId>/update" \
+curl -X POST "http://localhost:1409/admin/devices/<deviceObjectId>/update" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -254,7 +254,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/licenses" \
+curl "http://localhost:1409/admin/licenses" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -275,7 +275,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/licenses" \
+curl -X POST "http://localhost:1409/admin/licenses" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -302,7 +302,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/licenses/<id>" \
+curl -X PUT "http://localhost:1409/admin/licenses/<id>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -321,7 +321,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/licenses/apps" \
+curl "http://localhost:1409/admin/licenses/apps" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -342,7 +342,7 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/me" \
+curl "http://localhost:1409/admin/me" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -370,7 +370,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /plans/:app/:plan.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/plans/<app>/<plan>" \
+curl "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -398,7 +398,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/plans/<app>/<plan>" \
+curl -X PUT "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -424,7 +424,7 @@ Con el permiso plans:manage (RBAC); ejecuta DELETE /plans/:app/:plan.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/plans/<app>/<plan>" \
+curl -X DELETE "http://localhost:1409/admin/plans/<app>/<plan>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -443,7 +443,7 @@ Con el permiso roles:read (RBAC). superadmin nunca.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/roles" \
+curl "http://localhost:1409/admin/roles" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -464,7 +464,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/roles" \
+curl -X POST "http://localhost:1409/admin/roles" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -491,7 +491,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/roles/<role>" \
+curl -X PUT "http://localhost:1409/admin/roles/<role>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -516,7 +516,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/roles/<role>" \
+curl -X DELETE "http://localhost:1409/admin/roles/<role>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -543,7 +543,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/roles/<role>/users" \
+curl -X POST "http://localhost:1409/admin/roles/<role>/users" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -569,7 +569,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/roles/<role>/users/uWMyZ4YYGX" \
+curl -X DELETE "http://localhost:1409/admin/roles/<role>/users/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -588,7 +588,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/tenants" \
+curl "http://localhost:1409/admin/tenants" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -609,7 +609,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/tenants" \
+curl -X POST "http://localhost:1409/admin/tenants" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -634,7 +634,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/tenants/<tenantId>" \
+curl "http://localhost:1409/admin/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -661,7 +661,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/admin/tenants/<tenantId>" \
+curl -X PUT "http://localhost:1409/admin/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -686,7 +686,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId/members.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/tenants/<tenantId>/members" \
+curl "http://localhost:1409/admin/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -713,7 +713,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/tenants/<tenantId>/members" \
+curl -X POST "http://localhost:1409/admin/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -739,7 +739,7 @@ Con el permiso tenants:manage (RBAC); ejecuta DELETE /tenants/:tenantId/members/
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/tenants/<tenantId>/members/uWMyZ4YYGX" \
+curl -X DELETE "http://localhost:1409/admin/tenants/<tenantId>/members/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -758,7 +758,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/usage" \
+curl "http://localhost:1409/admin/usage" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -777,7 +777,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/usage.csv" \
+curl "http://localhost:1409/admin/usage.csv" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -796,7 +796,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/users" \
+curl "http://localhost:1409/admin/users" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -821,7 +821,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/users/xWMyZ4YYGX" \
+curl "http://localhost:1409/admin/users/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -846,7 +846,7 @@ Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId/sessions.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions" \
+curl "http://localhost:1409/admin/users/xWMyZ4YYGX/sessions" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -872,7 +872,7 @@ Con el permiso users:manage (RBAC); ejecuta DELETE /account/users/:objectId/sess
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions/<sid>" \
+curl -X DELETE "http://localhost:1409/admin/users/xWMyZ4YYGX/sessions/<sid>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -899,7 +899,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions/revoke" \
+curl -X POST "http://localhost:1409/admin/users/xWMyZ4YYGX/sessions/revoke" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

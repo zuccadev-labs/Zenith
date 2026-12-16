@@ -13,7 +13,7 @@ que las guarda y las consulta. Solo necesitas Deno y MongoDB.
 
 ## Qué vas a construir
 
-Un backend en `http://localhost:1337` con:
+Un backend en `http://localhost:1409` con:
 
 - la clase `Todo`, con un título (`title`) y si está hecha (`done`);
 - una regla de Cloud Code que rechaza una tarea sin título;
@@ -59,10 +59,10 @@ algo.
 Comprueba que responde, desde otra terminal:
 
 ```bash
-curl -H "X-Parse-Application-Id: miapp" http://localhost:1337/health
+curl -H "X-Parse-Application-Id: miapp" http://localhost:1409/health
 ```
 
-Resultado esperado: una respuesta JSON con el estado del servidor. En `http://localhost:1337/swagger` tienes la API
+Resultado esperado: una respuesta JSON con el estado del servidor. En `http://localhost:1409/swagger` tienes la API
 de tu proyecto, ruta por ruta.
 
 :::note
@@ -80,7 +80,7 @@ acepta desde tu propia máquina:
 
 ```bash
 source .env
-curl -X POST http://localhost:1337/schemas/Todo \
+curl -X POST http://localhost:1409/schemas/Todo \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -107,7 +107,7 @@ import { Zenith, ZenithObject, ZenithQuery } from "npm:@zuccadev-labs/zenith-cli
 
 Zenith.initialize({
   appId: Deno.env.get("ZENITH_APP_ID")!,
-  serverURL: "http://localhost:1337",
+  serverURL: "http://localhost:1409",
   masterKey: Deno.env.get("ZENITH_MASTER_KEY")!,
 });
 const admin = { useMasterKey: true };
@@ -129,12 +129,12 @@ deno run -A --env-file scripts/todos.ts
 <TabItem value="curl" label="curl">
 
 ```bash
-curl -X POST http://localhost:1337/classes/Todo \
+curl -X POST http://localhost:1409/classes/Todo \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "Comprar leche", "done": false}'
 
-curl -G http://localhost:1337/classes/Todo \
+curl -G http://localhost:1409/classes/Todo \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   --data-urlencode 'where={"done": false}'
 ```
@@ -182,7 +182,7 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 `zen dev` lo recarga solo. Intenta guardar una tarea sin título:
 
 ```bash
-curl -X POST http://localhost:1337/classes/Todo \
+curl -X POST http://localhost:1409/classes/Todo \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" -d '{"done": false}'
 ```
@@ -192,7 +192,7 @@ Resultado esperado: un 400 con `{"code": 142, "error": "title is required"}`. La
 La función `hello` ya venía en el proyecto. Como no declara quién puede llamarla, solo la llama la master key:
 
 ```bash
-curl -X POST http://localhost:1337/functions/hello \
+curl -X POST http://localhost:1409/functions/hello \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
 
@@ -214,7 +214,7 @@ npm install @zuccadev-labs/zenith-client
 ```ts title="app.ts"
 import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1409" });
 
 const user = new ZenithUser();
 user.username = "alice";
@@ -244,7 +244,7 @@ un ejemplo completo con Vite en `sdk/Typescript/example/vite-react-app` del repo
 
 - `curl -G` sobre `/classes/Todo` con la master key lista tus tareas.
 - Una tarea sin título responde 400 con el código 142.
-- `http://localhost:1337/swagger` muestra `/classes`, `/schemas` y `/functions/hello`.
+- `http://localhost:1409/swagger` muestra `/classes`, `/schemas` y `/functions/hello`.
 
 ## Siguientes pasos
 

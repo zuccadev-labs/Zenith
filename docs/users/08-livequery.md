@@ -16,7 +16,7 @@ Con la sesión iniciada, el SDK abre el socket y manda la sesión al conectar y 
 ```ts title="SDK"
 import { LiveQueryClient, Zenith, ZenithQuery } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1409" });
 // después de ZenithUser.logIn(…)
 
 const sub = LiveQueryClient.subscribe(new ZenithQuery("Todo").equalTo("done", false));

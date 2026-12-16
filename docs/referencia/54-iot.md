@@ -36,7 +36,7 @@ Pieza opcional: estas rutas se montan con `features.iot: true` en `zen.config.ts
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/iot/devices" \
+curl "http://localhost:1409/iot/devices" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -61,7 +61,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/iot/devices" \
+curl -X POST "http://localhost:1409/iot/devices" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -92,7 +92,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/iot/devices/<deviceId>/token" \
+curl -X POST "http://localhost:1409/iot/devices/<deviceId>/token" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -124,7 +124,7 @@ Autorizador HTTP de EMQX. EMQX envía `{username, topic, action}`. Un dispositiv
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/iot/mqtt/acl" \
+curl -X POST "http://localhost:1409/iot/mqtt/acl" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -152,7 +152,7 @@ Autenticador HTTP de EMQX. EMQX envía `{username, password, clientid}`: el devi
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/iot/mqtt/auth" \
+curl -X POST "http://localhost:1409/iot/mqtt/auth" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -182,7 +182,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/iot/telemetry/<deviceId>" \
+curl -X POST "http://localhost:1409/iot/telemetry/<deviceId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \

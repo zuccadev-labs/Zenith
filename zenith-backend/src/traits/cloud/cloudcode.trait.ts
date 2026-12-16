@@ -716,7 +716,7 @@ export const CloudCodeTrait = createTraitDescriptor({
         _openapi: {
           summary: "Lanza un job de Cloud Code",
           description:
-            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en la cabecera X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:<job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).",
+            "Un job de Zen.Cloud.job. El id de su _JobStatus llega en las cabeceras Zen-Job-Status-Id y X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:<job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).",
           parameters: [{ name: "jobName", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             content: {
@@ -759,6 +759,7 @@ export const CloudCodeTrait = createTraitDescriptor({
             headers: {
               "content-type": "application/json",
               "X-Parse-Job-Status-Id": started.jobStatusId,
+              "Zen-Job-Status-Id": started.jobStatusId,
             },
           });
         },

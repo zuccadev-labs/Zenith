@@ -1,7 +1,7 @@
 # Zenith backend: one standalone binary (deno compile) on a minimal, non-root runtime.
 #
 #   docker build -t zenith-backend zenith-backend/
-#   docker run -p 1337:1337 -e APP1_MASTER_KEY=… -e MONGO_URI=… zenith-backend
+#   docker run -p 1409:1409 -e APP1_MASTER_KEY=… -e MONGO_URI=… zenith-backend
 #
 # The engine-auth facade verifies tokens through FFI with libzutool_auth_core (engine-auth 0.2.0) or
 # the older libzutool_auth: mount the libraries and point `engineAuth.libDir` (or SYNCBIN_LIB_DIR) at them.
@@ -46,8 +46,8 @@ COPY --from=builder /app/zenith-server /app/zenith-server
 # Uploaded file contents too (ZENITH_FILES_DIR): /app is read-only for the zenith user.
 ENV ZENITH_MODE=production DENO_DIR=/data HOME=/data ZENITH_FILES_DIR=/data/files
 VOLUME ["/data"]
-# 1337: the API. 9090: Prometheus metrics, only when ZENITH_METRICS_PORT=9090 (the Helm chart sets it).
-EXPOSE 1337 9090
+# 1409: the API. 9090: Prometheus metrics, only when ZENITH_METRICS_PORT=9090 (the Helm chart sets it).
+EXPOSE 1409 9090
 # Numeric, so Kubernetes can verify runAsNonRoot without reading /etc/passwd.
 USER 10001:10001
 

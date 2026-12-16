@@ -29,7 +29,7 @@ Ejecutar funciones de Cloud Code y encolar jobs.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/functions" \
+curl "http://localhost:1409/functions" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -60,7 +60,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/functions/<functionName>" \
+curl -X POST "http://localhost:1409/functions/<functionName>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -72,7 +72,7 @@ curl -X POST "http://localhost:1337/functions/<functionName>" \
 
 **Acceso:** usuario con sesión o API key con el scope `jobs:invoke:{jobName}`.
 
-Un job de Zen.Cloud.job. El id de su \_JobStatus llega en la cabecera X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:&lt;job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).
+Un job de Zen.Cloud.job. El id de su \_JobStatus llega en las cabeceras Zen-Job-Status-Id y X-Parse-Job-Status-Id. Con la master key o con una API key con jobs:invoke (todos los jobs) o jobs:invoke:&lt;job> (solo ese); una sesión de usuario o una key de un cliente responden 403 (119).
 
 **Parámetros**
 
@@ -90,7 +90,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/jobs/<jobName>" \
+curl -X POST "http://localhost:1409/jobs/<jobName>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \

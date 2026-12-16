@@ -458,11 +458,11 @@ Deno.test("egress policy: ALLOW_PRIVATE is ignored in production; ALLOW_HOSTS is
   console.warn = () => {};
   try {
     Deno.env.set("ZENITH_EGRESS_ALLOW_PRIVATE", "1");
-    Deno.env.set("ZENITH_EGRESS_ALLOW_HOSTS", "http://127.0.0.1:1337, rdap.internal ,10.0.4.0/24");
+    Deno.env.set("ZENITH_EGRESS_ALLOW_HOSTS", "http://127.0.0.1:1409, rdap.internal ,10.0.4.0/24");
     assertEquals(cloudEgressPolicy(false).allowPrivate, true);
     const prod = cloudEgressPolicy(true);
     assertEquals([prod.allowPrivate, prod.allowHttp], [false, false]);
-    assertEquals(prod.allowHosts, ["http://127.0.0.1:1337", "rdap.internal", "10.0.4.0/24"]);
+    assertEquals(prod.allowHosts, ["http://127.0.0.1:1409", "rdap.internal", "10.0.4.0/24"]);
   } finally {
     console.warn = warn;
     for (const [k, v] of saved) v === undefined ? Deno.env.delete(k!) : Deno.env.set(k!, v);

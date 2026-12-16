@@ -58,7 +58,7 @@ Con una key del cliente con scope tenant:admin. invitationId, email, role, expir
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/t/<tenantId>/invitations" \
+curl "http://localhost:1409/t/<tenantId>/invitations" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -83,7 +83,7 @@ Con una key del cliente con scope tenant:admin.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/t/<tenantId>/invitations/<invitationId>" \
+curl -X DELETE "http://localhost:1409/t/<tenantId>/invitations/<invitationId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -107,7 +107,7 @@ Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/t/<tenantId>/keys" \
+curl "http://localhost:1409/t/<tenantId>/keys" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -133,7 +133,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/t/<tenantId>/keys" \
+curl -X POST "http://localhost:1409/t/<tenantId>/keys" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -158,7 +158,7 @@ Efecto inmediato. La última key con tenant:admin no se puede revocar (409).
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/t/<tenantId>/keys/<keyId>" \
+curl -X DELETE "http://localhost:1409/t/<tenantId>/keys/<keyId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -182,7 +182,7 @@ Con una key del cliente con scope tenant:admin. userId y role; username y email 
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/t/<tenantId>/members" \
+curl "http://localhost:1409/t/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -208,7 +208,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/t/<tenantId>/members" \
+curl -X POST "http://localhost:1409/t/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -235,7 +235,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/t/<tenantId>/members/<userId>" \
+curl -X PUT "http://localhost:1409/t/<tenantId>/members/<userId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -260,7 +260,7 @@ Con una key del cliente con scope tenant:admin. Cierra sus conexiones de LiveQue
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/t/<tenantId>/members/<userId>" \
+curl -X DELETE "http://localhost:1409/t/<tenantId>/members/<userId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -276,7 +276,7 @@ curl -X DELETE "http://localhost:1337/t/<tenantId>/members/<userId>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/tenants" \
+curl "http://localhost:1409/tenants" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -301,7 +301,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/tenants" \
+curl -X POST "http://localhost:1409/tenants" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -328,7 +328,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/tenants/<tenantId>" \
+curl "http://localhost:1409/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -359,7 +359,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/tenants/<tenantId>" \
+curl -X PUT "http://localhost:1409/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -388,7 +388,7 @@ Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (R
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/tenants/<tenantId>" \
+curl -X DELETE "http://localhost:1409/tenants/<tenantId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -417,7 +417,7 @@ userId, role y, si el usuario existe, username y email (missing: true si ya no e
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/tenants/<tenantId>/members" \
+curl "http://localhost:1409/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -448,7 +448,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/tenants/<tenantId>/members" \
+curl -X POST "http://localhost:1409/tenants/<tenantId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -476,7 +476,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/tenants/<tenantId>/members/<userId>" \
+curl -X DELETE "http://localhost:1409/tenants/<tenantId>/members/<userId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -499,7 +499,7 @@ Las invitaciones pendientes al email del usuario, solo si lo tiene verificado (e
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/tenant-invitations" \
+curl "http://localhost:1409/zen/tenant-invitations" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -526,7 +526,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/tenant-invitations/<invitationId>/accept" \
+curl -X POST "http://localhost:1409/zen/tenant-invitations/<invitationId>/accept" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -551,7 +551,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/tenant-invitations/<invitationId>/decline" \
+curl -X POST "http://localhost:1409/zen/tenant-invitations/<invitationId>/decline" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

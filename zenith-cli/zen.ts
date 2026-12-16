@@ -150,7 +150,7 @@ async function runInit(args: string[]): Promise<void> {
       `# 64 bytes aleatorios. En producción, desde un gestor de secretos.`,
       `ZENITH_MASTER_KEY=${randomHex(64)}`,
       `ZENITH_DATABASE_URI=mongodb://127.0.0.1:27017/${appId}?directConnection=true`,
-      `ZENITH_PORT=1337`,
+      `ZENITH_PORT=1409`,
       "",
     ].join("\n"),
     { mode: 0o600 },
@@ -164,7 +164,7 @@ const env = (name: string): string => {
   if (!v) throw new Error(\`Falta \${name}: defínelo en .env o en el entorno.\`);
   return v;
 };
-const port = Number(Deno.env.get("ZENITH_PORT") ?? "1337");
+const port = Number(Deno.env.get("ZENITH_PORT") ?? "1409");
 
 export default {
   appId: env("ZENITH_APP_ID"),
@@ -288,7 +288,7 @@ const { engine, handler } = await createZenithApp(
 if (!handler) throw new Error("Zenith started without HTTP routes.");
 // migrations/ of the project: zen migrate status|run|rollback works on these.
 for (const m of migrations) (engine as any).migrations?.register(m);
-const port = (config as any).port ?? 1337;
+const port = (config as any).port ?? 1409;
 // The interface: ZENITH_HOSTNAME, else zen.config.ts \`hostname\`, else every interface (0.0.0.0).
 const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;
 const ready = (engine as any).observability?.ready as (() => Promise<{ status?: string }>) | undefined;

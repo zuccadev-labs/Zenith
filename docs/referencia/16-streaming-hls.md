@@ -35,7 +35,7 @@ Iniciar y detener streams en directo y obtener su manifiesto HLS.
 - `404`: No active stream on this channel (code 350).
 
 ```bash
-curl "http://localhost:1337/streams/<channelId>/manifest.m3u8" \
+curl "http://localhost:1409/streams/<channelId>/manifest.m3u8" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -64,7 +64,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/streams/<channelId>/start" \
+curl -X POST "http://localhost:1409/streams/<channelId>/start" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -93,7 +93,7 @@ La especificación no describe el cuerpo.
 - `404`: No active stream on this channel (code 350).
 
 ```bash
-curl -X POST "http://localhost:1337/streams/<channelId>/stop" \
+curl -X POST "http://localhost:1409/streams/<channelId>/stop" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

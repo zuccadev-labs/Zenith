@@ -39,7 +39,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/email" \
+curl -X POST "http://localhost:1409/account/email" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -59,7 +59,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/handoff" \
+curl -X POST "http://localhost:1409/account/handoff" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -79,7 +79,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/handoff/redeem" \
+curl -X POST "http://localhost:1409/account/handoff/redeem" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -99,7 +99,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/password" \
+curl -X POST "http://localhost:1409/account/password" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -119,7 +119,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/resetPassword" \
+curl -X POST "http://localhost:1409/account/resetPassword" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -139,7 +139,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/username" \
+curl -X POST "http://localhost:1409/account/username" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -159,7 +159,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/verifyEmail" \
+curl -X POST "http://localhost:1409/account/verifyEmail" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -179,7 +179,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/requestPasswordReset" \
+curl -X POST "http://localhost:1409/requestPasswordReset" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -199,6 +199,6 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/verificationEmailRequest" \
+curl -X POST "http://localhost:1409/verificationEmailRequest" \
   -H "X-Parse-Application-Id: miapp"
 ```

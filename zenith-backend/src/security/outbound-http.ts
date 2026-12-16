@@ -32,7 +32,7 @@ export interface OutboundPolicy {
   /** Permite destinos privados o de loopback (nunca los metadatos de nube). Solo para desarrollo y pruebas. */
   readonly allowPrivate?: boolean;
   /**
-   * Destinos internos que el operador abre uno a uno. Un origen exacto (`http://127.0.0.1:1337`) vale con ese
+   * Destinos internos que el operador abre uno a uno. Un origen exacto (`http://127.0.0.1:1409`) vale con ese
    * esquema, host y puerto, también por `http:` y hacia una dirección privada. `host`, `host:port`, `[ipv6]:port` y
    * un CIDR (`10.0.4.0/24`, como mucho /8 en IPv4 y /32 en IPv6) admiten direcciones privadas solo por `https:`; un
    * CIDR vale para una IP literal o para un nombre cuyas direcciones caen todas en él. Link-local solo se abre con un
@@ -99,7 +99,7 @@ function hostEntry(e: string): { host: string; port: string } | null {
 }
 
 /**
- * The allowlist split into exact origins (`http://127.0.0.1:1337`), host entries (a host and a port, so
+ * The allowlist split into exact origins (`http://127.0.0.1:1409`), host entries (a host and a port, so
  * `[fd00::1]:8443` and `fd00::1:8443` stay apart) and CIDRs no wider than /8 (IPv4) or /32 (IPv6).
  */
 function allowlist(

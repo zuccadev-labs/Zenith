@@ -17,7 +17,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/parse': {
-        target: 'http://127.0.0.1:1337',
+        target: 'http://127.0.0.1:1409',
         changeOrigin: true,
         ws: true,
       }

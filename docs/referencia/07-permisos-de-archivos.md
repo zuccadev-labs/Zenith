@@ -42,7 +42,7 @@ Cuerpo `{"ACL": {...}}`, con la forma de Parse. Comparte el archivo quien puede 
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/files/<filename>/acl" \
+curl -X PUT "http://localhost:1409/zen/files/<filename>/acl" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN" \
   -H "Content-Type: application/json" \
@@ -69,7 +69,7 @@ curl -X PUT "http://localhost:1337/zen/files/<filename>/acl" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/files/<filename>/url" \
+curl "http://localhost:1409/zen/files/<filename>/url" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

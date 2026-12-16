@@ -339,7 +339,7 @@ export const CSVTrait: AnyTraitDescriptor = createTraitDescriptor({
           headers: {
             "content-type": "text/csv; charset=utf-8",
             "content-disposition": `attachment; filename="${filename}"`,
-            "x-max-records": String(MAX_EXPORT_ROWS),
+            "Zen-Max-Records": String(MAX_EXPORT_ROWS),
           },
         });
       },

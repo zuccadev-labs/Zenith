@@ -80,7 +80,7 @@ export async function run(args: string[]): Promise<void> {
     default: {
       out: "./docs",
       "md-out": "./docs/referencia",
-      url: Deno.env.get("ZENITH_SERVER_URL") ?? "http://localhost:1337",
+      url: Deno.env.get("ZENITH_SERVER_URL") ?? "http://localhost:1409",
       "app-id": Deno.env.get("ZENITH_APP_ID") ?? "my_app",
       title: "Zenith API",
       version: "1.0.0",
@@ -240,7 +240,7 @@ Flags:
                        (default: la ruta relativa de --md-out a --out)
   --errors-url <url>   Página de códigos de error que enlaza la referencia (default: ninguna)
   --all-features       Todas las piezas opcionales encendidas; cada ruta opcional, marcada
-  --url <url>          URL del servidor (default: http://localhost:1337)
+  --url <url>          URL del servidor (default: http://localhost:1409)
   --app-id <id>        App ID (default: my_app)
   --title <text>       Título del API (default: Zenith API)
   --version <v>        Versión del API (default: 1.0.0)

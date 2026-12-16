@@ -18,7 +18,7 @@ carpeta y `npm install <path>/sdk/Typescript` instalan en su lugar la build loca
 ```ts
 import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1409" });
 
 await ZenithUser.logIn("alice", "s3cret");                  // POST /login; la sesión se conserva
 

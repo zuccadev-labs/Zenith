@@ -26,8 +26,8 @@ const LAB = LAB_ENV.every((name) => !!Deno.env.get(name)) && !!BIN && !!LIB_DIR;
 const TEST_CONFIG: ZenithConfig = {
   appId: Deno.env.get("ZENITH_APP_ID") || "zenith-dev",
   masterKey: env("ZENITH_MASTER_KEY"),
-  serverURL: "http://localhost:1337/parse",
-  port: 1337,
+  serverURL: "http://localhost:1409/parse",
+  port: 1409,
   allowClientClassCreation: true,
   enableAnonymousUsers: false,
   cloudCodePath: `file://${Deno.cwd()}/example/zenith-backend-boilerplate/cloud/main.ts`,
@@ -79,7 +79,7 @@ Deno.test({
 
     // As the real server does (mod.ts): the client address comes from the socket.
     Deno.serve(
-      { port: 1337, signal: abortController.signal, onListen: () => {} },
+      { port: 1409, signal: abortController.signal, onListen: () => {} },
       async (req, info) => {
         (req as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info
           .remoteAddr as Deno.NetAddr;
@@ -97,7 +97,7 @@ Deno.test({
   ignore: !LAB,
   name: "02. OpenAPI Spec (GET /openapi.json)",
   async fn() {
-    const res = await fetch("http://localhost:1337/openapi.json", {
+    const res = await fetch("http://localhost:1409/openapi.json", {
       headers: { "Zen-Application-Id": TEST_CONFIG.appId },
     });
     assertEquals(res.status, 200);
@@ -113,7 +113,7 @@ Deno.test({
   ignore: !LAB,
   name: "03. User Registration (POST /users)",
   async fn() {
-    const res = await fetch("http://localhost:1337/users", {
+    const res = await fetch("http://localhost:1409/users", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Zen-Application-Id": TEST_CONFIG.appId },
       body: JSON.stringify({
@@ -136,7 +136,7 @@ Deno.test({
   ignore: !LAB,
   name: "04. Session Validation (GET /sessions/me)",
   async fn() {
-    const res = await fetch("http://localhost:1337/sessions/me", {
+    const res = await fetch("http://localhost:1409/sessions/me", {
       method: "GET",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -156,7 +156,7 @@ Deno.test({
   ignore: !LAB,
   name: "05. Parse Header Parity (X-Parse-Session-Token)",
   async fn() {
-    const res = await fetch("http://localhost:1337/sessions/me", {
+    const res = await fetch("http://localhost:1409/sessions/me", {
       method: "GET",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -176,7 +176,7 @@ Deno.test({
   ignore: !LAB,
   name: "06. Create Object (POST /classes/GameScore)",
   async fn() {
-    const res = await fetch("http://localhost:1337/classes/GameScore", {
+    const res = await fetch("http://localhost:1409/classes/GameScore", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -202,7 +202,7 @@ Deno.test({
   ignore: !LAB,
   name: "07. Query Object (GET /classes/GameScore/:id)",
   async fn() {
-    const res = await fetch(`http://localhost:1337/classes/GameScore/${createdObjectId}`, {
+    const res = await fetch(`http://localhost:1409/classes/GameScore/${createdObjectId}`, {
       method: "GET",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -223,7 +223,7 @@ Deno.test({
   async fn() {
     // /functions is still master-only: one of the business routes to open to users after review
     // (ADR-013, pending.md). A signed-in user gets 403 for now. "health" is the boilerplate's.
-    const asUser = await fetch("http://localhost:1337/functions/health", {
+    const asUser = await fetch("http://localhost:1409/functions/health", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -234,7 +234,7 @@ Deno.test({
     });
     assertEquals(asUser.status, 403);
     await asUser.body?.cancel();
-    const res = await fetch("http://localhost:1337/functions/health", {
+    const res = await fetch("http://localhost:1409/functions/health", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -264,7 +264,7 @@ Deno.test({
         }
       }
     `;
-    const res = await fetch("http://localhost:1337/graphql", {
+    const res = await fetch("http://localhost:1409/graphql", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -285,7 +285,7 @@ Deno.test({
   ignore: !LAB,
   name: "10. User Logout (POST /logout)",
   async fn() {
-    const res = await fetch("http://localhost:1337/logout", {
+    const res = await fetch("http://localhost:1409/logout", {
       method: "POST",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -294,13 +294,13 @@ Deno.test({
     });
     assertEquals(res.status, 200);
     // The old token no longer works…
-    const gone = await fetch("http://localhost:1337/users/me", {
+    const gone = await fetch("http://localhost:1409/users/me", {
       headers: { "Zen-Application-Id": TEST_CONFIG.appId, "X-Parse-Session-Token": sessionToken },
     });
     assertEquals(gone.status, 400);
     await gone.body?.cancel();
     // …and the rest of the suite signs in again (POST /login, never credentials in the URL).
-    const login = await fetch("http://localhost:1337/login", {
+    const login = await fetch("http://localhost:1409/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Zen-Application-Id": TEST_CONFIG.appId },
       body: JSON.stringify({ username: TEST_USERNAME, password: TEST_PASSWORD }),
@@ -316,7 +316,7 @@ Deno.test({
   ignore: !LAB,
   name: "11. Update Object (PUT /classes/GameScore/:id)",
   async fn() {
-    const res = await fetch(`http://localhost:1337/classes/GameScore/${createdObjectId}`, {
+    const res = await fetch(`http://localhost:1409/classes/GameScore/${createdObjectId}`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -338,7 +338,7 @@ Deno.test({
   name: "12. Query with Filters (GET /classes/GameScore?where=...)",
   async fn() {
     const res = await fetch(
-      `http://localhost:1337/classes/GameScore?where=${
+      `http://localhost:1409/classes/GameScore?where=${
         encodeURIComponent(JSON.stringify({ score: 9999 }))
       }`,
       {
@@ -363,7 +363,7 @@ Deno.test({
   ignore: !LAB,
   name: "13. Delete Object (DELETE /classes/GameScore/:id)",
   async fn() {
-    const res = await fetch(`http://localhost:1337/classes/GameScore/${createdObjectId}`, {
+    const res = await fetch(`http://localhost:1409/classes/GameScore/${createdObjectId}`, {
       method: "DELETE",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -380,7 +380,7 @@ Deno.test({
   ignore: !LAB,
   name: "14. Batch Operations (POST /batch)",
   async fn() {
-    const res = await fetch("http://localhost:1337/batch", {
+    const res = await fetch("http://localhost:1409/batch", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -410,12 +410,12 @@ Deno.test({
   name: "15. User Login (POST /login; GET with the password in the URL is refused)",
   async fn() {
     const viaGet = await fetch(
-      `http://localhost:1337/login?username=${TEST_USERNAME}&password=${TEST_PASSWORD}`,
+      `http://localhost:1409/login?username=${TEST_USERNAME}&password=${TEST_PASSWORD}`,
       { headers: { "Zen-Application-Id": TEST_CONFIG.appId } },
     );
     assertEquals(viaGet.status, 405, "credentials in URLs end up in logs");
     await viaGet.body?.cancel();
-    const res = await fetch("http://localhost:1337/login", {
+    const res = await fetch("http://localhost:1409/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Zen-Application-Id": TEST_CONFIG.appId },
       body: JSON.stringify({ username: TEST_USERNAME, password: TEST_PASSWORD }),
@@ -434,7 +434,7 @@ Deno.test({
   ignore: !LAB,
   name: "16. Fetch Schemas (GET /schemas)",
   async fn() {
-    const res = await fetch("http://localhost:1337/schemas", {
+    const res = await fetch("http://localhost:1409/schemas", {
       method: "GET",
       headers: {
         "Zen-Application-Id": TEST_CONFIG.appId,
@@ -459,7 +459,7 @@ Deno.test({
       ran = true;
       return "done";
     });
-    const res = await fetch("http://localhost:1337/jobs/labJob", {
+    const res = await fetch("http://localhost:1409/jobs/labJob", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -487,16 +487,16 @@ Deno.test({
       "Zen-Application-Id": TEST_CONFIG.appId,
       "X-Parse-Master-Key": TEST_CONFIG.masterKey,
     };
-    const list = await fetch("http://localhost:1337/hooks/functions", { headers: master });
+    const list = await fetch("http://localhost:1409/hooks/functions", { headers: master });
     assertEquals(list.status, 200);
     assertEquals(Array.isArray(await list.json()), true);
-    const bad = await fetch("http://localhost:1337/hooks/functions", {
+    const bad = await fetch("http://localhost:1409/hooks/functions", {
       method: "POST",
       headers: master,
       body: JSON.stringify({ functionName: "x" }), // no url
     });
     assertEquals((await bad.json()).code, 143, "Parse's invalid hook declaration");
-    const anonymous = await fetch("http://localhost:1337/hooks/functions", {
+    const anonymous = await fetch("http://localhost:1409/hooks/functions", {
       headers: { "Zen-Application-Id": TEST_CONFIG.appId },
     });
     assertEquals(anonymous.status, 401, "master key only");
@@ -510,7 +510,7 @@ Deno.test({
   ignore: !LAB,
   name: "19. File Upload (POST /files/:filename)",
   async fn() {
-    const res = await fetch("http://localhost:1337/files/hello.png", {
+    const res = await fetch("http://localhost:1409/files/hello.png", {
       method: "POST",
       headers: {
         "Content-Type": "image/png",

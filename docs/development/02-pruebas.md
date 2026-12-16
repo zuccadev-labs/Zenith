@@ -171,7 +171,7 @@ docker run -d --name zenith-smoke --network host --read-only --tmpfs /tmp:exec -
   -e APP1_MASTER_KEY=$(openssl rand -hex 40) -e APP2_MASTER_KEY=$(openssl rand -hex 40) \
   -e MONGO_URI="mongodb://127.0.0.1:27999/smoke?directConnection=true" -e SCYLLA_URI=127.0.0.1:29042 \
   -e WEBHOOK_SECRETS_KEY=$(openssl rand -hex 32) zenith-backend:local
-curl http://127.0.0.1:1337/parse/health
+curl http://127.0.0.1:1409/parse/health
 ```
 
 El arranque con el sistema de archivos de solo lectura encontró dos fallos que las pruebas no veían: el binario no

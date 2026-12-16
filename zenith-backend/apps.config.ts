@@ -3,8 +3,8 @@ import { requireEnv, serviceURI, type ZenithAppDefinition } from "./config-loade
 
 export type { ZenithAppDefinition };
 
-/** The listening port: ZENITH_PORT (the Helm chart sets it from zenith.port), 1337 by default. */
-const PORT = Number(Deno.env.get("ZENITH_PORT") ?? 1337);
+/** The listening port: ZENITH_PORT (the Helm chart sets it from zenith.port), 1409 by default. */
+const PORT = Number(Deno.env.get("ZENITH_PORT") ?? 1409);
 
 /** `APPn_NAME` first, then `NAME`: one engine-auth for every app, or one per app. */
 const envFor = (app: string, name: string): string | undefined =>
@@ -72,7 +72,7 @@ export const apps: ZenithAppDefinition[] = [
     config: {
       appId: "myAppId1",
       masterKey: requireEnv("APP1_MASTER_KEY", { minLength: 64 }),
-      serverURL: "http://localhost:1337/parse/app1",
+      serverURL: "http://localhost:1409/parse/app1",
       port: PORT,
       allowClientClassCreation: true,
       enableAnonymousUsers: false,
@@ -100,7 +100,7 @@ export const apps: ZenithAppDefinition[] = [
     config: {
       appId: "myAppId2",
       masterKey: requireEnv("APP2_MASTER_KEY", { minLength: 64 }),
-      serverURL: "http://localhost:1337/parse/app2",
+      serverURL: "http://localhost:1409/parse/app2",
       port: PORT,
       allowClientClassCreation: false, // Prod app
       enableAnonymousUsers: false,

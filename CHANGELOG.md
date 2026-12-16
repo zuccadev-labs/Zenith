@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+### Changed
+
+- The default port is 1409 (it was 1337, Parse Server's). `zen dev`, `zen init`'s
+  `.env`, the CLI's default server URL, `zen deploy`'s Kubernetes manifest, the
+  Dockerfile, the Helm chart and the docs use it. A deployment that sets
+  `ZENITH_PORT` keeps its port.
+- Headers: every response header Zenith adds has a `Zen-*` name. A job's answer
+  carries `Zen-Job-Status-Id` as well as Parse's `X-Parse-Job-Status-Id`; the CSV
+  export's limit is `Zen-Max-Records` (was `x-max-records`). CORS answers expose
+  those and `Retry-After` (`Access-Control-Expose-Headers`), so a browser on another
+  origin can read them, and every CORS answer uses one header list (the mounted-apps
+  router had shorter copies).
+
 ### Added
 
 - SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in Parse.

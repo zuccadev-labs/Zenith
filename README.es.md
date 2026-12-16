@@ -30,7 +30,7 @@ Con `zen` instalado:
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
 zen init miapp
-cd miapp && zen dev                                                          # http://localhost:1337
+cd miapp && zen dev                                                          # http://localhost:1409
 ```
 
 O desde npm (Node 20 o posterior), que comprueba Deno y ejecuta `zen init` por ti; después no hay que repetirlo:
@@ -63,7 +63,7 @@ algún `.ts` o `.js`; se genera con `zen plugins-lock`.
 ```ts
 import { Zenith, ZenithObject, ZenithQuery } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1409" });
 ```
 
 El recorrido completo, con lo que el servidor exige antes (clases, usuarios, keys), está en

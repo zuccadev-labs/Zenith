@@ -31,7 +31,7 @@ La especificación OpenAPI 3.1 completa de esta instancia de Zenith.
 - `200`: OpenAPI JSON spec.
 
 ```bash
-curl "http://localhost:1337/openapi.json" \
+curl "http://localhost:1409/openapi.json" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -48,6 +48,6 @@ Documentación interactiva con Swagger UI.
 - `200`: HTML Swagger UI.
 
 ```bash
-curl "http://localhost:1337/swagger" \
+curl "http://localhost:1409/swagger" \
   -H "X-Parse-Application-Id: miapp"
 ```

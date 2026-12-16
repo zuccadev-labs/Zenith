@@ -44,7 +44,7 @@ export async function loadDotEnv(): Promise<void> {
 export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<ZenCLIConfig> {
   await loadDotEnv();
 
-  const port = Deno.env.get("ZENITH_PORT") ?? "1337"; // zen init's default
+  const port = Deno.env.get("ZENITH_PORT") ?? "1409"; // zen init's default
   const serverURL = Deno.env.get("ZENITH_SERVER_URL") ?? `http://localhost:${port}`;
   const appId = Deno.env.get("ZENITH_APP_ID") ?? "my_app";
   const masterKey = Deno.env.get("ZENITH_MASTER_KEY");

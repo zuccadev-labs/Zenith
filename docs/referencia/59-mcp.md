@@ -45,7 +45,7 @@ El servidor de autorización del cliente para su /t/:tenantId/mcp.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/.well-known/oauth-protected-resource/t/<tenantId>/mcp" \
+curl "http://localhost:1409/.well-known/oauth-protected-resource/t/<tenantId>/mcp" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -63,7 +63,7 @@ Responde 405: el servidor no abre flujo SSE
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/mcp" \
+curl "http://localhost:1409/mcp" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -85,7 +85,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/mcp" \
+curl -X POST "http://localhost:1409/mcp" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -109,7 +109,7 @@ Responde 405: el servidor no abre flujo SSE
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/t/<tenantId>/mcp" \
+curl "http://localhost:1409/t/<tenantId>/mcp" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -135,6 +135,6 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/t/<tenantId>/mcp" \
+curl -X POST "http://localhost:1409/t/<tenantId>/mcp" \
   -H "X-Parse-Application-Id: miapp"
 ```

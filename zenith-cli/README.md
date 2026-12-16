@@ -9,7 +9,7 @@ use [`@zuccadev-labs/zenith-client`](https://www.npmjs.com/package/@zuccadev-lab
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
 zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (random master key), deno.json, .gitignore
-cd myapp && zen dev   # hot reload on http://localhost:1337
+cd myapp && zen dev   # hot reload on http://localhost:1409
 zen compile           # ./zenith-app: one binary with zen.config.ts, cloud/ and plugins/ linked in
 ```
 
@@ -42,7 +42,7 @@ then only the plugins listed in it, with a matching hash, load.
 `zen --help` prints the same table from the command registry (each command is a barrits trait); `zen --version`
 prints the CLI version. Installed with `-n zenith jsr:@zuccadev-labs/zenith-cli`, the same CLI answers as `zenith`.
 
-Commands that talk to a server read `ZENITH_SERVER_URL` (default `http://localhost:$ZENITH_PORT`, port 1337),
+Commands that talk to a server read `ZENITH_SERVER_URL` (default `http://localhost:$ZENITH_PORT`, port 1409),
 `ZENITH_APP_ID` (default `my_app`) and `ZENITH_MASTER_KEY`, from the environment or the `.env` of the current
 directory. They use the master key, which the server accepts only from localhost.
 
@@ -52,7 +52,7 @@ directory. They use the master key, which the server accepts only from localhost
 - `--target docker`: `docker build` with the project's `./Dockerfile`, which `zen init` does not create. Image
   `<--registry>:<--tag>`, default `registry.io/zenith:latest`; pushed only with `--push`, and a failed push fails the command.
 - `--target k8s`: writes `k8s/zenith-deploy.yaml` (namespace `--namespace`, default `zenith`) and does not apply it.
-  The container listens on 1337 (`ZENITH_PORT`) with `GET /healthz` (liveness) and `GET /readyz` (readiness: 503
+  The container listens on 1409 (`ZENITH_PORT`) with `GET /healthz` (liveness) and `GET /readyz` (readiness: 503
   while the database does not answer) as probes, the two routes of a `zen` project that skip the Application-Id,
   and reads `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` and
   `ZENITH_DATABASE_URI` from the `zenith-secrets` secret (keys `app-id`, `master-key`, `database-uri`).

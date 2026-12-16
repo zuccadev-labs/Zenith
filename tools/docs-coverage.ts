@@ -98,7 +98,7 @@ const regenerate =
     generateProjectOpenApi as unknown as SpecGenerator,
     {
       appId: "miapp",
-      serverURL: "http://localhost:1337",
+      serverURL: "http://localhost:1409",
       title: "Zenith API",
       version: "1.0.0",
       allFeatures: true,
