@@ -28,7 +28,7 @@ Ejecutar un script en un sandbox y ver las ejecuciones activas.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/runner/active" \
+curl "http://localhost:1409/runner/active" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -51,7 +51,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/runner/execute" \
+curl -X POST "http://localhost:1409/runner/execute" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

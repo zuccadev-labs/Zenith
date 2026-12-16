@@ -34,7 +34,7 @@ Sonda de vida (liveness)
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/health" \
+curl "http://localhost:1409/health" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -50,7 +50,7 @@ curl "http://localhost:1337/health" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/metrics" \
+curl "http://localhost:1409/metrics" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -73,7 +73,7 @@ Sonda de disponibilidad (readiness)
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/ready" \
+curl "http://localhost:1409/ready" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -89,7 +89,7 @@ curl "http://localhost:1337/ready" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/version" \
+curl "http://localhost:1409/version" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -116,7 +116,7 @@ El log estructurado de este proceso, en memoria.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/logs" \
+curl "http://localhost:1409/zen/logs" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -149,7 +149,7 @@ Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/logs/stream" \
+curl "http://localhost:1409/zen/logs/stream" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

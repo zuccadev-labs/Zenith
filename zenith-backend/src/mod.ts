@@ -54,7 +54,7 @@ import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
 import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
-import { proxyBootWarnings } from "./core/pipeline.ts";
+import { getCORSHeaders, proxyBootWarnings } from "./core/pipeline.ts";
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
@@ -1265,12 +1265,7 @@ if (import.meta.main) {
           if (req.method === "OPTIONS") {
             return new Response(null, {
               status: 204,
-              headers: {
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-                "Access-Control-Allow-Headers":
-                  "Content-Type, Authorization, Zen-Application-Id, Zen-Master-Key, Zen-Session-Token, Zen-Api-Key, Zen-Tenant-Id, Zen-Act-As-Operator, Zen-Workspace-Id, Zen-Client-Version, Zen-Installation-Id, Zen-JavaScript-Key, Zen-Client-Key, X-Parse-Application-Id, X-Parse-Master-Key, X-Parse-Session-Token, X-Parse-REST-API-Key, X-Parse-JavaScript-Key, X-Parse-Client-Key, X-Parse-Installation-Id, X-Parse-Client-Version",
-              },
+              headers: getCORSHeaders(),
             });
           }
 
@@ -1314,13 +1309,7 @@ if (import.meta.main) {
               }),
               {
                 status: 403,
-                headers: {
-                  "Content-Type": "application/json",
-                  "Access-Control-Allow-Origin": "*",
-                  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-                  "Access-Control-Allow-Headers":
-                    "Content-Type, Authorization, Zen-Application-Id, Zen-Master-Key, Zen-Session-Token",
-                },
+                headers: { "Content-Type": "application/json", ...getCORSHeaders() },
               },
             );
           }

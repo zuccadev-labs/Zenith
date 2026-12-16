@@ -50,7 +50,7 @@ Un paso de la migración: marca el campo sensible y cifra una página de valores
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/field-encryption/encrypt" \
+curl -X POST "http://localhost:1409/field-encryption/encrypt" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -75,7 +75,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/field-encryption/keys/rewrap" \
+curl -X POST "http://localhost:1409/field-encryption/keys/rewrap" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -104,7 +104,7 @@ Los valores nuevos se cifran con ella; los viejos pasan con /field-encryption/re
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/field-encryption/keys/rotate" \
+curl -X POST "http://localhost:1409/field-encryption/keys/rotate" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -137,7 +137,7 @@ Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápid
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/field-encryption/keys/shred" \
+curl -X POST "http://localhost:1409/field-encryption/keys/shred" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -170,7 +170,7 @@ Una página por llamada; se repite hasta `done`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/field-encryption/reencrypt" \
+curl -X POST "http://localhost:1409/field-encryption/reencrypt" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -195,7 +195,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/field-encryption/settings" \
+curl "http://localhost:1409/field-encryption/settings" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -224,7 +224,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/field-encryption/settings" \
+curl -X PUT "http://localhost:1409/field-encryption/settings" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
@@ -249,7 +249,7 @@ Clases con campos sensibles, campos en migración y claves de datos por tenant (
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/field-encryption/status" \
+curl "http://localhost:1409/field-encryption/status" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

@@ -35,7 +35,7 @@ Posts, votos y acceso premium.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/blog/posts" \
+curl "http://localhost:1409/zen/blog/posts" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -54,7 +54,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/blog/posts" \
+curl -X POST "http://localhost:1409/zen/blog/posts" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -79,7 +79,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
+curl -X PUT "http://localhost:1409/zen/blog/posts/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -102,7 +102,7 @@ curl -X PUT "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
+curl -X DELETE "http://localhost:1409/zen/blog/posts/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -125,7 +125,7 @@ curl -X DELETE "http://localhost:1337/zen/blog/posts/xWMyZ4YYGX" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/blog/posts/<slug>" \
+curl "http://localhost:1409/zen/blog/posts/<slug>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -142,7 +142,7 @@ curl "http://localhost:1337/zen/blog/posts/<slug>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/blog/premium/grants" \
+curl "http://localhost:1409/zen/blog/premium/grants" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -173,7 +173,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
+curl -X PUT "http://localhost:1409/zen/blog/premium/grants/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -200,7 +200,7 @@ La master key solo se acepta desde localhost.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/zen/blog/premium/grants/uWMyZ4YYGX" \
+curl -X DELETE "http://localhost:1409/zen/blog/premium/grants/uWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -225,7 +225,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/content/vote" \
+curl -X POST "http://localhost:1409/zen/content/vote" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

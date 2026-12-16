@@ -119,15 +119,15 @@ apps se montan en `/parse` y se distinguen por la cabecera `X-Parse-Application-
 
 | Endpoint | URL |
 |---|---|
-| **REST API** | `http://192.168.14.50:1337/parse` |
-| **OpenAPI** | `http://192.168.14.50:1337/parse/openapi.json` |
-| **Health** (sin Application ID) | `http://192.168.14.50:1337/health` |
+| **REST API** | `http://192.168.14.50:1409/parse` |
+| **OpenAPI** | `http://192.168.14.50:1409/parse/openapi.json` |
+| **Health** (sin Application ID) | `http://192.168.14.50:1409/health` |
 | **Metrics** (Prometheus) | El listener de métricas (`ZENITH_METRICS_PORT`, [Métricas](../docs/development/04-metricas.md)); `/parse/metrics` pide la master key |
-| **GraphQL** | `http://192.168.14.50:1337/parse/graphql` |
+| **GraphQL** | `http://192.168.14.50:1409/parse/graphql` |
 | **TimeSeries** | `POST /parse/timeseries/write`, `/parse/timeseries/query`, `/parse/timeseries/grafana` |
-| **IoT Devices** | `http://192.168.14.50:1337/parse/iot/devices` |
-| **Workflows** | `http://192.168.14.50:1337/parse/workflows` |
-| **Audit Log** | `http://192.168.14.50:1337/parse/compliance/audit` |
+| **IoT Devices** | `http://192.168.14.50:1409/parse/iot/devices` |
+| **Workflows** | `http://192.168.14.50:1409/parse/workflows` |
+| **Audit Log** | `http://192.168.14.50:1409/parse/compliance/audit` |
 
 La master key estática solo vale desde localhost: desde otra máquina de la LAN las rutas que la piden
 (las de TimeSeries, las métricas en `/parse/metrics`) responden 401/403.
@@ -192,7 +192,7 @@ curl -f http://192.168.14.50:8081    # Zitadel
 # Verificar servicios UBB
 curl -f http://192.168.14.50:58000/health          # SurrealDB
 curl -f http://192.168.14.50:56333/collections     # Qdrant
-curl -f http://192.168.14.50:1337/health           # Zenith Backend (si está arrancado)
+curl -f http://192.168.14.50:1409/health           # Zenith Backend (si está arrancado)
 ```
 
 ### 6. Verificar conectividad MQTT (IoT)

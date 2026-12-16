@@ -49,7 +49,7 @@ Pipeline de agregación o valores distintos de un campo. Solo con la master key.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/aggregate/<className>" \
+curl "http://localhost:1409/aggregate/<className>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -74,7 +74,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/batch" \
+curl -X POST "http://localhost:1409/batch" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -96,7 +96,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/classes/_Installation" \
+curl -X POST "http://localhost:1409/classes/_Installation" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -120,7 +120,7 @@ curl -X POST "http://localhost:1337/classes/_Installation" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/classes/_Installation/<objectId>" \
+curl "http://localhost:1409/classes/_Installation/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -146,7 +146,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
+curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -177,7 +177,7 @@ curl -X PUT "http://localhost:1337/classes/_Installation/<objectId>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/classes/<className>" \
+curl "http://localhost:1409/classes/<className>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -203,7 +203,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/classes/<className>" \
+curl -X POST "http://localhost:1409/classes/<className>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -229,7 +229,7 @@ curl -X POST "http://localhost:1337/classes/<className>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/classes/<className>/<objectId>" \
+curl "http://localhost:1409/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -256,7 +256,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
+curl -X PUT "http://localhost:1409/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -281,7 +281,7 @@ curl -X PUT "http://localhost:1337/classes/<className>/<objectId>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/classes/<className>/<objectId>" \
+curl -X DELETE "http://localhost:1409/classes/<className>/<objectId>" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -308,7 +308,7 @@ Un objeto JSON con los campos que quieras.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/classes/<className>/<objectId>/Increment" \
+curl -X POST "http://localhost:1409/classes/<className>/<objectId>/Increment" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -334,7 +334,7 @@ La clase, su esquema y sus índices se quedan. No corren triggers. Solo con la m
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/purge/<className>" \
+curl -X DELETE "http://localhost:1409/purge/<className>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```

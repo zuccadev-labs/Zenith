@@ -39,10 +39,10 @@ Cualquier pieza opcional se puede apagar sola: el resto del motor sigue funciona
 Con la master key puedes ver el estado de cada pieza y apagar una que está cargada:
 
 ```bash title="curl"
-curl http://localhost:1337/zen/features \
+curl http://localhost:1409/zen/features \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 
-curl -X PUT http://localhost:1337/zen/features/blogForum \
+curl -X PUT http://localhost:1409/zen/features/blogForum \
   -H "X-Parse-Application-Id: $ZENITH_APP_ID" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" -d '{"enabled": false}'
 ```

@@ -498,12 +498,45 @@ export function applyCORS(_allowedOrigin = "*"): PipelineStep {
   return async (_req: Request, ctx: ZenithRequestContext) => ctx;
 }
 
+/** Request headers a browser may send: the Zen-* names and their Parse spellings. */
+export const CORS_ALLOW_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "Zen-Application-Id",
+  "Zen-Master-Key",
+  "Zen-Session-Token",
+  "Zen-Api-Key",
+  "Zen-Tenant-Id",
+  "Zen-Act-As-Operator",
+  "Zen-Workspace-Id",
+  "Zen-Client-Version",
+  "Zen-Installation-Id",
+  "Zen-JavaScript-Key",
+  "Zen-Client-Key",
+  "X-Parse-Application-Id",
+  "X-Parse-Master-Key",
+  "X-Parse-Session-Token",
+  "X-Parse-REST-API-Key",
+  "X-Parse-JavaScript-Key",
+  "X-Parse-Client-Key",
+  "X-Parse-Installation-Id",
+  "X-Parse-Client-Version",
+].join(", ");
+
+/** Response headers a browser on another origin may read (it sees only the CORS-safelisted ones otherwise). */
+export const CORS_EXPOSE_HEADERS = [
+  "Zen-Job-Status-Id",
+  "X-Parse-Job-Status-Id",
+  "Zen-Max-Records",
+  "Retry-After",
+].join(", ");
+
 export function getCORSHeaders(allowedOrigin = "*"): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, Zen-Application-Id, Zen-Master-Key, Zen-Session-Token, Zen-Api-Key, Zen-Tenant-Id, Zen-Act-As-Operator, Zen-Workspace-Id, Zen-Client-Version, Zen-Installation-Id, Zen-JavaScript-Key, Zen-Client-Key, X-Parse-Application-Id, X-Parse-Master-Key, X-Parse-Session-Token, X-Parse-REST-API-Key, X-Parse-JavaScript-Key, X-Parse-Client-Key, X-Parse-Installation-Id, X-Parse-Client-Version",
+    "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+    "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
   };
 }
 

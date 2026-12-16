@@ -36,7 +36,7 @@ Subir, descargar y borrar archivos, y descargarlos con una URL firmada.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/files/<filename>" \
+curl "http://localhost:1409/files/<filename>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -69,7 +69,7 @@ El contenido del archivo, tal cual.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/files/<filename>" \
+curl -X POST "http://localhost:1409/files/<filename>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "Content-Type: application/octet-stream" \
   --data-binary @archivo
@@ -93,7 +93,7 @@ curl -X POST "http://localhost:1337/files/<filename>" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/files/<filename>" \
+curl -X DELETE "http://localhost:1409/files/<filename>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -125,6 +125,6 @@ La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/files/xWMyZ4YYGX/<filename>?expires=<expires>&sig=<sig>" \
+curl "http://localhost:1409/files/xWMyZ4YYGX/<filename>?expires=<expires>&sig=<sig>" \
   -H "X-Parse-Application-Id: miapp"
 ```

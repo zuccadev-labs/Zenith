@@ -130,7 +130,7 @@ Los **permisos de clase** (CLP, _class-level permissions_) dicen quién puede ha
 entera, antes de mirar el ACL de cada objeto. Se fijan con la master key, en el campo `clp` del esquema:
 
 ```bash title="curl"
-curl -X PUT http://localhost:1337/schemas/Todo \
+curl -X PUT http://localhost:1409/schemas/Todo \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" -d '{
     "clp": {
@@ -201,7 +201,7 @@ Los roles de `_Role` se gestionan con la master key en `/roles`, como en Parse. 
 roles que heredan sus permisos, en `roles`:
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/roles \
+curl -X POST http://localhost:1409/roles \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" -d '{
     "name": "staff",
@@ -664,11 +664,15 @@ a las peticiones previas del navegador y pone CORS en cada respuesta:
 | Cualquier otra, también un error         | Con las mismas cabeceras CORS                                          |
 | La subida a WebSocket (101) de LiveQuery | Sin tocar                                                              |
 
-| Cabecera                       | Valor                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `Access-Control-Allow-Origin`  | `*`                                                                                        |
-| `Access-Control-Allow-Methods` | `GET, POST, PUT, DELETE, OPTIONS`                                                          |
-| `Access-Control-Allow-Headers` | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
+| Cabecera                        | Valor                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Access-Control-Allow-Origin`   | `*`                                                                                        |
+| `Access-Control-Allow-Methods`  | `GET, POST, PUT, DELETE, OPTIONS`                                                          |
+| `Access-Control-Allow-Headers`  | `Content-Type`, `Authorization` y las `Zen-*` y `X-Parse-*` de credenciales, app y cliente |
+| `Access-Control-Expose-Headers` | `Zen-Job-Status-Id`, `X-Parse-Job-Status-Id`, `Zen-Max-Records` y `Retry-After`            |
+
+Cada cabecera de Parse (`X-Parse-*`) tiene su nombre propio `Zen-*`, y el servidor acepta las dos: los SDK de Parse
+siguen funcionando y el SDK de Zenith manda las dos. Las cabeceras nuevas de Zenith solo existen como `Zen-*`.
 
 No hay `Access-Control-Allow-Credentials`: el navegador no manda cookies a la API, y las credenciales van en cabeceras
 que una página de otro origen no puede leer ni inventar. Por eso `*` no expone sesiones.
@@ -712,7 +716,7 @@ acción `send_webhook` de las automatizaciones y `Zen.Cloud.httpRequest`.
 | Errores         | El mensaje no dice a qué dirección resolvió el nombre; el log del servidor sí                                                                                                                                                                                                                           |
 
 Para que `httpRequest` llegue a un servicio interno, nómbralo en `ZENITH_EGRESS_ALLOW_HOSTS`: un origen exacto
-(`http://127.0.0.1:1337`) abre ese esquema, host y puerto; un host o un CIDR abren direcciones privadas solo por
+(`http://127.0.0.1:1409`) abre ese esquema, host y puerto; un host o un CIDR abren direcciones privadas solo por
 `https:`, nunca link-local (`169.254.0.0/16`, `fe80::/10`). Un CIDR más ancho que /8 (IPv4) o /32 (IPv6) se ignora con
 un aviso, y vale para una IP escrita en la URL o para un nombre cuyas direcciones caen todas en él ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
 `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.

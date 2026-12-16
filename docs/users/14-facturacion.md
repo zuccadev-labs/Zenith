@@ -39,7 +39,7 @@ izquierda y el medidor de Stripe a la derecha.
 Zenith guarda el cliente en `_BillingCustomer` y la suscripción en `_BillingSubscription`.
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/billing/customers \
+curl -X POST http://localhost:1409/billing/customers \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"userId": "<objectId>", "email": "ana@example.com", "name": "Ana"}'

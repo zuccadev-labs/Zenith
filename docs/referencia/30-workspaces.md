@@ -40,7 +40,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/workspace/<workspaceId>/invitations" \
+curl -X POST "http://localhost:1409/zen/workspace/<workspaceId>/invitations" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -63,7 +63,7 @@ curl -X POST "http://localhost:1337/zen/workspace/<workspaceId>/invitations" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/workspace/<workspaceId>/members" \
+curl "http://localhost:1409/zen/workspace/<workspaceId>/members" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -82,7 +82,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/zen/workspace/invitations/accept" \
+curl -X POST "http://localhost:1409/zen/workspace/invitations/accept" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -105,7 +105,7 @@ curl -X POST "http://localhost:1337/zen/workspace/invitations/accept" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+curl "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -130,7 +130,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+curl -X PUT "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -153,7 +153,7 @@ curl -X PUT "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/zen/workspace/members/xWMyZ4YYGX" \
+curl -X DELETE "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

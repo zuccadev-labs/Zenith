@@ -91,7 +91,7 @@ const open = await ZenithCloud.run("countOpenTodos");
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/functions/countOpenTodos \
+curl -X POST http://localhost:1409/functions/countOpenTodos \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   -H "Content-Type: application/json" -d '{}'
 ```
@@ -260,7 +260,7 @@ Zen.Cloud.job("cleanup", async (req) => {
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/jobs/cleanup -H "X-Parse-Application-Id: miapp" \
+curl -X POST http://localhost:1409/jobs/cleanup -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $MASTER" -H "Content-Type: application/json" -d '{"since": "2026-01-01"}'
 ```
 
@@ -277,7 +277,7 @@ Una key con otro scope, o con `jobs:invoke:<otro>`, responde 403 con el código 
 y una key de un cliente (`--tenant`), porque un job corre con permisos de master sobre toda la app. Cada job lanzado
 con una key deja una línea `key.job_invoked` en el registro de auditoría de keys (`api-key-audit.jsonl` y la salida) con el id público de la key y el nombre del job.
 
-Responde enseguida, 200 con la cabecera `X-Parse-Job-Status-Id` (y el mismo
+Responde enseguida, 200 con las cabeceras `Zen-Job-Status-Id` y `X-Parse-Job-Status-Id` (y el mismo
 id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
 pasa de `running` a `succeeded` o `failed`, `message` guarda el último `req.message()` (o el error) y `finishedAt`,
 cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job (tampoco una
@@ -597,12 +597,12 @@ El mensaje del error no dice a qué dirección resolvió el nombre; el log del s
 
 ### Servicios internos
 
-Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1337/functions/…`) o a un servicio de tu red, ábrelo con
+Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1409/functions/…`) o a un servicio de tu red, ábrelo con
 `ZENITH_EGRESS_ALLOW_HOSTS`, una lista separada por comas. Vale también en producción, porque abre solo lo que nombra:
 
 | Entrada                                       | Qué abre                                                                                                                                                                                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `http://127.0.0.1:1337`                       | Ese origen exacto (esquema, host y puerto), también por `http:` y hacia una dirección privada                                                                                                    |
+| `http://127.0.0.1:1409`                       | Ese origen exacto (esquema, host y puerto), también por `http:` y hacia una dirección privada                                                                                                    |
 | `rdap.interno`, `host:8443`, `[fd00::1]:8443` | Ese host (y puerto), aunque resuelva a una dirección privada; solo por `https:`                                                                                                                  |
 | `10.0.4.0/24`                                 | Las direcciones privadas de esa red, solo por `https:`: una IP escrita en la URL, o un nombre cuyas direcciones caen todas en ella. Más ancha que /8 (IPv4) o /32 (IPv6), se ignora con un aviso |
 

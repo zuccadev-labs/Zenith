@@ -22,7 +22,7 @@ console.log(file.name, file.url);
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/files/avatar.png \
+curl -X POST http://localhost:1409/files/avatar.png \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   -H "Content-Type: image/png" --data-binary @avatar.png
 ```
@@ -106,7 +106,7 @@ files: {
 Cuando la URL caduca, su dueño pide otra. `expiresIn` va en segundos, de 1 a 604 800 (7 días); por defecto, 3600.
 
 ```bash title="curl"
-curl "http://localhost:1337/zen/files/3f9c…_avatar.png/url?expiresIn=86400" \
+curl "http://localhost:1409/zen/files/3f9c…_avatar.png/url?expiresIn=86400" \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION"
 ```
 
@@ -127,7 +127,7 @@ Al subirlo, el archivo solo lo lee y lo cambia quien lo subió. Para compartirlo
 válidas son `*`, un `objectId` de usuario o `role:Nombre`.
 
 ```bash title="curl"
-curl -X PUT "http://localhost:1337/zen/files/3f9c…_avatar.png/acl" \
+curl -X PUT "http://localhost:1409/zen/files/3f9c…_avatar.png/acl" \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   -H "Content-Type: application/json" \
   -d '{"ACL": {"<tu id>": {"read": true, "write": true}, "<id de Bob>": {"read": true}}}'

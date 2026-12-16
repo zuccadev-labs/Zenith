@@ -9,7 +9,7 @@ es el **SDK de servidor** de Zenith: crea, ejecuta, compila y opera proyectos de
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
 zen init myapp        # zen.config.ts, cloud/main.ts, plugins/, .env (master key aleatoria), deno.json, .gitignore
-cd myapp && zen dev   # recarga en caliente en http://localhost:1337
+cd myapp && zen dev   # recarga en caliente en http://localhost:1409
 zen compile           # ./zenith-app: un binario con zen.config.ts, cloud/ y plugins/ enlazados
 ```
 
@@ -44,7 +44,7 @@ arrancar. `plugins.lock.json` (`zen plugins-lock`) es obligatorio solo si la car
 responde como `zenith`.
 
 Los comandos que hablan con un servidor leen `ZENITH_SERVER_URL` (por defecto `http://localhost:$ZENITH_PORT`,
-puerto 1337), `ZENITH_APP_ID` (por defecto `my_app`) y `ZENITH_MASTER_KEY`, del entorno o del `.env` de la
+puerto 1409), `ZENITH_APP_ID` (por defecto `my_app`) y `ZENITH_MASTER_KEY`, del entorno o del `.env` de la
 carpeta actual. Usan la master key, que el servidor solo acepta desde localhost.
 
 ### deploy
@@ -54,7 +54,7 @@ carpeta actual. Usan la master key, que el servidor solo acepta desde localhost.
   `<--registry>:<--tag>`, por defecto `registry.io/zenith:latest`; solo se sube con `--push`, y si la subida falla,
   el comando falla.
 - `--target k8s`: escribe `k8s/zenith-deploy.yaml` (namespace `--namespace`, por defecto `zenith`) y no lo aplica.
-  El contenedor escucha en el 1337 (`ZENITH_PORT`) con las sondas `GET /healthz` (vida) y `GET /readyz`
+  El contenedor escucha en el 1409 (`ZENITH_PORT`) con las sondas `GET /healthz` (vida) y `GET /readyz`
   (disponibilidad: 503 mientras la base no contesta), las dos rutas de un proyecto `zen` que no piden el
   Application-Id, y lee `ZENITH_APP_ID`, `ZENITH_MASTER_KEY` y
   `ZENITH_DATABASE_URI` del secret `zenith-secrets` (claves `app-id`, `master-key`, `database-uri`).

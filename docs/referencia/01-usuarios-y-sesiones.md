@@ -56,7 +56,7 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/account/mfa" \
+curl "http://localhost:1409/account/mfa" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -77,7 +77,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/mfa/disable" \
+curl -X POST "http://localhost:1409/account/mfa/disable" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -98,7 +98,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/mfa/recovery" \
+curl -X POST "http://localhost:1409/account/mfa/recovery" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -119,7 +119,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/mfa/totp/confirm" \
+curl -X POST "http://localhost:1409/account/mfa/totp/confirm" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -142,7 +142,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/mfa/totp/enroll" \
+curl -X POST "http://localhost:1409/account/mfa/totp/enroll" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -161,7 +161,7 @@ Responde `{results: [{id, credentialId, name, transports, aaguid, backupEligible
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/account/passkeys" \
+curl "http://localhost:1409/account/passkeys" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -188,7 +188,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X PUT "http://localhost:1337/account/passkeys/<id>" \
+curl -X PUT "http://localhost:1409/account/passkeys/<id>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -213,7 +213,7 @@ id es el de la passkey o su credentialId. La única forma de entrar en la cuenta
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/account/passkeys/<id>" \
+curl -X DELETE "http://localhost:1409/account/passkeys/<id>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -234,7 +234,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/passkeys/register/options" \
+curl -X POST "http://localhost:1409/account/passkeys/register/options" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -255,7 +255,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/passkeys/register/verify" \
+curl -X POST "http://localhost:1409/account/passkeys/register/verify" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -274,7 +274,7 @@ Responde `{results: [{sid, current, clientId, provider, amr, parentSid, createdA
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/account/sessions" \
+curl "http://localhost:1409/account/sessions" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -299,7 +299,7 @@ Cierra en engine-auth la sesión sid de la cuenta y las traspasadas desde ella, 
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/account/sessions/<sid>" \
+curl -X DELETE "http://localhost:1409/account/sessions/<sid>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -320,7 +320,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/sessions/revoke-others" \
+curl -X POST "http://localhost:1409/account/sessions/revoke-others" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -339,7 +339,7 @@ Responde `{results: [{provider, id, email, linked, createdAt}]}`: las identidade
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/account/socials" \
+curl "http://localhost:1409/account/socials" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -360,7 +360,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/username/check" \
+curl -X POST "http://localhost:1409/account/username/check" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -386,7 +386,7 @@ Como GET /account/sessions para el usuario objectId, sin marcar ninguna como act
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/account/users/xWMyZ4YYGX/sessions" \
+curl "http://localhost:1409/account/users/xWMyZ4YYGX/sessions" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -418,7 +418,7 @@ Cierra en engine-auth la sesión sid del usuario objectId y las traspasadas desd
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X DELETE "http://localhost:1337/account/users/xWMyZ4YYGX/sessions/<sid>" \
+curl -X DELETE "http://localhost:1409/account/users/xWMyZ4YYGX/sessions/<sid>" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -451,7 +451,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/account/users/xWMyZ4YYGX/sessions/revoke" \
+curl -X POST "http://localhost:1409/account/users/xWMyZ4YYGX/sessions/revoke" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY"
 ```
@@ -474,7 +474,7 @@ Las credenciales van con POST /login.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/login" \
+curl "http://localhost:1409/login" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -494,7 +494,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/login" \
+curl -X POST "http://localhost:1409/login" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -514,7 +514,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/login/mfa" \
+curl -X POST "http://localhost:1409/login/mfa" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -534,7 +534,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/login/mfa/webauthn/options" \
+curl -X POST "http://localhost:1409/login/mfa/webauthn/options" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -554,7 +554,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/login/passkey" \
+curl -X POST "http://localhost:1409/login/passkey" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -574,7 +574,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/login/passkey/options" \
+curl -X POST "http://localhost:1409/login/passkey/options" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -594,7 +594,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/logout" \
+curl -X POST "http://localhost:1409/logout" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -612,7 +612,7 @@ Sesión actual (Parse Server)
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/sessions/me" \
+curl "http://localhost:1409/sessions/me" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -632,7 +632,7 @@ La especificación no describe el cuerpo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl -X POST "http://localhost:1337/users" \
+curl -X POST "http://localhost:1409/users" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -648,6 +648,6 @@ curl -X POST "http://localhost:1337/users" \
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/users/me" \
+curl "http://localhost:1409/users/me" \
   -H "X-Parse-Application-Id: miapp"
 ```

@@ -22,7 +22,7 @@ const pending = await new ZenithQuery("Todo")
 ```
 
 ```bash title="curl"
-curl -G http://localhost:1337/classes/Todo \
+curl -G http://localhost:1409/classes/Todo \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   --data-urlencode 'where={"done": false}' \
   --data-urlencode 'order=-priority' \
@@ -198,7 +198,7 @@ const count = await new ZenithQuery("Todo").equalTo("done", false).count();
 ```
 
 ```bash title="curl"
-curl -G http://localhost:1337/classes/Todo \
+curl -G http://localhost:1409/classes/Todo \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   --data-urlencode 'where={"done": false}' --data-urlencode 'count=1' --data-urlencode 'limit=0'
 ```
@@ -237,7 +237,7 @@ se queda como puntero. `GET /classes/Todo/<objectId>?include=owner` también lo 
 Con la master key, `GET /aggregate/<Clase>` agrega con MongoDB:
 
 ```bash title="curl"
-curl -G http://localhost:1337/aggregate/Score -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER" \
+curl -G http://localhost:1409/aggregate/Score -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER" \
   --data-urlencode 'pipeline=[{"match": {"points": {"$gt": 1}}}, {"group": {"objectId": "$player", "total": {"$sum": "$points"}}}]'
 ```
 

@@ -63,7 +63,7 @@ La decisión está en [ADR-012](../investigations/adr/12-engine-auth.md).
 ```ts title="SDK"
 import { Zenith, ZenithUser } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1409" });
 
 const user = new ZenithUser();
 user.username = "alice";
@@ -73,7 +73,7 @@ await user.signUp(); // a partir de aquí, alice tiene sesión
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/users \
+curl -X POST http://localhost:1409/users \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
   -d '{"username":"alice","password":"a-long-passphrase","email":"alice@example.com"}'
 ```
@@ -179,7 +179,7 @@ un engine-auth anterior a 0.1.14, el registro responde también 142, sin `reason
 Para avisar antes de enviar, `POST /account/username/check` (sin sesión) dice si un nombre está libre:
 
 ```bash
-curl -X POST http://localhost:1337/account/username/check \
+curl -X POST http://localhost:1409/account/username/check \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" -d '{"username":"Pérez"}'
 ```
 
@@ -201,7 +201,7 @@ const alice = await ZenithUser.logIn("alice", "a-long-passphrase");
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/login \
+curl -X POST http://localhost:1409/login \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
   -d '{"username":"alice","password":"a-long-passphrase"}'
 ```
@@ -226,7 +226,7 @@ await ZenithUser.become(token); // retomar una sesión a partir de su token
 ```
 
 ```bash title="curl"
-curl http://localhost:1337/users/me \
+curl http://localhost:1409/users/me \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION"
 ```
 
@@ -293,7 +293,7 @@ await ZenithUser.logOut();
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/logout \
+curl -X POST http://localhost:1409/logout \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION"
 ```
 
@@ -335,7 +335,7 @@ await me.save(); // PUT /users/<su objectId>
 ```
 
 ```bash title="curl"
-curl -X PUT http://localhost:1337/users/$USER_ID \
+curl -X PUT http://localhost:1409/users/$USER_ID \
   -H "X-Parse-Application-Id: miapp" -H "X-Parse-Session-Token: $SESSION" \
   -H "Content-Type: application/json" -d '{"nickname": "Ali"}'
 ```
@@ -822,7 +822,7 @@ try {
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/users \
+curl -X POST http://localhost:1409/users \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
   -d '{"authData":{"github":{"id":"4242","code":"…","redirect_uri":"https://app.example.com/cb"}}}'
 ```
@@ -1022,7 +1022,7 @@ try {
 ```
 
 ```bash title="curl"
-curl -X POST http://localhost:1337/login/mfa \
+curl -X POST http://localhost:1409/login/mfa \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
   -d '{"mfaToken":"…","code":"123456"}'
 ```

@@ -15,18 +15,18 @@ página reúne las diferencias para que sepas qué revisar antes de cambiar de s
 
 ## Lo que funciona igual
 
-| Qué              | Rutas                                                                          |
-| ---------------- | ------------------------------------------------------------------------------ |
-| Objetos          | `/classes/<Clase>`, `/classes/<Clase>/<objectId>`, `/batch`, `/aggregate`      |
-| Usuarios         | `POST /users`, `POST /login`, `POST /logout`, `/users/me`, `/sessions/me`      |
-| Esquemas         | `/schemas`, `/schemas/<Clase>`                                                 |
-| Cloud Code       | `/functions/<nombre>`, `/jobs/<nombre>`, triggers de objetos, archivos y login |
-| Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers`                                          |
-| Archivos         | `/files/<nombre>`                                                              |
-| Instalaciones    | `/installations`                                                               |
-| LiveQuery        | El protocolo de LiveQuery por WebSocket, en `/livequery`                       |
-| Cabeceras        | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`        |
-| Errores          | `{ "code": …, "error": "…" }`, con casi todos los números de Parse             |
+| Qué              | Rutas                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Objetos          | `/classes/<Clase>`, `/classes/<Clase>/<objectId>`, `/batch`, `/aggregate`                                                                                              |
+| Usuarios         | `POST /users`, `POST /login`, `POST /logout`, `/users/me`, `/sessions/me`                                                                                              |
+| Esquemas         | `/schemas`, `/schemas/<Clase>`                                                                                                                                         |
+| Cloud Code       | `/functions/<nombre>`, `/jobs/<nombre>`, triggers de objetos, archivos y login                                                                                         |
+| Cloud Code Hooks | `/hooks/functions`, `/hooks/triggers`                                                                                                                                  |
+| Archivos         | `/files/<nombre>`                                                                                                                                                      |
+| Instalaciones    | `/installations`                                                                                                                                                       |
+| LiveQuery        | El protocolo de LiveQuery por WebSocket, en `/livequery`                                                                                                               |
+| Cabeceras        | `X-Parse-Application-Id`, `X-Parse-Session-Token`, `X-Parse-Master-Key`…; cada una tiene también su nombre propio `Zen-*` (`Zen-Application-Id`, `Zen-Session-Token`…) |
+| Errores          | `{ "code": …, "error": "…" }`, con casi todos los números de Parse                                                                                                     |
 
 Las cabeceras también se aceptan con el prefijo `Zen-` (`Zen-Application-Id`, `Zen-Session-Token`…). Los códigos
 de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-parse-server).
@@ -50,6 +50,7 @@ de error que no coinciden están en [Errores](./18-errores.md#diferencias-con-pa
 | Un archivo lo lee quien tenga su URL                | Solo quien sube, salvo `files.publicRead` o su ACL     |
 | Cambiar la contraseña con `PUT /users/<id>`         | Responde 501: la contraseña está en engine-auth        |
 | El registro (`POST /users`) cabe en un `/batch`     | Se manda solo: dentro de un lote responde 119          |
+| Escucha en el puerto 1337 por defecto               | En el 1409 (`ZENITH_PORT` lo cambia)                   |
 
 Cada fila tiene su explicación en la página del tema: [Seguridad](./05-seguridad.md) para la master key, el ACL,
 los CLP, las lecturas sin sesión y las API keys; [Objetos](./02-objetos.md) para las respuestas;

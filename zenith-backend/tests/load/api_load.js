@@ -4,10 +4,10 @@ import { Rate, Trend } from "k6/metrics";
 
 /**
  * Zenith Load Testing Script (k6)
- * Run: k6 run tests/load/api_load.js -e SCENARIO=load -e API_URL=http://localhost:1337
+ * Run: k6 run tests/load/api_load.js -e SCENARIO=load -e API_URL=http://localhost:1409
  */
 
-const API_URL = __ENV.API_URL || "http://localhost:1337";
+const API_URL = __ENV.API_URL || "http://localhost:1409";
 const SCENARIO = __ENV.SCENARIO || "smoke"; // smoke | load | stress | spike
 
 // Custom metrics

@@ -31,7 +31,7 @@ With `zen` installed:
 ```bash
 deno install -g -A --unstable-kv -n zen jsr:@zuccadev-labs/zenith-cli/zen
 zen init miapp
-cd miapp && zen dev                                                          # http://localhost:1337
+cd miapp && zen dev                                                          # http://localhost:1409
 ```
 
 Or from npm (Node 20 or later), which checks for Deno and runs `zen init` for you; it does not need repeating
@@ -65,7 +65,7 @@ binary) only the ones listed with their hash load, and the file is required as s
 ```ts
 import { Zenith, ZenithObject, ZenithQuery } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "miapp", serverURL: "http://localhost:1409" });
 ```
 
 The full walkthrough, with what the server requires first (classes, users, keys), is in

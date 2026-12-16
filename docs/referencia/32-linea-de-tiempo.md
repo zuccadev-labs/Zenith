@@ -38,7 +38,7 @@ Notas, tareas, comentarios, adjuntos y actividades juntos.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
-curl "http://localhost:1337/zen/timeline/GameScore/xWMyZ4YYGX" \
+curl "http://localhost:1409/zen/timeline/GameScore/xWMyZ4YYGX" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

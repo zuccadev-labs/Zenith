@@ -132,10 +132,10 @@ Un Cloud Code Hook registra una URL externa como función o como trigger, con el
 ```bash
 H=(-H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $ZENITH_MASTER_KEY" -H "content-type: application/json")
 curl -X POST "${H[@]}" -d '{"functionName":"score","url":"https://hooks.example.com/score"}' \
-  http://localhost:1337/hooks/functions
+  http://localhost:1409/hooks/functions
 curl -X POST "${H[@]}" -d '{"className":"Todo","triggerName":"beforeSave","url":"https://hooks.example.com/todo"}' \
-  http://localhost:1337/hooks/triggers
-curl -X PUT "${H[@]}" -d '{"__op":"Delete"}' http://localhost:1337/hooks/functions/score
+  http://localhost:1409/hooks/triggers
+curl -X PUT "${H[@]}" -d '{"__op":"Delete"}' http://localhost:1409/hooks/functions/score
 ```
 
 **El receptor:**

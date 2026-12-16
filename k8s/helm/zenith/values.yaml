@@ -27,7 +27,7 @@ serviceAccount:
 # ── Service ──────────────────────────────────────────────────────────────────
 service:
   type: ClusterIP
-  port: 1337
+  port: 1409
   grpcPort: 50051
 
 # ── Ingress ──────────────────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ podDisruptionBudget:
 # ── Zenith App Configuration ─────────────────────────────────────────────────
 zenith:
   appId: "zenith-production"
-  port: 1337
+  port: 1409
   # masterKey: se inyecta desde secret (ver secretRef)
   # jwtSecret: se inyecta desde secret
 

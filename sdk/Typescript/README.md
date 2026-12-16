@@ -18,7 +18,7 @@ and `npm install <path>/sdk/Typescript` installs the local build instead.
 ```ts
 import { Zenith, ZenithObject, ZenithQuery, ZenithUser } from "@zuccadev-labs/zenith-client";
 
-Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1337" });
+Zenith.initialize({ appId: "myapp", serverURL: "http://localhost:1409" });
 
 await ZenithUser.logIn("alice", "s3cret");                  // POST /login; the session is kept
 
