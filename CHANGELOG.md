@@ -8,6 +8,53 @@
 
 ## Unreleased
 
+### Added
+
+- Social sign-in with Parse's `authData`, through engine-auth 0.2.3's `oidc` and `oauth2`
+  providers (off by default; `engineAuth.social.providers` lists the engine-auth provider ids
+  accepted as `authData` keys, and needs `engineAuth.accountSocket`):
+  - `POST /users` with `authData` (Google `{id, id_token, nonce}`, Apple `{id, token, nonce}`,
+    GitHub `{id, access_token}`, or an oauth2 `{code, redirect_uri, code_verifier}`) signs in
+    or signs up through engine-auth's `/api/login/social`: 201 for a new account, 200 for an
+    existing one. The `id` must match the identity engine-auth signed in. Parse's codes: 252
+    for a provider not accepted, 101 (404) for a proof the provider refuses, 204 without a
+    verified e-mail, 203 for an e-mail of another account (never merged), 142 for several
+    providers or a `password` alongside. An account with TOTP answers the 401/210
+    `mfaToken` step of `/login/mfa`; the `engineAuth.mfa` policy holds a social session back
+    like a password one.
+  - `PUT /users/<own id>` with `authData` (Parse's `linkWith`; `{<provider>: null}` for
+    `_unlinkFrom`) links or unlinks the identity in engine-auth. Only the owner with a Parse
+    session, and only `authData`: 208 for an identity of another account, 119 for the last
+    way in. `authData` is never stored in `_User`; master writes are unchanged.
+  - `GET /account/socials` (user): the caller's linked identities, with Parse's `id`.
+- Passkeys (WebAuthn) through engine-auth 0.2.3's `webauthn` block (off by default;
+  `engineAuth.passkeys: true`, needs `engineAuth.accountSocket`):
+  - user routes `POST /account/passkeys/register/options`, `POST /account/passkeys/register/verify`,
+    `GET /account/passkeys`, `PUT /account/passkeys/:id` (rename) and `DELETE /account/passkeys/:id`;
+  - public routes `POST /login/passkey/options` (discoverable: never names an account) and
+    `POST /login/passkey`, which returns a Parse session counted as a second factor; every
+    refused passkey answers the same 404/101;
+  - `POST /login/mfa/webauthn/options` and a `webauthn` factor in `POST /login/mfa`.
+    The public routes share the 10-per-minute `auth:<ip>` bucket of `/login`.
+- engine-auth capabilities: the boot report warns about a social provider engine-auth lacks
+  (or that is not `oidc`/`oauth2`) and about `engineAuth.passkeys` without `passkeys`; the
+  routes answer 501 (code -1) for them, from a 60-second cache of `engine/status`.
+- `zen parse import --accounts` sends each `_auth_data_<provider>.id` (never a token, read
+  inside MongoDB; not `anonymous`) as `authData` to engine-auth 0.2.3's `account/import`, counts
+  the accounts (`authDataSent`) and shows the new warnings (`authdata_unknown`,
+  `authdata_invalid`, `identity_taken`) with their provider.
+- SDK (`@zuccadev-labs/zenith-client`): `ZenithUser.logInWith`, `linkWith`, `unlinkFrom`,
+  `socials`, `passkeyLoginOptions`, `logInWithPasskey`, `mfaPasskeyOptions`, `passkeys`,
+  `passkeyRegisterOptions`, `registerPasskey`, `renamePasskey`, `deletePasskey`, and a
+  `{webauthn}` factor in `logInWithMfa`. `linkWith` no longer rejects with 108.
+
+### Changed
+
+- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.2.3 (was 0.2.1) and the new
+  `tests/integration/engine-auth-identities.test.ts` (passkeys with a software authenticator,
+  social sign-in with local OIDC and oauth2 providers). The anonymous-account test runs on
+  0.1.17 to 0.2.2 only: engine-auth 0.2.3 removed anonymous accounts.
+
 ## [0.3.20] — 2026-12-16
 
 Also `zen` 0.4.21 (new projects depend on the engine `^0.3.20`).

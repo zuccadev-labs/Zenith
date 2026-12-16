@@ -10,8 +10,9 @@
  * changing the login data (`account/update`); with the session handoff on, minting a session for an account already
  * signed in (`account/session-issue`); listing and ending a user's sessions (`account/sessions`,
  * `account/session-revoke`, `account/sessions-revoke`, engine-auth 0.1.13+); reading the account view and checking a
- * user name (`account/user`, `account/username-check`, engine-auth 0.1.14+). It never starts engine-auth: an
- * unreachable socket is `unavailable`.
+ * user name (`account/user`, `account/username-check`, engine-auth 0.1.14+); the account's social identities
+ * (`account/socials`, `account/link-social`, `account/unlink-social`) and passkeys (`account/passkey-*`, engine-auth
+ * 0.2.3). It never starts engine-auth: an unreachable socket is `unavailable`.
  */
 import type { MintedTokens, SessionMinter } from "./handoff.ts";
 
@@ -132,6 +133,12 @@ export interface ImportedAccount {
   username?: string;
   /** engine-auth 0.1.13+: a scheme it cannot verify comes back as an `unsupported_hash` warning. Never logged. */
   passwordHash?: string;
+  /**
+   * engine-auth 0.2.3: Parse's `authData`, only `{<provider>: {id}}` (never a token). Each provider id that names one
+   * of its oidc or oauth2 providers links that identity; the rest come back as warnings (`authdata_unknown`,
+   * `authdata_invalid`, `identity_taken`).
+   */
+  authData?: Record<string, { id: string }>;
 }
 
 /** Something an account was imported without (engine-auth 0.1.13+): `unsupported_hash`, `bad_username`. */
@@ -139,6 +146,8 @@ export interface AccountImportWarning {
   id: string;
   reason: string;
   message?: string;
+  /** engine-auth 0.2.3, with the `authdata_*` and `identity_taken` warnings: the `authData` key. */
+  provider?: string;
   /** engine-auth 0.1.14+, with `bad_username`: a valid, free name close to the old one, if any. */
   suggestion?: string | null;
 }
@@ -180,6 +189,67 @@ export interface SessionsApi {
   revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }>;
 }
 
+/** A provider identity linked to an account (`account/socials`, engine-auth 0.2.3). `createdAt` in Unix seconds. */
+export interface SocialIdentity {
+  provider: string;
+  providerType?: string;
+  /** The provider's stable id of the user (Parse's `authData.<provider>.id`). */
+  subject: string;
+  email?: string | null;
+  /** `true` when linked to an existing account; `false` for the identity the account was created (or imported) with. */
+  linked?: boolean;
+  createdAt?: number | null;
+}
+
+/** What proves an identity at the provider: the token its SDK gave the app, or an authorization `code`. */
+export interface SocialProof {
+  idToken?: string;
+  accessToken?: string;
+  code?: string;
+  redirectUri?: string;
+  codeVerifier?: string;
+  nonce?: string;
+}
+
+/** A passkey of an account as engine-auth shows it (never the public key). Times in Unix seconds. */
+export interface PasskeyView {
+  id: string;
+  credentialId: string;
+  name: string;
+  aaguid?: string;
+  transports?: string[];
+  backupEligible?: boolean;
+  backupState?: boolean;
+  createdAt?: number | null;
+  lastUsedAt?: number | null;
+}
+
+/** A WebAuthn ceremony engine-auth started: `options` go to `navigator.credentials`, `ceremony` comes back with it. */
+export interface PasskeyCeremony {
+  ceremony: string;
+  options: Record<string, unknown>;
+}
+
+/**
+ * An account's social identities and passkeys (engine-auth 0.2.3, `auth_oidc` 1.1.0 and `auth_webauthn` 1.0.1). The
+ * socket trusts its caller: Zenith passes only the signed-in user's own id.
+ */
+export interface IdentitiesApi {
+  socials(p: { userId: string }): Promise<{ identities: SocialIdentity[] }>;
+  linkSocial(
+    p: { userId: string; provider: string } & SocialProof,
+  ): Promise<{ identity: SocialIdentity }>;
+  unlinkSocial(p: { userId: string; provider: string }): Promise<{ ok: boolean }>;
+  passkeyRegisterOptions(p: { userId: string }): Promise<PasskeyCeremony>;
+  passkeyRegisterVerify(
+    p: { userId: string; ceremony: string; response: unknown; name?: string },
+  ): Promise<{ passkey: PasskeyView }>;
+  passkeys(p: { userId: string }): Promise<{ passkeys: PasskeyView[] }>;
+  passkeyRename(p: { userId: string; id: string; name: string }): Promise<{ ok: boolean }>;
+  passkeyDelete(p: { userId: string; id: string }): Promise<{ ok: boolean }>;
+  engineStatus(): Promise<EngineAuthStatus>;
+}
+
 /** An account engine-auth deleted (`account/purged-since`, engine-auth 0.1.15+). `purgedAt` in Unix seconds. */
 export interface PurgedAccount {
   id: string;
@@ -205,24 +275,35 @@ export interface PurgedApi {
 
 /**
  * What engine-auth's `engine/status` answers. engine-auth 0.2.0 adds `features` (the libraries it loaded) and
- * `capabilities`: what its configuration turns on (`tokens`, `passwords`, `totp`, `ldap`, `oidc`).
+ * `capabilities`: what its configuration turns on (`tokens`, `passwords`, `totp`, `ldap`, `oidc`; 0.2.1 `passkeys`).
+ * `providers` lists its configured sign-in providers (`{id, label, type}`, `type` `oidc` or `oauth2` for social ones).
  */
 export interface EngineAuthStatus {
   running?: boolean;
   version?: string;
   features?: { id: string; version: string }[];
   capabilities?: string[];
+  providers?: { id: string; label?: string; type?: string }[];
+}
+
+/** The provider types engine-auth signs in with a token from the provider's SDK (`account/login-social`). */
+export const SOCIAL_PROVIDER_TYPES: ReadonlySet<string> = new Set(["oidc", "oauth2"]);
+
+/** What of `engineAuth` {@link missingCapabilities} reads. */
+export interface CapabilityNeeds {
+  mfa?: { enabled?: boolean };
+  provider?: string;
+  social?: { providers?: readonly string[] };
+  passkeys?: boolean;
 }
 
 /**
  * What this app's `engineAuth` asks of engine-auth that its `engine/status` says it lacks: the MFA policy needs `totp`,
- * a `provider` other than `local` needs `ldap`. Empty when nothing is missing, and for an engine-auth before 0.2.0,
- * which does not report `capabilities`.
+ * a `provider` other than `local` needs `ldap`, `social.providers` needs each one as an oidc or oauth2 provider of
+ * engine-auth, and `passkeys` needs `passkeys` (its `webauthn` block). Empty when nothing is missing, and for an
+ * engine-auth before 0.2.0, which does not report `capabilities`.
  */
-export function missingCapabilities(
-  cfg: { mfa?: { enabled?: boolean }; provider?: string },
-  status: EngineAuthStatus,
-): string[] {
+export function missingCapabilities(cfg: CapabilityNeeds, status: EngineAuthStatus): string[] {
   if (!Array.isArray(status?.capabilities)) return [];
   const has = new Set(status.capabilities);
   const out: string[] = [];
@@ -236,7 +317,58 @@ export function missingCapabilities(
       } but engine-auth offers no ldap (configure that provider)`,
     );
   }
+  for (const p of cfg.social?.providers ?? []) {
+    if (!socialProviderOf(status, p)) {
+      out.push(
+        `engineAuth.social names ${
+          JSON.stringify(p)
+        } but engine-auth has no oidc or oauth2 provider with that id (add it to its providers)`,
+      );
+    }
+  }
+  if (cfg.passkeys === true && !has.has("passkeys")) {
+    out.push(
+      "engineAuth.passkeys is on but engine-auth offers no passkeys (add its `webauthn` block; engine-auth 0.2.1+)",
+    );
+  }
   return out;
+}
+
+/** engine-auth's social provider `id` (an oidc or oauth2 one) in `status`, if it has it. */
+export function socialProviderOf(
+  status: EngineAuthStatus,
+  id: string,
+): { id: string; type?: string } | undefined {
+  return (Array.isArray(status?.providers) ? status.providers : []).find((p) =>
+    p?.id === id && SOCIAL_PROVIDER_TYPES.has(String(p.type))
+  );
+}
+
+/**
+ * engine-auth's `engine/status`, read on demand and kept for `ttlMs` (60 s): the social and passkey routes ask it
+ * whether engine-auth offers what they need, so an engine-auth reconfigured (or started) after Zenith is seen within a
+ * minute. `null` when it cannot be read: the routes then let engine-auth answer for itself.
+ */
+export class EngineCapabilities {
+  #at = 0;
+  #status: EngineAuthStatus | null = null;
+  constructor(
+    readonly api: { engineStatus(): Promise<EngineAuthStatus> },
+    readonly ttlMs = 60_000,
+    readonly now: () => number = () => Date.now(),
+  ) {}
+
+  async status(): Promise<EngineAuthStatus | null> {
+    if (this.#status && this.now() - this.#at < this.ttlMs) return this.#status;
+    try {
+      this.#status = await this.api.engineStatus();
+      this.#at = this.now();
+    } catch {
+      // Keep the last answer, if any; ask again at the next request.
+      return this.#status;
+    }
+    return this.#status;
+  }
 }
 
 /**
@@ -246,7 +378,7 @@ export function missingCapabilities(
  */
 export async function reportEngineAuthStatus(
   api: { engineStatus(): Promise<EngineAuthStatus> },
-  cfg: { mfa?: { enabled?: boolean }; provider?: string },
+  cfg: CapabilityNeeds,
   log: { info: (m: string) => void; warn: (m: string) => void } = {
     info: (m) => console.log(`[ZenithBoot] ${m}`),
     warn: (m) => console.warn(`[ZenithBoot] ⚠️ ${m}`),
@@ -276,7 +408,7 @@ export async function reportEngineAuthStatus(
  * {@link SessionsApi} of the session routes and the {@link PurgedApi} of the purge sync.
  */
 export class AccountSocketClient
-  implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi, PurgedApi {
+  implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi, PurgedApi, IdentitiesApi {
   #nextId = 1;
   constructor(readonly socket: string, readonly timeoutMs = 15_000) {}
 
@@ -385,11 +517,40 @@ export class AccountSocketClient
   revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }> {
     return this.call<{ revoked: number }>("account/sessions-revoke", p);
   }
-  /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
+  socials(p: { userId: string }): Promise<{ identities: SocialIdentity[] }> {
+    return this.call("account/socials", p);
+  }
+  linkSocial(
+    p: { userId: string; provider: string } & SocialProof,
+  ): Promise<{ identity: SocialIdentity }> {
+    return this.call("account/link-social", { ...p });
+  }
+  unlinkSocial(p: { userId: string; provider: string }): Promise<{ ok: boolean }> {
+    return this.call("account/unlink-social", p);
+  }
+  passkeyRegisterOptions(p: { userId: string }): Promise<PasskeyCeremony> {
+    return this.call("account/passkey-register-options", p);
+  }
+  passkeyRegisterVerify(
+    p: { userId: string; ceremony: string; response: unknown; name?: string },
+  ): Promise<{ passkey: PasskeyView }> {
+    return this.call("account/passkey-register-verify", p);
+  }
+  passkeys(p: { userId: string }): Promise<{ passkeys: PasskeyView[] }> {
+    return this.call("account/passkeys", p);
+  }
+  /** `id` is the passkey's id or its WebAuthn `credentialId`; engine-auth matches either. */
+  passkeyRename(p: { userId: string; id: string; name: string }): Promise<{ ok: boolean }> {
+    return this.call("account/passkey-rename", p);
+  }
+  passkeyDelete(p: { userId: string; id: string }): Promise<{ ok: boolean }> {
+    return this.call("account/passkey-delete", p);
+  }
   /** engine-auth's `engine/status`: its version and, from 0.2.0, its `features` and `capabilities`. */
   engineStatus(): Promise<EngineAuthStatus> {
     return this.call<EngineAuthStatus>("engine/status", {});
   }
+  /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
   async update(p: { userId: string; email?: string; username?: string }): Promise<AccountView> {
     return acceptedView((await this.call<{ user: AccountView }>("account/update", p)).user);
   }

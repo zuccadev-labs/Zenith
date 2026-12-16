@@ -30,10 +30,6 @@ const unsupported = (method) => (e) => {
   return true;
 };
 
-test("linkWith rejects with COMMAND_UNAVAILABLE and sends nothing", withoutNetwork(async () => {
-  await assert.rejects(ZenithUser.linkWith("google", { id: "1", access_token: "t" }), unsupported("linkWith"));
-}));
-
 test("verifyEmail(token) without the e-mail rejects with COMMAND_UNAVAILABLE and sends nothing", withoutNetwork(async () => {
   await assert.rejects(ZenithUser.verifyEmail("token"), unsupported("verifyEmail"));
 }));

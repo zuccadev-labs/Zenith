@@ -31,6 +31,11 @@
  *
  * Parse's anonymous users (`_auth_data_anonymous`, with the random username Parse gives them) that have neither an
  * e-mail nor a password are not sent: Zenith has no anonymous users. They are counted as `anonymousSkipped`.
+ *
+ * Of the other auth data (`_auth_data_<provider>`: Google, Apple, GitHub…) only each provider's `id` is read, inside
+ * MongoDB (its tokens never leave the database), and sent as `authData: {<provider>: {id}}`: engine-auth 0.2.3 links
+ * it to its oidc or oauth2 provider of that id, so the user signs in with that provider as before. What it cannot
+ * link comes back as warnings (`authdata_unknown`, `authdata_invalid`, `identity_taken`) with the provider.
  */
 import { parseArgs } from "@std/cli/parse-args";
 import { type AnyBulkWriteOperation, Binary, type Db, MongoClient } from "mongodb";
@@ -51,6 +56,7 @@ zen parse — datos de una base de Parse Server
          [--installations]   Copia también _Installation
          [--accounts <sock>] Crea las cuentas de _User en engine-auth (su socket local), con
                              el nombre de usuario y el hash bcrypt de Parse (engine-auth 0.1.13+)
+                             y el id de cada proveedor de authData (engine-auth 0.2.3)
 
   --from puede venir de PARSE_SERVER_DATABASE_URI. Las URI se muestran sin credenciales.
 `;
@@ -393,13 +399,21 @@ export interface AccountImporter {
       username?: string;
       /** Parse Server's bcrypt `_hashed_password`: only ever sent to the socket. */
       passwordHash?: string;
+      /** engine-auth 0.2.3: each provider's id of Parse's auth data (never a token). */
+      authData?: Record<string, { id: string }>;
     }>,
   ): Promise<{
     imported: string[];
     existing: string[];
     conflicts: { id: string; reason?: string }[];
     /** engine-auth 0.1.13+: what an account was imported without. */
-    warnings?: { id: string; reason: string; suggestion?: string | null }[];
+    warnings?: {
+      id: string;
+      reason: string;
+      suggestion?: string | null;
+      /** engine-auth 0.2.3, with `authdata_*` and `identity_taken`: the auth data's provider. */
+      provider?: string;
+    }[];
   }>;
 }
 
@@ -449,12 +463,15 @@ export interface ImportReport {
     anonymousSkipped: number;
     /** Accounts sent with Parse's bcrypt hash (the rest get a password through the reset flow). */
     bcryptImported: number;
+    /** Accounts sent with the ids of their Parse auth data (Google, Apple, GitHub…), for engine-auth to link. */
+    authDataSent: number;
     /**
      * What engine-auth imported an account without (`bad_username`, `unsupported_hash`), by id. With `bad_username`,
      * engine-auth 0.1.14+ adds a free, valid name close to the old one (`suggestion`), which the user is offered at
-     * the next sign-in (`usernameRequired`).
+     * the next sign-in (`usernameRequired`). With the auth data (engine-auth 0.2.3), `authdata_unknown` (no provider
+     * of that id in engine-auth), `authdata_invalid` (no id) and `identity_taken`, with the `provider`.
      */
-    warnings: { id: string; reason: string; suggestion?: string }[];
+    warnings: { id: string; reason: string; suggestion?: string; provider?: string }[];
   };
 }
 
@@ -701,6 +718,7 @@ async function importAccounts(
     withoutLogin: 0,
     anonymousSkipped: 0,
     bcryptImported: 0,
+    authDataSent: 0,
     warnings: [],
   };
   let users: Parameters<AccountImporter["importAccounts"]>[0] = [];
@@ -716,15 +734,16 @@ async function importAccounts(
         id: w.id,
         reason: w.reason,
         ...(typeof w.suggestion === "string" && w.suggestion ? { suggestion: w.suggestion } : {}),
+        ...(typeof w.provider === "string" && w.provider ? { provider: w.provider } : {}),
       })),
     );
     users = [];
     log(`  cuentas: ${out.imported} creadas, ${out.existing} ya estaban`);
   };
-  // Only the fields an account needs: tokens are not even read, and of the auth data only whether an anonymous one
-  // exists (its id is never used).
-  const cursor = src.collection("_User").find({}, {
-    projection: {
+  // Only the fields an account needs: tokens are not even read. Of the auth data, whether an anonymous one exists (its
+  // id is never used) and, for every other provider, only its `id`, picked inside MongoDB.
+  const cursor = src.collection("_User").aggregate([{
+    $project: {
       _id: 1,
       email: 1,
       emailVerified: 1,
@@ -732,8 +751,21 @@ async function importAccounts(
       _hashed_password: 1,
       _created_at: 1,
       _auth_data_anonymous: 1,
+      authIds: {
+        $map: {
+          input: {
+            $filter: {
+              input: { $objectToArray: "$$ROOT" },
+              as: "f",
+              cond: { $regexMatch: { input: "$$f.k", regex: "^_auth_data_" } },
+            },
+          },
+          as: "f",
+          in: { k: "$$f.k", id: "$$f.v.id" },
+        },
+      },
     },
-  });
+  }]);
   for await (const u of cursor) {
     const email = typeof u.email === "string" && u.email.includes("@") ? u.email : undefined;
     const username = typeof u.username === "string" && u.username.trim()
@@ -752,18 +784,37 @@ async function importAccounts(
       continue;
     }
     if (hash) out.bcryptImported++;
+    const authData = authDataIds(u.authIds);
+    if (authData) out.authDataSent++;
     const created = asDate(u._created_at);
     users.push({
       id: String(u._id),
       ...(email ? { email, emailVerified: u.emailVerified === true } : {}),
       ...(username ? { username } : {}),
       ...(hash ? { passwordHash: hash } : {}),
+      ...(authData ? { authData } : {}),
       ...(created ? { createdAt: Math.floor(created.getTime() / 1000) } : {}),
     });
     if (users.length >= batch) await flush();
   }
   await flush();
   return out;
+}
+
+/**
+ * `{<provider>: {id}}` from the `[{k: "_auth_data_<provider>", id}]` the import reads: every provider but anonymous
+ * with a string or numeric id (an unlinked one is `null` in Parse and has none). `undefined` when there is none.
+ */
+export function authDataIds(list: unknown): Record<string, { id: string }> | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const out: Record<string, { id: string }> = {};
+  for (const e of list) {
+    const k = typeof e?.k === "string" ? e.k.slice("_auth_data_".length) : "";
+    const id = e?.id;
+    if (!k || k === "anonymous" || !/^[A-Za-z0-9_-]{1,64}$/.test(k)) continue;
+    if ((typeof id === "string" && id) || typeof id === "number") out[k] = { id: String(id) };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Whether a Parse Server `_User` document has anonymous auth data (`_auth_data_anonymous`, not unlinked). */
@@ -796,16 +847,27 @@ export function summary(r: ImportReport): string {
         `${r.accounts.conflicts.length} en conflicto, ${r.accounts.bcryptImported} con su contraseña de Parse, ` +
         `${r.accounts.withoutLogin} sin email ni nombre de usuario`,
     );
+    if (r.accounts.authDataSent) {
+      lines.push(
+        `  Cuentas con proveedores de Parse (authData) para vincular en engine-auth: ${r.accounts.authDataSent}`,
+      );
+    }
     if (r.accounts.anonymousSkipped) {
       lines.push(
         `  Usuarios anónimos de Parse omitidos (sin email ni contraseña; Zenith no tiene usuarios anónimos): ` +
           `${r.accounts.anonymousSkipped}`,
       );
     }
-    const byReason = (list: { id: string; reason: string; suggestion?: string }[]) => {
+    const byReason = (
+      list: { id: string; reason: string; suggestion?: string; provider?: string }[],
+    ) => {
       const m = new Map<string, string[]>();
       for (const x of list) {
-        const label = x.suggestion ? `${x.id} → ${x.suggestion}` : x.id;
+        const label = x.suggestion
+          ? `${x.id} → ${x.suggestion}`
+          : x.provider
+          ? `${x.id} (${x.provider})`
+          : x.id;
         m.set(x.reason, [...(m.get(x.reason) ?? []), label]);
       }
       return [...m].map(([reason, ids]) => `${reason}: ${ids.join(", ")}`);

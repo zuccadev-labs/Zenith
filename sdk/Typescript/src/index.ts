@@ -13,7 +13,16 @@ export type { ZenithPointer } from "./objects/ZenithObject.js";
 export { ZenithUser } from "./objects/ZenithUser.js";
 export { USERNAME_MAX, USERNAME_MIN, validateUsername } from "./core/username.js";
 export type { ZenithUsernameCheck, ZenithUsernameRefusal } from "./core/username.js";
-export type { ZenithMfaFactor, ZenithMfaStatus, ZenithSessionInfo } from "./objects/ZenithUser.js";
+export type {
+  ZenithMfaFactor,
+  ZenithMfaLoginFactor,
+  ZenithMfaStatus,
+  ZenithPasskey,
+  ZenithPasskeyAssertion,
+  ZenithPasskeyOptions,
+  ZenithSessionInfo,
+  ZenithSocialIdentity,
+} from "./objects/ZenithUser.js";
 export { ZenithQuery } from "./objects/ZenithQuery.js";
 export { ZenithCloud } from "./objects/ZenithCloud.js";
 export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";

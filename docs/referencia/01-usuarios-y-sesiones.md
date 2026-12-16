@@ -11,27 +11,36 @@ generado: zen generate docs
 
 Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 
-| Operación                                                                                  | Ruta                                              | Acceso  |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ------- |
-| [Estado del segundo factor del usuario de la sesión](#get-account-mfa)                     | `GET /account/mfa`                                | Usuario |
-| [Desactiva el segundo factor](#post-account-mfa-disable)                                   | `POST /account/mfa/disable`                       | Usuario |
-| [Genera códigos de recuperación nuevos](#post-account-mfa-recovery)                        | `POST /account/mfa/recovery`                      | Usuario |
-| [Confirma el segundo factor con el primer código](#post-account-mfa-totp-confirm)          | `POST /account/mfa/totp/confirm`                  | Usuario |
-| [Empieza a activar el segundo factor](#post-account-mfa-totp-enroll)                       | `POST /account/mfa/totp/enroll`                   | Usuario |
-| [Sesiones abiertas del usuario de la sesión](#get-account-sessions)                        | `GET /account/sessions`                           | Usuario |
-| [Cierra una sesión del usuario de la sesión](#delete-account-sessions-sid)                 | `DELETE /account/sessions/{sid}`                  | Usuario |
-| [Cierra las demás sesiones del usuario de la sesión](#post-account-sessions-revoke-others) | `POST /account/sessions/revoke-others`            | Usuario |
-| [Comprueba si un nombre de usuario es válido y está libre](#post-account-username-check)   | `POST /account/username/check`                    | Pública |
-| [Sesiones abiertas de un usuario](#get-account-users-objectid-sessions)                    | `GET /account/users/{objectId}/sessions`          | Master  |
-| [Cierra una sesión de un usuario](#delete-account-users-objectid-sessions-sid)             | `DELETE /account/users/{objectId}/sessions/{sid}` | Master  |
-| [Cierra todas las sesiones de un usuario](#post-account-users-objectid-sessions-revoke)    | `POST /account/users/{objectId}/sessions/revoke`  | Master  |
-| [Rechazado](#get-login)                                                                    | `GET /login`                                      | Pública |
-| [Inicia sesión](#post-login)                                                               | `POST /login`                                     | Pública |
-| [Completa un inicio de sesión con segundo factor](#post-login-mfa)                         | `POST /login/mfa`                                 | Pública |
-| [Cierra la sesión](#post-logout)                                                           | `POST /logout`                                    | Pública |
-| [Sesión actual](#get-sessions-me)                                                          | `GET /sessions/me`                                | Pública |
-| [Registra un usuario](#post-users)                                                         | `POST /users`                                     | Pública |
-| [Usuario actual](#get-users-me)                                                            | `GET /users/me`                                   | Pública |
+| Operación                                                                                     | Ruta                                              | Acceso  |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------- |
+| [Estado del segundo factor del usuario de la sesión](#get-account-mfa)                        | `GET /account/mfa`                                | Usuario |
+| [Desactiva el segundo factor](#post-account-mfa-disable)                                      | `POST /account/mfa/disable`                       | Usuario |
+| [Genera códigos de recuperación nuevos](#post-account-mfa-recovery)                           | `POST /account/mfa/recovery`                      | Usuario |
+| [Confirma el segundo factor con el primer código](#post-account-mfa-totp-confirm)             | `POST /account/mfa/totp/confirm`                  | Usuario |
+| [Empieza a activar el segundo factor](#post-account-mfa-totp-enroll)                          | `POST /account/mfa/totp/enroll`                   | Usuario |
+| [Passkeys de la cuenta](#get-account-passkeys)                                                | `GET /account/passkeys`                           | Usuario |
+| [Cambia el nombre de una passkey](#put-account-passkeys-id)                                   | `PUT /account/passkeys/{id}`                      | Usuario |
+| [Borra una passkey](#delete-account-passkeys-id)                                              | `DELETE /account/passkeys/{id}`                   | Usuario |
+| [Empieza a registrar una passkey](#post-account-passkeys-register-options)                    | `POST /account/passkeys/register/options`         | Usuario |
+| [Termina de registrar una passkey](#post-account-passkeys-register-verify)                    | `POST /account/passkeys/register/verify`          | Usuario |
+| [Sesiones abiertas del usuario de la sesión](#get-account-sessions)                           | `GET /account/sessions`                           | Usuario |
+| [Cierra una sesión del usuario de la sesión](#delete-account-sessions-sid)                    | `DELETE /account/sessions/{sid}`                  | Usuario |
+| [Cierra las demás sesiones del usuario de la sesión](#post-account-sessions-revoke-others)    | `POST /account/sessions/revoke-others`            | Usuario |
+| [Proveedores de inicio de sesión vinculados a la cuenta](#get-account-socials)                | `GET /account/socials`                            | Usuario |
+| [Comprueba si un nombre de usuario es válido y está libre](#post-account-username-check)      | `POST /account/username/check`                    | Pública |
+| [Sesiones abiertas de un usuario](#get-account-users-objectid-sessions)                       | `GET /account/users/{objectId}/sessions`          | Master  |
+| [Cierra una sesión de un usuario](#delete-account-users-objectid-sessions-sid)                | `DELETE /account/users/{objectId}/sessions/{sid}` | Master  |
+| [Cierra todas las sesiones de un usuario](#post-account-users-objectid-sessions-revoke)       | `POST /account/users/{objectId}/sessions/revoke`  | Master  |
+| [Rechazado](#get-login)                                                                       | `GET /login`                                      | Pública |
+| [Inicia sesión](#post-login)                                                                  | `POST /login`                                     | Pública |
+| [Completa un inicio de sesión con segundo factor](#post-login-mfa)                            | `POST /login/mfa`                                 | Pública |
+| [Opciones de WebAuthn para una passkey como segundo factor](#post-login-mfa-webauthn-options) | `POST /login/mfa/webauthn/options`                | Pública |
+| [Inicia sesión con una passkey, sin contraseña](#post-login-passkey)                          | `POST /login/passkey`                             | Pública |
+| [Opciones de WebAuthn para iniciar sesión con una passkey](#post-login-passkey-options)       | `POST /login/passkey/options`                     | Pública |
+| [Cierra la sesión](#post-logout)                                                              | `POST /logout`                                    | Pública |
+| [Sesión actual](#get-sessions-me)                                                             | `GET /sessions/me`                                | Pública |
+| [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
+| [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
 
 ## Estado del segundo factor del usuario de la sesión {#get-account-mfa}
 
@@ -138,6 +147,119 @@ curl -X POST "http://localhost:1337/account/mfa/totp/enroll" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
 
+## Passkeys de la cuenta {#get-account-passkeys}
+
+`GET /account/passkeys`
+
+**Acceso:** usuario con sesión.
+
+Responde `{results: [{id, credentialId, name, transports, aaguid, backupEligible, backupState, createdAt, lastUsedAt}]}`, la más antigua primero. Sin engineAuth.passkeys, 501.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/account/passkeys" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia el nombre de una passkey {#put-account-passkeys-id}
+
+`PUT /account/passkeys/{id}`
+
+**Acceso:** usuario con sesión.
+
+`{name}`: de 1 a 64 caracteres. id es el de la passkey o su credentialId. Una que no es de la cuenta responde 404 (101).
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `id`   | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1337/account/passkeys/<id>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una passkey {#delete-account-passkeys-id}
+
+`DELETE /account/passkeys/{id}`
+
+**Acceso:** usuario con sesión.
+
+id es el de la passkey o su credentialId. La única forma de entrar en la cuenta no se borra: 403 (119). Una que no es de la cuenta responde 404 (101).
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `id`   | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/account/passkeys/<id>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Empieza a registrar una passkey {#post-account-passkeys-register-options}
+
+`POST /account/passkeys/register/options`
+
+**Acceso:** usuario con sesión.
+
+Responde `{ceremony, options}`: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Sin engineAuth.passkeys, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/passkeys/register/options" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Termina de registrar una passkey {#post-account-passkeys-register-verify}
+
+`POST /account/passkeys/register/verify`
+
+**Acceso:** usuario con sesión.
+
+`{ceremony, response, name?}`: response es el toJSON() de la credencial creada. Responde `{passkey}`. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/account/passkeys/register/verify" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
 ## Sesiones abiertas del usuario de la sesión {#get-account-sessions}
 
 `GET /account/sessions`
@@ -199,6 +321,25 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1337/account/sessions/revoke-others" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Proveedores de inicio de sesión vinculados a la cuenta {#get-account-socials}
+
+`GET /account/socials`
+
+**Acceso:** usuario con sesión.
+
+Responde `{results: [{provider, id, email, linked, createdAt}]}`: las identidades de proveedores (Google, Apple, GitHub…) de la cuenta en engine-auth. id es el authData.&lt;proveedor>.id de Parse. Se vinculan con PUT /users/&lt;su id> y authData. Sin engineAuth.social, 501.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/account/socials" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -363,7 +504,7 @@ curl -X POST "http://localhost:1337/login" \
 
 **Acceso:** pública, sin credenciales.
 
-`{mfaToken, code | recoveryCode}`: el mfaToken de la respuesta 401 (código 210) de POST /login y el código de la app de autenticación o uno de recuperación. Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).
+`{mfaToken, code | recoveryCode | webauthn}`: el mfaToken de la respuesta 401 (código 210) de POST /login (o de POST /users con authData) y el código de la app de autenticación, uno de recuperación o, con engineAuth.passkeys, una passkey (webauthn: `{ceremony, response}`, con las opciones de POST /login/mfa/webauthn/options). Responde como POST /login. Un código erróneo responde 400 (210) y se puede reintentar con el mismo mfaToken; uno caducado, usado o agotado (5 intentos), 400 (101).
 
 La especificación no describe el cuerpo.
 
@@ -374,6 +515,66 @@ La especificación no describe el cuerpo.
 
 ```bash
 curl -X POST "http://localhost:1337/login/mfa" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Opciones de WebAuthn para una passkey como segundo factor {#post-login-mfa-webauthn-options}
+
+`POST /login/mfa/webauthn/options`
+
+**Acceso:** pública, sin credenciales.
+
+`{mfaToken}`: el de la respuesta 401 (código 210). Responde `{ceremony, options}`: options va a navigator.credentials.get() y su respuesta, con ceremony, a POST /login/mfa como webauthn. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/login/mfa/webauthn/options" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Inicia sesión con una passkey, sin contraseña {#post-login-passkey}
+
+`POST /login/passkey`
+
+**Acceso:** pública, sin credenciales.
+
+`{ceremony, response}`: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor. Una passkey que no vale responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/login/passkey" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Opciones de WebAuthn para iniciar sesión con una passkey {#post-login-passkey-options}
+
+`POST /login/passkey/options`
+
+**Acceso:** pública, sin credenciales.
+
+Sin cuerpo. Responde `{ceremony, options}` para navigator.credentials.get(): siempre la misma forma (credencial detectable), sin nombrar ninguna cuenta. El ceremony vale 5 minutos y un solo uso. Sin engineAuth.passkeys, o si engine-auth no ofrece passkeys, 501.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/login/passkey/options" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
@@ -415,13 +616,13 @@ curl "http://localhost:1337/sessions/me" \
   -H "X-Parse-Application-Id: miapp"
 ```
 
-## Registra un usuario {#post-users}
+## Registra un usuario o inicia sesión con authData {#post-users}
 
 `POST /users`
 
 **Acceso:** pública, sin credenciales.
 
-Crea la cuenta de engine-auth y el perfil de Parse.
+Crea la cuenta de engine-auth y el perfil de Parse. Con authData.&lt;proveedor> (engineAuth.social) inicia sesión con ese proveedor, o crea la cuenta si el proveedor da el correo por verificado: 201 si la creó, 200 si ya existía; un token que el proveedor no acepta, 101; un proveedor que no está en engineAuth.social, 252.
 
 La especificación no describe el cuerpo.
 

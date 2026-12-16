@@ -109,7 +109,7 @@ export class ZenithMfaRequiredError extends ZenithError {
   /** Single use, valid `expiresIn` seconds and 5 wrong codes. Keep it in memory only; never log it. */
   public readonly mfaToken: string;
   public readonly expiresIn: number;
-  /** What the second step accepts: `totp` (the app's code) and `recovery` (a recovery code). */
+  /** What the second step accepts: `totp` (the app's code), `recovery` (a recovery code) and `webauthn` (a passkey). */
   public readonly methods: string[];
 
   constructor(message: string, data: { mfaToken: string; expiresIn?: number; methods?: string[] }) {

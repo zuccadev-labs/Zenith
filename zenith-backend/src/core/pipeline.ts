@@ -624,6 +624,15 @@ async function isMqttBroker(req: Request): Promise<boolean> {
   return !!secret && !!given && await timingSafeEqualString(given, secret);
 }
 
+/** The sign-in paths that share the strict per-IP limit (`auth:<ip>`, 10 a minute) with `POST /users`. */
+const AUTH_PATHS: ReadonlySet<string> = new Set([
+  "/login",
+  "/login/mfa",
+  "/login/mfa/webauthn/options",
+  "/login/passkey",
+  "/login/passkey/options",
+]);
+
 export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
   // Defaults: 100 req/min global, 10 req/min para auth endpoints
   const GLOBAL_MAX = 100;
@@ -641,7 +650,8 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
     const identifier = ctx.clientIp ?? "unknown";
 
     // Endpoints de autenticación: cuota estricta contra fuerza bruta
-    const isSensitive = url.pathname === "/login" || url.pathname === "/login/mfa" ||
+    // Passwordless and passkey second-factor sign-ins count with log-in (POST /users with authData is a sign-in too).
+    const isSensitive = AUTH_PATHS.has(url.pathname) ||
       (url.pathname === "/users" && req.method === "POST");
     // An API key has its own limit, except on log-in and sign-up: a publishable key (pk_) ships in every
     // client, so it must not lift the per-address limit against brute force.

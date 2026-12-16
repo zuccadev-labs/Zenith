@@ -42,10 +42,12 @@ arrancar: un proyecto con `engineAuth` arranca sin ella. En producción (`--mode
 falta, el servidor no arranca. Sin ella, un token `Bearer` se rechaza con 503 (código 100), nunca se da por bueno.
 
 Con `accountSocket`, Zenith pregunta al arrancar a engine-auth qué tiene (`engine/status`). Desde la 0.2.0 la
-respuesta trae sus `features` y sus `capabilities` (`tokens`, `passwords`, `totp`, `ldap`, `oidc`), y Zenith las
-escribe en el log. Si la app pide algo que ese engine-auth no ofrece, lo avisa: `engineAuth.mfa.enabled` sin `totp`
-(falta `mfa.totp` en la configuración de engine-auth) o un `provider` que no es `local` sin `ldap`. Es un aviso: el
-servidor arranca igual, y si engine-auth no responde en 2 s también lo avisa y sigue.
+respuesta trae sus `features`, sus `capabilities` (`tokens`, `passwords`, `totp`, `ldap`, `oidc`, `passkeys`) y sus
+`providers`, y Zenith las escribe en el log. Si la app pide algo que ese engine-auth no ofrece, lo avisa:
+`engineAuth.mfa.enabled` sin `totp` (falta `mfa.totp` en la configuración de engine-auth), un `provider` que no es
+`local` sin `ldap`, un proveedor de `engineAuth.social.providers` que engine-auth no tiene (o que no es `oidc` ni
+`oauth2`) o `engineAuth.passkeys` sin `passkeys` (falta su bloque `webauthn`). Es un aviso: el servidor arranca igual,
+y si engine-auth no responde en 2 s también lo avisa y sigue. Las rutas de lo que falta responden 501 (código -1).
 
 :::note[¿Por qué engine-auth?]
 
@@ -85,23 +87,25 @@ Responde 201:
 La cuenta se crea en engine-auth y el perfil en la clase `_User`. Su `objectId` es el identificador de la cuenta en
 engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` funcionan como siempre.
 
-| Falta o sobra                                   | Respuesta              |
-| ----------------------------------------------- | ---------------------- |
-| Sin `email`                                     | 400, 204               |
-| Sin `password`                                  | 400, 201               |
-| `authData.anonymous` (usuario anónimo de Parse) | 400, 252               |
-| Un campo que empieza por `_` o lleva `$` o `.`  | 400, 105               |
-| Más de 10 intentos por minuto desde la misma IP | 429, 155               |
-| Un `username` que engine-auth no acepta (abajo) | 400, 142, con `reason` |
-| Un `username` que ya tiene otra cuenta          | 400, 202               |
-| Un `email` que ya tiene otra cuenta             | 400, 202 o 203         |
+| Falta o sobra                                                                     | Respuesta               |
+| --------------------------------------------------------------------------------- | ----------------------- |
+| Sin `email`                                                                       | 400, 204                |
+| Sin `password`                                                                    | 400, 201                |
+| `authData.anonymous` (usuario anónimo de Parse)                                   | 400, 252                |
+| `authData` de otro proveedor ([abajo](#iniciar-sesión-con-un-proveedor-authdata)) | Inicio de sesión con él |
+| Un campo que empieza por `_` o lleva `$` o `.`                                    | 400, 105                |
+| Más de 10 intentos por minuto desde la misma IP                                   | 429, 155                |
+| Un `username` que engine-auth no acepta (abajo)                                   | 400, 142, con `reason`  |
+| Un `username` que ya tiene otra cuenta                                            | 400, 202                |
+| Un `email` que ya tiene otra cuenta                                               | 400, 202 o 203          |
 
 :::note[Diferente de Parse]
 
 El email es obligatorio: es por donde se llega a la cuenta y se recupera. engine-auth lo exige en todo registro desde
 0.1.15 (`email_required`, que Zenith responde con el 204 de Parse, como cuando lo comprueba él antes de preguntar).
-No hay registro solo con usuario y contraseña, ni usuarios anónimos ([abajo](#usuarios-anónimos)), ni registro con
-`authData` (Facebook, Apple…).
+No hay registro solo con usuario y contraseña ni usuarios anónimos ([abajo](#usuarios-anónimos)). El registro con
+`authData` existe para los proveedores que tenga engine-auth ([abajo](#iniciar-sesión-con-un-proveedor-authdata)), y
+también lleva el correo: el que el proveedor da por verificado.
 
 :::
 
@@ -113,7 +117,7 @@ recupera. Lo rechaza en todas partes, diga lo que diga la configuración de engi
 | Qué llega                                                                                         | Respuesta                                   |
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | `POST /users` o `POST /login` con `authData.anonymous` (`Parse.AnonymousUtils.logIn`, `linkWith`) | 400, 252, antes de preguntar a engine-auth  |
-| `PUT /users/<su id>` con `authData` (vincular un proveedor a un usuario que ya existe)            | 403, 119, como cualquier `authData`         |
+| `PUT /users/<su id>` con `authData.anonymous`                                                     | 400, 252                                    |
 | Un token de engine-auth cuyo `amr` lleva `anon`                                                   | Lo de un token no válido: 209 donde lo pide |
 | Una vista de cuenta de engine-auth con `kind: "anonymous"` (`/users/me`, los flujos de cuenta)    | 400, 209                                    |
 | Una sesión de engine-auth con `amr` `anon` en `GET /account/sessions`                             | No aparece en la lista                      |
@@ -122,8 +126,9 @@ Así, una cuenta anónima nunca llega a tener un `_User` ni una `_Session` en Ze
 
 engine-auth 0.1.17 y posteriores sí pueden crear cuentas anónimas (`POST /api/anonymous`). Vienen apagadas
 (`"anonymous": {"enabled": false}` en su `config.json`) y deben seguir así en todo engine-auth que use Zenith: aunque
-Zenith rechace sus tokens, engine-auth las crearía y las guardaría. Su `engine/status` no dice si están encendidas (en
-0.2.1, `capabilities` no cambia), así que Zenith no puede avisar al arrancar.
+Zenith rechace sus tokens, engine-auth las crearía y las guardaría. Su `engine/status` no dice si están encendidas,
+así que Zenith no puede avisar al arrancar. engine-auth 0.2.3 ya no las tiene: no sirve `POST /api/anonymous`, y un
+bloque `anonymous` en su `config.json` le impide arrancar.
 
 :::note[Diferente de Parse]
 
@@ -678,6 +683,195 @@ Si engine-auth emitió la sesión y luego algo falla en Zenith (el token no se p
 se puede guardar la sesión), Zenith revoca el token de renovación emitido antes de responder: no queda ninguna sesión
 huérfana en engine-auth.
 
+## Iniciar sesión con un proveedor (authData)
+
+Una app de Parse inicia sesión con Google, Apple o GitHub mandando `authData` a `POST /users`
+(`Parse.User.logInWith`). Zenith lo acepta igual, pero quien comprueba la prueba del proveedor es engine-auth (0.2.3 o
+posterior), con sus proveedores `oidc` (Google, Apple, cualquier OpenID Connect) y `oauth2` (GitHub y parecidos).
+Zenith no guarda tokens del proveedor ni `authData` en `_User`.
+
+Está apagado por defecto. Se enciende con la lista de proveedores, que necesita el socket de cuentas:
+
+```ts title="zen.config.ts"
+engineAuth: {
+  accountSocket: "/run/engine-auth/account.sock",
+  social: { providers: ["google", "apple", "github"] }, // los `id` de engine-auth
+}
+```
+
+La clave de `authData` es el `id` del proveedor en el `config.json` de engine-auth: `authData.google` va al proveedor
+`google`. Un proveedor que no está en la lista responde 252, como Parse Server con un adaptador apagado; uno de la
+lista que engine-auth no tiene, 501, y Zenith lo avisa al arrancar.
+
+```json title="config.json de engine-auth (extracto)"
+"providers": [
+  { "type": "oidc", "id": "google", "label": "Google",
+    "issuer": "https://accounts.google.com", "clientId": "….apps.googleusercontent.com",
+    "nativeClientIds": ["….apps.googleusercontent.com"], "autoCreate": true }
+]
+```
+
+`autoCreate` deja que el primer inicio de sesión cree la cuenta; `nativeClientIds` acepta los ID tokens de las apps
+nativas (el `aud` de iOS y Android es otro cliente). Los campos de `oauth2` (`authorizeUrl`, `tokenUrl`, `profileUrl`,
+`mapping`…) están en la documentación de engine-auth.
+
+### Lo que manda el cliente
+
+| Proveedor          | `authData.<proveedor>`                  | Lo que comprueba engine-auth                      |
+| ------------------ | --------------------------------------- | ------------------------------------------------- |
+| Google (`oidc`)    | `{ id, id_token, nonce }`               | La firma, `iss`, `aud`, la caducidad y el `nonce` |
+| Apple (`oidc`)     | `{ id, token, nonce }`                  | Lo mismo: `token` es el ID token de Apple         |
+| GitHub (`oauth2`)  | `{ id, access_token }`                  | Pide el perfil y los correos con ese token        |
+| Cualquier `oauth2` | `{ code, redirect_uri, code_verifier }` | Canjea el código (PKCE) en `tokenUrl`             |
+
+`id` es el del usuario en el proveedor; Zenith comprueba que coincide con el de la identidad que da engine-auth y, si
+no, responde 404, 101 y cierra lo que engine-auth abrió. El `nonce` es obligatorio con `oidc`: el cliente lo genera,
+lo pone en la petición al proveedor y lo manda aquí.
+
+```ts title="SDK"
+try {
+  const user = await ZenithUser.logInWith("google", { id: sub, id_token: idToken, nonce });
+} catch (e) {
+  if (!(e instanceof ZenithMfaRequiredError)) throw e;
+  await ZenithUser.logInWithMfa(e.mfaToken, { code: await pedirCodigo() });
+}
+```
+
+```bash title="curl"
+curl -X POST http://localhost:1337/users \
+  -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
+  -d '{"authData":{"github":{"id":"4242","access_token":"gho_…"}}}'
+```
+
+La respuesta es la de un registro: 201 si la cuenta es nueva y 200 si ya existía, con el usuario y su `sessionToken`.
+Una cuenta nueva toma el correo verificado del proveedor como `email` y `username`. La sesión guarda
+`createdWith.authProvider` con el proveedor y no cuenta como segundo factor: si `engineAuth.mfa` lo exige a ese
+usuario, queda restringida como tras una contraseña ([Exigirlo](#exigirlo-a-una-parte-de-los-usuarios)). Con TOTP
+activo, la respuesta es el 401, 210 con `mfaToken` del [inicio de sesión en dos pasos](#el-inicio-de-sesión-en-dos-pasos).
+
+| Caso                                                                       | Respuesta            |
+| -------------------------------------------------------------------------- | -------------------- |
+| `authData` con más de un proveedor, o con `password`                       | 400, 142             |
+| Un proveedor fuera de `engineAuth.social.providers`, o `anonymous`         | 400, 252             |
+| `authData.<proveedor>` sin prueba, prueba rechazada o `id` que no coincide | 404, 101             |
+| El proveedor no da un correo verificado y la cuenta sería nueva            | 400, 204             |
+| El correo ya es de otra cuenta (no se unen por correo)                     | 400, 203             |
+| engine-auth no tiene ese proveedor, o Zenith no tiene `accountSocket`      | 501, -1 (o 400, 252) |
+| Más de 10 peticiones por minuto desde la IP (con `/login`)                 | 429, 155             |
+
+### Vincular y desvincular
+
+Con la sesión del propio usuario, `PUT /users/<su id>` con `authData` vincula (`{ "<proveedor>": { …prueba } }`) o
+desvincula (`{ "<proveedor>": null }`), como `user.linkWith` y `user._unlinkFrom` de Parse. El SDK de Zenith lo hace
+con `ZenithUser.linkWith(proveedor, authData)` y `ZenithUser.unlinkFrom(proveedor)`. `GET /account/socials` lista lo
+vinculado:
+
+```json
+{
+  "results": [
+    {
+      "provider": "google",
+      "id": "1078…",
+      "email": "ana@example.com",
+      "linked": true,
+      "createdAt": "2026-12-15T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+| Caso                                                                          | Respuesta |
+| ----------------------------------------------------------------------------- | --------- |
+| El perfil de otro usuario                                                     | 404, 101  |
+| `authData` junto a otro campo protegido (`emailVerified`, `ACL`…)             | 403, 119  |
+| La identidad ya es de otra cuenta, o la cuenta ya tiene otra de ese proveedor | 400, 208  |
+| Desvincular la única forma de entrar en la cuenta                             | 403, 119  |
+| Sin `engineAuth.social`                                                       | 400, 252  |
+| Más de 30 cambios en 15 minutos (con las llaves de acceso)                    | 429, 155  |
+
+Vincular con el mismo `authData` que ya tiene el perfil no hace nada, para los SDK que lo reenvían al guardar. La
+vinculación pasa antes que los triggers `beforeSave`, y la master key escribe `authData` como antes, sin vincular.
+
+:::note[Diferente de Parse]
+
+- `authData` no se guarda en `_User` ni sale en `/users/me`: las identidades viven en engine-auth y se leen en
+  `GET /account/socials`. Parse Server guarda los tokens del proveedor en el perfil.
+- Vincular pide la sesión de Parse (`X-Parse-Session-Token`): un `Authorization: Bearer` de engine-auth no vale ahí.
+- Dos cuentas con el mismo correo no se unen solas (203): el usuario entra con la que ya tiene y vincula el proveedor.
+- El `nonce` es obligatorio con OpenID Connect, y solo valen los proveedores que tenga engine-auth.
+
+:::
+
+## Llaves de acceso (passkeys)
+
+Una llave de acceso (WebAuthn) sirve para entrar sin contraseña o como segundo factor. Vive en engine-auth (0.2.3 o
+posterior, su bloque `webauthn`) y Zenith la enciende con `engineAuth.passkeys: true`, que necesita `accountSocket`:
+
+```json title="config.json de engine-auth (extracto)"
+"webauthn": { "rpId": "example.com", "rpName": "Mi app", "origins": ["https://app.example.com"],
+  "passwordless": true, "secondFactor": true }
+```
+
+Sin `engineAuth.passkeys`, o con un engine-auth sin `passkeys` en `capabilities`, todas estas rutas responden 501.
+
+| Ruta                                      | Acceso   | Qué hace                                                |
+| ----------------------------------------- | -------- | ------------------------------------------------------- |
+| `POST /account/passkeys/register/options` | `user`   | Opciones para `navigator.credentials.create()`          |
+| `POST /account/passkeys/register/verify`  | `user`   | Guarda la llave creada (`ceremony`, `response`, `name`) |
+| `GET /account/passkeys`                   | `user`   | Las llaves del usuario                                  |
+| `PUT /account/passkeys/:id`               | `user`   | Le cambia el nombre (1 a 64 caracteres)                 |
+| `DELETE /account/passkeys/:id`            | `user`   | La borra                                                |
+| `POST /login/passkey/options`             | `public` | Opciones para `navigator.credentials.get()`, sin cuenta |
+| `POST /login/passkey`                     | `public` | Inicia sesión con la llave                              |
+| `POST /login/mfa/webauthn/options`        | `public` | Opciones para la llave del segundo paso (`mfaToken`)    |
+
+Las rutas `user` tocan solo las llaves de la cuenta de la sesión; una de otra cuenta responde 404, 101. Piden una
+sesión de Parse completa: un `Bearer` responde 209 y una sesión limitada a una micro-app, 403, 119.
+
+El orden en el cliente, con el SDK:
+
+```ts title="SDK"
+// Añadir una llave (con sesión)
+const { ceremony, options } = await ZenithUser.passkeyRegisterOptions();
+const cred = await navigator.credentials.create({
+  publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+});
+await ZenithUser.registerPasskey({ ceremony, response: cred.toJSON() }, "Portátil");
+
+// Entrar sin contraseña
+const login = await ZenithUser.passkeyLoginOptions();
+const got = await navigator.credentials.get({
+  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(login.options),
+});
+await ZenithUser.logInWithPasskey({ ceremony: login.ceremony, response: got.toJSON() });
+
+// Como segundo factor: logIn lanzó ZenithMfaRequiredError con "webauthn" en methods
+const mfa = await ZenithUser.mfaPasskeyOptions(e.mfaToken);
+const second = await navigator.credentials.get({
+  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(mfa.options),
+});
+await ZenithUser.logInWithMfa(e.mfaToken, { webauthn: { ceremony: mfa.ceremony, response: second.toJSON() } });
+```
+
+Cada `ceremony` vale una vez y unos minutos. Las opciones de entrada no nombran ninguna cuenta (Zenith nunca manda un
+usuario a engine-auth, aunque llegue en el cuerpo), así que no dicen si una cuenta existe o tiene llaves. Una sesión
+abierta con llave cuenta como segundo factor (`mfa: true`), también para `engineAuth.mfa`.
+
+| Caso                                                               | Respuesta                                 |
+| ------------------------------------------------------------------ | ----------------------------------------- |
+| Falta `ceremony` o `response`, o no es un objeto                   | 400, 142                                  |
+| `ceremony` caducada o ya usada                                     | 400, 142, `reason: "ceremony_expired"`    |
+| Cualquier llave rechazada (firma, desconocida, cuenta desactivada) | 404, 101, «The passkey was not accepted.» |
+| Borrar la única forma de entrar                                    | 403, 119                                  |
+| Más de 10 peticiones por minuto desde la IP (las rutas `public`)   | 429, 155                                  |
+
+:::note[Diferente de Parse]
+
+Parse Server no tiene llaves de acceso ni WebAuthn: son rutas propias de Zenith, fuera del formato de los SDK de Parse.
+El segundo factor con llave sigue el paso de `/login/mfa`, como TOTP.
+
+:::
+
 ## Iniciar sesión con segundo factor
 
 Una cuenta puede pedir, además de la contraseña, el código de seis cifras de una app de autenticación (TOTP: Google
@@ -720,11 +914,12 @@ curl -X POST http://localhost:1337/login/mfa \
   -d '{"mfaToken":"…","code":"123456"}'
 ```
 
-La respuesta es la de `POST /login`: el usuario y su `sessionToken`.
+La respuesta es la de `POST /login`: el usuario y su `sessionToken`. Si `methods` trae `webauthn`, el segundo paso
+también vale con una llave de acceso ([Llaves de acceso](#llaves-de-acceso-passkeys)).
 
 | Caso                                                                  | Respuesta                         |
 | --------------------------------------------------------------------- | --------------------------------- |
-| Falta `mfaToken`, o faltan `code` y `recoveryCode`                    | 400, código 142                   |
+| Falta `mfaToken`, o faltan `code`, `recoveryCode` y `webauthn`        | 400, código 142                   |
 | Código erróneo o ya usado                                             | 400, código 210: reintenta        |
 | `mfaToken` caducado (5 min), ya usado o con 5 códigos erróneos        | 400, código 101: vuelve a `login` |
 | Demasiados códigos erróneos de la cuenta (10 en 15 min)               | 429                               |
@@ -827,22 +1022,25 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 
 ## Límites
 
-| Qué                                                                                                       | Qué pasa                     |
-| --------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                          |
-| `ZenithUser.verifyEmail(token)` sin correo y `ZenithUser.linkWith`                                        | Fallan en el cliente con 108 |
-| Usuarios anónimos ([Usuarios anónimos](#usuarios-anónimos)), `authData`, OAuth                            | No existen                   |
-| Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
-| La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
-| `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
-| `/account/sessions…` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.13                | 501                          |
-| `POST /account/username/check` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.14      | 501                          |
-| Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119              |
-| Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210              |
-| Segundo factor que no sea TOTP (WebAuthn, SMS)                                                            | No existe                    |
+| Qué                                                                                                       | Qué pasa                    |
+| --------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `POST /requestPasswordReset` y `POST /verificationEmailRequest` sin configurar las cuentas en el servidor | 501                         |
+| `ZenithUser.verifyEmail(token)` sin correo                                                                | Falla en el cliente con 108 |
+| Usuarios anónimos ([Usuarios anónimos](#usuarios-anónimos))                                               | No existen                  |
+| `authData` sin `engineAuth.social` (o sin `accountSocket`)                                                | 400, 252                    |
+| `authData` de un proveedor que engine-auth no tiene                                                       | 501                         |
+| Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`       |
+| La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                         |
+| `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                         |
+| `/account/sessions…` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.13                | 501                         |
+| `POST /account/username/check` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.14      | 501                         |
+| Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119             |
+| Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210             |
+| Llaves de acceso sin `engineAuth.passkeys` o con un engine-auth sin `passkeys`                            | 501                         |
+| Segundo factor por SMS                                                                                    | No existe                   |
 
-`verifyEmail(token)` con un solo argumento y `linkWith` siguen en el SDK, marcados como obsoletos, para que el código
-que ya los usa compile; fallan al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar
+`verifyEmail(token)` con un solo argumento sigue en el SDK, marcado como obsoleto, para que el código que ya lo usa
+compile; falla al momento con `COMMAND_UNAVAILABLE` (108), sin mandar ninguna petición. Para verificar
 el correo, la página del enlace llama a `ZenithUser.verifyEmail(email, token)`.
 
 Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-seguridad.md#roles).
@@ -891,10 +1089,20 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
+- El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
+  0.2.3 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
+  loopback) y un `oauth2` local que imita el perfil y los correos de GitHub. El canje de `code` (PKCE) de `oauth2` lo
+  cubre una prueba unitaria; contra engine-auth real, no.
+- `Parse.User.logInWith` y `linkWith` del SDK de Parse: las pruebas mandan las peticiones que hacen, sin el SDK. La
+  vinculación contra engine-auth real la prueban por el gestor de usuarios; el `PUT /users/<id>` por la CRUD, con un
+  gestor falso.
+- Las llaves de acceso con un navegador o una llave física: las pruebas usan un autenticador por software (ES256,
+  atestación `none`). No he probado otros algoritmos, atestaciones ni `allowedAaguids`.
 - Los usuarios anónimos con el SDK de Parse (`Parse.AnonymousUtils.logIn`): las pruebas mandan la petición que hace
-  (`POST /users` con `authData.anonymous`) sin el SDK. El rechazo de un token anónimo real lo prueba una de
-  integración contra engine-auth 0.2.1 con `anonymous.enabled`; el refresco que trae un token anónimo y la vista de
-  cuenta anónima en `/users/me` y en los flujos de cuenta, solo pruebas unitarias con un engine-auth falso.
+  (`POST /users` con `authData.anonymous`) sin el SDK. El rechazo de un token anónimo real lo probaba una de
+  integración contra engine-auth 0.2.1 con `anonymous.enabled`, que en 0.2.3 ya no existe; el refresco que trae un
+  token anónimo y la vista de cuenta anónima en `/users/me` y en los flujos de cuenta, solo pruebas unitarias con un
+  engine-auth falso.
 - `auth_core` y la fachada `auth`, contra engine-auth 0.2.0 real solo en x86_64 Linux: el verificador con las dos
   bibliotecas y solo con la fachada, y `engine/status` con y sin `mfa.totp`. El aviso de `ldap` lo cubre una prueba
   unitaria; contra un LDAP real no lo he probado, y `oidc` no lo comprueba Zenith, que no configura proveedores OIDC.
@@ -919,7 +1127,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.2.1 en el CI).
+  engine-auth (0.2.3 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 

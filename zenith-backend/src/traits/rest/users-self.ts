@@ -13,7 +13,10 @@
  *   data, so changing them here would leave the profile saying one thing and the login another. They are refused
  *   with 501 naming the route that changes them (`POST /account/password|email|username`, account-flows.ts).
  * - **Server-owned fields** (`emailVerified`, `authData`, `ACL`, roles…) are refused with 403: a user cannot verify
- *   its own e-mail, link an identity or widen who may read or write its profile.
+ *   its own e-mail, write an identity or widen who may read or write its profile.
+ * - **Except `authData` for linking**: with `engineAuth.social` on, the CRUD splits the owner's `authData` from the
+ *   write and hands it to the user manager, which links (`{<provider>: {…proof}}`) or unlinks (`{<provider>: null}`)
+ *   the identity in engine-auth (account-identities.ts). `authData` itself is never stored in `_User`.
  */
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { aclAllows, type Caller, type Doc } from "./crud.guard.ts";

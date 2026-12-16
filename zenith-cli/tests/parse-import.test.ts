@@ -10,6 +10,7 @@ import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/
 import { Binary, MongoClient } from "mongodb";
 import {
   type AccountImporter,
+  authDataIds,
   convertObject,
   convertSchema,
   databaseOf,
@@ -255,6 +256,8 @@ async function seedParse(client: MongoClient, name: string) {
       _id: "uBob000002",
       username: "bob",
       _hashed_password: "$2b$10$x",
+      // A provider linked and then unlinked: Parse leaves null.
+      _auth_data_github: null,
       _created_at: t,
       _updated_at: t,
     },
@@ -395,6 +398,8 @@ Deno.test({
         emailVerified: true,
         username: "ana",
         passwordHash: ANA_HASH,
+        // Only the provider's id, never its token.
+        authData: { facebook: { id: "1" } },
         createdAt: sent[0].createdAt,
       });
       // Bob has no e-mail and a malformed hash: the username only. The anonymous user is not sent at all.
@@ -406,6 +411,7 @@ Deno.test({
         withoutLogin: 0,
         anonymousSkipped: 1,
         bcryptImported: 1,
+        authDataSent: 1,
         warnings: [],
       });
       assertStringIncludes(summary(r), "Usuarios anónimos de Parse omitidos");
@@ -549,6 +555,7 @@ Deno.test("parse import: a Parse anonymous user is recognised by its anonymous a
     withoutLogin: 0,
     anonymousSkipped: 0,
     bcryptImported: 0,
+    authDataSent: 0,
     warnings: [],
   };
   const base = { dryRun: false, classes: [], relations: [], skipped: [], nonEmpty: [] };
@@ -576,10 +583,12 @@ Deno.test("parse import: the summary lists conflicts and engine-auth's warnings 
       withoutLogin: 2,
       anonymousSkipped: 0,
       bcryptImported: 2,
+      authDataSent: 2,
       warnings: [
         { id: "u1", reason: "bad_username", suggestion: "juan-pérez" },
         { id: "u2", reason: "bad_username" },
         { id: "u3", reason: "unsupported_hash" },
+        { id: "u4", reason: "authdata_unknown", provider: "facebook" },
       ],
     },
   });
@@ -591,4 +600,22 @@ Deno.test("parse import: the summary lists conflicts and engine-auth's warnings 
   assertStringIncludes(text, "En conflicto (username_taken: u9)");
   assertStringIncludes(text, "Aviso de engine-auth (bad_username: u1 → juan-pérez, u2)");
   assertStringIncludes(text, "Aviso de engine-auth (unsupported_hash: u3)");
+  assertStringIncludes(text, "Aviso de engine-auth (authdata_unknown: u4 (facebook))");
+  assertStringIncludes(text, "proveedores de Parse (authData) para vincular en engine-auth: 2");
+});
+
+Deno.test("parse import: authDataIds keeps each provider's id, never anonymous, null or a bad name", () => {
+  assertEquals(authDataIds(undefined), undefined);
+  assertEquals(authDataIds([]), undefined);
+  assertEquals(
+    authDataIds([
+      { k: "_auth_data_google", id: "g-1" },
+      { k: "_auth_data_github", id: 4242 },
+      { k: "_auth_data_anonymous", id: "x" },
+      { k: "_auth_data_twitter" },
+      { k: "_auth_data_apple", id: "" },
+      { k: "_auth_data_a b", id: "1" },
+    ]),
+    { google: { id: "g-1" }, github: { id: "4242" } },
+  );
 });

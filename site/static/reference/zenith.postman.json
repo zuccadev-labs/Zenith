@@ -507,6 +507,147 @@
           "response": []
         },
         {
+          "name": "Passkeys de la cuenta",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/passkeys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "passkeys"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Empieza a registrar una passkey",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/passkeys/register/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "passkeys",
+                "register",
+                "options"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Termina de registrar una passkey",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/passkeys/register/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "passkeys",
+                "register",
+                "verify"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el nombre de una passkey",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/passkeys/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "passkeys",
+                ":id"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra una passkey",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/passkeys/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "passkeys",
+                ":id"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Sesiones abiertas del usuario de la sesión",
           "request": {
             "method": "GET",
@@ -584,6 +725,33 @@
                 "account",
                 "sessions",
                 ":sid"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Proveedores de inicio de sesión vinculados a la cuenta",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/socials",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "socials"
               ]
             }
           },
@@ -770,6 +938,78 @@
           "response": []
         },
         {
+          "name": "Opciones de WebAuthn para una passkey como segundo factor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login/mfa/webauthn/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login",
+                "mfa",
+                "webauthn",
+                "options"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Inicia sesión con una passkey, sin contraseña",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login/passkey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login",
+                "passkey"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Opciones de WebAuthn para iniciar sesión con una passkey",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login/passkey/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login",
+                "passkey",
+                "options"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Cierra la sesión",
           "request": {
             "method": "POST",
@@ -815,7 +1055,7 @@
           "response": []
         },
         {
-          "name": "Registra un usuario",
+          "name": "Registra un usuario o inicia sesión con authData",
           "request": {
             "method": "POST",
             "header": [
