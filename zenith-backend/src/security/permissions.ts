@@ -28,6 +28,46 @@ export function registerPermissions(list: readonly PermissionInfo[]): void {
   for (const p of list) catalogue.set(p.name, p);
 }
 
+/** Names cloud code declared ({@link declarePermissions}); every other entry of the catalogue comes from a piece. */
+const declaredByCode = new Set<string>();
+/** A concrete permission cloud code may declare: `area:action`, no pattern. */
+const CODE_PERMISSION = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
+
+/**
+ * Cloud code declares the permissions its own functions check (`Zen.Permissions.declare`), so roles can hold them
+ * and the dashboard offers them. Only concrete names (`area:action`); a name a piece declared is refused, so code
+ * cannot redefine what a built-in permission means. Declaring a name again (a reload) replaces its description.
+ * Throws on anything invalid, before changing the catalogue.
+ */
+export function declarePermissions(list: readonly PermissionInfo[]): void {
+  if (!Array.isArray(list) || list.length > 100) {
+    throw new Error("Zen.Permissions.declare: a list of at most 100 permissions.");
+  }
+  const clean: PermissionInfo[] = [];
+  for (const p of list) {
+    const name = (p as Partial<PermissionInfo>)?.name;
+    const description = typeof p?.description === "string" ? p.description.trim() : "";
+    if (typeof name !== "string" || !CODE_PERMISSION.test(name)) {
+      throw new Error(
+        `Zen.Permissions.declare: ${JSON.stringify(name)} is not a permission (area:action).`,
+      );
+    }
+    if (!description || description.length > 200) {
+      throw new Error(
+        `Zen.Permissions.declare: ${name} needs a description of 1 to 200 characters.`,
+      );
+    }
+    if (catalogue.has(name) && !declaredByCode.has(name)) {
+      throw new Error(`Zen.Permissions.declare: ${name} is declared by a piece.`);
+    }
+    clean.push({ name, description });
+  }
+  for (const p of clean) {
+    catalogue.set(p.name, p);
+    declaredByCode.add(p.name);
+  }
+}
+
 /** Every declared permission, sorted by name. */
 export function permissionCatalogue(): PermissionInfo[] {
   return [...catalogue.values()].sort((a, b) => a.name.localeCompare(b.name));

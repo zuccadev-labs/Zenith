@@ -243,6 +243,15 @@ administración (`/admin/roles`) eligiendo permisos.
 - **Patrones.** `*` es todo, `apps:*` todos los de `apps` y `*:read` todas las lecturas.
 - **Catálogo.** Cada pieza declara los permisos que comprueba; `GET /admin/roles` los devuelve con su descripción, y
   un rol solo admite permisos declarados o patrones.
+- **Permisos propios.** Tu Cloud Code declara los que comprueban sus funciones con `Zen.Permissions.declare`, y desde
+  ese momento el panel los ofrece y un rol puede llevarlos. Solo nombres concretos (`área:acción`) que ninguna pieza
+  haya declarado:
+
+  ```ts
+  Zen.Permissions.declare([{ name: "orders:refund", description: "Reembolsar un pedido" }]);
+  ```
+
+  Declararlo no protege nada: tu función sigue comprobando que quien llama tiene el permiso.
 - **Roles base.** Se crean al arrancar si faltan, y un rol base sin permisos (creado antes de RBAC) recibe los suyos.
   Nunca se pisan los permisos que hayas editado, salvo los de `superadmin`, que siempre es `*`. Los roles base no se
   borran; los personalizados sí.

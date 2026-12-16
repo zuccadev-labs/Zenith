@@ -185,6 +185,7 @@ export type {
   ZenCloudRequest,
   ZenEffectiveLicense,
 } from "./core/cloud.ts";
+export type { PermissionInfo } from "./security/permissions.ts";
 // What Cloud Code throws to answer with a Parse error code: `throw new ZenithError(ZenithErrorCode.X, "…")`.
 export { ZenithError, ZenithErrorCode } from "./core/errors.ts";
 export { installERPPlugin } from "./plugins/erp.plugin.ts";
