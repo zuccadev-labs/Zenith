@@ -159,3 +159,32 @@ test("bad deviceId and unknown algorithm fail before any request", async () => {
   await assert.rejects(as("ana", dir, () => e2ee.createDeviceKey({ algorithm: "RSA" })), /Unsupported/);
   assert.equal(dir.calls.length, 0);
 });
+
+test("post-quantum keys: publishPostQuantumKey sends raw base64url; getPeerPostQuantumKeys returns the bytes", async () => {
+  const dir = fakeDirectory();
+  const e2ee = new ZenithE2EE({ store: new MemoryE2EEKeyStore() });
+  const xwing = crypto.getRandomValues(new Uint8Array(1216));
+  const composite = crypto.getRandomValues(new Uint8Array(1984));
+  await as("ana", dir, async () => {
+    await e2ee.publishPostQuantumKey({ publicKey: xwing, algorithm: "X-Wing", deviceId: "laptop" });
+    await e2ee.publishPostQuantumKey({ publicKey: composite, algorithm: "MLDSA65-Ed25519", deviceId: "laptop-sign" });
+    await assert.rejects(
+      () => e2ee.publishPostQuantumKey({ publicKey: new Uint8Array(1215), algorithm: "X-Wing" }),
+      /1216 bytes/,
+    );
+    await assert.rejects(() => e2ee.publishPostQuantumKey({ publicKey: xwing, algorithm: "X25519" }));
+  });
+  const sent = dir.calls.filter((c) => c.method === "POST").map((c) => c.body);
+  assert.equal(sent.length, 2);
+  assert.match(sent[0].publicKey, /^[A-Za-z0-9_-]+$/);
+  assert.equal(sent[0].algorithm, "X-Wing");
+
+  await as("ben", dir, async () => {
+    const all = await e2ee.getPeerPostQuantumKeys("ana");
+    assert.deepEqual(all.map((k) => k.algorithm).sort(), ["MLDSA65-Ed25519", "X-Wing"]);
+    const [kem] = await e2ee.getPeerPostQuantumKeys("ana", "X-Wing");
+    assert.deepEqual(kem.raw, xwing);
+    // The WebCrypto view leaves post-quantum keys out.
+    assert.equal((await e2ee.getPeerKeys("ana")).length, 0);
+  });
+});

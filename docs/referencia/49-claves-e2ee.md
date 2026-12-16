@@ -27,7 +27,7 @@ Pieza opcional: estas rutas se montan con `features.e2ee_media: true` en `zen.co
 
 **Acceso:** usuario con sesión.
 
-Cuerpo: `{ publicKey: SPKI base64 | JWK, algorithm, deviceId? }`. Sustituye la clave anterior de ese dispositivo.
+Cuerpo: `{ publicKey: SPKI base64 | JWK (o, para X-Wing y MLDSA65-Ed25519, la clave cruda en base64url sin relleno), algorithm, deviceId? }`. Sustituye la clave anterior de ese dispositivo.
 
 La especificación no describe el cuerpo.
 

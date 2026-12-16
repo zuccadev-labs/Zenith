@@ -137,8 +137,10 @@ await fetch(`${serverURL}/e2ee/keys`, {
 
 Al publicar:
 
-- `publicKey` es SPKI en base64 o una JWK pública.
-- `algorithm` es uno de `ECDH-P256`, `ECDH-P384`, `ECDSA-P256`, `ECDSA-P384`, `X25519` y `Ed25519`.
+- `publicKey` es SPKI en base64 o una JWK pública. Para los algoritmos post-cuánticos es la clave cruda en base64url
+  sin relleno.
+- `algorithm` es uno de `ECDH-P256`, `ECDH-P384`, `ECDSA-P256`, `ECDSA-P384`, `X25519`, `Ed25519`, `X-Wing` y
+  `MLDSA65-Ed25519`.
 - `deviceId` vale `default` si no lo mandas. Una clave nueva para el mismo dispositivo jubila la anterior.
 - Hay un máximo de 20 dispositivos con clave activa por usuario.
 
@@ -150,6 +152,28 @@ El SDK de cliente lo hace por ti con `ZenithE2EE`: genera el par con la privada 
 guarda la privada en IndexedDB cuando el navegador lo tiene, lee las claves de otros, rota y revoca.
 `ZenithE2EE.deriveSharedKey` saca una clave AES-GCM compartida con ECDH o X25519 y HKDF-SHA-256. Los detalles están
 en el README del SDK.
+
+### Claves post-cuánticas
+
+ECDH y X25519 no resisten a un ordenador cuántico: quien guarde hoy lo cifrado podrá descifrarlo cuando exista uno.
+Para eso el directorio acepta dos algoritmos post-cuánticos, que llegan de las features `kem` y `sign` de syncbin:
+
+| `algorithm`       | Para qué                                                              | Clave pública |
+| ----------------- | --------------------------------------------------------------------- | ------------- |
+| `X-Wing`          | Acordar la clave: X25519 y ML-KEM-768 (draft-connolly-cfrg-xwing-kem) | 1216 bytes    |
+| `MLDSA65-Ed25519` | Firmar: ML-DSA-65 y Ed25519 compuestos (RFC 10073)                    | 1984 bytes    |
+
+WebCrypto no tiene ninguno de los dos, así que el servidor no puede importarlos. Comprueba que la clave es base64url
+sin relleno y que mide exactamente esos bytes, y la guarda tal cual. Como con las demás, nunca recibe la parte
+privada.
+
+En el SDK, `publishPostQuantumKey({publicKey, algorithm, deviceId})` publica la clave que generó el WASM del motor, y
+`getPeerPostQuantumKeys(userId, algorithm?)` devuelve los bytes de las claves de otro usuario. `getPeerKeys` sigue
+devolviendo solo las que importa WebCrypto. La semilla privada se queda en el navegador, envuelta con una clave
+AES-GCM no extraíble de WebCrypto.
+
+El cifrado de los datos sigue siendo AES-GCM de 256 bits, que ya resiste: lo que cambia es cómo se acuerda la clave.
+Ese cifrado ocurre en el navegador. Si lo hiciera el servidor, vería los datos en claro.
 
 :::note
 

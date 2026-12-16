@@ -24,12 +24,32 @@ export type E2EEAlgorithm =
   | "X25519"
   | "Ed25519";
 
+/**
+ * Post-quantum algorithms the server also accepts. WebCrypto has neither yet: the keys come from syncbin's `kem` and
+ * `sign` (WASM) and travel raw, in base64url without padding.
+ * - "X-Wing": X25519 + ML-KEM-768 (draft-connolly-cfrg-xwing-kem), key agreement; 1216-byte public key.
+ * - "MLDSA65-Ed25519": the composite signature of RFC 10073; 1984-byte public key.
+ */
+export type E2EEPostQuantumAlgorithm = "X-Wing" | "MLDSA65-Ed25519";
+
+/** Public key size of each post-quantum algorithm, in bytes. */
+export const E2EE_POST_QUANTUM_KEY_BYTES: Record<E2EEPostQuantumAlgorithm, number> = {
+  "X-Wing": 1216,
+  "MLDSA65-Ed25519": 1984,
+};
+
+/** A post-quantum public key of a peer: the raw bytes, to hand to the engine's WASM. */
+export interface E2EEPeerRawKey extends E2EEPublicKey {
+  algorithm: E2EEPostQuantumAlgorithm;
+  raw: Uint8Array;
+}
+
 /** A public key as the server returns it. */
 export interface E2EEPublicKey {
   keyId: string;
   userId: string;
   deviceId: string;
-  algorithm: E2EEAlgorithm;
+  algorithm: E2EEAlgorithm | E2EEPostQuantumAlgorithm;
   /** SPKI, base64. */
   publicKey: string;
   createdAt: string;
@@ -104,6 +124,21 @@ function specOf(algorithm: string): AlgorithmSpec {
   const spec = (ALGORITHMS as Record<string, AlgorithmSpec>)[algorithm];
   if (!spec) throw new Error(`Unsupported E2EE algorithm: ${algorithm}`);
   return spec;
+}
+
+function toBase64url(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64url(s: string): Uint8Array {
+  const std = s.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(std + "=".repeat((4 - (std.length % 4)) % 4)), (c) => c.charCodeAt(0));
+}
+
+function isPostQuantum(algorithm: string): algorithm is E2EEPostQuantumAlgorithm {
+  return Object.hasOwn(E2EE_POST_QUANTUM_KEY_BYTES, algorithm);
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -302,7 +337,64 @@ export class ZenithE2EE {
     const out: E2EEPeerKey[] = [];
     for (const k of keys) {
       if (!(ALGORITHMS as Record<string, unknown>)[k.algorithm]) continue;
-      out.push({ ...k, key: await ZenithE2EE.importPublicKey(k.publicKey, k.algorithm) });
+      out.push({ ...k, key: await ZenithE2EE.importPublicKey(k.publicKey, k.algorithm as E2EEAlgorithm) });
+    }
+    return out;
+  }
+
+  /**
+   * Publishes a post-quantum public key made by the engine's WASM (syncbin `kem` or `sign`) for `deviceId`. The
+   * private part (the seed) stays with the caller: keep it wrapped with a non-extractable WebCrypto key. A new key
+   * for the same device retires the previous one, as with createDeviceKey.
+   */
+  async publishPostQuantumKey(options: {
+    publicKey: Uint8Array;
+    algorithm: E2EEPostQuantumAlgorithm;
+    deviceId?: string;
+  }): Promise<E2EEPublicKey> {
+    const deviceId = options.deviceId ?? "default";
+    if (!DEVICE_ID.test(deviceId)) {
+      throw new Error("deviceId: 1 to 64 letters, digits, '.', '_' or '-'.");
+    }
+    if (!isPostQuantum(options.algorithm)) throw new Error(`Not a post-quantum algorithm: ${options.algorithm}`);
+    const bytes = E2EE_POST_QUANTUM_KEY_BYTES[options.algorithm];
+    if (!(options.publicKey instanceof Uint8Array) || options.publicKey.length !== bytes) {
+      throw new Error(`${options.algorithm} public key: ${bytes} bytes.`);
+    }
+    return (await this.request("POST", "/e2ee/keys", {
+      publicKey: toBase64url(options.publicKey),
+      algorithm: options.algorithm,
+      deviceId,
+    })) as E2EEPublicKey;
+  }
+
+  /**
+   * The active post-quantum public keys of `userId` (all, or those of `algorithm`), newest first, as raw bytes for
+   * the engine's WASM. Keys of the wrong size are skipped.
+   */
+  async getPeerPostQuantumKeys(
+    userId: string,
+    algorithm?: E2EEPostQuantumAlgorithm,
+  ): Promise<E2EEPeerRawKey[]> {
+    let res: any;
+    try {
+      res = await this.request("GET", `/e2ee/keys/${encodeURIComponent(userId)}`);
+    } catch (e: any) {
+      if (e?.code === 101 || e?.code === 404) return [];
+      throw e;
+    }
+    const keys: E2EEPublicKey[] = Array.isArray(res?.keys) ? res.keys : [];
+    const out: E2EEPeerRawKey[] = [];
+    for (const k of keys) {
+      if (!isPostQuantum(k.algorithm) || (algorithm && k.algorithm !== algorithm)) continue;
+      let raw: Uint8Array;
+      try {
+        raw = fromBase64url(k.publicKey);
+      } catch {
+        continue;
+      }
+      if (raw.length !== E2EE_POST_QUANTUM_KEY_BYTES[k.algorithm]) continue;
+      out.push({ ...k, algorithm: k.algorithm, raw });
     }
     return out;
   }

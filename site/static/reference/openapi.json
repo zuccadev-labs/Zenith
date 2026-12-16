@@ -8723,7 +8723,7 @@
       "post": {
         "operationId": "post_e2ee_keys",
         "summary": "Publica la clave pública de un dispositivo del usuario",
-        "description": "Cuerpo: { publicKey: SPKI base64 | JWK, algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
+        "description": "Cuerpo: { publicKey: SPKI base64 | JWK (o, para X-Wing y MLDSA65-Ed25519, la clave cruda en base64url sin relleno), algorithm, deviceId? }. Sustituye la clave anterior de ese dispositivo.",
         "tags": [
           "E2EE"
         ],

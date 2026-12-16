@@ -46,9 +46,12 @@ export {
   MemoryE2EEKeyStore,
   IndexedDBE2EEKeyStore,
   E2EE_ALGORITHMS,
+  E2EE_POST_QUANTUM_KEY_BYTES,
 } from "./e2ee/ZenithE2EE.js";
 export type {
   E2EEAlgorithm,
+  E2EEPostQuantumAlgorithm,
+  E2EEPeerRawKey,
   E2EEPublicKey,
   E2EEPeerKey,
   E2EEDeviceKey,
