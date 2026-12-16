@@ -78,6 +78,30 @@ export const UserManagementTrait = createTraitDescriptor({
       return facade;
     };
 
+    /**
+     * Whether the session `sessionToken` may apply `authData` to the profile `objectId`: social sign-in on (else 252),
+     * the session's own profile (else 404), a recent sign-in when it links (`engineAuth.reauthWindowSeconds`, else
+     * 403/210), and an `authData` engine-auth would take. Changes nothing.
+     */
+    const checkAuthData = async (sessionToken: string, objectId: string, authData: unknown) => {
+      if (!identities?.socialEnabled) {
+        throw new ParseError(
+          P.UNSUPPORTED_SERVICE,
+          "This authentication method is unsupported.",
+          400,
+        );
+      }
+      const me = await current().sessionUser(sessionToken);
+      if (me.userId !== objectId) {
+        throw new ParseError(P.OBJECT_NOT_FOUND, "Object not found.", 404);
+      }
+      await identities.planAuthData(authData);
+      // Linking adds a way in: it needs a recent sign-in; unlinking does not.
+      const links = Object.values(authData as Record<string, unknown>).some((v) => v !== null);
+      if (links) await current().sessionUser(sessionToken, { recent: true });
+      return identities;
+    };
+
     const manager = {
       /** Wires engine-auth. Throws on a bad configuration so the server never starts half-secure. */
       configure: (cfg: EngineAuthConfig, opts: FacadeOptions = {}) => {
@@ -155,7 +179,14 @@ export const UserManagementTrait = createTraitDescriptor({
        */
       configureIdentities: (opts: AccountIdentitiesOptions) => {
         current();
-        identities = new AccountIdentities(opts);
+        identities = new AccountIdentities({
+          ...opts,
+          // The account e-mails (configureAccount), when on: a notice after a provider or a passkey is added.
+          notify: opts.notify ??
+            (async (userId, what) => {
+              await account?.notifyNewWayIn(userId, what);
+            }),
+        });
       },
       isIdentitiesConfigured: () => identities !== null,
       /**
@@ -165,18 +196,20 @@ export const UserManagementTrait = createTraitDescriptor({
        */
       linkAuthData: async (sessionToken: string, objectId: string, authData: unknown) => {
         try {
-          if (!identities?.socialEnabled) {
-            throw new ParseError(
-              P.UNSUPPORTED_SERVICE,
-              "This authentication method is unsupported.",
-              400,
-            );
-          }
-          const me = await current().sessionUser(sessionToken);
-          if (me.userId !== objectId) {
-            throw new ParseError(P.OBJECT_NOT_FOUND, "Object not found.", 404);
-          }
-          await identities.applyAuthData(me.userId, authData);
+          const ids = await checkAuthData(sessionToken, objectId, authData);
+          await ids.applyAuthData(objectId, authData);
+        } catch (e) {
+          if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
+          throw e;
+        }
+      },
+      /**
+       * What {@link linkAuthData} checks, without changing anything: the CRUD calls it before writing the profile, so a
+       * write whose `authData` would be refused saves nothing.
+       */
+      checkAuthData: async (sessionToken: string, objectId: string, authData: unknown) => {
+        try {
+          await checkAuthData(sessionToken, objectId, authData);
         } catch (e) {
           if (e instanceof ParseError) throw new ZenithError(e.code as never, e.message, e.status);
           throw e;

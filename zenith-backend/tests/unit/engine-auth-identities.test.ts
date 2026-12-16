@@ -7,7 +7,12 @@
  * exercised by tests/integration/engine-auth-identities.test.ts.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
-import { type AuthCrud, EngineAuthFacade, userRoutes } from "../../src/traits/auth/engine-auth.ts";
+import {
+  type AuthCrud,
+  EngineAuthFacade,
+  passedMfa,
+  userRoutes,
+} from "../../src/traits/auth/engine-auth.ts";
 import {
   AccountIdentities,
   proofOf,
@@ -70,12 +75,37 @@ function memCrud() {
 const b64u = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const jwt = (claims: Row) => `eyJhbGciOiJFUzI1NiJ9.${b64u(JSON.stringify(claims))}.sig`;
 const soon = () => Math.floor(Date.now() / 1000) + 900;
+
+// engine-auth's signing key and JWKS, for the ID tokens Zenith verifies itself (ES256).
+const idKey = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+  "sign",
+  "verify",
+]);
+const JWKS = {
+  keys: [{ ...(await crypto.subtle.exportKey("jwk", idKey.publicKey)), kid: "k1", alg: "ES256" }],
+};
+const enc = (o: Row) => b64u(JSON.stringify(o));
+async function signedIdToken(claims: Row): Promise<string> {
+  const head = `${enc({ alg: "ES256", kid: "k1", typ: "JWT" })}.${
+    enc({ iss: "https://auth.test", aud: "zenith", exp: soon(), ...claims })
+  }`;
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      idKey.privateKey,
+      new TextEncoder().encode(head),
+    ),
+  );
+  return `${head}.${b64u(String.fromCharCode(...sig))}`;
+}
+const ID_TOKEN = await signedIdToken({ sub: "u1", email: "Ana@Example.com", email_verified: true });
+
 const tokens = (amr: string[], extra: Row = {}) => ({
   access_token: jwt({ sub: "u1", exp: soon(), amr, sid: "sid-1" }),
   refresh_token: "rt-1",
   token_type: "Bearer",
   expires_in: 900,
-  id_token: jwt({ sub: "u1", email: "Ana@Example.com", email_verified: true }),
+  id_token: ID_TOKEN,
   ...extra,
 });
 
@@ -84,7 +114,7 @@ type Call = { path: string; body: Row | null; form: Row | null };
 function fakeEngine() {
   const calls: Call[] = [];
   const answers: Record<string, (body: Row | null) => Response> = {
-    "/.well-known/jwks.json": () => Response.json({ keys: [] }),
+    "/.well-known/jwks.json": () => Response.json(JWKS),
     "/api/login/social": () => Response.json({ ...tokens(["ext"]), created: true }),
     "/api/passkeys/login/options": () =>
       Response.json({ ceremony: "zrt_c", options: { challenge: "ch", allowCredentials: [] } }),
@@ -256,13 +286,145 @@ Deno.test("social: POST /users with authData signs in through /api/login/social;
   assertEquals(again.status, 200);
   assertEquals(db.tables._User.length, 1);
 
-  // GitHub (oauth2): the access token; Apple: `token` is its ID token.
+  // GitHub (oauth2): the authorization code, never an access token.
   engine.answers["/api/login/social"] = () => Response.json(tokens(["ext"]));
   socket.identities.push({ provider: "github", subject: "4242" });
-  await call("POST", "/users", { authData: { github: { id: 4242, access_token: "gho_x" } } });
+  await call("POST", "/users", {
+    authData: {
+      github: { id: 4242, code: "c-1", redirect_uri: "https://app/cb", code_verifier: "v" },
+    },
+  });
   assertEquals(
-    engine.calls.filter((c) => c.path === "/api/login/social").at(-1)!.body!.accessToken,
-    "gho_x",
+    engine.calls.filter((c) => c.path === "/api/login/social").at(-1)!.body!.code,
+    "c-1",
+  );
+  // An access token is refused for every provider, before engine-auth (it cannot tell which app a GitHub token was
+  // issued to), and a non-JWT `token` is not an ID token.
+  const n = engine.calls.length;
+  for (
+    const ad of [
+      { github: { id: "4242", access_token: "gho_x" } },
+      { google: { id: "g-1", access_token: "ya29.x" } },
+      { google: { id: "a", token: "opaque" } },
+      { google: { id: "g-1", id_token: "not-a-jwt" } },
+    ]
+  ) {
+    const r = await call("POST", "/users", { authData: ad });
+    assertEquals([r.status, r.body.code], [404, 101], JSON.stringify(ad));
+  }
+  assertEquals(engine.calls.length, n);
+});
+
+Deno.test("social: the profile is seeded only from an ID token whose signature Zenith verifies, for the same subject", async () => {
+  const { db, engine, call } = setup();
+  // A forged signature: nothing seeded.
+  const t = tokens(["ext"], {
+    id_token: jwt({ sub: "u1", email: "eve@example.com", email_verified: true }),
+  });
+  engine.answers["/api/login/social"] = () => Response.json({ ...t, created: true });
+  const r = await call("POST", "/users", { authData: googleAuthData });
+  assertEquals(r.status, 201, JSON.stringify(r.body));
+  assertEquals(db.tables._User[0].email, undefined, "nothing seeded from an unverified ID token");
+  // Another subject's ID token: nothing seeded either.
+  const other = setup();
+  const foreign = await signedIdToken({
+    sub: "u2",
+    email: "eve@example.com",
+    email_verified: true,
+  });
+  other.engine.answers["/api/login/social"] = () =>
+    Response.json({ ...tokens(["ext"], { id_token: foreign }), created: true });
+  assertEquals((await other.call("POST", "/users", { authData: googleAuthData })).status, 201);
+  assertEquals(other.db.tables._User[0].email, undefined);
+});
+
+Deno.test("errors: an engine-auth code Zenith does not map never shows engine-auth's description", async () => {
+  const { engine, call } = setup();
+  engine.answers["/api/login/social"] = () =>
+    Response.json({ error: "weird_state", error_description: "internal detail 42" }, {
+      status: 409,
+    });
+  const r = await call("POST", "/users", { authData: googleAuthData });
+  assertEquals(r.body, { code: 1, error: "The authentication service refused the request." });
+});
+
+Deno.test("passkeys: a passkey alone is a second factor only with user verification (amr hwk + user)", async () => {
+  assertEquals(passedMfa(["hwk", "user", "mfa"]), true);
+  assertEquals(passedMfa(["hwk", "mfa"]), false, "a key without user verification is one factor");
+  assertEquals(passedMfa(["pwd", "hwk", "mfa"]), true, "after a password, the key is the second");
+  assertEquals(passedMfa(["pwd", "hwk", "user", "mfa"]), true);
+  assertEquals(passedMfa(["ext", "hwk", "mfa"]), true);
+  assertEquals(passedMfa(["pwd", "otp"]), true);
+  assertEquals(passedMfa(["pwd"]), false);
+  assertEquals(passedMfa(["ext"]), false);
+  assertEquals(passedMfa(undefined), false);
+
+  const { f, db, engine, call } = setup();
+  engine.answers["/api/passkeys/login"] = () => Response.json(tokens(["hwk", "mfa"]));
+  f.setMfaPolicy(new MfaPolicy({ enabled: true, requiredUsers: ["u1"] }, async () => []));
+  const r = await call("POST", "/login/passkey", { ceremony: "zrt_c", response: { id: "c" } });
+  assertEquals([r.status, r.body.mfaSetupRequired], [200, true]);
+  assertEquals(db.tables._Session[0].mfa, false);
+});
+
+Deno.test("passkeys: account state and user verification fold into the same 101; the server's own errors do not", async () => {
+  const { engine, call } = setup();
+  const answer = (status: number, error: string) => () =>
+    Response.json({ error, error_description: `about ${error}` }, { status });
+  for (
+    const [st, error] of [[401, "uv_required"], [403, "account_locked"], [400, "something_new"], [
+      409,
+      "x",
+    ]] as const
+  ) {
+    engine.answers["/api/passkeys/login"] = answer(st, error);
+    const r = await call("POST", "/login/passkey", { ceremony: "zrt_c", response: { id: "c" } });
+    assertEquals(
+      [r.status, r.body],
+      [404, { code: 101, error: "The passkey was not accepted." }],
+      error,
+    );
+  }
+  engine.answers["/api/passkeys/login"] = answer(429, "rate_limited");
+  assertEquals((await call("POST", "/login/passkey", { ceremony: "c", response: {} })).status, 429);
+  engine.answers["/api/passkeys/login"] = answer(500, "boom");
+  assertEquals((await call("POST", "/login/passkey", { ceremony: "c", response: {} })).status, 502);
+});
+
+Deno.test("reauth: registering a passkey needs a recent sign-in; a handoff keeps its parent's moment", async () => {
+  const { db, socket, call } = setup();
+  const { body: { sessionToken } } = await call("POST", "/login/passkey", {
+    ceremony: "zrt_c",
+    response: { id: "c" },
+  });
+  assert(typeof db.tables._Session[0].authAt === "number");
+  assertEquals(
+    (await call("POST", "/account/passkeys/register/options", {}, sessionToken)).status,
+    200,
+  );
+  db.tables._Session[0].authAt = Date.now() - 601_000;
+  for (
+    const [p, b] of [
+      ["/account/passkeys/register/options", {}],
+      ["/account/passkeys/register/verify", { ceremony: "zrt_r", response: { id: "n" } }],
+    ] as const
+  ) {
+    const r = await call("POST", p, b, sessionToken);
+    assertEquals([r.status, r.body.code, r.body.reason], [403, 210, "reauth_required"], p);
+  }
+  // Reading and deleting do not need it.
+  assertEquals((await call("GET", "/account/passkeys", undefined, sessionToken)).status, 200);
+  assertEquals(socket.calls.filter((c) => c.op === "passkeyRegisterOptions").length, 1);
+  // A session from before authAt existed is never recent.
+  delete db.tables._Session[0].authAt;
+  assertEquals(
+    (await call("POST", "/account/passkeys/register/options", {}, sessionToken)).status,
+    403,
+  );
+  assertThrows(
+    () => new EngineAuthFacade({ ...cfg, reauthWindowSeconds: 5 }, memCrud().crud),
+    Error,
+    "reauthWindowSeconds",
   );
 });
 
@@ -555,7 +717,10 @@ Deno.test("social: GET /account/socials lists the caller's identities with Parse
 
 // ─── PUT /users/:objectId with authData, through the CRUD ────────────────────
 
-function crudSetup(linkAuthData?: (t: string, id: string, a: unknown) => Promise<void>) {
+function crudSetup(
+  linkAuthData?: (t: string, id: string, a: unknown) => Promise<void>,
+  checkAuthData?: (t: string, id: string, a: unknown) => Promise<void>,
+) {
   const db = queryDb({
     _User: [
       { objectId: "u1", username: "ana", nickname: "a", authData: { google: { id: "old" } } },
@@ -563,7 +728,9 @@ function crudSetup(linkAuthData?: (t: string, id: string, a: unknown) => Promise
     ],
   });
   const traits: Row = { db, schema: schemaOf({}), cloud: cloudStub() };
-  if (linkAuthData) traits["user-manager"] = { linkAuthData };
+  if (linkAuthData) {
+    traits["user-manager"] = { linkAuthData, ...(checkAuthData ? { checkAuthData } : {}) };
+  }
   const caps = (RestCrudTrait as any).create({ traits });
   const router = new ZenithRouter();
   for (const r of caps["crud-routes"]) router.on(r.method, r.path, r.handler, r.access, r.scope);
@@ -606,16 +773,41 @@ Deno.test("own _User: authData links or unlinks through the user manager, never 
   // Somebody else's profile: 404 before anything is linked.
   assertEquals((await call(userCtx("u1"), "PUT", "/users/u2", { authData: link })).status, 404);
   assertEquals(seen.length, 1);
-  // The same authData the profile has (an SDK resending it) changes nothing.
+  // The value the profile happens to hold is not a reason to skip: Zenith never stores authData, so it is a request.
   await call(userCtx("u1"), "PUT", "/users/u1", { authData: { google: { id: "old" } } });
-  assertEquals(seen.length, 1);
+  assertEquals(seen.length, 2);
   // Another protected field in the same write: refused before linking.
   const mixed = await call(userCtx("u1"), "PUT", "/users/u1", {
     authData: link,
     emailVerified: true,
   });
   assertEquals([mixed.status, mixed.body.code], [403, 119]);
-  assertEquals(seen.length, 1);
+  assertEquals(seen.length, 2);
+});
+
+Deno.test("own _User: the link runs after beforeSave and the write; a refused check saves nothing", async () => {
+  const order: string[] = [];
+  let checkFails = false;
+  const { db, call } = crudSetup(async () => {
+    order.push(`link:${db.rows._User[0].nickname}`);
+  }, async () => {
+    order.push("check");
+    if (checkFails) throw new ZenithError(210 as never, "Sign in again", 403);
+  });
+  const r = await call(userCtx("u1"), "PUT", "/users/u1", {
+    authData: googleAuthData,
+    nickname: "z",
+  });
+  assertEquals(r.status, 200, JSON.stringify(r.body));
+  assertEquals(order, ["check", "link:z"], "checked first, linked once the profile is written");
+  checkFails = true;
+  const refused = await call(userCtx("u1"), "PUT", "/users/u1", {
+    authData: googleAuthData,
+    nickname: "y",
+  });
+  assertEquals([refused.status, refused.body.code], [403, 210]);
+  assertEquals(db.rows._User[0].nickname, "z", "nothing saved");
+  assertEquals(order.length, 3);
 });
 
 Deno.test("own _User: a refusal of the user manager keeps its Parse code; without one authData stays 119", async () => {
@@ -632,26 +824,46 @@ Deno.test("own _User: a refusal of the user manager keeps its Parse code; withou
 Deno.test("user manager: linking needs the owner's Parse session; unlinking sends null; ids are checked", async () => {
   const { f, socket, call } = setup();
   const { body: { sessionToken } } = await call("POST", "/users", { authData: googleAuthData });
+  const notices: string[] = [];
   const ids = new AccountIdentities({
     api: socket.api,
     capabilities: new EngineCapabilities(socket.api, 0),
     social: ["google", "github"],
+    passkeys: true,
+    notify: async (userId, what) => void notices.push(`${userId}: ${what}`),
     log: () => {},
   });
-  await ids.applyAuthData("u1", { github: { id: "4242", access_token: "gho_x" }, google: null });
+  const gh = { code: "c-1", redirect_uri: "https://app/cb" };
+  await ids.applyAuthData("u1", { github: { id: "4242", ...gh }, google: null });
   assertEquals(socket.calls.slice(-2).map((c) => [c.op, c.p]), [
-    ["linkSocial", { userId: "u1", provider: "github", accessToken: "gho_x" }],
+    ["linkSocial", {
+      userId: "u1",
+      provider: "github",
+      code: "c-1",
+      redirectUri: "https://app/cb",
+    }],
     ["unlinkSocial", { userId: "u1", provider: "google" }],
   ]);
-  // engine-auth linked another subject than the client said: undone and refused.
+  assertEquals(notices, ["u1: el inicio de sesión con github"], "a new link is notified");
+  // engine-auth linked another subject than the client said: undone (this request made it) and refused.
   let err: unknown;
   try {
-    await ids.applyAuthData("u1", { github: { id: "1", access_token: "gho_x" } });
+    await ids.applyAuthData("u1", { github: { id: "1", ...gh } });
   } catch (e) {
     err = e;
   }
   assertEquals((err as { code: number }).code, 101);
   assertEquals(socket.calls.at(-1)!.op, "unlinkSocial");
+  // The same, with GitHub 4242 already linked before: refused, and the existing link stays.
+  socket.identities.push({ provider: "github", subject: "4242" });
+  const before = socket.calls.length;
+  await ids.applyAuthData("u1", { github: { id: "1", ...gh } }).catch((e) => err = e);
+  assertEquals((err as { code: number }).code, 101);
+  assertEquals(socket.calls.slice(before).map((c) => c.op), ["socials", "linkSocial"]);
+  assertEquals(notices.length, 1, "an identity linked before is not notified again");
+  // A registered passkey is notified too.
+  await ids.registerVerify("u1", { ceremony: "zrt_r", response: { id: "n" }, name: "Mac" });
+  assertEquals(notices.at(-1), "u1: una llave de acceso (Mac)");
   for (
     const [code, parse] of [["identity_taken", 208], ["already_linked", 208], [
       "last_factor",
@@ -660,7 +872,7 @@ Deno.test("user manager: linking needs the owner's Parse session; unlinking send
   ) {
     socket.refusals.linkSocial = new AccountApiError(code, code);
     try {
-      await ids.applyAuthData("u1", { github: { access_token: "t" } });
+      await ids.applyAuthData("u1", { github: { code: "c" } });
       throw new Error("not refused");
     } catch (e) {
       assertEquals((e as { code: number }).code, parse, code);
@@ -709,19 +921,34 @@ Deno.test("identities: configuration and capabilities are checked; boot warns ab
   assert(warned.some((w) => w.includes('"github"')));
 
   // The proof of each Parse provider shape.
-  assertEquals(proofOf("google", { id: "1", id_token: "eyJ.a.b", nonce: "n" }), {
+  assertEquals(proofOf("google", { id: "1", id_token: "eyJ.a.b", nonce: "n" }, "oidc"), {
     proof: { idToken: "eyJ.a.b", nonce: "n" },
     id: "1",
   });
-  assertEquals(proofOf("apple", { id: "1", token: "eyJ.a.b" }).proof, { idToken: "eyJ.a.b" });
-  assertEquals(proofOf("github", { id: 7, access_token: "gho" }), {
-    proof: { accessToken: "gho" },
+  assertEquals(proofOf("apple", { id: "1", token: "eyJ.a.b" }, "oidc").proof, {
+    idToken: "eyJ.a.b",
+  });
+  assertEquals(proofOf("github", { id: 7, code: "c" }, "oauth2"), {
+    proof: { code: "c" },
     id: "7",
   });
   assertEquals(
     proofOf("x", { code: "c", redirect_uri: "https://a/cb", code_verifier: "v" }).proof,
     { code: "c", redirectUri: "https://a/cb", codeVerifier: "v" },
   );
+  // Never an access token, never a non-JWT token; an oauth2 provider takes no ID token.
+  for (
+    const [p, d, t] of [
+      ["github", { access_token: "gho" }, "oauth2"],
+      ["github", { accessToken: "gho" }, undefined],
+      ["google", { access_token: "ya29" }, "oidc"],
+      ["apple", { token: "opaque" }, "oidc"],
+      ["google", { id_token: "a.b" }, "oidc"],
+      ["github", { id_token: "eyJ.a.b" }, "oauth2"],
+    ] as const
+  ) {
+    assertThrows(() => proofOf(p, d, t), Error, undefined, JSON.stringify(d));
+  }
   assertThrows(() => proofOf("x", { id_token: "a".repeat(20_000) }));
 });
 
@@ -746,7 +973,29 @@ Deno.test("capabilities: engine/status is cached and a failure keeps the last an
   fail = true;
   assertEquals((await caps.status())?.capabilities, ["1"], "kept while engine-auth is down");
   fail = false;
+  now = 66_001; // past the 5 s of remembered failure
   assertEquals((await caps.status())?.capabilities, ["2"]);
   const none = new EngineCapabilities({ engineStatus: () => Promise.reject(new Error("x")) });
   assertEquals(await none.status(), null);
+  // A failure is remembered for 5 s: engine-auth is not asked on every request while it is down.
+  let asked = 0;
+  let t = 0;
+  const down = new EngineCapabilities(
+    {
+      engineStatus: () => {
+        asked++;
+        return Promise.reject(new Error("down"));
+      },
+    },
+    60_000,
+    () => t,
+  );
+  await down.status();
+  await down.status();
+  t = 4_999;
+  await down.status();
+  assertEquals(asked, 1);
+  t = 5_000;
+  await down.status();
+  assertEquals(asked, 2);
 });

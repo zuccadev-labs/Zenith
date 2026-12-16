@@ -132,6 +132,12 @@ export interface EngineAuthConfig {
    * engine-auth with its `webauthn` block (0.2.1+); off by default.
    */
   readonly passkeys?: boolean;
+  /**
+   * How recent a sign-in must be (seconds) for changes to the account's ways in: linking a provider (`PUT /users/:id`
+   * with `authData`) and registering a passkey. An older session answers 403 (code 210, `reason: "reauth_required"`):
+   * sign in again. 60 to 86400; default 600.
+   */
+  readonly reauthWindowSeconds?: number;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -221,6 +227,50 @@ export interface MfaRequirement {
 
 /** `amr` values that mean a second factor was checked (RFC 8176; engine-auth adds `otp` and `mfa`; a passkey `mfa`). */
 const MFA_AMR = new Set(["otp", "mfa"]);
+/** `amr` values of a hardware key alone: the key itself (`hwk`, `swk`), user verification (`user`) and `mfa`. */
+const KEY_ONLY_AMR = new Set(["hwk", "swk", "user", "mfa"]);
+
+/**
+ * Whether an engine-auth `amr` means two factors. A passkey alone (only `hwk`, `user`, `mfa`) counts only with user
+ * verification (`user`: a PIN or biometric unlocked the key); with another factor (`pwd`, `ext`…) the key is the
+ * second one, verified or not.
+ */
+export function passedMfa(amr: unknown): boolean {
+  if (!Array.isArray(amr)) return false;
+  const a = amr.map(String);
+  if (!a.some((x) => MFA_AMR.has(x))) return false;
+  if (a.includes("otp")) return true;
+  const keyOnly = a.every((x) => KEY_ONLY_AMR.has(x));
+  return !keyOnly || (a.includes("hwk") || a.includes("swk")) && a.includes("user");
+}
+
+/**
+ * The answer to a change of the account's ways in from a session whose sign-in is older than
+ * `engineAuth.reauthWindowSeconds`: 403, code 210 (`MFA_REQUIRED`, the step-up of the MFA policy), with
+ * `reason: "reauth_required"`. The client signs in again and retries with the new session.
+ */
+export function reauthRequired(): ParseError {
+  const e = new ParseError(
+    P.MFA_REQUIRED,
+    "Sign in again to confirm it is you: this change needs a recent sign-in.",
+    403,
+  );
+  e.extra = { reason: "reauth_required" };
+  return e;
+}
+
+/** The JWS algorithms of engine-auth's ID tokens Zenith verifies itself (WebCrypto). */
+const ID_TOKEN_ALGS: Record<
+  string,
+  { imp: EcKeyImportParams | RsaHashedImportParams | Algorithm; ver: EcdsaParams | Algorithm }
+> = {
+  ES256: { imp: { name: "ECDSA", namedCurve: "P-256" }, ver: { name: "ECDSA", hash: "SHA-256" } },
+  RS256: {
+    imp: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    ver: { name: "RSASSA-PKCS1-v1_5" },
+  },
+  EdDSA: { imp: { name: "Ed25519" }, ver: { name: "Ed25519" } },
+};
 
 /** The answer to a session limited to the micro-app `app` (session-scope.ts) outside that app: 403, code 119. */
 export function scopedSessionRefusal(app: string): ParseError {
@@ -397,10 +447,13 @@ function fromEngine(
         msg,
         400,
       );
+    // A code Zenith does not map: never engine-auth's own description, which may say more than a client should see.
     default:
       return new ParseError(
         P.INTERNAL_SERVER_ERROR,
-        status >= 500 ? "The authentication service failed." : msg,
+        status >= 500
+          ? "The authentication service failed."
+          : "The authentication service refused the request.",
         status >= 500 ? 502 : 400,
       );
   }
@@ -466,14 +519,17 @@ function mfaTokenOf(body: Record<string, unknown>): string {
   return mfaToken;
 }
 
-/** engine-auth refusals of a passkey sign-in that all get one answer: no account is ever told apart. */
-const PASSKEY_REFUSALS = new Set([
-  "invalid_credentials",
-  "unknown_credential",
-  "credential_mismatch",
-  "account_disabled",
-  "unauthorized",
-  "bad_args",
+/**
+ * engine-auth answers of a passkey sign-in that keep their own meaning; every other refusal (the passkey, its
+ * signature, user verification, the account's state…) gets one answer, so no account is ever told apart.
+ */
+const PASSKEY_KEPT = new Set([
+  "ceremony_expired",
+  "rate_limited",
+  "slow_down",
+  "passwordless_disabled",
+  "passkeys_unavailable",
+  "webauthn_unavailable",
 ]);
 
 /** What a refused passkey sign-in answers, whatever the reason: 101, as a wrong password. */
@@ -601,6 +657,8 @@ type SessionDoc = {
   /** The last engine-auth access token, sealed like `refresh`: Zenith presents it to engine-auth's `/api/mfa`. */
   access?: string;
   createdWith: { action: string; authProvider: string };
+  /** When the user last proved who they are for this session (ms): its sign-in, or the parent's for a handoff. */
+  authAt?: number;
 };
 
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
@@ -608,7 +666,10 @@ type Tokens = { access_token: string; refresh_token: string; expires_in: number 
 export class EngineAuthFacade {
   readonly #cfg:
     & Required<
-      Pick<EngineAuthConfig, "issuer" | "clientId" | "audience" | "provider" | "sessionLength">
+      Pick<
+        EngineAuthConfig,
+        "issuer" | "clientId" | "audience" | "provider" | "sessionLength" | "reauthWindowSeconds"
+      >
     >
     & { url: string };
   readonly #db: AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
@@ -653,7 +714,12 @@ export class EngineAuthFacade {
       audience: cfg.audience,
       provider: cfg.provider ?? "local",
       sessionLength: cfg.sessionLength ?? 90 * 86_400,
+      reauthWindowSeconds: cfg.reauthWindowSeconds ?? 600,
     };
+    const w = this.#cfg.reauthWindowSeconds;
+    if (!Number.isInteger(w) || w < 60 || w > 86_400) {
+      throw new Error("engineAuth.reauthWindowSeconds must be an integer from 60 to 86400");
+    }
     this.#db = db as AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
     this.#fetch = opts.fetch ?? fetch;
     // Lazy: before, the constructor opened libzutool_auth, so configuring engine-auth without the library
@@ -803,8 +869,11 @@ export class EngineAuthFacade {
       { clientId: this.#cfg.clientId, audience: [this.#cfg.audience], provider, ...proof },
       ip,
     );
-    // The e-mail engine-auth vouches for, from its own ID token: the seed of a profile seen for the first time.
-    const c = typeof t.id_token === "string" ? this.#claims(t.id_token) : {};
+    // The e-mail engine-auth vouches for, from its own ID token once its signature, issuer and audience (this client)
+    // are verified, and only for the subject of the access token: the seed of a profile seen for the first time.
+    const c = typeof t.id_token === "string"
+      ? await this.#verifiedIdClaims(t.id_token, t.access_token)
+      : {};
     const email = typeof c.email === "string" && c.email ? c.email.toLowerCase() : "";
     const seed = email ? { email, username: email, emailVerified: c.email_verified === true } : {};
     const user = await this.#completeLogin(t, seed, ip, installationId, {
@@ -838,7 +907,12 @@ export class EngineAuthFacade {
         response: a.response,
       }, ip);
     } catch (e) {
-      if (e instanceof ParseError && e.engineError && PASSKEY_REFUSALS.has(e.engineError)) {
+      // engine-auth refused (4xx): one answer, unless it is about the ceremony or the server. Unreachable (503) and
+      // engine-auth failures (5xx) keep theirs.
+      if (
+        e instanceof ParseError && e.status < 500 &&
+        !(e.engineError && PASSKEY_KEPT.has(e.engineError))
+      ) {
         throw passkeyRefusal();
       }
       throw e;
@@ -995,7 +1069,10 @@ export class EngineAuthFacade {
    * The signed-in user behind a session handle, and its engine-auth session id: account changes need a Parse
    * session (a bearer token from another service does not change a password).
    */
-  async sessionUser(token: string): Promise<{ userId: string; sid?: string }> {
+  async sessionUser(
+    token: string,
+    opts: { recent?: boolean } = {},
+  ): Promise<{ userId: string; sid?: string }> {
     if (!HANDLE.test(token)) {
       throw new ParseError(P.INVALID_SESSION_TOKEN, "Invalid session token.", 400);
     }
@@ -1005,6 +1082,12 @@ export class EngineAuthFacade {
     // too, since these routes read the token themselves.
     if (id.app) throw scopedSessionRefusal(id.app);
     const doc = await this.#session(await sha256(token));
+    // A new way into the account (a provider, a passkey) needs a recent sign-in, not just a live session: a stolen
+    // session must not be able to add its own way in.
+    if (opts.recent) {
+      const at = typeof doc?.authAt === "number" ? doc.authAt : 0;
+      if (Date.now() - at > this.#cfg.reauthWindowSeconds * 1000) throw reauthRequired();
+    }
     return { userId: id.sub, ...(doc?.sid ? { sid: doc.sid } : {}) };
   }
 
@@ -1192,8 +1275,7 @@ export class EngineAuthFacade {
 
   /** Whether engine-auth's access token says its sign-in passed a second factor (`amr`). */
   #passedMfa(token: string): boolean {
-    const amr = this.#claims(token).amr;
-    return Array.isArray(amr) && amr.some((x) => MFA_AMR.has(String(x)));
+    return passedMfa(this.#claims(token).amr);
   }
 
   /**
@@ -1285,6 +1367,10 @@ export class EngineAuthFacade {
       // engine-auth marks a handoff `amr: ["handoff"]`: the second factor is the parent session's, as Zenith saw it.
       const parent = parentHash ? await this.#session(parentHash) : null;
       const mfa = parent?.sub === id.sub && parent.mfa === true;
+      // Nobody signed in for a handoff: the moment of proof is the parent's (a session without one is never recent).
+      const authAt = parent?.sub === id.sub && typeof parent.authAt === "number"
+        ? parent.authAt
+        : 0;
       const sessionToken = await this.#createSession(
         id,
         tokens,
@@ -1292,6 +1378,8 @@ export class EngineAuthFacade {
         installationId,
         app,
         mfa,
+        undefined,
+        authAt,
       );
       return { ...this.#public(profile), sessionToken, ...(app ? { sessionApp: app } : {}) };
     } catch (e) {
@@ -1339,6 +1427,7 @@ export class EngineAuthFacade {
     app?: string,
     mfa = false,
     authProvider?: string,
+    authAt = Date.now(),
   ): Promise<string> {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
@@ -1363,6 +1452,7 @@ export class EngineAuthFacade {
       },
       restricted: !!app,
       mfa,
+      authAt,
       ...(installationId ? { installationId } : {}),
       ...(app ? { app } : {}),
     });
@@ -1511,6 +1601,40 @@ export class EngineAuthFacade {
       );
     }
     return id;
+  }
+
+  /**
+   * The claims of engine-auth's ID token `idToken` once verified here (`auth.verify` takes access tokens only): its
+   * signature against engine-auth's JWKS (by `kid`; ES256, RS256 or EdDSA), `iss`, `aud` (this client), `exp`, and a
+   * `sub` equal to the access token's. `{}` otherwise: nothing is seeded from an ID token Zenith cannot verify.
+   */
+  async #verifiedIdClaims(idToken: string, accessToken: string): Promise<Record<string, unknown>> {
+    try {
+      const [h, p, sig] = idToken.split(".");
+      if (!h || !p || !sig) return {};
+      const header = JSON.parse(new TextDecoder().decode(unb64u(h))) as {
+        alg?: string;
+        kid?: string;
+      };
+      const keys = (this.#jwks?.keys ?? []) as (JsonWebKey & { kid?: string })[];
+      const jwk = keys.find((k) => k.kid === header.kid);
+      const alg = header.alg ? ID_TOKEN_ALGS[header.alg] : undefined;
+      if (!jwk || !alg) return {};
+      const { alg: _a, key_ops: _k, use: _u, ...bare } = jwk as Record<string, unknown>;
+      const key = await crypto.subtle.importKey("jwk", bare as JsonWebKey, alg.imp, false, [
+        "verify",
+      ]);
+      const signed = new TextEncoder().encode(`${h}.${p}`);
+      if (!(await crypto.subtle.verify(alg.ver, key, unb64u(sig), signed))) return {};
+      const c = this.#claims(idToken);
+      const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
+      const fresh = typeof c.exp === "number" && c.exp * 1000 > Date.now();
+      if (c.iss !== this.#cfg.issuer || !aud.includes(this.#cfg.clientId) || !fresh) return {};
+      return c.sub !== undefined && c.sub === this.#claims(accessToken).sub ? c : {};
+    } catch (e) {
+      this.#log(`engine-auth's ID token could not be verified: ${(e as Error)?.message ?? e}`);
+      return {};
+    }
   }
 
   /** Identity, or the refusal code. */
@@ -2109,7 +2233,7 @@ export function userRoutes(
       _openapi: {
         summary: "Inicia sesión con una passkey, sin contraseña",
         description:
-          "{ceremony, response}: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor. Una passkey que no vale responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.",
+          "{ceremony, response}: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor si hubo verificación de usuario (amr con hwk y user). Una passkey que no vale (también sin verificación de usuario) responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.",
         tags: ["User Management"],
       },
       handler: withIdentities(identities, async (ids, req, ctx) => {
@@ -2440,11 +2564,11 @@ export function userRoutes(
       _openapi: {
         summary: "Empieza a registrar una passkey",
         description:
-          "Responde {ceremony, options}: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Sin engineAuth.passkeys, 501.",
+          "Responde {ceremony, options}: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Pide un inicio de sesión reciente (engineAuth.reauthWindowSeconds, 600 s por defecto): si no, 403 (210) con reason: reauth_required. Sin engineAuth.passkeys, 501.",
         tags: ["User Management"],
       },
       handler: withIdentities(identities, async (ids, req, ctx) => {
-        const me = await facade().sessionUser(tokenOf(req, ctx));
+        const me = await facade().sessionUser(tokenOf(req, ctx), { recent: true });
         return json(await ids.registerOptions(me.userId));
       }),
     },
@@ -2455,11 +2579,11 @@ export function userRoutes(
       _openapi: {
         summary: "Termina de registrar una passkey",
         description:
-          "{ceremony, response, name?}: response es el toJSON() de la credencial creada. Responde {passkey}. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired.",
+          "{ceremony, response, name?}: response es el toJSON() de la credencial creada. Responde {passkey}. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired. Pide un inicio de sesión reciente, como las opciones, y avisa por correo a la cuenta si los correos de cuenta están encendidos.",
         tags: ["User Management"],
       },
       handler: withIdentities(identities, async (ids, req, ctx) => {
-        const me = await facade().sessionUser(tokenOf(req, ctx));
+        const me = await facade().sessionUser(tokenOf(req, ctx), { recent: true });
         return json(await ids.registerVerify(me.userId, await readJson(req)));
       }),
     },

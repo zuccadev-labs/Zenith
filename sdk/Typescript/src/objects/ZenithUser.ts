@@ -188,7 +188,8 @@ export class ZenithUser extends ZenithObject {
   /**
    * Signs in, or signs up, with a provider the server takes (Parse's `logInWith`): `POST /users` with
    * `authData: {[provider]: authData}`. `authData` is the provider's proof, as Parse names it: Google
-   * `{id, id_token, nonce}`, Apple `{id, token, nonce}`, GitHub `{id, access_token}`. The server checks it with the
+   * `{id, id_token, nonce}`, Apple `{id, token, nonce}`, GitHub `{id, code, redirect_uri, code_verifier}` (the OAuth
+   * authorization code; access tokens are refused). The server checks it with the
    * provider (through engine-auth) and returns the user; `created` is `true` for a new account. An account with
    * two-factor sign-in throws {@link ZenithMfaRequiredError}, finished with {@link ZenithUser.logInWithMfa}.
    * A provider the server does not take is code 252; a proof the provider refuses, code 101.
@@ -268,7 +269,11 @@ export class ZenithUser extends ZenithObject {
     return Array.isArray(res?.results) ? res.results : [];
   }
 
-  /** Options to add a passkey to the signed-in user (`POST /account/passkeys/register/options`). */
+  /**
+   * Options to add a passkey to the signed-in user (`POST /account/passkeys/register/options`). Like
+   * {@link ZenithUser.registerPasskey}, it needs a recent sign-in: an older session gets code 210 with
+   * `reason: "reauth_required"`.
+   */
   public static async passkeyRegisterOptions(): Promise<ZenithPasskeyOptions> {
     return await RESTController.request("POST", "/account/passkeys/register/options", {});
   }
@@ -614,7 +619,9 @@ export class ZenithUser extends ZenithObject {
   /**
    * Links a provider to the signed-in user (Parse's `linkWith`): `PUT /users/<id>` with
    * `authData: {[provider]: authData}`, the same proof {@link ZenithUser.logInWith} takes. The user can then sign in
-   * with it. An identity already linked to another account is code 208. Returns the current user.
+   * with it. An identity already linked to another account is code 208. It needs a recent sign-in (10 minutes by
+   * default): an older session gets code 210 with `reason: "reauth_required"`; sign in again and retry. Returns the
+   * current user.
    */
   public static async linkWith(provider: string, authData: Record<string, any>): Promise<ZenithUser> {
     return await ZenithUser._writeAuthData(provider, authData);

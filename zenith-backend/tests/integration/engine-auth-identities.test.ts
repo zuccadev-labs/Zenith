@@ -127,9 +127,21 @@ async function oidcProvider() {
   return { issuer, sign, close: () => server.shutdown() };
 }
 
-/** An oauth2 provider on loopback (GitHub's shape): one good access token, a profile and its e-mails. */
+/**
+ * An oauth2 provider on loopback (GitHub's shape): its token endpoint trades the code `good-code` for the access token
+ * `gho_good`, which reads a profile and its e-mails. `tokenRequests` keeps what engine-auth sent to the token endpoint.
+ */
 function oauth2Provider() {
-  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, (req) => {
+  const tokenRequests: Record<string, string>[] = [];
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
+    if (new URL(req.url).pathname === "/token") {
+      const form = Object.fromEntries(new URLSearchParams(await req.text()));
+      tokenRequests.push(form);
+      if (form.code !== "good-code") {
+        return Response.json({ error: "bad_verification_code" }, { status: 400 });
+      }
+      return Response.json({ access_token: "gho_good", token_type: "bearer", scope: "read:user" });
+    }
     if (req.headers.get("authorization") !== "Bearer gho_good") {
       return new Response("bad credentials", { status: 401 });
     }
@@ -140,7 +152,11 @@ function oauth2Provider() {
     }
     return new Response("not found", { status: 404 });
   });
-  return { url: `http://127.0.0.1:${server.addr.port}`, close: () => server.shutdown() };
+  return {
+    url: `http://127.0.0.1:${server.addr.port}`,
+    tokenRequests,
+    close: () => server.shutdown(),
+  };
 }
 
 /** engine-auth with the two providers, `webauthn` and TOTP, and its account socket. */
@@ -193,6 +209,7 @@ async function lab() {
   return {
     ea,
     google,
+    github,
     stop: async () => {
       await ea.stop();
       await google.close();
@@ -230,6 +247,18 @@ function zenith(ea: EngineAuth, db: AuthCrud, extra: Record<string, unknown> = {
     passkeys: true,
     ...extra,
   });
+  // Account e-mails on, left in `mails`: the notice of a new way in.
+  const mails: { to: string; subject: string; text: string }[] = [];
+  um.configureAccount({
+    api: new AccountSocketClient(ea.socket!),
+    mail: {
+      sendMail: async (m: { to: string; subject: string; text: string }) => void mails.push(m),
+      sendPasswordResetEmail: async () => {},
+      sendVerificationEmail: async () => {},
+    },
+    links: { resetPassword: "https://x/r?t={token}", verifyEmail: "https://x/v?t={token}" },
+    appName: "test",
+  });
   um.configureIdentities({
     api: new AccountSocketClient(ea.socket!),
     capabilities: new EngineCapabilities(new AccountSocketClient(ea.socket!, 2_000)),
@@ -263,7 +292,7 @@ function zenith(ea: EngineAuth, db: AuthCrud, extra: Record<string, unknown> = {
     const r = await handle(req);
     return { status: r.status, body: await r.json().catch(() => null) };
   };
-  return { call, um };
+  return { call, um, mails };
 }
 
 /** RFC 6238 (SHA-1, 30 s, 6 digits) for `step` time steps from now. */
@@ -330,6 +359,11 @@ Deno.test({
       });
       assertEquals(rv.status, 200, JSON.stringify(rv.body));
       assertEquals(rv.body.passkey.name, "Portátil");
+      // The account e-mail is told a new way in was added.
+      assertEquals(z.mails.map((m) => [m.to, m.subject]), [[
+        "pia@example.test",
+        "test: Nueva forma de entrar en tu cuenta",
+      ]]);
       assertEquals(rv.body.passkey.credentialId, created.id);
       const again = await z.call("POST", "/account/passkeys/register/verify", {
         token,
@@ -375,6 +409,20 @@ Deno.test({
         body: { ceremony: o1.body.ceremony, response: await va.get(o1.body.options) },
       });
       assertEquals([spent.status, spent.body.reason], [400, "ceremony_expired"]);
+
+      // Without user verification (the key touched, not unlocked) engine-auth refuses a passwordless sign-in
+      // (`uv_required`): the same 101 as any refused passkey.
+      const oNoUv = await z.call("POST", "/login/passkey/options", { body: {} });
+      const noUv = await z.call("POST", "/login/passkey", {
+        body: {
+          ceremony: oNoUv.body.ceremony,
+          response: await va.get(oNoUv.body.options, { uv: false }),
+        },
+      });
+      assertEquals([noUv.status, noUv.body], [404, {
+        code: 101,
+        error: "The passkey was not accepted.",
+      }]);
 
       // A forged signature and a passkey nobody registered get the same answer.
       const o3 = await z.call("POST", "/login/passkey/options", { body: {} });
@@ -424,6 +472,43 @@ Deno.test({
       const mfaSession = [...db.cols.get("_Session")!.values()].at(-1)!;
       const amr = await amrOf(api, userId, mfaSession.sid);
       for (const a of ["pwd", "hwk", "mfa"]) assert(amr.includes(a), JSON.stringify(amr));
+      // The passkey as the second factor without user verification: engine-auth takes it ("preferred") after the
+      // password, without `user`; a password and a key are still two factors.
+      const first2 = await z.call("POST", "/login", {
+        body: { username: "pia@example.test", password: PASSWORD },
+      });
+      const mo2 = await z.call("POST", "/login/mfa/webauthn/options", {
+        body: { mfaToken: first2.body.mfaToken },
+      });
+      const second2 = await z.call("POST", "/login/mfa", {
+        body: {
+          mfaToken: first2.body.mfaToken,
+          webauthn: {
+            ceremony: mo2.body.ceremony,
+            response: await va.get(mo2.body.options, { uv: false }),
+          },
+        },
+      });
+      assertEquals(second2.status, 200, JSON.stringify(second2.body));
+      const noUvSession = [...db.cols.get("_Session")!.values()].at(-1)!;
+      const amr2 = await amrOf(api, userId, noUvSession.sid);
+      assert(amr2.includes("hwk") && !amr2.includes("user"), JSON.stringify(amr2));
+      assertEquals(noUvSession.mfa, true, JSON.stringify(amr2));
+
+      // A session whose sign-in is older than engineAuth.reauthWindowSeconds cannot register a passkey.
+      const old = [...db.cols.get("_Session")!.values()].find((d) =>
+        d.objectId === mfaSession.objectId
+      )!;
+      old.authAt = Date.now() - 11 * 60_000;
+      const stale = await z.call("POST", "/account/passkeys/register/options", {
+        token: second.body.sessionToken,
+        body: {},
+      });
+      assertEquals([stale.status, stale.body.code, stale.body.reason], [
+        403,
+        210,
+        "reauth_required",
+      ]);
 
       // Another user's passkey id is not found; the password keeps the account reachable, so the delete goes.
       const other = await z.call("POST", "/users", {
@@ -550,15 +635,31 @@ Deno.test({
 
       // GitHub (oauth2): the access token; engine-auth reads the profile and e-mails from the mock.
       const gh = await z.call("POST", "/users", {
-        body: { authData: { github: { id: "4242", access_token: "gho_good" } } },
+        body: {
+          authData: {
+            github: { id: "4242", code: "good-code", redirect_uri: "https://app.example.test/cb" },
+          },
+        },
       });
       assertEquals(gh.status, 201, JSON.stringify(gh.body));
+      assertEquals(l.github.tokenRequests.at(-1)?.code, "good-code", "engine-auth traded the code");
       const octoId = gh.body.objectId as string;
       const octo = gh.body.sessionToken as string;
       const badGh = await z.call("POST", "/users", {
-        body: { authData: { github: { id: "4242", access_token: "gho_bad" } } },
+        body: {
+          authData: {
+            github: { id: "4242", code: "bad-code", redirect_uri: "https://app.example.test/cb" },
+          },
+        },
       });
       assertEquals([badGh.status, badGh.body.code], [404, 101]);
+      // An access token is refused before engine-auth: up to 0.3.0 it cannot tell which app it was issued to.
+      const sent = l.github.tokenRequests.length;
+      const byToken = await z.call("POST", "/users", {
+        body: { authData: { github: { id: "4242", access_token: "gho_good" } } },
+      });
+      assertEquals([byToken.status, byToken.body.code], [404, 101]);
+      assertEquals(l.github.tokenRequests.length, sent);
 
       // Link and unlink to the password account; another account's identity is 208; the list.
       const patToken = taken.body.sessionToken as string;
@@ -576,10 +677,25 @@ Deno.test({
         socials.body.results.map((r: any) => [r.provider, r.id, r.linked]),
         [["google", "g-4", true]],
       );
+      assertEquals(z.mails.at(-1)?.to, "pat@example.test", "the new link is notified");
+      // A session older than engineAuth.reauthWindowSeconds links nothing: sign in again first (403, 210).
+      const patSession = [...db.cols.get("_Session")!.values()].find((d) => d.sub === patId)!;
+      const at = patSession.authAt;
+      patSession.authAt = Date.now() - 11 * 60_000;
+      let stale: { code?: number; httpStatus?: number } = {};
+      try {
+        await z.um.linkAuthData(patToken, patId, {
+          google: { id: "g-5", id_token: await idToken("g-5", "pat.h@example.test"), nonce: "n-1" },
+        });
+      } catch (e) {
+        stale = e as typeof stale;
+      }
+      assertEquals([stale.code, stale.httpStatus], [210, 403]);
+      patSession.authAt = at;
       let code = 0;
       try {
         await z.um.linkAuthData(patToken, patId, {
-          github: { id: "4242", access_token: "gho_good" },
+          github: { id: "4242", code: "good-code", redirect_uri: "https://app.example.test/cb" },
         });
       } catch (e) {
         code = (e as { code: number }).code;
@@ -610,7 +726,11 @@ Deno.test({
         body: { code: await totp(en.body.secret) },
       });
       const owe = await z.call("POST", "/users", {
-        body: { authData: { github: { id: "4242", access_token: "gho_good" } } },
+        body: {
+          authData: {
+            github: { id: "4242", code: "good-code", redirect_uri: "https://app.example.test/cb" },
+          },
+        },
       });
       assertEquals([owe.status, owe.body.code], [401, 210], JSON.stringify(owe.body));
       const done = await z.call("POST", "/login/mfa", {

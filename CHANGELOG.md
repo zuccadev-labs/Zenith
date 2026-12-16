@@ -14,9 +14,13 @@
   providers (off by default; `engineAuth.social.providers` lists the engine-auth provider ids
   accepted as `authData` keys, and needs `engineAuth.accountSocket`):
   - `POST /users` with `authData` (Google `{id, id_token, nonce}`, Apple `{id, token, nonce}`,
-    GitHub `{id, access_token}`, or an oauth2 `{code, redirect_uri, code_verifier}`) signs in
-    or signs up through engine-auth's `/api/login/social`: 201 for a new account, 200 for an
-    existing one. The `id` must match the identity engine-auth signed in. Parse's codes: 252
+    GitHub and any oauth2 `{id, code, redirect_uri, code_verifier}`) signs in or signs up
+    through engine-auth's `/api/login/social`: 201 for a new account, 200 for an existing
+    one. The `id` must match the identity engine-auth signed in. Access tokens are refused for
+    every provider (404/101), and an ID token must be a JWT: engine-auth up to 0.3.0 does not
+    check which app an oauth2 access token was issued to. A new profile's e-mail comes from
+    engine-auth's ID token only after Zenith verifies its signature, issuer, audience and
+    subject. Parse's codes: 252
     for a provider not accepted, 101 (404) for a proof the provider refuses, 204 without a
     verified e-mail, 203 for an e-mail of another account (never merged), 142 for several
     providers or a `password` alongside. An account with TOTP answers the 401/210
@@ -25,20 +29,29 @@
   - `PUT /users/<own id>` with `authData` (Parse's `linkWith`; `{<provider>: null}` for
     `_unlinkFrom`) links or unlinks the identity in engine-auth. Only the owner with a Parse
     session, and only `authData`: 208 for an identity of another account, 119 for the last
-    way in. `authData` is never stored in `_User`; master writes are unchanged.
+    way in. Everything is checked before the profile is written and the link runs after
+    `beforeSave` and the write; an `id` mismatch undoes only a link this request made.
+    `authData` is never stored in `_User`; master writes are unchanged.
   - `GET /account/socials` (user): the caller's linked identities, with Parse's `id`.
 - Passkeys (WebAuthn) through engine-auth 0.2.3's `webauthn` block (off by default;
   `engineAuth.passkeys: true`, needs `engineAuth.accountSocket`):
   - user routes `POST /account/passkeys/register/options`, `POST /account/passkeys/register/verify`,
     `GET /account/passkeys`, `PUT /account/passkeys/:id` (rename) and `DELETE /account/passkeys/:id`;
   - public routes `POST /login/passkey/options` (discoverable: never names an account) and
-    `POST /login/passkey`, which returns a Parse session counted as a second factor; every
-    refused passkey answers the same 404/101;
+    `POST /login/passkey`, which returns a Parse session counted as a second factor only with
+    user verification (`amr` with `hwk` and `user`); every refused passkey, whatever the
+    reason (signature, `uv_required`, account state), answers the same 404/101;
   - `POST /login/mfa/webauthn/options` and a `webauthn` factor in `POST /login/mfa`.
     The public routes share the 10-per-minute `auth:<ip>` bucket of `/login`.
+- Recent sign-in for new ways in: linking a provider and registering a passkey need a session
+  signed in within `engineAuth.reauthWindowSeconds` (default 600, 60 to 86400); an older one
+  answers 403, code 210, `reason: "reauth_required"`. A handed-off session counts from its
+  parent's sign-in. With the account e-mails on, each new link and passkey sends a notice to
+  the account's address.
 - engine-auth capabilities: the boot report warns about a social provider engine-auth lacks
   (or that is not `oidc`/`oauth2`) and about `engineAuth.passkeys` without `passkeys`; the
-  routes answer 501 (code -1) for them, from a 60-second cache of `engine/status`.
+  routes answer 501 (code -1) for them, from a 60-second cache of `engine/status` (a failed
+  `engine/status` is remembered for 5 seconds).
 - `zen parse import --accounts` sends each `_auth_data_<provider>.id` (never a token, read
   inside MongoDB; not `anonymous`) as `authData` to engine-auth 0.2.3's `account/import`, counts
   the accounts (`authDataSent`) and shows the new warnings (`authdata_unknown`,
@@ -50,6 +63,8 @@
 
 ### Changed
 
+- An engine-auth error code Zenith does not map answers a generic message ("The authentication
+  service refused the request."), never engine-auth's `error_description`.
 - CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.0 (was 0.2.1) and the new
   `tests/integration/engine-auth-identities.test.ts` (passkeys with a software authenticator,
   social sign-in with local OIDC and oauth2 providers). engine-auth 0.3.0 no longer ships the

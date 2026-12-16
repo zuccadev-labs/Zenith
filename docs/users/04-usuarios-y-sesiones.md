@@ -717,12 +717,25 @@ nativas (el `aud` de iOS y Android es otro cliente). Los campos de `oauth2` (`au
 
 ### Lo que manda el cliente
 
-| Proveedor          | `authData.<proveedor>`                  | Lo que comprueba engine-auth                      |
-| ------------------ | --------------------------------------- | ------------------------------------------------- |
-| Google (`oidc`)    | `{ id, id_token, nonce }`               | La firma, `iss`, `aud`, la caducidad y el `nonce` |
-| Apple (`oidc`)     | `{ id, token, nonce }`                  | Lo mismo: `token` es el ID token de Apple         |
-| GitHub (`oauth2`)  | `{ id, access_token }`                  | Pide el perfil y los correos con ese token        |
-| Cualquier `oauth2` | `{ code, redirect_uri, code_verifier }` | Canjea el código (PKCE) en `tokenUrl`             |
+| Proveedor                   | `authData.<proveedor>`                      | Lo que comprueba engine-auth                      |
+| --------------------------- | ------------------------------------------- | ------------------------------------------------- |
+| Google (`oidc`)             | `{ id, id_token, nonce }`                   | La firma, `iss`, `aud`, la caducidad y el `nonce` |
+| Apple (`oidc`)              | `{ id, token, nonce }`                      | Lo mismo: `token` es el ID token de Apple         |
+| GitHub y cualquier `oauth2` | `{ id, code, redirect_uri, code_verifier }` | Canjea el código en `tokenUrl` y lee el perfil    |
+
+GitHub entra con el flujo de código de OAuth: la app lleva al usuario a la página de autorización del proveedor, recibe
+el `code` en su `redirect_uri` y lo manda aquí (con el `code_verifier` si usó PKCE); engine-auth lo canjea con su
+`clientSecretFile`. Zenith rechaza un `access_token` con cualquier proveedor (404, 101), antes de preguntar a
+engine-auth: un proveedor OpenID Connect se prueba con su ID token, y engine-auth hasta 0.3.0 no comprueba para qué app
+se emitió un token de `oauth2` (solo lee el perfil con él), así que valdría uno emitido para otra app. También rechaza
+un `token` o `id_token` que no tiene forma de JWT, y un ID token para un proveedor `oauth2`.
+
+:::note[Pendiente]
+
+Aceptar el `access_token` de los proveedores `oauth2` cuando engine-auth (0.3.1 o posterior) compruebe para qué app se
+emitió y lo diga en `engine/status`. Hasta entonces, solo el código.
+
+:::
 
 `id` es el del usuario en el proveedor; Zenith comprueba que coincide con el de la identidad que da engine-auth y, si
 no, responde 404, 101 y cierra lo que engine-auth abrió. El `nonce` es obligatorio con `oidc`: el cliente lo genera,
@@ -740,11 +753,13 @@ try {
 ```bash title="curl"
 curl -X POST http://localhost:1337/users \
   -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" \
-  -d '{"authData":{"github":{"id":"4242","access_token":"gho_…"}}}'
+  -d '{"authData":{"github":{"id":"4242","code":"…","redirect_uri":"https://app.example.com/cb"}}}'
 ```
 
 La respuesta es la de un registro: 201 si la cuenta es nueva y 200 si ya existía, con el usuario y su `sessionToken`.
-Una cuenta nueva toma el correo verificado del proveedor como `email` y `username`. La sesión guarda
+Una cuenta nueva toma el correo verificado del proveedor como `email` y `username`, del ID token de engine-auth una vez
+que Zenith comprueba su firma (contra el JWKS de engine-auth), su `iss`, su `aud` y que es del mismo usuario que el
+token de acceso; si no, el perfil empieza sin correo. La sesión guarda
 `createdWith.authProvider` con el proveedor y no cuenta como segundo factor: si `engineAuth.mfa` lo exige a ese
 usuario, queda restringida como tras una contraseña ([Exigirlo](#exigirlo-a-una-parte-de-los-usuarios)). Con TOTP
 activo, la respuesta es el 401, 210 con `mfaToken` del [inicio de sesión en dos pasos](#el-inicio-de-sesión-en-dos-pasos).
@@ -780,17 +795,34 @@ vinculado:
 }
 ```
 
-| Caso                                                                          | Respuesta |
-| ----------------------------------------------------------------------------- | --------- |
-| El perfil de otro usuario                                                     | 404, 101  |
-| `authData` junto a otro campo protegido (`emailVerified`, `ACL`…)             | 403, 119  |
-| La identidad ya es de otra cuenta, o la cuenta ya tiene otra de ese proveedor | 400, 208  |
-| Desvincular la única forma de entrar en la cuenta                             | 403, 119  |
-| Sin `engineAuth.social`                                                       | 400, 252  |
-| Más de 30 cambios en 15 minutos (con las llaves de acceso)                    | 429, 155  |
+| Caso                                                                          | Respuesta                             |
+| ----------------------------------------------------------------------------- | ------------------------------------- |
+| El perfil de otro usuario                                                     | 404, 101                              |
+| `authData` junto a otro campo protegido (`emailVerified`, `ACL`…)             | 403, 119                              |
+| La identidad ya es de otra cuenta, o la cuenta ya tiene otra de ese proveedor | 400, 208                              |
+| Vincular con una sesión de hace más de 10 minutos (abajo)                     | 403, 210, `reason: "reauth_required"` |
+| Desvincular la única forma de entrar en la cuenta                             | 403, 119                              |
+| Sin `engineAuth.social`                                                       | 400, 252                              |
+| Más de 30 cambios en 15 minutos (con las llaves de acceso)                    | 429, 155                              |
 
-Vincular con el mismo `authData` que ya tiene el perfil no hace nada, para los SDK que lo reenvían al guardar. La
-vinculación pasa antes que los triggers `beforeSave`, y la master key escribe `authData` como antes, sin vincular.
+Zenith comprueba todo lo que puede antes de guardar (la sesión, el proveedor, la forma de la prueba y que el inicio de
+sesión es reciente) y vincula al final, cuando `beforeSave`, la validación y la escritura del perfil han ido bien: una
+escritura rechazada no vincula nada. Si lo rechaza engine-auth (208, 119, 101), la respuesta es ese error y los demás
+campos de la misma escritura quedan guardados. Un `authData` igual al que tenga guardado el perfil se trata como
+cualquier otro: Zenith ya no guarda `authData`. Si el `id` no coincide con la identidad que vinculó engine-auth, Zenith
+deshace el vínculo solo si lo creó esta petición. La master key escribe `authData` como antes, sin vincular.
+
+### Inicio de sesión reciente y aviso por correo
+
+Añadir una forma de entrar (vincular un proveedor, registrar una llave de acceso) pide que la sesión se haya abierto
+hace poco: 10 minutos por defecto, `engineAuth.reauthWindowSeconds` (de 60 a 86400). Así, una sesión robada no puede
+añadirse su propia forma de entrar. Una sesión más antigua recibe 403, código 210, con `reason: "reauth_required"`: el
+cliente vuelve a iniciar sesión y repite con la sesión nueva. Una sesión traspasada (`/account/handoff`) cuenta desde el
+inicio de sesión de la que la originó. Desvincular, listar, renombrar y borrar no lo piden.
+
+Con los correos de cuenta encendidos (`configureAccount`, los de recuperar la contraseña), cada vínculo nuevo y cada
+llave registrada mandan un aviso al correo de la cuenta («Nueva forma de entrar en tu cuenta»). Si el correo falla,
+queda en el log y la petición sigue.
 
 :::note[Diferente de Parse]
 
@@ -855,15 +887,24 @@ await ZenithUser.logInWithMfa(e.mfaToken, { webauthn: { ceremony: mfa.ceremony, 
 
 Cada `ceremony` vale una vez y unos minutos. Las opciones de entrada no nombran ninguna cuenta (Zenith nunca manda un
 usuario a engine-auth, aunque llegue en el cuerpo), así que no dicen si una cuenta existe o tiene llaves. Una sesión
-abierta con llave cuenta como segundo factor (`mfa: true`), también para `engineAuth.mfa`.
+abierta solo con llave cuenta como segundo factor (`mfa: true`, también para `engineAuth.mfa`) cuando hubo
+verificación de usuario: el `amr` de engine-auth lleva `hwk` y `user` (un PIN o la huella desbloqueó la llave). Sin
+ella, cuenta como un solo factor, igual que una contraseña. engine-auth exige esa verificación para entrar sin
+contraseña (la rechaza con `uv_required`, que Zenith responde con el 101 de siempre). Como segundo paso tras la
+contraseña la pide como «preferida»: sin ella, el `amr` queda sin `user`, pero contraseña y llave siguen siendo dos
+factores.
 
-| Caso                                                               | Respuesta                                 |
-| ------------------------------------------------------------------ | ----------------------------------------- |
-| Falta `ceremony` o `response`, o no es un objeto                   | 400, 142                                  |
-| `ceremony` caducada o ya usada                                     | 400, 142, `reason: "ceremony_expired"`    |
-| Cualquier llave rechazada (firma, desconocida, cuenta desactivada) | 404, 101, «The passkey was not accepted.» |
-| Borrar la única forma de entrar                                    | 403, 119                                  |
-| Más de 10 peticiones por minuto desde la IP (las rutas `public`)   | 429, 155                                  |
+Registrar una llave pide un inicio de sesión reciente y avisa por correo
+([Inicio de sesión reciente](#inicio-de-sesión-reciente-y-aviso-por-correo)).
+
+| Caso                                                                                             | Respuesta                                 |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| Falta `ceremony` o `response`, o no es un objeto                                                 | 400, 142                                  |
+| `ceremony` caducada o ya usada                                                                   | 400, 142, `reason: "ceremony_expired"`    |
+| Cualquier llave rechazada (firma, desconocida, sin verificación de usuario, estado de la cuenta) | 404, 101, «The passkey was not accepted.» |
+| Registrar con una sesión de hace más de 10 minutos                                               | 403, 210, `reason: "reauth_required"`     |
+| Borrar la única forma de entrar                                                                  | 403, 119                                  |
+| Más de 10 peticiones por minuto desde la IP (las rutas `public`)                                 | 429, 155                                  |
 
 :::note[Diferente de Parse]
 
@@ -1090,9 +1131,12 @@ así que las pruebas que no tocan sesiones no la necesitan.
 ## Lo que no he comprobado
 
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
-  0.2.3 y 0.3.0 reales con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
-  loopback) y un `oauth2` local que imita el perfil y los correos de GitHub. El canje de `code` (PKCE) de `oauth2` lo
-  cubre una prueba unitaria; contra engine-auth real, no.
+  0.3.0 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
+  loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`
+  (PKCE) del canje solo lo cubre una prueba unitaria.
+- El aviso por correo de una forma de entrar nueva, con un correo falso que la prueba lee; no con un servidor SMTP.
+- Las firmas de los ID tokens de engine-auth que Zenith comprueba: la prueba de integración, con las de engine-auth
+  0.3.0; RS256 y EdDSA, solo por el código (WebCrypto), sin una prueba con claves de esos tipos.
 - `Parse.User.logInWith` y `linkWith` del SDK de Parse: las pruebas mandan las peticiones que hacen, sin el SDK. La
   vinculación contra engine-auth real la prueban por el gestor de usuarios; el `PUT /users/<id>` por la CRUD, con un
   gestor falso.

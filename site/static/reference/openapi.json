@@ -1176,7 +1176,7 @@
       "post": {
         "operationId": "post_account_passkeys_register_options",
         "summary": "Empieza a registrar una passkey",
-        "description": "Responde {ceremony, options}: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Sin engineAuth.passkeys, 501.",
+        "description": "Responde {ceremony, options}: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Pide un inicio de sesión reciente (engineAuth.reauthWindowSeconds, 600 s por defecto): si no, 403 (210) con reason: reauth_required. Sin engineAuth.passkeys, 501.",
         "tags": [
           "User Management"
         ],
@@ -1266,7 +1266,7 @@
       "post": {
         "operationId": "post_account_passkeys_register_verify",
         "summary": "Termina de registrar una passkey",
-        "description": "{ceremony, response, name?}: response es el toJSON() de la credencial creada. Responde {passkey}. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired.",
+        "description": "{ceremony, response, name?}: response es el toJSON() de la credencial creada. Responde {passkey}. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired. Pide un inicio de sesión reciente, como las opciones, y avisa por correo a la cuenta si los correos de cuenta están encendidos.",
         "tags": [
           "User Management"
         ],
@@ -13605,7 +13605,7 @@
       "post": {
         "operationId": "post_login_passkey",
         "summary": "Inicia sesión con una passkey, sin contraseña",
-        "description": "{ceremony, response}: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor. Una passkey que no vale responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.",
+        "description": "{ceremony, response}: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor si hubo verificación de usuario (amr con hwk y user). Una passkey que no vale (también sin verificación de usuario) responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.",
         "tags": [
           "User Management"
         ],

@@ -265,6 +265,21 @@ export class AccountFlows {
     }
   }
 
+  /**
+   * Tells the account's e-mail that a new way in was added (a provider linked, a passkey registered), so a taken-over
+   * session cannot add its own silently. Best effort: a failed mail is logged, never an error.
+   */
+  async notifyNewWayIn(userId: string, what: string): Promise<void> {
+    const profile = await this.#o.db.findOne(USERS, { where: { objectId: userId } });
+    const email = typeof profile?.email === "string" ? profile.email : undefined;
+    if (!email) return;
+    await this.#notice(
+      email,
+      "Nueva forma de entrar en tu cuenta",
+      `Se ha añadido a tu cuenta ${what}. Si no has sido tú, cambia tu contraseña y revisa tus sesiones.`,
+    );
+  }
+
   async #notice(to: string, subject: string, text: string) {
     try {
       await this.#o.mail.sendMail({ to, subject: `${this.#o.appName}: ${subject}`, text });

@@ -37,14 +37,14 @@ test("logInWith signs in with Parse's authData; linkWith and unlinkFrom write th
     const user = await ZenithUser.logInWith("google", { id: "g-1", id_token: "eyJ.a.b", nonce: "n" });
     assert.equal(user.sessionToken, "r:one");
     assert.equal(ZenithUser.current(), user);
-    assert.equal(await ZenithUser.linkWith("github", { id: "7", access_token: "gho" }), user);
+    assert.equal(await ZenithUser.linkWith("github", { id: "7", code: "c-1", redirect_uri: "https://app/cb" }), user);
     await ZenithUser.unlinkFrom("google");
     const list = await ZenithUser.socials();
     assert.deepEqual(list.map((s) => [s.provider, s.id]), [["google", "g-1"]]);
   });
   assert.deepEqual(calls.map((c) => [c.method, c.path, c.body]), [
     ["POST", "/users", { authData: { google: { id: "g-1", id_token: "eyJ.a.b", nonce: "n" } } }],
-    ["PUT", "/users/u1", { authData: { github: { id: "7", access_token: "gho" } } }],
+    ["PUT", "/users/u1", { authData: { github: { id: "7", code: "c-1", redirect_uri: "https://app/cb" } } }],
     ["PUT", "/users/u1", { authData: { google: null } }],
     ["GET", "/account/socials", undefined],
   ]);
@@ -61,7 +61,7 @@ test("logInWith of an account with a second factor throws ZenithMfaRequiredError
     "/login/mfa": { status: 200, body: { objectId: "u1", sessionToken: "r:two" } },
   }, async () => {
     try {
-      await ZenithUser.logInWith("github", { id: "7", access_token: "gho" });
+      await ZenithUser.logInWith("github", { id: "7", code: "c-1", redirect_uri: "https://app/cb" });
     } catch (e) {
       caught = e;
     }

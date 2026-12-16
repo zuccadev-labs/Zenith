@@ -168,7 +168,8 @@ Parse tiene además códigos que Zenith no define, como 126 a 129 (cabeceras y t
 (`UNSUPPORTED_SERVICE` en Parse) a un registro o inicio de sesión de usuario anónimo, como Parse Server con los
 anónimos apagados ([Usuarios anónimos](./04-usuarios-y-sesiones.md#usuarios-anónimos)), y a un `authData` de un
 proveedor que el servidor no acepta. Un `authData` que el proveedor rechaza responde 101 y una identidad que ya es de
-otra cuenta, 208, como Parse Server
+otra cuenta, 208, como Parse Server. Un código de engine-auth que Zenith no conoce responde 400, código 1, «The
+authentication service refused the request.», nunca con la descripción de engine-auth
 ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
 
 ## Códigos que todavía no llegan

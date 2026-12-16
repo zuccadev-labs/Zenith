@@ -351,20 +351,27 @@ export function socialProviderOf(
  */
 export class EngineCapabilities {
   #at = 0;
+  #failedAt = -Infinity;
   #status: EngineAuthStatus | null = null;
   constructor(
     readonly api: { engineStatus(): Promise<EngineAuthStatus> },
     readonly ttlMs = 60_000,
     readonly now: () => number = () => Date.now(),
+    /** After a failed `engine/status`, how long to answer from what is known without asking again. */
+    readonly failureTtlMs = 5_000,
   ) {}
 
   async status(): Promise<EngineAuthStatus | null> {
-    if (this.#status && this.now() - this.#at < this.ttlMs) return this.#status;
+    const now = this.now();
+    if (this.#status && now - this.#at < this.ttlMs) return this.#status;
+    // engine-auth just failed to answer: do not ask on every request while it is down.
+    if (now - this.#failedAt < this.failureTtlMs) return this.#status;
     try {
       this.#status = await this.api.engineStatus();
       this.#at = this.now();
     } catch {
-      // Keep the last answer, if any; ask again at the next request.
+      // Keep the last answer, if any.
+      this.#failedAt = this.now();
       return this.#status;
     }
     return this.#status;

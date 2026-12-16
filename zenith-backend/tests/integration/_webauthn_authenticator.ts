@@ -142,7 +142,7 @@ export class VirtualAuthenticator {
    */
   async get(
     options: Record<string, any>,
-    opts: { credential?: number; origin?: string; tamper?: boolean } = {},
+    opts: { credential?: number; origin?: string; tamper?: boolean; uv?: boolean } = {},
   ): Promise<Record<string, unknown>> {
     const rpId: string = options.rpId ?? new URL(this.origin).hostname;
     const allow = Array.isArray(options.allowCredentials)
@@ -156,7 +156,8 @@ export class VirtualAuthenticator {
     const n = cred.signCount;
     const authData = concat(
       await sha256(enc.encode(rpId)),
-      Uint8Array.of(FLAG_UP | FLAG_UV),
+      // `uv: false`: the key was touched but not unlocked (no PIN or biometric).
+      Uint8Array.of(opts.uv === false ? FLAG_UP : FLAG_UP | FLAG_UV),
       Uint8Array.of(n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff),
     );
     const clientData = enc.encode(JSON.stringify({

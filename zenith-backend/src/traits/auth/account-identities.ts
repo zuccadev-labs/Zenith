@@ -36,7 +36,8 @@ const TOKEN_MAX = 16 * 1024;
 /** At most this many providers in one `authData`. */
 const AUTHDATA_MAX = 8;
 
-const looksLikeJwt = (t: string) => t.split(".").length === 3;
+/** Three non-empty base64url segments: the shape of a signed JWT (engine-auth checks the rest). */
+const looksLikeJwt = (t: string) => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t);
 
 /** `engineAuth.social.providers`, checked: a bad value throws, so the boot stops. */
 export function socialProviderList(value: unknown): string[] {
@@ -66,6 +67,8 @@ export interface AccountIdentitiesOptions {
   readonly social?: readonly string[];
   /** `engineAuth.passkeys`. */
   readonly passkeys?: boolean;
+  /** After a provider is linked or a passkey registered: the account e-mail's notice (`what` is in Spanish). */
+  readonly notify?: (userId: string, what: string) => Promise<void>;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
 }
@@ -131,7 +134,7 @@ export class AccountIdentities {
     }
     const [provider, data] = live[0];
     await this.#requireSocial(provider);
-    return { provider, ...proofOf(provider, data!) };
+    return { provider, ...proofOf(provider, data!, await this.#typeOf(provider)) };
   }
 
   /**
@@ -152,12 +155,12 @@ export class AccountIdentities {
    * identity (`account/link-social`), each `<provider>: null` unlinks it (`account/unlink-social`).
    */
   async applyAuthData(userId: string, authData: unknown): Promise<void> {
-    const entries = this.#authData(authData);
-    for (const [provider] of entries) await this.#requireSocial(provider);
-    const plan = entries.map(([provider, data]) =>
-      data === null ? { provider, unlink: true as const } : { provider, ...proofOf(provider, data) }
-    );
+    const plan = await this.planAuthData(authData);
     if (!this.#changes.take(userId)) throw limited();
+    // What was linked before this request: an id mismatch undoes only a link this request made.
+    const before = plan.some((s) => !("unlink" in s))
+      ? (await this.#call(() => this.#o.api.socials({ userId }))).identities ?? []
+      : [];
     for (const step of plan) {
       if ("unlink" in step) {
         await this.#call(() => this.#o.api.unlinkSocial({ userId, provider: step.provider }));
@@ -166,12 +169,44 @@ export class AccountIdentities {
       const { identity } = await this.#call(() =>
         this.#o.api.linkSocial({ userId, provider: step.provider, ...step.proof })
       );
-      if (step.id !== undefined && identity && String(identity.subject) !== step.id) {
-        // engine-auth linked what the token proves, not what the client said: undo it and refuse.
-        await this.#call(() => this.#o.api.unlinkSocial({ userId, provider: step.provider }));
+      const subject = identity ? String(identity.subject) : undefined;
+      const had = before.some((i) =>
+        i.provider === step.provider && (subject === undefined || String(i.subject) === subject)
+      );
+      if (step.id !== undefined && subject !== undefined && subject !== step.id) {
+        // engine-auth linked what the token proves, not what the client said: refuse, and undo the link only if
+        // this request made it (an identity linked before stays linked).
+        if (!had) {
+          await this.#call(() => this.#o.api.unlinkSocial({ userId, provider: step.provider }));
+        }
         throw invalidAuthData(step.provider, "its id is not the provider's id for this token.");
       }
+      if (!had) await this.#notify(userId, `el inicio de sesión con ${step.provider}`);
     }
+  }
+
+  /**
+   * The steps of an `authData` write, checked (providers on and in engine-auth, each proof well formed) without
+   * changing anything.
+   */
+  async planAuthData(
+    authData: unknown,
+  ): Promise<
+    ({ provider: string; unlink: true } | ({ provider: string } & ReturnType<typeof proofOf>))[]
+  > {
+    const entries = this.#authData(authData);
+    for (const [provider] of entries) await this.#requireSocial(provider);
+    const plan:
+      ({ provider: string; unlink: true } | ({ provider: string } & ReturnType<typeof proofOf>))[] =
+        [];
+    for (const [provider, data] of entries) {
+      plan.push(
+        data === null
+          ? { provider, unlink: true as const }
+          : { provider, ...proofOf(provider, data, await this.#typeOf(provider)) },
+      );
+    }
+    return plan;
   }
 
   /** `GET /account/socials`: `{results: [{provider, id, email, linked, createdAt}]}`. */
@@ -228,6 +263,7 @@ export class AccountIdentities {
         ...(name ? { name } : {}),
       })
     );
+    await this.#notify(userId, `una llave de acceso (${r.passkey?.name ?? "passkey"})`);
     return { passkey: passkeyOut(r.passkey) };
   }
 
@@ -307,6 +343,22 @@ export class AccountIdentities {
     }
   }
 
+  /** The engine-auth type of `provider` (`oidc`, `oauth2`), or `undefined` when engine/status does not say. */
+  async #typeOf(provider: string): Promise<string | undefined> {
+    const status = await this.#o.capabilities.status();
+    return status ? socialProviderOf(status, provider)?.type : undefined;
+  }
+
+  /** The account e-mail's notice of a new way in; never fails the request. */
+  async #notify(userId: string, what: string): Promise<void> {
+    if (!this.#o.notify) return;
+    try {
+      await this.#o.notify(userId, what);
+    } catch (e) {
+      this.#o.log(`notice of a new way in failed: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
   async #requireCapability(cap: string, what: string): Promise<void> {
     const status = await this.#o.capabilities.status();
     if (!status || !Array.isArray(status.capabilities)) return;
@@ -351,13 +403,19 @@ export class AccountIdentities {
 }
 
 /**
- * engine-auth's proof of an identity from Parse's `authData.<provider>`: `id_token` (Google) or `token` (Apple) as
- * `idToken`, `access_token` (GitHub, any oauth2) as `accessToken`, or `code` (with `redirect_uri` and
- * `code_verifier`); `nonce` with it. Parse's `id` is kept apart, to check it after.
+ * engine-auth's proof of an identity from Parse's `authData.<provider>`: an ID token (`id_token` for Google, `token`
+ * for Apple; it must be a JWT) as `idToken`, or an authorization `code` (with `redirect_uri` and `code_verifier`), the
+ * only proof an oauth2 provider (GitHub) takes; `nonce` with it. Parse's `id` is kept apart, to check it after.
+ *
+ * Access tokens are refused for every provider: an OpenID Connect provider proves the user with its ID token, and
+ * engine-auth up to 0.3.0 does not check which app an oauth2 access token was issued to (it only reads the profile
+ * with it), so a token issued to any other app would sign in. TODO: take oauth2 access tokens once engine-auth
+ * (0.3.1+) reports that it checks them.
  */
 export function proofOf(
   provider: string,
   data: Record<string, unknown>,
+  type?: string,
 ): { proof: Record<string, string>; id?: string } {
   const str = (k: string, max = TOKEN_MAX) => {
     const v = data[k];
@@ -368,13 +426,26 @@ export function proofOf(
     return v;
   };
   const proof: Record<string, string> = {};
-  const idToken = str("id_token") ?? str("idToken");
-  const token = str("token");
-  const accessToken = str("access_token") ?? str("accessToken");
+  if (str("access_token") !== undefined || str("accessToken") !== undefined) {
+    throw invalidAuthData(
+      provider,
+      type === "oidc"
+        ? "send its id_token (or token) or an authorization code, not an access token."
+        : "send an authorization code (code, with redirect_uri and code_verifier), not an access token.",
+    );
+  }
+  const idToken = str("id_token") ?? str("idToken") ?? str("token");
   const code = str("code", 2048);
+  if (idToken && !looksLikeJwt(idToken)) {
+    throw invalidAuthData(provider, "its id_token (or token) must be a JWT.");
+  }
+  if (idToken && type === "oauth2") {
+    throw invalidAuthData(
+      provider,
+      "an oauth2 provider takes an authorization code, not an ID token.",
+    );
+  }
   if (idToken) proof.idToken = idToken;
-  else if (token) proof[looksLikeJwt(token) ? "idToken" : "accessToken"] = token;
-  else if (accessToken) proof.accessToken = accessToken;
   else if (code) {
     proof.code = code;
     const redirectUri = str("redirect_uri", 2048) ?? str("redirectUri", 2048);
@@ -382,7 +453,10 @@ export function proofOf(
     if (redirectUri) proof.redirectUri = redirectUri;
     if (codeVerifier) proof.codeVerifier = codeVerifier;
   } else {
-    throw invalidAuthData(provider, "send the provider's id_token, token, access_token or code.");
+    throw invalidAuthData(
+      provider,
+      "send the provider's id_token (or token) or an authorization code.",
+    );
   }
   const nonce = str("nonce", 512);
   if (nonce) proof.nonce = nonce;

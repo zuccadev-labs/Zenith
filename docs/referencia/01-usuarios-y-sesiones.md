@@ -224,7 +224,7 @@ curl -X DELETE "http://localhost:1337/account/passkeys/<id>" \
 
 **Acceso:** usuario con sesión.
 
-Responde `{ceremony, options}`: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Sin engineAuth.passkeys, 501.
+Responde `{ceremony, options}`: options va a navigator.credentials.create() y su respuesta, con ceremony, a POST /account/passkeys/register/verify. 5 minutos, un solo uso. Pide un inicio de sesión reciente (engineAuth.reauthWindowSeconds, 600 s por defecto): si no, 403 (210) con reason: reauth_required. Sin engineAuth.passkeys, 501.
 
 La especificación no describe el cuerpo.
 
@@ -245,7 +245,7 @@ curl -X POST "http://localhost:1337/account/passkeys/register/options" \
 
 **Acceso:** usuario con sesión.
 
-`{ceremony, response, name?}`: response es el toJSON() de la credencial creada. Responde `{passkey}`. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired.
+`{ceremony, response, name?}`: response es el toJSON() de la credencial creada. Responde `{passkey}`. Un ceremony caducado o usado responde 400 (142) con reason: ceremony_expired. Pide un inicio de sesión reciente, como las opciones, y avisa por correo a la cuenta si los correos de cuenta están encendidos.
 
 La especificación no describe el cuerpo.
 
@@ -544,7 +544,7 @@ curl -X POST "http://localhost:1337/login/mfa/webauthn/options" \
 
 **Acceso:** pública, sin credenciales.
 
-`{ceremony, response}`: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor. Una passkey que no vale responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.
+`{ceremony, response}`: el ceremony de POST /login/passkey/options y la respuesta de navigator.credentials.get() (su toJSON()). Responde como POST /login; la sesión cuenta como segundo factor si hubo verificación de usuario (amr con hwk y user). Una passkey que no vale (también sin verificación de usuario) responde 404 (101) sea cual sea la razón; un ceremony caducado o usado, 400 (142) con reason: ceremony_expired.
 
 La especificación no describe el cuerpo.
 

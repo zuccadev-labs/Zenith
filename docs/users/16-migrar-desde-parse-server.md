@@ -84,8 +84,9 @@ rechaza sus tokens aunque no lo esté ([Usuarios anónimos](./04-usuarios-y-sesi
 `engineAuth.social.providers`: `Parse.User.logInWith` es `POST /users` con `authData`, y `linkWith` y `_unlinkFrom` son
 `PUT /users/<id>` con la sesión del usuario. La clave de `authData` es el `id` del proveedor en engine-auth, así que
 llámalo como en Parse (`google`, `apple`, `github`). Lo que cambia: `authData` no se guarda en `_User` ni sale en
-`/users/me` (lo vinculado está en `GET /account/socials`), Google y Apple piden el `nonce`, y una cuenta con el mismo
-correo no se une sola ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
+`/users/me` (lo vinculado está en `GET /account/socials`), Google y Apple piden el `nonce`, GitHub entra con el código
+de OAuth (`{id, code, redirect_uri}`) y no con el `access_token` que mandaba el SDK de Parse, vincular pide un inicio
+de sesión de los últimos 10 minutos, y una cuenta con el mismo correo no se une sola ([Iniciar sesión con un proveedor](./04-usuarios-y-sesiones.md#iniciar-sesión-con-un-proveedor-authdata)).
 
 Recuperar la contraseña, verificar el correo y cambiar la contraseña, el email o el nombre de usuario van por
 `/account/…` (`/account/resetPassword`, `/account/verifyEmail`, `/account/password`, `/account/email`,
