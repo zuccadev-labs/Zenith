@@ -176,17 +176,17 @@ decides tú con `zen migrate run`. La imagen del servidor multi-app (la que se c
 Copia una base MongoDB de Parse Server en la base de la app. No habla con el servidor: lee el origen y escribe en el
 destino directamente, así que no pide la master key.
 
-| Opción            | Valor                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--from`          | La URI de la base de Parse Server, con el nombre de la base. Sin ella, `PARSE_SERVER_DATABASE_URI`                  |
-| `--to`            | La URI de destino, con el nombre de la base. Sin ella, `ZENITH_DATABASE_URI` del entorno o del `.env`               |
-| `--classes`       | Solo esas clases, separadas por comas, con sus relaciones                                                           |
-| `--dry-run`       | Lee y convierte todo, y dice qué escribiría, sin escribir nada                                                      |
-| `--merge`         | Escribe aunque el destino ya tenga objetos o esquemas de esas clases; sin ella, el comando se niega                 |
-| `--batch`         | Documentos por escritura, de 1 a 10000 (500 por defecto). La progresión se imprime tras cada lote                   |
-| `--installations` | Copia también `_Installation`, que se omite por defecto                                                             |
-| `--accounts`      | La ruta del socket local de engine-auth: crea la cuenta de cada `_User` con email, con el mismo id y sin contraseña |
-| `--json`          | Solo el informe final, en JSON                                                                                      |
+| Opción            | Valor                                                                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--from`          | La URI de la base de Parse Server, con el nombre de la base. Sin ella, `PARSE_SERVER_DATABASE_URI`                                                                                                                         |
+| `--to`            | La URI de destino, con el nombre de la base. Sin ella, `ZENITH_DATABASE_URI` del entorno o del `.env`                                                                                                                      |
+| `--classes`       | Solo esas clases, separadas por comas, con sus relaciones                                                                                                                                                                  |
+| `--dry-run`       | Lee y convierte todo, y dice qué escribiría, sin escribir nada                                                                                                                                                             |
+| `--merge`         | Escribe aunque el destino ya tenga objetos o esquemas de esas clases; sin ella, el comando se niega                                                                                                                        |
+| `--batch`         | Documentos por escritura, de 1 a 10000 (500 por defecto). La progresión se imprime tras cada lote                                                                                                                          |
+| `--installations` | Copia también `_Installation`, que se omite por defecto                                                                                                                                                                    |
+| `--accounts`      | La ruta del socket local de engine-auth: crea la cuenta de cada `_User` con email o nombre de usuario, con el mismo id, el nombre y el hash bcrypt de Parse ([Las cuentas](./16-migrar-desde-parse-server.md#las-cuentas)) |
+| `--json`          | Solo el informe final, en JSON                                                                                                                                                                                             |
 
 Las URI se imprimen sin contraseña y sin parámetros. Qué se copia, qué se convierte y qué se omite está en
 [Migrar desde Parse Server](./16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server).

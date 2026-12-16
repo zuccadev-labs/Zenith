@@ -848,6 +848,27 @@ export const TenantTrait = createTraitDescriptor({
         const m = await membership(tenantId, userId);
         return m ? m.role ?? "member" : null;
       },
+      /**
+       * An account deleted in engine-auth (the purge sync, traits/auth/purge-sync.ts): its memberships end in every
+       * customer, a last owner's too (the account is gone), and its sockets there close on every replica; the
+       * invitations it sent that are still pending are revoked. Invitations addressed to its e-mail stay: they are
+       * for whoever owns the address. Idempotent.
+       */
+      forgetUser: async (userId: string) => {
+        const rows = await db.find(MEMBER_CLASS, { userId }) as Record<string, any>[];
+        for (const r of rows) {
+          await db.delete(MEMBER_CLASS, { tenantId: r.tenantId, userId });
+          memberLeft(String(r.tenantId), userId, r.objectId);
+        }
+        const sent = await db.find(INVITATION_CLASS, {
+          invitedBy: `user:${userId}`,
+          status: "pending",
+        }) as Record<string, any>[];
+        for (const i of sent) {
+          await db.update(INVITATION_CLASS, { objectId: i.objectId }, { status: "revoked" });
+        }
+        return { memberships: rows.length, invitations: sent.length };
+      },
       /** Indexes of `_Tenant` and `_TenantMember`, once the database is connected (core/lifecycle.ts). */
       startBackground: () =>
         ensureIndexes(db, "tenant", [

@@ -11,7 +11,7 @@ de siempre: el formato de cable no cambia. Quien lea la base de datos, una copia
 valor cifrado.
 
 Zenith no hace criptografía propia para esto. El cifrado, las claves y los índices ciegos son funciones nativas del
-engine-vault de syncbin (`vault_keywrap` 0.3.0 y `vault` 1.3.0), que Zenith carga por FFI. Cada tenant tiene una
+engine-vault de syncbin (`vault_keywrap` 0.3.0 o 0.3.1 y `vault` 1.3.0), que Zenith carga por FFI. Cada tenant tiene una
 clave de cifrado de claves (KEK) que guarda el keyring de syncbin; Zenith solo le dice dónde está el keyring y nunca
 ve ni pasa una clave maestra.
 
@@ -61,13 +61,18 @@ todavía no están disponibles en el engine-vault.
 
 Con `provider: "hashicorp"`, la función `keyring_hashicorp` del engine-vault (instálala junto a las otras dos, en el
 mismo directorio) guarda la KEK de cada tenant como una clave del motor Transit montado en `ref`. Lee la conexión del
-entorno del proceso de Zenith, nunca de su configuración:
+entorno del proceso de Zenith, nunca de su configuración. Usa sus variables propias, `SYNCBIN_KEYRING_VAULT_*`:
 
-| Variable          | Qué es                                                             |
-| ----------------- | ------------------------------------------------------------------ |
-| `VAULT_ADDR`      | La dirección de Vault (`https://vault.interna:8200`). Obligatoria  |
-| `VAULT_TOKEN`     | El token. Sin ella, el de `~/.vault-token` del usuario del proceso |
-| `VAULT_NAMESPACE` | El namespace, en Vault Enterprise o HCP; sin ella, el raíz         |
+| Variable                          | Qué es                                                                      |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| `SYNCBIN_KEYRING_VAULT_ADDR`      | La dirección de Vault (`https://vault.interna:8200`)                        |
+| `SYNCBIN_KEYRING_VAULT_TOKEN`     | El token. Obligatoria si está la dirección: sin ella, el keyring no arranca |
+| `SYNCBIN_KEYRING_VAULT_NAMESPACE` | El namespace, en Vault Enterprise o HCP; sin ella, el raíz                  |
+
+Sin `SYNCBIN_KEYRING_VAULT_ADDR`, el conector lee las de siempre de Vault: `VAULT_ADDR`, `VAULT_TOKEN` (o el
+`~/.vault-token` del usuario del proceso) y `VAULT_NAMESPACE`. Nunca mezcla los dos juegos: con
+`SYNCBIN_KEYRING_VAULT_ADDR` no mira ninguna `VAULT_*`, ni siquiera para el token. Las variables propias llegan con
+`keyring_hashicorp` 0.1.1 (engine-vault 0.3.1); la 0.1.0 solo lee las `VAULT_*`.
 
 Activa Transit (`vault secrets enable transit`) y dale al token solo esta política, con tu ruta en lugar de
 `transit`. Las claves se llaman `syncbin-<32 hex>`, y la de un cliente destruido deja otra, `syncbin-<32 hex>-destroyed`:
@@ -94,11 +99,13 @@ Sin `read` o sin `update` en `keys/` no funciona ninguna operación de claves. S
 comando cuando el token lo tenga. Rotar la clave de Transit (`vault write -f transit/keys/<nombre>/rotate`) es rotar
 la KEK: Zenith reenvuelve cada clave de datos al cargarla, o todas con `zen fields rewrap`.
 
-:::caution[`VAULT_ADDR` no es solo del keyring]
-Con `VAULT_ADDR` en su entorno, el servidor también guarda en Vault el par de claves de `Zen-Internal-Token`
-(`zenith/<appId>/jwt-keys`), con el mismo `VAULT_TOKEN`, y exige que la dirección sea HTTPS
-([Dónde vive la clave](./05-seguridad.md#dónde-vive-la-clave)). Ese token necesita también acceso a ese secreto,
-además de la política de arriba.
+:::caution[No uses `VAULT_ADDR` para el keyring]
+`VAULT_ADDR` es también la variable del plugin de Vault de Zenith: con ella en su entorno, el servidor guarda en
+Vault el par de claves de `Zen-Internal-Token` (`zenith/<appId>/jwt-keys`), con el mismo `VAULT_TOKEN`, y exige que
+la dirección sea HTTPS ([Dónde vive la clave](./05-seguridad.md#dónde-vive-la-clave)). Si el keyring lee las mismas
+variables, los dos comparten Vault y token, y ese token necesita las dos políticas. Con
+`SYNCBIN_KEYRING_VAULT_ADDR` y `SYNCBIN_KEYRING_VAULT_TOKEN`, el keyring tiene su conexión y su token, con solo la
+política de arriba, y `VAULT_ADDR` queda para el plugin (o sin poner, si no lo usas).
 :::
 
 :::caution[Copias del keyring]
@@ -352,12 +359,15 @@ ese directorio no debe ir en las copias generales ([El keyring](#el-keyring)).
 
 ## Lo que no he comprobado
 
-- Las funciones reales están probadas solo en linux/amd64 (`vault_keywrap` 0.3.0, `vault` 1.3.0 y
-  `keyring_hashicorp` 0.1.0, firmadas, de registry.zucca.dev), con MongoDB y los keyrings `local` y `hashicorp`:
+- Las funciones reales están probadas solo en linux/amd64 (engine-vault 0.3.0 y 0.3.1: `vault_keywrap` 0.3.0 y 0.3.1,
+  `vault` 1.3.0 y `keyring_hashicorp` 0.1.0 y 0.1.1, firmadas, de registry.zucca.dev), con MongoDB y los keyrings
+  `local` y `hashicorp`:
   sellar y leer, igualdad por índice ciego, rotar y recifrar, reenvolver, destruir y restaurar sin la lápida
   (`tests/integration/field-encryption-engine-vault.test.ts`). En linux/arm64, no.
 - `hashicorp`, solo contra un Vault 2.2.2 en modo dev con un token que tenía únicamente la política de arriba: ni
-  OpenBao, ni `VAULT_NAMESPACE`, ni TLS, ni un clúster.
+  OpenBao, ni un namespace (`SYNCBIN_KEYRING_VAULT_NAMESPACE` o `VAULT_NAMESPACE`), ni TLS, ni un clúster. Con la
+  0.1.1, las dos formas de darle la conexión: `SYNCBIN_KEYRING_VAULT_ADDR` y `SYNCBIN_KEYRING_VAULT_TOKEN` con un
+  `VAULT_ADDR` que apuntaba a otra parte, y solo `VAULT_ADDR` y `VAULT_TOKEN`.
 - ScyllaDB: el adaptador no tiene escrituras condicionales en todos los casos, y su `INSERT` sobrescribe; dos
   instancias que crean a la vez la primera clave de un tenant podrían pisarse. Con MongoDB la clave única lo impide.
 - Varias instancias con el keyring `local`: tienen que compartir el directorio (o la misma

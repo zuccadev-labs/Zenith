@@ -21,6 +21,13 @@
  * Every write is an upsert by objectId (or by `owningId` + `relatedId`), so a second run gives the same result. A
  * target that already holds data for these classes is refused unless `--merge`. URIs are printed without
  * credentials or query string; password hashes and tokens are never read into the output.
+ *
+ * With `--accounts <socket>`, each `_User` with an e-mail or a username gets its engine-auth account
+ * (`account/import`, engine-auth 0.1.13+): the same id, the e-mail, the username and Parse Server's bcrypt hash
+ * (`_hashed_password`), so the user signs in with the password they had. The hash goes only to the socket, never to
+ * the output or a log. What engine-auth imports with less than it got comes back as warnings (`bad_username`,
+ * `unsupported_hash`), listed by id; with engine-auth 0.1.14+, a `bad_username` brings a suggested name, and the
+ * account is asked to choose one at its next sign-in (`usernameRequired`).
  */
 import { parseArgs } from "@std/cli/parse-args";
 import { type AnyBulkWriteOperation, Binary, type Db, MongoClient } from "mongodb";
@@ -39,7 +46,8 @@ zen parse — datos de una base de Parse Server
          [--merge]           Escribe aunque el destino ya tenga datos de esas clases
          [--batch 500]       Documentos por escritura (1 a 10000)
          [--installations]   Copia también _Installation
-         [--accounts <sock>] Crea las cuentas de _User en engine-auth (su socket local)
+         [--accounts <sock>] Crea las cuentas de _User en engine-auth (su socket local), con
+                             el nombre de usuario y el hash bcrypt de Parse (engine-auth 0.1.13+)
 
   --from puede venir de PARSE_SERVER_DATABASE_URI. Las URI se muestran sin credenciales.
 `;
@@ -379,9 +387,21 @@ export interface AccountImporter {
       email?: string;
       emailVerified?: boolean;
       createdAt?: number;
+      username?: string;
+      /** Parse Server's bcrypt `_hashed_password`: only ever sent to the socket. */
+      passwordHash?: string;
     }>,
-  ): Promise<{ imported: string[]; existing: string[]; conflicts: { id: string }[] }>;
+  ): Promise<{
+    imported: string[];
+    existing: string[];
+    conflicts: { id: string; reason?: string }[];
+    /** engine-auth 0.1.13+: what an account was imported without. */
+    warnings?: { id: string; reason: string; suggestion?: string | null }[];
+  }>;
 }
+
+/** A bcrypt hash as Parse Server writes it (`$2a$`, `$2b$` or `$2y$`, cost and 53 characters). */
+const BCRYPT = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 export interface ImportOptions {
   from: string;
@@ -418,8 +438,18 @@ export interface ImportReport {
   accounts?: {
     imported: number;
     existing: number;
-    conflicts: string[];
-    withoutEmail: number;
+    /** Ids refused by engine-auth, with why (`email_taken`, `username_taken`…). */
+    conflicts: { id: string; reason: string }[];
+    /** Users skipped: no e-mail and no username to sign in with. */
+    withoutLogin: number;
+    /** Accounts sent with Parse's bcrypt hash (the rest get a password through the reset flow). */
+    bcryptImported: number;
+    /**
+     * What engine-auth imported an account without (`bad_username`, `unsupported_hash`), by id. With `bad_username`,
+     * engine-auth 0.1.14+ adds a free, valid name close to the old one (`suggestion`), which the user is offered at
+     * the next sign-in (`usernameRequired`).
+     */
+    warnings: { id: string; reason: string; suggestion?: string }[];
   };
 }
 
@@ -644,7 +674,10 @@ async function copy(
   return report;
 }
 
-/** Gives each copied `_User` with an e-mail its engine-auth account, with the same id and no password. */
+/**
+ * Gives each copied `_User` with an e-mail or a username its engine-auth account, with the same id, the username and
+ * Parse's bcrypt hash when there is one. The hash is read only to be sent to the socket.
+ */
 async function importAccounts(
   src: Db,
   accounts: string | AccountImporter,
@@ -654,33 +687,64 @@ async function importAccounts(
   let client: AccountImporter;
   if (typeof accounts === "string") {
     const { AccountSocketClient } = await import("@zuccadev-labs/zenith");
-    client = new AccountSocketClient(accounts);
+    client = new AccountSocketClient(accounts) as unknown as AccountImporter;
   } else client = accounts;
-  const out = { imported: 0, existing: 0, conflicts: [] as string[], withoutEmail: 0 };
+  const out: NonNullable<ImportReport["accounts"]> = {
+    imported: 0,
+    existing: 0,
+    conflicts: [],
+    withoutLogin: 0,
+    bcryptImported: 0,
+    warnings: [],
+  };
   let users: Parameters<AccountImporter["importAccounts"]>[0] = [];
   const flush = async () => {
     if (!users.length) return;
     const r = await client.importAccounts(users);
     out.imported += r.imported.length;
     out.existing += r.existing.length;
-    out.conflicts.push(...r.conflicts.map((c) => c.id));
+    out.conflicts.push(...r.conflicts.map((c) => ({ id: c.id, reason: c.reason ?? "conflict" })));
+    // The id, the reason and the suggested name; not engine-auth's message, which quotes the old one.
+    out.warnings.push(
+      ...(r.warnings ?? []).map((w) => ({
+        id: w.id,
+        reason: w.reason,
+        ...(typeof w.suggestion === "string" && w.suggestion ? { suggestion: w.suggestion } : {}),
+      })),
+    );
     users = [];
     log(`  cuentas: ${out.imported} creadas, ${out.existing} ya estaban`);
   };
-  // Only the fields an account needs: the password hash and tokens are not even read.
+  // Only the fields an account needs: tokens and auth data are not even read.
   const cursor = src.collection("_User").find({}, {
-    projection: { _id: 1, email: 1, emailVerified: 1, _created_at: 1 },
+    projection: {
+      _id: 1,
+      email: 1,
+      emailVerified: 1,
+      username: 1,
+      _hashed_password: 1,
+      _created_at: 1,
+    },
   });
   for await (const u of cursor) {
-    if (typeof u.email !== "string" || !u.email.includes("@")) {
-      out.withoutEmail++;
+    const email = typeof u.email === "string" && u.email.includes("@") ? u.email : undefined;
+    const username = typeof u.username === "string" && u.username.trim()
+      ? u.username.trim()
+      : undefined;
+    if (!email && !username) {
+      out.withoutLogin++;
       continue;
     }
+    const hash = typeof u._hashed_password === "string" && BCRYPT.test(u._hashed_password)
+      ? u._hashed_password
+      : undefined;
+    if (hash) out.bcryptImported++;
     const created = asDate(u._created_at);
     users.push({
       id: String(u._id),
-      email: u.email,
-      emailVerified: u.emailVerified === true,
+      ...(email ? { email, emailVerified: u.emailVerified === true } : {}),
+      ...(username ? { username } : {}),
+      ...(hash ? { passwordHash: hash } : {}),
       ...(created ? { createdAt: Math.floor(created.getTime() / 1000) } : {}),
     });
     if (users.length >= batch) await flush();
@@ -710,13 +774,19 @@ export function summary(r: ImportReport): string {
   if (r.accounts) {
     lines.push(
       `  Cuentas en engine-auth: ${r.accounts.imported} creadas, ${r.accounts.existing} ya estaban, ` +
-        `${r.accounts.conflicts.length} en conflicto, ${r.accounts.withoutEmail} sin email`,
+        `${r.accounts.conflicts.length} en conflicto, ${r.accounts.bcryptImported} con su contraseña de Parse, ` +
+        `${r.accounts.withoutLogin} sin email ni nombre de usuario`,
     );
-    if (r.accounts.conflicts.length) {
-      lines.push(
-        `  En conflicto (otra cuenta tiene ese email): ${r.accounts.conflicts.join(", ")}`,
-      );
-    }
+    const byReason = (list: { id: string; reason: string; suggestion?: string }[]) => {
+      const m = new Map<string, string[]>();
+      for (const x of list) {
+        const label = x.suggestion ? `${x.id} → ${x.suggestion}` : x.id;
+        m.set(x.reason, [...(m.get(x.reason) ?? []), label]);
+      }
+      return [...m].map(([reason, ids]) => `${reason}: ${ids.join(", ")}`);
+    };
+    for (const l of byReason(r.accounts.conflicts)) lines.push(`  En conflicto (${l})`);
+    for (const l of byReason(r.accounts.warnings)) lines.push(`  Aviso de engine-auth (${l})`);
   }
   return lines.join("\n");
 }

@@ -8,7 +8,10 @@
  * Zenith uses it for what the OAuth endpoints do not cover: one-time codes for password reset and e-mail
  * verification (`account/code-issue`, `account/code-redeem`), setting a password (`account/set-password`) and
  * changing the login data (`account/update`); with the session handoff on, minting a session for an account already
- * signed in (`account/session-issue`). It never starts engine-auth: an unreachable socket is `unavailable`.
+ * signed in (`account/session-issue`); listing and ending a user's sessions (`account/sessions`,
+ * `account/session-revoke`, `account/sessions-revoke`, engine-auth 0.1.13+); reading the account view and checking a
+ * user name (`account/user`, `account/username-check`, engine-auth 0.1.14+). It never starts engine-auth: an
+ * unreachable socket is `unavailable`.
  */
 import type { MintedTokens, SessionMinter } from "./handoff.ts";
 
@@ -28,6 +31,30 @@ export interface AccountView {
   username?: string | null;
   disabled?: boolean;
   provider?: string;
+  /**
+   * engine-auth 0.1.14+: an account imported with a user name engine-auth does not accept (RFC 8265 PRECIS) has none
+   * and must choose one; `usernameSuggestion` is a valid, free name close to the old one, when there is one.
+   */
+  usernameRequired?: boolean;
+  usernameSuggestion?: string | null;
+  /**
+   * engine-auth 0.1.15+ (`emailVerification.mode: grace`): until when (RFC 3339, UTC) a new account has to confirm its
+   * e-mail before engine-auth deletes it. Absent once confirmed, for imported accounts and in the other modes.
+   */
+  verifyBy?: string | null;
+}
+
+/** What `account/username-check` answers (engine-auth 0.1.14+): the stored form and whether it is free, or why not. */
+export type UsernameCheck =
+  | { ok: true; username: string; available: boolean }
+  | { ok: false; error: string; message?: string };
+
+/** engine-auth's account view and user-name check (engine-auth 0.1.14+). */
+export interface AccountLookupApi {
+  /** The account as engine-auth shows it (`account/user`). */
+  accountView(p: { userId: string }): Promise<AccountView>;
+  /** Whether `username` is valid and free (`account/username-check`, never with a `userId` from Zenith). */
+  checkUsername(p: { username: string }): Promise<UsernameCheck>;
 }
 
 /** The operations the account flows need; a fake implements it in tests. */
@@ -58,8 +85,9 @@ export interface AccountApi {
 
 /**
  * An account for engine-auth's one-time import (`account/import`): the id is kept, so it stays the `sub` of the
- * `_User` profile with the same objectId. It carries no password hash on purpose: the account gets a password with
- * the reset flow (`/account/resetPassword`).
+ * `_User` profile with the same objectId. engine-auth 0.1.13 also takes the `username` and a `passwordHash` in a
+ * scheme it can verify (PHC, or Parse Server's bcrypt `$2a$`/`$2b$`/`$2y$`, rehashed with Argon2id at the first
+ * sign-in). Without a hash the account gets a password with the reset flow (`/account/resetPassword`).
  */
 export interface ImportedAccount {
   id: string;
@@ -68,17 +96,87 @@ export interface ImportedAccount {
   disabled?: boolean;
   /** Unix seconds. */
   createdAt?: number;
+  /** engine-auth 0.1.13+: one it does not accept comes back as a `bad_username` warning and is left out. */
+  username?: string;
+  /** engine-auth 0.1.13+: a scheme it cannot verify comes back as an `unsupported_hash` warning. Never logged. */
+  passwordHash?: string;
 }
 
-/** What `account/import` answers: ids created, ids already there, and the ones refused (`email_taken`…). */
+/** Something an account was imported without (engine-auth 0.1.13+): `unsupported_hash`, `bad_username`. */
+export interface AccountImportWarning {
+  id: string;
+  reason: string;
+  message?: string;
+  /** engine-auth 0.1.14+, with `bad_username`: a valid, free name close to the old one, if any. */
+  suggestion?: string | null;
+}
+
+/**
+ * What `account/import` answers: ids created, ids already there, the ones refused (`email_taken`,
+ * `username_taken`…) and, from engine-auth 0.1.13, what an account came without (`warnings`).
+ */
 export interface AccountImportResult {
   imported: string[];
   existing: string[];
   conflicts: { id: string; reason: string; message?: string }[];
+  warnings?: AccountImportWarning[];
 }
 
-/** {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`). */
-export class AccountSocketClient implements AccountApi, SessionMinter {
+/** A live session of an account as engine-auth lists it (`account/sessions`, engine-auth 0.1.13+). Times in Unix s. */
+export interface EngineSession {
+  id: string;
+  clientId?: string | null;
+  provider?: string | null;
+  amr?: string[] | null;
+  createdAt?: number | null;
+  lastSeenAt?: number | null;
+  expiresAt?: number | null;
+  parentSid?: string | null;
+  current?: boolean;
+}
+
+/**
+ * A user's own sessions in engine-auth (engine-auth 0.1.13+). The socket trusts its caller: Zenith passes only the
+ * signed-in user's id, or the master key's choice. A `sid` that is not a live session of `userId` is `not_found`.
+ */
+export interface SessionsApi {
+  /** The live sessions of `userId`; `current` marks `currentSid`. */
+  listSessions(p: { userId: string; currentSid?: string }): Promise<{ sessions: EngineSession[] }>;
+  /** Ends `sid` and every session handed off from it; how many ended. */
+  revokeSession(p: { userId: string; sid: string }): Promise<{ revoked: number }>;
+  /** Ends every session of `userId` but `keepSid` (and what was handed off from it); how many ended. */
+  revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }>;
+}
+
+/** An account engine-auth deleted (`account/purged-since`, engine-auth 0.1.15+). `purgedAt` in Unix seconds. */
+export interface PurgedAccount {
+  id: string;
+  purgedAt: number;
+  reason: string;
+}
+
+/** Where the next page of `account/purged-since` starts: after `after` at `since`, or later. */
+export interface PurgedCursor {
+  since: number;
+  after: string;
+}
+
+/**
+ * The accounts engine-auth deleted on its own (engine-auth 0.1.15+: `emailVerification.mode: grace`, an e-mail not
+ * confirmed in time), oldest first, kept 30 days. `next` is `null` at the end of the list.
+ */
+export interface PurgedApi {
+  purgedSince(
+    p: { since: number; after?: string; limit?: number },
+  ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }>;
+}
+
+/**
+ * {@link AccountApi} over the socket; also the handoff's {@link SessionMinter} (`account/session-issue`), the
+ * {@link SessionsApi} of the session routes and the {@link PurgedApi} of the purge sync.
+ */
+export class AccountSocketClient
+  implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi, PurgedApi {
   #nextId = 1;
   constructor(readonly socket: string, readonly timeoutMs = 15_000) {}
 
@@ -156,11 +254,34 @@ export class AccountSocketClient implements AccountApi, SessionMinter {
     return this.call<MintedTokens>("account/session-issue", p);
   }
   /**
-   * Creates accounts with the ids given (`account/import`); idempotent: an id already there counts as `existing`.
-   * Used by `zen parse import` to give each `_User` copied from Parse Server its account.
+   * Creates accounts with the ids given (`account/import`); idempotent: an id already there counts as `existing`
+   * (and keeps what it had: no username or hash is written over it). Used by `zen parse import` to give each `_User`
+   * copied from Parse Server its account.
    */
   importAccounts(users: ImportedAccount[]): Promise<AccountImportResult> {
     return this.call<AccountImportResult>("account/import", { users });
+  }
+  accountView(p: { userId: string }): Promise<AccountView> {
+    return this.call<AccountView>("account/user", p);
+  }
+  checkUsername(p: { username: string }): Promise<UsernameCheck> {
+    return this.call<UsernameCheck>("account/username-check", { username: p.username });
+  }
+  purgedSince(
+    p: { since: number; after?: string; limit?: number },
+  ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }> {
+    return this.call("account/purged-since", p);
+  }
+  listSessions(
+    p: { userId: string; currentSid?: string },
+  ): Promise<{ sessions: EngineSession[] }> {
+    return this.call<{ sessions: EngineSession[] }>("account/sessions", p);
+  }
+  revokeSession(p: { userId: string; sid: string }): Promise<{ revoked: number }> {
+    return this.call<{ revoked: number }>("account/session-revoke", p);
+  }
+  revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }> {
+    return this.call<{ revoked: number }>("account/sessions-revoke", p);
   }
   /** engine-auth 0.1.5 answers `{user, emailChanged, usernameChanged}`. */
   async update(p: { userId: string; email?: string; username?: string }): Promise<AccountView> {

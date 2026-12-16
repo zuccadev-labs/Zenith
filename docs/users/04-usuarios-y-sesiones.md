@@ -76,21 +76,78 @@ Responde 201:
 La cuenta se crea en engine-auth y el perfil en la clase `_User`. Su `objectId` es el identificador de la cuenta en
 engine-auth (el `sub` de sus tokens), así que las ACL y los punteros a `_User` funcionan como siempre.
 
-| Falta o sobra                                   | Respuesta |
-| ----------------------------------------------- | --------- |
-| Sin `email`                                     | 400, 204  |
-| Sin `password`                                  | 400, 201  |
-| Un campo que empieza por `_` o lleva `$` o `.`  | 400, 105  |
-| Más de 10 intentos por minuto desde la misma IP | 429, 155  |
+| Falta o sobra                                   | Respuesta              |
+| ----------------------------------------------- | ---------------------- |
+| Sin `email`                                     | 400, 204               |
+| Sin `password`                                  | 400, 201               |
+| Un campo que empieza por `_` o lleva `$` o `.`  | 400, 105               |
+| Más de 10 intentos por minuto desde la misma IP | 429, 155               |
+| Un `username` que engine-auth no acepta (abajo) | 400, 142, con `reason` |
+| Un `username` que ya tiene otra cuenta          | 400, 202               |
+| Un `email` que ya tiene otra cuenta             | 400, 202 o 203         |
 
 :::note[Diferente de Parse]
 
-El email es obligatorio, porque engine-auth identifica las cuentas por él: su `POST /api/signup` lo pide (lo
-comprobé con engine-auth 0.1.1, que responde «Enter a valid e-mail address.» sin él). Registrar solo con usuario y
-contraseña, como Parse, necesita ese cambio en engine-auth antes que en Zenith. Tampoco hay usuarios anónimos ni
-registro con `authData` (Facebook, Apple…).
+El email es obligatorio: es por donde se llega a la cuenta y se recupera. engine-auth lo exige en todo registro desde
+0.1.15 (`email_required`, que Zenith responde con el 204 de Parse, como cuando lo comprueba él antes de preguntar).
+No hay registro solo con usuario y contraseña, ni usuarios anónimos, ni registro con `authData` (Facebook, Apple…).
 
 :::
+
+Los SDK de Parse piden un `username` al registrar; muchas apps mandan el propio correo. Si el `username` es el mismo
+`email` (sin distinguir mayúsculas), Zenith no se lo pasa a engine-auth como nombre: la cuenta entra con su correo y
+el perfil guarda el `username` que mandó la app. Un nombre de usuario de engine-auth nunca lleva `@`.
+
+engine-auth decide con `accounts.identifiers` en su `config.json` con qué se entra: `["email", "username"]` (por
+defecto) o `["email"]`. Con `["email"]`, un registro o un cambio de nombre con un `username` distinto del correo
+responde 400, 142 con `reason: "identifier_not_allowed"`.
+
+### Nombres de usuario
+
+Con engine-auth 0.1.14 o posterior, un nombre de usuario sigue el RFC 8265 (PRECIS) y una regla de engine-auth: de 3
+a 64 caracteres, cada uno una letra, una marca, un dígito, `.`, `_` o `-` (nunca `@`), y de un solo alfabeto. `pérez`,
+`María.José`, `хуан` o `山田太郎` valen; `juan pérez` (un espacio) o `pаypal` (una `а` cirílica entre letras latinas),
+no. Se guarda como se escribió, con las formas de ancho completo pasadas a las normales (`ＡＢＣ` es `ABC`), y se
+compara sin mayúsculas: `Pérez` y `pérez` son el mismo nombre y no pueden ser de dos cuentas.
+
+Un nombre que engine-auth no acepta, al registrarse (`POST /users`) o al cambiarlo (`POST /account/username`), responde
+400 con el código 142, el mensaje de engine-auth y `reason`, para que la app lo traduzca:
+
+| `reason`                 | Por qué                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `username_length`        | Menos de 3 caracteres o más de 64                                            |
+| `username_character`     | Un espacio, un símbolo, un emoji, un `@`, un carácter invisible              |
+| `username_mixed_script`  | Mezcla alfabetos, como latino y cirílico                                     |
+| `identifier_not_allowed` | El servidor no admite nombres de usuario (`accounts.identifiers: ["email"]`) |
+
+```json
+HTTP 400
+{ "code": 142, "error": "A user name has 3 to 64 characters.", "reason": "username_length" }
+```
+
+:::note[Diferente de Parse]
+
+Parse Server no valida la forma del nombre. Elegí 142 (`VALIDATION_ERROR`), el que Zenith ya daba a un nombre mal
+formado en `POST /account/username`; `reason` es un campo de más en la respuesta, que un cliente de Parse ignora. Con
+un engine-auth anterior a 0.1.14, el registro responde también 142, sin `reason`.
+
+:::
+
+Para avisar antes de enviar, `POST /account/username/check` (sin sesión) dice si un nombre está libre:
+
+```bash
+curl -X POST http://localhost:1337/account/username/check \
+  -H "X-Parse-Application-Id: miapp" -H "Content-Type: application/json" -d '{"username":"Pérez"}'
+```
+
+Responde `{"available": false, "username": "Pérez"}`: si está libre y cómo se guardaría. No dice nada más de la cuenta
+que lo tiene. Un nombre no válido responde como arriba (400, 142, `reason`). Admite 30 comprobaciones por minuto por
+IP (después, 429 con 155) y, como los correos de las cuentas, responde 503 si el servidor no distingue a los
+clientes. Necesita `engineAuth.accountSocket` y engine-auth 0.1.14; sin ellos, 501.
+
+En el SDK, `validateUsername(nombre)` aplica la misma regla en el cliente, sin red, y `ZenithUser.checkUsername(nombre)`
+pregunta al servidor solo por un nombre que ya la pasa. La comprobación del cliente es una ayuda: el servidor decide
+siempre.
 
 ## Iniciar sesión
 
@@ -203,6 +260,105 @@ Cambiar la contraseña, el nombre de usuario o el email no se hace en el perfil:
 engine-auth da acceso, y cambiarlos solo en `_User` dejaría el perfil diciendo una cosa y el login otra. Se cambian con
 las rutas de la cuenta, que siguen.
 
+## Elegir un nombre de usuario tras migrar desde Parse
+
+Una cuenta copiada de Parse Server con `zen parse import --accounts` cuyo nombre engine-auth no acepta (`juan pérez`)
+entra sin nombre ([Las cuentas](./16-migrar-desde-parse-server.md#las-cuentas)). Con `engineAuth.accountSocket` y
+engine-auth 0.1.14, `POST /login`, `POST /login/mfa` y `GET /users/me` lo dicen hasta que el usuario elija uno:
+
+```json
+{
+  "objectId": "pJuan00001",
+  "email": "juan@example.com",
+  "sessionToken": "r:…",
+  "usernameRequired": true,
+  "usernameSuggestion": "juan-pérez"
+}
+```
+
+`usernameSuggestion` es un nombre válido y libre parecido al anterior, si engine-auth encontró uno. La app pide el
+nombre (en el SDK, `user.usernameRequired` y `user.usernameSuggestion`) y lo guarda con `POST /account/username`
+(`ZenithUser.changeUsername`); desde ahí los dos campos dejan de salir. Zenith los lee de engine-auth en cada una de
+esas respuestas (`account/user` por el socket); si no puede, la respuesta sale sin ellos.
+
+## Confirmar el correo a tiempo
+
+engine-auth (0.1.15 o posterior) puede dar a cada cuenta nueva un plazo para confirmar su correo: entra en el acto,
+y si no lo confirma a tiempo engine-auth la borra, y su correo y su nombre quedan libres. Es lo que recomiendo en
+producción, con un día de plazo. Va en el `config.json` de engine-auth, que necesita también su bloque `mail` para
+mandar el código:
+
+```json title="config.json de engine-auth"
+{
+  "mail": { "from": "Mi app <no-reply@example.com>", "smtp": { "host": "smtp.example.com" } },
+  "emailVerification": { "mode": "grace", "graceS": 86400 }
+}
+```
+
+`graceS` va de una hora (3600) a 30 días; por defecto, un día. Pedir el código otra vez no alarga el plazo. Las
+cuentas importadas desde Parse no tienen plazo. Los otros modos de engine-auth son `off`, `send` (manda el código,
+sin plazo) y `required` (no deja entrar hasta confirmar).
+
+Mientras la cuenta no confirma, `POST /users`, `POST /login`, `POST /login/mfa` y `GET /users/me` llevan
+`emailVerified: false` y `verifyBy`, la hora límite, para que la app muestre la cuenta atrás:
+
+```json
+{
+  "objectId": "6750c3…",
+  "sessionToken": "r:…",
+  "emailVerified": false,
+  "verifyBy": { "__type": "Date", "iso": "2026-12-16T18:00:00.000Z" }
+}
+```
+
+En el SDK, `user.verifyBy` es esa fecha (`undefined` cuando no hay plazo). Al confirmar el correo,
+`emailVerified` pasa a `true` y `verifyBy` deja de salir. Zenith los lee de engine-auth (`account/user` por el
+socket, `engineAuth.accountSocket`); sin socket, o si engine-auth no responde, las respuestas salen sin ellos.
+
+### Lo que Zenith borra de una cuenta caducada
+
+engine-auth barre las cuentas caducadas cada 5 minutos y las lista 30 días en `account/purged-since`. Zenith consulta
+esa lista (cada 3 minutos por defecto) y borra lo suyo de cada cuenta:
+
+- su `_User`, por la misma vía que un `DELETE` con la master key: corren `beforeDelete` y `afterDelete` de `_User`, y
+  LiveQuery cierra los sockets del usuario en todas las réplicas (4001);
+- sus filas de `_Session`, así que sus tokens dejan de valer en el acto;
+- las `_Installation` cuyo `user` apunta a él;
+- con la pieza de clientes (`multiTenant`), sus membresías en todos los clientes (también si era el último dueño) y
+  las invitaciones pendientes que mandó. Las invitaciones dirigidas a su correo se quedan: son de quien tenga esa
+  dirección.
+
+No toca nada más: los objetos de la app que el usuario creó se quedan. Si tu app debe borrarlos o pasarlos a otro,
+hazlo en un `afterDelete` de `_User`:
+
+```ts title="cloud/main.ts"
+Zen.Cloud.afterDelete("_User", async (req) => {
+  // req.master es true: lo borró el servidor. Borra o reasigna aquí lo que era de req.object.objectId.
+});
+```
+
+Un `beforeDelete` de `_User` que lance un error detiene la limpieza de esa cuenta: Zenith la reintenta en la
+siguiente vuelta y no avanza a las siguientes hasta que pase. Cada cuenta limpiada deja una línea de auditoría
+(`event.action: zenith.account.purge`) con solo su id y la razón que da engine-auth
+(`email_unverified` en el modo de gracia). Zenith limpia igual cualquier cuenta de la lista, sea cual sea la razón.
+
+Dónde va la lista lo guarda la clase oculta `_AuthPurgeSync` (solo master), así que un reinicio sigue donde se quedó.
+Con varias instancias, una sola recorre la lista en cada vuelta: la toma con una actualización condicional y la
+suelta al acabar, o la retoma otra si la primera cae a medias (2 minutos). Una cuenta vista dos veces no hace daño.
+
+En la configuración de Zenith:
+
+```ts title="zenith.config.ts"
+engineAuth: {
+  accountSocket: "/run/engine-auth/account.sock",
+  // purgeSync: false,                       // apagarla
+  // purgeSync: { intervalSeconds: 60 },     // de 30 a 3600; por defecto 180
+}
+```
+
+Va encendida siempre que hay `accountSocket`. Con un engine-auth anterior a 0.1.15, la primera vuelta ve que no
+existe `account/purged-since`, lo avisa una vez en el log y se apaga.
+
 ## Recuperar la contraseña, verificar el correo y cambiar los datos de acceso
 
 Con la sesión del usuario (`X-Parse-Session-Token`), salvo las tres primeras, que son públicas:
@@ -259,6 +415,55 @@ await ZenithUser.changeUsername("alice2");
 | Demasiadas peticiones                    | 155 (429) |
 | El servidor no distingue a los clientes  | 1 (503)   |
 | Sin configurar en el servidor            | 501       |
+
+## Ver y cerrar las propias sesiones
+
+Con `engineAuth.accountSocket` y un engine-auth 0.1.13 o posterior, el usuario con sesión ve todas las sesiones
+abiertas de su cuenta, de este Zenith y de cualquier otro cliente de engine-auth (otra web, un agente), y cierra las
+que quiera. Las rutas toman la cuenta de la sesión que llama, nunca de la petición: nadie llega a las sesiones de
+otro.
+
+| Ruta                                   | Hace                                                                                    | SDK                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------- |
+| `GET /account/sessions`                | `{results}`: las sesiones vivas, la más reciente primero, con `current` en la que llama | `ZenithUser.sessions()`            |
+| `DELETE /account/sessions/<sid>`       | Cierra esa sesión y las traspasadas desde ella; `{revoked}`: cuántas                    | `ZenithUser.revokeSession(sid)`    |
+| `POST /account/sessions/revoke-others` | Cierra todas menos esta (y las traspasadas desde esta); `{revoked}`                     | `ZenithUser.revokeOtherSessions()` |
+
+Cada sesión de la lista trae:
+
+| Campo                               | Qué es                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `sid`                               | El id de la sesión en engine-auth: el que se pasa a `DELETE`                                     |
+| `current`                           | Es la sesión de la petición                                                                      |
+| `clientId`, `provider`, `amr`       | El cliente de engine-auth, el proveedor de la cuenta y cómo se inició (`pwd`, `otp`, `handoff`…) |
+| `parentSid`                         | La sesión desde la que se traspasó, si viene de [un traspaso](#pasar-la-sesión-a-otra-web)       |
+| `createdAt`                         | Cuándo se inició, en ISO 8601                                                                    |
+| `lastSeenAt`, `expiresAt`           | La última renovación y la caducidad, como `{"__type": "Date", "iso": …}`                         |
+| `objectId`, `installationId`, `app` | La `_Session` de este Zenith, si la sesión es de aquí, y la micro-app a la que está limitada     |
+
+```bash
+curl https://api.example.com/account/sessions -H "X-Parse-Session-Token: r:…"
+curl -X DELETE https://api.example.com/account/sessions/eas_0196… -H "X-Parse-Session-Token: r:…"
+```
+
+Cerrar una sesión la cierra en engine-auth al momento, con sus refresh tokens y todas las que se traspasaron desde
+ella. Zenith borra además la `_Session` de cada una de las que cerró, así que su `sessionToken` deja de valer en el
+acto en esta instancia, y en las demás en 5 s como mucho. Un token de acceso de engine-auth ya emitido a otro cliente
+vale hasta que caduca (15 min por defecto): engine-auth no lo revoca, solo deja de renovarlo.
+
+| Caso                                                                      | Responde              |
+| ------------------------------------------------------------------------- | --------------------- |
+| Un `sid` que no es una sesión viva de la cuenta, exista o sea de otra     | 404, código 101       |
+| Un `sid` mal formado                                                      | 400, código 142       |
+| Sin sesión, con una API key o con un `Bearer` (no es una sesión de Parse) | 401 / 403 / 400 (209) |
+| Una sesión limitada a una micro-app                                       | 403, código 119       |
+| Más de 30 cierres en 15 min de la misma cuenta                            | 429, código 155       |
+| Sin `engineAuth.accountSocket`, o con un engine-auth anterior a 0.1.13    | 501                   |
+
+La master key hace lo mismo con cualquier usuario: `GET /account/users/<objectId>/sessions` (sin ninguna marcada como
+actual), `DELETE /account/users/<objectId>/sessions/<sid>` y `POST /account/users/<objectId>/sessions/revoke`, que las
+cierra todas. Desde el panel, las mismas con `/admin/users/<objectId>/sessions…` y los permisos `users:read` y
+`users:manage` ([Administración](./20-micro-apps.md)).
 
 ## Pasar la sesión a otra web
 
@@ -346,16 +551,16 @@ La sesión que da ese código queda limitada a esa app. El límite se guarda con
 `restricted: true`), no en el cliente: el cliente no puede quitarlo, y la renovación del token de engine-auth lo
 conserva. El canje lo dice en `sessionApp` (en el SDK, `user.sessionApp`), y `GET /users/me` también.
 
-| Una sesión limitada a la app `memory`                                                | Responde              |
-| ------------------------------------------------------------------------------------ | --------------------- |
-| Las funciones de `memory` (`POST /functions/<nombre>`, por su prefijo o sus nombres) | Como siempre          |
-| Las rutas de `memory` (sus prefijos `routes`) y sus rutas de entrada                 | Como siempre          |
-| `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`                   | Como siempre          |
-| Las funciones de `engineAuth.scopedSessionFunctions` (abajo)                         | Como siempre          |
-| Las funciones de otra micro-app o de ninguna (las del panel)                         | 403, código 119       |
-| `/classes`, `/batch`, archivos, jobs, MCP, `/admin/*` y cualquier otra ruta          | 403, código 119       |
-| `/account/*`: cambiar contraseña, correo o usuario, y pedir otro código de traspaso  | 403, código 119       |
-| LiveQuery y salas de medios                                                          | No la aceptan (abajo) |
+| Una sesión limitada a la app `memory`                                                                      | Responde              |
+| ---------------------------------------------------------------------------------------------------------- | --------------------- |
+| Las funciones de `memory` (`POST /functions/<nombre>`, por su prefijo o sus nombres)                       | Como siempre          |
+| Las rutas de `memory` (sus prefijos `routes`) y sus rutas de entrada                                       | Como siempre          |
+| `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`                                         | Como siempre          |
+| Las funciones de `engineAuth.scopedSessionFunctions` (abajo)                                               | Como siempre          |
+| Las funciones de otra micro-app o de ninguna (las del panel)                                               | 403, código 119       |
+| `/classes`, `/batch`, archivos, jobs, MCP, `/admin/*` y cualquier otra ruta                                | 403, código 119       |
+| `/account/*`: cambiar contraseña, correo o usuario, ver o cerrar sesiones, y pedir otro código de traspaso | 403, código 119       |
+| LiveQuery y salas de medios                                                                                | No la aceptan (abajo) |
 
 Zenith comprueba todas las sesiones que lleva la petición (`Authorization`, `X-Parse-Session-Token` y
 `Zen-Session-Token`), no solo la que usa: mandar otra junto a la limitada no abre nada. Si la micro-app deja de estar
@@ -592,6 +797,8 @@ responde 141 «not available», que estos clientes leen como «aquí no hay rest
 | Cambiar `password`, `username` o `email` con `PUT /users/<id>`                                            | 501: usa `/account/*`        |
 | La función `requestPasswordReset` de `authFunctions` sin configurar las cuentas                           | 141                          |
 | `POST /account/handoff` y `/account/handoff/redeem` sin `engineAuth.handoff`                              | 501                          |
+| `/account/sessions…` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.13                | 501                          |
+| `POST /account/username/check` sin `engineAuth.accountSocket` o con un engine-auth anterior a 0.1.14      | 501                          |
 | Una sesión limitada a una micro-app fuera de esa app                                                      | 403, código 119              |
 | Una sesión restringida por `engineAuth.mfa` fuera de su sesión y del segundo factor                       | 403, código 210              |
 | Segundo factor que no sea TOTP (WebAuthn, SMS)                                                            | No existe                    |
@@ -646,6 +853,22 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
+- Las sesiones (`/account/sessions…`), contra engine-auth 0.1.13 real solo con cuentas `local`, una instancia de
+  Zenith y la base en memoria o en MongoDB: listar, cerrar una, cerrar las demás y las rutas de la master key. Que un
+  cierre se lleve la familia de un traspaso lo cubre una prueba unitaria con un engine-auth falso.
+- El modo de gracia contra engine-auth 0.1.16 real: `verifyBy` y `emailVerified` al registrarse, en `/login` y en
+  `/users/me`; 202 y 204 al registrarse; `identifier_not_allowed`; y una cuenta caducada que barre engine-auth y
+  borra la sincronización (adelantando su plazo en la base de engine-auth y esperando su barrido, porque `graceS` no
+  baja de una hora). Esa prueba borra el `_User` directamente: el borrado por la CRUD, con sus triggers y LiveQuery,
+  lo comprueban las pruebas unitarias. No he comprobado la sincronización con varias instancias reales a la vez, solo
+  con dos en la misma prueba.
+- Los nombres de usuario contra engine-auth 0.1.14 real: la comprobación, las tres razones al registrarse y al
+  cambiarlo, y el aviso de una cuenta importada hasta que elige nombre. Con un `_User` creado al registrarse, el perfil
+  guarda el nombre como lo mandó el cliente, no la forma que guarda engine-auth (`ＡＢＣ` frente a `ABC`); al cambiarlo
+  con `POST /account/username`, sí la de engine-auth. La regla del SDK aproxima PRECIS y UTS #39 (sin la regla Bidi):
+  coincide con los vectores de engine-auth, no la he contrastado con más nombres.
+- Un usuario al que `engineAuth.mfa` exige el segundo factor no llega a sus sesiones hasta iniciar sesión con él: la
+  política no las deja pasar, como al resto de rutas.
 - El traspaso de sesión contra un engine-auth 0.1.6 real: las pruebas lo cubren con un engine-auth falso que sigue el
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.

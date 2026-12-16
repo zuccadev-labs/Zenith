@@ -471,6 +471,26 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     }
   };
 
+  /**
+   * A `_User` was deleted (on any replica; the auth purge sync deletes accounts engine-auth dropped): every socket of
+   * that user closes (4001, as an ended session) and its subscriptions on other sockets end.
+   */
+  const dropUser = (userId: unknown) => {
+    if (typeof userId !== "string" || !userId) return;
+    for (const conn of [...connections]) {
+      if (conn.caller.user?.objectId === userId && !conn.caller.master) {
+        shut(conn, ZenithErrorCode.INVALID_SESSION_TOKEN, "Session ended.", 4001);
+        continue;
+      }
+      for (const [id, sub] of conn.subs) {
+        if (sub.caller.user?.objectId === userId && !sub.caller.master) {
+          conn.subs.delete(id);
+          sendError(conn, ZenithErrorCode.INVALID_SESSION_TOKEN, "Session ended.", false, id);
+        }
+      }
+    }
+  };
+
   const onConnect = async (conn: Connection, msg: Doc) => {
     if (conn.connected) {
       return sendError(
@@ -755,6 +775,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     if (className === TENANT_MEMBER_CLASS && op === "delete") {
       dropMember(object?.tenantId, object?.userId);
     }
+    if (className === "_User" && op === "delete") dropUser(object?.objectId);
     for (const conn of connections) {
       if (!conn.connected) continue;
       for (const sub of conn.subs.values()) {

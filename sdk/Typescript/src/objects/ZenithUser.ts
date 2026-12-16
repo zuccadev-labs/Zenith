@@ -2,6 +2,7 @@ import { Zenith } from "../core/Zenith.js";
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
 import { ZenithError, ZenithErrorCode, ZenithMfaRequiredError } from "../core/ZenithError.js";
+import { validateUsername } from "../core/username.js";
 
 /** The second factor of a step that needs one: the authenticator's `code` or a `recoveryCode`. */
 export type ZenithMfaFactor = { code: string; recoveryCode?: never } | { recoveryCode: string; code?: never };
@@ -20,6 +21,29 @@ export interface ZenithMfaStatus {
   sessionMfa: boolean;
   /** The server's policy requires it of this user. */
   required: boolean;
+}
+
+/** One session of the signed-in user's account (`ZenithUser.sessions()`), from any client of the server's sign-in. */
+export interface ZenithSessionInfo {
+  /** The session's id: pass it to {@link ZenithUser.revokeSession}. */
+  sid: string;
+  /** This is the session the SDK is using. */
+  current: boolean;
+  clientId: string | null;
+  provider: string | null;
+  /** How the sign-in was made (`pwd`, `otp`, `handoff`…). */
+  amr: string[];
+  /** The session it was handed off from, if any. */
+  parentSid: string | null;
+  /** ISO 8601. */
+  createdAt: string | null;
+  lastSeenAt: { __type: "Date"; iso: string } | null;
+  expiresAt: { __type: "Date"; iso: string } | null;
+  /** The server's `_Session` behind it, when it belongs to this server. */
+  objectId?: string;
+  installationId?: string;
+  /** The micro-app the session is limited to. */
+  app?: string;
 }
 
 /**
@@ -61,6 +85,31 @@ export class ZenithUser extends ZenithObject {
    * 403 with code 210 (`MFA_REQUIRED`).
    */
   public get mfaSetupRequired(): boolean { return this.get("mfaSetupRequired") === true; }
+
+  /**
+   * The account came from Parse Server (`zen parse import`) with a username the server does not accept, and has
+   * none: ask the user to choose one ({@link ZenithUser.changeUsername}), offering {@link usernameSuggestion}.
+   */
+  public get usernameRequired(): boolean { return this.get("usernameRequired") === true; }
+  /** A valid, free username close to the old one, when {@link usernameRequired}. */
+  public get usernameSuggestion(): string | undefined {
+    const v = this.get("usernameSuggestion");
+    return typeof v === "string" && v ? v : undefined;
+  }
+
+  /** Whether the account confirmed its e-mail (engine-auth's answer on sign-up, log-in and `/users/me`). */
+  public get emailVerified(): boolean { return this.get("emailVerified") === true; }
+
+  /**
+   * Until when a new account has to confirm its e-mail before the server deletes it (engine-auth's grace mode), for
+   * a countdown; `undefined` once confirmed or when the server sets no deadline.
+   */
+  public get verifyBy(): Date | undefined {
+    const v = this.get("verifyBy");
+    const iso = typeof v === "string" ? v : v instanceof Date ? v.toISOString() : v?.iso;
+    const d = typeof iso === "string" ? new Date(iso) : undefined;
+    return d && !isNaN(d.getTime()) ? d : undefined;
+  }
 
   /** Write-only. Never returned from backend. */
   public set password(val: string) { this.set("password", val); }
@@ -147,6 +196,31 @@ export class ZenithUser extends ZenithObject {
    */
   public static async disableMfa(factor: ZenithMfaFactor): Promise<{ disabled: boolean }> {
     return await RESTController.request("POST", "/account/mfa/disable", ZenithUser._factor(factor));
+  }
+
+  // ─── Sessions of the signed-in user ───────────────────────────────────────
+
+  /**
+   * The live sessions of the signed-in user's account, newest first, the current one marked (`GET /account/sessions`).
+   * The server answers 501 when it has no session management configured.
+   */
+  public static async sessions(): Promise<ZenithSessionInfo[]> {
+    const res = await RESTController.request("GET", "/account/sessions");
+    return Array.isArray(res?.results) ? res.results : [];
+  }
+
+  /**
+   * Ends one session of the signed-in user and those handed off from it (`DELETE /account/sessions/:sid`). A `sid`
+   * that is not one of the account's live sessions is code 101. Ending the current one signs this client out on the
+   * server: call {@link ZenithUser.logOut} too.
+   */
+  public static async revokeSession(sid: string): Promise<{ revoked: number }> {
+    return await RESTController.request("DELETE", `/account/sessions/${encodeURIComponent(sid)}`);
+  }
+
+  /** Ends every other session of the signed-in user, keeping this one (`POST /account/sessions/revoke-others`). */
+  public static async revokeOtherSessions(): Promise<{ revoked: number }> {
+    return await RESTController.request("POST", "/account/sessions/revoke-others", {});
   }
 
   private static _factor(factor: ZenithMfaFactor): { code: string } | { recoveryCode: string } {
@@ -292,6 +366,7 @@ export class ZenithUser extends ZenithObject {
     const me = ZenithUser._currentUser;
     if (me && me.email === email.trim().toLowerCase()) {
       me.set("emailVerified", true);
+      me._forget("verifyBy"); // confirmed: no deadline any more
       await me._saveCurrentUser();
     }
   }
@@ -317,11 +392,24 @@ export class ZenithUser extends ZenithObject {
     return res;
   }
 
-  /** Changes the signed-in user's username (`POST /account/username`). */
+  /** Changes the signed-in user's username (`POST /account/username`); it also ends {@link usernameRequired}. */
   public static async changeUsername(username: string): Promise<{ username: string }> {
     const res = await RESTController.request("POST", "/account/username", { username });
-    await ZenithUser._updateCurrent({ username: res.username });
+    await ZenithUser._updateCurrent({ username: res.username, usernameRequired: undefined, usernameSuggestion: undefined });
     return res;
+  }
+
+  /**
+   * Whether a username is free, before signing up (`POST /account/username/check`, no session needed). A name that
+   * {@link validateUsername} already refuses is not sent: it rejects with code 142 and `data.reason`, as the server
+   * does. `username` is the form the server would store. The server limits it to 30 checks a minute per address.
+   */
+  public static async checkUsername(username: string): Promise<{ available: boolean; username: string }> {
+    const local = validateUsername(username);
+    if (!local.ok) {
+      throw new ZenithError(ZenithErrorCode.VALIDATION_ERROR, `Invalid username (${local.error}).`, { reason: local.error });
+    }
+    return await RESTController.request("POST", "/account/username/check", { username: local.display });
   }
 
   /** Keeps the cached current user in step with a change the server confirmed. */

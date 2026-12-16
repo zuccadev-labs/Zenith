@@ -17,9 +17,10 @@
  *
  * - `keyring` is `fieldEncryption.keyring` (`{provider, ref}`). `local` keeps the tenant keys in the directory `ref`;
  *   `hashicorp` keeps them in the Transit engine mounted at `ref` of a HashiCorp Vault (the feature
- *   `keyring_hashicorp`, which reads `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and `VAULT_NAMESPACE` from the
- *   server's environment). It is the only way Zenith names its keys: no master key (`key`, `keyPath`) and no Vault
- *   credential ever goes through Zenith.
+ *   `keyring_hashicorp`, which reads `SYNCBIN_KEYRING_VAULT_ADDR`, `SYNCBIN_KEYRING_VAULT_TOKEN` and
+ *   `SYNCBIN_KEYRING_VAULT_NAMESPACE` from the server's environment, or without the first one (0.1.0 only reads these)
+ *   `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and `VAULT_NAMESPACE`). It is the only way Zenith names its keys:
+ *   no master key (`key`, `keyPath`) and no Vault credential ever goes through Zenith.
  * - `kid` is the tenant's key-encryption key, created by the keyring on first use; `wrapped` is `zwrap:v2:…` (`v1`
  *   and keys stored before still open); `dek` is 64 hex characters, the `key` of `envelope.seal/open`.
  *   `current: false` means: rewrap it (`dek.rewrap`).
@@ -135,8 +136,11 @@ export interface KeyWrapProvider {
  *
  * - `local`: `ref` is a directory, created 0700, with `master.key` (0600) created on first use, or the master in
  *   `$SYNCBIN_KEYRING_MASTER` (64 hex) of the server's environment.
- * - `hashicorp`: `ref` is the mount path of a Transit engine (e.g. `transit`). The connector reads `VAULT_ADDR`,
- *   `VAULT_TOKEN` (or `~/.vault-token`) and `VAULT_NAMESPACE` from the server's environment.
+ * - `hashicorp`: `ref` is the mount path of a Transit engine (e.g. `transit`). The connector (keyring_hashicorp 0.1.1+)
+ *   reads `SYNCBIN_KEYRING_VAULT_ADDR`, `SYNCBIN_KEYRING_VAULT_TOKEN` (required with the address) and
+ *   `SYNCBIN_KEYRING_VAULT_NAMESPACE` from the server's environment; without `SYNCBIN_KEYRING_VAULT_ADDR`, `VAULT_ADDR`,
+ *   `VAULT_TOKEN` (or `~/.vault-token`) and `VAULT_NAMESPACE`. It never mixes the two sets. The first set keeps the
+ *   keyring apart from Zenith's own Vault plugin, which reads `VAULT_ADDR`.
  */
 export interface KeyringRef {
   readonly provider: KeyringProvider;
@@ -184,8 +188,9 @@ export function keyringOf(v: unknown): KeyringRef {
   if (extra.length) {
     throw new Error(
       `fieldEncryption.keyring takes only provider and ref, not ${extra.join(", ")}: ` +
-        `credentials never go in Zenith's config (hashicorp reads VAULT_ADDR, VAULT_TOKEN or ~/.vault-token, ` +
-        `and VAULT_NAMESPACE from the server's environment).`,
+        `credentials never go in Zenith's config (hashicorp reads SYNCBIN_KEYRING_VAULT_ADDR, ` +
+        `SYNCBIN_KEYRING_VAULT_TOKEN and SYNCBIN_KEYRING_VAULT_NAMESPACE, or VAULT_ADDR, VAULT_TOKEN or ` +
+        `~/.vault-token and VAULT_NAMESPACE, from the server's environment).`,
     );
   }
   return { provider: k.provider as KeyringProvider, ref: k.ref };

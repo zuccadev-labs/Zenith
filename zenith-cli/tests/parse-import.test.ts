@@ -24,6 +24,9 @@ import { main } from "../zen.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 
+/** A well-formed bcrypt hash (not of a real password), as Parse Server writes `_hashed_password`. */
+const ANA_HASH = "$2b$10$CCCCCCCCCCCCCCCCCCCCCCE5YPO9kmyuRGyh0XouQYb4YMJKvyOeW";
+
 Deno.test("parse import: Parse field types as Zenith declares them", () => {
   assertEquals(zenithField("string"), { type: "String" });
   assertEquals(zenithField("geopoint"), { type: "GeoPoint" });
@@ -238,7 +241,7 @@ async function seedParse(client: MongoClient, name: string) {
       email: "ana@example.com",
       emailVerified: true,
       nickname: "A",
-      _hashed_password: "$2b$10$notarealhashnotarealhashnotarealhashnotarealhashxx",
+      _hashed_password: ANA_HASH,
       _email_verify_token: "tok",
       _auth_data_facebook: { id: "1", access_token: "fb" },
       _created_at: t,
@@ -373,14 +376,31 @@ Deno.test({
       assertEquals(await dst.collection("_Session").countDocuments(), 0);
       assertEquals(await dst.collection("_PushStatus").countDocuments(), 0);
 
-      // Accounts: only users with an e-mail, same id, never a hash.
-      assertEquals(calls.flat().map((u) => u.id), ["uAna000001"]);
-      assertEquals(calls[0][0].email, "ana@example.com");
-      assertEquals(calls[0][0].emailVerified, true);
-      assert(!JSON.stringify(calls).includes("$2b$"));
-      assertEquals(r.accounts, { imported: 1, existing: 0, conflicts: [], withoutEmail: 1 });
+      // Accounts: users with an e-mail or a username, same id, the username and a well-formed bcrypt hash; the hash
+      // goes to engine-auth's socket only.
+      const sent = calls.flat();
+      assertEquals(sent.map((u) => u.id), ["uAna000001", "uBob000002"]);
+      assertEquals(sent[0], {
+        id: "uAna000001",
+        email: "ana@example.com",
+        emailVerified: true,
+        username: "ana",
+        passwordHash: ANA_HASH,
+        createdAt: sent[0].createdAt,
+      });
+      // Bob has no e-mail and a malformed hash: the username only.
+      assertEquals(Object.keys(sent[1]).sort(), ["createdAt", "id", "username"]);
+      assertEquals(r.accounts, {
+        imported: 2,
+        existing: 0,
+        conflicts: [],
+        withoutLogin: 0,
+        bcryptImported: 1,
+        warnings: [],
+      });
 
       assert(!lines.join("\n").includes("$2b$"));
+      assert(!summary(r).includes("$2b$") && !JSON.stringify(r).includes("$2b$"));
       assertStringIncludes(summary(r), "GameScore: 7 objetos");
 
       // A second run refuses a target with data; with --merge it gives the same result.
@@ -455,7 +475,8 @@ Deno.test({
 });
 
 Deno.test({
-  name: "parse import: accounts go to engine-auth's account/import over its socket, without hashes",
+  name:
+    "parse import: accounts go to engine-auth's account/import over its socket, with username and hash",
   ignore: Deno.build.os === "windows",
   fn: async () => {
     const { AccountSocketClient } = await import("@zuccadev-labs/zenith");
@@ -480,23 +501,55 @@ Deno.test({
     })();
     try {
       const r = await new AccountSocketClient(path).importAccounts([
-        { id: "uAna000001", email: "ana@example.com", emailVerified: true, createdAt: 1 },
+        {
+          id: "uAna000001",
+          email: "ana@example.com",
+          emailVerified: true,
+          createdAt: 1,
+          username: "ana",
+          passwordHash: ANA_HASH,
+        } as never,
       ]);
       await serve;
       assertEquals(r.imported, ["uAna000001"]);
       assertEquals((seen[0] as { method: string }).method, "account/import");
       assertEquals(
         Object.keys((seen[0] as { params: { users: object[] } }).params.users[0]).sort(),
-        [
-          "createdAt",
-          "email",
-          "emailVerified",
-          "id",
-        ],
+        ["createdAt", "email", "emailVerified", "id", "passwordHash", "username"],
       );
     } finally {
       listener.close();
       await Deno.remove(dir, { recursive: true });
     }
   },
+});
+
+Deno.test("parse import: the summary lists conflicts and engine-auth's warnings by reason, never a hash", () => {
+  const text = summary({
+    dryRun: false,
+    classes: [],
+    relations: [],
+    skipped: [],
+    nonEmpty: [],
+    accounts: {
+      imported: 3,
+      existing: 1,
+      conflicts: [{ id: "u9", reason: "username_taken" }],
+      withoutLogin: 2,
+      bcryptImported: 2,
+      warnings: [
+        { id: "u1", reason: "bad_username", suggestion: "juan-pérez" },
+        { id: "u2", reason: "bad_username" },
+        { id: "u3", reason: "unsupported_hash" },
+      ],
+    },
+  });
+  assertStringIncludes(
+    text,
+    "3 creadas, 1 ya estaban, 1 en conflicto, 2 con su contraseña de Parse",
+  );
+  assertStringIncludes(text, "2 sin email ni nombre de usuario");
+  assertStringIncludes(text, "En conflicto (username_taken: u9)");
+  assertStringIncludes(text, "Aviso de engine-auth (bad_username: u1 → juan-pérez, u2)");
+  assertStringIncludes(text, "Aviso de engine-auth (unsupported_hash: u3)");
 });

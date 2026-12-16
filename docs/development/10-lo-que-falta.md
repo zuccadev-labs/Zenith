@@ -96,9 +96,9 @@ con lo que hay detrás en el código:
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
 
 - **Parse Server:** una base MongoDB creada por Parse Server servida por Zenith, y `zen parse import` contra una
-  escrita por un Parse Server de verdad (la prueba siembra una con su forma), y su `--accounts` contra un engine-auth real (la prueba usa un socket
-  falso con la misma respuesta). Que engine-auth compruebe los hashes
-  bcrypt de Parse, para no pedir una contraseña nueva a cada usuario.
+  escrita por un Parse Server de verdad (la prueba siembra una con su forma). Su `--accounts` lo prueba un socket
+  falso en el CI; contra engine-auth 0.1.13 real, `account/import` con nombre de usuario y hash bcrypt tiene su prueba
+  de integración (`tests/integration/engine-auth.test.ts`), y el comando entero lo probé a mano una vez.
 - **SDK de Parse para JS:** probado con `parse` 8.7.0 en Deno y en Chrome (headless, la página en otro origen que
   la API). Faltan Firefox y Safari, y React Native.
 - **LiveQuery:** los SDK de Parse para Android e iOS contra este servidor (sí el de cliente de Zenith); los topes por
@@ -171,7 +171,8 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos)).
 - **Copiar los datos de una base de Parse:** `zen parse import` copia una base MongoDB de Parse Server en la de una
   app: objetos convertidos a como los guarda Zenith, `_SCHEMA`, relaciones `_Join`, `_User` sin hashes ni tokens y
-  `_Role`; con `--accounts`, las cuentas en engine-auth (`account/import`) sin contraseña. Se niega a escribir sobre
+  `_Role`; con `--accounts`, las cuentas en engine-auth (`account/import`), con el nombre de usuario y el hash
+  bcrypt de Parse desde engine-auth 0.1.13. Se niega a escribir sobre
   datos sin `--merge` y repetirlo da lo mismo ([Migrar desde Parse Server](../users/16-migrar-desde-parse-server.md#copiar-los-datos-de-parse-server)).
 
 ### Revisión del 2026-12-13

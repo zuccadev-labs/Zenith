@@ -507,6 +507,202 @@
           "response": []
         },
         {
+          "name": "Sesiones abiertas del usuario de la sesión",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "sessions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra las demás sesiones del usuario de la sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/sessions/revoke-others",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "sessions",
+                "revoke-others"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra una sesión del usuario de la sesión",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/sessions/:sid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "sessions",
+                ":sid"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Comprueba si un nombre de usuario es válido y está libre",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/username/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "username",
+                "check"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sesiones abiertas de un usuario (master)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/users/:objectId/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "users",
+                ":objectId",
+                "sessions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra todas las sesiones de un usuario (master)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/users/:objectId/sessions/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "users",
+                ":objectId",
+                "sessions",
+                "revoke"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra una sesión de un usuario (master)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/users/:objectId/sessions/:sid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "users",
+                ":objectId",
+                "sessions",
+                ":sid"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Inicia sesión",
           "request": {
             "method": "POST",
@@ -1586,6 +1782,95 @@
                 "admin",
                 "users",
                 ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sesiones abiertas de un usuario",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:objectId/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                ":objectId",
+                "sessions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra todas las sesiones de un usuario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:objectId/sessions/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                ":objectId",
+                "sessions",
+                "revoke"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cierra una sesión de un usuario",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:objectId/sessions/:sid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                ":objectId",
+                "sessions",
+                ":sid"
               ]
             }
           },

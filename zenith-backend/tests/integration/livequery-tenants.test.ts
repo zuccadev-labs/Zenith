@@ -376,6 +376,39 @@ Deno.test("livequery tenants: removing a member (a _TenantMember delete) closes 
   }
 });
 
+Deno.test("livequery: a deleted _User (the auth purge sync) closes its sockets everywhere and ends its subscriptions on others' sockets", async () => {
+  const r = rig();
+  try {
+    const eveAcme = await r.client({ sessionToken: "t-eve", tenantId: "acme" });
+    await eveAcme.nextOf("connected");
+    await subscribe(eveAcme);
+    const eveGlobex = await r.client({ sessionToken: "t-eve", tenantId: "globex" });
+    await eveGlobex.nextOf("connected");
+    const ana = await r.client({ sessionToken: "t-ana", tenantId: "acme" });
+    await ana.nextOf("connected");
+    await subscribe(ana, 1);
+    ana.send({
+      op: "subscribe",
+      requestId: 2,
+      sessionToken: "t-eve",
+      query: { className: "Note", where: {} },
+    });
+    assertEquals((await ana.nextOf("subscribed")).requestId, 2);
+
+    await r.lq.publish("delete", "_User", { objectId: "eve" });
+    assertEquals((await eveAcme.nextOf("error")).code, 209);
+    assertEquals((await eveAcme.closed).code, 4001);
+    assertEquals((await eveGlobex.closed).code, 4001);
+    const dropped = await ana.nextOf("error");
+    assertEquals([dropped.requestId, dropped.code], [2, 209]);
+    await r.lq.publish("create", "Note", note("x1", { tenantId: "acme" }));
+    assertEquals((await ana.nextOf("create")).requestId, 1, "only ana's own subscription remains");
+    await ana.close();
+  } finally {
+    await r.stop();
+  }
+});
+
 Deno.test("livequery tenants: a member removed on another replica loses its socket at the recheck", async () => {
   const r = rig({ limits: { sessionRecheckMs: 50 } });
   try {

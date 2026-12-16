@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { ZenithRouter } from "../../src/core/router.ts";
 import { ZenithError } from "../../src/core/errors.ts";
-import { ADMIN_ROUTES, AdminTrait } from "../../src/traits/admin/admin.trait.ts";
+import { ADMIN_ROUTES, AdminTrait, permissionOf } from "../../src/traits/admin/admin.trait.ts";
 import type { ZenithRequestContext } from "../../src/core/types.ts";
 
 type Seen = { path: string; master: boolean; params: Record<string, string>; adminUserId?: string };
@@ -152,14 +152,18 @@ Deno.test("admin: the list never reaches schemas, API keys, hooks, config, Cloud
   for (const r of ADMIN_ROUTES) {
     assert(r.path.startsWith("/admin/"), r.path);
     assert(
-      ["tenant-routes", "licenses-routes", "metering-routes", "crud-routes"].includes(
-        r.target.capability,
-      ),
+      ["tenant-routes", "licenses-routes", "metering-routes", "crud-routes", "user-routes"]
+        .includes(r.target.capability),
       r.target.capability,
     );
     if (r.target.capability === "crud-routes") {
       assertEquals(r.method, "GET");
       assertEquals(r.target.params?.className, "_User");
+    }
+    // From the user routes only a user's sessions, reading with users:read and ending with users:manage.
+    if (r.target.capability === "user-routes") {
+      assert(r.target.path.startsWith("/account/users/:objectId/sessions"), r.target.path);
+      assertEquals(permissionOf(r), r.method === "GET" ? "users:read" : "users:manage");
     }
   }
 });

@@ -50,6 +50,9 @@ Pieza opcional: estas rutas se montan con `features.admin: true` en `zen.config.
 | [Consumo en CSV, para facturar](#get-admin-usage-csv)                                                    | `GET /admin/usage.csv`                              | Usuario |
 | [Lista y busca usuarios](#get-admin-users)                                                               | `GET /admin/users`                                  | Usuario |
 | [Lee un usuario](#get-admin-users-objectid)                                                              | `GET /admin/users/{objectId}`                       | Usuario |
+| [Sesiones abiertas de un usuario](#get-admin-users-objectid-sessions)                                    | `GET /admin/users/{objectId}/sessions`              | Usuario |
+| [Cierra una sesión de un usuario](#delete-admin-users-objectid-sessions-sid)                             | `DELETE /admin/users/{objectId}/sessions/{sid}`     | Usuario |
+| [Cierra todas las sesiones de un usuario](#post-admin-users-objectid-sessions-revoke)                    | `POST /admin/users/{objectId}/sessions/revoke`      | Usuario |
 
 ## Lista las apps del catálogo con sus releases {#get-admin-apps}
 
@@ -819,6 +822,84 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 ```bash
 curl "http://localhost:1337/admin/users/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Sesiones abiertas de un usuario {#get-admin-users-objectid-sessions}
+
+`GET /admin/users/{objectId}/sessions`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId/sessions.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra una sesión de un usuario {#delete-admin-users-objectid-sessions-sid}
+
+`DELETE /admin/users/{objectId}/sessions/{sid}`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso users:manage (RBAC); ejecuta DELETE /account/users/:objectId/sessions/:sid.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+| `sid`      | ruta | `string` | Sí        |                        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions/<sid>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cierra todas las sesiones de un usuario {#post-admin-users-objectid-sessions-revoke}
+
+`POST /admin/users/{objectId}/sessions/revoke`
+
+**Acceso:** usuario con sesión.
+
+Con el permiso users:manage (RBAC); ejecuta POST /account/users/:objectId/sessions/revoke.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1337/admin/users/xWMyZ4YYGX/sessions/revoke" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

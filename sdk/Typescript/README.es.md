@@ -57,6 +57,13 @@ await ZenithUser.verifyEmail(email, token);                         // POST /acc
 await ZenithUser.changePassword("actual", "frase nueva");           // con sesión; las demás sesiones se cierran
 await ZenithUser.changeEmail("nuevo@example.com", "contraseña actual"); // el correo nuevo empieza sin verificar
 await ZenithUser.changeUsername("ana2");
+validateUsername("Pérez");                       // {ok: true, display, key}, sin red; el servidor vuelve a comprobarlo
+await ZenithUser.checkUsername("Pérez");         // POST /account/username/check: {available, username}
+if (user.usernameRequired) { /* tras zen parse import: ofrece user.usernameSuggestion y llama a changeUsername */ }
+if (user.verifyBy) { /* modo de gracia: confirma el correo antes de user.verifyBy (una Date) o se borra la cuenta */ }
+await ZenithUser.sessions();                     // GET /account/sessions: las sesiones vivas de la cuenta
+await ZenithUser.revokeSession(sid);             // DELETE /account/sessions/:sid (y las traspasadas desde ella)
+await ZenithUser.revokeOtherSessions();          // POST /account/sessions/revoke-others
 
 // Pasar la sesión a otra web tuya en otro origen, sin un token en una URL (PKCE):
 // 1. la web que recibe guarda un verificador y manda su reto (y un state) a la web con sesión

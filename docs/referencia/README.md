@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 399 rutas con todas las piezas: 279 se montan con las piezas por defecto y 120 son de piezas opcionales, marcadas en su página.
+Documenta 409 rutas con todas las piezas: 286 se montan con las piezas por defecto y 123 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1337`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 174 son master, 170 son de usuario y 55 son públicas.
+De ellas, 177 son master, 176 son de usuario y 56 son públicas.
 
 ## Errores
 
@@ -42,7 +42,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 
 | Sección                                                    | Rutas | Qué cubre                                                                                                          |
 | ---------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ |
-| [Usuarios y sesiones](./01-usuarios-y-sesiones.md)         | 12    | Registro, inicio y cierre de sesión, la sesión y el usuario actuales.                                              |
+| [Usuarios y sesiones](./01-usuarios-y-sesiones.md)         | 19    | Registro, inicio y cierre de sesión, la sesión y el usuario actuales.                                              |
 | [Recuperación de cuenta](./02-recuperacion-de-cuenta.md)   | 9     | Restablecer la contraseña y verificar el email. Todavía responden 501.                                             |
 | [API keys](./03-api-keys.md)                               | 4     | Crear, listar, revocar y rotar las API keys de la app.                                                             |
 | [Objetos](./04-objetos.md)                                 | 12    | Crear, leer, actualizar y borrar objetos de cualquier clase, operaciones en lote e instalaciones de dispositivos.  |
@@ -106,7 +106,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Web3](./62-web3.md)                                       | 3     | Sign-In With Ethereum, verificación de firmas y saldo de una dirección.                                            |
 | [Workflows](./63-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
 | [Configuración de la app](./64-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
-| [Administración](./65-administracion.md)                   | 33    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
+| [Administración](./65-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
 | [Cifrado de campos](./66-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
 
 ## Piezas opcionales
@@ -115,7 +115,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 
 | Clave             | Rutas | Secciones                                                                |
 | ----------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`           | 33    | [Administración](./65-administracion.md)                                 |
+| `admin`           | 36    | [Administración](./65-administracion.md)                                 |
 | `agents`          | 3     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
 | `ai`              | 2     | [IA](./45-ia.md)                                                         |
 | `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |

@@ -1,14 +1,16 @@
 /**
- * fieldEncryption through syncbin's real engine-vault (vault_keywrap 0.3.0, vault 1.3.0) against a real MongoDB,
- * with a `local` keyring and, when a Vault is given, a `hashicorp` one (keyring_hashicorp 0.1.0): seal and read a
- * sensitive field, an equality query through the blind index, a data key rotation with re-encryption and a rewrap,
+ * fieldEncryption through syncbin's real engine-vault (0.3.1: vault_keywrap 0.3.1, vault 1.3.0) against a real
+ * MongoDB, with a `local` keyring and, when a Vault is given, a `hashicorp` one (keyring_hashicorp 0.1.1): seal and
+ * read a sensitive field, an equality query through the blind index, a data key rotation with re-encryption and a rewrap,
  * then a shred: the values read as null, and `dek.unwrap`, `dek.new` and `blind` fail with "tenant key destroyed",
  * even after a restore that brings the wrapped keys back without the tombstone. Skipped without the libraries or
  * MongoDB; the `hashicorp` run without a Vault.
  *
  *   SYNCBIN_LIB_DIR=<dir with libzutool_vault_keywrap.so, libzutool_vault.so (and libzutool_keyring_hashicorp.so)>
  *   ZENITH_TEST_MONGO_URI=mongodb://127.0.0.1:27999/?directConnection=true
- *   ZENITH_TEST_VAULT_TRANSIT=<Transit mount path> with VAULT_ADDR and VAULT_TOKEN (read by the connector)
+ *   ZENITH_TEST_VAULT_TRANSIT=<Transit mount path> with SYNCBIN_KEYRING_VAULT_ADDR and SYNCBIN_KEYRING_VAULT_TOKEN
+ *   (keyring_hashicorp 0.1.1+ reads them first; without SYNCBIN_KEYRING_VAULT_ADDR, VAULT_ADDR and VAULT_TOKEN or
+ *   ~/.vault-token, never a mix of the two sets)
  */
 import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { MongoClient } from "mongodb";
@@ -27,7 +29,9 @@ import { defineSchema } from "../../src/core/cloud-schema.ts";
 const LIB_DIR = Deno.env.get("SYNCBIN_LIB_DIR");
 const URI = Deno.env.get("ZENITH_TEST_MONGO_URI");
 const TRANSIT = Deno.env.get("ZENITH_TEST_VAULT_TRANSIT");
-const VAULT = !!TRANSIT && !!Deno.env.get("VAULT_ADDR");
+// The connector's own variables first (they keep the keyring apart from Zenith's Vault plugin, which reads VAULT_ADDR).
+const VAULT = !!TRANSIT &&
+  !!(Deno.env.get("SYNCBIN_KEYRING_VAULT_ADDR") ?? Deno.env.get("VAULT_ADDR"));
 type Doc = Record<string, any>;
 const OPEN = {
   find: { "*": true },

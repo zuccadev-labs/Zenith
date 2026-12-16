@@ -158,6 +158,10 @@ accountLinks: {
 
 - **engine-auth** confía en quien llega a su socket: dale `socketGroup` en su `config.json` y mete en ese grupo solo
   al usuario del servidor Zenith.
+- **Correo confirmado a tiempo.** Recomiendo `"emailVerification": {"mode": "grace", "graceS": 86400}` en el
+  `config.json` de engine-auth (0.1.15 o posterior): la cuenta nueva entra en el acto y tiene un día para confirmar su
+  correo; si no, engine-auth la borra y Zenith borra su `_User`, sus sesiones y sus membresías
+  ([Confirmar el correo a tiempo](./04-usuarios-y-sesiones.md#confirmar-el-correo-a-tiempo)).
 - **SES** lee las credenciales de `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` (o del rol de la máquina), nunca del
   config. El usuario de IAM solo necesita `ses:SendEmail` sobre la identidad del dominio, con `ses:FromAddress`
   fijado al remitente. El dominio necesita los registros DKIM de SES y un dominio MAIL FROM propio

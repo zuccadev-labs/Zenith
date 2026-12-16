@@ -23,6 +23,10 @@
  * (account-flows.ts) and answer 501 until it is configured; the session handoff between webs (handoff.ts)
  * answers 501 until `engineAuth.handoff`.
  *
+ * The signed-in user lists and ends their own engine-auth sessions under `/account/sessions` (account-sessions.ts,
+ * engine-auth 0.1.13+ over the account socket); the master key does it for any user under
+ * `/account/users/:objectId/sessions`. Both answer 501 until `accountSocket` is configured.
+ *
  * Two-factor sign-in (TOTP, engine-auth 0.1.9+): when the account has it, `POST /login` answers 401 with code 210 and
  * a `mfaToken`, and `POST /login/mfa` finishes the sign-in. The signed-in user manages it under `/account/mfa`
  * (proxied to engine-auth's `/api/mfa` endpoints with the session's own access token). A session remembers whether
@@ -40,6 +44,8 @@ import {
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import { triggerFailure } from "../cloud/validator.ts";
 import type { AccountFlows } from "./account-flows.ts";
+import type { AccountSessions } from "./account-sessions.ts";
+import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -95,6 +101,13 @@ export interface EngineAuthConfig {
     readonly requiredRoles?: string[];
     readonly requiredUsers?: string[];
   };
+  /**
+   * The purge sync (purge-sync.ts): Zenith deletes its side (`_User`, sessions, installations, memberships) of the
+   * accounts engine-auth deleted for not confirming their e-mail in time (`emailVerification.mode: grace`, engine-auth
+   * 0.1.15+). On with `accountSocket`; `false` turns it off, `{intervalSeconds}` sets the round (30 to 3600, default
+   * 180).
+   */
+  readonly purgeSync?: boolean | { readonly intervalSeconds?: number };
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -227,12 +240,35 @@ const enc = new TextEncoder();
 const nowS = () => Math.floor(Date.now() / 1000);
 const looksLikeJwt = (t: string) => t.startsWith("eyJ") && t.split(".").length === 3;
 
+/** engine-auth 0.1.14's refusals of a user name (RFC 8265 PRECIS and its own rule). */
+export const USERNAME_REFUSALS = new Set([
+  "username_length",
+  "username_character",
+  "username_mixed_script",
+]);
+
+/**
+ * A user name engine-auth refuses, as Parse sees it: 400, code 142 (as Zenith's own username checks), engine-auth's
+ * message, and `reason` (`username_length`, `username_character` or `username_mixed_script`) for the client to
+ * translate. engine-auth before 0.1.14 says `invalid_request` instead, without a reason.
+ */
+export function usernameRefusal(reason: string, message?: string): ParseError {
+  const e = new ParseError(
+    P.VALIDATION_ERROR,
+    message || "username: 3 to 64 letters, digits, '.', '_' or '-', in one alphabet.",
+    400,
+  );
+  e.extra = { reason };
+  return e;
+}
+
 /** engine-auth error codes → Parse codes. Messages come from engine-auth and are user-facing. */
 function fromEngine(
   status: number,
   body: { error?: string; error_description?: string },
 ): ParseError {
   const msg = body.error_description ?? body.error ?? `engine-auth answered ${status}`;
+  if (body.error && USERNAME_REFUSALS.has(body.error)) return usernameRefusal(body.error, msg);
   switch (body.error) {
     case "invalid_credentials":
       return new ParseError(P.OBJECT_NOT_FOUND, "Invalid username/password.", 404);
@@ -242,6 +278,17 @@ function fromEngine(
         "Account already exists for this username or email.",
         400,
       );
+    // engine-auth 0.1.15+ names which one; Parse answers 202 for a username and 203 for an e-mail.
+    case "username_taken":
+      return new ParseError(P.USERNAME_TAKEN, "Account already exists for this username.", 400);
+    case "email_taken":
+      return new ParseError(P.EMAIL_TAKEN, "Account already exists for this email address.", 400);
+    // Every account has an e-mail (engine-auth 0.1.15+): Parse's 204, as Zenith answers before asking.
+    case "email_required":
+      return new ParseError(P.EMAIL_MISSING, msg, 400);
+    // `accounts.identifiers: ["email"]`: this server takes no usernames (142, with the reason, like the others).
+    case "identifier_not_allowed":
+      return usernameRefusal("identifier_not_allowed", msg);
     case "slow_down":
       return new ParseError(P.CONNECTION_FAILED, msg, 429);
     // Two-factor sign-in (engine-auth 0.1.9). The `mfaToken` of `mfa_required` is added by #call.
@@ -359,6 +406,8 @@ export class EngineAuthFacade {
   #jwksFailedAt = 0;
   readonly #cache = new Map<string, { id: Identity; until: number }>();
   #mfaPolicy: MfaRequirement | null = null;
+  /** The username prompt of imported accounts (account-lookup.ts); off without the account socket. */
+  #accountHint: ((userId: string) => Promise<AccountHint>) | null = null;
 
   constructor(cfg: EngineAuthConfig, db: AuthCrud, opts: FacadeOptions = {}) {
     for (const k of ["issuer", "clientId", "audience", "sessionKey"] as const) {
@@ -415,12 +464,15 @@ export class EngineAuthFacade {
     // insert fail after the account existed.
     const bad = Object.keys(body).find((k) => !RESERVED.has(k) && /^_|[$.]/.test(k));
     if (bad) throw new ParseError(P.INVALID_KEY_NAME, `Invalid field name: ${bad}.`, 400);
+    // A Parse client that signs up with its e-mail as the username (the SDK requires a username) sends no username
+    // to engine-auth: a name is never an address there, and `accounts.identifiers: ["email"]` takes none at all.
+    const asName = username && username.toLowerCase() !== email.toLowerCase() ? username : "";
     const tokens = await this.#engine<Tokens>("/api/signup", {
       clientId: this.#cfg.clientId,
       email,
       password,
       audience: [this.#cfg.audience],
-      ...(username ? { username } : {}),
+      ...(asName ? { username: asName } : {}),
       ...(typeof body.name === "string" ? { name: body.name } : {}),
     }, ip);
     const id = this.#verifyOrThrow(tokens.access_token);
@@ -433,7 +485,15 @@ export class EngineAuthFacade {
       ...extra,
     });
     const sessionToken = await this.#createSession(id, tokens, "signup", installationId);
-    return { objectId: profile.objectId, createdAt: profile.createdAt, sessionToken };
+    // `emailVerified` and, with `emailVerification.mode: grace`, the `verifyBy` deadline the app counts down.
+    const hint = await this.#hint(id.sub);
+    return {
+      objectId: profile.objectId,
+      createdAt: profile.createdAt,
+      sessionToken,
+      ...(hint.verifyBy ? { verifyBy: hint.verifyBy } : {}),
+      ...(typeof hint.emailVerified === "boolean" ? { emailVerified: hint.emailVerified } : {}),
+    };
   }
 
   /** Parse `POST /login` (`username` or `email`, and `password`). */
@@ -517,7 +577,12 @@ export class EngineAuthFacade {
       this.#log(`afterLogin failed: ${(e as Error)?.message ?? e}`)
     );
     const setup = !mfa && (await this.#mfaSetupRequired(id.sub, id.groups));
-    return { ...user, sessionToken, ...(setup ? { mfaSetupRequired: true } : {}) };
+    return {
+      ...user,
+      sessionToken,
+      ...(setup ? { mfaSetupRequired: true } : {}),
+      ...(await this.#hint(id.sub)),
+    };
   }
 
   /** Parse `POST /logout`: ends the engine-auth session too. Always succeeds for the caller. */
@@ -560,6 +625,7 @@ export class EngineAuthFacade {
       ...(id.via === "session" ? { sessionToken: token } : {}),
       ...(id.app ? { sessionApp: id.app } : {}),
       ...(setup ? { mfaSetupRequired: true } : {}),
+      ...(await this.#hint(id.sub)),
     };
   }
 
@@ -652,6 +718,19 @@ export class EngineAuthFacade {
     const doc = await this.#session(hash);
     if (!doc || doc.expiresAt <= Date.now()) return undefined;
     return { userId: doc.sub, mfa: doc.mfa === true, groups: doc.groups ?? [] };
+  }
+
+  /**
+   * Where `usernameRequired`, `usernameSuggestion`, `emailVerified` and `verifyBy` come from (account-lookup.ts,
+   * engine-auth 0.1.14+): added to the answers of `POST /users`, `/login`, `/login/mfa` and `/users/me`. `null`
+   * turns it off.
+   */
+  setAccountHint(fn: ((userId: string) => Promise<AccountHint>) | null): void {
+    this.#accountHint = fn;
+  }
+
+  async #hint(userId: string): Promise<AccountHint> {
+    return this.#accountHint ? await this.#accountHint(userId) : {};
   }
 
   /** The MFA policy (mfa-policy.ts); `null` turns it off. */
@@ -806,6 +885,21 @@ export class EngineAuthFacade {
     let n = 0;
     for (const d of await this.#db.find(SESSIONS, { where: { sub: userId }, limit: 1000 })) {
       if (d.tokenHash === keep) continue;
+      await this.#db.delete(SESSIONS, String(d.objectId));
+      if (typeof d.tokenHash === "string") this.#cache.delete(d.tokenHash);
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * Ends the Zenith sessions of `userId` whose engine-auth session (`sid`) is in `sids`: their `_Session` rows and
+   * this instance's cache (account-sessions.ts, after engine-auth ended them). Other instances follow within 5 s.
+   */
+  async dropSessionsBySid(userId: string, sids: ReadonlySet<string>): Promise<number> {
+    let n = 0;
+    for (const d of await this.#db.find(SESSIONS, { where: { sub: userId }, limit: 1000 })) {
+      if (typeof d.sid !== "string" || !sids.has(d.sid)) continue;
       await this.#db.delete(SESSIONS, String(d.objectId));
       if (typeof d.tokenHash === "string") this.#cache.delete(d.tokenHash);
       n++;
@@ -1374,6 +1468,7 @@ export type ClientIpSource = "socket" | "forwarded" | "relayed" | "unknown";
 
 type Ctx = {
   sessionToken?: string;
+  params?: Record<string, string | undefined>;
   clientIp?: string;
   clientIpSource?: ClientIpSource;
   installationId?: string;
@@ -1418,6 +1513,26 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 const tokenOf = (req: Request, ctx: Ctx) =>
   ctx.sessionToken ?? req.headers.get("x-parse-session-token") ??
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+
+/** A session route: 501 until the account socket is configured; errors as Parse errors. */
+const withSessions = (
+  sessions: () => AccountSessions | null,
+  run: (s: AccountSessions, req: Request, ctx: Ctx) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const s = sessions();
+  if (!s) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error: "Session management is not configured on this server (engineAuth.accountSocket).",
+    }, 501);
+  }
+  try {
+    return await run(s, req, ctx);
+  } catch (e) {
+    return fail(e);
+  }
+};
 
 /** A handoff route: 501 until the handoff is configured; errors as Parse errors. */
 const withHandoff = (
@@ -1466,6 +1581,8 @@ export function userRoutes(
   facade: () => EngineAuthFacade,
   account: () => AccountFlows | null = () => null,
   handoff: () => SessionHandoff | null = () => null,
+  sessions: () => AccountSessions | null = () => null,
+  lookup: () => AccountLookup | null = () => null,
 ) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
@@ -1645,6 +1762,33 @@ export function userRoutes(
       ),
     },
     {
+      // Public, so a sign-up form can ask before sending. It says only whether the name is valid and free, never who
+      // has it; limited per client IP (and refused when clients cannot be told apart).
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/account/username/check",
+      _openapi: {
+        summary: "Comprueba si un nombre de usuario es válido y está libre",
+        description:
+          "{username}. Responde {available, username}: si está libre y la forma en que se guardaría (RFC 8265). Un nombre no válido responde 400 (142) con reason: username_length, username_character o username_mixed_script. 30 por minuto por IP. Sin engineAuth.accountSocket, 501.",
+        tags: ["User Management"],
+      },
+      handler: async (req: Request, ctx: Ctx) => {
+        const l = lookup();
+        if (!l) {
+          return json({
+            code: P.OTHER_CAUSE,
+            error: "Username checks are not configured on this server (engineAuth.accountSocket).",
+          }, 501);
+        }
+        try {
+          return json(await l.checkUsername(await readJson(req), limitIp(ctx)));
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    },
+    {
       access: "public" as const,
       method: "POST" as const,
       path: "/account/verifyEmail",
@@ -1794,6 +1938,101 @@ export function userRoutes(
           return fail(e);
         }
       },
+    },
+    {
+      // A full Parse session only (sessionUser refuses bearers and sessions limited to a micro-app); the user id is
+      // the session's, so only the caller's own sessions are listed.
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/account/sessions",
+      _openapi: {
+        summary: "Sesiones abiertas del usuario de la sesión",
+        description:
+          "Responde {results: [{sid, current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?, installationId?, app?}]}: las sesiones vivas de la cuenta en engine-auth, de cualquier cliente, la más reciente primero; current marca esta. objectId es la _Session de este Zenith, si la hay. Sin engineAuth.accountSocket, 501.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(sessions, async (s, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await s.list(me.userId, me.sid));
+      }),
+    },
+    {
+      // Declared before /account/sessions/:sid so `revoke-others` is never taken for a sid.
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/account/sessions/revoke-others",
+      _openapi: {
+        summary: "Cierra las demás sesiones del usuario de la sesión",
+        description:
+          "Cierra en engine-auth todas las sesiones de la cuenta menos esta (y las traspasadas desde esta), y sus _Session aquí. Responde {revoked}: cuántas sesiones de engine-auth se cerraron.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(sessions, async (s, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await s.revokeOthers(me.userId, me.sid));
+      }),
+    },
+    {
+      // The sid must be a live session of the caller's own account: engine-auth answers not_found otherwise (101).
+      access: "user" as const,
+      method: "DELETE" as const,
+      path: "/account/sessions/:sid",
+      _openapi: {
+        summary: "Cierra una sesión del usuario de la sesión",
+        description:
+          "Cierra en engine-auth la sesión sid de la cuenta y las traspasadas desde ella, y sus _Session aquí. Responde {revoked}. Un sid que no es una sesión viva de la cuenta responde 404 (101), exista o no.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(sessions, async (s, req, ctx) => {
+        const me = await facade().sessionUser(tokenOf(req, ctx));
+        return json(await s.revoke(me.userId, ctx.params?.sid));
+      }),
+    },
+    {
+      access: "master" as const,
+      method: "GET" as const,
+      path: "/account/users/:objectId/sessions",
+      _openapi: {
+        summary: "Sesiones abiertas de un usuario (master)",
+        description:
+          "Como GET /account/sessions para el usuario objectId, sin marcar ninguna como actual. Sin engineAuth.accountSocket, 501.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(
+        sessions,
+        async (s, _req, ctx) => json(await s.list(String(ctx.params?.objectId ?? ""))),
+      ),
+    },
+    {
+      access: "master" as const,
+      method: "POST" as const,
+      path: "/account/users/:objectId/sessions/revoke",
+      _openapi: {
+        summary: "Cierra todas las sesiones de un usuario (master)",
+        description:
+          "Cierra en engine-auth todas las sesiones del usuario objectId y sus _Session aquí. Responde {revoked}.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(
+        sessions,
+        async (s, _req, ctx) => json(await s.revokeOthers(String(ctx.params?.objectId ?? ""))),
+      ),
+    },
+    {
+      access: "master" as const,
+      method: "DELETE" as const,
+      path: "/account/users/:objectId/sessions/:sid",
+      _openapi: {
+        summary: "Cierra una sesión de un usuario (master)",
+        description:
+          "Cierra en engine-auth la sesión sid del usuario objectId y las traspasadas desde ella, y sus _Session aquí. Responde {revoked}; 404 (101) si no es una sesión viva de ese usuario.",
+        tags: ["User Management"],
+      },
+      handler: withSessions(
+        sessions,
+        async (s, _req, ctx) =>
+          json(await s.revoke(String(ctx.params?.objectId ?? ""), ctx.params?.sid)),
+      ),
     },
     {
       access: "public" as const,
