@@ -12,22 +12,22 @@
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@zuccadev-labs/barrits@~0.3.2": "0.3.2",
     "jsr:@zuccadev-labs/syncbin-ffi@~0.3.1": "0.3.1",
-    "npm:@anthropic-ai/sdk@^1.20.0": "1.20.0",
-    "npm:@aws-sdk/client-s3@^3.1189.0": "3.1189.0",
-    "npm:@aws-sdk/client-sesv2@^3.1189.0": "3.1189.0",
-    "npm:@aws-sdk/s3-request-presigner@^3.1189.0": "3.1189.0",
+    "npm:@anthropic-ai/sdk@^1.23.0": "1.23.0",
+    "npm:@aws-sdk/client-s3@^3.1194.0": "3.1194.0",
+    "npm:@aws-sdk/client-sesv2@^3.1194.0": "3.1194.0",
+    "npm:@aws-sdk/s3-request-presigner@^3.1194.0": "3.1194.0",
     "npm:@grpc/grpc-js@^1.14.7": "1.14.7",
     "npm:@grpc/proto-loader@~0.8.1": "0.8.1",
     "npm:@node-rs/argon2@^2.2.2": "2.2.2",
     "npm:bs58@6": "6.0.0",
     "npm:cassandra-driver@^4.10.0": "4.10.0",
     "npm:graphql@^17.1.0": "17.1.0",
-    "npm:mongodb@^7.10.0": "7.10.0",
-    "npm:openai@^7.74.0": "7.74.0_ws@8.23.1",
+    "npm:mongodb@^7.10.1": "7.10.1",
+    "npm:openai@^7.80.0": "7.80.0_ws@8.23.1",
     "npm:standardwebhooks@1.4.2": "1.4.2",
     "npm:tweetnacl@^1.0.3": "1.0.3",
     "npm:typescript@^6.0.3": "6.0.3",
-    "npm:viem@^2.58.13": "2.58.13_typescript@6.0.3"
+    "npm:viem@^2.58.14": "2.58.14_typescript@6.0.3"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -79,8 +79,8 @@
     "@adraffy/ens-normalize@1.11.1": {
       "integrity": "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="
     },
-    "@anthropic-ai/sdk@1.20.0": {
-      "integrity": "sha512-+PVwSJ2XXWG53wqqq0Wqr2s45t3Pk3vqAFvHLuAEJbjyw0kCZwwJcvBZZ8QGRUWv+5D2yn3T9N2rCUBTnoWESA==",
+    "@anthropic-ai/sdk@1.23.0": {
+      "integrity": "sha512-R0eEORr+MLywbXVkUHniDBcCpsan3kLsBrgTS9UUkrCXpO63ZNkN45CfbfRYGZQb47bg2tsBkjYESmUgxJad9A==",
       "dependencies": [
         "@opentelemetry/api",
         "json-schema-to-ts",
@@ -88,8 +88,8 @@
       ],
       "bin": true
     },
-    "@aws-sdk/checksums@3.1002.9": {
-      "integrity": "sha512-p6uSD4qGEqcHhe9nt9Q7j3cLD7WogBXgIN5q8y5puREscQbC182X9ls0BpHlQD0ww1K7M7lOa1N2uXqCJXrQ6A==",
+    "@aws-sdk/checksums@3.1003.0": {
+      "integrity": "sha512-W8qHobioYECJiH7Z6VvkFhkvpFKvN0Uup4MMYvSdWypZvHyd2bmeRwjpI/UWPHOUbYgU6RzoW39pr5YTkloj5Q==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/types",
@@ -98,8 +98,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/client-s3@3.1189.0": {
-      "integrity": "sha512-0eiho1SqL66v6bTkXPr5wliyB+OYvvlXbF9/Xp9TuOPyF80UipPiU2sU4fbMkM9EIfrJyocCIfzFNMfZpod3iQ==",
+    "@aws-sdk/client-s3@3.1194.0": {
+      "integrity": "sha512-scABXLy7luUoFY8c7hDxul38lhfheavePbECFINiLfPQENA22aThyR8dAE5KL6P+p6XrlsO1Tu4uWRCuWsgY/Q==",
       "dependencies": [
         "@aws-sdk/checksums",
         "@aws-sdk/core",
@@ -114,8 +114,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/client-sesv2@3.1189.0": {
-      "integrity": "sha512-Z7CobMxwWrX7PHbiMzNDm0N+oEh3ML2PrRpJcoCR2enTjekgdYut4kNwPT6eQd5jxYP+L3T/9vM8I6s5vY/A4A==",
+    "@aws-sdk/client-sesv2@3.1194.0": {
+      "integrity": "sha512-i+sCayr1f0NJ9F5YhBopdy0kgyfNxRydCBpeMYxxIfsHaYji8giEws8fM0EPbF/iqIXp5e+YbIA7c4ljCnJ/OQ==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/credential-provider-node",
@@ -128,8 +128,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/core@3.981.4": {
-      "integrity": "sha512-lnG/BdYHz6/+tlkBsAAt7+TUiw5AtMc5MpUJovh6jIaoDmv1WYtvTM3WD5kUSAVatlYYw/q1Mj2Lp7l7noEZIQ==",
+    "@aws-sdk/core@3.982.2": {
+      "integrity": "sha512-HfR8wRRXRAXC1/baKX3oLhTd9oky9ZRaDLSRFx8wufNH0eiOgLBbiaaJ6cInbNePQ5Udl4dlP8KqX7f4wScFQg==",
       "dependencies": [
         "@aws-sdk/types",
         "@aws-sdk/xml-builder",
@@ -141,8 +141,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-env@3.972.88": {
-      "integrity": "sha512-KlW36Bk6Tr/coAk9gPcuIo53k+QpHpNLKww/yVhZ9u0h3c4z9hjKpkjAJWFoyHM4VEhhAjFFXCsuMWwUCLRsWw==",
+    "@aws-sdk/credential-provider-env@3.972.91": {
+      "integrity": "sha512-GgRdYPoGrkkcNMs7PNdLuHpDsavV2MCk8EsVItNBIfjokkHVt1fQxNlXky+DvqRCJRUFwn4czcIqyLlbyKHBVA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/types",
@@ -151,8 +151,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-http@3.972.91": {
-      "integrity": "sha512-aX4yPNSZxcf1l96hf/1Js498Ed9v6oHf7S5iJz4yciNgEenocOgAxltt8msJgVQcvw+lG0TXTZWEK4lqKNoOQQ==",
+    "@aws-sdk/credential-provider-http@3.973.2": {
+      "integrity": "sha512-6JhXZoHPcwtdS8e6F9Khlh+TIR/ZsqYLNUmlzXSNOTSHO5azJrn122OynhsDHHAdKT4tItU8MCmBygqDXzMTpA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/types",
@@ -163,8 +163,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-ini@3.973.35": {
-      "integrity": "sha512-ihIi50kFDNVH+7JeI43jn7HYGFehs5flWbrotWfF2RdIyPXbcOkj2xak8xGT7gs9ncyQo/my3739ZyBmTS0Jdg==",
+    "@aws-sdk/credential-provider-ini@3.974.2": {
+      "integrity": "sha512-3henlKD5rbOFFUR9S1ziuFHWMWm/S5uqm+cgfq6QBl2K0fOwdGRzjmQX/Kc1tExF/KZS+8Fw7jK/aWJfnuZmSw==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/credential-provider-env",
@@ -181,8 +181,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-login@3.972.96": {
-      "integrity": "sha512-eh6FwSXyGOT9mA2M8XMnAmKXzYtFtqtjJ2d9mHm3lJe/6lKUphV2eYUCRDUm1uMPiuNJYGo++1E7zaJBbo3k9Q==",
+    "@aws-sdk/credential-provider-login@3.973.2": {
+      "integrity": "sha512-Ly90DZaPvokalBRksHvd14g+ZXzAOUV7q/aUEpKdtkhEWtr8v7N2wXy9RV1lGoiPirDui7H1BPp75sEN/O+VNA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/nested-clients",
@@ -192,9 +192,10 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-node@3.972.102": {
-      "integrity": "sha512-3DjaZ556SIprdaZKxXgTZVjaBOZluAxdr8/IF4fq18U7bhsdKTYtKJ4hMDNljteX2LFOChcOvbU4BZSqWZYr1A==",
+    "@aws-sdk/credential-provider-node@3.973.2": {
+      "integrity": "sha512-iChm8x0NFwCXSfYzCuA1IS33fnW4N3EZCuwItMy1pOCMwVH5OLCIxjO82btS45oQvMgnDObUsSf9s80Yox8XMQ==",
       "dependencies": [
+        "@aws-sdk/core",
         "@aws-sdk/credential-provider-env",
         "@aws-sdk/credential-provider-http",
         "@aws-sdk/credential-provider-ini",
@@ -208,8 +209,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-process@3.972.88": {
-      "integrity": "sha512-A9gvYy2EppJSYfS1TPSEgc4pwBSBdXB3XSUTLu0MW4zKj7A2J7MLyNyuM/Bao8Cv3dPdlbp1H7vKaXrMSw3OXg==",
+    "@aws-sdk/credential-provider-process@3.972.91": {
+      "integrity": "sha512-vfehOZfYOy2w5u/YMaYUQQ685As9UBHSU34h3eksK7WBxdKvDQaqLpvzFt48GUK7RkJ/5454eDetJZcQ5sMR/Q==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/types",
@@ -218,8 +219,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-sso@3.973.32": {
-      "integrity": "sha512-8smreX/ttW+Cs7ie7hHCGShq0rKQMgTLxQmdTHYJD3bZ4YrvE7NPZIdGHuL2UyCe9LW6ES87dBS2rlSU252GoA==",
+    "@aws-sdk/credential-provider-sso@3.974.2": {
+      "integrity": "sha512-Fb10YytbqRnzhVVdpEMoojbcuoKpg479fxLrh97Tv84PdEyLtvkJZ5nhvI7VruKxra7sMknJIXMSabY/+YGF6g==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/nested-clients",
@@ -230,8 +231,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/credential-provider-web-identity@3.972.94": {
-      "integrity": "sha512-iuwN8CQOZ5NwhcY+/1kiYQc62yo6ROgLnYQIh9/fn221mXionBzDnAT67AK2F3kG4tFLxL7cvhS1OoLKUUP/8A==",
+    "@aws-sdk/credential-provider-web-identity@3.973.2": {
+      "integrity": "sha512-bZLZZxkuDh0hmBQPKl+1PQTCMV+FhAo7zKt3VNQ1aJuKb6NN5kZUJMVK/LQgo9KEtBbRj7b4ISky3PGqPcd6bA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/nested-clients",
@@ -241,8 +242,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/middleware-sdk-s3@3.972.95": {
-      "integrity": "sha512-i4UnQrMlqcYDgor/Rl0g795ONG2IbPRjH2b1g0Rr7p5WBQJ9n2tbcCRGNRk9fNqVmjk8t0uA+qW5drOP+WpNJA==",
+    "@aws-sdk/middleware-sdk-s3@3.972.98": {
+      "integrity": "sha512-EQoNB4sJF5Wst/fPVLP3yct/p/DjpAi2VuqiNTT++XaXT+B1qRRnmx8xHvqaE7pWNnMe/mOnsVCxBhnBevJlZA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/signature-v4-multi-region",
@@ -252,8 +253,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/nested-clients@3.998.7": {
-      "integrity": "sha512-1YANVxJzu2OZaHNf5T/BtR0daiaGpoJTmA2d0dUs6U8deiDQytUC/IlZNT8uzby9PZ4QeSY7Bnv7k8WoO8bU+g==",
+    "@aws-sdk/nested-clients@3.998.10": {
+      "integrity": "sha512-WMKqcts+bR+F6tWUuQD7k/B1W5swrHzB2sB0zrq+CqweUd6yLYsAPVHXXAeDZ43/yir0pJiWmmSZAb384JZ55g==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/signature-v4-multi-region",
@@ -265,8 +266,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/s3-request-presigner@3.1189.0": {
-      "integrity": "sha512-a3pj9+gkAVsMK9Ybg8twwRS9TctUs18juuZ58P/sGlv/XoZOUTxqBBYYzYkz7qfk2Qvjhf8Q9IxsUtlXGg0Pzg==",
+    "@aws-sdk/s3-request-presigner@3.1194.0": {
+      "integrity": "sha512-HdGZ8zAS3UJDEgaUCIArNvoBVk8CrOtqTTjQveApz3XPY0mX0ay36u5ZUm8RViMbhF9OBbj2oYiAT67shOuxhA==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/signature-v4-multi-region",
@@ -285,8 +286,8 @@
         "tslib"
       ]
     },
-    "@aws-sdk/token-providers@3.1188.0": {
-      "integrity": "sha512-7E9voWpeCvUhMQpXWaaiLcBBosZQ70RTfktefD0gWE1RvP7qtAMTz7oN23BMI73T7uy8n7CI61X97PNgGdlRtQ==",
+    "@aws-sdk/token-providers@3.1194.0": {
+      "integrity": "sha512-Ic9ioN5UamzY7EfT8tK5RnVfKYFDcYcE0ttMZ6Y9CqYOKZGA+993d+8J34tVEEfqK2Ag7uFpkfTnlYp8UnsGmQ==",
       "dependencies": [
         "@aws-sdk/core",
         "@aws-sdk/nested-clients",
@@ -313,8 +314,8 @@
     "@aws/lambda-invoke-store@0.3.0": {
       "integrity": "sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ=="
     },
-    "@babel/runtime@7.29.19": {
-      "integrity": "sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg=="
+    "@babel/runtime@7.29.20": {
+      "integrity": "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ=="
     },
     "@grpc/grpc-js@1.14.7": {
       "integrity": "sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ==",
@@ -336,8 +337,8 @@
     "@js-sdsl/ordered-map@4.4.2": {
       "integrity": "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="
     },
-    "@mongodb-js/saslprep@1.6.5": {
-      "integrity": "sha512-MTNAZgvIvwTvtlrO2kvvdbI2NsGwBsEvBgTOSu8QelLlqbILl5xu7HyketKDgbvfsKFVkCTbAbZrWZKEuJlJsw==",
+    "@mongodb-js/saslprep@1.6.6": {
+      "integrity": "sha512-8YBBSPM/akRk9Rw8UKWfI4v9vLsNVWq+93+Wp6eI4VW8gORXvht99dVQtAk7O5pX0YIxEMfXXi4XLIrJal7h6g==",
       "dependencies": [
         "sparse-bitfield"
       ]
@@ -494,8 +495,8 @@
         "@scure/base"
       ]
     },
-    "@smithy/core@3.42.0": {
-      "integrity": "sha512-qyh3zXvxCWOLWa6cyQEsyEDDIwUoBExz6cp5Aj2LOwbO3mgrFB8POL0wggbCXRrUt7gRDkgmVH3w2TP/UBiuFA==",
+    "@smithy/core@3.43.3": {
+      "integrity": "sha512-rCI4izVySauHo8TDsINIL/iaNoobsAG3jDJC+7+vDv7z1m5RCDaVR7kD5LbACVAG6f2Q62O6D5YOPYQsIUputw==",
       "dependencies": [
         "@smithy/types",
         "tslib"
@@ -590,8 +591,8 @@
         "base-x"
       ]
     },
-    "bson@7.3.4": {
-      "integrity": "sha512-eb33j2Ha6xgygjJ8bhI3sYaI9cLAbSaopZLRJQ5/rxk32XyBSoVVcbeHIzVGJx1SyQpyyoElkoEZgQrg+RVVoA=="
+    "bson@7.4.0": {
+      "integrity": "sha512-zFNJ0eg6BmjzPzZRrwJzh67B9BIRQglcfD9TLJen6hazs2OCBo8xzpRXhcAVhJF/L+7zUlyTgceVBszLqwiHOg=="
     },
     "cassandra-driver@4.10.0": {
       "integrity": "sha512-DHyFC6RMK28nvndZfecbGUozoYbb5NjFmlniczao8zA1IplurcshR2i6rvxpEu3Q9G45tjin4yU+iKwA10ZUtA==",
@@ -670,16 +671,16 @@
         "whatwg-url"
       ]
     },
-    "mongodb@7.10.0": {
-      "integrity": "sha512-BQuCo2KC+3iqWKYDJNMX3m/v5brHryW8HFzNLhZ0JVhfAxmAYd9n7bnFrbUj01vhQB6jc3EibillgxioT9ruxw==",
+    "mongodb@7.10.1": {
+      "integrity": "sha512-U6YbQgk4cW3Rj0JfCK/aIqIYeJiQufvj4IsLPrNY4jNyBCbxkSkkiv+Jy5sEY6lx1iWSgKAbr2yS2EL1gTWOPg==",
       "dependencies": [
         "@mongodb-js/saslprep",
         "bson",
         "mongodb-connection-string-url"
       ]
     },
-    "openai@7.74.0_ws@8.23.1": {
-      "integrity": "sha512-oXCaHYpjeG8YjWS6IwO885iX3895x+b7Dfbo2McTyuhMVjPJVvhy8ptjk3jlVYjRE8Pw6Z19UoDhtLfimzrQww==",
+    "openai@7.80.0_ws@8.23.1": {
+      "integrity": "sha512-rC8hHxlGzmoMkXXA9W+2yGTvUev4tc4BxdFJA5y7Lv0PSP3r/4Smdok/acY2qD9W4kGMjteNaQzBIDHxLBkuUg==",
       "dependencies": [
         "ws"
       ],
@@ -687,8 +688,8 @@
         "ws"
       ]
     },
-    "ox@0.16.4_typescript@6.0.3": {
-      "integrity": "sha512-zqQ1ZM3uAe5oJwvkc14e+0++HU4gZwc2svTEqsHxVuBSlF9PQBVc6dIvukac0CaeB7SPaOwjDtmMAO5igq8gPw==",
+    "ox@0.16.7_typescript@6.0.3": {
+      "integrity": "sha512-jBxtEv+XdXahtWG9J2Rb+kgqFixNY/d2WahAfOhqrMLQ59x9AazQkq8bsV3JbvY0YCiQIzHWiKS6pYn3tPKqyw==",
       "dependencies": [
         "@adraffy/ens-normalize",
         "@noble/ciphers",
@@ -780,8 +781,8 @@
     "undici-types@8.9.0": {
       "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
     },
-    "viem@2.58.13_typescript@6.0.3": {
-      "integrity": "sha512-EyAq2yJNBdXH7pi3kmpzwEq0cAScNbAj65YqAfF9/8YvckDroqVAaYJQw411mYIiMq37Eo6YMIE2PEW2M4iqHA==",
+    "viem@2.58.14_typescript@6.0.3": {
+      "integrity": "sha512-yPGwlHuYBa1cSAURpQ8wIvShpCkp3fvpoOHqk+WmoeS0xopckS9Jzu2GnJGeirD9v/rFw8Aro+v73+msz4RlMA==",
       "dependencies": [
         "@noble/curves",
         "@noble/hashes",
@@ -846,21 +847,21 @@
       "jsr:@std/path@^1.1.6",
       "jsr:@zuccadev-labs/barrits@~0.3.2",
       "jsr:@zuccadev-labs/syncbin-ffi@~0.3.1",
-      "npm:@anthropic-ai/sdk@^1.20.0",
-      "npm:@aws-sdk/client-s3@^3.1189.0",
-      "npm:@aws-sdk/client-sesv2@^3.1189.0",
-      "npm:@aws-sdk/s3-request-presigner@^3.1189.0",
+      "npm:@anthropic-ai/sdk@^1.23.0",
+      "npm:@aws-sdk/client-s3@^3.1194.0",
+      "npm:@aws-sdk/client-sesv2@^3.1194.0",
+      "npm:@aws-sdk/s3-request-presigner@^3.1194.0",
       "npm:@grpc/grpc-js@^1.14.7",
       "npm:@grpc/proto-loader@~0.8.1",
       "npm:@node-rs/argon2@^2.2.2",
       "npm:bs58@6",
       "npm:cassandra-driver@^4.10.0",
       "npm:graphql@^17.1.0",
-      "npm:mongodb@^7.10.0",
-      "npm:openai@^7.74.0",
+      "npm:mongodb@^7.10.1",
+      "npm:openai@^7.80.0",
       "npm:standardwebhooks@1.4.2",
       "npm:tweetnacl@^1.0.3",
-      "npm:viem@^2.58.13"
+      "npm:viem@^2.58.14"
     ]
   }
 }
