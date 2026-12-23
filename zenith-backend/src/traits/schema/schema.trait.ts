@@ -12,6 +12,7 @@ import {
 } from "../../core/cloud-schema.ts";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
+import { isImplicitDefaultClp } from "../rest/crud.guard.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -758,7 +759,11 @@ export const SchemaManagementTrait = createTraitDescriptor({
       setCLP: async (className: string, clp: any) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
-        schema.clp = { ...schema.clp, ...clp };
+        // The implicit default (every operation `{"*": true}`) means "any signed-in user" and never opens writes to
+        // anonymous callers (crud.guard.ts, clpAllows). Merging a change into it would leave its write rules behind as
+        // explicit `*` grants, so restricting reads would open anonymous writes: the new CLP replaces it instead.
+        const base = isImplicitDefaultClp(schema.clp) ? {} : schema.clp;
+        schema.clp = { ...base, ...clp };
         schema.updatedAt = new Date().toISOString();
         await db.upsert("_SCHEMA", { className }, schema);
         loaded.delete(className);

@@ -8,6 +8,21 @@
 
 ## Unreleased
 
+### Security
+
+- Class-level permissions: a `PUT /schemas` that changes the CLP of a class
+  still on the implicit default (every operation `{"*": true}`, which means
+  any signed-in user) now replaces that default instead of merging into it.
+  Before, restricting one operation (for example `get`) left the other write
+  rules behind as explicit public grants and opened anonymous creates and new
+  fields on the class. A CLP the operator set on purpose still merges.
+- SurrealDB adapter: a client's `$regex` is written as an escaped SurrealQL
+  regex literal (a bare `/` is escaped; a trailing backslash or a control
+  character is refused), so the pattern can no longer end the literal and add
+  conditions of its own. The shipped engine uses MongoDB or ScyllaDB; this
+  affects applications that compose the exported SurrealDB adapter as their
+  database.
+
 ### Changed
 
 - `_JobStatus` no longer grows forever: runs older than

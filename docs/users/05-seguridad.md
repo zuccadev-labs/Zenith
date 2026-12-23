@@ -187,7 +187,9 @@ Una petición sin sesión, sin API key y sin master key es anónima. Lo que pued
   operaciones a `*`, `addField` incluido) significaba «cualquier usuario con sesión» cuando `/classes` pedía una
   sesión, y lo sigue significando para escribir. Para dejar crear a peticiones anónimas, como un libro de visitas,
   fija un CLP distinto de ese con `create: {"*": true}`, por ejemplo con `addField: {}`. Al crear sin sesión hay
-  que mandar el ACL.
+  que mandar el ACL. Un `PUT /schemas` que cambia el CLP de una clase que sigue con ese por defecto lo sustituye
+  en lugar de mezclarse con él: restringir una operación (`get: {requiresAuthentication: true}`) no convierte las
+  demás en permisos públicos, y las que no nombras quedan sin regla (cualquiera con sesión).
 - Cuentan los mismos límites por dirección IP que para cualquier petición sin API key
   ([Límites de peticiones](#límites-de-peticiones)).
 

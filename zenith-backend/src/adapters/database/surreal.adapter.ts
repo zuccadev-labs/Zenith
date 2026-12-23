@@ -192,6 +192,29 @@ const deserialize = (doc: any): any => {
 };
 
 /**
+ * A `$regex` pattern as a SurrealQL regex literal (`/…/`). The pattern comes from clients, so it must never close the
+ * literal and add SurrealQL of its own: a bare `/` is escaped, an escape pair (`\x`) is kept as it is, and a trailing
+ * lone backslash or a control character is refused.
+ */
+export function surrealRegexLiteral(pattern: unknown): string {
+  // deno-lint-ignore no-control-regex
+  if (typeof pattern !== "string" || /[\x00-\x1f\x7f]/.test(pattern)) {
+    throw new Error("[SurrealDB] $regex must be a string without control characters.");
+  }
+  let out = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === "\\") {
+      if (i + 1 >= pattern.length) {
+        throw new Error("[SurrealDB] $regex cannot end with a backslash.");
+      }
+      out += c + pattern[++i];
+    } else out += c === "/" ? "\\/" : c;
+  }
+  return `/${out}/`;
+}
+
+/**
  * Convierte los operadores de query Zenith/Parse a SurrealQL WHERE clause.
  * Soporta: $gt, $gte, $lt, $lte, $ne, $in, $nin, $exists, $regex, $or, $and
  */
@@ -237,7 +260,9 @@ const buildWhereClause = (
       if (val.$nin !== undefined) clauses.push(`${field} NOT INSIDE ${JSON.stringify(val.$nin)}`);
       if (val.$exists === true) clauses.push(`type::is::none(${field}) = false`);
       if (val.$exists === false) clauses.push(`type::is::none(${field}) = true`);
-      if (val.$regex !== undefined) clauses.push(`string::matches(${field}, /${val.$regex}/)`);
+      if (val.$regex !== undefined) {
+        clauses.push(`string::matches(${field}, ${surrealRegexLiteral(val.$regex)})`);
+      }
     } else {
       clauses.push(`${field} = ${JSON.stringify(val)}`);
     }
