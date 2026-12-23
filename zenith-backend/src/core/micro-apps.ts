@@ -63,6 +63,11 @@ export interface MicroApp {
   functions?: string | string[];
   /** Path prefixes of its routes (`/memory/`). */
   routes?: string[];
+  /**
+   * Classes the app owns, by exact name (`["Board", "Card"]`): a session limited to the app (ADR-022) may subscribe
+   * to them in LiveQuery. Never a server class (`_User`…); one class belongs to one app.
+   */
+  classes?: string[];
   /** Plans by name, with their limits. An operator can override them (`PUT /plans/:app/:plan`). */
   plans?: Record<string, LicenseLimits>;
   /**
@@ -99,6 +104,14 @@ export function appOfFunction(name: string): MicroApp | undefined {
     if (typeof f === "string" ? name.startsWith(f) : Array.isArray(f) && f.includes(name)) {
       return app;
     }
+  }
+  return undefined;
+}
+
+/** The micro-app whose `classes` claim `className`, if any. */
+export function appOfClass(className: string): MicroApp | undefined {
+  for (const app of MICRO_APPS.values()) {
+    if (app.classes?.includes(className)) return app;
   }
   return undefined;
 }
@@ -143,6 +156,8 @@ export function translateTenantRole(app: MicroApp | undefined, role: string): st
 }
 
 const APP_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+/** A class an app may own: a Parse class name that is not a server class (no leading `_`). */
+const APP_CLASS = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 /** A limit's name: an identifier (`maxRecords`). */
 export const LIMIT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -199,6 +214,24 @@ export const ZenApps: {
           `Zen.Apps.define(${app.id}): its route ${clash} overlaps the routes of ${other.id}; one path belongs to one app.`,
         );
       }
+    }
+    if (app.classes !== undefined) {
+      const c = app.classes;
+      if (!Array.isArray(c) || c.some((x) => typeof x !== "string" || !APP_CLASS.test(x))) {
+        throw new Error(
+          `Zen.Apps.define(${app.id}): classes is a list of class names, never a server class (_User…).`,
+        );
+      }
+      // One class, one micro-app: whose scoped sessions may follow it is never ambiguous.
+      for (const other of MICRO_APPS.values()) {
+        const clash = other.id !== app.id && c.find((x) => other.classes?.includes(x));
+        if (clash) {
+          throw new Error(
+            `Zen.Apps.define(${app.id}): the class ${clash} belongs to ${other.id}; one class belongs to one app.`,
+          );
+        }
+      }
+      app = { ...app, classes: [...new Set(c)] };
     }
     if (app.tenantRoles !== undefined) {
       const m = app.tenantRoles;

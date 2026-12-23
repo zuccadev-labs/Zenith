@@ -70,6 +70,7 @@ import { checkProtectedQuery, hideProtectedFields } from "../rest/protected-fiel
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
+import { scopedClassAllowed } from "../auth/session-scope.ts";
 
 /** The class of customers' members (tenant.trait.ts): its deletes close the removed member's sockets. */
 export const TENANT_MEMBER_CLASS = "_TenantMember";
@@ -263,6 +264,13 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       throw fail(
         ZenithErrorCode.OPERATION_FORBIDDEN,
         `Class ${className} is reserved for the master key.`,
+      );
+    }
+    // A session limited to a micro-app follows only its app's classes, as it reaches only its app's routes.
+    if (caller.app && !scopedClassAllowed(caller.app, className)) {
+      throw fail(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        `This session is limited to the micro-app ${caller.app}; ${className} is not one of its classes.`,
       );
     }
     const def = await deps.schema.resolve(className);

@@ -88,6 +88,13 @@
   key may not filter, sort or `$select` by them (119), and `/schemas`
   validates the list (107). The master key and a user's own `_User` row
   are never filtered.
+- LiveQuery and app-scoped sessions (ADR-022): a session limited to a
+  micro-app may now subscribe, but only to the classes its app declares in
+  the new `Zen.Apps.define({ classes })` (exact names, never a server class,
+  one app per class); any other class answers 119. Before, LiveQuery refused
+  these sessions outright (209), so a micro-app's boards fell back to
+  polling. ACL, CLP and protected fields still apply to every event; media
+  rooms still refuse scoped sessions.
 
 ### Changed
 

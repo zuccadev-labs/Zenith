@@ -56,6 +56,9 @@ suscriptor, contra el CLP de la clase y el ACL del objeto.
 
 - Hace falta una sesión de usuario: sin ella, `connect` funciona, pero `subscribe` responde 209.
 - La clase tiene que existir en el esquema y su CLP permitir `find`; si no, 119.
+- Una sesión limitada a una micro-app (el traspaso con `app`) solo se suscribe a las clases que su app declara en
+  `classes`; otra clase responde 119
+  ([LiveQuery con una sesión limitada](./04-usuarios-y-sesiones.md#livequery-con-una-sesión-limitada)).
 - Las clases que empiezan por `_` son de la master key, que va en las cabeceras de la petición del WebSocket y solo
   vale desde localhost.
 - `where` admite los mismos operadores que en [Consultas](./03-consultas.md), menos los geográficos (102).

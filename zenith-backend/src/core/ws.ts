@@ -23,6 +23,8 @@ export interface SocketCaller {
   tenantId?: string;
   /** The API key of the upgrade request, when it came with one (never its secret). */
   apiKey?: { id: string; scopes: readonly string[]; tenantId?: string; device?: true };
+  /** The micro-app a scoped session is limited to (ADR-022, session-scope.ts); absent for a full session. */
+  app?: string;
 }
 
 /** Limits shared by the socket servers. */
@@ -89,6 +91,8 @@ export function callerOfContext(ctx: ZenithRequestContext & Record<string, unkno
  */
 export function sessionAuthenticator(
   authService: unknown,
+  /** Keep sessions limited to a micro-app, marked with `app`, for a socket that checks them (LiveQuery). */
+  opts: { appSessions?: boolean } = {},
 ): (token: string) => Promise<SocketCaller | null> {
   const step = resolveAuthentication(authService);
   return async (token: string) => {
@@ -98,11 +102,15 @@ export function sessionAuthenticator(
       sessionToken: token,
     } as ZenithRequestContext);
     if (!ctx.auth?.userId) return null;
-    // A session limited to one micro-app (a handoff with `app`) reaches that app's functions and routes, never a
-    // socket (LiveQuery reads classes; media rooms are not an app's).
-    if (ctx.auth.app) return null;
+    // A session limited to one micro-app (a handoff with `app`) reaches that app's functions and routes. Of the
+    // sockets, only LiveQuery takes it (`appSessions`), and then only for the app's own classes (livequery.ts).
+    if (ctx.auth.app && !opts.appSessions) return null;
     const f = callerFields(ctx);
-    return { master: false, user: { objectId: f.user!.objectId, roles: f.user!.roles } };
+    return {
+      master: false,
+      user: { objectId: f.user!.objectId, roles: f.user!.roles },
+      ...(ctx.auth.app ? { app: String(ctx.auth.app) } : {}),
+    };
   };
 }
 
