@@ -71,10 +71,10 @@
         "variant": "secondary"
       },
       {
-        "label": "GitHub",
+        "label": "Estrella en GitHub",
         "href": "https://github.com/zuccadev-labs/Zenith",
         "variant": "ghost",
-        "icon": "code-bracket"
+        "icon": "star"
       }
     ],
     "install": "npm create @zuccadev-labs/zenith miapp",
@@ -83,13 +83,13 @@
         "type": "stats",
         "items": [
           {
-            "value": "308",
+            "value": "428",
             "label": "rutas documentadas",
             "icon": "server"
           },
           {
-            "value": "63",
-            "label": "piezas que enciendes o apagas",
+            "value": "74",
+            "label": "piezas en el catálogo",
             "icon": "cpu-chip"
           },
           {
@@ -306,6 +306,29 @@
             ]
           }
         ]
+      },
+      {
+        "type": "links",
+        "id": "estrella",
+        "title": "Si Zenith te sirve, dale una estrella",
+        "subtitle": "Una estrella en GitHub ayuda a que otros encuentren el proyecto y me dice que vale la pena seguir.",
+        "items": [
+          {
+            "icon": "star",
+            "title": "Zenith en GitHub",
+            "text": "El código, las versiones y los avisos de seguridad, en un repositorio público con licencia MIT.",
+            "links": [
+              {
+                "label": "Dar una estrella",
+                "href": "https://github.com/zuccadev-labs/Zenith"
+              },
+              {
+                "label": "Abrir una issue",
+                "href": "https://github.com/zuccadev-labs/Zenith/issues"
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -370,7 +393,7 @@
       "title": "Proyecto",
       "links": [
         {
-          "label": "GitHub",
+          "label": "Estrella en GitHub",
           "href": "https://github.com/zuccadev-labs/Zenith"
         },
         {

@@ -208,11 +208,25 @@ export const DevicesTrait = createTraitDescriptor({
           continue;
         }
         const platform = `${d.platform}-${d.arch}`;
-        // `beta` only while the computer's owner holds apps.betaRole; otherwise the order resolves on stable.
-        const channel = (await catalog()?.channelFor?.(d.owner, c.channel)) ?? c.channel;
+        // `beta` only while the computer's owner holds apps.betaRole (checked at each delivery, so a role taken
+        // away stops it); otherwise the order resolves on stable. An order the master key asked for gets its channel.
+        const ownerChannel = async (wanted: string) =>
+          c.byMaster ? wanted : (await catalog()?.channelFor?.(d.owner, wanted)) ?? wanted;
+        const channel = await ownerChannel(c.channel);
         let release: Doc | null = null;
-        if (c.releaseId) release = await catalog()?.release(c.releaseId);
-        else if (c.targetVersion) {
+        if (c.releaseId) {
+          release = await catalog()?.release(c.releaseId);
+          // An explicit beta release follows the same rule: never to a computer whose owner is not a beta tester.
+          if (release?.channel === "beta" && (await ownerChannel("beta")) !== "beta") {
+            await db.update(COMMAND_CLASS, c.objectId, {
+              status: "failed",
+              error:
+                "The release is on the beta channel and the computer's owner is not a beta tester.",
+              finishedAt: now(),
+            });
+            continue;
+          }
+        } else if (c.targetVersion) {
           release = await catalog()?.byVersion(c.appId, c.targetVersion, channel, platform);
         } else release = await catalog()?.latest(c.appId, channel, platform, d.objectId, true);
         if (!release || release.yanked || release.status !== "published") {
@@ -550,6 +564,8 @@ export const DevicesTrait = createTraitDescriptor({
           batchId,
           owner: d.owner,
           requestedBy: me,
+          // The master key bypasses apps.betaRole at delivery, as it does in getLatestRelease.
+          ...(req.master ? { byMaster: true } : {}),
           deviceObjectId: d.objectId,
           appId: p.appId,
           channel,

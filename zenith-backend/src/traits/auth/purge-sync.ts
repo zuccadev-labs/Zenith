@@ -30,14 +30,21 @@ const NAME = "engine-auth";
 
 /** What one account's cleanup removed; `user: false` when its `_User` was already gone. */
 export interface PurgeCleanup {
+  /** Whether the `_User` row was deleted. */
   user: boolean;
+  /** `_Session` rows deleted. */
   sessions: number;
+  /** `_Installation` rows deleted. */
   installations: number;
+  /** Customer memberships removed (tenant piece). */
   memberships: number;
+  /** Pending invitations the user sent that were removed. */
   invitations: number;
 }
 
+/** Options of {@link PurgeSync}. */
 export interface PurgeSyncOptions {
+  /** engine-auth's `account/purged-since` (an {@link AccountSocketClient}, or a fake in tests). */
   api: PurgedApi;
   /** The cursor's database (database-crud, with `updateIf`). */
   db: AuthCrud & { updateIf: NonNullable<AuthCrud["updateIf"]> };
@@ -51,7 +58,9 @@ export interface PurgeSyncOptions {
   pageSize?: number;
   /** Pages per round. Default 10. */
   maxPages?: number;
+  /** Clock in milliseconds (default `Date.now`). */
   now?: () => number;
+  /** Where problems are logged (default: `console.warn`). */
   log?: (msg: string) => void;
   /** One line per account cleaned: only its id and the reason. Default: a JSON line on stdout. */
   audit?: (entry: { userId: string; reason: string; outcome: "success" | "failure" }) => void;
@@ -80,12 +89,35 @@ const defaultAudit = (e: { userId: string; reason: string; outcome: "success" | 
 
 type Resolved = Required<PurgeSyncOptions>;
 
+/**
+ * The job that deletes Zenith's side of the accounts engine-auth purged: it walks
+ * `account/purged-since` with a shared cursor and a lease, so one instance at a time does the work.
+ *
+ * @example
+ * ```ts
+ * import { AccountSocketClient, forgetAccount, PurgeSync } from "@zuccadev-labs/zenith";
+ *
+ * const sync = new PurgeSync({
+ *   api: new AccountSocketClient("/run/engine-auth/account.sock"),
+ *   db,
+ *   forget: (userId) => forgetAccount(deps, userId),
+ * });
+ * sync.start();
+ * // on shutdown:
+ * sync.stop();
+ * ```
+ */
 export class PurgeSync {
   readonly #o: Resolved;
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<number> | null = null;
   #off = false;
 
+  /**
+   * Creates the job; it does nothing until {@link PurgeSync.start} or {@link PurgeSync.tick}.
+   *
+   * @param o The account API, the cursor's database, the cleanup and the timings.
+   */
   constructor(o: PurgeSyncOptions) {
     this.#o = {
       intervalMs: 180_000,
@@ -111,6 +143,7 @@ export class PurgeSync {
     Deno.unrefTimer(first as unknown as number);
   }
 
+  /** Stops polling; a round in progress finishes. */
   stop(): void {
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;

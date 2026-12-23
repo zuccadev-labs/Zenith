@@ -42,10 +42,14 @@ async function setup(appsConfig: Record<string, unknown> = {}) {
       await fns.get(name)!({ params, user: uid ? { objectId: uid } : undefined }))() as Promise<
         any
       >;
+  const asMaster = (uid: string) => (name: string, params: Record<string, unknown> = {}) =>
+    (async () =>
+      await fns.get(name)!({ params, user: { objectId: uid }, master: true }))() as Promise<any>;
   const dev = as("dev");
   await dev("createApp", { appId: "app", name: "App", kind: "desktop" });
+  const releases: Record<string, string> = {};
   for (const [version, channel] of [["1.0.0", "stable"], ["1.1.0-beta.1", "beta"]]) {
-    await dev("createAppRelease", {
+    releases[channel] = (await dev("createAppRelease", {
       appId: "app",
       version,
       platform: "any",
@@ -53,12 +57,12 @@ async function setup(appsConfig: Record<string, unknown> = {}) {
       artifactUrl: `https://dl.example.test/app-${version}`,
       sha256: SHA,
       publish: true,
-    });
+    })).release.releaseId;
   }
   // Roles as the role readers see them (security/roles.ts): tess holds beta-tester, quinn holds qa.
   await db.create("_Role", { name: "beta-tester", users: [ptr("tess")] });
   await db.create("_Role", { name: "qa", users: [ptr("quinn")] });
-  return { db, as, catalog: traits["apps-catalog"] };
+  return { db, as, asMaster, releases, catalog: traits["apps-catalog"] };
 }
 
 const code = async (p: Promise<unknown>) => (await assertRejects(() => p, ZenithError)).code;
@@ -196,4 +200,29 @@ Deno.test("/push: roles and segments narrow the installations to their users", a
   );
   assertEquals(ids(await push.send({ channels: ["news"], data: {} })), ["i1", "i2", "i3"]);
   assertEquals((await push.send({ roles: ["nobody"], data: {} })).sent, 0);
+});
+
+Deno.test("beta channel: an explicit beta releaseId reaches only beta testers' computers; the master bypasses", async () => {
+  const { as, asMaster, releases } = await setup();
+  const tessPc = await register(as, "tess", "pc_tess");
+  const anaPc = await register(as, "ana", "pc_ana");
+  const beta = releases["beta"];
+  assert(beta);
+  await as("tess")("requestAppUpdate", { appId: "app", releaseId: beta });
+  await as("ana")("requestAppUpdate", { appId: "app", releaseId: beta });
+  const commands = async (token: string) =>
+    (await as(null)("deviceHeartbeat", { deviceToken: token })).commands;
+  assertEquals((await commands(tessPc.deviceToken))[0].release.version, "1.1.0-beta.1");
+  assertEquals(await commands(anaPc.deviceToken), [], "not delivered to a non-beta owner");
+  const failed = (await as("ana")("listUpdateCommands", { appId: "app" })).results;
+  assertEquals(failed[0].status, "failed");
+  assert(String(failed[0].error).includes("beta"), failed[0].error);
+  // A stable release by id is delivered to anyone.
+  await as("ana")("requestAppUpdate", { appId: "app", releaseId: releases["stable"] });
+  assertEquals((await commands(anaPc.deviceToken))[0].release.version, "1.0.0");
+  // The master key gets what it asks for, by releaseId and by channel.
+  await asMaster("ana")("requestAppUpdate", { appId: "app", releaseId: beta });
+  assertEquals((await commands(anaPc.deviceToken))[0].release.version, "1.1.0-beta.1");
+  await asMaster("ana")("requestAppUpdate", { appId: "app", channel: "beta" });
+  assertEquals((await commands(anaPc.deviceToken))[0].release.version, "1.1.0-beta.1");
 });

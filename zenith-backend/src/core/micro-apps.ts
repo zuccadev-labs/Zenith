@@ -13,10 +13,15 @@ import type { KeyPolicy } from "../traits/tenant/tenant.trait.ts";
  * cap other licenses of the customer set. Other fields are the micro-app's own.
  */
 export interface LicenseLimits {
+  /** Monthly request quota; past it, 429 until the next month. */
   requestsPerMonth?: number | null;
+  /** Requests per minute. */
   requestsPerMinute?: number | null;
+  /** Requests per second (burst) of the customer in the app. */
   requestsPerSecond?: number | null;
+  /** Most active API keys the customer may hold. */
   maxKeys?: number | null;
+  /** Limits of the micro-app's own (`maxRecords`, `maxBytes`…). */
   [field: string]: unknown;
 }
 
@@ -55,9 +60,14 @@ export function limitsSchemaOf(app: MicroApp | undefined): Record<string, LimitS
   return { ...BUILTIN_LIMITS, ...(app?.limitsSchema ?? {}) };
 }
 
+/**
+ * A micro-app, as `Zen.Apps.define` declares it (ADR-022): its functions and routes, its plans and
+ * limits, and the policies the licenses and tenant pieces apply to it.
+ */
 export interface MicroApp {
   /** Lowercase letters, digits, `-` and `_`. */
   id: string;
+  /** Display name. */
   name?: string;
   /** Its Cloud Code functions: a name prefix (`"memory_"`) or the exact names. */
   functions?: string | string[];

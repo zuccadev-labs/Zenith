@@ -9,6 +9,10 @@
 
 // ─── Enum de Códigos de Error (Parse Server Parity + Zenith Extensions) ───────────────
 
+/**
+ * Error codes Zenith answers with: Parse Server's codes (1, 100–199, and 200–299 for users)
+ * plus Zenith's own ranges from 300 up. They travel as `{code, error}` in the response body.
+ */
 export enum ZenithErrorCode {
   // Parse Standard API Issues (100 - 199)
   INTERNAL_SERVER_ERROR = 1,
@@ -100,12 +104,33 @@ export enum ZenithErrorCode {
 
 // ─── Clase de Error Estándar ───────────────────────────────────────────────────
 
+/**
+ * An error with a Parse-compatible code and an HTTP status. Thrown from Cloud Code, triggers or a
+ * route, it reaches the client as `{code, error}` (plus any `extra` fields).
+ *
+ * @example
+ * ```ts
+ * import { ZenithError, ZenithErrorCode } from "@zuccadev-labs/zenith";
+ *
+ * throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "Order not found", 404);
+ * ```
+ */
 export class ZenithError extends Error {
+  /** The Parse-compatible error code sent as `code`. */
   readonly code: ZenithErrorCode;
+  /** The HTTP status of the response (400 by default). */
   readonly httpStatus: number;
   /** Fields the answer carries besides `code` and `error`, such as `reason`. */
   readonly extra?: Readonly<Record<string, unknown>>;
 
+  /**
+   * Creates the error.
+   *
+   * @param code The Parse-compatible code.
+   * @param message The text sent as `error`.
+   * @param httpStatus HTTP status of the response (default 400).
+   * @param extra Fields to add to the answer besides `code` and `error`.
+   */
   constructor(
     code: ZenithErrorCode,
     message: string,
@@ -123,6 +148,7 @@ export class ZenithError extends Error {
     }
   }
 
+  /** The answer body: `extra` fields, then `code` and `error`. */
   toJSON(): Record<string, unknown> {
     return {
       ...(this.extra ?? {}),
@@ -131,6 +157,7 @@ export class ZenithError extends Error {
     };
   }
 
+  /** The error as a JSON `Response` with `httpStatus`. */
   toResponse(): Response {
     return new Response(JSON.stringify(this.toJSON()), {
       status: this.httpStatus,

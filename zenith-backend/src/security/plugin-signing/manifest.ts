@@ -32,7 +32,7 @@ import {
   verify as edVerify,
 } from "./keys.ts";
 
-/** Opciones para `buildPluginArtifact`. */
+/** Options of {@link buildPluginArtifact}. */
 export interface BuildArtifactOptions {
   /** Plugin file name (letters, digits, `.`, `_`, `-`), e.g. `crm.plugin.ts`. */
   readonly name: string;
@@ -48,7 +48,7 @@ export interface BuildArtifactOptions {
   readonly author: PluginAuthor;
 }
 
-/** Construye un PluginArtifact validado. */
+/** Builds a validated plugin artifact; throws when a field is invalid. */
 export function buildPluginArtifact(
   opts: BuildArtifactOptions,
 ): PluginArtifact {
@@ -79,7 +79,7 @@ export function buildPluginArtifact(
   });
 }
 
-/** Hashea contenido de un plugin. */
+/** SHA-256 (hex) and size of a plugin file. */
 export async function sha256OfFile(path: string): Promise<{ sha256: string; size: number }> {
   const content = await Deno.readFile(path);
   // Usamos node:crypto porque está garantizado; deno std también serviría
@@ -88,7 +88,7 @@ export async function sha256OfFile(path: string): Promise<{ sha256: string; size
   return { sha256, size: content.byteLength };
 }
 
-/** Opciones para `signPlugin`. */
+/** Options of {@link signPlugin}. */
 export interface SignOptions {
   /** The artifact to sign; its `author.keyId` must match the signing key id. */
   readonly artifact: PluginArtifact;
@@ -96,11 +96,11 @@ export interface SignOptions {
   readonly privateKeyB64: string;
   /** Author id, used to derive the key id when `keyId` is not given. */
   readonly authorId: string;
-  /** Override del keyId (default: derivado de la clave). */
+  /** Key id to use instead of the one derived from the key. */
   readonly keyId?: string;
 }
 
-/** Firma un PluginArtifact. Devuelve el SignedPluginManifest completo. */
+/** Signs a plugin artifact; returns the complete signed manifest. */
 export async function signPlugin(
   opts: SignOptions,
 ): Promise<SignedPluginManifest> {
@@ -130,7 +130,7 @@ export async function signPlugin(
   };
 }
 
-/** Opciones para `verifyPluginSignature` (low-level, sin trust check). */
+/** Options of {@link verifyPluginSignature} (low level, no trust check). */
 export interface VerifySignatureOptions {
   /** The manifest whose signature is checked. */
   readonly manifest: SignedPluginManifest;
@@ -139,9 +139,9 @@ export interface VerifySignatureOptions {
 }
 
 /**
- * Verifica SOLO la firma criptográfica (no la cadena de confianza).
- * Retorna `true` si la firma es válida, `false` si no.
- * Lanza si la clave es inválida.
+ * Checks ONLY the cryptographic signature (not the chain of trust).
+ * Returns `true` when the signature is valid, `false` otherwise.
+ * Throws when the key is invalid.
  */
 export async function verifyPluginSignature(
   opts: VerifySignatureOptions,
@@ -163,7 +163,7 @@ export async function verifyPluginSignature(
   );
 }
 
-/** Parsea un manifest desde JSON string. Lanza si no cumple el schema. */
+/** Parses a manifest from a JSON string; throws when it does not match the schema. */
 export function parseManifest(raw: string): SignedPluginManifest {
   let parsed: unknown;
   try {
@@ -174,7 +174,7 @@ export function parseManifest(raw: string): SignedPluginManifest {
   return validateManifest(parsed);
 }
 
-/** Valida estructura de un manifest (no la firma). */
+/** Checks a manifest's structure (not its signature); throws when invalid. */
 export function validateManifest(value: unknown): SignedPluginManifest {
   if (!value || typeof value !== "object") {
     throw new Error("Manifest must be an object");

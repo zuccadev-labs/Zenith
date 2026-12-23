@@ -52,8 +52,11 @@ desde cualquier SDK de Parse.
   master key recibe el canal que pide. Lo mismo vale para las órdenes de
   actualización: una orden en `beta` se resuelve en `stable` si el dueño del
   equipo no tiene el rol al entregarla, y una `version` que solo existe en
-  `beta` falla con «No release for this computer.». Un `releaseId` explícito se
-  entrega tal cual.
+  `beta` falla con «No release for this computer.». Un `releaseId` explícito de
+  una release `beta` sigue la misma regla: a un equipo cuyo dueño no tiene el
+  rol, la orden falla («The release is on the beta channel and the computer's
+  owner is not a beta tester.»). El rol se comprueba en cada entrega. Una orden
+  pedida con la master key recibe el canal y la release que pide.
 - **Despliegue gradual:** cada equipo cae en una cubeta fija de 0 a 99 por
   release y la recibe si su cubeta es menor que `rolloutPercent`. Sin equipo,
   solo cuentan las releases al 100 %. Una orden explícita lo ignora.

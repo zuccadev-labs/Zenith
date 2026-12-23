@@ -57,13 +57,8 @@ validador es solo de la master key: ábrela tú con `requireUser` o `public`
 
 :::
 
-:::caution
-
-Los roles de usuario todavía no salen de la clase `_Role`: mira
-[Seguridad](./05-seguridad.md#roles) antes de proteger una función con
-`requireAnyUserRoles`.
-
-:::
+Los roles de `requireAnyUserRoles` y `requireAllUserRoles` salen de la clase `_Role`, heredados incluidos:
+[Seguridad](./05-seguridad.md#roles).
 
 ### Qué trae `req`
 
@@ -79,15 +74,15 @@ Zen.Cloud.define("quota", (req: ZenCloudRequest) => {
 }, { requireUser: true });
 ```
 
-| Campo                  | Qué es                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `params`               | Los parámetros que manda el cliente                                                                           |
-| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                                   |
-| `master`               | `true` si llama la master key o el acceso master                                                              |
-| `principal`            | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `oauth` o `master` |
-| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                      |
-| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)     |
-| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                            |
+| Campo                  | Qué es                                                                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `params`               | Los parámetros que manda el cliente                                                                                                |
+| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                                                        |
+| `master`               | `true` si llama la master key o el acceso master                                                                                   |
+| `principal`            | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `device`, `inbound`, `oauth` o `master` |
+| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                                           |
+| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)                          |
+| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                                                 |
 
 `tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`,
 `member` por defecto). `license` falta fuera de una micro-app o sin la pieza

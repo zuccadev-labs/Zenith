@@ -32,12 +32,16 @@ then only the plugins listed in it, with a matching hash, load.
 | Operations   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compiles `./zenith-server`, then builds an image or writes a manifest. It deploys nothing (see below) |
 |              | `logs`, `migrate`                                  | The server's log buffer (`/zen/logs`) and the project's `migrations/` (`/zen/migrations`), master key |
 |              | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 from the routes the project mounts, and what comes from it                                |
+|              | `parse import --from <uri> [--to] [--dry-run]`     | Copies a Parse Server's data into Zenith (`--classes`, `--merge`)                                     |
 | Plugins      | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Ed25519 plugin signing                                                                                |
 |              | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 of each plugin)                                                          |
 | Integrations | `webhook`, `email`, `calendar`, `automation`       | Their HTTP APIs                                                                                       |
 | Security     | `api-keys list\|create\|revoke\|rotate`            | The app's API keys (`/zen/api-keys`)                                                                  |
+|              | `fields status\|encrypt\|reencrypt\|rotate\|…`     | Encrypted sensitive fields (`fieldEncryption`)                                                        |
 |              | `agent list\|get\|run\|chat`                       | Backend agents                                                                                        |
 |              | `mtls-gen-dev [--out] [--cn] [--days]`             | Development CA and mTLS certificates (needs `openssl`)                                                |
+| Micro-apps   | `tenants list\|create\|suspend\|activate\|…`       | The server's customers (`multiTenant`)                                                                |
+|              | `licenses apps\|list\|grant\|set\|usage`           | Micro-app licences and usage (`licenses`, `metering`)                                                 |
 
 `zen --help` prints the same table from the command registry (each command is a barrits trait); `zen --version`
 prints the CLI version. Installed with `-n zenith jsr:@zuccadev-labs/zenith-cli`, the same CLI answers as `zenith`.

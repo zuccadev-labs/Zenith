@@ -30,18 +30,18 @@ async function checkRawSignature(
 }
 
 /**
- * Verifica un plugin contra su manifest firmado.
+ * Verifies a plugin file against its signed manifest.
  *
- * Pasos:
- *   1. Validar estructura del manifest
- *   2. Validar manifestVersion
- *   3. Validar campos básicos (sha256 format, etc)
- *   4. Buscar key en trust store
- *   5. Si la key está revocada y `allowRevoked=false` → reject
- *   6. Verificar firma Ed25519
- *   7. Re-hashear el archivo del plugin y comparar con manifest.plugin.sha256
- *   8. Re-medir tamaño y comparar
- *   9. Verificar que el nombre del plugin declarado coincide con el archivo
+ * Steps:
+ *   1. Check the manifest's structure
+ *   2. Check `manifestVersion`
+ *   3. Check the basic fields (sha256 format, etc.)
+ *   4. Find the key in the trust store
+ *   5. Refuse a revoked key unless `allowRevoked`
+ *   6. Verify the Ed25519 signature
+ *   7. Hash the plugin file again and compare with `manifest.plugin.sha256`
+ *   8. Measure its size again and compare
+ *   9. Check the declared plugin name matches the file
  */
 export async function verifyPlugin(
   opts: VerifyOptions,
@@ -138,8 +138,8 @@ export async function verifyPlugin(
 }
 
 /**
- * Valida que una clave pública es una clave Ed25519 válida.
- * Útil al agregar al trust store (para no guardar basura).
+ * Whether a public key is a valid Ed25519 key.
+ * Useful before adding it to the trust store.
  */
 export async function validatePublicKey(publicKeyB64: string): Promise<boolean> {
   try {

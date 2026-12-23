@@ -20,6 +20,7 @@ export interface SurrealConfig {
   timeoutMs?: number;
 }
 
+/** Options of {@link SurrealStore.query}. */
 export interface SurrealQueryOptions {
   /** The database to run in; without it the query runs at namespace level (`DEFINE DATABASE …`). */
   db?: string;
@@ -27,8 +28,11 @@ export interface SurrealQueryOptions {
 
 /** One statement's result, as SurrealDB returns it. */
 export interface SurrealStatementResult {
+  /** Whether the statement succeeded. */
   status: "OK" | "ERR";
+  /** The statement's result, or the error text when `status` is `ERR`. */
   result: unknown;
+  /** How long the statement took, as SurrealDB reports it. */
   time?: string;
 }
 
@@ -51,18 +55,31 @@ function expiryOf(token: string): number {
   }
 }
 
+/**
+ * A SurrealDB client for micro-apps (ADR-022, `externalStores`): a namespace user signs in over
+ * HTTP and each query names its own database, so concurrent callers never share a `USE`.
+ */
 export class SurrealStore {
+  /** Store kind, for the store registry. */
   readonly kind = "surrealdb";
   #token: string | null = null;
   #expires = 0;
   #signingIn: Promise<string> | null = null;
   #id = 0;
 
+  /**
+   * Creates the client; it signs in on the first query.
+   *
+   * @param cfg Server URL, namespace, user and password.
+   * @param fetchFn The `fetch` to use (for tests).
+   * @throws {Error} When `url` is not http(s) or `namespace` is missing.
+   */
   constructor(private readonly cfg: SurrealConfig, private readonly fetchFn: typeof fetch = fetch) {
     if (!/^https?:\/\//.test(cfg.url)) throw new Error("surrealdb: url must be http(s)://");
     if (!cfg.namespace) throw new Error("surrealdb: namespace is required");
   }
 
+  /** The namespace every query runs in, fixed by configuration. */
   get namespace(): string {
     return this.cfg.namespace;
   }

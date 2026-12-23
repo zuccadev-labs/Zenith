@@ -58,28 +58,43 @@ export interface PlanOverride {
   updatedBy?: string;
 }
 
+/** A customer's license of a micro-app (`_License`): its plan, its own limits and its status. */
 export interface License {
+  /** The record's objectId. */
   objectId?: string;
+  /** The customer (tenant) the license belongs to. */
   tenantId: string;
+  /** The micro-app id. */
   app: string;
+  /** The plan name, one of the micro-app's `plans`. */
   plan: string;
+  /** Limits of this license, over the plan's. */
   limits?: LicenseLimits;
   /** Every numeric limit lifted (`null`). Usage is still recorded; the engine's safety cap still applies. */
   unlimited?: boolean;
+  /** Only an `active` license lets requests through. */
   status: "active" | "suspended" | "revoked";
+  /** When the license starts (ISO 8601); before it, it does not count. */
   startsAt?: string;
+  /** When the license ends (ISO 8601); absent means it does not. */
   expiresAt?: string;
+  /** When the record was created. */
   createdAt?: string;
 }
 
 /** What a request of a licensed micro-app sees (`ctx.license`, `request.license`). */
 export interface EffectiveLicense {
+  /** The micro-app id. */
   app: string;
+  /** The plan name. */
   plan: string;
+  /** The license status. */
   status: License["status"];
+  /** The effective limits: the plan's, then the license's own. */
   limits: LicenseLimits;
   /** Present, and true, on an unlimited license. */
   unlimited?: true;
+  /** When the license ends (ISO 8601), if it does. */
   expiresAt?: string;
 }
 
