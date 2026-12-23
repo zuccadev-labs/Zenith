@@ -35,16 +35,17 @@ env:
   # REGISTRY_READ_PASSWORD). A bump changes these lines only: the version and, as `sha256sum -c` reads them, the
   # sha256 of its linux/amd64 manifest (its digest: the manifest whose signature syncbin checks with
   # `syncbin engine install engine-auth --from <ref> --require-signature`), of the binary and of each feature library.
-  ENGINE_AUTH_VERSION: "0.3.1"
+  ENGINE_AUTH_VERSION: "0.4.0"
   ENGINE_AUTH_SHA256: |
-    4ba08d806a9385fdea952a519e50d49ef5330ab35d65dac54477e6123fa96895  manifest.json
-    15c4b21e01f5f44f4f0fe7696c458a25e467f50d2f33aa5f3b9cb9a06ccb846c  bin/engine-auth
-    e1f117fa01d9de76fcb641d296af86e596ca3673330708ba0b52c8aa2ae8df6f  features/libzutool_auth_core.so
-    0ac0b2350be232c9ed2f14ef3c2818486747e2e7de45435ae92ffa16b716c49f  features/libzutool_auth_password.so
-    5048b4a8f0dc15c087d56304bfbb425475ffe9b6d24467647a2977ad8141e3cc  features/libzutool_auth_totp.so
-    90e45e8bccb1962c143fa844995ca97164e3785677a2378a3980c38fee59e8b4  features/libzutool_auth_ldap.so
-    6f6e32493bf052326373272361445667e6d29843efa32028904a8cf764c394a4  features/libzutool_auth_oidc.so
-    f5bd21116f14dc7b4c7509a0c10f95da535b56a4d3d9bffed1f7addd8184dec1  features/libzutool_auth_webauthn.so
+    29603c1ad55abfbe4bb7e6247f067fcfbdd1e364bfa43abba1287865d098eba2  manifest.json
+    fbcc03a99d35d6102eac66610d9a4ddee40f8856936b5e9f8eb960ec3a3c91fc  bin/engine-auth
+    0994112c893a55e7cf2739d3af7d618a4668b0c9435b8872cbe55bb7b0306978  features/libzutool_auth_core.so
+    987eea7b8eca661ec4012b37ec47af134334bc53da23facc486c5bedd850b35d  features/libzutool_auth_password.so
+    e8a9f731087736a0d1d468d07054bbcaec73c75e6965088a1aade704e3366549  features/libzutool_auth_totp.so
+    11a9e835ddb22d70b9f54ca375d9759ca339fd7efc7392e023cb836786dbc365  features/libzutool_auth_ldap.so
+    32bb2185759f14c65e804fa85dd1ef2d369c00a08921990f777aa2a8d21af0cb  features/libzutool_auth_oidc.so
+    186d993243f7b15f0b4568a44841da3d22a4f8f6267a2cae4c44645200e53c3e  features/libzutool_auth_webauthn.so
+    5542578876e51b1441b9a2392c70739fad72da36355e9d269d70d26b9a018864  features/libzutool_sign.so
   # oras, the OCI client that pulls it: the release tarball and its sha256 (oras_<v>_checksums.txt of the release).
   ORAS_VERSION: "1.4.0"
   ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
@@ -220,7 +221,7 @@ jobs:
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
             tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
-            tests/integration/engine-auth-identities.test.ts
+            tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts
 
   cli:
     name: cli

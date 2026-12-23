@@ -1268,8 +1268,11 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 ## Lo que no he comprobado
 
-- La sesión por cookie con engine-auth 0.4.0 real: las pruebas usan un `signatures` falso. La firma compuesta de
-  verdad, con la pieza `sign` y un navegador, todavía no la he probado de punta a punta.
+- La sesión por cookie con un navegador real. La prueba de punta a punta (`tests/integration/device-cookie-e2e.test.ts`,
+  engine-auth 0.4.0 real con su bloque `"sign": {}`, MongoDB y un servidor HTTP) firma las pruebas con la misma
+  biblioteca `sign` de engine-auth, no con WebCrypto: inicio de sesión, renovación, rotación del token y de la cookie,
+  la cookie reusada que revoca la sesión y la salida. El token corto que caduca y la gracia de 10 s se alcanzan
+  moviendo las fechas de `_Session`, no esperando. El registro de pruebas usadas (`jti`) es de una sola instancia.
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
   0.3.1 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`
@@ -1315,7 +1318,7 @@ así que las pruebas que no tocan sesiones no la necesitan.
   contrato de `account/session-issue` tal como está descrito arriba.
 - La función `requestPasswordReset` contra el proveedor `parse` de engine-auth: las pruebas la llaman directamente.
 - El segundo factor con un proveedor LDAP en `mfa.providers`: las pruebas de punta a punta usan cuentas `local` de
-  engine-auth (0.3.1 en el CI).
+  engine-auth (0.4.0 en el CI).
 - La política `engineAuth.mfa` con roles heredados contra MongoDB: la prueba de punta a punta usa `requiredUsers`; los
   roles se cubren en las unitarias.
 
