@@ -221,6 +221,13 @@ export interface CrudAdapter {
   update(collection: string, objectId: string, data: Doc): Promise<Doc>;
   delete(collection: string, objectId: string): Promise<unknown>;
   updateIf?(collection: string, objectId: string, conditions: Doc, data: Doc): Promise<Doc | null>;
+  increment?(
+    collection: string,
+    objectId: string,
+    conditions: Doc,
+    field: string,
+    amount: number,
+  ): Promise<number | null>;
   deleteIf?(collection: string, objectId: string, conditions: Doc): Promise<boolean>;
   count?(collection: string, where?: Doc): Promise<number>;
   distinct?(collection: string, field: string, where?: Doc): Promise<unknown[]>;
@@ -1127,6 +1134,24 @@ export class FieldCrypto {
         const { stored, shown } = await sealUpdate(c, id, data);
         const r = await inner.updateIf!(c, id, where, stored);
         return r && stored !== data ? visible(data, shown, r) : r;
+      };
+    }
+    if (inner.increment) {
+      // An encrypted field holds ciphertext, not a number: it cannot be added to.
+      wrapped.increment = async (
+        c: string,
+        id: string,
+        conditions: Doc,
+        field: string,
+        amount: number,
+      ) => {
+        if (hidden(c)) throw reserved(c);
+        const pol = await this.policy(c);
+        if (pol.has(field) || field.startsWith(BLIND_PREFIX)) {
+          throw invalidQuery(`${c}.${field} is encrypted: it cannot be incremented.`);
+        }
+        const where = await this.rewriteWhere(c, conditions, pol) ?? {};
+        return await inner.increment!(c, id, where, field, amount);
       };
     }
     if (inner.deleteIf) {

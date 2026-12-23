@@ -744,6 +744,141 @@ export interface CloudHttpResponse {
   redirected: boolean;
 }
 
+/**
+ * Why `Zen.Cloud.httpRequest` failed, stable across versions (match on it, not on the message):
+ *
+ * - `invalid_request`: the options are wrong (no `url`, a URL that does not parse, a limit that is not a positive
+ *   integer).
+ * - `blocked`: the egress policy refused the destination or a redirect (not `https:`, a private or metadata address,
+ *   a redirect to another origin that resends the body, a port fetch never opens…).
+ * - `dns`: the host name does not resolve.
+ * - `timeout`: no full answer within `timeoutMs`.
+ * - `connection_refused`: nothing listens at the destination.
+ * - `tls`: the TLS handshake failed (an expired, self-signed or mismatched certificate…).
+ * - `too_large`: the response body is larger than `maxResponseBytes`; nothing of it is returned.
+ * - `network`: any other failure of the connection (reset, unreachable network…).
+ */
+export type CloudHttpErrorCode =
+  | "invalid_request"
+  | "blocked"
+  | "dns"
+  | "timeout"
+  | "connection_refused"
+  | "tls"
+  | "too_large"
+  | "network";
+
+/** Every {@link CloudHttpErrorCode}, in the order the docs list them. */
+export const CLOUD_HTTP_ERROR_CODES: readonly CloudHttpErrorCode[] = [
+  "invalid_request",
+  "blocked",
+  "dns",
+  "timeout",
+  "connection_refused",
+  "tls",
+  "too_large",
+  "network",
+];
+
+/**
+ * What `Zen.Cloud.httpRequest` throws: an `Error` whose `code` says why ({@link CloudHttpErrorCode}). The message
+ * names the host at most, never the URL (a query string may carry a token); `cause` keeps the original error.
+ *
+ * @example
+ * try {
+ *   await Zen.Cloud.httpRequest({ url, maxResponseBytes: 1_000_000 });
+ * } catch (e) {
+ *   if (e instanceof CloudHttpError && e.code === "timeout") return retryLater();
+ *   throw e;
+ * }
+ */
+export class CloudHttpError extends Error {
+  override name = "CloudHttpError";
+  readonly code: CloudHttpErrorCode;
+  constructor(code: CloudHttpErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.code = code;
+  }
+}
+
+/** The text of a fetch failure: Deno puts the reason in `cause` ("tcp connect error: Connection refused…"). */
+function failureText(e: unknown): string {
+  const err = e as { message?: unknown; cause?: { message?: unknown } };
+  return `${String(err?.message ?? "")} ${String(err?.cause?.message ?? "")}`;
+}
+
+/** A failure of `outboundRequest` as a {@link CloudHttpError}; only the host goes to the log and the message. */
+function httpRequestError(
+  e: unknown,
+  host: string,
+  timeoutMs: number,
+  maxResponseBytes: number,
+): CloudHttpError {
+  if (e instanceof CloudHttpError) return e;
+  if (e instanceof OutboundBlockedError) {
+    if (e.reason === "too_large") {
+      return new CloudHttpError(
+        "too_large",
+        `Zen.Cloud.httpRequest: the response is larger than ${maxResponseBytes} bytes (maxResponseBytes).`,
+        { cause: e },
+      );
+    }
+    ZenLogger.warn(
+      `[Zen.Cloud.httpRequest] refused (${host}): ${e.message}${e.detail ? ` [${e.detail}]` : ""}`,
+    );
+    return new CloudHttpError(
+      e.reason === "dns" ? "dns" : "blocked",
+      `Zen.Cloud.httpRequest: refused by the egress policy (${e.message})`,
+      { cause: e },
+    );
+  }
+  const name = (e as Error)?.name;
+  if (name === "TimeoutError" || name === "AbortError") {
+    return new CloudHttpError(
+      "timeout",
+      `Zen.Cloud.httpRequest: no answer within ${timeoutMs} ms.`,
+      { cause: e },
+    );
+  }
+  const text = failureText(e);
+  if (/requests to port \d+ are blocked/i.test(text)) {
+    return new CloudHttpError(
+      "blocked",
+      `Zen.Cloud.httpRequest: refused by the egress policy (the port of ${host} is blocked).`,
+      { cause: e },
+    );
+  }
+  if (
+    /dns error|failed to lookup address|name or service not known|no address associated/i.test(text)
+  ) {
+    return new CloudHttpError("dns", `Zen.Cloud.httpRequest: ${host} does not resolve.`, {
+      cause: e,
+    });
+  }
+  if (/connection refused|ECONNREFUSED|os error 111\b/i.test(text)) {
+    return new CloudHttpError(
+      "connection_refused",
+      `Zen.Cloud.httpRequest: ${host} refused the connection.`,
+      {
+        cause: e,
+      },
+    );
+  }
+  if (/certificate|tls|ssl|handshake/i.test(text)) {
+    return new CloudHttpError(
+      "tls",
+      `Zen.Cloud.httpRequest: the TLS handshake with ${host} failed.`,
+      { cause: e },
+    );
+  }
+  // Deno's message carries the URL, query string included: only the host goes to the log.
+  const logged = text.trim().replace(/\(?https?:\/\/[^\s)]*\)?/g, `(${host})`);
+  ZenLogger.warn(`[Zen.Cloud.httpRequest] failed (${host}): ${logged}`);
+  return new CloudHttpError("network", `Zen.Cloud.httpRequest: the connection to ${host} failed.`, {
+    cause: e,
+  });
+}
+
 const HTTP_REQUEST_DEFAULT_TIMEOUT_MS = 10_000;
 const HTTP_REQUEST_MAX_TIMEOUT_MS = 60_000;
 const HTTP_REQUEST_DEFAULT_BYTES = 10 * 1024 * 1024;
@@ -762,7 +897,10 @@ function envFlag(name: string): boolean {
 function boundedOption(name: string, value: unknown, fallback: number, max: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`Zen.Cloud.httpRequest: ${name} must be a positive integer.`);
+    throw new CloudHttpError(
+      "invalid_request",
+      `Zen.Cloud.httpRequest: ${name} must be a positive integer.`,
+    );
   }
   return Math.min(value, max);
 }
@@ -811,7 +949,7 @@ export async function cloudHttpRequest(
     cloudEgressPolicy(),
 ): Promise<CloudHttpResponse> {
   if (!options || typeof options.url !== "string" || !options.url) {
-    throw new Error("Zen.Cloud.httpRequest: url is required.");
+    throw new CloudHttpError("invalid_request", "Zen.Cloud.httpRequest: url is required.");
   }
   const timeoutMs = boundedOption(
     "timeoutMs",
@@ -832,7 +970,7 @@ export async function cloudHttpRequest(
   try {
     target = new URL(options.url);
   } catch {
-    throw new Error("Zen.Cloud.httpRequest: url is not a valid URL.");
+    throw new CloudHttpError("invalid_request", "Zen.Cloud.httpRequest: url is not a valid URL.");
   }
   for (const [k, v] of Object.entries(options.params ?? {})) {
     target.searchParams.append(k, String(v));
@@ -856,19 +994,7 @@ export async function cloudHttpRequest(
       { ...policy, strictDns: true, timeoutMs, maxRedirects, maxResponseBytes },
     );
   } catch (e) {
-    // Only the host goes to the log: a query string may carry a token.
-    if (e instanceof OutboundBlockedError) {
-      ZenLogger.warn(
-        `[Zen.Cloud.httpRequest] refused (${target.host}): ${e.message}${
-          e.detail ? ` [${e.detail}]` : ""
-        }`,
-      );
-      throw new Error(`Zen.Cloud.httpRequest: refused by the egress policy (${e.message})`);
-    }
-    if ((e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError") {
-      throw new Error(`Zen.Cloud.httpRequest: no answer within ${timeoutMs} ms.`);
-    }
-    throw e;
+    throw httpRequestError(e, target.host, timeoutMs, maxResponseBytes);
   }
   const bytes = result.body;
   const text = new TextDecoder().decode(bytes);
@@ -1535,6 +1661,18 @@ export interface ZenDBAPI {
     document: Record<string, any>,
     options?: { targetAppId?: string; useMasterKey?: boolean },
   ): Promise<any>;
+  /**
+   * Adds `amount` (default 1; negative subtracts) to the numeric `field` of one object, atomically in the database
+   * (MongoDB `$inc`, ScyllaDB a lightweight transaction), and returns the value it stored. Checks the class, the CLP
+   * of `update` and the object's write ACL as `updateIf` does, and runs no triggers. 101 when the object is gone.
+   */
+  increment(
+    className: string,
+    id: string,
+    field: string,
+    amount?: number,
+    options?: { targetAppId?: string; useMasterKey?: boolean },
+  ): Promise<number>;
   /** Deletes an object through the app's CRUD: CLP, ACL and the delete triggers. */
   delete(
     className: string,
@@ -1865,6 +2003,16 @@ function toUpdate(document: Record<string, any>): Record<string, any> {
   const { createdAt: _createdAt, ...rest } = withoutUndefined(document ?? {});
   return { ...withAcl(rest, false), updatedAt: new Date().toISOString() };
 }
+
+/** A field `Zen.DB.increment` may add to: a Parse field name, not one the server owns. */
+const INCREMENT_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
+const NOT_INCREMENTED: ReadonlySet<string> = new Set([
+  "objectId",
+  "createdAt",
+  "updatedAt",
+  "ACL",
+  "tenantId",
+]);
 
 export const ZenDB: ZenDBAPI = {
   /**
@@ -2227,6 +2375,77 @@ export const ZenDB: ZenDBAPI = {
     const full = await afterWrite(adapter, className, id);
     if (full) publishLiveQuery(options, "update", className, full, original);
     return full ?? updated;
+  },
+
+  /**
+   * Adds `amount` to a numeric field in one atomic step of the database and returns the new value. Concurrent
+   * increments never lose an update and never answer the same value (the adapter's `increment`, or `updateIf` with
+   * an `Increment`, which ScyllaDB runs as a lightweight transaction). A missing field counts from 0.
+   *
+   * @example
+   * const n = await Zen.DB.increment("Counter", counterId, "value"); // 1, 2, 3…
+   * await Zen.DB.increment("Product", id, "stock", -2, { useMasterKey: true });
+   */
+  increment: async (
+    className: string,
+    id: string,
+    field: string,
+    amount: number = 1,
+    options?: { targetAppId?: string; useMasterKey?: boolean },
+  ): Promise<number> => {
+    if (typeof field !== "string" || !INCREMENT_FIELD.test(field) || NOT_INCREMENTED.has(field)) {
+      throw new ZenithError(
+        ZenithErrorCode.INVALID_KEY_NAME,
+        `Zen.DB.increment: "${String(field)}" is not a field that can be incremented.`,
+        400,
+      );
+    }
+    if (typeof amount !== "number" || !Number.isFinite(amount)) {
+      throw new ZenithError(
+        ZenithErrorCode.INVALID_JSON,
+        "Zen.DB.increment: amount must be a finite number.",
+        400,
+      );
+    }
+    if (typeof id !== "string" || !id) throw ZenithErrors.notFound(className, String(id));
+    const adapter = options?.targetAppId
+      ? ZenAppRegistry.get(options.targetAppId)?.db
+      : ZenDB.getAdapter();
+    if (!adapter) {
+      throw new Error(`Cannot find DB adapter for targetAppId: ${options?.targetAppId}`);
+    }
+    // The class and its CLP, as `update` checks them (no triggers: the write is one atomic step).
+    const crud = crudOf(options);
+    if (crud && !zenServer(options?.useMasterKey)) {
+      await crud.cloudMayWrite(className, "update", await zenWriter(options?.useMasterKey));
+    }
+    if (typeof adapter.increment !== "function" && typeof adapter.updateIf !== "function") {
+      throw new Error(`Zen.DB Error: the active database adapter cannot increment atomically.`);
+    }
+    const scope = zenScope(className, options?.useMasterKey);
+    if (scope !== undefined) requireRequestTenant(scope ?? undefined, false);
+    const op = { [field]: { __op: "Increment", amount } };
+    checkSchemaUpdate(className, op);
+    await ZenDB._enforceAclWrite(className, id, options);
+    const original = await beforeWrite(adapter, className, id, options);
+    // A tenant-scoped row of another customer is not there for this caller: 101, as a missing object.
+    const conditions = scope ? { tenantId: scope } : {};
+    let value: number | null;
+    if (typeof adapter.increment === "function") {
+      value = await adapter.increment(className, id, conditions, field, amount);
+    } else {
+      const updated = await adapter.updateIf(className, id, conditions, op);
+      value = !updated
+        ? null
+        : typeof updated[field] === "number"
+        ? updated[field]
+        : Number((await afterWrite(adapter, className, id))?.[field]);
+    }
+    if (value === null) throw ZenithErrors.notFound(className, id);
+    rolesChanged(className);
+    const full = await afterWrite(adapter, className, id);
+    if (full) publishLiveQuery(options, "update", className, full, original);
+    return value;
   },
 
   /**

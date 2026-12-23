@@ -15377,6 +15377,7 @@
       "post": {
         "operationId": "post_push",
         "summary": "Envía una notificación push",
+        "description": "Como en Parse: channels y/o where sobre _Installation, y data. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos; solos, envían a todas las instalaciones de esos usuarios. segments necesita la pieza segmentation.",
         "tags": [
           "Push"
         ],
@@ -20236,6 +20237,96 @@
           }
         },
         "security": []
+      }
+    },
+    "/users/me/roles": {
+      "get": {
+        "operationId": "get_users_me_roles",
+        "summary": "Roles y segmentos del usuario de la sesión",
+        "description": "Responde {roles, segments}: los nombres de _Role del usuario, también los heredados, y los segmentos que lo contienen (pieza segmentation; sin ella, []). Lo mismo llega en GET /users/me con la cabecera \"Zen-Include: roles\".",
+        "tags": [
+          "User Management"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionToken": []
+          },
+          {
+            "jwtRs256": []
+          }
+        ]
       }
     },
     "/vectordb/collections": {

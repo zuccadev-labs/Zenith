@@ -59,7 +59,7 @@ function check(features: Record<string, boolean>) {
   // classes before matching, so such a route never runs (the acl trait's /roles routes did not).
   const shadowed = mounted.filter((r) =>
     /^\/(roles|installations)(\/|$)/.test(r.path) ||
-    (r.path.startsWith("/users") && r.path !== "/users/me" &&
+    (r.path.startsWith("/users") && r.path !== "/users/me" && r.path !== "/users/me/roles" &&
       !(r.path === "/users" && r.method === "POST"))
   ).map((r) => `${r.method} ${r.path}`);
   assertEquals(shadowed, [], "routes shadowed by the Parse aliases");

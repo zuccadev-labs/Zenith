@@ -172,10 +172,13 @@ export type { ZenVaultAdapter, ZenVaultTenantTransit } from "./core/types.ts";
 export type { InboundIdentity, RequestWithRawBody } from "./core/inbound.ts";
 // The namespace cloud code uses: `import { Zen } from "@zuccadev-labs/zenith"` (cloud/main.ts).
 export { Zen } from "./core/cloud.ts";
+// What `Zen.Cloud.httpRequest` throws: branch on `code`, not on the message.
+export { CLOUD_HTTP_ERROR_CODES, CloudHttpError } from "./core/cloud.ts";
 export type {
   CloudFunctionHandler,
   CloudFunctionRequest,
   CloudFunctionResponse,
+  CloudHttpErrorCode,
   CloudHttpRequestOptions,
   CloudHttpResponse,
   CloudLiveQueryEventRequest,

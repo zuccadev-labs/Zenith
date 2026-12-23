@@ -18,6 +18,7 @@ se actualizan solas:
 features: { apps: true, devices: true },
 // Quién publica y quién actúa sobre los equipos de todos lo deciden los permisos (RBAC):
 // apps:publish (superadmin, admin, developer) y devices:read / devices:manage (superadmin, admin, support).
+apps: { betaRole: "beta-tester" }, // el rol que ve el canal beta (este es el valor por defecto)
 ```
 
 Todo son funciones de Cloud Code (`POST /functions/<nombre>`), así que sirven
@@ -30,7 +31,7 @@ desde cualquier SDK de Parse.
 | `listApps`               | con sesión      | `{page, pageSize, kind?, q?}` → `{results, total}`; `q` busca en id, nombre, descripción y etiquetas                      |
 | `getApp`                 | con sesión      | `{appId}` → `{app, latest}`; `latest` es la última release por `canal:plataforma`                                         |
 | `listAppReleases`        | con sesión      | `{appId, page, pageSize}` → `{results, total}`                                                                            |
-| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, updateAvailable, mandatory}`                                 |
+| `getLatestRelease`       | sesión o equipo | `{appId, channel?, platform?, currentVersion?}` → `{release, channel, updateAvailable, mandatory}`                        |
 | `createApp`, `updateApp` | publicadores    | `{appId, name, kind, description?, repository?, channels?, tags?}`                                                        |
 | `createAppRelease`       | publicadores    | `{appId, version, platform, channel, artifactUrl, sha256, publish?, rolloutPercent?, minVersion?, signature?, notes?}`    |
 | `publishAppRelease`      | publicadores    | Publica un borrador o cambia su despliegue (`rolloutPercent`, `minVersion`, `notes`)                                      |
@@ -44,6 +45,15 @@ desde cualquier SDK de Parse.
   verifica.
 - **Canales:** `stable` ve las releases estables; `beta` ve las estables y las
   beta, y gana la más nueva.
+- **Quién ve `beta`:** solo quien tiene el rol `apps.betaRole` (por defecto
+  `beta-tester`), también heredado de otro rol. Con un equipo decide el rol de
+  su dueño; con sesión, el del usuario. A quien pide `beta` sin el rol se le
+  sirve `stable`, sin error, y `channel` en la respuesta dice cuál se sirvió. La
+  master key recibe el canal que pide. Lo mismo vale para las órdenes de
+  actualización: una orden en `beta` se resuelve en `stable` si el dueño del
+  equipo no tiene el rol al entregarla, y una `version` que solo existe en
+  `beta` falla con «No release for this computer.». Un `releaseId` explícito se
+  entrega tal cual.
 - **Despliegue gradual:** cada equipo cae en una cubeta fija de 0 a 99 por
   release y la recibe si su cubeta es menor que `rolloutPercent`. Sin equipo,
   solo cuentan las releases al 100 %. Una orden explícita lo ignora.
@@ -79,11 +89,18 @@ pending ──> delivered ──> running ──> succeeded | failed | rolled_ba
    └────────────┴──> cancelled (dueño, revocación, reemplazo, 7 días sin empezar)
 ```
 
-- `requestAppUpdate {appId, channel?, version? | releaseId?, deviceObjectIds? | userId? | allDevices?, note?}`
+- `requestAppUpdate {appId, channel?, version? | releaseId?, deviceObjectIds? | userId? | allDevices? | roles? | segments?, note?}`
   crea una orden por equipo con el mismo `batchId` y cancela la orden sin
   empezar del mismo equipo y app. Sin versión se entrega la última de la
   plataforma del equipo. `userId` de otro usuario y `allDevices` piden
   `devices:manage`.
+- `roles` y `segments` (listas de 1 a 50 nombres, juntas o por separado) apuntan
+  a los equipos con la app instalada de los usuarios que tienen alguno de esos
+  roles, también heredados, o están en alguno de esos segmentos. Piden
+  `devices:manage`; `segments` necesita la pieza `segmentation` (sin ella, 142).
+  Un nombre mal formado es 142; un rol o un segmento sin usuarios apunta a
+  ningún equipo (`targeted: 0`). Ver
+  [Roles y segmentos](./24-roles-y-segmentos.md).
 - El latido entrega cada orden con su release (`artifactUrl`, `sha256`, firma).
   Una release retirada o inexistente la hace fallar; tras 5 entregas sin
   empezar, falla.

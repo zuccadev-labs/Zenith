@@ -10,6 +10,23 @@
 
 ### Changed
 
+- `Zen.Cloud.httpRequest` failures are `CloudHttpError`s with a stable `code`
+  (`invalid_request`, `blocked`, `dns`, `timeout`, `connection_refused`, `tls`,
+  `too_large`, `network`; `CLOUD_HTTP_ERROR_CODES`), so callers no longer match
+  on the message. A response past `maxResponseBytes` throws `too_large` ("the
+  response is larger than N bytes (maxResponseBytes)") instead of an egress
+  refusal; nothing of the body is returned. Connection failures that used to
+  surface as fetch's bare `TypeError` now carry their code, the host and the
+  original error as `cause`, never the URL.
+- The `beta` channel of the apps catalogue is served only to holders of
+  `apps.betaRole` (default `beta-tester`, inherited roles included):
+  `getLatestRelease` (by session or by a computer's owner) and update orders
+  resolve on `stable` for anyone else. `getLatestRelease` answers the `channel`
+  it served.
+- Segments: a cached evaluation answers the cached user ids (a cache hit used to
+  answer `[]`), kept for the segment's `refreshInterval` and dropped on any
+  `_Role` write; rules are validated when a segment is defined (142).
+
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
   minute after boot and then hourly, and the class gets indexes on `startedAt`
@@ -27,6 +44,23 @@
   (the mounted-apps router had shorter copies).
 
 ### Added
+
+- `Zen.DB.increment(className, objectId, field, amount = 1, options?)`: adds to
+  a numeric field in one atomic step (MongoDB `findOneAndUpdate` with `$inc`,
+  ScyllaDB a lightweight transaction) and returns the stored value. Checks the
+  class, the `update` CLP and the write ACL as `updateIf` does; runs no
+  triggers.
+- `GET /users/me/roles` (`user`, session only): `{roles, segments}`, the
+  caller's `_Role` names (inherited included) and the segments that contain it.
+  `GET /users/me` adds the same fields only with `Zen-Include: roles` (added to
+  the CORS allowed headers); the Parse answer is unchanged otherwise.
+- Segment rules on roles (`{"field": "$role", "op": "has", "value": "<role>"}`)
+  and, on the segmentation API, `isMember(segment, userId)` and
+  `segmentsOf(userId)`, which read one user instead of scanning `_User`, and
+  `usersInSegments(names)`.
+- Audiences by role or segment: `requestAppUpdate` takes `roles` and `segments`
+  (managers only) and `/push` takes `roles` and `segments`, which narrow
+  `channels`/`where` to the installations of those users.
 
 - Device keys and the device authorization flow (RFC 8628), off by default
   (`engineAuth.deviceAuthorization {verificationUri, apps?, codeTtlSeconds?,

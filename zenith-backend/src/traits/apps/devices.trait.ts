@@ -8,7 +8,8 @@
  *   computers per user. The token is valid only for `deviceHeartbeat`, `pullUpdateCommands`, `reportUpdateCommand`
  *   and `getLatestRelease`; a revoked or unknown token is 209.
  * - **Orders** (`_UpdateCommand`): `requestAppUpdate` creates one per targeted computer with a `batchId` and cancels
- *   that computer's unstarted order for the same app. The heartbeat delivers them with the release resolved from
+ *   that computer's unstarted order for the same app. Targets: `deviceObjectIds`, `allDevices`, `userId`, or an
+ *   audience (`roles` and/or `segments`: the computers of their users; managers only). The heartbeat delivers them with the release resolved from
  *   the `apps` catalogue; the computer reports `running`, `succeeded`, `failed` or `rolled_back`.
  *
  * ```
@@ -37,6 +38,7 @@ registerPermissions([
 ]);
 import { encodeBase64Url } from "@std/encoding/base64url";
 import { APP_ID, bad, CHANNELS, forbidden, notFound, publicRelease, str } from "./apps.trait.ts";
+import { resolveAudience } from "../users/audience.ts";
 
 export const DEVICE_CLASS = "_Device";
 export const COMMAND_CLASS = "_UpdateCommand";
@@ -131,6 +133,8 @@ export const DevicesTrait = createTraitDescriptor({
   name: "ZenithDevices",
   provides: ["devices"],
   consumes: ["db", "cloud", "apps-catalog", "authentication"],
+  // Optional: update orders to the users of a segment.
+  tags: ["uses:segmentation"],
   summary:
     "Equipos de cada usuario y órdenes de actualización remota (registro de dispositivos de engine-hub)",
   create: (deps: Record<string, any>) => {
@@ -173,6 +177,12 @@ export const DevicesTrait = createTraitDescriptor({
       return d;
     };
     const finish = (status: string) => (FINAL.includes(status) ? { finishedAt: now() } : {});
+    /**
+     * The ids of the users holding any of `roles` (inherited roles included) or in any of `segments` (segmentation
+     * piece). Each list has 1 to 50 names (users/audience.ts); segments without the piece are a 400.
+     */
+    const audienceOf = (roles: unknown, segments: unknown) =>
+      resolveAudience(db, caps["segmentation"], roles, segments);
 
     /** Resolves and hands over this computer's open orders: `delivered`, with their release, or failed/expired. */
     const deliver = async (d: Doc): Promise<Doc[]> => {
@@ -198,11 +208,13 @@ export const DevicesTrait = createTraitDescriptor({
           continue;
         }
         const platform = `${d.platform}-${d.arch}`;
+        // `beta` only while the computer's owner holds apps.betaRole; otherwise the order resolves on stable.
+        const channel = (await catalog()?.channelFor?.(d.owner, c.channel)) ?? c.channel;
         let release: Doc | null = null;
         if (c.releaseId) release = await catalog()?.release(c.releaseId);
         else if (c.targetVersion) {
-          release = await catalog()?.byVersion(c.appId, c.targetVersion, c.channel, platform);
-        } else release = await catalog()?.latest(c.appId, c.channel, platform, d.objectId, true);
+          release = await catalog()?.byVersion(c.appId, c.targetVersion, channel, platform);
+        } else release = await catalog()?.latest(c.appId, channel, platform, d.objectId, true);
         if (!release || release.yanked || release.status !== "published") {
           await db.update(COMMAND_CLASS, c.objectId, {
             status: "failed",
@@ -498,6 +510,14 @@ export const DevicesTrait = createTraitDescriptor({
         targets = (await db.find(DEVICE_CLASS, {}, { limit: 5000 })).filter((d: Doc) =>
           !d.revoked && hasApp(d)
         );
+      } else if (p.roles !== undefined || p.segments !== undefined) {
+        // An audience: the computers of the users holding any of `roles` or in any of `segments`.
+        if (!manager) throw forbidden("Updating an audience's computers needs a manager role.");
+        const owners = new Set(await audienceOf(p.roles, p.segments));
+        targets = owners.size
+          ? (await db.find(DEVICE_CLASS, { owner: { $in: [...owners] } }, { limit: 5000 }))
+            .filter((d: Doc) => !d.revoked && hasApp(d) && owners.has(d.owner))
+          : [];
       } else {
         const owner = typeof p.userId === "string" && p.userId ? p.userId : me;
         if (owner !== me && !manager) {

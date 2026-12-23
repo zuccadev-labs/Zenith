@@ -9,7 +9,7 @@
  *
  * - the Cloud Code functions of its app (`/functions/:name`, by the app's `functions` prefix or names);
  * - the routes of its app (its `routes` prefixes, or an inbound route of the app);
- * - its own session: `GET /users/me`, `GET /sessions/me`, `POST /logout`, and `GET /health`;
+ * - its own session: `GET /users/me` (and `/users/me/roles`), `GET /sessions/me`, `POST /logout`, and `GET /health`;
  * - the functions the deployment shares with every scoped session (`engineAuth.scopedSessionFunctions`), such as a
  *   panel's read-only `org_mine`: they run as the user, so their own checks apply. A name a micro-app claims is never
  *   shared: the boot refuses it, and if an app claims it later, ownership wins.
@@ -32,6 +32,7 @@ const HANDLE = /^r:[0-9a-f]{64}$/;
 /** The routes of its own session a scoped session keeps: `METHOD path` of the route template. */
 const SESSION_ROUTES = new Set([
   "GET /users/me",
+  "GET /users/me/roles",
   "GET /sessions/me",
   "POST /logout",
   "GET /health",
