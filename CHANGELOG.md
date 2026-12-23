@@ -67,6 +67,17 @@
 - CLI: `--api-key -` and `zen plugin sign --key=-` read the secret from
   stdin; a value typed on the command line still works but warns that it
   is visible in the shell history and the process list.
+- Session handoff: a session handed off from a cookie session (a short
+  access handle bound to a browser key) was a free-standing long-lived
+  session. It is now tied to the cookie session: it never expires later,
+  it ends when that session ends (logout, revocation, a reused cookie,
+  expiry), and the tie carries over to further handoffs. Handoffs from
+  token sessions stay independent.
+- LiveQuery: a session token sent together with an API key dropped the
+  key's scopes, so a key without `data:subscribe` could subscribe with a
+  user session. The key's scopes now still apply, as on REST; a device
+  key never carries a user session, and a tenant's key does not open
+  another tenant.
 
 ### Changed
 

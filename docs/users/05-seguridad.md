@@ -689,6 +689,10 @@ La excepción son los orígenes de `engineAuth.cookieSessions.origins`, que usan
 con su propio origen, `Access-Control-Allow-Credentials: true` y `Vary: Origin`. Las cabeceras `Zen-Session-Mode` y
 `Zen-Session-Proof` están en la lista de permitidas. Los demás orígenes siguen con `*`.
 
+Una sesión traspasada (handoff) desde una sesión por cookie queda atada a ella: no caduca después y termina cuando
+termina la sesión por cookie (cierre de sesión, revocación, cookie reutilizada o caducidad). Así un handle de acceso
+corto no se convierte en una sesión larga e independiente.
+
 Fuera de esa lista no hay un ajuste para limitar los orígenes: el `*` está fijo en el pipeline (`corsHeadersFor` y
 `createRequestHandler`, en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, hazlo en el proxy de delante: que
 responda él a `OPTIONS` y sustituya `Access-Control-Allow-Origin` por el origen de la petición cuando está en tu lista
