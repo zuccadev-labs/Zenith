@@ -185,6 +185,12 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
             // The invitation stays pending: its rightful user may still accept it.
             throw ZenithErrors.forbidden("This invitation was sent to another email address.");
           }
+          // An address the user has not proved is only a claim: anyone could sign up with it.
+          if (profile?.emailVerified !== true) {
+            throw ZenithErrors.forbidden(
+              "Verify your email address before accepting this invitation.",
+            );
+          }
         }
         // Already a member: the invitation is used up, the membership stays as it is (no second row).
         const [already] = await db.find("WorkspaceMember", {

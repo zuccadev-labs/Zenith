@@ -47,7 +47,9 @@ import {
   OutboundBlockedError,
   type OutboundPolicy,
   safeFetch,
+  webhookOutboundPolicy,
 } from "../../security/outbound-http.ts";
+import { productionMode } from "../../core/pipeline.ts";
 import { sanitizePayload } from "../../security/sanitize.ts";
 import {
   ATTEMPT_CLASS,
@@ -126,12 +128,14 @@ const bad = (msg: string) => ZenithErrors.validationFailed(msg);
 const newMessageId = () => `msg_${toBase64Url(randomBytes(16))}`;
 
 export interface WebhookManagerOptions {
-  /** Destinos http y privados permitidos (desarrollo). Por defecto, desde `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1`. */
+  /** Destinos permitidos. Por defecto, `webhookOutboundPolicy` (`ZENITH_WEBHOOKS_ALLOW_HOSTS`, `…_ALLOW_PRIVATE`). */
   readonly policy?: OutboundPolicy;
   /** Clave de cifrado de los secretos. Por defecto, `WEBHOOK_SECRETS_KEY`. */
   readonly secretsKey?: string;
   readonly fetcher?: DeliveryDeps["fetcher"];
   readonly now?: () => number;
+  /** Production rules (no plaintext secrets, `ZENITH_WEBHOOKS_ALLOW_PRIVATE` ignored). Default: the boot's mode. */
+  readonly production?: boolean;
   /** Endpoints start unverified until they answer a challenge. Default: on (`ZENITH_WEBHOOKS_VERIFY=0` turns it off). */
   readonly requireVerification?: boolean;
 }
@@ -162,10 +166,14 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
       const features = deps.traits["runtime-features"];
       const metrics = deps.traits["metric-registry"];
       const clock = options.now ?? Date.now;
-      const allowPrivate = envFlag("ZENITH_WEBHOOKS_ALLOW_PRIVATE") === "1";
-      const policy: OutboundPolicy = options.policy ??
-        (allowPrivate ? { allowHttp: true, allowPrivate: true } : {});
+      const production = options.production ?? productionMode();
+      const policy: OutboundPolicy = options.policy ?? webhookOutboundPolicy(production, envFlag);
       const secretsKey = options.secretsKey ?? envFlag("WEBHOOK_SECRETS_KEY");
+      if (!secretsKey && production) {
+        console.warn(
+          "[webhooks] WEBHOOK_SECRETS_KEY is not set: creating a webhook endpoint or rotating its secret is refused in production.",
+        );
+      }
       const requireVerification = options.requireVerification ??
         envFlag("ZENITH_WEBHOOKS_VERIFY") !== "0";
       let warnedPlain = false;
@@ -176,8 +184,19 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
       const enabled = () => !features?.isEnabled || features.isEnabled("webhooks");
 
       // ── Secretos ───────────────────────────────────────────────────────────
+      /** Production never stores a new endpoint secret in plaintext: refuse before anything is written. */
+      const requireSecretsKey = () => {
+        if (!secretsKey && production) {
+          throw new ZenithError(
+            ZenithErrorCode.WEBHOOK_ERROR,
+            "WEBHOOK_SECRETS_KEY is not set: webhook secrets are not stored unencrypted in production.",
+            500,
+          );
+        }
+      };
       const protect = async (secret: string, endpointId: string) => {
         if (secretsKey) return await seal(secretsKey, secret, `webhook:${endpointId}`);
+        requireSecretsKey();
         if (!warnedPlain) {
           warnedPlain = true;
           console.warn(
@@ -395,6 +414,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           return redact(await endpointOrThrow(id));
         },
         async create(data: Record<string, any>) {
+          requireSecretsKey();
           const fields = await validate(data, false);
           const secret = generateWebhookSecret();
           const status = requireVerification ? "unverified" : "active";
@@ -454,6 +474,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           if (!Number.isFinite(graceHours) || graceHours < 0 || graceHours > 24 * 7) {
             throw bad("graceHours: 0 to 168.");
           }
+          requireSecretsKey();
           const ep = await endpointOrThrow(id);
           const secret = generateWebhookSecret();
           const until = new Date(clock() + graceHours * 3_600_000).toISOString();

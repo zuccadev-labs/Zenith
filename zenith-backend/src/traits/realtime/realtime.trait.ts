@@ -35,7 +35,9 @@ export const RealtimeTrait = createTraitDescriptor({
     // Read at call time: barrits fills `traits` as the composition goes on.
     const server = createLiveQueryServer({
       schema: { resolve: (c: string) => deps.traits["schema"].resolve(c) },
-      authenticate: (token: string) => sessionAuthenticator(deps.traits["authentication"])(token),
+      // A session limited to a micro-app subscribes only to its app's classes (livequery.ts, classAllowed).
+      authenticate: (token: string) =>
+        sessionAuthenticator(deps.traits["authentication"], { appSessions: true })(token),
       // The multiTenant piece, when composed: customers' connections and objects (livequery.ts).
       tenants: () => {
         const t = deps.traits["tenantManager"];

@@ -671,6 +671,11 @@ evitan además que la web que recibe acepte un código que no pidió.
   podría comprobar de dónde sale la nueva.
 - **La sesión nueva es independiente:** tiene su propia sesión en engine-auth, así que cerrar una web no cierra la
   otra. Desactivar la cuenta, cambiar la contraseña (salvo la sesión que la cambia) o restablecerla las cierra todas.
+- **Salvo si viene de una [sesión por cookie](#sesión-por-cookie-con-clave-del-navegador):** entonces la sesión nueva
+  queda atada a ella. Caduca, como muy tarde, cuando caduca la sesión por cookie, y termina cuando esa sesión termina:
+  al salir, al revocarla, al usar una copia de la cookie o al caducar. Lo mismo vale para una sesión traspasada desde
+  la sesión atada. Así el token corto de una sesión por cookie no se convierte en una sesión larga que sobrevive a la
+  cookie.
 - **Un código erróneo, caducado, ya usado o huérfano, o un verificador que no corresponde,** recibe la misma
   respuesta: 400, código 101, «Invalid or expired handoff code.». El canje admite 10 intentos por minuto e IP (429,
   código 155), y cada usuario puede pedir 10 códigos por minuto.
@@ -752,14 +757,15 @@ Vacía por defecto.
 
 #### LiveQuery con una sesión limitada
 
-LiveQuery no acepta una sesión limitada a una micro-app. Una web que se suscribe puede contar con esta respuesta para
-pasar a consultar periódicamente:
+Una sesión limitada a una micro-app se suscribe en LiveQuery solo a las clases que su app declara en `classes`
+(`Zen.Apps.define({ id: "openboard", classes: ["Board", "Card"] })`), con el ACL, el CLP y los campos protegidos
+aplicados a cada evento como a cualquier sesión:
 
-- **`connect` con la sesión** (lo que hace el SDK, que la manda en `connect`): el servidor responde
-  `{"op": "error", "code": 209, "error": "Invalid session token.", "reconnect": false}` y cierra el socket con el
-  código 4001. El SDK pasa el error al evento `error` de cada suscripción y no reconecta.
-- **`subscribe` con la sesión** en un socket abierto sin ella: `{"op": "error", "requestId": <el de la petición>,
-  "code": 209, "error": "Invalid session token.", "reconnect": false}`; el socket sigue abierto.
+- **`connect` con la sesión** (lo que hace el SDK): responde `connected`.
+- **`subscribe` a una clase de su app**: `subscribed`.
+- **`subscribe` a otra clase** (de otra app, de ninguna, o del servidor como `_User`): `{"op": "error", "requestId":
+  <el de la petición>, "code": 119, …}`; el socket sigue abierto. Una app que no declara `classes` no puede
+  suscribirse a nada y debe consultar periódicamente.
 - **La sesión en las cabeceras de la petición que abre el socket** (un navegador no puede mandarlas): 403 con el
   código 119 antes de pasar a WebSocket.
 
