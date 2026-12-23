@@ -44,7 +44,13 @@ export function invalidateRoleCaches(): void {
 /** Changes on every write to `_Role` (invalidateRoleCaches): caches derived from roles compare it. */
 export const roleCacheGeneration = (): number => generation;
 
-const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+/**
+ * A role name as Parse accepts it: letters, digits, `_`, `-` and spaces, 1 to 128. The ACL guard checks `role:<name>`
+ * entries with the same pattern (traits/rest/crud.guard.ts), so every role a user holds can match its entries. Names
+ * only label the roles: the storage queries here look roles up by objectId, never by name.
+ */
+export const ROLE_NAME_PATTERN: RegExp = /^[A-Za-z0-9_\- ]{1,128}$/;
+const ROLE_NAME = ROLE_NAME_PATTERN;
 const idOf = (d: Doc) => (typeof d.objectId === "string" ? d.objectId : null);
 
 /** The role names `userId` holds, following `roles` inheritance with the limits above. Uncached. */

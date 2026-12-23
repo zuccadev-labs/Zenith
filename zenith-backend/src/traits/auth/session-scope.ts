@@ -17,14 +17,16 @@
  * Everything else answers 403 with Parse code 119, as an API key outside its scopes does: other apps' functions, the
  * functions no app claims (a panel's own Cloud Code), `/classes`, `/batch`, files, jobs, MCP, and every account
  * route, the handoff itself included (a scoped session never mints new codes). The facade refuses the account routes
- * on its own too (`sessionUser`), and the sockets (LiveQuery, media rooms) do not accept a scoped session.
+ * on its own too (`sessionUser`). Of the sockets, media rooms do not accept a scoped session; LiveQuery accepts it
+ * only to subscribe to the classes its app declares (`classes`, {@link scopedClassAllowed}), with ACL, CLP and
+ * protected fields applied to every event as for any session.
  *
  * The gate (`session-scope-gate`, order 5) runs before the tenant and licenses gates. It checks every Parse session
  * handle the request presents (`Authorization`, `X-Parse-Session-Token`, `Zen-Session-Token`), not only the one the
  * pipeline verified, so a handler that reads the token itself cannot be reached by sending a second one.
  */
 import type { GateContext, RequestGate } from "../../core/gates.ts";
-import { appOfFunction, appOfPath, MICRO_APPS } from "../../core/micro-apps.ts";
+import { appOfClass, appOfFunction, appOfPath, MICRO_APPS } from "../../core/micro-apps.ts";
 import { P, scopedSessionRefusal } from "./engine-auth.ts";
 
 const HANDLE = /^r:[0-9a-f]{64}$/;
@@ -88,6 +90,15 @@ export function scopedRouteAllowed(
     return owner.id === app;
   }
   return appOfPath(new URL(g.req.url).pathname)?.id === app;
+}
+
+/**
+ * Whether a session limited to `app` may read `className` (LiveQuery): only a class the app declares in `classes`,
+ * while the app is declared. Server classes can never be declared, so they are never allowed.
+ */
+export function scopedClassAllowed(app: string, className: string): boolean {
+  if (!MICRO_APPS.has(app)) return false;
+  return appOfClass(className)?.id === app;
 }
 
 /** Every Parse session handle the request carries, whichever header the handler will read. */

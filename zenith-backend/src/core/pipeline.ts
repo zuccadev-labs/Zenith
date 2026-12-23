@@ -142,6 +142,20 @@ export function staticMasterKeyEnabled(
 }
 
 /**
+ * Whether the multi-app server logs one line per request (method, path and Application ID; never the query string
+ * or headers). `ZENITH_REQUEST_LOG` (`on`/`off`) decides; without it, on in development and off in production.
+ */
+export function requestLogEnabled(
+  env: string | undefined = Deno.env.get("ZENITH_REQUEST_LOG"),
+  production: boolean = productionMode(),
+): boolean {
+  const v = env?.trim().toLowerCase();
+  if (v === "off" || v === "false" || v === "0") return false;
+  if (v === "on" || v === "true" || v === "1") return true;
+  return !production;
+}
+
+/**
  * Boot warnings about how the server reads client addresses. In production with `trustedProxies` empty, a reverse
  * proxy in front makes every client share the proxy's address: the per-IP limits count them all together and the
  * API key IP lists see the proxy. The static master key is never at stake (a proxy header is never local).
@@ -588,11 +602,7 @@ export function validateAppId(
   appIdOptional: (req: Request) => boolean = () => false,
 ): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
-    const url = new URL(req.url);
     if (!ctx.appId && appIdOptional(req)) return { ...ctx, appId: validAppId };
-    if (url.pathname.endsWith("/openapi.json") || url.pathname.endsWith("/swagger")) {
-      return ctx; // Bypass validation for OpenAPI docs
-    }
 
     // WebSocket upgrade — appId is in query string (browsers can't set custom headers).
     // extractContext already reads url.searchParams.get("appId"), so ctx.appId is set.

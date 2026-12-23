@@ -76,6 +76,61 @@ export type OutboundBlockReason = "policy" | "dns" | "too_large";
 
 export const DEFAULT_OUTBOUND_TIMEOUT_MS = 15_000;
 
+let warnedWebhooksPrivateInProduction = false;
+
+/**
+ * The outbound policy of webhooks and Cloud Code Hooks, from the environment:
+ *
+ * - `ZENITH_WEBHOOKS_ALLOW_HOSTS`: internal destinations the operator opens one by one, as `allowHosts`
+ *   (comma-separated). Valid in production.
+ * - `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1`: `http:` and any private or loopback destination, for development. Ignored in
+ *   production, with a warning, like `ZENITH_EGRESS_ALLOW_PRIVATE`.
+ */
+export function webhookOutboundPolicy(
+  production: boolean,
+  env: (name: string) => string | undefined = (name) => {
+    try {
+      return Deno.env.get(name);
+    } catch {
+      return undefined;
+    }
+  },
+  warn: (msg: string) => void = (m) => console.warn(m),
+): OutboundPolicy {
+  let allowPrivate = env("ZENITH_WEBHOOKS_ALLOW_PRIVATE") === "1";
+  if (allowPrivate && production) {
+    allowPrivate = false;
+    if (!warnedWebhooksPrivateInProduction) {
+      warnedWebhooksPrivateInProduction = true;
+      warn(
+        "[webhooks] ZENITH_WEBHOOKS_ALLOW_PRIVATE is ignored in production; list internal hosts in ZENITH_WEBHOOKS_ALLOW_HOSTS.",
+      );
+    }
+  }
+  const hosts = (env("ZENITH_WEBHOOKS_ALLOW_HOSTS") ?? "").split(",").map((h) => h.trim())
+    .filter(Boolean);
+  return {
+    ...(allowPrivate ? { allowHttp: true, allowPrivate: true } : {}),
+    ...(hosts.length ? { allowHosts: hosts } : {}),
+  };
+}
+
+/**
+ * A URL as it may appear in a log: without userinfo, query string or fragment, which can carry tokens. A string
+ * that does not parse as a URL is reduced to `<invalid url>`.
+ */
+export function redactUrlForLog(url: unknown): string {
+  if (typeof url !== "string") return "<invalid url>";
+  try {
+    const u = new URL(url);
+    const auth = u.username || u.password ? "***@" : "";
+    const rest = u.search || u.hash ? "?…" : "";
+    return `${u.protocol}//${auth}${u.host}${u.pathname}${rest}`;
+  } catch {
+    return "<invalid url>";
+  }
+}
+
 async function resolveAll(host: string, signal?: AbortSignal): Promise<string[]> {
   // RFC 6761: localhost is loopback, and DNS servers need not answer for it.
   if (host === "localhost" || host.endsWith(".localhost")) return ["127.0.0.1", "::1"];
@@ -96,7 +151,7 @@ const warned = new Set<string>();
 function warnOnce(entry: string, why: string): void {
   if (warned.has(entry)) return;
   warned.add(entry);
-  console.warn(`[egress] ZENITH_EGRESS_ALLOW_HOSTS entry "${entry}" ignored: ${why}`);
+  console.warn(`[egress] allow-list entry "${entry}" ignored: ${why}`);
 }
 
 /** A host entry as a host and a port (`*` for any): `host`, `host:443`, `[fd00::1]:8443`, `fd00::1`. */

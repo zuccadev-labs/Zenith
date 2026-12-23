@@ -155,6 +155,11 @@ export interface DeviceAuthorizationOptions {
   readonly pollsPerIpPerMinute?: number;
   /** `/device/verify`, `/device/approve` and `/device/deny` per user per minute. Default 20. */
   readonly lookupsPerUserPerMinute?: number;
+  /**
+   * Unknown or expired user codes per minute across every user. Default 100. Past it, every lookup answers 429
+   * until the minute passes: guessing codes with many accounts is bounded as well, not only per account.
+   */
+  readonly failedLookupsPerMinute?: number;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
 }
@@ -174,6 +179,8 @@ type RequestDoc = {
   expiresAt: number;
   interval: number;
   lastPollAt: number;
+  /** The address `POST /device/code` came from, shown on the approval page. */
+  requestedFrom?: string;
   approvedBy?: string;
   tenantId?: string;
   scopes?: string[];
@@ -284,6 +291,7 @@ export class DeviceAuthorization {
   readonly #codeByIp: Limiter;
   readonly #pollByIp: Limiter;
   readonly #byUser: Limiter;
+  readonly #failedLookups: Limiter;
 
   constructor(o: DeviceAuthorizationOptions) {
     const now = o.now ?? (() => Date.now());
@@ -291,6 +299,7 @@ export class DeviceAuthorization {
     this.#codeByIp = new Limiter(o.codesPerIpPerMinute ?? 10, 60_000, now);
     this.#pollByIp = new Limiter(o.pollsPerIpPerMinute ?? 120, 60_000, now);
     this.#byUser = new Limiter(o.lookupsPerUserPerMinute ?? 20, 60_000, now);
+    this.#failedLookups = new Limiter(o.failedLookupsPerMinute ?? 100, 60_000, now);
   }
 
   get settings(): DeviceAuthorizationSettings {
@@ -349,6 +358,7 @@ export class DeviceAuthorization {
       expiresAt: now + s.codeTtlSeconds * 1000,
       interval: s.intervalSeconds,
       lastPollAt: 0,
+      ...(ip ? { requestedFrom: ip } : {}),
     });
     const complete = new URL(s.verificationUri);
     complete.searchParams.set("user_code", shown(userCode));
@@ -447,18 +457,32 @@ export class DeviceAuthorization {
     }
   }
 
-  /** The pending, unexpired request of a user code, or the uniform 101. */
+  /**
+   * The pending, unexpired request of a user code, or the uniform 101. Each miss counts toward the global limit of
+   * failed lookups; once it is reached, every lookup answers 429 for the rest of the minute.
+   */
   async #pending(rawCode: unknown): Promise<RequestDoc> {
+    if (this.#failedLookups.full("*")) throw limited();
+    const miss = () => {
+      if (!this.#failedLookups.take("*")) {
+        this.#o.log("[device] too many unknown user codes this minute; lookups paused");
+      }
+      return unknownCode();
+    };
     const code = normalizeUserCode(rawCode);
-    if (!code) throw unknownCode();
+    if (!code) throw miss();
     const doc = (await this.#o.db.findOne(REQUESTS, {
       where: { userCodeHash: await sha256Hex(code), status: "pending" },
     })) as RequestDoc | null;
-    if (!doc || doc.expiresAt <= this.#o.now()) throw unknownCode();
+    if (!doc || doc.expiresAt <= this.#o.now()) throw miss();
     return doc;
   }
 
-  /** `GET /device/verify?user_code=…`: what asks, for the approval page. */
+  /**
+   * `GET /device/verify?user_code=…`: what asks, for the approval page. A device code can be sent to someone else
+   * (device-code phishing, RFC 8628 §5.4): the page should show all of this, the address too, and ask the person to
+   * approve only a device they are holding and a code they asked for themselves.
+   */
   async verify(token: string, userCode: unknown): Promise<Record<string, unknown>> {
     const me = await this.#o.sessions.sessionUser(token);
     if (!this.#byUser.take(me.userId)) throw limited();
@@ -467,6 +491,7 @@ export class DeviceAuthorization {
       app: doc.app,
       name: doc.name,
       platform: doc.platform,
+      requestedFrom: doc.requestedFrom ?? null,
       createdAt: new Date(doc.requestedAt).toISOString(),
       expiresAt: new Date(doc.expiresAt).toISOString(),
     };

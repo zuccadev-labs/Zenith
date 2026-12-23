@@ -49,7 +49,10 @@ responde como `zenith`.
 
 Los comandos que hablan con un servidor leen `ZENITH_SERVER_URL` (por defecto `http://localhost:$ZENITH_PORT`,
 puerto 1409), `ZENITH_APP_ID` (por defecto `my_app`) y `ZENITH_MASTER_KEY`, del entorno o del `.env` de la
-carpeta actual. Usan la master key, que el servidor solo acepta desde localhost.
+carpeta actual. Usan la master key, que el servidor solo acepta desde localhost. Solo mandan una clave por
+`http://` a localhost (si no, `https://`, o `--allow-insecure-http` / `ZENITH_ALLOW_INSECURE_HTTP=1` en el
+entorno), y rechazan un `ZENITH_SERVER_URL` que no es local y sale del `.env` de la carpeta si la clave no sale de
+ese mismo `.env`.
 
 ### deploy
 
@@ -68,7 +71,9 @@ carpeta actual. Usan la master key, que el servidor solo acepta desde localhost.
 `create --name <n>` con `--prefix sk|pk|rk` (por defecto `sk`), `--env live|test` (por defecto `live`),
 `--scopes "a,b"`, `--expires 90d`, `--rpm <n>` y `--allowed-ips "IP or CIDR,…"`. El scope `*` es solo para keys
 `sk` y exige `--allowed-ips` (no `0.0.0.0/0`) y un `--expires` de 90 días como máximo.
-`revoke --id <id> [--reason <text>]`; `rotate --id <id> [--grace 24h]`.
+`revoke --id <id> [--reason <text>]`; `rotate --id <id> [--grace 24h]`. `--api-key [<key>|-]` usa una API key
+en lugar de la master key: sin valor, `ZENITH_API_KEY`; con `-`, la lee de la entrada estándar (un valor escrito en
+la orden funciona, pero avisa).
 
 ### plugin
 
@@ -79,7 +84,8 @@ zen plugin sign plugins/my-plugin.ts --author=acme      # plugins/my-plugin.ts.m
 
 Primero va el archivo, y las opciones solo como `--name=value`: `--author` (obligatoria), `--version`,
 `--permissions`, `--key`, `--contact`. La clave privada sale de `--key`, de `ZENITH_PLUGIN_KEY` o de
-`~/.zenith/keys/<author>.priv`.
+`~/.zenith/keys/<author>.priv`. `--key=-` la lee de la entrada estándar. `keygen` crea la privada con permisos
+600 y nunca sobrescribe una.
 
 ## De dónde sale el motor
 

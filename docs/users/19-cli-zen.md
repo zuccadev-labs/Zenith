@@ -72,23 +72,34 @@ Excluye también `jsr:@zuccadev-labs/zenith` si quieres el motor del mismo día:
 
 ### Variables de entorno
 
-| Variable                    | Quién la lee                                                            | Por defecto                                             |
-| --------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
-| `ZENITH_SERVER_URL`         | Los comandos que hablan con un servidor                                 | `http://localhost:<ZENITH_PORT>`                        |
-| `ZENITH_PORT`               | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto | `1409`                                                  |
-| `ZENITH_HOSTNAME`           | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
-| `ZENITH_APP_ID`             | Lo mismo                                                                | `my_app`                                                |
-| `ZENITH_MASTER_KEY`         | Lo mismo                                                                | Obligatoria si no hay la siguiente                      |
-| `ZENITH_API_KEY`            | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor          | Ninguna                                                 |
-| `ZENITH_ENGINE`             | `zen init`: `jsr` o `local`                                             | Según desde dónde corre `zen`                           |
-| `ZENITH_PLUGIN_KEY`         | `zen plugin sign`: la clave privada en base64                           | `~/.zenith/keys/<autor>.priv`                           |
-| `ZENITH_DATABASE_URI`       | `zen parse import`: la base de destino, si no hay `--to`                | Ninguna                                                 |
-| `PARSE_SERVER_DATABASE_URI` | `zen parse import`: la base de Parse Server, si no hay `--from`         | Ninguna                                                 |
+| Variable                     | Quién la lee                                                                                                               | Por defecto                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `ZENITH_SERVER_URL`          | Los comandos que hablan con un servidor                                                                                    | `http://localhost:<ZENITH_PORT>`                        |
+| `ZENITH_PORT`                | Lo mismo, si no hay `ZENITH_SERVER_URL`; y `zen.config.ts` del proyecto                                                    | `1409`                                                  |
+| `ZENITH_HOSTNAME`            | `zen dev` y el binario de `zen compile`: la interfaz en la que escuchan                                                    | `hostname` de `zen.config.ts`; si no, todas (`0.0.0.0`) |
+| `ZENITH_APP_ID`              | Lo mismo                                                                                                                   | `my_app`                                                |
+| `ZENITH_MASTER_KEY`          | Lo mismo                                                                                                                   | Obligatoria si no hay la siguiente                      |
+| `ZENITH_API_KEY`             | Lo mismo, sin master key; y `zen api-keys --api-key` sin valor                                                             | Ninguna                                                 |
+| `ZENITH_ALLOW_INSECURE_HTTP` | Lo mismo: con `1`, deja mandar la clave por `http://` a un host que no es local. Solo desde el entorno, nunca desde `.env` | Sin definir                                             |
+| `ZENITH_ENGINE`              | `zen init`: `jsr` o `local`                                                                                                | Según desde dónde corre `zen`                           |
+| `ZENITH_PLUGIN_KEY`          | `zen plugin sign`: la clave privada en base64                                                                              | `~/.zenith/keys/<autor>.priv`                           |
+| `ZENITH_DATABASE_URI`        | `zen parse import`: la base de destino, si no hay `--to`                                                                   | Ninguna                                                 |
+| `PARSE_SERVER_DATABASE_URI`  | `zen parse import`: la base de Parse Server, si no hay `--from`                                                            | Ninguna                                                 |
 
 Los comandos que hablan con un servidor son `api-keys`, `tenants`, `licenses`, `fields`, `webhook`, `email`, `calendar`, `automation`, `agent`,
 `logs` y `migrate`. Leen esas variables del entorno o, si faltan, del `.env` de la carpeta actual; el entorno gana.
 Usan la master key, que solo vale desde localhost. Sin `ZENITH_MASTER_KEY` y con `ZENITH_API_KEY`, mandan esa API key;
 `zen api-keys --api-key` la manda aunque haya master key. Nunca mandan las dos.
+
+Antes de mandar una clave comprueban a dónde va, y si no les gusta fallan sin mandar nada:
+
+- Por `http://` solo la mandan a localhost (`localhost`, `127.0.0.0/8` o `::1`). A otro host hace falta `https://`,
+  o decirlo a propósito: `--allow-insecure-http` en esa orden (vale para cualquier comando) o
+  `ZENITH_ALLOW_INSECURE_HTTP=1` en el entorno. Esa variable no cuenta si sale del `.env` de la carpeta.
+- Un `ZENITH_SERVER_URL` que no es local y sale del `.env` de la carpeta solo vale si la clave sale del mismo
+  `.env`. Si la clave es tuya (exportada en el entorno o escrita en la orden) y la URL la pone el `.env`, fallan:
+  un repositorio clonado no puede mandar tus claves a su servidor. Exporta `ZENITH_SERVER_URL` si confías en él.
+  El proyecto de siempre, con URL y clave en su `.env`, o `zen dev` en localhost, funcionan igual que antes.
 
 ### Desarrollo y binario
 
@@ -193,31 +204,33 @@ Las URI se imprimen sin contraseña y sin parámetros. Qué se copia, qué se co
 
 ### `zen api-keys`
 
-| Opción          | Subcomando         | Valor                                                                                                                                                            |
-| --------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--name`        | `create`           | Obligatoria                                                                                                                                                      |
-| `--prefix`      | `create`           | `sk` (por defecto), `pk` o `rk`                                                                                                                                  |
-| `--env`         | `create`           | `live` (por defecto) o `test`                                                                                                                                    |
-| `--scopes`      | `create`           | Lista separada por comas. `*` solo para claves `sk`, y exige `--allowed-ips` sin `0.0.0.0/0` y `--expires` de 90 días como máximo                                |
-| `--expires`     | `create`           | Duración, como `90d`                                                                                                                                             |
-| `--rpm`         | `create`           | Peticiones por minuto                                                                                                                                            |
-| `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                                                        |
-| `--tenant`      | `create`           | La clave es de ese cliente ([Micro-apps](./20-micro-apps.md)); no admite `*`                                                                                     |
-| `--metadata`    | `create`           | JSON con los datos de la clave que leen las micro-apps                                                                                                           |
-| `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                                                      |
-| `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                                                     |
-| `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                                                        |
-| `--json`        | `list`             | Salida en JSON                                                                                                                                                   |
-| `--api-key`     | Todos              | Usa una API key con `keys:manage` en lugar de la master key; sin valor, la de `ZENITH_API_KEY` ([Seguridad](./05-seguridad.md#gestionar-keys-sin-la-master-key)) |
+| Opción          | Subcomando         | Valor                                                                                                                                                                                                                                                                                                        |
+| --------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--name`        | `create`           | Obligatoria                                                                                                                                                                                                                                                                                                  |
+| `--prefix`      | `create`           | `sk` (por defecto), `pk` o `rk`                                                                                                                                                                                                                                                                              |
+| `--env`         | `create`           | `live` (por defecto) o `test`                                                                                                                                                                                                                                                                                |
+| `--scopes`      | `create`           | Lista separada por comas. `*` solo para claves `sk`, y exige `--allowed-ips` sin `0.0.0.0/0` y `--expires` de 90 días como máximo                                                                                                                                                                            |
+| `--expires`     | `create`           | Duración, como `90d`                                                                                                                                                                                                                                                                                         |
+| `--rpm`         | `create`           | Peticiones por minuto                                                                                                                                                                                                                                                                                        |
+| `--allowed-ips` | `create`           | IP o CIDR separados por comas (hasta 100)                                                                                                                                                                                                                                                                    |
+| `--tenant`      | `create`           | La clave es de ese cliente ([Micro-apps](./20-micro-apps.md)); no admite `*`                                                                                                                                                                                                                                 |
+| `--metadata`    | `create`           | JSON con los datos de la clave que leen las micro-apps                                                                                                                                                                                                                                                       |
+| `--id`          | `revoke`, `rotate` | Obligatoria                                                                                                                                                                                                                                                                                                  |
+| `--reason`      | `revoke`           | Motivo; por defecto `manual`                                                                                                                                                                                                                                                                                 |
+| `--grace`       | `rotate`           | Cuánto sigue valiendo la clave anterior: `30m`, `24h` (por defecto), `7d`                                                                                                                                                                                                                                    |
+| `--json`        | `list`             | Salida en JSON                                                                                                                                                                                                                                                                                               |
+| `--api-key`     | Todos              | Usa una API key con `keys:manage` en lugar de la master key; sin valor, la de `ZENITH_API_KEY`; con `-`, la lee de la entrada estándar. Un valor escrito en la orden funciona, pero avisa: queda en el historial y en la lista de procesos ([Seguridad](./05-seguridad.md#gestionar-keys-sin-la-master-key)) |
 
 ### `zen plugin`
 
 - `zen plugin keygen <autor>` escribe `~/.zenith/keys/<autor>.pub` y `<autor>.priv`. El autor va en minúsculas,
-  números y guiones.
+  números y guiones. La privada se crea ya con permisos 600 y nunca se sobrescribe: si existe, falla. Si no puede
+  dejarla en 600, la borra y falla.
 - `zen plugin sign <archivo> --author=<autor>` escribe `<archivo>.manifest.json`. El archivo va primero y las
   opciones solo en la forma `--opción=valor`: `--author` (obligatoria), `--version` (por defecto `0.0.0`),
   `--permissions` (por defecto `data:read`), `--key` y `--contact`. La clave privada sale de `--key`, de
-  `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden. La pública, que da el `keyId`, se
+  `ZENITH_PLUGIN_KEY` o de `~/.zenith/keys/<autor>.priv`, por ese orden. `--key=-` la lee de la entrada estándar;
+  un valor escrito en la orden funciona, pero avisa. La pública, que da el `keyId`, se
   deriva de la privada: no hace falta `~/.zenith/keys/<autor>.pub`.
 
 ### `zen mtls-gen-dev`

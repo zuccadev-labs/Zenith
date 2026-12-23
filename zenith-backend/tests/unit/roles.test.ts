@@ -7,6 +7,7 @@ import {
   invalidateRoleCaches,
   MAX_ROLE_DEPTH,
   resolveRoleNames,
+  ROLE_NAME_PATTERN,
   type RoleFinder,
   roleFinderFor,
   RoleResolver,
@@ -16,6 +17,7 @@ import { resolveAuthentication } from "../../src/core/pipeline.ts";
 import { callerFields } from "../../src/core/router.ts";
 import { ZenithError } from "../../src/core/errors.ts";
 import { checkValidator } from "../../src/traits/cloud/validator.ts";
+import { aclAllows } from "../../src/traits/rest/crud.guard.ts";
 
 type Doc = Record<string, any>;
 const ptr = (className: string, objectId: string) => ({ __type: "Pointer", className, objectId });
@@ -77,6 +79,19 @@ Deno.test("roles: names that cannot appear in an ACL entry are ignored", async (
     { objectId: "r2", name: "bad name:x", users: [ptr("_User", "u")] },
   ]);
   assertEquals(await resolveRoleNames(find, "u"), ["ok_name"]);
+});
+
+Deno.test("roles: a name with spaces, as Parse allows, grants its role: ACL entries", async () => {
+  const { find } = roleTable([
+    { objectId: "r1", name: "Content Editors", users: [ptr("_User", "u")] },
+  ]);
+  const roles = await resolveRoleNames(find, "u");
+  assertEquals(roles, ["Content Editors"]);
+  // The ACL guard accepts the same names, so the resolved role opens what its entry grants.
+  const caller = { master: false, user: { objectId: "u", roles } };
+  assert(aclAllows({ "role:Content Editors": { r: true } }, "r", caller));
+  assert(!aclAllows({ "role:Content Editors": { r: true } }, "w", caller));
+  assert(ROLE_NAME_PATTERN.test("Content Editors") && !ROLE_NAME_PATTERN.test("bad name:x"));
 });
 
 Deno.test("roles: the cache is short-lived, bounded, and cleared by a _Role write", async () => {

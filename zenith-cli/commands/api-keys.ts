@@ -22,7 +22,7 @@
  * las keys que crea, dentro de sus scopes, su lista de IP y su caducidad.
  */
 import { parseArgs } from "@std/cli/parse-args";
-import { loadZenConfig, zenApiCall } from "./_utils.ts";
+import { loadZenConfig, secretArg, zenApiCall } from "./_utils.ts";
 
 const HELP = `
 zen api-keys — API keys de la app (en el servidor)
@@ -37,8 +37,10 @@ zen api-keys — API keys de la app (en el servidor)
   revoke --id <id>             Revoca una clave ya. Opción: --reason "<motivo>"
   rotate --id <id>             Crea una nueva con los mismos permisos; la vieja vale --grace (24h)
 
-  --api-key [<key>]            Usa una API key con keys:manage en lugar de la master key; sin
-                               valor, la de ZENITH_API_KEY (mejor: no queda en el historial)
+  --api-key [<key>|-]          Usa una API key con keys:manage en lugar de la master key; sin
+                               valor, la de ZENITH_API_KEY; con -, la lee de la entrada estándar
+                               (un valor escrito aquí queda en el historial: avisa)
+  --allow-insecure-http        Deja mandar la clave por http a un host que no es localhost
 `;
 
 const graceHours = (v: string | undefined): number => {
@@ -71,9 +73,8 @@ export async function run(argv: string[]): Promise<void> {
   });
   const sub = args._[0] as string | undefined;
   if (!sub || args.help) return void console.log(HELP);
-  const cfg = await loadZenConfig(
-    args["api-key"] !== undefined ? { apiKey: args["api-key"] } : {},
-  );
+  const apiKey = await secretArg("api-key", args["api-key"]);
+  const cfg = await loadZenConfig(apiKey !== undefined ? { apiKey } : {});
 
   switch (sub) {
     case "list": {
