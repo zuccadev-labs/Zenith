@@ -587,11 +587,7 @@ export function validateAppId(
   appIdOptional: (req: Request) => boolean = () => false,
 ): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
-    const url = new URL(req.url);
     if (!ctx.appId && appIdOptional(req)) return { ...ctx, appId: validAppId };
-    if (url.pathname.endsWith("/openapi.json") || url.pathname.endsWith("/swagger")) {
-      return ctx; // Bypass validation for OpenAPI docs
-    }
 
     // WebSocket upgrade — appId is in query string (browsers can't set custom headers).
     // extractContext already reads url.searchParams.get("appId"), so ctx.appId is set.

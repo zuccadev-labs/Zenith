@@ -395,12 +395,17 @@ export const RestCrudTrait = createTraitDescriptor({
     /**
      * Checks a write's Relation changes before it is stored: every object added must exist and be readable by the
      * caller (CLP `get` and read ACL; 101 otherwise, so a write cannot probe hidden objects).
+     *
+     * `_User` is the exception: a client reads no profile but its own (users-self.ts), so looking the ids up would
+     * tell a signed-in caller which users exist. Its ids are taken as given, as Parse does, and the answer is the
+     * same whether they exist or not; a relation query still returns only the profiles the caller may read.
      */
     const checkRelations = async (relations: RelationChange[], caller: Caller) => {
       for (const r of relations) {
         if (!r.add.length) continue;
         clientClassName(r.className);
         await classFor(r.className, "get", caller);
+        if (r.className === USER && !caller.master) continue;
         const ids = [...new Set(r.add)];
         const rows: Doc[] = await db.find(
           r.className,

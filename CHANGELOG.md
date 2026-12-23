@@ -27,6 +27,23 @@
   conditions of its own. The shipped engine uses MongoDB or ScyllaDB; this
   affects applications that compose the exported SurrealDB adapter as their
   database.
+- Relations: adding `_User` objects to a Relation (`AddRelation`) no longer
+  looks the ids up for a client, as in Parse. Before, a signed-in caller could
+  tell from the answer whether a user id existed when its profile was
+  publicly readable; now the answer is the same for any id, and listing users
+  stays master. The master key still gets 101 for an id that does not exist.
+- App id: only the exact `GET /openapi.json` and `GET /swagger` routes may
+  omit `X-Parse-Application-Id`, and they no longer accept a wrong one. Before,
+  any path ending in `/openapi.json` or `/swagger` skipped the check.
+- Device authorization: unknown or expired user codes are also capped across
+  all users (100 per minute; past it, every lookup answers 429 until the
+  minute ends), not only per user, and `GET /device/verify` returns
+  `requestedFrom`, the address that asked for the code, so the approval page
+  can show it against device-code phishing.
+- Workspaces: accepting an invitation through the route also needs the
+  invited address to be verified (`_User.emailVerified: true`), as tenant
+  invitations already did. Before, signing up with someone else's address
+  was enough to match it.
 
 ### Changed
 

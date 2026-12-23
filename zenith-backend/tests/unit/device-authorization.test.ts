@@ -99,7 +99,9 @@ async function quiet<T>(fn: () => Promise<T>): Promise<{ value: T; lines: string
   }
 }
 
-async function engine(opts: { off?: boolean; config?: Record<string, unknown> } = {}) {
+async function engine(
+  opts: { off?: boolean; config?: Record<string, unknown>; failedLookupsPerMinute?: number } = {},
+) {
   MICRO_APPS.clear();
   ZenApps.define({ id: "memory", functions: "mem_" });
   ZenApps.define({ id: "crm", functions: ["crm_list"] });
@@ -124,6 +126,7 @@ async function engine(opts: { off?: boolean; config?: Record<string, unknown> } 
     keys: () => traits.tenant.deviceKeys,
     settings: deviceAuthorizationSettings({ verificationUri: PANEL, ...(opts.config ?? {}) }),
     now: () => clock.now,
+    ...(opts.failedLookupsPerMinute ? { failedLookupsPerMinute: opts.failedLookupsPerMinute } : {}),
   });
   const routes = userRoutes(
     () => {
@@ -290,8 +293,8 @@ Deno.test("device flow: code → pending → approve → token gives a device ke
     );
     assertEquals(shown.status, 200, JSON.stringify(shown.body));
     assertEquals(
-      [shown.body.app, shown.body.name, shown.body.platform],
-      ["memory", "Laptop de Alice", "linux"],
+      [shown.body.app, shown.body.name, shown.body.platform, shown.body.requestedFrom],
+      ["memory", "Laptop de Alice", "linux", IP],
     );
 
     const ok = await e.call("POST", "/device/approve", {
@@ -440,6 +443,29 @@ Deno.test("device flow: an expired code answers expired_token, and 101 on the pa
     body: { device_code: c.device_code, grant_type: "password" },
   });
   assertEquals(grant.body.error, "unsupported_grant_type");
+});
+
+Deno.test("device flow: unknown user codes are capped across all users, not only per user", async () => {
+  const e = await engine({ failedLookupsPerMinute: 5 });
+  const { value: c } = await quiet(async () => {
+    const c = await ask(e);
+    // Five users, one wrong guess each: each is far under its own limit, together they reach the global one.
+    for (const u of ["u1", "u2", "u3", "u4", "u5"]) {
+      const r = await e.call("GET", "/device/verify?user_code=BCDF-GHJK", { session: `r:${u}` });
+      assertEquals([r.status, r.body.code], [404, 101]);
+    }
+    return c;
+  });
+  // Now every lookup waits, even a right code from a user that never guessed.
+  const paused = await e.call("GET", `/device/verify?user_code=${c.user_code}`, {
+    session: "r:alice",
+  });
+  assertEquals([paused.status, paused.body.code], [429, 155]);
+  e.clock.now += 61_000;
+  const again = await e.call("GET", `/device/verify?user_code=${c.user_code}`, {
+    session: "r:alice",
+  });
+  assertEquals(again.status, 200, JSON.stringify(again.body));
 });
 
 Deno.test("device flow: user codes compare case-insensitively without the dash; others are refused", () => {

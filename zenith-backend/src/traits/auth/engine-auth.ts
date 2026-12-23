@@ -3015,7 +3015,7 @@ export function userRoutes(
       _openapi: {
         summary: "Muestra qué dispositivo pide acceso",
         description:
-          "Con la sesión de Parse y ?user_code= (mayúsculas o minúsculas, con o sin guion). Responde {app, name, platform, createdAt, expiresAt}. Un código desconocido, caducado o ya usado, 101. 20 por minuto y usuario. No acepta API keys.",
+          "Con la sesión de Parse y ?user_code= (mayúsculas o minúsculas, con o sin guion). Responde {app, name, platform, requestedFrom, createdAt, expiresAt}: requestedFrom es la dirección que pidió el código, para que la página la muestre. Un código desconocido, caducado o ya usado, 101. 20 por minuto y usuario, y 100 códigos fallidos por minuto entre todos los usuarios (después, 429 hasta que pasa el minuto). No acepta API keys.",
         tags: ["Device Authorization"],
       },
       handler: withDevice(

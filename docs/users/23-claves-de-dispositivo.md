@@ -93,14 +93,23 @@ de Parse de la persona; todas son `user` y no aceptan API keys:
 
 | Ruta                                 | Para qué                                                                            |
 | ------------------------------------ | ----------------------------------------------------------------------------------- |
-| `GET /device/verify?user_code=…`     | Lo que pide acceso: `{app, name, platform, createdAt, expiresAt}`                   |
+| `GET /device/verify?user_code=…`     | Lo que pide acceso: `{app, name, platform, requestedFrom, createdAt, expiresAt}`    |
 | `POST /device/approve`               | Aprobar: `{user_code, tenantId, scopes?, projects?, environments?, expiresInDays?}` |
 | `POST /device/deny`                  | Rechazar: `{user_code}`                                                             |
 | `GET /account/device-keys`           | Las claves de dispositivo no revocadas de la persona, de todos sus clientes         |
 | `DELETE /account/device-keys/:keyId` | Revocar una de sus claves; una ajena o desconocida responde 101                     |
 
 `user_code` vale en mayúsculas o minúsculas, con o sin guion. Un código desconocido, caducado, aprobado o rechazado
-responde siempre 404, código 101. Las tres primeras rutas admiten 20 llamadas por minuto y persona.
+responde siempre 404, código 101. Las tres primeras rutas admiten 20 llamadas por minuto y persona y, entre todas
+las personas, 100 códigos fallidos por minuto: pasado ese número, todas responden 429 (código 155) hasta que acaba el
+minuto, así que adivinar códigos con muchas cuentas tampoco sirve.
+
+**Un código se puede mandar a otra persona.** Quien controla un dispositivo puede pedir un código y enviárselo a
+alguien con un pretexto («introduce este código para verificar tu cuenta»); si esa persona lo aprueba, la clave es
+del dispositivo de quien lo pidió. Es un riesgo propio del flujo de RFC 8628 (su sección 5.4) y Zenith no lo puede
+evitar solo. La página de aprobación tiene que mostrar todo lo que devuelve `GET /device/verify`: la micro-app, el
+nombre y la plataforma del dispositivo, `requestedFrom` (la dirección desde la que se pidió el código) y cuándo, y
+pedir a la persona que apruebe solo un dispositivo que tiene delante y un código que ha pedido ella misma.
 
 Aprobar pide:
 
@@ -178,6 +187,7 @@ esa persona. Los registros de auditoría la nombran `device:<keyId>` y la medici
 | `POST /device/code`                                 | 10 por minuto e IP         |
 | `POST /device/token`                                | 120 por minuto e IP        |
 | `/device/verify`, `/device/approve`, `/device/deny` | 20 por minuto y persona    |
+| Códigos desconocidos o caducados, entre todos       | 100 por minuto y réplica   |
 | Vida de la clave                                    | `maxKeyTtlDays`, hasta 365 |
 | Peticiones por minuto de una clave de dispositivo   | 600                        |
 

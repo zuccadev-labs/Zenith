@@ -468,6 +468,8 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/openapi.json",
+        // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
+        appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>
           new Response(JSON.stringify(buildLiveOpenApiSpec(), null, 2), {
             status: 200,
@@ -482,6 +484,8 @@ export async function createZenithApp(
         access: "public",
         method: "GET",
         path: "/swagger",
+        // Browsers and doc tools fetch these without the app header; only these exact paths skip it.
+        appIdOptional: true,
         handler: (_req: Request, _ctx: unknown) =>
           new Response(
             `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${config.appId} — Zenith API Docs</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous"/></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script><script>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",presets:[SwaggerUIBundle.presets.apis,SwaggerUIBundle.SwaggerUIStandalonePreset],layout:"BaseLayout",deepLinking:true,persistAuthorization:false})</script></body></html>`,
