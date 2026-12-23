@@ -46,11 +46,17 @@ import { type AuthCrud, P, ParseError } from "./engine-auth.ts";
  * A handoff's access token carries `sub = userId` and `amr: ["handoff"]`.
  */
 export interface MintedTokens {
+  /** The OAuth access token. */
   readonly access_token: string;
+  /** The refresh token of the new session. */
   readonly refresh_token: string;
+  /** Lifetime of the access token, in seconds. */
   readonly expires_in: number;
+  /** Token type (`Bearer`). */
   readonly token_type?: string;
+  /** Granted scope, space-separated. */
   readonly scope?: string;
+  /** OpenID Connect ID token, when the scope has `openid`. */
   readonly id_token?: string;
 }
 
@@ -64,6 +70,7 @@ export interface MintedTokens {
  * the account, a password change (but `keepSid`) or a reset ends both.
  */
 export interface SessionMinter {
+  /** Mints a new session for `userId` handed off from `parentSid` (`account/session-issue`). */
   issueSession(p: {
     /** The engine-auth subject (`_User.objectId`). */
     userId: string;

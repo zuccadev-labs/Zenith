@@ -35,6 +35,12 @@
 
 ### Added
 
+- JSR API docs: every exported symbol of `@zuccadev-labs/zenith` (`.`, `./openapi`,
+  `./plugin-signing`) has a doc comment, and the types the public API references
+  are exported too (`AccountApi`, `IdentitiesApi`, `SessionMinter`,
+  `ZenithAuthContext`, `ZenithMigration`, `EmailAdapter`, `FileUploadConfig`,
+  `TokenInfo`, `ParseConfigParams`…), so `deno doc --lint` passes on every entry
+  point.
 - Device keys and the device authorization flow (RFC 8628), off by default
   (`engineAuth.deviceAuthorization {verificationUri, apps?, codeTtlSeconds?,
   intervalSeconds?, keyTtlDays?, maxKeyTtlDays?}`, needs `multiTenant`). A

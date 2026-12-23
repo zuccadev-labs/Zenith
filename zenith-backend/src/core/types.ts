@@ -352,8 +352,8 @@ export interface ZenithConfig {
     readonly cells?: boolean; // CellsTrait (ADR-019): celdas/Durable Objects, sesiones de agentes
 
     /**
-     * Cualquier otra pieza del catálogo (`src/traits/catalog.ts`) por su id: `crm: false`,
-     * `webhooks: false`, `graphql: false`… El núcleo no se puede desactivar.
+     * Any other piece of the catalogue (`src/traits/catalog.ts`) by its id: `crm: false`,
+     * `webhooks: false`, `graphql: false`… The core cannot be switched off.
      */
     readonly [feature: string]: boolean | string | undefined;
   };
@@ -506,11 +506,18 @@ export type ZenithPrincipal =
     readonly claims: Readonly<Record<string, unknown>>;
   };
 
+/**
+ * Who a request authenticated as (`request.auth`): the user, their roles and what the token says
+ * about the session.
+ */
 export interface ZenithAuthContext {
+  /** The `_User` objectId (engine-auth's `sub`). */
   readonly userId: string;
+  /** Role names the user holds (`_Role`), including inherited ones. */
   readonly roles: string[];
   /** Directory groups from engine-auth (LDAP/FreeIPA), when the token carries them. */
   readonly groups?: string[];
+  /** The OAuth scope of the token, space-separated, when it carries one. */
   readonly scope?: string;
   /** engine-auth client that obtained the token. */
   readonly clientId?: string;
@@ -715,24 +722,36 @@ export interface ZenCacheAdapter {
   set(key: string, value: any): Promise<void>;
 }
 
+/**
+ * `Zen.Plugins.Vault`: HashiCorp Vault (or OpenBao) over its HTTP API, for logins, KV v2, PKI and
+ * Transit.
+ */
 export interface ZenVaultAdapter {
-  /** True si Vault está activo (VAULT_ADDR configurado y cliente inicializado). */
+  /** Whether Vault is on (`VAULT_ADDR` set and the client initialised). */
   isActive(): boolean;
-  /** Acceso directo al VaultClient HTTP. Lanza si no está activo. */
+  /** The underlying HTTP {@link VaultClient}; throws when Vault is off. */
   client(): VaultClient;
 
   // Auth
+  /** Logs in with AppRole and keeps the token (renewed while renewable). */
   loginAppRole(roleId: string, secretId: string, mountPath?: string): Promise<unknown>;
+  /** Logs in with the Kubernetes auth method, reading the service account JWT from `jwtPath`. */
   loginKubernetes(role: string, jwtPath?: string, mountPath?: string): Promise<unknown>;
+  /** Logs in with the userpass auth method. */
   loginUserpass(username: string, password: string, mountPath?: string): Promise<unknown>;
 
   // KV v2
+  /** Reads a KV v2 secret (the latest version, or `version`). */
   kvGet(path: string, version?: number): Promise<unknown>;
+  /** Writes a new version of a KV v2 secret. */
   kvPut(path: string, data: Record<string, unknown>): Promise<unknown>;
+  /** Lists the keys under a KV v2 path. */
   kvList(path: string): Promise<string[]>;
+  /** Soft-deletes the latest version of a KV v2 secret, or the listed `versions`. */
   kvDelete(path: string, versions?: number[]): Promise<void>;
 
   // PKI
+  /** Issues a certificate from the PKI engine for `role` and `commonName`. */
   pkiIssue(
     role: string,
     commonName: string,
@@ -740,24 +759,34 @@ export interface ZenVaultAdapter {
   ): Promise<unknown>;
 
   // Transit. `context` selects the derived key of a key created with `derived: true`.
+  /** Encrypts with the Transit key `keyName`; returns the `vault:v<n>:…` ciphertext. */
   transitEncrypt(
     keyName: string,
     plaintext: string | Uint8Array,
     opts?: TransitOptions & { keyVersion?: number },
   ): Promise<string>;
+  /** Decrypts a Transit ciphertext to UTF-8 text. */
   transitDecrypt(keyName: string, ciphertext: string, opts?: TransitOptions): Promise<string>;
+  /** Decrypts a Transit ciphertext to bytes. */
   transitDecryptBytes(
     keyName: string,
     ciphertext: string,
     opts?: TransitOptions,
   ): Promise<Uint8Array>;
+  /**
+   * Re-encrypts a ciphertext with the latest version of the key, without exposing the plaintext.
+   */
   transitRewrap(keyName: string, ciphertext: string, opts?: TransitOptions): Promise<string>;
+  /** Creates a Transit key (`type`, `derived`, `autoRotatePeriod`). */
   transitCreateKey(
     keyName: string,
     opts?: { type?: TransitKeyType; derived?: boolean; autoRotatePeriod?: string },
   ): Promise<void>;
+  /** Rotates a Transit key to a new version. */
   transitRotateKey(keyName: string): Promise<void>;
+  /** Reads a Transit key's metadata (type, versions, flags). */
   transitKeyInfo(keyName: string): Promise<TransitKeyInfo>;
+  /** Generates a data key: its ciphertext and, unless `wrappedOnly`, its plaintext. */
   transitDataKey(
     keyName: string,
     opts?: TransitOptions & { bits?: 128 | 256 | 512; wrappedOnly?: boolean },
@@ -775,17 +804,28 @@ export interface ZenVaultAdapter {
   ): ZenVaultTenantTransit;
 
   // Legacy CLI
+  /**
+   * Legacy: logs in through the `vault` CLI (userpass). Prefer {@link
+   * ZenVaultAdapter.loginUserpass}.
+   */
   authenticate(username: string, password: string): Promise<string>;
+  /** Legacy: reads a secret through the `vault` CLI. Prefer {@link ZenVaultAdapter.kvGet}. */
   readSecret(path: string): Promise<Record<string, any>>;
 }
 
 /** Transit operations bound to one customer's derived key (`Zen.Plugins.Vault.forTenant`). */
 export interface ZenVaultTenantTransit {
+  /** The customer every operation is bound to. */
   readonly tenantId: string;
+  /** Encrypts under the customer's derived key. */
   encrypt(plaintext: string | Uint8Array): Promise<string>;
+  /** Decrypts a ciphertext of the customer's derived key to UTF-8 text. */
   decrypt(ciphertext: string): Promise<string>;
+  /** Decrypts a ciphertext of the customer's derived key to bytes. */
   decryptBytes(ciphertext: string): Promise<Uint8Array>;
+  /** Re-encrypts with the latest key version. */
   rewrap(ciphertext: string): Promise<string>;
+  /** Generates a data key under the customer's derived key. */
   dataKey(
     opts?: { bits?: 128 | 256 | 512; wrappedOnly?: boolean },
   ): Promise<{ ciphertext: string; plaintext?: Uint8Array; keyVersion?: number }>;

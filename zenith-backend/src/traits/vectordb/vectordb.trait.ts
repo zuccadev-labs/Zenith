@@ -39,6 +39,7 @@ export const createOllamaEmbedProvider: createOllamaEmbedProvider = (config = {}
 export interface OpenAICompatibleEmbedConfig {
   /** Base URL of the server: `https://api.openai.com`, or a self-hosted TEI or vLLM (`http://tei:80`). */
   baseURL: string;
+  /** The embedding model name the server serves (`text-embedding-3-small`…). */
   model: string;
   /** Bearer token, if the server asks for one. Never logged. */
   apiKey?: string;

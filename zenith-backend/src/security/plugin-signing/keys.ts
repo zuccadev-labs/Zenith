@@ -14,15 +14,15 @@
 
 import { createHash } from "node:crypto";
 
-/** Par de claves Ed25519 en formato raw base64. */
+/** An Ed25519 key pair, base64-encoded. */
 export interface KeyPairRaw {
-  /** Clave pública raw 32 bytes, base64. */
+  /** The public key, base64. */
   publicKey: string;
-  /** Clave privada raw 32 bytes (seed), base64. */
+  /** The private key, base64. Keep it secret. */
   privateKey: string;
 }
 
-/** Genera un par de claves Ed25519 nuevo. */
+/** Generates a new Ed25519 key pair. */
 export async function generateKeyPair(): Promise<KeyPairRaw> {
   const kp = await crypto.subtle.generateKey(
     { name: "Ed25519" },
@@ -35,19 +35,19 @@ export async function generateKeyPair(): Promise<KeyPairRaw> {
   };
 }
 
-/** Exporta clave pública a base64 SPKI DER (~44 bytes para Ed25519). */
+/** Exports a public key as base64 SPKI DER (about 44 bytes for Ed25519). */
 export async function exportPublicRaw(key: CryptoKey): Promise<string> {
   const raw = await crypto.subtle.exportKey("spki", key);
   return uint8ToBase64(new Uint8Array(raw));
 }
 
-/** Exporta clave privada a base64 PKCS8 DER (~48 bytes para Ed25519). */
+/** Exports a private key as base64 PKCS8 DER (about 48 bytes for Ed25519). */
 export async function exportPrivateRaw(key: CryptoKey): Promise<string> {
   const raw = await crypto.subtle.exportKey("pkcs8", key);
   return uint8ToBase64(new Uint8Array(raw));
 }
 
-/** Importa una clave pública SPKI DER base64. */
+/** Imports a base64 SPKI DER public key. */
 export async function importPublicRaw(b64: string): Promise<CryptoKey> {
   const raw = base64ToUint8(b64);
   return await crypto.subtle.importKey(
@@ -59,7 +59,7 @@ export async function importPublicRaw(b64: string): Promise<CryptoKey> {
   );
 }
 
-/** Importa una clave privada PKCS8 DER base64. */
+/** Imports a base64 PKCS8 DER private key. */
 export async function importPrivateRaw(b64: string): Promise<CryptoKey> {
   const raw = base64ToUint8(b64);
   return await crypto.subtle.importKey(
@@ -89,7 +89,7 @@ export async function publicKeyFromPrivate(privateKeyB64: string): Promise<strin
   return await exportPublicRaw(pub);
 }
 
-/** Firma data con la clave privada. Devuelve firma raw 64 bytes en base64. */
+/** Signs `data` with the private key; returns the raw 64-byte signature in base64. */
 export async function sign(
   privateKey: CryptoKey,
   data: Uint8Array,
@@ -102,7 +102,7 @@ export async function sign(
   return uint8ToBase64(new Uint8Array(sig));
 }
 
-/** Verifica firma con la clave pública. */
+/** Checks a signature with the public key. */
 export async function verify(
   publicKey: CryptoKey,
   data: Uint8Array,
@@ -123,17 +123,12 @@ export async function verify(
 }
 
 /**
- * Fingerprint legible de una clave pública.
- * Formato: `ed25519:AB:CD:EF:GH` (SHA-256 of public key, primeros 4 bytes
- * en hex con separador `:` cada byte).
+ * A readable fingerprint of a public key: `ed25519:AB:CD:EF:GH`, the first 4 bytes of its
+ * SHA-256 in hex, `:` between bytes.
  *
- * Compacto (16 chars total) — suficiente para identificación visual única
- * (4 bytes = 2^32 colisiones, aceptable para display; el keyId completo
- * tiene los 8 hex chars sin separador).
- *
- * Usado para:
- *   - Identificar visualmente una clave en logs / CLI
- *   - Construir el `keyId` por convención: `<author-id>-ed25519-<fingerprint-short>`
+ * Compact, and enough to tell keys apart at a glance in logs and the CLI (4 bytes is 2^32
+ * values); the `keyId` carries the same 8 hex chars without separators
+ * (`<author-id>-ed25519-<fingerprint-short>`).
  */
 export function fingerprint(publicKeyB64: string): string {
   const raw = base64ToUint8(publicKeyB64);
@@ -147,8 +142,8 @@ export function fingerprint(publicKeyB64: string): string {
 }
 
 /**
- * Short fingerprint: primeros 8 hex chars del SHA-256 de la clave pública,
- * sin separadores. Usado para construir el `keyId`.
+ * Short fingerprint: the first 8 hex chars of the public key's SHA-256, without separators.
+ * Used to build the `keyId`.
  */
 export function fingerprintShort(publicKeyB64: string): string {
   const raw = base64ToUint8(publicKeyB64);
@@ -161,14 +156,14 @@ export function fingerprintShort(publicKeyB64: string): string {
   return out;
 }
 
-/** Construye un `keyId` estándar. */
+/** Builds the standard `keyId`: `<author-id>-ed25519-<fingerprint-short>`. */
 export function buildKeyId(authorId: string, publicKeyB64: string): string {
   // Sanitize authorId: lowercase alphanumeric + hyphens
   const safe = authorId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   return `${safe}-ed25519-${fingerprintShort(publicKeyB64)}`;
 }
 
-/** Valida formato de un `keyId`. */
+/** Whether `keyId` has the standard format. */
 export function isValidKeyId(keyId: string): boolean {
   return /^[a-z0-9-]+-ed25519-[A-F0-9]{8}$/.test(keyId);
 }

@@ -30,7 +30,7 @@ import {
 } from "../cells/agent-cell.ts";
 import type { CellsApi } from "../cells/api.ts";
 
-/** Clase y binding de las celdas de sesión de agentes. */
+/** Class and binding of the agent session cells. */
 export const AGENT_SESSION_CELL = { className: "ZenithAgentSession", binding: "AGENT_SESSIONS" };
 
 /** Definition of an ADK agent, built-in or registered with `adkAgents.registerAgent()`. */

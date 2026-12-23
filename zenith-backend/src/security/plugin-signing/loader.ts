@@ -171,13 +171,21 @@ export interface LoadPluginsOptions {
   readonly dir?: string;
   /** Plugins linked into a `zen compile` binary: the only ones that run, and the folder is not read. */
   readonly linked?: readonly LinkedPlugin[];
+  /** Production mode: `plugins.lock.json` is required; `ZENITH_ALLOW_UNVERIFIED_PLUGINS` is ignored. */
   readonly production: boolean;
+  /** Path of `plugins.lock.json` (default: in the working directory). */
   readonly lockfilePath?: string;
+  /**
+   * Trust store to verify signatures against (default: the merged trust store; `null` for none).
+   */
   readonly trust?: TrustStore | null;
+  /** Reads environment variables (default: `Deno.env.get`). */
   readonly env?: (name: string) => string | undefined;
   /** Imports a checked file. Default: dynamic `import()` of its file URL. */
   readonly importer?: (url: string) => Promise<unknown>;
+  /** Informational log (default: the console). */
   readonly log?: (msg: string) => void;
+  /** Warning log (default: the console). */
   readonly warn?: (msg: string) => void;
 }
 
