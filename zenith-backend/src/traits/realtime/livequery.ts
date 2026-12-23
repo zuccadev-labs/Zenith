@@ -163,7 +163,11 @@ const fail = (code: ZenithErrorCode, msg: string) => new ZenithError(code, msg, 
 const subscribingKey = (c: SocketCaller) =>
   !!c.apiKey && hasScope(c.apiKey.scopes as ApiKeyScope[], DATA_SUBSCRIBE_SCOPE) &&
   hasScope(c.apiKey.scopes as ApiKeyScope[], "data:read" as ApiKeyScope);
-const isCaller = (c: SocketCaller) => c.master || c.user !== null || subscribingKey(c);
+/**
+ * Whether `c` may subscribe at all. An API key's scopes bound what it reaches even with a user session beside it,
+ * as on REST (router.ts `denied`): with a key, the key must be a subscribing one.
+ */
+const isCaller = (c: SocketCaller) => c.master || (c.apiKey ? subscribingKey(c) : c.user !== null);
 
 export interface LiveQueryServer {
   /** `GET /livequery`: upgrades the request and serves the socket. */
@@ -186,6 +190,22 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   let recheck: ReturnType<typeof setInterval> | undefined;
 
   const hookCaller = (c: SocketCaller) => ({ user: c.user ?? undefined, master: c.master });
+
+  /**
+   * The caller of a session token sent on a socket whose upgrade request came with `header`: the master key stays
+   * master; an API key stays on the caller, so its scopes still bound what the session reaches (REST does the same).
+   * A device key is its device, never a person: a session sent along is refused (pipeline.ts resolveAuthentication).
+   */
+  const withHeader = (c: SocketCaller, header: SocketCaller): SocketCaller => {
+    if (header.master) return { ...c, master: true };
+    if (header.apiKey?.device) {
+      throw fail(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "A device key cannot carry a user session.",
+      );
+    }
+    return header.apiKey ? { ...c, apiKey: header.apiKey } : c;
+  };
 
   const counts = () => ({
     clients: connections.size,
@@ -302,6 +322,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     const tenant = await tenants.getTenant(tenantId);
     if (!tenant) throw fail(ZenithErrorCode.OBJECT_NOT_FOUND, "Tenant not found.");
     if (caller.master) return caller;
+    // An API key belongs to one customer, with or without a session beside it.
+    if (
+      caller.apiKey && caller.apiKey.tenantId !== undefined && caller.apiKey.tenantId !== tenantId
+    ) {
+      throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, "This API key belongs to another tenant.");
+    }
     if (tenant.status === "suspended") {
       throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, "This tenant is suspended.");
     }
@@ -417,7 +443,15 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           ended = true;
           break;
         }
-        const withKey = conn.headerCaller.master ? { ...c, master: true } : c;
+        let withKey: SocketCaller;
+        try {
+          withKey = withHeader(c, conn.headerCaller);
+        } catch {
+          sendError(conn, ZenithErrorCode.OPERATION_FORBIDDEN, "Refused.", false);
+          conn.guard.close(4003, "Refused.");
+          ended = true;
+          break;
+        }
         if (conn.tenantId && !withKey.master) {
           if (!(await stillIn(conn, c.user!.objectId))) {
             fresh.set(t, { ...withKey, user: null, tenantId: undefined });
@@ -515,7 +549,14 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         );
         return conn.guard.close(4001, "Invalid session token.");
       }
-      caller = conn.headerCaller.master ? { ...c, master: true } : c;
+      try {
+        caller = withHeader(c, conn.headerCaller);
+      } catch (e) {
+        const err = e as ZenithError;
+        sendError(conn, err.code, err.message, false);
+        notify("connect_error", conn, errorOf(err.code, err.message));
+        return conn.guard.close(4003, "Refused: device key.");
+      }
       conn.sessionToken = token;
     }
     // The connection's customer: the one `connect` names, else the upgrade request's. Checked for this caller.
@@ -595,7 +636,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       if (token && token !== conn.sessionToken) {
         const c = await deps.authenticate(token);
         if (!c) throw fail(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.");
-        caller = conn.headerCaller.master ? { ...c, master: true } : c;
+        caller = withHeader(c, conn.headerCaller);
         // In a customer's connection, another session must be a member of it too.
         if (conn.tenantId) caller = await inTenant(caller, conn.tenantId);
       }

@@ -69,6 +69,10 @@ suscriptor, contra el CLP de la clase y el ACL del objeto.
   un agente o a un servidor, no a un navegador. Ve lo que `/classes` enseña a una key: objetos sin ACL, o cuyo ACL da
   `*` o su cliente (`tenant:<id>`). Sin esos scopes, `subscribe` responde 119. Una key revocada o caducada cierra su socket en la
   siguiente comprobación (código 4001), como una sesión que termina. Una key con el scope `*` cuenta como master.
+- Una sesión mandada junto a una API key (en `connect` o en `subscribe`) no salta los scopes de la key, igual que en
+  REST: la key sigue necesitando `data:subscribe` y `data:read`, o `subscribe` responde 119. Una clave de dispositivo
+  (`dk_…`) nunca lleva la sesión de una persona: `connect` con `sessionToken` responde 119 y cierra el socket (4003).
+  Una key de un cliente tampoco abre otro cliente, con sesión o sin ella (119).
 
 ### Clientes
 

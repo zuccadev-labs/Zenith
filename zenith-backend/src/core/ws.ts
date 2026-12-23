@@ -22,7 +22,7 @@ export interface SocketCaller {
   /** The customer whose `tenant:<id>` entries the caller holds (security/tenant-acl.ts). */
   tenantId?: string;
   /** The API key of the upgrade request, when it came with one (never its secret). */
-  apiKey?: { id: string; scopes: readonly string[]; tenantId?: string };
+  apiKey?: { id: string; scopes: readonly string[]; tenantId?: string; device?: true };
 }
 
 /** Limits shared by the socket servers. */
@@ -76,6 +76,7 @@ export function callerOfContext(ctx: ZenithRequestContext & Record<string, unkno
           id: key.id,
           scopes: [...key.scopes],
           ...(key.tenantId ? { tenantId: key.tenantId } : {}),
+          ...(key.kind === "device" ? { device: true as const } : {}),
         },
       }
       : {}),

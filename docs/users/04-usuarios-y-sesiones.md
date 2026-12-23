@@ -671,6 +671,11 @@ evitan además que la web que recibe acepte un código que no pidió.
   podría comprobar de dónde sale la nueva.
 - **La sesión nueva es independiente:** tiene su propia sesión en engine-auth, así que cerrar una web no cierra la
   otra. Desactivar la cuenta, cambiar la contraseña (salvo la sesión que la cambia) o restablecerla las cierra todas.
+- **Salvo si viene de una [sesión por cookie](#sesión-por-cookie-con-clave-del-navegador):** entonces la sesión nueva
+  queda atada a ella. Caduca, como muy tarde, cuando caduca la sesión por cookie, y termina cuando esa sesión termina:
+  al salir, al revocarla, al usar una copia de la cookie o al caducar. Lo mismo vale para una sesión traspasada desde
+  la sesión atada. Así el token corto de una sesión por cookie no se convierte en una sesión larga que sobrevive a la
+  cookie.
 - **Un código erróneo, caducado, ya usado o huérfano, o un verificador que no corresponde,** recibe la misma
   respuesta: 400, código 101, «Invalid or expired handoff code.». El canje admite 10 intentos por minuto e IP (429,
   código 155), y cada usuario puede pedir 10 códigos por minuto.

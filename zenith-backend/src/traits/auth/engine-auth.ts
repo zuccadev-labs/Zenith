@@ -706,6 +706,11 @@ type SessionDoc = {
   bindAlg?: string;
   bindPub?: string;
   bindKid?: string;
+  /**
+   * A session handed off from a cookie session (or from one tied to it) is tied to that cookie session: the
+   * `objectId` of the cookie session's `_Session`. It ends when that session ends and never outlives it.
+   */
+  parentSession?: string;
 };
 
 /** A browser key a cookie session is bound to. */
@@ -1060,6 +1065,7 @@ export class EngineAuthFacade {
       this.#log(`beforeLogout failed: ${(e as Error)?.message ?? e}`)
     );
     await this.#db.delete(SESSIONS, doc.objectId);
+    await this.#endTiedSessions(doc);
     try {
       const refresh = await this.#open(doc.refresh, hash);
       await this.#form("/oauth/revoke", { token: refresh, token_type_hint: "refresh_token" });
@@ -1191,6 +1197,7 @@ export class EngineAuthFacade {
   async #endSession(doc: SessionDoc): Promise<void> {
     this.#cache.delete(doc.tokenHash);
     await this.#db.delete(SESSIONS, doc.objectId);
+    await this.#endTiedSessions(doc);
     try {
       const refresh = await this.#open(doc.refresh, doc.tokenHash);
       await this.#form("/oauth/revoke", { token: refresh, token_type_hint: "refresh_token" });
@@ -1495,6 +1502,7 @@ export class EngineAuthFacade {
       if (typeof d.sid !== "string" || !sids.has(d.sid)) continue;
       await this.#db.delete(SESSIONS, String(d.objectId));
       if (typeof d.tokenHash === "string") this.#cache.delete(d.tokenHash);
+      await this.#endTiedSessions(d as SessionDoc);
       n++;
     }
     return n;
@@ -1557,6 +1565,14 @@ export class EngineAuthFacade {
       const profile = await this.#ensureProfile(id.sub, {});
       // engine-auth marks a handoff `amr: ["handoff"]`: the second factor is the parent session's, as Zenith saw it.
       const parent = parentHash ? await this.#session(parentHash) : null;
+      // The issuing session ended between the code's check and now: no session from it (fail closed, so a cookie
+      // session's child is never left untied).
+      if (parentHash && (!parent || parent.sub !== id.sub || parent.expiresAt <= Date.now())) {
+        throw new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+      }
+      // From a cookie session (bound to a browser key), the new session is tied to it: it ends with it and never
+      // outlives it, so a short access handle cannot turn into a free-standing long-lived session.
+      const tie = parent ? this.#tieOf(parent) : undefined;
       const mfa = parent?.sub === id.sub && parent.mfa === true;
       // Nobody signed in for a handoff: the moment of proof is the parent's (a session without one is never recent).
       const authAt = parent?.sub === id.sub && typeof parent.authAt === "number"
@@ -1571,6 +1587,7 @@ export class EngineAuthFacade {
         mfa,
         undefined,
         authAt,
+        tie,
       );
       return { ...this.#public(profile), sessionToken, ...(app ? { sessionApp: app } : {}) };
     } catch (e) {
@@ -1619,6 +1636,7 @@ export class EngineAuthFacade {
     mfa = false,
     authProvider?: string,
     authAt = Date.now(),
+    tie?: { parentSession: string; expiresAt: number },
   ): Promise<string> {
     const token = `r:${hex(randomBytes(32))}`;
     const hash = await sha256(token);
@@ -1635,7 +1653,7 @@ export class EngineAuthFacade {
       scope: id.scope,
       clientId: id.clientId,
       leaseUntil: 0,
-      expiresAt: Date.now() + this.#cfg.sessionLength * 1000,
+      expiresAt: Math.min(Date.now() + this.#cfg.sessionLength * 1000, tie?.expiresAt ?? Infinity),
       createdWith: {
         action,
         authProvider: authProvider ??
@@ -1646,8 +1664,39 @@ export class EngineAuthFacade {
       authAt,
       ...(installationId ? { installationId } : {}),
       ...(app ? { app } : {}),
+      ...(tie ? { parentSession: tie.parentSession } : {}),
     });
     return token;
+  }
+
+  /**
+   * What a session handed off from `parent` is tied to: the cookie session `parent` is (or is tied to), and its end.
+   * `undefined` for a parent that is neither (a handed-off session from a token session ends on its own).
+   */
+  #tieOf(parent: SessionDoc): { parentSession: string; expiresAt: number } | undefined {
+    if (typeof parent.parentSession === "string" && parent.parentSession) {
+      return { parentSession: parent.parentSession, expiresAt: parent.expiresAt };
+    }
+    if (parent.cookieHash || parent.bindPub) {
+      return { parentSession: parent.objectId, expiresAt: parent.expiresAt };
+    }
+    return undefined;
+  }
+
+  /** Ends every session tied to `doc` if it is a cookie session (they never outlive it). Otherwise nothing. */
+  async #endTiedSessions(doc: SessionDoc): Promise<void> {
+    if (!doc.cookieHash && !doc.bindPub) return;
+    const objectId = doc.objectId;
+    try {
+      const tied = (await this.#db.find(SESSIONS, {
+        where: { parentSession: objectId },
+        limit: 1000,
+      })) as SessionDoc[];
+      for (const d of tied) await this.#endSession(d);
+    } catch (e) {
+      // Each tied session still checks its parent when it is next used (#session).
+      this.#log(`ending the sessions tied to ${objectId} failed: ${(e as Error).message}`);
+    }
   }
 
   async #session(hash: string): Promise<SessionDoc | null> {
@@ -1656,6 +1705,16 @@ export class EngineAuthFacade {
       | null;
     // A cookie session's access handle is short: past `accessUntil` it is no session (the cookie still renews it).
     if (doc && typeof doc.accessUntil === "number" && doc.accessUntil <= Date.now()) return null;
+    // Tied to a cookie session: it ends when that one has (logout, revocation, expiry), however it ended.
+    if (doc && typeof doc.parentSession === "string" && doc.parentSession) {
+      const parent = (await this.#db.findOne(SESSIONS, {
+        where: { objectId: doc.parentSession },
+      })) as SessionDoc | null;
+      if (!parent || parent.sub !== doc.sub || parent.expiresAt <= Date.now()) {
+        await this.#endSession(doc);
+        return null;
+      }
+    }
     return doc;
   }
 
