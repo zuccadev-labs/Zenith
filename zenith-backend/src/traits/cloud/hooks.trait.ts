@@ -32,7 +32,13 @@
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { randomBytes, toBase64Url } from "../../core/crypto.ts";
-import { checkOutboundUrl, type OutboundPolicy, safeFetch } from "../../security/outbound-http.ts";
+import {
+  checkOutboundUrl,
+  type OutboundPolicy,
+  safeFetch,
+  webhookOutboundPolicy,
+} from "../../security/outbound-http.ts";
+import { productionMode } from "../../core/pipeline.ts";
 import { sanitizePayload } from "../../security/sanitize.ts";
 import { webhookHeaders } from "../../security/webhook-signature.ts";
 
@@ -60,7 +66,10 @@ function envOf(name: string): string | undefined {
 }
 
 export interface CloudHooksOptions {
+  /** Destinos permitidos. Por defecto, `webhookOutboundPolicy` (`ZENITH_WEBHOOKS_ALLOW_HOSTS`, `…_ALLOW_PRIVATE`). */
   readonly policy?: OutboundPolicy;
+  /** Production rules (`ZENITH_WEBHOOKS_ALLOW_PRIVATE` ignored). Default: the boot's mode. */
+  readonly production?: boolean;
   /** `X-Parse-Webhook-Key`. Por defecto, `PARSE_SERVER_WEBHOOK_KEY` o `ZENITH_WEBHOOK_KEY`. */
   readonly webhookKey?: string;
   /** Secreto `whsec_…` para firmar según Standard Webhooks. Por defecto, `ZENITH_HOOKS_SECRET`. */
@@ -88,9 +97,8 @@ export function createCloudHooksTrait(options: CloudHooksOptions = {}): AnyTrait
     create: (deps: Record<string, any>) => {
       const cloud = deps.traits["cloud"];
       const db = deps.traits["db"];
-      const allowPrivate = envOf("ZENITH_WEBHOOKS_ALLOW_PRIVATE") === "1";
       const policy: OutboundPolicy = options.policy ??
-        (allowPrivate ? { allowHttp: true, allowPrivate: true } : {});
+        webhookOutboundPolicy(options.production ?? productionMode(), envOf);
       const webhookKey = options.webhookKey ?? envOf("PARSE_SERVER_WEBHOOK_KEY") ??
         envOf("ZENITH_WEBHOOK_KEY");
       const signingSecret = options.signingSecret ?? envOf("ZENITH_HOOKS_SECRET");

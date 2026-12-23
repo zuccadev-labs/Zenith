@@ -19,7 +19,7 @@
  *   el endpoint se desactiva y se avisa con el evento `webhook.endpoint.disabled`.
  * - **Tiempo por intento:** 15 s. La protección SSRF está en `security/outbound-http.ts`.
  */
-import { type OutboundPolicy, safeFetch } from "../../security/outbound-http.ts";
+import { type OutboundPolicy, redactUrlForLog, safeFetch } from "../../security/outbound-http.ts";
 import { webhookHeaders } from "../../security/webhook-signature.ts";
 import { claimDue } from "../../core/outbox.ts";
 
@@ -213,7 +213,11 @@ export async function attemptDelivery(
   });
   if (disable) {
     deps.metrics?.increment("zenith_webhook_endpoints_disabled_total");
-    console.warn(`[webhooks] endpoint ${endpoint.objectId} (${endpoint.url}) disabled: ${reason}`);
+    console.warn(
+      `[webhooks] endpoint ${endpoint.objectId} (${
+        redactUrlForLog(endpoint.url)
+      }) disabled: ${reason}`,
+    );
     deps.emit?.("webhook.endpoint.disabled", {
       endpointId: endpoint.objectId,
       url: endpoint.url,
