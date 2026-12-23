@@ -48,7 +48,9 @@ prints the CLI version. Installed with `-n zenith jsr:@zuccadev-labs/zenith-cli`
 
 Commands that talk to a server read `ZENITH_SERVER_URL` (default `http://localhost:$ZENITH_PORT`, port 1409),
 `ZENITH_APP_ID` (default `my_app`) and `ZENITH_MASTER_KEY`, from the environment or the `.env` of the current
-directory. They use the master key, which the server accepts only from localhost.
+directory. They use the master key, which the server accepts only from localhost. They send a key over `http://` only
+to localhost (otherwise `https://`, or `--allow-insecure-http` / `ZENITH_ALLOW_INSECURE_HTTP=1` in the environment),
+and refuse a non-local `ZENITH_SERVER_URL` from the folder's `.env` unless the key comes from that same `.env`.
 
 ### deploy
 
@@ -66,7 +68,8 @@ directory. They use the master key, which the server accepts only from localhost
 `create --name <n>` with `--prefix sk|pk|rk` (default `sk`), `--env live|test` (default `live`), `--scopes "a,b"`,
 `--expires 90d`, `--rpm <n>` and `--allowed-ips "IP or CIDR,…"`. Scope `*` is only for `sk` keys and requires
 `--allowed-ips` (not `0.0.0.0/0`) and `--expires` of at most 90 days. `revoke --id <id> [--reason <text>]`;
-`rotate --id <id> [--grace 24h]`.
+`rotate --id <id> [--grace 24h]`. `--api-key [<key>|-]` uses an API key instead of the master key: without a value,
+`ZENITH_API_KEY`; with `-`, read from stdin (a value typed on the command line works but warns).
 
 ### plugin
 
@@ -77,6 +80,7 @@ zen plugin sign plugins/my-plugin.ts --author=acme      # plugins/my-plugin.ts.m
 
 The file goes first and options only as `--name=value`: `--author` (required), `--version`, `--permissions`,
 `--key`, `--contact`. The private key comes from `--key`, `ZENITH_PLUGIN_KEY` or `~/.zenith/keys/<author>.priv`.
+`--key=-` reads it from stdin. `keygen` creates the private key with mode 600 and never overwrites one.
 
 ## Where the engine comes from
 

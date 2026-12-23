@@ -19,6 +19,19 @@ export interface ZenCLIConfig {
   apiKey?: string;
 }
 
+/** Las variables que `loadDotEnv` tomó del `.env` de la carpeta (no estaban en el entorno), con su valor. */
+const dotEnvValues = new Map<string, string>();
+/** Las que siguen valiendo lo que puso el `.env` (alguien pudo cambiarlas después en el entorno). */
+const fromDotEnv: ReadonlySet<string> = {
+  has: (k: string) => dotEnvValues.has(k) && Deno.env.get(k) === dotEnvValues.get(k),
+} as ReadonlySet<string>;
+
+/** `--allow-insecure-http` en la línea de órdenes (zen.ts lo quita de los argumentos y lo anota aquí). */
+let insecureHttpFlag = false;
+export function setAllowInsecureHttp(on: boolean): void {
+  insecureHttpFlag = on;
+}
+
 /** Carga el .env del directorio actual en el entorno, sin pisar lo que ya está definido (.env es opcional). */
 export async function loadDotEnv(): Promise<void> {
   const envPath = join(Deno.cwd(), ".env");
@@ -29,9 +42,59 @@ export async function loadDotEnv(): Promise<void> {
       // The environment wins over .env: an explicit ZENITH_SERVER_URL=… zen … must not be overridden.
       if (k?.trim() && !k.startsWith("#") && Deno.env.get(k.trim()) === undefined) {
         Deno.env.set(k.trim(), v.join("=").trim());
+        dotEnvValues.set(k.trim(), v.join("=").trim());
       }
     }
   } catch { /* .env opcional */ }
+}
+
+/** localhost, 127.0.0.0/8 o ::1: lo que no sale de la máquina. */
+export function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return h === "localhost" || h.endsWith(".localhost") || h === "::1" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/**
+ * Refuses to send a credential where it can leak (both checks are about where the key goes, not about the server):
+ *  - over plain http to a host that is not loopback, unless `--allow-insecure-http` or ZENITH_ALLOW_INSECURE_HTTP=1
+ *    in the environment (a `.env` cannot turn it on: it is the file the next check distrusts);
+ *  - to a non-loopback ZENITH_SERVER_URL that came from the current folder's `.env` while the credential did not:
+ *    a cloned repository must not be able to point your exported keys at its own server.
+ */
+export function checkCredentialTarget(
+  serverURL: string,
+  credentialVar: string | undefined,
+  opts: { dotEnv?: ReadonlySet<string>; allowInsecure?: boolean } = {},
+): void {
+  const dotEnv = opts.dotEnv ?? fromDotEnv;
+  let url: URL;
+  try {
+    url = new URL(serverURL);
+  } catch {
+    throw new Error(`ZENITH_SERVER_URL no es una URL válida: "${serverURL}".`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`ZENITH_SERVER_URL debe ser http:// o https:// ("${serverURL}").`);
+  }
+  if (isLoopbackHost(url.hostname)) return;
+  if (dotEnv.has("ZENITH_SERVER_URL") && !(credentialVar && dotEnv.has(credentialVar))) {
+    throw new Error(
+      `ZENITH_SERVER_URL (${url.origin}) viene del .env de esta carpeta, pero la credencial no: no se manda una ` +
+        `clave tuya a un servidor que eligió ese archivo. Exporta ZENITH_SERVER_URL en el entorno (o pon la ` +
+        `credencial en ese mismo .env) si confías en él.`,
+    );
+  }
+  const allowInsecure = opts.allowInsecure ??
+    (insecureHttpFlag ||
+      (Deno.env.get("ZENITH_ALLOW_INSECURE_HTTP") === "1" &&
+        !dotEnv.has("ZENITH_ALLOW_INSECURE_HTTP")));
+  if (url.protocol === "http:" && !allowInsecure) {
+    throw new Error(
+      `${url.origin} es http sin cifrar y no es localhost: la master key o la API key viajarían en claro. Usa ` +
+        `https://, o pasa --allow-insecure-http (o exporta ZENITH_ALLOW_INSECURE_HTTP=1) si la red es de confianza.`,
+    );
+  }
 }
 
 /**
@@ -39,28 +102,64 @@ export async function loadDotEnv(): Promise<void> {
  *
  * Credencial: la master key (ZENITH_MASTER_KEY) por defecto. Con `opts.apiKey` (el valor de `--api-key`), una
  * API key: la del argumento, o ZENITH_API_KEY si el argumento viene vacío. Sin master key y con ZENITH_API_KEY
- * en el entorno, también la API key. Nunca se mandan las dos.
+ * en el entorno, también la API key. Nunca se mandan las dos. Antes de devolverla comprueba a dónde iría
+ * (checkCredentialTarget).
  */
 export async function loadZenConfig(opts: { apiKey?: string } = {}): Promise<ZenCLIConfig> {
   await loadDotEnv();
 
   const port = Deno.env.get("ZENITH_PORT") ?? "1409"; // zen init's default
-  const serverURL = Deno.env.get("ZENITH_SERVER_URL") ?? `http://localhost:${port}`;
+  const serverURL = (Deno.env.get("ZENITH_SERVER_URL") ?? `http://localhost:${port}`).replace(
+    /\/+$/,
+    "",
+  );
   const appId = Deno.env.get("ZENITH_APP_ID") ?? "my_app";
   const masterKey = Deno.env.get("ZENITH_MASTER_KEY");
   const envApiKey = Deno.env.get("ZENITH_API_KEY");
   if (opts.apiKey !== undefined) {
     const apiKey = opts.apiKey || envApiKey;
     if (!apiKey) throw new Error("--api-key sin valor y sin ZENITH_API_KEY en el entorno.");
+    // A key typed on the command line is the user's own choice, never the folder's.
+    checkCredentialTarget(serverURL, opts.apiKey ? undefined : "ZENITH_API_KEY");
     return { serverURL, appId, apiKey };
   }
-  if (!masterKey && envApiKey) return { serverURL, appId, apiKey: envApiKey };
+  if (!masterKey && envApiKey) {
+    checkCredentialTarget(serverURL, "ZENITH_API_KEY");
+    return { serverURL, appId, apiKey: envApiKey };
+  }
   // No default: a guessed key ("secret") must never be sent anywhere.
   if (!masterKey) {
     throw new Error("Falta ZENITH_MASTER_KEY o ZENITH_API_KEY (en .env o en el entorno).");
   }
-
+  checkCredentialTarget(serverURL, "ZENITH_MASTER_KEY");
   return { serverURL, appId, masterKey };
+}
+
+/**
+ * Un secreto de la línea de órdenes: `-` lo lee de la entrada estándar (sin eco en el historial ni en `ps`); otro
+ * valor vale, pero avisa de que queda a la vista. `undefined` y `""` pasan tal cual.
+ */
+export async function secretArg(
+  flag: string,
+  value: string | undefined,
+  readStdin: () => Promise<string> = readAllStdin,
+): Promise<string | undefined> {
+  if (value === "-") {
+    const v = (await readStdin()).trim();
+    if (!v) throw new Error(`--${flag} -: la entrada estándar está vacía.`);
+    return v;
+  }
+  if (value) {
+    console.warn(
+      `⚠️  --${flag} con el valor en la línea de órdenes: queda en el historial del shell y en la lista de ` +
+        `procesos. Mejor --${flag} - (lo lee de la entrada estándar) o la variable de entorno.`,
+    );
+  }
+  return value;
+}
+
+async function readAllStdin(): Promise<string> {
+  return await new Response(Deno.stdin.readable).text();
 }
 
 /** Las cabeceras de una llamada: la app y una sola credencial (la API key si la hay, si no la master key). */
