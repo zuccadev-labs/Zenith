@@ -66,9 +66,11 @@ import {
 import type { ZenithRequestContext } from "../../core/types.ts";
 import { liveQueryWhere, matchesWhere } from "./match.ts";
 import { DATA_SUBSCRIBE_SCOPE, hasScope } from "../../security/api-keys/scopes.ts";
+import { checkProtectedQuery, hideProtectedFields } from "../rest/protected-fields.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
+import { scopedClassAllowed } from "../auth/session-scope.ts";
 
 /** The class of customers' members (tenant.trait.ts): its deletes close the removed member's sockets. */
 export const TENANT_MEMBER_CLASS = "_TenantMember";
@@ -163,7 +165,11 @@ const fail = (code: ZenithErrorCode, msg: string) => new ZenithError(code, msg, 
 const subscribingKey = (c: SocketCaller) =>
   !!c.apiKey && hasScope(c.apiKey.scopes as ApiKeyScope[], DATA_SUBSCRIBE_SCOPE) &&
   hasScope(c.apiKey.scopes as ApiKeyScope[], "data:read" as ApiKeyScope);
-const isCaller = (c: SocketCaller) => c.master || c.user !== null || subscribingKey(c);
+/**
+ * Whether `c` may subscribe at all. An API key's scopes bound what it reaches even with a user session beside it,
+ * as on REST (router.ts `denied`): with a key, the key must be a subscribing one.
+ */
+const isCaller = (c: SocketCaller) => c.master || (c.apiKey ? subscribingKey(c) : c.user !== null);
 
 export interface LiveQueryServer {
   /** `GET /livequery`: upgrades the request and serves the socket. */
@@ -186,6 +192,22 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
   let recheck: ReturnType<typeof setInterval> | undefined;
 
   const hookCaller = (c: SocketCaller) => ({ user: c.user ?? undefined, master: c.master });
+
+  /**
+   * The caller of a session token sent on a socket whose upgrade request came with `header`: the master key stays
+   * master; an API key stays on the caller, so its scopes still bound what the session reaches (REST does the same).
+   * A device key is its device, never a person: a session sent along is refused (pipeline.ts resolveAuthentication).
+   */
+  const withHeader = (c: SocketCaller, header: SocketCaller): SocketCaller => {
+    if (header.master) return { ...c, master: true };
+    if (header.apiKey?.device) {
+      throw fail(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "A device key cannot carry a user session.",
+      );
+    }
+    return header.apiKey ? { ...c, apiKey: header.apiKey } : c;
+  };
 
   const counts = () => ({
     clients: connections.size,
@@ -231,14 +253,24 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       reconnect,
     });
 
-  /** The class `caller` may subscribe to, with its CLP; throws 119/103 like `/classes`. */
-  const classAllowed = async (className: string, caller: SocketCaller) => {
+  /**
+   * The class `caller` may subscribe to, with its CLP; throws 119/103 like `/classes`. Returns the CLP whose
+   * `protectedFields` apply to the caller (none for the master key).
+   */
+  const classAllowed = async (className: string, caller: SocketCaller): Promise<Doc | null> => {
     clientClassName(className);
-    if (caller.master) return;
+    if (caller.master) return null;
     if (isServerClass(className)) {
       throw fail(
         ZenithErrorCode.OPERATION_FORBIDDEN,
         `Class ${className} is reserved for the master key.`,
+      );
+    }
+    // A session limited to a micro-app follows only its app's classes, as it reaches only its app's routes.
+    if (caller.app && !scopedClassAllowed(caller.app, className)) {
+      throw fail(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        `This session is limited to the micro-app ${caller.app}; ${className} is not one of its classes.`,
       );
     }
     const def = await deps.schema.resolve(className);
@@ -254,6 +286,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         `Permission denied for action find on class ${className}.`,
       );
     }
+    return (def.clp ?? null) as Doc | null;
   };
 
   const keysOf = (q: Doc): string[] => {
@@ -302,6 +335,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     const tenant = await tenants.getTenant(tenantId);
     if (!tenant) throw fail(ZenithErrorCode.OBJECT_NOT_FOUND, "Tenant not found.");
     if (caller.master) return caller;
+    // An API key belongs to one customer, with or without a session beside it.
+    if (
+      caller.apiKey && caller.apiKey.tenantId !== undefined && caller.apiKey.tenantId !== tenantId
+    ) {
+      throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, "This API key belongs to another tenant.");
+    }
     if (tenant.status === "suspended") {
       throw fail(ZenithErrorCode.OPERATION_FORBIDDEN, "This tenant is suspended.");
     }
@@ -417,7 +456,15 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
           ended = true;
           break;
         }
-        const withKey = conn.headerCaller.master ? { ...c, master: true } : c;
+        let withKey: SocketCaller;
+        try {
+          withKey = withHeader(c, conn.headerCaller);
+        } catch {
+          sendError(conn, ZenithErrorCode.OPERATION_FORBIDDEN, "Refused.", false);
+          conn.guard.close(4003, "Refused.");
+          ended = true;
+          break;
+        }
         if (conn.tenantId && !withKey.master) {
           if (!(await stillIn(conn, c.user!.objectId))) {
             fresh.set(t, { ...withKey, user: null, tenantId: undefined });
@@ -515,7 +562,14 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         );
         return conn.guard.close(4001, "Invalid session token.");
       }
-      caller = conn.headerCaller.master ? { ...c, master: true } : c;
+      try {
+        caller = withHeader(c, conn.headerCaller);
+      } catch (e) {
+        const err = e as ZenithError;
+        sendError(conn, err.code, err.message, false);
+        notify("connect_error", conn, errorOf(err.code, err.message));
+        return conn.guard.close(4003, "Refused: device key.");
+      }
       conn.sessionToken = token;
     }
     // The connection's customer: the one `connect` names, else the upgrade request's. Checked for this caller.
@@ -595,7 +649,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       if (token && token !== conn.sessionToken) {
         const c = await deps.authenticate(token);
         if (!c) throw fail(ZenithErrorCode.INVALID_SESSION_TOKEN, "Invalid session token.");
-        caller = conn.headerCaller.master ? { ...c, master: true } : c;
+        caller = withHeader(c, conn.headerCaller);
         // In a customer's connection, another session must be a member of it too.
         if (conn.tenantId) caller = await inTenant(caller, conn.tenantId);
       }
@@ -613,7 +667,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         throw fail(ZenithErrorCode.INVALID_QUERY, "query must be an object.");
       }
       const className = String((q as Doc).className ?? "");
-      await classAllowed(className, caller);
+      const clp = await classAllowed(className, caller);
       const query: Doc = {
         className,
         where: liveQueryWhere(
@@ -634,6 +688,8 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       const where = liveQueryWhere(
         caller.master ? (query.where as Doc ?? {}) : clientWhere(query.where),
       );
+      // As /classes: no matching on a field the class protects from the caller (events would tell its value).
+      if (clp) checkProtectedQuery(className, clp, caller, where);
       await deps.whereGuard?.(className, where);
       const keys = Array.isArray(query.keys) ? fieldList((query.keys as string[]).join(",")) : [];
       conn.subs.set(id, {
@@ -737,9 +793,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     event: "create" | "enter" | "update" | "leave" | "delete",
     object: Doc,
     original: Doc | undefined,
+    clp: Doc | null = null,
   ) => {
-    let out = project(object, sub.className, sub.keys);
-    let orig = original ? project(original, sub.className, sub.keys) : undefined;
+    // Without the fields the class protects from the subscriber, before `keys` projects (protected-fields.ts).
+    const hide = (o: Doc) => clp ? hideProtectedFields(sub.className, clp, sub.caller, o) : o;
+    let out = project(hide(object), sub.className, sub.keys);
+    let orig = original ? project(hide(original), sub.className, sub.keys) : undefined;
     try {
       const request: Doc = {
         ...hookCaller(sub.caller),
@@ -780,21 +839,23 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       if (!conn.connected) continue;
       for (const sub of conn.subs.values()) {
         if (sub.className !== className) continue;
+        let clp: Doc | null;
         try {
-          // The CLP may have changed since the subscription.
-          await classAllowed(className, sub.caller);
+          // The CLP may have changed since the subscription, its protectedFields too.
+          clp = await classAllowed(className, sub.caller);
+          if (clp) checkProtectedQuery(className, clp, sub.caller, sub.where);
         } catch {
           continue;
         }
         if (op === "create") {
-          if (sees(sub, object)) await deliver(conn, sub, "create", object, undefined);
+          if (sees(sub, object)) await deliver(conn, sub, "create", object, undefined, clp);
         } else if (op === "delete") {
-          if (sees(sub, object)) await deliver(conn, sub, "delete", object, undefined);
+          if (sees(sub, object)) await deliver(conn, sub, "delete", object, undefined, clp);
         } else {
           const before = sees(sub, original);
           const after = sees(sub, object);
-          if (before && after) await deliver(conn, sub, "update", object, original);
-          else if (after) await deliver(conn, sub, "enter", object, undefined);
+          if (before && after) await deliver(conn, sub, "update", object, original, clp);
+          else if (after) await deliver(conn, sub, "enter", object, undefined, clp);
           else if (before) {
             // Left because it stopped matching: the subscriber still reads it, as in Parse. Left because its ACL no
             // longer lets the subscriber read it: `leave` names it and nothing more. Before, it carried the object
@@ -802,7 +863,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
             // An object moved to another customer is not readable either: `leave` names it only.
             const readable = mayRead(sub, object);
             const out = readable ? object : { objectId: object.objectId };
-            await deliver(conn, sub, "leave", out, original);
+            await deliver(conn, sub, "leave", out, original, clp);
           }
         }
       }

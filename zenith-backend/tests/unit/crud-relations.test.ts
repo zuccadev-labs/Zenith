@@ -229,3 +229,30 @@ Deno.test("Dates: a malformed {__type: Date} is refused in writes and queries (1
   }
   clientWhere({ due: { $lt: { __type: "Date", iso: "2026-01-01T00:00:00.000Z" } } });
 });
+
+Deno.test("AddRelation of _User: the same answer whether the user exists, is hidden or is missing", async () => {
+  const { crud, db } = setup({
+    _User: [
+      { objectId: "u1", username: "ana", ACL: mine("u1") },
+      { objectId: "u2", username: "ben", ACL: { "*": { r: true }, u2: { w: true } } },
+    ],
+  });
+  // A public profile, a hidden one and an id nobody has: none of them is looked up, all are accepted, as in Parse.
+  for (const id of ["u2", "u1", "nobody"]) {
+    await crud.updateObject("Post", "p1", {
+      members: { __op: "AddRelation", objects: [ptr("_User", id)] },
+    }, ben);
+  }
+  assertEquals(
+    db.rows["_Join:members:Post"].map((r: Doc) => r.relatedId).sort(),
+    ["nobody", "u1", "u2"],
+  );
+  // Listing users stays master, so the relation reveals no profile; the master key still gets 101 for a missing id.
+  assertEquals(await code(crud.listClass("_User", {}, ben)), 119);
+  assertEquals(
+    await code(crud.updateObject("Post", "p1", {
+      members: { __op: "AddRelation", objects: [ptr("_User", "ghost")] },
+    }, { master: true })),
+    101,
+  );
+});

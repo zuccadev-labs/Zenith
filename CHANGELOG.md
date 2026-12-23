@@ -8,6 +8,94 @@
 
 ## Unreleased
 
+### Security
+
+- Class-level permissions: a `PUT /schemas` that changes the CLP of a class
+  still on the implicit default (every operation `{"*": true}`, which means
+  any signed-in user) now replaces that default instead of merging into it.
+  Before, restricting one operation (for example `get`) left the other write
+  rules behind as explicit public grants and opened anonymous creates and new
+  fields on the class. A CLP the operator set on purpose still merges.
+- Roles: a `_Role` whose name has spaces (`Content Editors`, as Parse allows)
+  now counts for its members. The role resolver accepted only letters,
+  digits, `_` and `-`, so `role:Content Editors` entries in ACLs and CLPs
+  never granted anything; it now uses the ACL guard's pattern. Roles are
+  still looked up by objectId, never by name.
+- SurrealDB adapter: a client's `$regex` is written as an escaped SurrealQL
+  regex literal (a bare `/` is escaped; a trailing backslash or a control
+  character is refused), so the pattern can no longer end the literal and add
+  conditions of its own. The shipped engine uses MongoDB or ScyllaDB; this
+  affects applications that compose the exported SurrealDB adapter as their
+  database.
+- Relations: adding `_User` objects to a Relation (`AddRelation`) no longer
+  looks the ids up for a client, as in Parse. Before, a signed-in caller could
+  tell from the answer whether a user id existed when its profile was
+  publicly readable; now the answer is the same for any id, and listing users
+  stays master. The master key still gets 101 for an id that does not exist.
+- App id: only the exact `GET /openapi.json` and `GET /swagger` routes may
+  omit `X-Parse-Application-Id`, and they no longer accept a wrong one. Before,
+  any path ending in `/openapi.json` or `/swagger` skipped the check.
+- Device authorization: unknown or expired user codes are also capped across
+  all users (100 per minute; past it, every lookup answers 429 until the
+  minute ends), not only per user, and `GET /device/verify` returns
+  `requestedFrom`, the address that asked for the code, so the approval page
+  can show it against device-code phishing.
+- Workspaces: accepting an invitation through the route also needs the
+  invited address to be verified (`_User.emailVerified: true`), as tenant
+  invitations already did. Before, signing up with someone else's address
+  was enough to match it.
+- Webhooks and Cloud Code Hooks: `ZENITH_WEBHOOKS_ALLOW_PRIVATE` is ignored
+  in production, with a warning, like `ZENITH_EGRESS_ALLOW_PRIVATE`. The new
+  `ZENITH_WEBHOOKS_ALLOW_HOSTS` opens internal receivers one by one, in
+  production too.
+- Webhooks: without `WEBHOOK_SECRETS_KEY`, production refuses to create an
+  endpoint or rotate its secret (error 143) instead of storing the secret in
+  plaintext. Development still stores it in plaintext, with a warning.
+- Logs: a webhook URL in the log loses its userinfo, query string and
+  fragment. The multi-app server's per-request line follows
+  `ZENITH_REQUEST_LOG` (`on`/`off`); without it, on in development and off
+  in production.
+- CLI: `zen` no longer sends the master key or an API key over plain
+  `http://` to a host that is not loopback; `--allow-insecure-http` or
+  `ZENITH_ALLOW_INSECURE_HTTP=1` in the environment (never from `.env`)
+  opts in. A non-loopback `ZENITH_SERVER_URL` from the current folder's
+  `.env` is refused unless the credential comes from that same `.env`, so
+  a cloned repository cannot point your exported keys at its own server.
+- CLI: `zen plugin keygen` creates the private key with mode 0600 (it was
+  written world-readable and then chmodded, ignoring failures), never
+  overwrites an existing one, and fails if the mode cannot be set.
+- CLI: `--api-key -` and `zen plugin sign --key=-` read the secret from
+  stdin; a value typed on the command line still works but warns that it
+  is visible in the shell history and the process list.
+- Session handoff: a session handed off from a cookie session (a short
+  access handle bound to a browser key) was a free-standing long-lived
+  session. It is now tied to the cookie session: it never expires later,
+  it ends when that session ends (logout, revocation, a reused cookie,
+  expiry), and the tie carries over to further handoffs. Handoffs from
+  token sessions stay independent.
+- LiveQuery: a session token sent together with an API key dropped the
+  key's scopes, so a key without `data:subscribe` could subscribe with a
+  user session. The key's scopes now still apply, as on REST; a device
+  key never carries a user session, and a tenant's key does not open
+  another tenant.
+- CLP `protectedFields` is now applied, as in Parse Server. It was stored
+  but no read used it, so fields an app migrated from Parse believed hidden
+  were returned. get, find, include, LiveQuery events, GraphQL, CSV export
+  and the answer to a write now leave out the fields protected from the
+  caller (the intersection of every key that applies: `*`,
+  `authenticated`, a user id, `role:<name>`, `tenant:<id>`, narrowed per
+  object by `userField:<field>`). A query by a caller other than the master
+  key may not filter, sort or `$select` by them (119), and `/schemas`
+  validates the list (107). The master key and a user's own `_User` row
+  are never filtered.
+- LiveQuery and app-scoped sessions (ADR-022): a session limited to a
+  micro-app may now subscribe, but only to the classes its app declares in
+  the new `Zen.Apps.define({ classes })` (exact names, never a server class,
+  one app per class); any other class answers 119. Before, LiveQuery refused
+  these sessions outright (209), so a micro-app's boards fell back to
+  polling. ACL, CLP and protected fields still apply to every event; media
+  rooms still refuse scoped sessions.
+
 ### Changed
 
 - Docs: release audit against the code. The site's home and the root READMEs

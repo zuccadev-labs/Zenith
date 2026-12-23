@@ -223,6 +223,61 @@ Deno.test("handoff: a code gives a new session for the same user; only hashes ar
   assertEquals((await f.verifySession(token))?.sub, "u1");
 });
 
+Deno.test("handoff: from a cookie session, the new session is tied to it and ends with it", async () => {
+  const { f, h, db, revoked, signIn } = setup();
+  const key = { alg: "mldsa65-ed25519", pub: "pub", kid: "kid" };
+  const origin = await signIn();
+  const grant = await f.bindCookie(origin, key, 300);
+  const redeem = async (token: string) => {
+    const { code, codeVerifier } = await issued(h, token);
+    return (await h.redeem({ code, codeVerifier }, "198.51.100.9")).sessionToken as string;
+  };
+  const child = await redeem(grant.sessionToken);
+  const rows = db.tables["_Session"];
+  const parentRow = rows.find((r) => r.cookieHash);
+  const childRow = rows.find((r) => r.createdWith.action === "handoff");
+  assertEquals(childRow?.parentSession, parentRow?.objectId);
+  assert(childRow!.expiresAt <= parentRow!.expiresAt, "never outlives the cookie session");
+  // A session handed off from the tied one is tied to the same cookie session.
+  const grandchild = await redeem(child);
+  const grandRow = db.tables["_Session"].find((r) =>
+    r.createdWith.action === "handoff" && r.objectId !== childRow!.objectId
+  );
+  assertEquals(grandRow?.parentSession, parentRow?.objectId);
+  assertEquals((await f.verifySession(child))?.sub, "u1");
+  assertEquals((await f.verifySession(grandchild))?.sub, "u1");
+
+  // Logging out of the cookie session ends both, cache included, and revokes their engine-auth tokens.
+  await f.logOutCookie(grant.secret);
+  assertEquals(await f.verifySession(child), null);
+  assertEquals(await f.verifySession(grandchild), null);
+  assertEquals(db.tables["_Session"].length, 0);
+  // engine-auth revoked the cookie session's tokens and both handed-off sessions' tokens.
+  assert(revoked.length >= 3);
+});
+
+Deno.test("handoff: a session tied to a cookie session ends however the parent ended", async () => {
+  const { f, h, db, signIn } = setup();
+  const origin = await signIn();
+  const grant = await f.bindCookie(origin, { alg: "mldsa65-ed25519", pub: "pub", kid: "kid" }, 300);
+  const { code, codeVerifier } = await issued(h, grant.sessionToken);
+  const child = (await h.redeem({ code, codeVerifier }, "198.51.100.9")).sessionToken as string;
+  // The parent's row disappears without the facade (another instance, an operator): the child is checked on use.
+  const parent = db.tables["_Session"].find((r) => r.cookieHash)!;
+  await db.crud.delete("_Session", parent.objectId);
+  assertEquals(await f.verifySession(child), null);
+  assertEquals(db.tables["_Session"].length, 0);
+});
+
+Deno.test("handoff: from a token session, the new session stays independent", async () => {
+  const { h, db, signIn } = setup();
+  const origin = await signIn();
+  const { code, codeVerifier } = await issued(h, origin);
+  await h.redeem({ code, codeVerifier }, "198.51.100.9");
+  const child = db.tables["_Session"].find((r) => r.createdWith.action === "handoff");
+  assertEquals(child?.parentSession, undefined);
+});
+
 Deno.test("handoff: the challenge is mandatory and S256 only", async () => {
   const { h, db, signIn } = setup();
   const origin = await signIn();
@@ -814,14 +869,28 @@ Deno.test("scopedSessionFunctions: exact names, none of a micro-app's; a bad lis
   MICRO_APPS.clear();
 });
 
-Deno.test("scoped handoff: LiveQuery answers a scoped session's connect with error 209 and closes 4001", async () => {
-  declareApps();
+Deno.test("scoped handoff: LiveQuery takes a scoped session only for its app's classes; media sockets refuse it", async () => {
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "memory", functions: "memory_", routes: ["/memory/"], classes: ["Board"] });
+  ZenApps.define({ id: "crm", functions: ["crm_list"], classes: ["Deal"] });
   const { f, h, signIn } = setup();
   const origin = await signIn();
   const { token } = await scopedSession(h, origin);
+  // Media rooms keep refusing it: no option, no caller.
+  assertEquals(
+    await sessionAuthenticator({ verifySession: (t: string) => f.verifySession(t) })(token),
+    null,
+  );
   const lq = createLiveQueryServer({
-    schema: { resolve: async (c) => ({ className: c }) },
-    authenticate: sessionAuthenticator({ verifySession: (t: string) => f.verifySession(t) }),
+    schema: {
+      resolve: async (c) => ({
+        className: c,
+        clp: { find: { "*": true }, get: { "*": true }, protectedFields: { "*": ["secret"] } },
+      }),
+    },
+    authenticate: sessionAuthenticator({ verifySession: (t: string) => f.verifySession(t) }, {
+      appSessions: true,
+    }),
     runTrigger: async () => ({ ran: false }),
     log: () => {},
   });
@@ -829,41 +898,65 @@ Deno.test("scoped handoff: LiveQuery answers a scoped session's connect with err
     lq.handleUpgrade(req, { appId: "app", clientIp: "203.0.113.9" } as any)
   );
   try {
-    // connect with the scoped session: the error frame, then the socket closes.
     const c = await wsClient(srv.url("/livequery"));
     c.send({ op: "connect", applicationId: "app", sessionToken: token });
-    const err = await c.next();
-    assertEquals(
-      [err.op, err.code, err.error, err.reconnect],
-      ["error", 209, "Invalid session token.", false],
-    );
-    assertEquals((await c.closed).code, 4001);
-
-    // connect without a session, then subscribe with the scoped one: the error names the request.
-    const d = await wsClient(srv.url("/livequery"));
-    d.send({ op: "connect", applicationId: "app" });
-    assertEquals((await d.next()).op, "connected");
-    d.send({
-      op: "subscribe",
-      requestId: 7,
-      query: { className: "Board", where: {} },
-      sessionToken: token,
+    assertEquals((await c.next()).op, "connected");
+    // Its app's class: subscribed, and events still go through ACL and protected fields.
+    c.send({ op: "subscribe", requestId: 1, query: { className: "Board", where: {} } });
+    assertEquals((await c.next()).op, "subscribed");
+    // Another app's class, a class no app owns and a server class: 119.
+    for (const [i, className] of [[2, "Deal"], [3, "Note"], [4, "_User"]] as const) {
+      c.send({ op: "subscribe", requestId: i, query: { className, where: {} } });
+      const err = await c.next();
+      assertEquals([err.op, err.requestId, err.code], ["error", i, 119], className);
+    }
+    await lq.publish("create", "Board", {
+      objectId: "b1",
+      title: "Sprint",
+      secret: "x",
+      ACL: { "*": { r: true } },
     });
-    const sub = await d.next();
-    assertEquals(
-      [sub.op, sub.requestId, sub.code, sub.error],
-      ["error", 7, 209, "Invalid session token."],
-    );
-    await d.close();
+    const ev = await c.next();
+    assertEquals([ev.op, ev.object.objectId, ev.object.title], ["create", "b1", "Sprint"]);
+    assertEquals(ev.object.secret, undefined, "protected fields still hidden");
+    await lq.publish("create", "Board", { objectId: "b2", ACL: { someoneElse: { r: true } } });
+    await lq.publish("create", "Board", { objectId: "b3", ACL: { "*": { r: true } } });
+    assertEquals((await c.next()).object.objectId, "b3", "b2's ACL hides it");
+    await c.close();
 
-    // The panel's full session subscribes as before.
+    // The panel's full session subscribes to any class as before.
     const e = await wsClient(srv.url("/livequery"));
     e.send({ op: "connect", applicationId: "app", sessionToken: origin });
     assertEquals((await e.next()).op, "connected");
+    e.send({ op: "subscribe", requestId: 1, query: { className: "Note", where: {} } });
+    assertEquals((await e.next()).op, "subscribed");
     await e.close();
   } finally {
     lq.closeAll();
     await srv.server.shutdown();
     MICRO_APPS.clear();
   }
+});
+
+Deno.test("micro-apps: classes are plain class names, never a server class, one app each", () => {
+  MICRO_APPS.clear();
+  ZenApps.define({ id: "memory", classes: ["Board", "Board"] });
+  assertEquals(ZenApps.get("memory")?.classes, ["Board"]);
+  for (const classes of [["_User"], [""], ["a b"], "Board"] as unknown[]) {
+    let threw = false;
+    try {
+      ZenApps.define({ id: "x", classes } as never);
+    } catch {
+      threw = true;
+    }
+    assert(threw, JSON.stringify(classes));
+  }
+  let clash = false;
+  try {
+    ZenApps.define({ id: "crm", classes: ["Board"] });
+  } catch {
+    clash = true;
+  }
+  assert(clash, "one class, one app");
+  MICRO_APPS.clear();
 });

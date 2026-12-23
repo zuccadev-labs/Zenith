@@ -97,8 +97,8 @@ await todo.save();
 Puedes mandar el ACL con `read` y `write`, como en Parse, o con las claves cortas `r` y `w`. Se guarda con las
 cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id,
 `role:<nombre>` o `tenant:<id>`, o un permiso que no es booleano) responde 400 con el código 123. El ACL acepta
-nombres de rol con espacios, como Parse (`role:Content Editors`), pero hoy un rol de `_Role` cuyo nombre lleva espacios
-no se resuelve para sus miembros: nombra los roles con letras, dígitos, `_` y `-`. `Zen.DB` lee el ACL como Parse Server: solo
+nombres de rol con espacios, como Parse (`role:Content Editors`), y un rol de `_Role` con ese nombre vale para sus
+miembros. `Zen.DB` lee el ACL como Parse Server: solo
 rechaza (123) lo que Parse rechaza o no se puede guardar (algo que no es un objeto, `*unresolved`, una clave vacía,
 que empieza por `$` o lleva un `.`), y un permiso que no es `true` no concede nada.
 
@@ -162,7 +162,8 @@ deja, la respuesta es 403 con el código 119.
   ([abajo](#lecturas-sin-sesión)).
 - Una clase declarada en Cloud Code con `Zen.Cloud.defineSchema` sin `clp` es solo de la master key
   ([Cloud Code](./07-cloud-code.md)).
-- `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
+- `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas; `protectedFields`, si lo mandas, se
+  sustituye entero ([Campos protegidos](#campos-protegidos)).
 - Con `addField: {}`, quien no es la master key solo guarda los campos declarados en el esquema: un campo nuevo es
   403 con el código 119, también al cambiar un objeto. Sin regla `addField`, el campo se guarda (como en Parse),
   pero no se añade al esquema.
@@ -171,6 +172,50 @@ deja, la respuesta es 403 con el código 119.
 Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissions`, el nombre de Parse, así que
 las herramientas de Parse cambian los permisos igual.
 :::
+
+### Campos protegidos
+
+`protectedFields` dentro del CLP oculta campos a quien no es la master key, como en Parse. Cada clave dice a quién
+se aplica y su lista, qué campos oculta:
+
+| Clave               | A quién se aplica                                                   |
+| ------------------- | ------------------------------------------------------------------- |
+| `*`                 | A todos, también sin sesión                                         |
+| `authenticated`     | A cualquier usuario con sesión                                      |
+| `<objectId>`        | A ese usuario                                                       |
+| `role:<nombre>`     | A los miembros de ese rol                                           |
+| `tenant:<id>`       | A los miembros de ese cliente                                       |
+| `userField:<campo>` | Al usuario al que apunta `<campo>` en cada objeto (puntero o lista) |
+
+```json
+"clp": {
+  "find": { "*": true },
+  "get": { "*": true },
+  "protectedFields": {
+    "*": ["email", "phone", "salary"],
+    "authenticated": ["email", "salary"],
+    "role:hr": ["email"],
+    "userField:manager": ["salary"]
+  }
+}
+```
+
+A cada usuario se le ocultan los campos que están en todas las listas que se le aplican. En el ejemplo, sin sesión
+no se ven `email`, `phone` ni `salary`; con sesión, solo `email` y `salary`; un miembro de `hr` ve todo menos
+`email`; el usuario al que apunta `manager` de un objeto ve en ese objeto todo menos `salary`. Una clave
+`userField:` solo puede ocultar menos, nunca más.
+
+- Se aplica a `get`, `find`, `include` (con los campos protegidos de la clase del objeto incluido), los eventos de
+  LiveQuery, GraphQL, la exportación CSV y la respuesta a crear o cambiar un objeto.
+- Una consulta que filtra (`where`, también dentro de `$or`), ordena (`order`) o recoge con `$select` un campo que
+  tiene oculto responde 403 con el código 119; una suscripción de LiveQuery, el error 119. Así no se adivina el
+  valor de un campo que no puede leer. Parse solo comprueba `where`; Zenith también el orden.
+- La master key lo ve todo, y un usuario siempre ve su propia fila de `_User`.
+- `objectId`, `createdAt`, `updatedAt` y `ACL` no se pueden proteger. `/schemas` rechaza con el código 107 una
+  clave que no es de la tabla, una lista que no es un array, un campo que la clase no tiene o un `userField:` que
+  no es un puntero a `_User` ni un array. Un campo que añades en el mismo `PUT` ya se puede proteger.
+- El Cloud Code (`Zen.DB`) lee como el servidor: ve los campos protegidos, igual que no le aplica el CLP. Parse sí
+  los aplica a las consultas de Cloud Code hechas con la sesión de un usuario.
 
 ### Lecturas sin sesión
 
@@ -188,7 +233,9 @@ Una petición sin sesión, sin API key y sin master key es anónima. Lo que pued
   operaciones a `*`, `addField` incluido) significaba «cualquier usuario con sesión» cuando `/classes` pedía una
   sesión, y lo sigue significando para escribir. Para dejar crear a peticiones anónimas, como un libro de visitas,
   fija un CLP distinto de ese con `create: {"*": true}`, por ejemplo con `addField: {}`. Al crear sin sesión hay
-  que mandar el ACL.
+  que mandar el ACL. Un `PUT /schemas` que cambia el CLP de una clase que sigue con ese por defecto lo sustituye
+  en lugar de mezclarse con él: restringir una operación (`get: {requiresAuthentication: true}`) no convierte las
+  demás en permisos públicos, y las que no nombras quedan sin regla (cualquiera con sesión).
 - Cuentan los mismos límites por dirección IP que para cualquier petición sin API key
   ([Límites de peticiones](#límites-de-peticiones)).
 
@@ -687,6 +734,10 @@ La excepción son los orígenes de `engineAuth.cookieSessions.origins`, que usan
 con su propio origen, `Access-Control-Allow-Credentials: true` y `Vary: Origin`. Las cabeceras `Zen-Session-Mode` y
 `Zen-Session-Proof` están en la lista de permitidas. Los demás orígenes siguen con `*`.
 
+Una sesión traspasada (handoff) desde una sesión por cookie queda atada a ella: no caduca después y termina cuando
+termina la sesión por cookie (cierre de sesión, revocación, cookie reutilizada o caducidad). Así un handle de acceso
+corto no se convierte en una sesión larga e independiente.
+
 Fuera de esa lista no hay un ajuste para limitar los orígenes: el `*` está fijo en el pipeline (`corsHeadersFor` y
 `createRequestHandler`, en `zenith-backend/src/core/pipeline.ts`). Si quieres aceptar solo tus webs, hazlo en el proxy de delante: que
 responda él a `OPTIONS` y sustituya `Access-Control-Allow-Origin` por el origen de la petición cuando está en tu lista
@@ -730,10 +781,11 @@ Para que `httpRequest` llegue a un servicio interno, nómbralo en `ZENITH_EGRESS
 `https:`, nunca link-local (`169.254.0.0/16`, `fe80::/10`). Un CIDR más ancho que /8 (IPv4) o /32 (IPv6) se ignora con
 un aviso, y vale para una IP escrita en la URL o para un nombre cuyas direcciones caen todas en él ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
 `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.
-`ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` relaja los hooks.
+Los webhooks y los hooks tienen su propia lista, `ZENITH_WEBHOOKS_ALLOW_HOSTS`, con las mismas reglas y válida en
+producción; `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` los relaja en desarrollo y en producción se ignora.
 
 Con un destino privado permitido, un nombre que el DNS no resuelve se trata distinto según quién lo pide. Los
-destinos que configura el operador (Prometheus, Loki, webhooks y hooks con `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1`) lo dejan
+destinos que configura el operador (Prometheus, Loki, webhooks y hooks con un destino privado permitido) lo dejan
 resolver a `fetch`: puede estar solo en `/etc/hosts` (`extra_hosts` de Docker, `hostAliases` de Kubernetes), que
 `Deno.resolveDns` no lee, y un fallo pasajero del DNS no debe impedir el arranque. `Zen.Cloud.httpRequest` lo
 rechaza. En los dos casos, una IP de metadatos o un nombre que el DNS resuelve a una no pasan.
