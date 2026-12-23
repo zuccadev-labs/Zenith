@@ -87,16 +87,20 @@ Deno.test({
       const [a] = await Promise.all([
         crud.createObject(
           "Patient",
-          { name: "A", ssn: "111", notes: { k: "secret-a" }, born },
+          { name: "A", ssn: "ssn-111-a", notes: { k: "secret-a" }, born },
           master,
         ),
-        crud.createObject("Patient", { name: "B", ssn: "222", notes: { k: "secret-b" } }, master),
+        crud.createObject(
+          "Patient",
+          { name: "B", ssn: "ssn-222-b", notes: { k: "secret-b" } },
+          master,
+        ),
       ]);
       assertEquals(await mdb.collection(TENANT_KEY_CLASS).countDocuments(), 1);
 
       const stored = await mdb.collection("Patient").find({}).toArray();
       const dump = JSON.stringify(stored);
-      for (const secret of ["111", "222", "secret-a", "1980-02-03"]) {
+      for (const secret of ["ssn-111-a", "ssn-222-b", "secret-a", "1980-02-03"]) {
         assert(!dump.includes(secret), secret);
       }
       assert(stored.every((d) => isEncrypted(d.ssn) && typeof d._bi_ssn === "string"));
@@ -107,12 +111,12 @@ Deno.test({
       );
 
       const got = await crud.getObject("Patient", a.objectId, {}, master);
-      assertEquals([got.ssn, got.notes, got.born], ["111", { k: "secret-a" }, born]);
+      assertEquals([got.ssn, got.notes, got.born], ["ssn-111-a", { k: "secret-a" }, born]);
       const find = async (where: Doc) =>
         (await crud.listClass("Patient", { where }, master)).results.map((r: Doc) => r.name).sort();
-      assertEquals(await find({ ssn: "222" }), ["B"]);
-      assertEquals(await find({ ssn: { $in: ["111", "222"] } }), ["A", "B"]);
-      assertEquals(await find({ ssn: { $ne: "111" } }), ["B"]);
+      assertEquals(await find({ ssn: "ssn-222-b" }), ["B"]);
+      assertEquals(await find({ ssn: { $in: ["ssn-111-a", "ssn-222-b"] } }), ["A", "B"]);
+      assertEquals(await find({ ssn: { $ne: "ssn-111-a" } }), ["B"]);
       assertEquals(await find({ born: { $exists: true } }), ["A"]);
       await assertRejects(() => find({ ssn: { $regex: "^1" } }), ZenithError, "encrypted");
       await crud.updateObject("Patient", a.objectId, { ssn: "333" }, master);
@@ -178,7 +182,7 @@ Deno.test({
         ),
       );
       assertEquals([...kids], [kid]);
-      assertEquals(await find({ ssn: "222" }), ["B"]);
+      assertEquals(await find({ ssn: "ssn-222-b" }), ["B"]);
     } finally {
       await mdb.dropDatabase().catch(() => {});
       await client.close();
