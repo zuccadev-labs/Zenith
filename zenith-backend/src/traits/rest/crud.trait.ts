@@ -62,6 +62,7 @@ import {
   installationWrite,
 } from "./installations.ts";
 import { isOwnProfile, ownProfileWrite, publicProfile, USER } from "./users-self.ts";
+import { checkProtectedQuery, hideProtectedFields } from "./protected-fields.ts";
 import { invalidateRoleCaches } from "../../security/roles.ts";
 import {
   deleteInTenant,
@@ -294,6 +295,19 @@ export const RestCrudTrait = createTraitDescriptor({
     };
 
     /**
+     * The CLP of `className` whose `protectedFields` apply to `caller` (protected-fields.ts); none for the master
+     * key. `def`: the schema classFor already resolved, when it did.
+     */
+    const clpFor = async (className: string, caller: Caller, def?: Doc | null) => {
+      if (caller.master) return null;
+      return ((def ?? await schema.resolve?.(className))?.clp ?? null) as Doc | null;
+    };
+
+    /** `row` as `caller` may see it: without the fields the class's `protectedFields` hide from it. */
+    const shown = (className: string, clp: Doc | null, caller: Caller, row: Doc) =>
+      clp ? hideProtectedFields(className, clp, caller, row) : row;
+
+    /**
      * Expands the `include`d pointers of `objs` that the caller may read; the others stay pointers. `includes` comes
      * from includeList: dotted paths (`post.author`) after their parents, so each level expands inside the objects
      * the previous one brought. A field may hold a pointer or an array of pointers. Each class passes its CLP `get`
@@ -331,8 +345,9 @@ export const RestCrudTrait = createTraitDescriptor({
         }
         const found = new Map<string, Doc>();
         for (const [className, ids] of wanted) {
+          let clp: Doc | null;
           try {
-            await classFor(className, "get", caller);
+            clp = await clpFor(className, caller, await classFor(className, "get", caller));
           } catch (_e) {
             continue; // not readable: its pointers stay
           }
@@ -351,7 +366,7 @@ export const RestCrudTrait = createTraitDescriptor({
               : rowReadable(className, r, caller);
             if (readable) {
               found.set(`${className}$${r.objectId}`, {
-                ...(self ? publicProfile(r) : r),
+                ...shown(className, clp, caller, self ? publicProfile(r) : r),
                 __type: "Object",
                 className,
               });
@@ -580,13 +595,23 @@ export const RestCrudTrait = createTraitDescriptor({
       sub: Doc,
       caller: Caller,
       budget: { left: number },
+      selectKey?: string,
     ): Promise<Doc[]> => {
       if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
         throw ZenithErrors.invalidQuery(`${op} needs a subquery { className, where }.`);
       }
       const className = sub.className;
-      await classFor(className, "find", caller);
+      const def = await classFor(className, "find", caller);
       const inner = caller.master ? (sub.where ?? {}) : clientWhere(sub.where);
+      // A subquery may not match on, or collect, a field the class protects from the caller.
+      checkProtectedQuery(
+        className,
+        await clpFor(className, caller, def),
+        caller,
+        inner,
+        undefined,
+        selectKey ? [selectKey] : [],
+      );
       const filter = readFilter(className, await resolveSubqueries(inner, caller, budget), caller);
       const rows: Doc[] = await db.find(className, filter, { limit: MAX_SUBQUERY_RESULTS + 1 });
       if (rows.length > MAX_SUBQUERY_RESULTS) {
@@ -616,7 +641,7 @@ export const RestCrudTrait = createTraitDescriptor({
       ) {
         throw ZenithErrors.invalidQuery(`${op} takes { query: { className, where }, key }.`);
       }
-      const rows = await subqueryRows(op, sel.query, caller, budget);
+      const rows = await subqueryRows(op, sel.query, caller, budget, sel.key);
       const path = sel.key.split(".");
       const values = new Map<string, unknown>();
       for (const row of rows) {
@@ -770,7 +795,7 @@ export const RestCrudTrait = createTraitDescriptor({
       if (!(cw && caller.master)) await checkRelations(relations, caller);
       const data = opsOnCreate(fields);
       if (!data.ACL && !caller.master) data.ACL = defaultAcl(caller);
-      return await insert(
+      const created = await insert(
         className,
         data,
         caller,
@@ -783,6 +808,7 @@ export const RestCrudTrait = createTraitDescriptor({
           ...chosenObjectId(body?.objectId, caller),
         },
       );
+      return shown(className, await clpFor(className, caller, def), caller, created);
     };
 
     /** Updates an object: a request's (`updateObject`) or Cloud Code's (`cloudUpdate`, with `cw`). */
@@ -897,7 +923,9 @@ export const RestCrudTrait = createTraitDescriptor({
       deps.traits["events"]?.emit?.(`${className}.updated`, updated);
       liveQuery("update", className, updated, original);
       deps.traits["federation"]?.replicate?.(className, "update", updated);
-      return className === USER && !caller.master ? publicProfile(updated) : updated;
+      if (className === USER && !caller.master) return publicProfile(updated);
+      // The answer to a write does not carry what the caller could not read back.
+      return shown(className, await clpFor(className, caller, def), caller, updated);
     };
 
     /** Deletes an object: a request's (`deleteObject`) or Cloud Code's (`cloudDelete`, with `cw`). */
@@ -940,10 +968,11 @@ export const RestCrudTrait = createTraitDescriptor({
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
         const wantCount = query.count === "1" || query.count === 1 || query.count === true;
-        await classFor(className, "find", caller);
+        const clp = await clpFor(className, caller, await classFor(className, "find", caller));
         if (wantCount) await classFor(className, "count", caller);
         const where = caller.master ? (query.where ?? {}) : clientWhere(query.where);
         const order = clientOrder(query.order);
+        checkProtectedQuery(className, clp, caller, where, order);
         const { limit, skip } = clientPaging(query.limit, query.skip);
         const includes = includeList(query.include);
         const keys = fieldList(query.keys ?? query.fields);
@@ -958,7 +987,8 @@ export const RestCrudTrait = createTraitDescriptor({
           : await db.find(className, filter, { limit, skip, order });
         results = results.filter((r) => rowReadable(className, r, caller)); // defence in depth
         await expandAll(results, includes, caller);
-        results = results.map((r) => forClient(project(r, keys)));
+        // Hidden before `keys` projects: a `userField:` needs its pointer even when `keys` leaves it out.
+        results = results.map((r) => forClient(project(shown(className, clp, caller, r), keys)));
         await signFiles(results, caller, ctx);
 
         const response: Doc = { results };
@@ -983,14 +1013,14 @@ export const RestCrudTrait = createTraitDescriptor({
       ) => {
         keyMayDo(ctx, "read", className);
         const caller = callerOf(ctx);
-        await classFor(className, "get", caller);
+        const clp = await clpFor(className, caller, await classFor(className, "get", caller));
         await cloud.runBeforeFind(className, { objectId, query, ...hooks(caller) });
         const read = await readFor(className, objectId, "r", caller, ctx);
         await expandAll([read], includeList(query.include), caller);
-        const obj = forClient(read);
+        const obj = forClient(shown(className, clp, caller, read));
         await cloud.runAfterFind(className, { object: obj, ...hooks(caller) });
-        const shown = className === USER && !caller.master ? publicProfile(obj) : obj;
-        const out = project(shown, fieldList(query.keys ?? query.fields));
+        const visible = className === USER && !caller.master ? publicProfile(obj) : obj;
+        const out = project(visible, fieldList(query.keys ?? query.fields));
         await signFiles([out], caller, ctx);
         return out;
       },
