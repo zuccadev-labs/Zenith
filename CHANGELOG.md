@@ -17,6 +17,12 @@
   `README.es.md`, and `README.es.md`'s links. The plugin-signature alert's text
   quotes the log line the loader really writes.
 
+- SDK (security): `Zenith.initialize()` refuses a master key in a browser page
+  (code 119), and `ZenithProvider` no longer takes a `masterKey` prop: it would
+  ship in the bundle, and the server only accepts it from loopback. A media room
+  no longer puts the session token in its WebSocket URL (it goes in the `join`
+  message only), so it stays out of proxy and server logs.
+
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
   minute after boot and then hourly, and the class gets indexes on `startedAt`
@@ -83,6 +89,30 @@
 - SDK (`zenith-client`): `ZenithE2EE.publishPostQuantumKey()` and
   `getPeerPostQuantumKeys()`, for the keys syncbin's `kem` and `sign` WASM
   produce. `getPeerKeys()` keeps returning only the keys WebCrypto imports.
+- SDK (`zenith-client`): the device flow. `requestDeviceCode()` and
+  `pollDeviceToken()` (honours `interval`, 5 s more on `slow_down`, stops with
+  `ZenithDeviceFlowError` on `access_denied`/`expired_token`, takes an
+  `AbortSignal`) on the device; `verifyDeviceCode()`, `approveDevice()`,
+  `denyDevice()`, `listDeviceKeys()` and `revokeDeviceKey()` on the signed-in
+  side. `Zenith.useDeviceKey()` (or `initialize({ deviceKey })`) sends a device
+  key as the API key instead of the session.
+- SDK: typed errors `ZenithReauthRequiredError` (code 210,
+  `reason: "reauth_required"`) and `ZenithDeviceKeyExpiredError` (code 212,
+  `reason: "device_key_expired"`), and `ZenithUser.withRecentAuth(action,
+  reauthenticate)`, which signs in again and retries once.
+- SDK: cookie sessions (`persist: "cookie"`). Sign-in sends
+  `Zen-Session-Mode: cookie` and the browser key; the access token stays in
+  memory only and is renewed before it expires with `POST /session/refresh` and
+  a `Zen-Session-Proof` (base64url, ctx `zenith-session-refresh-v1`). Tabs take
+  turns with a Web Lock and share the new token on a `BroadcastChannel`; a 409
+  race is retried, a 209 on a request renews once and retries.
+  `ZenithUser.logOut()` uses `POST /session/logout`. The signature comes from a
+  pluggable `ZenithSessionSigner` (`sessionSigner`, loadable with a dynamic
+  import); a ready one for `@zuccadev-labs/syncbin-sign` will ship as
+  `@zuccadev-labs/zenith-client/pq` once that package is on npm. The cookie
+  code is loaded only in this mode.
+- SDK: `ZenithAppConfig.get()` (`GET /config`) and `ZenithTenantInvitations`
+  (`list`, `accept`, `decline` on `/zen/tenant-invitations`).
 
 ### Added
 

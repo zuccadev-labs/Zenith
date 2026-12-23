@@ -121,3 +121,71 @@ export class ZenithMfaRequiredError extends ZenithError {
     Object.setPrototypeOf(this, ZenithMfaRequiredError.prototype);
   }
 }
+
+/**
+ * The step needs a recent sign-in: the session is older than the server's window (`engineAuth.reauthWindowSeconds`
+ * for the account routes, or what a Cloud Code function asked with `Zen.Auth.requireRecentAuth`). Sign in again
+ * (password, passkey or second factor) and retry with the new session; `ZenithUser.withRecentAuth` does both. Its
+ * `code` is 210 (`MFA_REQUIRED`) and `reason` is `"reauth_required"`, as the server sends them.
+ */
+export class ZenithReauthRequiredError extends ZenithError {
+  public readonly reason = "reauth_required" as const;
+
+  constructor(message: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.MFA_REQUIRED, message, data);
+    this.name = 'ZenithReauthRequiredError';
+    Object.setPrototypeOf(this, ZenithReauthRequiredError.prototype);
+  }
+}
+
+/**
+ * The device key (`dk_…`) sent with the request has expired (401, code 212, `reason: "device_key_expired"`): run the
+ * device flow again (`requestDeviceCode`, `pollDeviceToken`) and use the new key. A revoked or unknown key is a plain
+ * `ZenithError` with code 212 and no reason.
+ */
+export class ZenithDeviceKeyExpiredError extends ZenithError {
+  public readonly reason = "device_key_expired" as const;
+
+  constructor(message: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.UNAUTHORIZED, message, data);
+    this.name = 'ZenithDeviceKeyExpiredError';
+    Object.setPrototypeOf(this, ZenithDeviceKeyExpiredError.prototype);
+  }
+}
+
+/** The RFC 8628 answers of `POST /device/token` that end a device flow. */
+export type ZenithDeviceFlowErrorKind =
+  | "access_denied"
+  | "expired_token"
+  | "invalid_request"
+  | "unsupported_grant_type";
+
+/**
+ * `pollDeviceToken` stopped: the person denied the device or the key could not be issued (`access_denied`), the code
+ * is unknown, used or expired (`expired_token`: start again with `requestDeviceCode`), or the request was malformed.
+ * `code` is the server's Parse code (119, 101 or 142).
+ */
+export class ZenithDeviceFlowError extends ZenithError {
+  public readonly error: ZenithDeviceFlowErrorKind;
+
+  constructor(code: number, error: ZenithDeviceFlowErrorKind, message: string) {
+    super(code, message);
+    this.name = 'ZenithDeviceFlowError';
+    this.error = error;
+    Object.setPrototypeOf(this, ZenithDeviceFlowError.prototype);
+  }
+}
+
+/**
+ * The typed error for a server refusal: {@link ZenithReauthRequiredError} and {@link ZenithDeviceKeyExpiredError}
+ * where the answer says so, a plain {@link ZenithError} otherwise.
+ */
+export function errorFromAnswer(code: number, message: string, data?: Record<string, any>): ZenithError {
+  if (code === ZenithErrorCode.MFA_REQUIRED && data?.reason === "reauth_required") {
+    return new ZenithReauthRequiredError(message, data);
+  }
+  if (code === ZenithErrorCode.UNAUTHORIZED && data?.reason === "device_key_expired") {
+    return new ZenithDeviceKeyExpiredError(message, data);
+  }
+  return new ZenithError(code, message, data);
+}

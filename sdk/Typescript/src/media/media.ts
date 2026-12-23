@@ -36,9 +36,7 @@ export class ZenithMediaRoom {
     // Each part is encoded: a room id with "/", "?" or "#" must not reach another path or add parameters.
     let wsUrl = config.serverURL.replace(/^http/, "ws") + "/media/" + encodeURIComponent(this.roomId) +
       "?appId=" + encodeURIComponent(config.appId);
-    if (Zenith.sessionToken) {
-      wsUrl += "&sessionToken=" + encodeURIComponent(Zenith.sessionToken);
-    }
+    // The session goes only in the first message ("join"), never in the URL: URLs end up in proxy and server logs.
     
     return new Promise<void>((resolve, reject) => {
       this.ws = new WebSocket(wsUrl);

@@ -128,6 +128,30 @@ guarda siempre las dos en `metadata.device`:
 Zenith no aplica estas listas: las lee tu micro-app en `request.principal.metadata.device`. Una clave a la que le
 falte una lista vale para **nada** en ella, nunca para todo; `["*"]` vale para todo.
 
+## Con el SDK
+
+`@zuccadev-labs/zenith-client` envuelve las dos partes:
+
+```ts title="SDK"
+import { approveDevice, pollDeviceToken, requestDeviceCode, Zenith, ZenithUser } from "@zuccadev-labs/zenith-client";
+
+// El dispositivo
+const code = await requestDeviceCode({ app: "memory", name: "Portátil de Ana", platform: "linux" });
+const { apiKey } = await pollDeviceToken(code); // interval, +5 s con slow_down; para con access_denied o expired_token
+Zenith.useDeviceKey(apiKey); // Authorization: Bearer dk_live_…, sin la sesión
+
+// El panel, con la sesión de la persona
+await ZenithUser.withRecentAuth(
+  () => approveDevice({ userCode: "BCDF-GHJK", tenantId: "acme" }),
+  () => volverAEntrar(),
+);
+```
+
+`verifyDeviceCode`, `denyDevice`, `listDeviceKeys` y `revokeDeviceKey` llaman a las demás rutas. `pollDeviceToken`
+termina con `ZenithDeviceFlowError` (`error` es `access_denied` o `expired_token`). Una clave caducada lanza
+`ZenithDeviceKeyExpiredError` en cualquier petición, y un `reason: "reauth_required"` al aprobar lanza
+`ZenithReauthRequiredError`.
+
 ## Lo que ve tu Cloud Code
 
 Una petición con una clave de dispositivo llega con `request.principal`:

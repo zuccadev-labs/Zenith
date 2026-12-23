@@ -336,6 +336,27 @@ Qué comprueba Zenith en cada renovación:
 Solo los orígenes de la lista reciben CORS con credenciales: su propio origen en `Access-Control-Allow-Origin`, más
 `Access-Control-Allow-Credentials: true` y `Vary: Origin`. El resto sigue con `*` y sin credenciales.
 
+Con el SDK basta `persist: "cookie"` y un firmador de la clave del navegador. El SDK pide la sesión por cookie al
+iniciar sesión, guarda el token corto solo en memoria y lo renueva antes de `accessExpiresAt`. Las pestañas se turnan
+con un Web Lock y se pasan el token nuevo por un `BroadcastChannel`. Ante un 409 reintenta una vez; ante un 209 cierra
+la sesión en todas las pestañas. Tras recargar la página, la primera petición renueva el token desde la cookie.
+
+```ts title="SDK"
+Zenith.initialize({
+  appId: "miapp",
+  serverURL: "https://api.ejemplo.com",
+  persist: "cookie",
+  sessionSigner: () => import("./firmador.js").then((m) => m.firmador()), // se carga al primer uso
+});
+await ZenithUser.logIn("ana", "s3cret");
+await ZenithUser.logOut(); // POST /session/logout
+```
+
+El SDK no trae código de firma. El firmador cumple `ZenithSessionSigner`: `alg: "mldsa65-ed25519"`, `publicKey()` con
+`{pub, kid}`, `sign(mensaje, ctx)` y, si quiere, `rotate()` para usar una clave nueva en cada inicio de sesión. La
+implementación es `@zuccadev-labs/syncbin-sign`, que aún no está en npm. Cuando syncbin lo publique, el subpath
+`@zuccadev-labs/zenith-client/pq` traerá un firmador listo.
+
 :::note
 
 Los `jti` usados se recuerdan en la memoria del proceso. Con varias réplicas detrás de un balanceador, una prueba
@@ -952,6 +973,10 @@ inicio de sesión de la que la originó. Desvincular, listar, renombrar y borrar
 aprobar un dispositivo ([Claves de dispositivo](./23-claves-de-dispositivo.md)), y Cloud Code la aplica a sus propias
 funciones con `Zen.Auth.requireRecentAuth` ([Cloud Code](./07-cloud-code.md)).
 
+El SDK lanza esa respuesta como `ZenithReauthRequiredError`. `ZenithUser.withRecentAuth(acción, reentrar)` llama a
+`reentrar` (vuelve a iniciar sesión) y repite la acción una vez. Vale también para las funciones de Cloud Code que
+llaman a `Zen.Auth.requireRecentAuth`.
+
 Con los correos de cuenta encendidos (`configureAccount`, los de recuperar la contraseña), cada vínculo nuevo y cada
 llave registrada mandan un aviso al correo de la cuenta («Nueva forma de entrar en tu cuenta»). Si el correo falla,
 queda en el log y la petición sigue.
@@ -1264,6 +1289,8 @@ así que las pruebas que no tocan sesiones no la necesitan.
 
 - La sesión por cookie con engine-auth 0.4.0 real: las pruebas usan un `signatures` falso. La firma compuesta de
   verdad, con la pieza `sign` y un navegador, todavía no la he probado de punta a punta.
+- La sesión por cookie del SDK en un navegador real: sus pruebas usan un `fetch`, un firmador y un `location` falsos
+  en Node. Ni el Web Lock entre pestañas ni la cookie `__Host-` los he visto en un navegador.
 - El inicio de sesión con proveedores reales (Google, Apple, GitHub): las pruebas de integración usan engine-auth
   0.3.1 real con un proveedor OpenID Connect local (su JWKS y sus ID tokens firmados por la prueba, por `http` en
   loopback) y un `oauth2` local que imita el canje del código, el perfil y los correos de GitHub. El `code_verifier`

@@ -32,6 +32,81 @@ const open = await new ZenithQuery("Todo").equalTo("done", false).limit(10).find
 
 React: `import { ZenithProvider, useZenithUser, useZenithQuery } from "@zuccadev-labs/zenith-client/react";`
 
+### Sesión por cookie (`persist: "cookie"`)
+
+Con un servidor que tiene `engineAuth.cookieSessions`, la sesión larga vive en una cookie `HttpOnly` que ningún script
+lee, y la página solo guarda en memoria un token corto (5 minutos por defecto). El SDK lo pide al iniciar sesión con la
+cabecera `Zen-Session-Mode: cookie` y lo renueva solo antes de que caduque (`POST /session/refresh`). Cada renovación
+lleva en `Zen-Session-Proof` una prueba firmada con una clave del navegador. Las pestañas se turnan con un Web Lock y
+comparten el token nuevo por un `BroadcastChannel`, así que una renovación sirve a todas.
+
+```ts
+Zenith.initialize({
+  appId: "myapp",
+  serverURL: "https://api.example.com",
+  persist: "cookie",
+  sessionSigner: () => import("./mi-firmador.js").then((m) => m.firmador()), // se carga al primer uso
+});
+await ZenithUser.logIn("ana", "s3cret");  // el token corto queda en memoria; la cookie, en el navegador
+await Zenith.refreshSession();            // renovar ya (el SDK también lo hace solo)
+await ZenithUser.logOut();                // POST /session/logout: cierra la sesión y borra la cookie
+```
+
+La firma es la compuesta ML-DSA-65 + Ed25519 (`mldsa65-ed25519`, contexto `zenith-session-refresh-v1`, base64url sin
+relleno). El SDK no trae código de firma: recibe un `ZenithSessionSigner` (`alg`, `publicKey()` con `{pub, kid}`,
+`sign(mensaje, ctx)` y, si quiere, `rotate()`). La implementación es `@zuccadev-labs/syncbin-sign`, que aún no está en
+npm. Cuando syncbin lo publique, llegará el subpath `@zuccadev-labs/zenith-client/pq` con un firmador listo. Solo
+funciona en una página de navegador de un origen listado en `engineAuth.cookieSessions.origins`. Después de recargar,
+la primera petición renueva el token desde la cookie. `Zenith.setPersistence()` no se aplica en este modo.
+
+### Inicio de sesión reciente
+
+Algunos pasos piden haber entrado hace poco: añadir una passkey o un proveedor, aprobar un dispositivo, o una función
+de Cloud Code que llama a `Zen.Auth.requireRecentAuth`. El servidor responde con el código 210 y
+`reason: "reauth_required"`, que el SDK lanza como `ZenithReauthRequiredError`. `withRecentAuth` vuelve a pedir el
+inicio de sesión y repite la llamada una vez:
+
+```ts
+await ZenithUser.withRecentAuth(
+  () => ZenithCloud.run("approveProdRun", { runId }),
+  () => pedirContraseñaYEntrar(), // vuelve a iniciar sesión (contraseña, passkey o segundo factor)
+);
+```
+
+### Claves de dispositivo (RFC 8628)
+
+Una CLI, un portátil o un móvil consigue una clave propia (`dk_live_…`) que una persona aprueba en una página con
+sesión. El dispositivo nunca ve su contraseña ni su sesión:
+
+```ts
+// En el dispositivo
+const code = await requestDeviceCode({ app: "memory", name: "Portátil de Ana", platform: "linux" });
+console.log(`Abre ${code.verification_uri} y escribe ${code.user_code}`);
+const { apiKey } = await pollDeviceToken(code); // respeta interval, +5 s con slow_down; sale una sola vez
+Zenith.useDeviceKey(apiKey);                    // va como API key, en lugar de la sesión
+
+// En la página de aprobación, con la sesión de la persona
+await verifyDeviceCode(userCode);                               // {app, name, platform, createdAt, expiresAt}
+await ZenithUser.withRecentAuth(() => approveDevice({ userCode, tenantId: "acme" }), reentrar);
+await denyDevice(userCode);
+await listDeviceKeys();                                         // GET /account/device-keys
+await revokeDeviceKey(keyId);
+```
+
+`pollDeviceToken` para con un `ZenithDeviceFlowError` cuando la persona lo rechaza (`access_denied`) o el código
+caduca (`expired_token`). Admite un `AbortSignal`. Una clave caducada responde a cualquier petición con un
+`ZenithDeviceKeyExpiredError` (401, código 212, `reason: "device_key_expired"`), que es la señal para repetir el flujo.
+Guarda la clave en el almacén de secretos del dispositivo, nunca en una web.
+
+### Parámetros de la app e invitaciones a clientes
+
+```ts
+await ZenithAppConfig.get();                  // GET /config: los parámetros de la app (Parse Config)
+await ZenithTenantInvitations.list();         // las invitaciones a tu correo verificado
+await ZenithTenantInvitations.accept(invitationId);
+await ZenithTenantInvitations.decline(invitationId);
+```
+
 ### Clientes (tenants)
 
 Con la pieza `multiTenant`, un usuario elige cliente con `Zen-Tenant-Id` y el servidor comprueba que es miembro. El
@@ -91,7 +166,8 @@ puede meter tu web en su propia cuenta (login CSRF).
   `verifyEmail(email, token)`. `ZenithUser.linkWith(provider, authData)` vincula un proveedor (`PUT /users/<id>` con
   `authData`) y pide un inicio de sesión reciente: una sesión más antigua recibe el código 210 con
   `reason: "reauth_required"`.
-- **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
+- **Master key:** nunca en un navegador. `Zenith.initialize()` la rechaza en una página (código 119) y
+  `ZenithProvider` no la acepta. El servidor solo la acepta desde localhost.
 - **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
   (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con
   `functions:invoke`; un requisito de roles (`requireAnyUserRoles`, `requireAllUserRoles`) la abre a los usuarios

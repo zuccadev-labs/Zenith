@@ -2,6 +2,8 @@ import type { ZenithConfig, ZenithContext } from "../types/ZenithConfig.js";
 import { ZenithStorage, type ZenithPersistence } from "./StorageController.js";
 import { ZenithCloud } from "../objects/ZenithCloud.js";
 import { ZenithFile } from "../objects/ZenithFile.js";
+import { ZenithError, ZenithErrorCode } from "./ZenithError.js";
+import type { CookieSession } from "../auth/cookieSession.js";
 
 /**
  * @class ZenithAIWrapper
@@ -38,9 +40,14 @@ class ZenithWeb3Wrapper {
 /**
  * EN: Why the session changed. "signin" and "signout": this tab. "invalid": the server answered 209 (revoked, expired or
  * deleted), so the SDK dropped it. "expired": its `expiresAt` passed. "remote": another tab of the same app signed
- * in or out; read `Zenith.sessionToken` again.
+ * in or out; read `Zenith.sessionToken` again. "refresh": a cookie session renewed its access token (same user).
  */
-export type ZenithSessionChange = "signin" | "signout" | "invalid" | "expired" | "remote";
+export type ZenithSessionChange = "signin" | "signout" | "invalid" | "expired" | "remote" | "refresh";
+
+/** A browser page: a master key there would ship in the bundle. */
+function inBrowser(): boolean {
+  return typeof window !== "undefined" && typeof document !== "undefined";
+}
 export type ZenithSessionListener = (reason: ZenithSessionChange) => void;
 
 const ZenithAI = new ZenithAIWrapper();
@@ -52,6 +59,8 @@ class ZenithCore {
   private listeners = new Set<ZenithSessionListener>();
   private channel: BroadcastChannel | null = null;
   private onStorage: ((e: StorageEvent) => void) | null = null;
+  private cookieMode = false;
+  private cookieP: Promise<CookieSession> | null = null;
 
   // Namespaces (DX Parity)
   public Cloud = ZenithCloud;
@@ -66,12 +75,30 @@ class ZenithCore {
    * @param config The server configuration
    */
   public initialize(config: ZenithConfig) {
+    if (config.masterKey && inBrowser()) {
+      throw new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        "The master key cannot be used in a browser: anyone can read it from the bundle. Use it only in server-side scripts.",
+      );
+    }
     // Strip trailing slash from server URL
     if (config.serverURL.endsWith('/')) {
       config.serverURL = config.serverURL.slice(0, -1);
     }
     this.config = config;
-    if (config.persist && ZenithStorage.persistence !== "custom") ZenithStorage.usePersistence(config.persist);
+    this.cookieMode = config.persist === "cookie";
+    this.cookieP = null;
+    if (config.persist && ZenithStorage.persistence !== "custom") {
+      // A cookie session keeps only non-secret data (the cached user, a marker) in localStorage.
+      ZenithStorage.usePersistence(config.persist === "cookie" ? "local" : config.persist);
+    }
+
+    if (this.cookieMode) {
+      // The access token lives in memory only; a token left by an earlier "local" session is removed.
+      void ZenithStorage.removeItem(this.tokenKey()).catch(() => {});
+      this.listenToOtherTabs();
+      return;
+    }
 
     // Read Web Storage synchronously so the first render already has the token; any other storage loads in the
     // background (the proper way is ZenithUser.currentAsync()).
@@ -110,6 +137,12 @@ class ZenithCore {
    * choice before or after signing in. "local" keeps it between visits; "session", in this tab until it closes.
    */
   public async setPersistence(mode: ZenithPersistence): Promise<void> {
+    if (this.cookieMode) {
+      throw new ZenithError(
+        ZenithErrorCode.OPERATION_FORBIDDEN,
+        'A cookie session keeps its token in memory only: setPersistence() does not apply with persist: "cookie".',
+      );
+    }
     if (ZenithStorage.persistence === mode) return;
     const token = this.config ? await ZenithStorage.getItem(this.tokenKey()) : null;
     const user = this.config ? await ZenithStorage.getItem(this.userKey()) : null;
@@ -125,8 +158,61 @@ class ZenithCore {
   }
 
   /** EN: The storage the session is kept in. */
-  public get persistence(): ZenithPersistence | "custom" {
-    return ZenithStorage.persistence;
+  public get persistence(): ZenithPersistence | "custom" | "cookie" {
+    return this.cookieMode ? "cookie" : ZenithStorage.persistence;
+  }
+
+  /** EN: Whether the session is a cookie session (`persist: "cookie"`). */
+  public get usesCookieSession(): boolean {
+    return this.cookieMode;
+  }
+
+  /** EN: The cookie session machinery, loaded on first use (only with `persist: "cookie"`). */
+  public cookieSession(): Promise<CookieSession> {
+    if (!this.cookieP) {
+      this.cookieP = import("../auth/cookieSession.js").then((m) => new m.CookieSession());
+      this.cookieP.catch(() => (this.cookieP = null));
+    }
+    return this.cookieP;
+  }
+
+  /**
+   * EN: With `persist: "cookie"`: renews the access token now (`POST /session/refresh`), one tab at a time. Resolves
+   * true when this tab holds a fresh token. The SDK also renews on its own before the token expires and before a
+   * request that would carry an expired one.
+   */
+  public async refreshSession(): Promise<boolean> {
+    if (!this.cookieMode) return false;
+    return await (await this.cookieSession()).refresh(true);
+  }
+
+  /**
+   * EN: The token the next request should carry: with a cookie session, renewed first when it is missing or about to
+   * expire (after a reload, say). Otherwise the stored one.
+   */
+  public async ensureSession(): Promise<string | undefined> {
+    if (!this.cookieMode) return this.ctx.sessionToken;
+    return await (await this.cookieSession()).ensure();
+  }
+
+  /** EN: Internal: a renewed access token (memory only), from this tab's renewal or another tab's. */
+  public adoptAccessToken(token: string, reason: "refresh" | "remote"): void {
+    this.ctx.sessionToken = token;
+    this.emit(reason === "remote" ? "refresh" : reason);
+  }
+
+  /**
+   * EN: Sends `key` (a device key, `dk_live_…`) as the API key of every request instead of the session; `null` sends
+   * none and `undefined` goes back to `initialize({ deviceKey })`.
+   */
+  public useDeviceKey(key: string | null | undefined): void {
+    this.ctx.deviceKey = key;
+  }
+
+  /** EN: The device key the next requests carry, if any. */
+  public get deviceKey(): string | undefined {
+    if (this.ctx.deviceKey === null) return undefined;
+    return this.ctx.deviceKey ?? this.config?.deviceKey;
   }
 
   /**
@@ -136,6 +222,7 @@ class ZenithCore {
    */
   public async endSession(reason: "invalid" | "expired" | "signout" = "invalid"): Promise<void> {
     this.ctx.sessionToken = undefined;
+    if (this.cookieP) (await this.cookieP.catch(() => null))?.forget();
     if (this.config) {
       await ZenithStorage.removeItem(this.tokenKey());
       await ZenithStorage.removeItem(this.userKey());
@@ -155,7 +242,7 @@ class ZenithCore {
       const channel = new BroadcastChannel(`Zenith/${appId}/session`);
       // Node and Deno: do not keep the process alive for this channel.
       (channel as unknown as { unref?: () => void }).unref?.();
-      channel.onmessage = () => void this.reloadFromStorage();
+      channel.onmessage = (e: MessageEvent<{ kind?: string }>) => void this.reloadFromStorage(e.data?.kind);
       this.channel = channel;
     } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       this.onStorage = (e: StorageEvent) => {
@@ -165,7 +252,16 @@ class ZenithCore {
     }
   }
 
-  private async reloadFromStorage(): Promise<void> {
+  private async reloadFromStorage(kind?: string): Promise<void> {
+    if (this.cookieMode) {
+      // The token never touches storage: a new one arrives on the cookie session's channel; a sign-out drops it.
+      if (kind === "signout") {
+        this.ctx.sessionToken = undefined;
+        if (this.cookieP) (await this.cookieP.catch(() => null))?.forget();
+      }
+      this.emit("remote");
+      return;
+    }
     try {
       this.ctx.sessionToken = (await ZenithStorage.getItem(this.tokenKey())) ?? undefined;
     } catch {
@@ -207,7 +303,9 @@ class ZenithCore {
   public async setSessionTokenAsync(token: string | undefined): Promise<void> {
     const changed = token !== this.ctx.sessionToken;
     this.ctx.sessionToken = token;
-    if (this.config) {
+    if (this.config && this.cookieMode) {
+      // Memory only.
+    } else if (this.config) {
       if (token) {
         await ZenithStorage.setItem(this.tokenKey(), token);
       } else {

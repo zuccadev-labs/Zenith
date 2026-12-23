@@ -1,7 +1,12 @@
 import { Zenith } from "../core/Zenith.js";
 import { RESTController } from "../rest/RESTController.js";
 import { ZenithObject } from "./ZenithObject.js";
-import { ZenithError, ZenithErrorCode, ZenithMfaRequiredError } from "../core/ZenithError.js";
+import {
+  ZenithError,
+  ZenithErrorCode,
+  ZenithMfaRequiredError,
+  ZenithReauthRequiredError,
+} from "../core/ZenithError.js";
 import { validateUsername } from "../core/username.js";
 
 /** The second factor of a step that needs one: the authenticator's `code` or a `recoveryCode`. */
@@ -431,7 +436,10 @@ export class ZenithUser extends ZenithObject {
     if (ZenithUser._currentUser) return ZenithUser._currentUser;
 
     const { ZenithStorage } = await import('../core/StorageController.js');
-    const token = Zenith.sessionToken ?? (await ZenithStorage.getItem(Zenith.tokenKey())) ?? undefined;
+    // A cookie session has no stored token: after a reload it renews one from its cookie.
+    const token = Zenith.usesCookieSession
+      ? await Zenith.ensureSession()
+      : Zenith.sessionToken ?? (await ZenithStorage.getItem(Zenith.tokenKey())) ?? undefined;
     const stored = await ZenithStorage.getItem(Zenith.userKey());
     if (!stored) return null;
     if (!token) {
@@ -513,12 +521,39 @@ export class ZenithUser extends ZenithObject {
    */
   public static async logOut(): Promise<void> {
     try {
-      if (Zenith.sessionToken) await RESTController.request("POST", "/logout");
+      // A cookie session ends with its cookie (POST /session/logout), which also removes it.
+      if (Zenith.usesCookieSession) await (await Zenith.cookieSession()).logOut();
+      else if (Zenith.sessionToken) await RESTController.request("POST", "/logout");
     } catch(e) {
       // Ignore network errors on logout
     } finally {
       ZenithUser._currentUser = null;
       await Zenith.endSession("signout");
+    }
+  }
+
+  /**
+   * Runs `action`; if the server answers that it needs a recent sign-in ({@link ZenithReauthRequiredError}: code 210,
+   * `reason: "reauth_required"`, from an account route or a Cloud Code function that calls
+   * `Zen.Auth.requireRecentAuth`), calls `reauthenticate` (sign the user in again: password, passkey or second
+   * factor) and runs `action` once more with the new session. Any other error, or a second refusal, is thrown.
+   *
+   * @example
+   * await ZenithUser.withRecentAuth(
+   *   () => ZenithCloud.run("approveProdRun", { runId }),
+   *   () => askPasswordAndLogIn(),
+   * );
+   */
+  public static async withRecentAuth<T>(
+    action: () => Promise<T>,
+    reauthenticate: (error: ZenithReauthRequiredError) => Promise<unknown>,
+  ): Promise<T> {
+    try {
+      return await action();
+    } catch (e) {
+      if (!(e instanceof ZenithReauthRequiredError)) throw e;
+      await reauthenticate(e);
+      return await action();
     }
   }
 

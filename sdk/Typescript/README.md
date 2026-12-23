@@ -42,10 +42,84 @@ every tab, tabs tell each other over a `BroadcastChannel`, and `ZenithUser.curre
 await Zenith.setPersistence(keepSignedIn ? "local" : "session");
 await ZenithUser.logIn("alice", "s3cret");
 const { expiresAt } = (await ZenithUser.currentSession()) ?? {};
-Zenith.onSessionChange((reason) => {/* signin | signout | invalid | expired | remote */});
+Zenith.onSessionChange((reason) => {/* signin | signout | invalid | expired | remote | refresh */});
 ```
 
 In React, `useZenithUser()` returns `{ user, loading, expiresAt, logOut, setUser }` and signs out when it expires.
+
+### Cookie session (`persist: "cookie"`)
+
+With a server that has `engineAuth.cookieSessions`, the long-lived session lives in an `HttpOnly` cookie no script can
+read, and the page keeps only a short access token in memory (5 minutes by default). The SDK asks for it at sign-in with
+`Zen-Session-Mode: cookie` and renews it before it expires (`POST /session/refresh`), each renewal carrying a proof
+signed by a browser key in `Zen-Session-Proof`. Tabs take turns with a Web Lock and share the new token on a
+`BroadcastChannel`, so one renewal serves them all.
+
+```ts
+Zenith.initialize({
+  appId: "myapp",
+  serverURL: "https://api.example.com",
+  persist: "cookie",
+  sessionSigner: () => import("./my-signer.js").then((m) => m.signer()), // loaded on first use
+});
+await ZenithUser.logIn("ana", "s3cret");  // short token in memory, cookie in the browser
+await Zenith.refreshSession();            // renew now (the SDK also does it on its own)
+await ZenithUser.logOut();                // POST /session/logout: ends the session and removes the cookie
+```
+
+The signature is the composite ML-DSA-65 + Ed25519 (`mldsa65-ed25519`, context `zenith-session-refresh-v1`, base64url
+without padding). The SDK carries no signature code: it takes a `ZenithSessionSigner` (`alg`, `publicKey()` returning
+`{pub, kid}`, `sign(message, ctx)`, optionally `rotate()`). The implementation is `@zuccadev-labs/syncbin-sign`, not
+on npm yet; when syncbin publishes it, a `@zuccadev-labs/zenith-client/pq` subpath will ship a ready signer. Browser
+pages only, from an origin listed in `engineAuth.cookieSessions.origins`. After a reload the first request renews the
+token from the cookie. `Zenith.setPersistence()` does not apply in this mode.
+
+### Recent sign-in
+
+Some steps need a recent sign-in (adding a passkey or a provider, approving a device, a Cloud Code function that calls
+`Zen.Auth.requireRecentAuth`): the server answers code 210 with `reason: "reauth_required"`, thrown as
+`ZenithReauthRequiredError`. `withRecentAuth` signs in again and retries once:
+
+```ts
+await ZenithUser.withRecentAuth(
+  () => ZenithCloud.run("approveProdRun", { runId }),
+  () => askPasswordAndLogIn(), // sign in again (password, passkey or second factor)
+);
+```
+
+### Device keys (RFC 8628)
+
+A CLI, a laptop or a phone gets a key of its own (`dk_live_…`) that a person approves in a signed-in page; the device
+never sees their password or session:
+
+```ts
+// On the device
+const code = await requestDeviceCode({ app: "memory", name: "Ana's laptop", platform: "linux" });
+console.log(`Open ${code.verification_uri} and enter ${code.user_code}`);
+const { apiKey } = await pollDeviceToken(code); // honours interval, +5 s on slow_down; returned once
+Zenith.useDeviceKey(apiKey);                    // sent as the API key instead of the session
+
+// On the approval page, with the person's session
+await verifyDeviceCode(userCode);                               // {app, name, platform, createdAt, expiresAt}
+await ZenithUser.withRecentAuth(() => approveDevice({ userCode, tenantId: "acme" }), signInAgain);
+await denyDevice(userCode);
+await listDeviceKeys();                                         // GET /account/device-keys
+await revokeDeviceKey(keyId);
+```
+
+`pollDeviceToken` stops with `ZenithDeviceFlowError` when the person denies it (`access_denied`) or the code expires
+(`expired_token`), and takes an `AbortSignal`. An expired key makes any request throw `ZenithDeviceKeyExpiredError`
+(401, code 212, `reason: "device_key_expired"`): run the flow again. Keep the key in the device's secret store, never in
+a web page.
+
+### App parameters and customer invitations
+
+```ts
+await ZenithAppConfig.get();                  // GET /config: the app's parameters (Parse Config)
+await ZenithTenantInvitations.list();         // invitations to your verified e-mail
+await ZenithTenantInvitations.accept(invitationId);
+await ZenithTenantInvitations.decline(invitationId);
+```
 
 ### Customers (tenants)
 
@@ -105,7 +179,8 @@ your web into their own account (login CSRF).
   code `COMMAND_UNAVAILABLE` (108) and sends nothing; call `verifyEmail(email, token)`.
   `ZenithUser.linkWith(provider, authData)` links a provider (`PUT /users/<id>` with `authData`) and needs a
   recent sign-in: an older session gets code 210 with `reason: "reauth_required"`.
-- **Master key:** never in a browser. The server accepts it only from localhost.
+- **Master key:** never in a browser. `Zenith.initialize()` refuses it in a page (code 119) and `ZenithProvider` does
+  not take it. The server accepts it only from localhost.
 - **Cloud functions** (`ZenithCloud.run`): a function is master-only unless its validator opens it
   (ADR-013). `{ requireUser: true }` opens it to signed-in users and to API keys with
   `functions:invoke`; a role requirement (`requireAnyUserRoles`, `requireAllUserRoles`) opens it to
