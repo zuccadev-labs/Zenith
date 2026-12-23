@@ -6,7 +6,9 @@
  *     not byte for byte the one `zen generate docs` would write today, or OPTIONAL_FEATURES of the CLI is
  *     not the list of pieces that are off by default;
  *   - an engine error code is not in docs/users/18-errores.md, or the access breakdown of
- *     docs/users/17-referencia-rapida.md is not the real one;
+ *     docs/users/17-referencia-rapida.md (or the `master` count of README.md and README.es.md) is not the real one;
+ *   - the stats of the site's home page (site/zudocs.config.json) give a route or feature count that is not the
+ *     real one;
  *   - a current document gives a route count ("241 rutas") that is not the real one;
  *   - a `zen` command is not in the CLI reference (docs/users/19-cli-zen.md), or the reference lists one that
  *     does not exist;
@@ -57,6 +59,7 @@ const fail = (msg: string) => errors.push(msg);
 const allDocs = walk("docs");
 const current = [
   "README.md",
+  "README.es.md",
   "AGENTS.md",
   "zenith-backend/README.md",
   "zenith-cli/README.md",
@@ -199,6 +202,39 @@ for (const [f, t] of Object.entries(text)) {
     fail(
       `${doc}: dice ${m[1]}/${m[2]}/${m[3]} (master/user/public); son ${count.master}/${count.user}/${count.public}`,
     );
+  }
+}
+
+// 2c. The `master` count the root READMEs give ("115 of the 304 routes are `master`").
+{
+  const master = Object.values(
+    (generateProjectOpenApi({ appId: "miapp" }) as {
+      paths: Record<string, Record<string, { security?: Record<string, unknown>[] }>>;
+    }).paths,
+  ).flatMap((ops) => Object.values(ops))
+    .filter((op) => (op.security ?? []).some((s) => "masterKey" in s)).length;
+  for (const doc of ["README.md", "README.es.md"]) {
+    const m = text[doc]?.match(/(\d+) (?:of the|de las) (\d+) (?:routes are|rutas son) `master`/);
+    if (!m) fail(`${doc}: falta la frase "N of the N routes are \`master\`" (o "N de las N rutas son")`);
+    else if (+m[1] !== master || +m[2] !== live.size) {
+      fail(`${doc}: dice ${m[1]} de ${m[2]} rutas \`master\`; son ${master} de ${live.size}`);
+    }
+  }
+}
+
+// 2d. The stats of the site's home page: documented routes (every piece on) and features of the catalog.
+{
+  const site = JSON.parse(read("site/zudocs.config.json")) as {
+    home?: { sections?: { type: string; items: { value?: string; label?: string }[] }[] };
+  };
+  const stats = (site.home?.sections ?? []).filter((s) => s.type === "stats").flatMap((s) => s.items);
+  const expected: [RegExp, number][] = [[/^rutas documentadas$/, liveAll.size], [/^piezas\b/, FEATURE_CATALOG.length]];
+  for (const [label, n] of expected) {
+    const item = stats.find((i) => label.test(i.label ?? ""));
+    if (!item) fail(`site/zudocs.config.json: la portada no tiene la cifra ${label}`);
+    else if (Number(item.value) !== n) {
+      fail(`site/zudocs.config.json: la portada dice ${item.value} ${item.label}; son ${n}`);
+    }
   }
 }
 

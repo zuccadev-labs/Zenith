@@ -2,13 +2,16 @@
 
 [English](./README.md) | **Español**
 
+[![GitHub stars](https://img.shields.io/github/stars/zuccadev-labs/Zenith?style=social)](https://github.com/zuccadev-labs/Zenith/stargazers)
+
 Backend como servicio (BaaS) para Deno, compatible con los SDK de Parse Server y construido sobre
 [barrits](https://jsr.io/@zuccadev-labs/barrits): cada capacidad del motor es un trait que se enciende o se apaga en
 la configuración del proyecto.
 
 Los paquetes están publicados desde el 2026-11-19: el motor y el CLI en JSR, y el SDK de cliente y `create-zenith`
 en npm. Las versiones están en [Publicación](docs/package/README.md). La documentación, en español, está publicada
-en https://zuccadev-labs.github.io/Zenith/ y su fuente en `docs/`.
+en https://zuccadev-labs.github.io/Zenith/ y su fuente en `docs/`; este archivo y los README de los paquetes
+tienen una versión en inglés al lado (`README.md`).
 
 ## Dos SDK distintos: servidor y cliente
 
@@ -21,7 +24,7 @@ en https://zuccadev-labs.github.io/Zenith/ y su fuente en `docs/`.
 | Código         | `zenith-backend/`, `zenith-cli/`, `create-zenith/`                                          | `sdk/Typescript/`                                           |
 
 En `sdk/arduino/` hay además una librería MQTT para Arduino y ESP32 (`ZenithIoT.h`, `ZenithIoT.cpp`) y un ejemplo
-para ESP32, pensados para la pieza `iot`; no los he probado contra ella. Las demás carpetas de `sdk/` están vacías.
+para ESP32, pensados para la pieza `iot` (`features.iot`); no los he probado contra ella. Las demás carpetas de `sdk/` están vacías.
 
 ### Servidor
 
@@ -73,7 +76,7 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
 
 - La master key solo vale desde localhost (una dirección reenviada por un proxy nunca cuenta como localhost), y las
   rutas que operan el servidor (`/schemas`, piezas, webhooks, automatización, el catálogo del ERP…) son solo para
-  ella. Con las piezas por defecto, 113 de las 261 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
+  ella. Con las piezas por defecto, 115 de las 304 rutas son `master`; cuáles están abiertas a usuarios, y por qué,
   está en [Acceso y API keys](docs/users/05-seguridad.md).
 - Los usuarios viven en engine-auth: sin `engineAuth` configurado, las rutas de usuario responden 503.
 - LiveQuery (`/livequery`) llega a los clientes de todas las réplicas solo con `liveQuery.fanout: "mongo"`, lo que
@@ -95,6 +98,11 @@ El recorrido completo, con lo que el servidor exige antes (clases, usuarios, key
 | `k8s/`, `infra/`, `observability/` | Chart de Helm, registro de imágenes, Terraform y dashboards                                                                                                                                                                                                                     |
 
 Para agentes de IA: `AGENTS.md`. Seguridad: `SECURITY.md`.
+
+## Dale una estrella
+
+Si Zenith te sirve, dale una [estrella en GitHub](https://github.com/zuccadev-labs/Zenith): ayuda a que otros
+encuentren el proyecto y me dice que vale la pena seguir.
 
 ## Licencia
 

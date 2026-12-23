@@ -10,7 +10,8 @@ está [`@zuccadev-labs/zenith`](https://jsr.io/@zuccadev-labs/zenith).
 npm install @zuccadev-labs/zenith-client
 ```
 
-Publicado en npm como `@zuccadev-labs/zenith-client` (0.2.0). Desde un clon del monorepo, `npm run build` en esta
+Publicado en npm como `@zuccadev-labs/zenith-client` (su versión está en
+[Publicación](https://zuccadev-labs.github.io/Zenith/docs/package)). Desde un clon del monorepo, `npm run build` en esta
 carpeta y `npm install <path>/sdk/Typescript` instalan en su lugar la build local.
 
 ## Uso
@@ -85,8 +86,11 @@ puede meter tu web en su propia cuenta (login CSRF).
   (`engineAuth`); sin él responden 503, y el registro necesita un correo. El restablecimiento de contraseña, la
   verificación de correo y los cambios de cuenta responden 501 hasta que el servidor configura sus correos de cuenta
   (`engineAuth.accountSocket`, `email`, `accountLinks`); el traspaso de sesión, hasta que activa
-  `engineAuth.handoff`. `ZenithUser.linkWith` y `ZenithUser.verifyEmail(token)` con un solo argumento están
-  obsoletos: fallan al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no mandan nada.
+  `engineAuth.handoff`. `ZenithUser.verifyEmail(token)` con un solo argumento está
+  obsoleto: falla al momento con un `ZenithError` de código `COMMAND_UNAVAILABLE` (108) y no manda nada; usa
+  `verifyEmail(email, token)`. `ZenithUser.linkWith(provider, authData)` vincula un proveedor (`PUT /users/<id>` con
+  `authData`) y pide un inicio de sesión reciente: una sesión más antigua recibe el código 210 con
+  `reason: "reauth_required"`.
 - **Master key:** nunca en un navegador. El servidor solo la acepta desde localhost.
 - **Funciones de Cloud Code** (`ZenithCloud.run`): una función es solo de master salvo que su validador la abra
   (ADR-013). `{ requireUser: true }` la abre a los usuarios con sesión iniciada y a las API keys con

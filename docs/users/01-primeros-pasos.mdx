@@ -67,7 +67,7 @@ de tu proyecto, ruta por ruta.
 
 :::note
 Toda petición lleva el **Application ID**, el nombre de tu app (`miapp`), en la cabecera `X-Parse-Application-Id`.
-Sin él, incluso `/health` responde 401. Solo `/openapi.json` y `/swagger` se sirven sin él.
+Sin él, incluso `/health` responde 401. Solo `/openapi.json`, `/swagger` y las sondas `/healthz` y `/readyz` se sirven sin él.
 :::
 
 ## Paso 3: define la clase `Todo`
