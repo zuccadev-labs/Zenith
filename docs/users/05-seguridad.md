@@ -162,7 +162,8 @@ deja, la respuesta es 403 con el código 119.
   ([abajo](#lecturas-sin-sesión)).
 - Una clase declarada en Cloud Code con `Zen.Cloud.defineSchema` sin `clp` es solo de la master key
   ([Cloud Code](./07-cloud-code.md)).
-- `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas.
+- `PUT /schemas/<Clase>` con `clp` cambia solo las operaciones que mandas; `protectedFields`, si lo mandas, se
+  sustituye entero ([Campos protegidos](#campos-protegidos)).
 - Con `addField: {}`, quien no es la master key solo guarda los campos declarados en el esquema: un campo nuevo es
   403 con el código 119, también al cambiar un objeto. Sin regla `addField`, el campo se guarda (como en Parse),
   pero no se añade al esquema.
@@ -171,6 +172,50 @@ deja, la respuesta es 403 con el código 119.
 Zenith llama al campo `clp`, pero también acepta y devuelve `classLevelPermissions`, el nombre de Parse, así que
 las herramientas de Parse cambian los permisos igual.
 :::
+
+### Campos protegidos
+
+`protectedFields` dentro del CLP oculta campos a quien no es la master key, como en Parse. Cada clave dice a quién
+se aplica y su lista, qué campos oculta:
+
+| Clave               | A quién se aplica                                                   |
+| ------------------- | ------------------------------------------------------------------- |
+| `*`                 | A todos, también sin sesión                                         |
+| `authenticated`     | A cualquier usuario con sesión                                      |
+| `<objectId>`        | A ese usuario                                                       |
+| `role:<nombre>`     | A los miembros de ese rol                                           |
+| `tenant:<id>`       | A los miembros de ese cliente                                       |
+| `userField:<campo>` | Al usuario al que apunta `<campo>` en cada objeto (puntero o lista) |
+
+```json
+"clp": {
+  "find": { "*": true },
+  "get": { "*": true },
+  "protectedFields": {
+    "*": ["email", "phone", "salary"],
+    "authenticated": ["email", "salary"],
+    "role:hr": ["email"],
+    "userField:manager": ["salary"]
+  }
+}
+```
+
+A cada usuario se le ocultan los campos que están en todas las listas que se le aplican. En el ejemplo, sin sesión
+no se ven `email`, `phone` ni `salary`; con sesión, solo `email` y `salary`; un miembro de `hr` ve todo menos
+`email`; el usuario al que apunta `manager` de un objeto ve en ese objeto todo menos `salary`. Una clave
+`userField:` solo puede ocultar menos, nunca más.
+
+- Se aplica a `get`, `find`, `include` (con los campos protegidos de la clase del objeto incluido), los eventos de
+  LiveQuery, GraphQL, la exportación CSV y la respuesta a crear o cambiar un objeto.
+- Una consulta que filtra (`where`, también dentro de `$or`), ordena (`order`) o recoge con `$select` un campo que
+  tiene oculto responde 403 con el código 119; una suscripción de LiveQuery, el error 119. Así no se adivina el
+  valor de un campo que no puede leer. Parse solo comprueba `where`; Zenith también el orden.
+- La master key lo ve todo, y un usuario siempre ve su propia fila de `_User`.
+- `objectId`, `createdAt`, `updatedAt` y `ACL` no se pueden proteger. `/schemas` rechaza con el código 107 una
+  clave que no es de la tabla, una lista que no es un array, un campo que la clase no tiene o un `userField:` que
+  no es un puntero a `_User` ni un array. Un campo que añades en el mismo `PUT` ya se puede proteger.
+- El Cloud Code (`Zen.DB`) lee como el servidor: ve los campos protegidos, igual que no le aplica el CLP. Parse sí
+  los aplica a las consultas de Cloud Code hechas con la sesión de un usuario.
 
 ### Lecturas sin sesión
 

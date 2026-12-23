@@ -78,6 +78,16 @@
   user session. The key's scopes now still apply, as on REST; a device
   key never carries a user session, and a tenant's key does not open
   another tenant.
+- CLP `protectedFields` is now applied, as in Parse Server. It was stored
+  but no read used it, so fields an app migrated from Parse believed hidden
+  were returned. get, find, include, LiveQuery events, GraphQL, CSV export
+  and the answer to a write now leave out the fields protected from the
+  caller (the intersection of every key that applies: `*`,
+  `authenticated`, a user id, `role:<name>`, `tenant:<id>`, narrowed per
+  object by `userField:<field>`). A query by a caller other than the master
+  key may not filter, sort or `$select` by them (119), and `/schemas`
+  validates the list (107). The master key and a user's own `_User` row
+  are never filtered.
 
 ### Changed
 
