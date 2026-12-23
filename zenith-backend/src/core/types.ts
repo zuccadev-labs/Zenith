@@ -271,8 +271,11 @@ export interface ZenithConfig {
     readonly allowedIps?: string[];
   };
 
-  /** App catalogue (features.apps): `_Role` names that may create apps and publish releases. */
-  readonly apps?: { readonly publishers?: string[] };
+  /**
+   * App catalogue (features.apps): `_Role` names that may create apps and publish releases, and the `_Role` that sees
+   * the `beta` channel (default `beta-tester`; anyone else gets `stable`).
+   */
+  readonly apps?: { readonly publishers?: string[]; readonly betaRole?: string };
   /** Computers and update orders (features.devices): `_Role` names that act on every user's computers. */
   readonly devices?: { readonly managers?: string[] };
 
@@ -626,6 +629,17 @@ export interface DatabaseAdapter {
     conditions: Record<string, unknown>,
     data: Partial<ZenithObject>,
   ): Promise<ZenithObject | null>;
+  /**
+   * Atomically adds `amount` to the numeric `field` while the object meets `conditions`, and returns the value it
+   * stored (`null` when nothing matched). Optional: without it, `Zen.DB.increment` uses `updateIf` with an `Increment`.
+   */
+  increment?(
+    collection: string,
+    objectId: string,
+    conditions: Record<string, unknown>,
+    field: string,
+    amount: number,
+  ): Promise<number | null>;
   /** Atomically deletes the object only if it meets the conditions; whether it did. Optional. */
   deleteIf?(
     collection: string,

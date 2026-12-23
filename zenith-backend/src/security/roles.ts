@@ -185,3 +185,98 @@ export function roleResolverFor(crud: RoleCrud): RoleResolver {
   }
   return r;
 }
+
+// ─── The other way round: who holds a role ──────────────────────────────────
+
+/** Reads documents of `collection` matching a Mongo-style `where`, at most `limit`. */
+export type CollectionFinder = (collection: string, where: Doc, limit: number) => Promise<Doc[]>;
+
+/** Users {@link usersWithRoles} returns at most: past this an audience is cut, with a warning. */
+export const MAX_AUDIENCE = 50_000;
+
+const pointerIds = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.map((p) => (p && typeof p === "object" ? (p as Doc).objectId : null))
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+
+/**
+ * The ids of the users that hold any of `names`, directly or by inheritance (the members of a role listed in its
+ * `roles` hold it too, as {@link resolveRoleNames} reads it from the user's side). Both storage forms count: pointer
+ * arrays in the role and the `_Join:<field>:_Role` collections. The same limits as the user's side
+ * ({@link MAX_ROLE_DEPTH} levels, {@link MAX_ROLES} roles), and at most {@link MAX_AUDIENCE} users.
+ */
+export async function usersWithRoles(
+  find: CollectionFinder,
+  names: readonly string[],
+  warn: (msg: string) => void = (m) => console.warn(`[roles] ${m}`),
+): Promise<string[]> {
+  const wanted = [...new Set(names.filter((n) => typeof n === "string" && ROLE_NAME.test(n)))];
+  if (wanted.length === 0) return [];
+  const roles = new Map<string, Doc>();
+  const take = (docs: Doc[]): Doc[] => {
+    const fresh: Doc[] = [];
+    for (const d of docs) {
+      const id = idOf(d);
+      if (!id || roles.has(id)) continue;
+      if (roles.size >= MAX_ROLES) {
+        warn(
+          `roles ${
+            wanted.join(", ")
+          } pass on to more than ${MAX_ROLES} roles; the rest are ignored`,
+        );
+        break;
+      }
+      roles.set(id, d);
+      fresh.push(d);
+    }
+    return fresh;
+  };
+  const joined = async (field: "users" | "roles", owners: string[], limit: number) => {
+    try {
+      const rows = await find(`_Join:${field}:_Role`, { owningId: { $in: owners } }, limit);
+      return rows.map((r) => r.relatedId).filter((id): id is string => typeof id === "string");
+    } catch (_e) {
+      return []; // A store without the join collection: only the pointer arrays count.
+    }
+  };
+
+  let frontier = take(
+    await find("_Role", { name: wanted.length === 1 ? wanted[0] : { $in: wanted } }, MAX_ROLES),
+  );
+  for (let depth = 0; frontier.length > 0 && roles.size < MAX_ROLES; depth++) {
+    if (depth >= MAX_ROLE_DEPTH) {
+      warn(`role inheritance below ${wanted.join(", ")} is deeper than ${MAX_ROLE_DEPTH} levels`);
+      break;
+    }
+    // Children: the roles a frontier role lists in its `roles`; their members hold the frontier role.
+    const ids = frontier.map((d) => idOf(d)!);
+    const children = [
+      ...new Set([
+        ...frontier.flatMap((d) => pointerIds(d.roles)),
+        ...await joined("roles", ids, MAX_ROLES + 1),
+      ]),
+    ].filter((id) => !roles.has(id));
+    if (children.length === 0) break;
+    frontier = take(await find("_Role", { objectId: { $in: children } }, MAX_ROLES));
+  }
+
+  const users = new Set<string>();
+  for (const d of roles.values()) for (const id of pointerIds(d.users)) users.add(id);
+  for (const id of await joined("users", [...roles.keys()], MAX_AUDIENCE + 1)) users.add(id);
+  if (users.size > MAX_AUDIENCE) {
+    warn(
+      `roles ${
+        wanted.join(", ")
+      } are held by more than ${MAX_AUDIENCE} users; the rest are left out`,
+    );
+  }
+  return [...users].slice(0, MAX_AUDIENCE).sort();
+}
+
+/** A {@link CollectionFinder} over the `db` capability (traits/db/db.trait.ts): `find(class, where, {limit})`. */
+export function finderOfDb(
+  db: { find(cls: string, where: Doc, opts?: { limit?: number }): Promise<Doc[]> },
+): CollectionFinder {
+  return (collection, where, limit) => db.find(collection, where, { limit });
+}

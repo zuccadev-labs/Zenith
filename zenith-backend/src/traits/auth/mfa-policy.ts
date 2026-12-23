@@ -6,7 +6,7 @@
  * group) must sign in with a second factor. A session of such a user whose sign-in did not pass one (its `_Session`
  * has no `mfa`, or a bearer token whose `amr` lacks `otp`/`mfa`) is **restricted**: it reaches only
  *
- * - its own session: `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`, and signing in again
+ * - its own session: `GET /users/me` (and `/users/me/roles`), `GET /sessions/me`, `POST /logout`, `GET /health`, and signing in again
  *   (`POST /login`, `POST /login/mfa` and its passkey options, `POST /login/passkey…`, and `POST /users`, which
  *   also signs in with `authData`);
  * - the set-up of the second factor: `GET /account/mfa`, `POST /account/mfa/totp/enroll`,
@@ -34,6 +34,7 @@ export interface MfaPolicyConfig {
 /** The routes a restricted session keeps: `METHOD path` of the route template. */
 export const MFA_SETUP_ROUTES: ReadonlySet<string> = new Set([
   "GET /users/me",
+  "GET /users/me/roles",
   "GET /sessions/me",
   "POST /logout",
   "GET /health",

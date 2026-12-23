@@ -308,6 +308,25 @@ export function createMongoAdapter(
       return { objectId, ...data } as ZenithObject;
     },
 
+    /**
+     * Adds `amount` to `field` in one `findOneAndUpdate` (`$inc`), only while `conditions` hold, and answers the value
+     * the database stored: two concurrent increments never see the same result. `null` when nothing matched.
+     */
+    increment: async (
+      collection: string,
+      objectId: string,
+      conditions: Record<string, unknown>,
+      field: string,
+      amount: number,
+    ): Promise<number | null> => {
+      const doc = await db.collection(collection).findOneAndUpdate(
+        { ...filterOf(conditions), _id: toId(objectId) as ObjectId },
+        { $inc: { [field]: amount }, $set: { updatedAt: new Date() } },
+        { returnDocument: "after", projection: { [field]: 1 } },
+      );
+      return doc ? Number((doc as Record<string, unknown>)[field]) : null;
+    },
+
     deleteIf: async (
       collection: string,
       objectId: string,
@@ -499,6 +518,14 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         ) => adapter!.updateIf!(col, id, conditions, data),
         deleteIf: (col: string, id: string, conditions: Record<string, unknown>) =>
           adapter!.deleteIf!(col, id, conditions),
+        // Atomic `$inc` that answers the stored value (Zen.DB.increment).
+        increment: (
+          col: string,
+          id: string,
+          conditions: Record<string, unknown>,
+          field: string,
+          amount: number,
+        ) => adapter!.increment!(col, id, conditions, field, amount),
         listClasses: () => adapter!.listClasses!(),
         ping: () => adapter!.ping!(),
         count: (col: string, where?: Record<string, unknown>) => adapter!.count!(col, where),

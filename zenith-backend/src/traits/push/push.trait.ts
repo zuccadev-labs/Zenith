@@ -7,6 +7,7 @@
  * (`_PushDelivery`) without sending, as before.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
+import { resolveAudience } from "../users/audience.ts";
 
 /** At most this many engine-push deliveries at once: each one opens Unix-socket connections. */
 const PUSH_CONCURRENCY = 16;
@@ -29,7 +30,7 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
  * @barrits-summary ZenithPush
  * @barrits-provides push-routes, push, pushManager
  * @barrits-consumes db
- * @barrits-tags uses:enginePush
+ * @barrits-tags uses:enginePush, uses:segmentation
  * @barrits-state installations, pushChannels
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -38,7 +39,8 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
   name: "ZenithPush",
   provides: ["push-routes", "push", "pushManager"],
   consumes: ["db"],
-  tags: ["uses:enginePush"],
+  // Optional: engine-push delivers; segmentation resolves `segments` audiences.
+  tags: ["uses:enginePush", "uses:segmentation"],
   state: ["installations", "pushChannels"],
   runtimes: ["deno"],
   summary:
@@ -78,10 +80,28 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
     const loadInstallation = async (installationId: string): Promise<Installation | null> =>
       toInstallation((await db.find("_Installation", { installationId }))[0] ?? {});
-    /** Parse semantics: `channels` (any of them) and/or a `where` over `_Installation`. */
+    /**
+     * Parse semantics: `channels` (any of them) and/or a `where` over `_Installation`. `roles` and `segments` (not
+     * Parse) narrow them to the installations whose `user` holds one of the roles or is in one of the segments; alone,
+     * they target every installation of those users.
+     */
     const loadTargets = async (
-      data: { channels?: string[]; where?: Record<string, unknown> },
+      data: {
+        channels?: string[];
+        where?: Record<string, unknown>;
+        roles?: unknown;
+        segments?: unknown;
+      },
     ): Promise<Installation[]> => {
+      const audience = data.roles !== undefined || data.segments !== undefined
+        ? await resolveAudience(db, deps.traits["segmentation"], data.roles, data.segments)
+        : null;
+      if (audience && audience.length === 0) return [];
+      const base = data.where && typeof data.where === "object" ? data.where : undefined;
+      const ofAudience = audience ? { "user.objectId": { $in: audience } } : undefined;
+      const where = ofAudience && base && Object.keys(base).length
+        ? { $and: [base, ofAudience] }
+        : ofAudience ?? base;
       const found = new Map<string, Installation>();
       const add = (rows: Record<string, any>[]) => {
         for (const r of rows) {
@@ -91,10 +111,10 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       };
       if (data.channels?.length) {
         for (const ch of data.channels) {
-          add(await db.find("_Installation", { ...(data.where ?? {}), channels: ch }));
+          add(await db.find("_Installation", { ...(where ?? {}), channels: ch }));
         }
-      } else if (data.where && typeof data.where === "object") {
-        add(await db.find("_Installation", data.where));
+      } else if (where) {
+        add(await db.find("_Installation", where));
       }
       return [...found.values()];
     };
@@ -151,7 +171,15 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { unsubscribed: true };
       },
 
-      send: async (data: { channels?: string[]; where?: any; data: Record<string, any> }) => {
+      send: async (
+        data: {
+          channels?: string[];
+          where?: any;
+          roles?: string[];
+          segments?: string[];
+          data: Record<string, any>;
+        },
+      ) => {
         // Targets come from `_Installation`, where Parse SDKs and registerInstallation store them. Before,
         // only an in-memory map filled by an unreachable route was read, so /push always sent to nobody,
         // and a restart or a second replica lost every target.
@@ -222,7 +250,11 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/push",
-        _openapi: { summary: "Envía una notificación push" },
+        _openapi: {
+          summary: "Envía una notificación push",
+          description:
+            "Como en Parse: channels y/o where sobre _Installation, y data. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos; solos, envían a todas las instalaciones de esos usuarios. segments necesita la pieza segmentation.",
+        },
         handler: async (req: Request) => {
           const body = await req.json();
           const result = await traitApi.send(body);

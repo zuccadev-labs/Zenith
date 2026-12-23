@@ -1331,6 +1331,34 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Roles y segmentos del usuario de la sesión",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me",
+                "roles"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },

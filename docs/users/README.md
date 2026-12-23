@@ -76,6 +76,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Catálogo y equipos](./21-catalogo-y-equipos.md)               | ¿Cómo publico apps y actualizo los equipos de mis usuarios?          |
 | [Cifrado de campos](./22-cifrado-de-campos.md)                 | ¿Cómo guardo cifrados los datos sensibles?                           |
 | [Claves de dispositivo](./23-claves-de-dispositivo.md)         | ¿Cómo da acceso una persona a su CLI, su portátil o su móvil?        |
+| [Roles y segmentos](./24-roles-y-segmentos.md)                 | ¿Cómo sabe una app qué roles y segmentos tiene su usuario?           |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un
