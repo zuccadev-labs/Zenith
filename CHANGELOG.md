@@ -114,6 +114,35 @@
   `README.es.md`, and `README.es.md`'s links. The plugin-signature alert's text
   quotes the log line the loader really writes.
 
+- SDK: every module client (notifications, favorites and tags, email,
+  calendar, automations, CSV, file upload) now goes through the shared REST
+  layer: a refusal throws a `ZenithError` with the server's code instead of
+  returning the error body, a 209 ends the session, and a cookie session renews
+  first. Ids in paths are URL-encoded. `ZenithNotifications.subscribe()` takes
+  an `onError` callback.
+- SDK: `ZenithAPIKey` no longer requires the master key: without one it uses the
+  client's own credentials (a `keys:manage` API key via `{ apiKey }` or
+  `Zenith.useDeviceKey()`); every method takes per-call request options.
+- SDK: `Zenith.AI.prompt()` and `Zenith.Web3.call()` are documented as calling
+  the app's own Cloud functions (`ai_prompt`, `web3_call`) and throw
+  `ZenithCloudFunctionMissingError` when the app lacks them; any "Invalid
+  function" 141 is that typed error (its `code` stays 141).
+- SDK: a query refused for filtering, sorting or selecting a protected field
+  (`This user is not allowed to query <field> on class <Class>`, 119) throws
+  `ZenithProtectedFieldError` with `field` and `className`. `ZenithUser.handoff()`
+  documents that a session handed off from a cookie session ends with it, and
+  that an app-scoped session may use LiveQuery for its app's declared classes.
+
+- SDK (security): `CookieStorageAdapter` is deprecated in favour of
+  `persist: "cookie"`; it now writes session cookies (`Secure`,
+  `SameSite=Strict`, no one-year `max-age`), drops the old year-long cookie, and
+  warns once.
+- SDK (security): `Zenith.initialize()` refuses a master key in a browser page
+  (code 119), and `ZenithProvider` no longer takes a `masterKey` prop: it would
+  ship in the bundle, and the server only accepts it from loopback. A media room
+  no longer puts the session token in its WebSocket URL (it goes in the `join`
+  message only), so it stays out of proxy and server logs.
+
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
   minute after boot and then hourly, and the class gets indexes on `startedAt`
@@ -186,6 +215,42 @@
 - SDK (`zenith-client`): `ZenithE2EE.publishPostQuantumKey()` and
   `getPeerPostQuantumKeys()`, for the keys syncbin's `kem` and `sign` WASM
   produce. `getPeerKeys()` keeps returning only the keys WebCrypto imports.
+- SDK (`zenith-client`): the device flow. `requestDeviceCode()` and
+  `pollDeviceToken()` (honours `interval`, 5 s more on `slow_down`, stops with
+  `ZenithDeviceFlowError` on `access_denied`/`expired_token`, takes an
+  `AbortSignal`) on the device; `verifyDeviceCode()`, `approveDevice()`,
+  `denyDevice()`, `listDeviceKeys()` and `revokeDeviceKey()` on the signed-in
+  side. `Zenith.useDeviceKey()` (or `initialize({ deviceKey })`) sends a device
+  key as the API key instead of the session.
+- SDK: typed errors `ZenithReauthRequiredError` (code 210,
+  `reason: "reauth_required"`) and `ZenithDeviceKeyExpiredError` (code 212,
+  `reason: "device_key_expired"`), and `ZenithUser.withRecentAuth(action,
+  reauthenticate)`, which signs in again and retries once.
+- SDK: cookie sessions (`persist: "cookie"`). Sign-in sends
+  `Zen-Session-Mode: cookie` and the browser key; the access token stays in
+  memory only and is renewed before it expires with `POST /session/refresh` and
+  a `Zen-Session-Proof` (base64url, ctx `zenith-session-refresh-v1`). Tabs take
+  turns with a Web Lock and share the new token on a `BroadcastChannel`; a 409
+  race is retried, a 209 on a request renews once and retries.
+  `ZenithUser.logOut()` uses `POST /session/logout`. The signature comes from a
+  pluggable `ZenithSessionSigner` (`sessionSigner`, loadable with a dynamic
+  import); a ready one for `@zuccadev-labs/syncbin-sign` will ship as
+  `@zuccadev-labs/zenith-client/pq` once that package is on npm. The cookie
+  code is loaded only in this mode.
+- SDK: `ZenithAppConfig.get()` (`GET /config`) and `ZenithTenantInvitations`
+  (`list`, `accept`, `decline` on `/zen/tenant-invitations`).
+- SDK: clients for the remaining user and public routes. `ZenithBatch.run()`
+  (`/batch`, up to 50 operations), `ZenithInstallation` (a stable installation
+  id sent as `Zen-Installation-Id`; save, get, update), `ZenithFile.signedUrl()`
+  and `ZenithFile.setACL()`, `ZenithJobs` (`run`, reading the job status id from
+  the body or the header; `status` on `_JobStatus`), `ZenithSearch` (`search`,
+  `suggest`), `ZenithGraphQL` (`execute`, `query`), `ZenithWorkspaces`,
+  `ZenithViews` (with `timeline`), `ZenithCollaboration` (comments, notes,
+  multipart attachments, tasks), `ZenithBlog`, `ZenithForum`, `ZenithAgents`,
+  and `ZenithTenantAdmin` (members, invitations and keys of `/t/:tenantId` with a
+  `tenant:admin` key; `licenses()`; `usage()` on `/metering/usage`).
+- SDK: `RESTController.send()` (query, JSON or raw body, text or `Response`
+  answers) and a per-call `apiKey` request option.
 
 ### Added
 

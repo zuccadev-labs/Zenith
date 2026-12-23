@@ -121,3 +121,112 @@ export class ZenithMfaRequiredError extends ZenithError {
     Object.setPrototypeOf(this, ZenithMfaRequiredError.prototype);
   }
 }
+
+/**
+ * The step needs a recent sign-in: the session is older than the server's window (`engineAuth.reauthWindowSeconds`
+ * for the account routes, or what a Cloud Code function asked with `Zen.Auth.requireRecentAuth`). Sign in again
+ * (password, passkey or second factor) and retry with the new session; `ZenithUser.withRecentAuth` does both. Its
+ * `code` is 210 (`MFA_REQUIRED`) and `reason` is `"reauth_required"`, as the server sends them.
+ */
+export class ZenithReauthRequiredError extends ZenithError {
+  public readonly reason = "reauth_required" as const;
+
+  constructor(message: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.MFA_REQUIRED, message, data);
+    this.name = 'ZenithReauthRequiredError';
+    Object.setPrototypeOf(this, ZenithReauthRequiredError.prototype);
+  }
+}
+
+/**
+ * The device key (`dk_…`) sent with the request has expired (401, code 212, `reason: "device_key_expired"`): run the
+ * device flow again (`requestDeviceCode`, `pollDeviceToken`) and use the new key. A revoked or unknown key is a plain
+ * `ZenithError` with code 212 and no reason.
+ */
+export class ZenithDeviceKeyExpiredError extends ZenithError {
+  public readonly reason = "device_key_expired" as const;
+
+  constructor(message: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.UNAUTHORIZED, message, data);
+    this.name = 'ZenithDeviceKeyExpiredError';
+    Object.setPrototypeOf(this, ZenithDeviceKeyExpiredError.prototype);
+  }
+}
+
+/** The RFC 8628 answers of `POST /device/token` that end a device flow. */
+export type ZenithDeviceFlowErrorKind =
+  | "access_denied"
+  | "expired_token"
+  | "invalid_request"
+  | "unsupported_grant_type";
+
+/**
+ * `pollDeviceToken` stopped: the person denied the device or the key could not be issued (`access_denied`), the code
+ * is unknown, used or expired (`expired_token`: start again with `requestDeviceCode`), or the request was malformed.
+ * `code` is the server's Parse code (119, 101 or 142).
+ */
+export class ZenithDeviceFlowError extends ZenithError {
+  public readonly error: ZenithDeviceFlowErrorKind;
+
+  constructor(code: number, error: ZenithDeviceFlowErrorKind, message: string) {
+    super(code, message);
+    this.name = 'ZenithDeviceFlowError';
+    this.error = error;
+    Object.setPrototypeOf(this, ZenithDeviceFlowError.prototype);
+  }
+}
+
+/**
+ * The Cloud Code function called does not exist on this server (code 141, `Invalid function`). Its `code` stays 141, as
+ * Parse sends it; `functionName` says which one. `Zenith.AI.prompt` and `Zenith.Web3.call` throw it when the app has
+ * not defined the functions they call (`ai_prompt`, `web3_call`).
+ */
+export class ZenithCloudFunctionMissingError extends ZenithError {
+  public readonly functionName: string | undefined;
+
+  constructor(message: string, functionName?: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.SCRIPT_FAILED, message, data);
+    this.name = 'ZenithCloudFunctionMissingError';
+    this.functionName = functionName;
+    Object.setPrototypeOf(this, ZenithCloudFunctionMissingError.prototype);
+  }
+}
+
+/**
+ * A query filtered, sorted or `select`ed a field the class's `protectedFields` hide from the caller (code 119, as
+ * Parse). Reads leave those fields out, and matching on one would reveal its value. Its `code` stays 119; `field` and
+ * `className` say which.
+ */
+export class ZenithProtectedFieldError extends ZenithError {
+  public readonly field: string | undefined;
+  public readonly className: string | undefined;
+
+  constructor(message: string, field?: string, className?: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.OPERATION_FORBIDDEN, message, data);
+    this.name = 'ZenithProtectedFieldError';
+    this.field = field;
+    this.className = className;
+    Object.setPrototypeOf(this, ZenithProtectedFieldError.prototype);
+  }
+}
+
+/**
+ * The typed error for a server refusal: {@link ZenithReauthRequiredError} and {@link ZenithDeviceKeyExpiredError}
+ * where the answer says so, a plain {@link ZenithError} otherwise.
+ */
+export function errorFromAnswer(code: number, message: string, data?: Record<string, any>): ZenithError {
+  if (code === ZenithErrorCode.MFA_REQUIRED && data?.reason === "reauth_required") {
+    return new ZenithReauthRequiredError(message, data);
+  }
+  if (code === ZenithErrorCode.UNAUTHORIZED && data?.reason === "device_key_expired") {
+    return new ZenithDeviceKeyExpiredError(message, data);
+  }
+  const hidden = code === ZenithErrorCode.OPERATION_FORBIDDEN
+    ? /^This user is not allowed to query (\S+) on class (\S+)$/.exec(message)
+    : null;
+  if (hidden) return new ZenithProtectedFieldError(message, hidden[1], hidden[2], data);
+  if (code === ZenithErrorCode.SCRIPT_FAILED && /^Invalid function\b/.test(message)) {
+    return new ZenithCloudFunctionMissingError(message, /"([^"]+)"/.exec(message)?.[1], data);
+  }
+  return new ZenithError(code, message, data);
+}

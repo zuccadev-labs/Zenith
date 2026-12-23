@@ -71,26 +71,48 @@ export class WebStorageAdapter implements StorageController {
   }
 }
 
+/**
+ * @deprecated A cookie a script can read is no safer than localStorage, and it travels with every request to the
+ * host. Use `persist: "cookie"`: the long-lived secret then lives in an HttpOnly cookie the server sets and no script
+ * reads. This adapter now writes session cookies only (gone when the browser closes), `Secure` and
+ * `SameSite=Strict`; it used to keep the token a year.
+ */
 export class CookieStorageAdapter implements StorageController {
+  private static warned = false;
+
+  constructor() {
+    if (!CookieStorageAdapter.warned) {
+      CookieStorageAdapter.warned = true;
+      console.warn('[Zenith] CookieStorageAdapter is deprecated: use persist: "cookie" (an HttpOnly cookie set by the server).');
+    }
+  }
+
   async getItem(key: string): Promise<string | null> {
     if (typeof document === "undefined") return null;
     // Plain parsing: the key used to go into a RegExp unescaped (wrong matches, ReDoS with odd keys).
+    const name = encodeURIComponent(key);
     for (const part of document.cookie.split(";")) {
       const eq = part.indexOf("=");
-      if (eq > 0 && part.slice(0, eq).trim() === key) return decodeURIComponent(part.slice(eq + 1).trim());
+      if (eq > 0 && part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1).trim());
+    }
+    // A year-long cookie of an older version (unencoded name): drop it rather than keep using it.
+    if (name !== key && document.cookie.split(";").some((p) => p.trim().startsWith(`${key}=`))) {
+      document.cookie = `${key}=; path=/; max-age=0`;
     }
     return null;
   }
 
   async setItem(key: string, value: string): Promise<void> {
     if (typeof document !== "undefined") {
-      document.cookie = `${key}=${encodeURIComponent(value)}; path=/; secure; samesite=lax; max-age=31536000`; // 1 year expiry
+      // No Max-Age or Expires: a session cookie, gone when the browser closes.
+      document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(value)}; path=/; secure; samesite=strict`;
     }
   }
 
   async removeItem(key: string): Promise<void> {
     if (typeof document !== "undefined") {
-      document.cookie = `${key}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+      document.cookie = `${encodeURIComponent(key)}=; path=/; secure; samesite=strict; max-age=0`;
+      document.cookie = `${key}=; path=/; max-age=0`; // and an older version's cookie
     }
   }
 

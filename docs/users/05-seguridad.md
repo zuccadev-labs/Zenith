@@ -209,7 +209,8 @@ no se ven `email`, `phone` ni `salary`; con sesión, solo `email` y `salary`; un
   LiveQuery, GraphQL, la exportación CSV y la respuesta a crear o cambiar un objeto.
 - Una consulta que filtra (`where`, también dentro de `$or`), ordena (`order`) o recoge con `$select` un campo que
   tiene oculto responde 403 con el código 119; una suscripción de LiveQuery, el error 119. Así no se adivina el
-  valor de un campo que no puede leer. Parse solo comprueba `where`; Zenith también el orden.
+  valor de un campo que no puede leer. Parse solo comprueba `where`; Zenith también el orden. El SDK de
+  TypeScript la lanza como `ZenithProtectedFieldError` (con `field` y `className`).
 - La master key lo ve todo, y un usuario siempre ve su propia fila de `_User`.
 - `objectId`, `createdAt`, `updatedAt` y `ACL` no se pueden proteger. `/schemas` rechaza con el código 107 una
   clave que no es de la tabla, una lista que no es un array, un campo que la clase no tiene o un `userField:` que
