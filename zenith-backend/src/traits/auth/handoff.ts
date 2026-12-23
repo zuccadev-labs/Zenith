@@ -9,7 +9,10 @@
  *    bytes (base64url), valid 60 s, single use, bound to the user, the issuing session and the challenge.
  * 3. It passes the code back (`postMessage` to the requesting origin, a form POST, a URL fragment).
  * 4. The receiving web calls `POST /account/handoff/redeem {code, codeVerifier}` and gets a **new** Parse session
- *    for the same user: its own engine-auth session, so logging out of one web does not log out the other.
+ *    for the same user: its own engine-auth session, so logging out of one web does not log out the other. The
+ *    exception is a code issued from a cookie session (cookie-session.ts): the new session is tied to it, never
+ *    outlives it and ends when it ends (logout, revocation, a reused cookie, expiry), so a short access handle bound
+ *    to a browser key never turns into a free-standing long-lived session.
  *
  * The challenge is mandatory (PKCE, RFC 7636, S256 only). Without it a code is a pure bearer: anyone can mint one for
  * their own account and get a victim's receiving web to redeem it (login CSRF), and a code that leaks on the way is

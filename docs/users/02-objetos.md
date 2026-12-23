@@ -147,7 +147,9 @@ manda el JSON con `set`.
 - Todos los objetos de una relación son de la misma clase: la del primero que se añadió, o la `targetClass` del
   campo en el esquema. Otra clase responde 400 con el código 111.
 - Solo añades objetos que puedes leer. Uno que no puedes leer, o que no existe, responde 404 con el código 101 y
-  no se guarda nada.
+  no se guarda nada. Los usuarios (`_User`) son la excepción: un cliente solo puede leer su propio perfil, así que sus ids
+  se guardan sin buscarlos, como en Parse, y la respuesta es la misma exista o no el usuario. Con la master key, un
+  usuario que no existe responde 101.
 - Añadir dos veces el mismo objeto no lo repite.
 - Funciona con MongoDB. Cada relación se guarda, como en Parse Server, en la colección `_Join:<campo>:<Clase>`, con
   un documento `{owningId, relatedId}` por miembro.

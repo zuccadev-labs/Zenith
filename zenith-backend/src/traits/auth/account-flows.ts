@@ -51,6 +51,11 @@ export interface AccountFlowsOptions {
 export class Limiter {
   #hits = new Map<string, number[]>();
   constructor(readonly max: number, readonly windowMs: number, readonly now: () => number) {}
+  /** Whether `key` has used up the window, without counting. */
+  full(key: string): boolean {
+    const t = this.now();
+    return (this.#hits.get(key) ?? []).filter((x) => t - x < this.windowMs).length >= this.max;
+  }
   /** Counts one; false when over the limit. */
   take(key: string): boolean {
     const t = this.now();

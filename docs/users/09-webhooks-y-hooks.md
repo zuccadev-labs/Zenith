@@ -105,13 +105,19 @@ reparten las entregas sin duplicarlas.
 
 ### En producción
 
-| Variable                          | Para qué                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| `WEBHOOK_SECRETS_KEY`             | Cifra los secretos de los endpoints en la base; igual en todas las réplicas |
-| `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo para desarrollo: permite `http` y destinos privados como `localhost`   |
-| `ZENITH_WEBHOOKS_VERIFY=0`        | Los endpoints nuevos empiezan activos, sin pasar la verificación            |
+| Variable                          | Para qué                                                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_SECRETS_KEY`             | Cifra los secretos de los endpoints en la base; igual en todas las réplicas                                                   |
+| `ZENITH_WEBHOOKS_ALLOW_HOSTS`     | Destinos internos de webhooks y hooks, separados por comas, con las reglas de `ZENITH_EGRESS_ALLOW_HOSTS`; vale en producción |
+| `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo para desarrollo: permite `http` y cualquier destino privado como `localhost`; en producción se ignora con un aviso       |
+| `ZENITH_WEBHOOKS_VERIFY=0`        | Los endpoints nuevos empiezan activos, sin pasar la verificación                                                              |
 
-Sin `WEBHOOK_SECRETS_KEY`, los secretos se guardan en claro y el log lo avisa.
+En producción, sin `WEBHOOK_SECRETS_KEY`, crear un endpoint o rotar su secreto responde 500 (código 143) y no guarda
+nada: los secretos nunca se guardan en claro. El arranque lo avisa. En desarrollo se guardan en claro, con un aviso.
+Los endpoints que ya existían siguen entregando.
+
+El log nunca muestra la URL completa de un endpoint: quita el usuario, la contraseña, la query y el fragmento, que
+pueden llevar un token.
 
 Las entregas solo van a `https`, a hosts cuyas direcciones son todas públicas (nada de loopback, redes privadas,
 link-local ni metadatos de nube), sin seguir redirecciones y con 15 s por intento. Es la protección contra SSRF:
@@ -154,6 +160,9 @@ borras.
 | ------------------------------------------------- | ----------------------------------------------------------------------- |
 | `PARSE_SERVER_WEBHOOK_KEY` o `ZENITH_WEBHOOK_KEY` | Se envía en `X-Parse-Webhook-Key`, como en Parse Server                 |
 | `ZENITH_HOOKS_SECRET` (`whsec_…`)                 | Firma cada llamada con Standard Webhooks; el receptor la verifica igual |
+
+Los hooks usan la misma política de salida que los webhooks: `ZENITH_WEBHOOKS_ALLOW_HOSTS` para un receptor interno,
+también en producción, y `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` solo en desarrollo.
 
 :::note[Diferente de Parse]
 

@@ -22,6 +22,7 @@
  *     Lista las claves confiadas y revocadas
  */
 
+import { secretArg } from "./_utils.ts";
 import {
   addKey,
   buildKeyId,
@@ -97,21 +98,14 @@ async function cmdKeygen(args: string[]): Promise<void> {
   const pubPath = `${dir}/${authorId}.pub`;
   const privPath = `${dir}/${authorId}.priv`;
 
+  await writePrivateKeyFile(
+    privPath,
+    `# Zenith Ed25519 private key (PKCS8)\n# keyId: ${keyId}\n# KEEP SECRET \u2014 do not commit\n${kp.privateKey}\n`,
+  );
   await Deno.writeTextFile(
     pubPath,
     `# Zenith Ed25519 public key\n# keyId: ${keyId}\n# alg: Ed25519\n${kp.publicKey}\n`,
   );
-  await Deno.writeTextFile(
-    privPath,
-    `# Zenith Ed25519 private key (PKCS8)\n# keyId: ${keyId}\n# KEEP SECRET \u2014 do not commit\n${kp.privateKey}\n`,
-  );
-
-  // Permisos 600 en la privada (Unix only; Windows lo ignora silenciosamente)
-  if (Deno.build.os !== "windows") {
-    try {
-      await Deno.chmod(privPath, 0o600);
-    } catch { /* noop */ }
-  }
 
   printOk(`Par de claves generado:`);
   console.log(`  keyId:    ${keyId}`);
@@ -121,11 +115,40 @@ async function cmdKeygen(args: string[]): Promise<void> {
   console.log(`    zenith plugin trust ${keyId} ${kp.publicKey}`);
 }
 
+/**
+ * Writes a private key readable only by its owner: the file is created with mode 0600 (never world-readable, not even
+ * for a moment) and must not exist already. On Unix a file that does not end up 0600 is removed and is an error.
+ */
+export async function writePrivateKeyFile(path: string, content: string): Promise<void> {
+  try {
+    await Deno.writeTextFile(path, content, { mode: 0o600, createNew: true });
+  } catch (e) {
+    if (e instanceof Deno.errors.AlreadyExists) {
+      throw new Error(
+        `${path} ya existe: no se sobrescribe una clave privada. B\u00f3rrala o usa otro <author-id>.`,
+      );
+    }
+    throw e;
+  }
+  if (Deno.build.os === "windows") return;
+  try {
+    await Deno.chmod(path, 0o600); // the umask cannot widen it, but make it exact
+    const mode = (await Deno.stat(path)).mode;
+    if (mode === null || (mode & 0o077) !== 0) throw new Error(`permisos ${mode?.toString(8)}`);
+  } catch (e) {
+    await Deno.remove(path).catch(() => {});
+    throw new Error(
+      `No se pudo dejar ${path} con permisos 600 (${(e as Error).message}); se borr\u00f3.`,
+    );
+  }
+}
+
 // ── sign ────────────────────────────────────────────────────────────────────
 
 async function readPrivateKey(authorId: string, flags: Record<string, string>): Promise<string> {
   // Prioridad: --key=<base64> > ZENITH_PLUGIN_KEY env > ~/.zenith/keys/<author>.priv
-  if (flags.key) return flags.key;
+  const fromFlag = await secretArg("key", flags.key === "true" ? undefined : flags.key);
+  if (fromFlag) return fromFlag;
   const envKey = Deno.env.get("ZENITH_PLUGIN_KEY");
   if (envKey) return envKey;
   const privPath = `${KEYS_DIR}/${authorId}.priv`;
@@ -139,7 +162,7 @@ async function readPrivateKey(authorId: string, flags: Record<string, string>): 
       die(`No se encontr\u00f3 la clave privada. Prob\u00e1:
   zenith plugin keygen ${authorId}
   export ZENITH_PLUGIN_KEY=<base64>
-  --key=<base64>`);
+  zenith plugin sign <archivo> --author=${authorId} --key=-   (la lee de la entrada est\u00e1ndar)`);
     }
     throw e;
   }

@@ -694,8 +694,10 @@ zucca, `org_mine`, `org_get` y `org_member_list`), nómbralas en `engineAuth.sco
 usuario, así que sus comprobaciones de pertenencia se aplican; pon solo funciones de lectura, nunca las de
 administración
 ([Funciones que comparten todas las micro-apps](./04-usuarios-y-sesiones.md#funciones-que-comparten-todas-las-micro-apps)).
-LiveQuery no acepta estas sesiones: una micro-app que se suscribe recibe el error 209 y debe consultar periódicamente
-([LiveQuery con una sesión limitada](./04-usuarios-y-sesiones.md#livequery-con-una-sesión-limitada)).
+En LiveQuery, estas sesiones solo se suscriben a las clases que su app declara en `classes`
+(`Zen.Apps.define({ id: "openboard", functions: "board_", classes: ["Board", "Card"] })`); cualquier otra clase
+responde 119 ([LiveQuery con una sesión limitada](./04-usuarios-y-sesiones.md#livequery-con-una-sesión-limitada)).
+Una clase pertenece a una sola app y nunca puede ser una clase del servidor (`_User`…).
 
 ## 8. Varias micro-apps en un Zenith
 

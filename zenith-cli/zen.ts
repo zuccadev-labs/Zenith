@@ -24,6 +24,7 @@ import { expandGlob } from "@std/fs/expand-glob";
 import { basename, fromFileUrl, join, relative, resolve, toFileUrl } from "@std/path";
 import { commandTable, helpText } from "./commands/registry.ts";
 import { setDevRunner } from "./commands/deploy.ts";
+import { setAllowInsecureHttp } from "./commands/_utils.ts";
 
 /** Version of this CLI. */
 export const VERSION = "0.4.25";
@@ -489,8 +490,10 @@ export async function main(argv: string[], binary = "zen"): Promise<number> {
     console.error(`❌ Comando desconocido: ${cmd}. Usa: ${binary} --help`);
     return 1;
   }
+  // Global opt-in, valid for every command that talks to a server (commands/_utils.ts, checkCredentialTarget).
+  setAllowInsecureHttp(rest.includes("--allow-insecure-http"));
   try {
-    await command.run(rest);
+    await command.run(rest.filter((a) => a !== "--allow-insecure-http"));
     return 0;
   } catch (e) {
     console.error(`❌ ${(e as Error).message ?? e}`);
