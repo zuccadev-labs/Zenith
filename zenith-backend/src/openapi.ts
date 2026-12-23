@@ -22,6 +22,15 @@ import { generateOpenApiSchema, type OpenApiOptions } from "./core/openapi.ts";
 import type { ZenithConfig } from "./core/types.ts";
 
 export type { OpenApiOptions, ZenithConfig };
+// Types referenced by ZenithConfig, exported so the JSR docs can link them.
+export type { FieldEncryptionConfig } from "./core/types.ts";
+export type { FileUploadConfig } from "./traits/storage/upload-policy.ts";
+export type { AuthCrud, EngineAuthConfig } from "./traits/auth/engine-auth.ts";
+export type { DeviceAuthorizationConfig } from "./traits/auth/device-authorization.ts";
+export type { EmailAdapter, EmailOptions } from "./adapters/email/types.ts";
+export type { AccountLinks } from "./traits/auth/account-flows.ts";
+export type { EnginePushConfig } from "./traits/push/engine-push.trait.ts";
+export type { CellsConfig } from "./traits/cells/api.ts";
 
 /** The parts of a project configuration that decide which routes exist. */
 export interface ProjectRoutesConfig {

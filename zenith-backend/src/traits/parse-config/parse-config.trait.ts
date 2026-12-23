@@ -24,10 +24,15 @@ const CACHE_MS = 5_000;
 export const MAX_CONFIG_BYTES = 128 * 1024;
 const PARAM_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
 
-type Params = Record<string, unknown>;
+/** The parameters of the Parse Config: name to any JSON value. */
+export type ParseConfigParams = Record<string, unknown>;
+type Params = ParseConfigParams;
 
+/** The stored Parse Config (`GET /config`): the parameters and which of them only the master key reads. */
 export interface ParseConfig {
-  params: Params;
+  /** Parameter values by name. */
+  params: ParseConfigParams;
+  /** Names of the parameters hidden from non-master reads. */
   masterKeyOnly: Record<string, true>;
 }
 

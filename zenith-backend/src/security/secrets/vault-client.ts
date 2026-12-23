@@ -42,48 +42,74 @@ const MAX_RETRIES = 3;
 const MAX_BACKOFF_MS = 5_000;
 const TOKEN_RENEW_MARGIN_PCT = 20; // renueva 20% antes de expirar
 
+/** Settings of a {@link VaultClient}. */
 export interface VaultConfig {
-  /** URL del server (ej. `https://vault.example.com:8200`). REQUERIDO HTTPS. */
+  /** Server URL (e.g. `https://vault.example.com:8200`). HTTPS is required. */
   address: string;
-  /** Token inicial (opcional si se usa un auth method). */
+  /** Initial token (optional when an auth method logs in). */
   token?: string;
   /** Namespace (Vault Enterprise multi-tenancy). */
   namespace?: string;
-  /** Path del KV v2 secrets engine. Default: `secret`. */
+  /** Mount path of the KV v2 secrets engine. Default: `secret`. */
   kvMountPath?: string;
-  /** Path del PKI secrets engine. Default: `pki`. */
+  /** Mount path of the PKI secrets engine. Default: `pki`. */
   pkiMountPath?: string;
-  /** Path del Transit secrets engine. Default: `transit`. */
+  /** Mount path of the Transit secrets engine. Default: `transit`. */
   transitMountPath?: string;
-  /** Timeout HTTP. Default: 10_000ms. */
+  /** HTTP timeout per request. Default: 10 000 ms. */
   timeoutMs?: number;
   /** Max retries (5xx, 429, network errors). Default: 3. */
   maxRetries?: number;
-  /** Logger hook. */
+  /** Where the client logs (default: the console). */
   logger?: VaultLogger;
-  /** Custom fetch (para testing). */
+  /** Custom `fetch` (for tests). */
   fetchImpl?: typeof fetch;
 }
 
+/** Where the client logs; metadata never carries secrets. */
 export interface VaultLogger {
+  /** Informational messages. */
   info: (msg: string, meta?: unknown) => void;
+  /** Recoverable problems (a retry, a failed renewal). */
   warn: (msg: string, meta?: unknown) => void;
+  /** Failures. */
   error: (msg: string, meta?: unknown) => void;
+  /** Debug detail. */
   debug: (msg: string, meta?: unknown) => void;
 }
 
-interface TokenInfo {
+/** The Vault token the client holds, as returned by a login or a lookup. */
+export interface TokenInfo {
+  /** The token's accessor. */
   accessor: string;
   /** Unix seconds */
   ttl: number;
+  /** Policies attached to the token. */
   policies: string[];
+  /** Whether the token can be renewed. */
   renewable: boolean;
-  /** Unix seconds; 0 = no expira */
+  /** Unix seconds; 0 means it never expires. */
   expireTime: number;
 }
 
 // ── VaultClient ────────────────────────────────────────────────────────────
 
+/**
+ * HTTP client for HashiCorp Vault (or OpenBao): logins (AppRole, Kubernetes, userpass), KV v2, PKI
+ * and Transit, with retries, timeouts and automatic token renewal. HTTPS only.
+ *
+ * @example
+ * ```ts
+ * import { VaultClient } from "@zuccadev-labs/zenith";
+ *
+ * const vault = new VaultClient({
+ *   address: "https://vault.example.com:8200",
+ *   token: Deno.env.get("VAULT_TOKEN"),
+ * });
+ * const secret = await vault.kvGet("zenith/jwt-keys");
+ * vault.stop();
+ * ```
+ */
 export class VaultClient {
   private readonly cfg:
     & Required<Omit<VaultConfig, "token" | "namespace" | "logger" | "fetchImpl">>
@@ -96,6 +122,12 @@ export class VaultClient {
   private tokenInfo: TokenInfo | null = null;
   private renewalTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * Creates the client; it does not contact Vault until the first call.
+   *
+   * @param config Address (HTTPS), token or login, mount paths and limits.
+   * @throws {Error} When `address` is missing or not HTTPS.
+   */
   constructor(config: VaultConfig) {
     if (!config.address) throw new Error("[vault] address is required");
     validateHttpsUrl(config.address, "address");
@@ -116,7 +148,8 @@ export class VaultClient {
   // ── Auth methods ─────────────────────────────────────────────────────────
 
   /**
-   * Auth via AppRole (recomendado para máquinas).
+   * Logs in with AppRole (recommended for machines) and keeps the token, renewed while renewable.
+   *
    * @param roleId AppRole role_id
    * @param secretId AppRole secret_id
    * @param mountPath auth method mount path (default: `approle`)
@@ -133,9 +166,10 @@ export class VaultClient {
   }
 
   /**
-   * Auth via Kubernetes Service Account Token (recomendado para pods K8s).
+   * Logs in with the Kubernetes service account token (recommended for pods) and keeps the token.
+   *
    * @param role Kubernetes auth role
-   * @param jwtPath Path al SA token. Default: `/var/run/secrets/kubernetes.io/serviceaccount/token`
+   * @param jwtPath Path of the service account token. Default: `/var/run/secrets/kubernetes.io/serviceaccount/token`
    * @param mountPath auth method mount path (default: `kubernetes`)
    */
   async loginKubernetes(
@@ -154,7 +188,7 @@ export class VaultClient {
   }
 
   /**
-   * Auth via Userpass.
+   * Logs in with the userpass auth method and keeps the token.
    */
   async loginUserpass(
     username: string,
@@ -175,7 +209,7 @@ export class VaultClient {
   }
 
   /**
-   * Lookup del token actual. Útil para verificar que no ha sido revocado.
+   * Looks up the current token, to check it has not been revoked.
    */
   async lookupSelf(): Promise<TokenInfo> {
     const res = await this.rawRequest("GET", "/v1/auth/token/lookup-self", undefined, true);
@@ -184,7 +218,7 @@ export class VaultClient {
   }
 
   /**
-   * Renueva el token actual. Necesita `renewable: true`.
+   * Renews the current token (it must be `renewable`), by `incrementSeconds` when given.
    */
   async renewSelf(incrementSeconds?: number): Promise<TokenInfo> {
     const body = incrementSeconds ? { increment: incrementSeconds } : {};
@@ -198,9 +232,10 @@ export class VaultClient {
   // ── KV v2 ────────────────────────────────────────────────────────────────
 
   /**
-   * Lee un secret de KV v2.
-   * @param path Path completo (ej. `zenith/jwt-keys`)
-   * @param version Versión específica a leer. Default: latest.
+   * Reads a KV v2 secret, or `null` when it does not exist.
+   *
+   * @param path Full path (e.g. `zenith/jwt-keys`).
+   * @param version Version to read. Default: the latest.
    */
   async kvGet(path: string, version?: number): Promise<KvV2Response | null> {
     const url = version !== undefined
@@ -216,7 +251,7 @@ export class VaultClient {
   }
 
   /**
-   * Escribe un secret en KV v2.
+   * Writes a new version of a KV v2 secret; returns the version number.
    */
   async kvPut(path: string, data: Record<string, unknown>): Promise<{ version: number }> {
     const res = await this.rawRequest(
@@ -229,7 +264,7 @@ export class VaultClient {
   }
 
   /**
-   * Lista secrets en un path (recursivo opcional).
+   * Lists the keys under a KV v2 path (folders end with `/`).
    */
   async kvList(path: string): Promise<string[]> {
     try {
@@ -247,7 +282,7 @@ export class VaultClient {
   }
 
   /**
-   * Soft-delete un secret (puede ser undeleted).
+   * Soft-deletes the latest version of a secret, or the listed `versions` (they can be undeleted).
    */
   async kvDelete(path: string, versions?: number[]): Promise<void> {
     const body = versions ? { versions } : {};
@@ -257,12 +292,11 @@ export class VaultClient {
   // ── PKI ──────────────────────────────────────────────────────────────────
 
   /**
-   * Emite un certificado X.509 desde el PKI engine.
-   * @param role PKI role name
-   * @param commonName CN del cert
-   * @param altNames SANs DNS
-   * @param ipSans SANs IP
-   * @param ttl TTL del cert (ej. `"720h"`)
+   * Issues an X.509 certificate from the PKI engine.
+   *
+   * @param role PKI role name.
+   * @param commonName The certificate's CN.
+   * @param opts `altNames` (DNS SANs), `ipSans` (IP SANs) and `ttl` (default `"720h"`).
    */
   async pkiIssue(
     role: string,
@@ -440,6 +474,7 @@ export class VaultClient {
     };
   }
 
+  /** The API path of a Transit operation on `keyName`. */
   private transitPath(op: "encrypt" | "decrypt" | "rewrap" | "keys", keyName: string): string {
     return `/v1/${this.cfg.transitMountPath}/${op}/${transitKeyName(keyName)}`;
   }
@@ -447,7 +482,7 @@ export class VaultClient {
   // ── Lifecycle ────────────────────────────────────────────────────────────
 
   /**
-   * Detiene el renewal automático. Llamar en shutdown.
+   * Stops the automatic token renewal. Call it on shutdown.
    */
   stop(): void {
     if (this.renewalTimer !== null) {
@@ -458,10 +493,12 @@ export class VaultClient {
 
   // ── Internals ────────────────────────────────────────────────────────────
 
+  /** Stores the token the next requests send. */
   private setToken(token: string): void {
     this.cfg.token = token;
   }
 
+  /** Schedules the next token renewal, 20% before the token expires. */
   private scheduleRenewal(): void {
     if (this.renewalTimer !== null) clearTimeout(this.renewalTimer);
     if (!this.tokenInfo || !this.tokenInfo.renewable) return;
@@ -481,6 +518,7 @@ export class VaultClient {
     }, renewalDelaySec * 1000);
   }
 
+  /** Reads a login or lookup answer into a {@link TokenInfo}. */
   private parseTokenInfo(auth: any): TokenInfo {
     return {
       accessor: auth.accessor ?? "",
@@ -492,8 +530,9 @@ export class VaultClient {
   }
 
   /**
-   * Request HTTP con auth, retry, backoff y timeout.
-   * @param requireAuth Si false, no añade X-Vault-Token (usado para /login).
+   * An HTTP request with auth, retries, backoff and timeout.
+   *
+   * @param requireAuth When false, no `X-Vault-Token` is sent (used for logins).
    */
   private async rawRequest(
     method: string,
@@ -568,8 +607,11 @@ export class VaultClient {
 
 // ── Response types ─────────────────────────────────────────────────────────
 
+/** The data of a KV v2 secret. */
 export interface KvV2Response {
+  /** The secret's key/value pairs. */
   data: Record<string, unknown>;
+  /** The version read and its timestamps. */
   metadata: {
     version: number;
     created_time: string;
@@ -578,14 +620,22 @@ export interface KvV2Response {
   };
 }
 
+/** A certificate issued by the PKI engine. */
 export interface PkiIssueResponse {
-  certificate: string; // PEM-encoded leaf cert
-  issuing_ca: string; // PEM CA chain
-  ca_chain: string[]; // PEM certs in chain
-  private_key: string; // PEM private key
+  /** The leaf certificate, PEM-encoded. */
+  certificate: string;
+  /** The issuing CA certificate, PEM-encoded. */
+  issuing_ca: string;
+  /** The CA chain, PEM-encoded certificates. */
+  ca_chain: string[];
+  /** The private key of the certificate, PEM-encoded. Treat it as a secret. */
+  private_key: string;
+  /** The private key's algorithm (`rsa`, `ec`…). */
   private_key_type: string;
+  /** The certificate's serial number. */
   serial_number: string;
-  expiration: number; // Unix seconds
+  /** When the certificate expires, in Unix seconds. */
+  expiration: number;
 }
 
 /** Options of a Transit operation on a key. */
@@ -603,13 +653,21 @@ const TRANSIT_KEY_TYPES = new Set<string>(["aes256-gcm96", "aes128-gcm96", "chac
 
 /** What `transitKeyInfo` returns. */
 export interface TransitKeyInfo {
+  /** The key name. */
   name: string;
+  /** The key type (`aes256-gcm96`…). */
   type: string;
+  /** Whether the key derives a key per context. */
   derived: boolean;
+  /** The newest key version. */
   latestVersion: number;
+  /** The oldest version that still decrypts. */
   minDecryptionVersion: number;
+  /** The oldest version allowed to encrypt. */
   minEncryptionVersion: number;
+  /** Whether the key material can be exported. */
   exportable: boolean;
+  /** Whether a plaintext backup of the key is allowed. */
   allowPlaintextBackup: boolean;
 }
 

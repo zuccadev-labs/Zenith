@@ -81,14 +81,14 @@ function canonicalize(value: Json): string {
   return "{" + pairs.join(",") + "}";
 }
 
-/** Serializa cualquier valor JSON-compatible a JCS canonical. */
+/** Serializes any JSON-compatible value as canonical JSON (RFC 8785, JCS). */
 export function canonicalJson(value: unknown): string {
   return canonicalize(value as Json);
 }
 
 /**
- * Stable stringify para loggear. NO usar para firmar (usar `canonicalJson`).
- * Solo para debugging.
+ * Stable stringify for logs. Do NOT use it to sign (use `canonicalJson`).
+ * Debugging only.
  */
 export function stableStringify(value: unknown): string {
   return canonicalize(value as Json);
