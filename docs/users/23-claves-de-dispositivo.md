@@ -220,9 +220,12 @@ Los límites por IP cuentan en cada réplica. Sin una dirección de cliente fiab
 
 ## Lo que no he comprobado
 
-- El borrado con `purgeAt` contra un MongoDB real: las pruebas comprueban lo que se guarda, no que el índice TTL lo
-  borre.
-- El flujo contra un engine-auth real: las pruebas usan una sesión simulada con y sin inicio reciente.
+- Que MongoDB borre de verdad la clave con `purgeAt`. `tests/integration/device-keys-mongo.test.ts` comprueba contra
+  un MongoDB real el índice (`idx_purgeAt_ttl`, `expireAfterSeconds: 0`, `sparse`), que `purgeAt` es una fecha 30
+  días después de la caducidad y que `expiresAt` se guarda como texto; no espera al monitor TTL de MongoDB, que pasa
+  cada 60 s.
+- El flujo con un panel real: `tests/integration/device-cookie-e2e.test.ts` lo recorre por HTTP con engine-auth y
+  MongoDB reales, y el inicio de sesión antiguo se consigue moviendo su fecha en `_Session`.
 - La página `/_/acceso` del panel, que vive fuera de este repositorio.
 
 ## Relacionado

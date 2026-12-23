@@ -61,9 +61,10 @@ export class EngineAuth {
     const dir = await Deno.makeTempDir({ prefix: "zenith-engine-auth-" });
     await Deno.mkdir(`${dir}/features`);
     // Every auth library there: engine-auth 0.2.0 splits the facade into auth_core, auth_password, auth_totp,
-    // auth_ldap and auth_oidc; before, libzutool_auth was the only one.
+    // auth_ldap and auth_oidc; before, libzutool_auth was the only one. engine-auth 0.4.0 adds sign (the
+    // signatures capability of cookie sessions), copied when the folder has it.
     for await (const e of Deno.readDir(ENGINE_LIB_DIR!)) {
-      if (/^libzutool_auth(_[a-z]+)?\.so$/.test(e.name)) {
+      if (/^libzutool_(auth(_[a-z]+)?|sign)\.so$/.test(e.name)) {
         await Deno.copyFile(`${ENGINE_LIB_DIR}/${e.name}`, `${dir}/features/${e.name}`);
       }
     }

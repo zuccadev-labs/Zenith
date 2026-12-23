@@ -98,6 +98,15 @@
 
 ### Changed
 
+- Tests: end-to-end coverage for device keys and cookie sessions. Against a real
+  MongoDB, the `purgeAt` TTL index, an expired device key answering
+  `device_key_expired`, revocation and the tenant gate after its owner leaves;
+  through a real HTTP server with engine-auth, the whole device authorization
+  flow and cookie sessions with real composite proofs (refresh, rotation, a
+  reused cookie revoking the session, logout). The CI's e2e job now pins
+  engine-auth 0.4.0 (with its `sign` library), and the test lab copies
+  `libzutool_sign.so` to engine-auth when present.
+
 - Docs: release audit against the code. The site's home and the root READMEs
   invite readers to star the repository on GitHub; the home's stats give the
   real counts (427 documented routes, 74 features). `tools/docs-coverage.ts`
