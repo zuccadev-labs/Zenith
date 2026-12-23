@@ -284,6 +284,10 @@ cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un no
 función de `Zen.Cloud.define`) responde 400 con el código 141. Los `params` de `_JobStatus` se guardan sin los
 valores sensibles ([Parámetros sensibles en el log](#parámetros-sensibles-en-el-log)); el job los recibe enteros.
 
+Los registros de `_JobStatus` se borran solos a los 30 días de empezar. `ZENITH_JOB_STATUS_RETENTION_DAYS` cambia el
+plazo (días enteros, hasta 3650) y `0` los guarda para siempre. El borrado pasa un minuto después del arranque y luego
+cada hora; la clase tiene índices por `startedAt` y por `jobName` con `startedAt`.
+
 ### Jobs programados
 
 `Zen.Cloud.schedule` lanza un job solo, sin un temporizador de fuera:
