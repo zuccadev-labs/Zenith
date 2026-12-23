@@ -20,6 +20,7 @@
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { isTenantEntry, TENANT_ACL_PREFIX, TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
+import { ROLE_NAME_PATTERN } from "../../security/roles.ts";
 
 export type Doc = Record<string, any>;
 export type Acl = Record<string, { r?: true; w?: true }>;
@@ -55,7 +56,7 @@ const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 /** A dotted path into nested objects, as in Parse queries and `order`. */
 const FIELD_PATH = /^[A-Za-z][A-Za-z0-9_]{0,127}(\.[A-Za-z0-9_]{1,128}){0,7}$/;
 /** A role name as Parse accepts it: letters, digits, `_`, `-` and spaces. */
-const ROLE_NAME = /^[A-Za-z0-9_\- ]{1,128}$/;
+const ROLE_NAME = ROLE_NAME_PATTERN;
 const SERVER_FIELDS = new Set(["objectId", "createdAt", "updatedAt"]);
 
 export const MAX_LIMIT = 1000;

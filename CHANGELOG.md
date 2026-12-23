@@ -16,6 +16,11 @@
   Before, restricting one operation (for example `get`) left the other write
   rules behind as explicit public grants and opened anonymous creates and new
   fields on the class. A CLP the operator set on purpose still merges.
+- Roles: a `_Role` whose name has spaces (`Content Editors`, as Parse allows)
+  now counts for its members. The role resolver accepted only letters,
+  digits, `_` and `-`, so `role:Content Editors` entries in ACLs and CLPs
+  never granted anything; it now uses the ACL guard's pattern. Roles are
+  still looked up by objectId, never by name.
 - SurrealDB adapter: a client's `$regex` is written as an escaped SurrealQL
   regex literal (a bare `/` is escaped; a trailing backslash or a control
   character is refused), so the pattern can no longer end the literal and add
