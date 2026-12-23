@@ -93,7 +93,7 @@ curl -X DELETE "http://localhost:1409/t/<tenantId>/invitations/<invitationId>" \
 
 **Acceso:** pública, sin credenciales.
 
-Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.
+Con una key del cliente con scope tenant:admin. Incluye las claves de dispositivo de sus miembros (kind: device, ownerId, device, app). Nunca devuelve el hash.
 
 **Parámetros**
 
@@ -143,7 +143,7 @@ curl -X POST "http://localhost:1409/t/<tenantId>/keys" \
 
 **Acceso:** pública, sin credenciales.
 
-Efecto inmediato. La última key con tenant:admin no se puede revocar (409).
+Efecto inmediato; también una clave de dispositivo de un miembro. La última key con tenant:admin no se puede revocar (409).
 
 **Parámetros**
 

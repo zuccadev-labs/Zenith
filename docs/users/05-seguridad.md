@@ -48,7 +48,7 @@ Denegar por defecto hace que olvidar una regla cierre algo en vez de abrirlo. Lo
 | `X-Parse-Application-Id` (o `Zen-Application-Id`)   | El Application ID de tu app. Siempre                                          |
 | `X-Parse-Session-Token` (o `Zen-Session-Token`)     | Un token de sesión `r:…`                                                      |
 | `Authorization: Bearer <valor>`                     | Un token de sesión, un token de engine-auth o una API key                     |
-| `X-API-Key`, `Zen-API-Key` o `X-Parse-REST-API-Key` | Una API key (`sk_…`, `pk_…` o `rk_…`)                                         |
+| `X-API-Key`, `Zen-API-Key` o `X-Parse-REST-API-Key` | Una API key (`sk_…`, `pk_…`, `rk_…` o `dk_…`)                                 |
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)           | La master key                                                                 |
 | `Zen-Internal-Token`                                | Un token firmado para acceso master por red ([abajo](#acceso-master-por-red)) |
 
@@ -61,7 +61,7 @@ key que la acompañe no cuenta.
 
 :::note[Diferente de Parse]
 La REST API key de Parse no es una credencial en Zenith: un valor en `X-Parse-REST-API-Key` que no tiene la forma
-`sk_…`, `pk_…` o `rk_…` se ignora.
+`sk_…`, `pk_…`, `rk_…` o `dk_…` se ignora.
 :::
 
 ## ACL
@@ -392,11 +392,15 @@ Sin terminal (pruebas, CI, contenedores) no la crea, porque acabaría en un log:
 
 ### Tipos
 
-| Prefijo | Para                  | Scopes por defecto                                        | Peticiones por minuto |
-| ------- | --------------------- | --------------------------------------------------------- | --------------------- |
-| `sk_`   | Backends de confianza | Leer, crear, cambiar y borrar datos, archivos y más       | 1000                  |
-| `pk_`   | Clientes públicos     | `data:read`, `users:read`, `files:read`, `analytics:read` | 6000                  |
-| `rk_`   | Un uso concreto       | `analytics:read`                                          | 60                    |
+| Prefijo | Para                          | Scopes por defecto                                        | Peticiones por minuto |
+| ------- | ----------------------------- | --------------------------------------------------------- | --------------------- |
+| `sk_`   | Backends de confianza         | Leer, crear, cambiar y borrar datos, archivos y más       | 1000                  |
+| `pk_`   | Clientes públicos             | `data:read`, `users:read`, `files:read`, `analytics:read` | 6000                  |
+| `rk_`   | Un uso concreto               | `analytics:read`                                          | 60                    |
+| `dk_`   | El dispositivo de una persona | Las funciones de su micro-app                             | 600                   |
+
+Una `dk_` no se crea con `zen api-keys` ni con `/zen/api-keys`: sale del flujo de dispositivo
+([Claves de dispositivo](./23-claves-de-dispositivo.md)).
 
 Los scopes por defecto de una `sk_` son `data:read`, `data:write`, `data:create`, `data:delete`, `users:read`,
 `users:write`, `files:read`, `files:write`, `files:delete`, `functions:invoke`, `functions:deploy`, `push:send` y

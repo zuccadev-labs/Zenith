@@ -97,6 +97,22 @@ export function callerFields(
 export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefined {
   if (ctx.principal) return ctx.principal;
   if (ctx.masterKey === true) return { kind: "master" };
+  // A device key is the device, never its owner, even next to a session.
+  const k = ctx.apiKey;
+  if (k?.kind === "device" && k.ownerId && k.tenantId && k.app && k.device && k.expiresAt) {
+    return {
+      kind: "device",
+      keyId: k.id,
+      userId: k.ownerId,
+      tenantId: k.tenantId,
+      app: k.app,
+      name: k.device.name,
+      platform: k.device.platform,
+      scopes: k.scopes,
+      metadata: k.metadata ?? {},
+      expiresAt: k.expiresAt,
+    };
+  }
   if (ctx.auth?.userId) {
     return {
       kind: "user",
@@ -128,6 +144,8 @@ export function actorOf(principal: ZenithPrincipal): string {
       return `user:${principal.userId}`;
     case "apiKey":
       return `key:${principal.keyId}`;
+    case "device":
+      return `device:${principal.keyId}`;
     case "inbound":
       return `inbound:${principal.app}`;
     case "oauth":

@@ -8,6 +8,10 @@
  * - **Customers' own keys:** `/t/:tenantId/keys`, for a key of that customer with scope `tenant:admin`. New keys
  *   belong to the same customer, never widen their creator's scopes, and pass the micro-apps' `keyPolicy`
  *   (licenses piece). The last `tenant:admin` key cannot be revoked.
+ * - **People's device keys** (`dk_…`, the device authorization flow, traits/auth/device-authorization.ts): a member
+ *   approves a device for one customer and one micro-app; the key gets that app's functions at most, passes the
+ *   same key policies and cap, belongs to the customer (its admin lists and revokes it on `/t/:tenantId/keys`) and
+ *   stops working as soon as its owner is no longer a member (the gate checks it on every request).
  * - **Customers' own members:** `/t/:tenantId/members`, for the same keys: list, invite (by email), change a role,
  *   remove. A customer never adds a user by itself: it invites an email, always answered the same (202) whether an
  *   account has it or not, and the user joins by accepting with its own session (`/zen/tenant-invitations`), only
@@ -32,7 +36,7 @@ import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
-import { ownerRoles } from "../../core/micro-apps.ts";
+import { MICRO_APPS, type MicroApp, ownerRoles } from "../../core/micro-apps.ts";
 import { errRes } from "../../core/trait-utils.ts";
 
 export const TENANT_CLASS = "_Tenant";
@@ -80,6 +84,39 @@ export type KeyPolicy = (
   creator: ZenithPrincipal,
   requested: KeyRequest,
 ) => string | void | undefined | Promise<string | void | undefined>;
+
+/**
+ * The scopes a device key for `app` may hold: the micro-app's Cloud Code functions, as `functions:invoke:<prefix>*`
+ * for a name prefix or `functions:invoke:<name>` for each listed name. Empty when the app declares none.
+ */
+export function deviceScopesOf(app: MicroApp | undefined): string[] {
+  const f = app?.functions;
+  const scopes = typeof f === "string"
+    ? [`functions:invoke:${f}*`]
+    : Array.isArray(f)
+    ? f.map((n) => `functions:invoke:${n}`)
+    : [];
+  return scopes.filter((sc) => unknownScope([sc]) === undefined);
+}
+
+/** What a member approved for a device, as the device authorization flow hands it to {@link KeyRequest} checks. */
+export interface DeviceKeyDraft {
+  /** The micro-app the key is for. */
+  app: string;
+  /** The device's name and platform, as it sent them. */
+  name: string;
+  platform: string;
+  /** Scopes chosen at approval; absent means all of the app's functions ({@link deviceScopesOf}). */
+  scopes?: unknown;
+  /**
+   * Kept in `metadata.device`, for the app to enforce: slugs, or `["*"]` for all. Always both on a minted key; a
+   * consumer reads a missing list as nothing.
+   */
+  projects: string[];
+  environments: string[];
+  /** ISO 8601 expiry (the flow computes it). */
+  expiresAt: string;
+}
 
 /** Letters, digits, `-` and `_`: a slug or a Parse objectId. */
 const TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -349,6 +386,17 @@ export const TenantTrait = createTraitDescriptor({
           if (inPath && inPath !== ctx.apiKey.tenantId) {
             return refuse(403, 119, "This API key belongs to another tenant.");
           }
+          // A person's device key works only while that person is a member of the key's customer.
+          if (ctx.apiKey.kind === "device") {
+            const owner = ctx.apiKey.ownerId;
+            if (!owner || !(await membership(ctx.apiKey.tenantId, owner))) {
+              return refuse(
+                403,
+                119,
+                "The owner of this device key is not a member of this tenant.",
+              );
+            }
+          }
         } else if (asked && !ctx.tenantId) {
           if (isMaster(ctx)) {
             ctx.tenantId = asked;
@@ -511,6 +559,116 @@ export const TenantTrait = createTraitDescriptor({
           throw keyError(409, 119, "This is the tenant's last admin key.");
         }
         await m.revoke(keyId, revokedBy, reason);
+      },
+    };
+    /**
+     * People's device keys (`dk_…`), for the device authorization flow: one customer, one micro-app, never wider than
+     * that app's functions, with the key policies and the cap of `tenantKeys`. `check` runs every rule and writes
+     * nothing (at approval); `mint` runs them again and creates the key (when the device polls).
+     */
+    const deviceKeys = {
+      check: async (
+        appId: string,
+        tenantId: string,
+        draft: DeviceKeyDraft,
+        userId: string,
+      ): Promise<{ scopes: string[]; metadata: Record<string, unknown> }> => {
+        needManager();
+        const tenant = await getTenant(tenantId);
+        if (!tenant) throw keyError(404, 101, "Tenant not found.");
+        if (tenant.status === "suspended") throw keyError(403, 119, "This tenant is suspended.");
+        const member = await membership(tenantId, userId);
+        if (!member) throw keyError(403, 119, "You are not a member of this tenant.");
+        const app = MICRO_APPS.get(draft.app);
+        const allowed = deviceScopesOf(app);
+        if (!app || !allowed.length) {
+          throw keyError(400, 142, "app: a declared micro-app with Cloud Code functions.");
+        }
+        let scopes = allowed;
+        if (draft.scopes !== undefined) {
+          if (
+            !Array.isArray(draft.scopes) || !draft.scopes.length || draft.scopes.length > 50 ||
+            draft.scopes.some((sc) => typeof sc !== "string")
+          ) {
+            throw keyError(400, 142, "scopes: a non-empty list of scopes.");
+          }
+          scopes = [...new Set(draft.scopes as string[])];
+          const unknown = unknownScope(scopes);
+          if (unknown !== undefined) {
+            throw keyError(400, 142, `Unknown scope ${JSON.stringify(unknown)}.`);
+          }
+          // Only the app's own functions: never *, keys:*, tenant:admin, data or another app's functions.
+          const wider = scopes.find((sc) => !hasScope(allowed as ApiKeyScope[], sc as ApiKeyScope));
+          if (wider) throw keyError(403, 119, `You cannot grant ${wider} to a device.`);
+        }
+        const metadata: Record<string, unknown> = {
+          device: { projects: [...draft.projects], environments: [...draft.environments] },
+        };
+        const role = member.role ?? "member";
+        let roles: string[] = [];
+        const resolve = deps.traits?.["authentication"]?.resolveUserRoles;
+        if (typeof resolve === "function") {
+          roles = await Promise.resolve(resolve(userId)).then(
+            (r: unknown) => Array.isArray(r) ? r.map(String) : [],
+            () => [],
+          );
+        }
+        const creator: ZenithPrincipal = {
+          kind: "user",
+          userId,
+          roles,
+          tenantId,
+          tenantRole: role,
+          tenantRoleRaw: role,
+        };
+        for (const policy of keyPolicies) {
+          const why = await policy(creator, { tenantId, name: draft.name, scopes, metadata });
+          if (typeof why === "string" && why) throw keyError(403, 119, why);
+        }
+        const limit = await keyLimit(tenantId);
+        if (
+          limit !== undefined && (await ownKeys(appId, tenantId)).filter(active).length >= limit
+        ) {
+          throw keyError(403, 119, `This tenant's licenses allow ${limit} active keys.`);
+        }
+        return { scopes, metadata };
+      },
+      mint: async (appId: string, tenantId: string, draft: DeviceKeyDraft, userId: string) => {
+        const m = needManager();
+        const { scopes, metadata } = await deviceKeys.check(appId, tenantId, draft, userId);
+        try {
+          const created = await m.create({
+            appId,
+            prefix: "dk",
+            env: "live",
+            kind: "device",
+            scopes: scopes as ApiKeyScope[],
+            name: `${draft.name} (${draft.platform})`,
+            createdBy: `user:${userId}`,
+            expiresIn: draft.expiresAt,
+            metadata,
+            tenantId,
+            ownerId: userId,
+            device: { name: draft.name, platform: draft.platform },
+            app: draft.app,
+          });
+          return { key: created.plaintext, record: created.record };
+        } catch (e) {
+          throw keyError(400, 142, (e as Error).message);
+        }
+      },
+      /** The user's device keys in this app, every customer, revoked and expired ones included. */
+      listOwned: async (appId: string, userId: string) =>
+        (await needManager().listByApp(appId)).filter((k) =>
+          k.kind === "device" && k.ownerId === userId
+        ),
+      /** Revokes the user's own active device key `keyId`; anyone else's, or an unknown one, is 404. */
+      revokeOwned: async (appId: string, userId: string, keyId: string, reason: string) => {
+        const m = needManager();
+        const target = (await deviceKeys.listOwned(appId, userId)).find((k) => k.id === keyId);
+        if (!target || target.revokedAt) throw keyError(404, 101, "Key not found.");
+        await m.revoke(keyId, `user:${userId}`, reason);
+        return target;
       },
     };
     /** The refusal a key route answers with, from a keyError (anything else is rethrown). */
@@ -1050,6 +1208,8 @@ export const TenantTrait = createTraitDescriptor({
       keys: tenantKeys,
       /** Customers' own members, with the rules of `/t/:tenantId/members`. */
       members: tenantMembers,
+      /** People's device keys, for the device authorization flow (traits/auth/device-authorization.ts). */
+      deviceKeys,
       /** A user's own invitations, with the rules of `/zen/tenant-invitations`. */
       invitations: myInvitations,
     };
@@ -1475,7 +1635,8 @@ export const TenantTrait = createTraitDescriptor({
         _openapi: {
           tag: "Tenant",
           summary: "Lista las API keys de un cliente",
-          description: "Con una key del cliente con scope tenant:admin. Nunca devuelve el hash.",
+          description:
+            "Con una key del cliente con scope tenant:admin. Incluye las claves de dispositivo de sus miembros (kind: device, ownerId, device, app). Nunca devuelve el hash.",
           parameters: [tidParam],
         },
         handler: async (_req: Request, ctx: any) => {
@@ -1523,7 +1684,7 @@ export const TenantTrait = createTraitDescriptor({
           tag: "Tenant",
           summary: "Revoca una API key del cliente",
           description:
-            "Efecto inmediato. La última key con tenant:admin no se puede revocar (409).",
+            "Efecto inmediato; también una clave de dispositivo de un miembro. La última key con tenant:admin no se puede revocar (409).",
           parameters: [tidParam, {
             name: "keyId",
             in: "path",

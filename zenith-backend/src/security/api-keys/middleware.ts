@@ -81,8 +81,8 @@ export class PerKeyRateLimiter {
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
-/** What a Zenith API key looks like (`sk_live_…`, `pk_test_…`, `rk_…`). */
-const KEY_SHAPE = /^(sk|pk|rk)_/;
+/** What a Zenith API key looks like (`sk_live_…`, `pk_test_…`, `rk_…`, `dk_…`). */
+const KEY_SHAPE = /^(sk|pk|rk|dk)_/;
 
 export interface ApiKeyContext {
   /** Registro de la key verificada (si válida) */
@@ -92,7 +92,7 @@ export interface ApiKeyContext {
   /** Motivo de rechazo (si inválida) */
   reason?: string;
   /**
-   * The credential is shaped like a Zenith API key (`sk_`/`pk_`/`rk_`), so the caller meant to authenticate
+   * The credential is shaped like a Zenith API key (`sk_`/`pk_`/`rk_`/`dk_`), so the caller meant to authenticate
    * with it. Other values (the REST API key a Parse SDK sends in `X-Parse-REST-API-Key`) are not keys of ours.
    */
   presented?: boolean;
@@ -109,7 +109,7 @@ export interface ExtractKeyOpts {
 export function credentialOf(headers: Headers): string | null {
   const auth = headers.get("authorization");
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
-  // A Bearer is an API key only when it looks like one (sk_/pk_/rk_). The client SDK sends the session
+  // A Bearer is an API key only when it looks like one (sk_/pk_/rk_/dk_). The client SDK sends the session
   // token as Bearer too (r:… or an engine-auth JWT); before, that hid the API key in the other headers,
   // and every request of a signed-in user was audited as a rejected key.
   return (bearer && KEY_SHAPE.test(bearer) ? bearer : null) ??
@@ -119,7 +119,7 @@ export function credentialOf(headers: Headers): string | null {
     null;
 }
 
-/** Whether the request presents something shaped like a Zenith API key (`sk_`/`pk_`/`rk_`). */
+/** Whether the request presents something shaped like a Zenith API key (`sk_`/`pk_`/`rk_`/`dk_`). */
 export function presentsApiKey(headers: Headers): boolean {
   const c = credentialOf(headers);
   return !!c && KEY_SHAPE.test(c);

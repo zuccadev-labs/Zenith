@@ -63,6 +63,9 @@ const REDACT_CONTAINING = [
 /** Keys redacted only when they are exactly one of these (`pass` alone, not `passenger`). */
 const REDACT_EXACT = [
   "codeverifier",
+  // The device authorization flow's codes (RFC 8628): `device_code`, `user_code`.
+  "devicecode",
+  "usercode",
   "pwd",
   "pass",
   "auth",
