@@ -13,6 +13,12 @@ import {
   userRoutes,
 } from "./engine-auth.ts";
 import { type HandoffOptions, SessionHandoff } from "./handoff.ts";
+import {
+  DeviceAuthorization,
+  type DeviceAuthorizationOptions,
+  deviceAuthorizationSettings,
+  type DeviceKeyIssuer,
+} from "./device-authorization.ts";
 import { type RoleCrud, roleResolverFor } from "../../security/roles.ts";
 import { AccountFlows, type AccountFlowsOptions } from "./account-flows.ts";
 import { AccountSessions, type AccountSessionsOptions } from "./account-sessions.ts";
@@ -76,6 +82,8 @@ export const UserManagementTrait = createTraitDescriptor({
     let facade: EngineAuthFacade | null = null;
     let account: AccountFlows | null = null;
     let handoff: SessionHandoff | null = null;
+    /** The device authorization flow (`engineAuth.deviceAuthorization`); off until configured. */
+    let device: DeviceAuthorization | null = null;
     let sessions: AccountSessions | null = null;
     let lookup: AccountLookup | null = null;
     /** Social sign-in and passkeys (`engineAuth.social`, `engineAuth.passkeys`); off until configured. */
@@ -165,6 +173,26 @@ export const UserManagementTrait = createTraitDescriptor({
         });
       },
       isHandoffConfigured: () => handoff !== null,
+      /**
+       * Wires the device authorization flow (after `configure`): `config` is `engineAuth.deviceAuthorization` (throws on
+       * a bad one, so the boot stops) and `keys` the tenant piece's device keys. Without it `/device/*` and
+       * `/account/device-keys…` answer 501.
+       */
+      configureDeviceAuthorization: (
+        opts: Omit<DeviceAuthorizationOptions, "db" | "sessions" | "settings" | "keys"> & {
+          config: unknown;
+          keys: () => DeviceKeyIssuer | null;
+        },
+      ) => {
+        const { config, ...rest } = opts;
+        device = new DeviceAuthorization({
+          ...rest,
+          settings: deviceAuthorizationSettings(config),
+          db: caps["database-crud"] as AuthCrud,
+          sessions: current(),
+        });
+      },
+      isDeviceAuthorizationConfigured: () => device !== null,
       /**
        * Wires the session list and revocation (after `configure`): `api` is engine-auth's account socket (0.1.13+).
        * Without it `/account/sessions…` and `/account/users/:objectId/sessions…` answer 501.
@@ -328,6 +356,7 @@ export const UserManagementTrait = createTraitDescriptor({
         () => sessions,
         () => lookup,
         () => identities,
+        () => device,
       ).map((r) =>
         COOKIE_SIGN_IN_ROUTES.has(`${r.method} ${r.path}`)
           ? { ...r, handler: withCookieSignIn(r.handler, cookieDeps) }

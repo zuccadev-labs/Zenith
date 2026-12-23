@@ -1624,7 +1624,8 @@ async function zenWriter(useMasterKey?: boolean): Promise<Caller> {
   const requestTenant = typeof tenantId === "string" && TENANT_ID_PATTERN.test(tenantId)
     ? tenantId
     : undefined;
-  const anonymous = !master && !caller.user && store?.principal?.kind !== "apiKey";
+  const keyed = store?.principal?.kind === "apiKey" || store?.principal?.kind === "device";
+  const anonymous = !master && !caller.user && !keyed;
   return {
     ...caller,
     master,

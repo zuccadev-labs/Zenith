@@ -152,6 +152,193 @@
       ]
     },
     {
+      "name": "Device Authorization",
+      "item": [
+        {
+          "name": "Lista mis claves de dispositivo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/device-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "device-keys"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoca una de mis claves de dispositivo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/account/device-keys/:keyId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account",
+                "device-keys",
+                ":keyId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aprueba un dispositivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/device/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "device",
+                "approve"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pide un código para autorizar un dispositivo (RFC 8628)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/device/code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "device",
+                "code"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechaza un dispositivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/device/deny",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "device",
+                "deny"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recoge la clave de dispositivo (RFC 8628)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/device/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "device",
+                "token"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Muestra qué dispositivo pide acceso",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/device/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "device",
+                "verify"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "User",
       "item": [
         {

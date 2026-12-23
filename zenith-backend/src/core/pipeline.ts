@@ -375,6 +375,8 @@ export function extractContext(
       // key a Parse SDK sends in X-Parse-REST-API-Key) is not a credential of ours and is ignored.
       if (credentialCheck?.reason && credentialCheck.presented) {
         await failures?.hit(failureKey, 60_000).catch(() => 0);
+        // A device key whose secret matched but whose time is up: the device must run the device flow again.
+        if (credentialCheck.reason === "device_key_expired") throw ZenithErrors.deviceKeyExpired();
         throw ZenithErrors.apiKeyInvalid();
       }
     }
@@ -459,6 +461,15 @@ export function extractContext(
           rateLimit: credentialCheck.record.rateLimit,
           ...(credentialCheck.record.tenantId ? { tenantId: credentialCheck.record.tenantId } : {}),
           metadata: credentialCheck.record.metadata ?? {},
+          ...(credentialCheck.record.kind === "device"
+            ? {
+              kind: "device" as const,
+              ownerId: credentialCheck.record.ownerId,
+              app: credentialCheck.record.app,
+              device: credentialCheck.record.device,
+              expiresAt: credentialCheck.record.expiresAt,
+            }
+            : {}),
         }
         : undefined,
       // Solo marcamos `apiKeyRejected` si la request NO se autenticó por API key
@@ -601,6 +612,8 @@ export function validateAppId(
  */
 export function resolveAuthentication(authService: any): PipelineStep {
   return async (req: Request, ctx: ZenithRequestContext) => {
+    // A device key is its device, never the person who owns it: a session sent along is not resolved.
+    if (ctx.apiKey?.kind === "device") return ctx;
     const token = extractSessionToken(req, ctx);
     if (!token) return ctx;
 

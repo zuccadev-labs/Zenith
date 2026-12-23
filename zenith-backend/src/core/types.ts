@@ -392,7 +392,7 @@ export interface ZenithRequestContext {
   readonly principal?: ZenithPrincipal;
   /**
    * Who calls, as an audit log writes it (router.ts, actorOf): `master`, `user:<id>`, `key:<public id>`,
-   * `inbound:<app>` or `oauth:<sub>`. Never a secret. Audit records read this field, not `apiKey`.
+   * `device:<public id>`, `inbound:<app>` or `oauth:<sub>`. Never a secret. Audit records read this field, not `apiKey`.
    */
   readonly actor?: string;
   readonly workspaceId?: string;
@@ -408,7 +408,7 @@ export interface ZenithRequestContext {
    */
   readonly apiKey?: {
     readonly id: string;
-    readonly prefix: "sk" | "pk" | "rk";
+    readonly prefix: "sk" | "pk" | "rk" | "dk";
     readonly env: "live" | "test";
     readonly appId: string;
     readonly name: string;
@@ -418,12 +418,24 @@ export interface ZenithRequestContext {
     readonly tenantId?: string;
     /** The key's free metadata (a micro-app keeps its own fields here, such as an agent's fixed identity). */
     readonly metadata?: Readonly<Record<string, unknown>>;
+    /** `device`: a person's device key (prefix `dk`, the device authorization flow). */
+    readonly kind?: "device";
+    /** A device key's owner (`_User` id). Never makes the request the person's: `auth` stays unset. */
+    readonly ownerId?: string;
+    /** A device key's micro-app. */
+    readonly app?: string;
+    /** A device key's device, as it named itself. */
+    readonly device?: { readonly name: string; readonly platform: string };
+    /** ISO 8601; a device key always has one. */
+    readonly expiresAt?: string;
   };
   /** Motivo por el cual NO se autenticó vía API key (si vino master key) */
   readonly apiKeyRejected?: string;
 }
 
-/** Who calls (ADR-022): a signed-in user, an API key, or a customer's OAuth token (multiTenant). */
+/**
+ * Who calls (ADR-022): a signed-in user, an API key, a person's device key, or a customer's OAuth token (multiTenant).
+ */
 export type ZenithPrincipal =
   | { readonly kind: "master" }
   | {
@@ -454,6 +466,26 @@ export type ZenithPrincipal =
     readonly tenantId?: string;
     readonly scopes: readonly string[];
     readonly metadata: Readonly<Record<string, unknown>>;
+  }
+  | {
+    /**
+     * A device key (prefix `dk`): a person's key for one device, bound to one customer and one micro-app, from the
+     * device authorization flow. It acts as an API key with its scopes, never as the person: `userId` says whose
+     * device it is, for the app to attribute work, not to grant the user's powers.
+     */
+    readonly kind: "device";
+    readonly keyId: string;
+    /** The owner (`_User` id) who approved the device. */
+    readonly userId: string;
+    readonly tenantId: string;
+    /** The micro-app the key is for. */
+    readonly app: string;
+    readonly name: string;
+    readonly platform: string;
+    readonly scopes: readonly string[];
+    /** The key's metadata; `metadata.device.projects` and `.environments` are the approver's choices. */
+    readonly metadata: Readonly<Record<string, unknown>>;
+    readonly expiresAt: string;
   }
   | {
     /**

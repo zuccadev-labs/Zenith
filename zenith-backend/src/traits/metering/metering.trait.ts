@@ -97,7 +97,7 @@ export const OPERATOR_REQUESTS_PER_MINUTE = 120;
 export const isOperatorSubject = (subject: string): boolean => subject.startsWith("operator:");
 
 /**
- * The subject of a principal: `user:<id>`, `key:<id>`, `oauth:<sub>`, or `operator:<id>` for a superadmin acting
+ * The subject of a principal: `user:<id>`, `key:<id>` (a device key too), `oauth:<sub>`, or `operator:<id>` for a superadmin acting
  * in a customer; undefined for master and anonymous.
  */
 // deno-lint-ignore no-explicit-any
@@ -107,6 +107,8 @@ export function subjectOf(ctx: any): string | undefined {
   // The operator acting in a customer (Zen-Act-As-Operator) is recorded under its own subject, never billed.
   if (p.kind === "user") return p.operator ? `operator:${p.userId}` : `user:${p.userId}`;
   if (p.kind === "apiKey") return `key:${p.keyId}`;
+  // A person's device key is metered as a key, never as the person.
+  if (p.kind === "device") return `key:${p.keyId}`;
   if (p.kind === "oauth") return `oauth:${p.sub}`;
   // A request an inbound route verified (a webhook): billed to its customer under the app's inbound subject.
   if (p.kind === "inbound") return `inbound:${p.app}`;

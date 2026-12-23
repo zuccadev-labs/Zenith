@@ -91,6 +91,12 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                                                            |
 | `UNAUTHORIZED`           | 212    | Petición no autorizada                                                                      |
 
+Una clave de dispositivo (`dk_…`) caducada responde 401, código 212, con `reason: "device_key_expired"`: el
+dispositivo vuelve a pedir acceso. Una clave desconocida o revocada responde 212 sin `reason`. `POST /device/token`
+responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`: `authorization_pending` (124),
+`slow_down` (155), `access_denied` (119), `expired_token` (101), `invalid_request` y `unsupported_grant_type` (142)
+([Claves de dispositivo](./23-claves-de-dispositivo.md)).
+
 ## Zenith: LiveQuery (300 a 349)
 
 | Nombre                         | Código | Significado                                                                                  |

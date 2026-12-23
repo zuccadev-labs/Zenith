@@ -27,7 +27,7 @@
  *   - hasScope(["functions:invoke:inv_list"], "functions:invoke:inv_listAll") → false
  */
 
-import type { ApiKeyScope } from "./types.ts";
+import type { ApiKeyPrefix, ApiKeyScope } from "./types.ts";
 
 /** Scopes whose sub-levels they cover (`jobs:invoke` covers `jobs:invoke:<job>`). No other scope does. */
 export const HIERARCHICAL_SCOPES: ReadonlySet<string> = new Set([
@@ -173,7 +173,7 @@ export function normalizeScopes(scopes: readonly ApiKeyScope[]): ApiKeyScope[] {
 /**
  * Default scopes seguros para cada tipo de key.
  */
-export const DEFAULT_SCOPES: Record<"sk" | "pk" | "rk", ApiKeyScope[]> = {
+export const DEFAULT_SCOPES: Record<ApiKeyPrefix, ApiKeyScope[]> = {
   // Server key: control total del backend (CRUD, users, functions)
   sk: [
     "data:read",
@@ -201,15 +201,18 @@ export const DEFAULT_SCOPES: Record<"sk" | "pk" | "rk", ApiKeyScope[]> = {
   rk: [
     "analytics:read",
   ],
+  // Device key: no defaults; the device flow gives it its micro-app's functions (tenant.trait.ts, deviceKeys).
+  dk: [],
 };
 
 /**
  * Rate limits por defecto (requests/min) para cada tipo.
  */
-export const DEFAULT_RATE_LIMITS: Record<"sk" | "pk" | "rk", number> = {
+export const DEFAULT_RATE_LIMITS: Record<ApiKeyPrefix, number> = {
   sk: 1000,
   pk: 6000, // cliente público: alto volumen pero solo lectura
   rk: 60, // restricted: bajo
+  dk: 600, // a person's device (a CLI, a laptop)
 };
 
 /**

@@ -759,6 +759,24 @@ export async function createZenithApp(
           "[ZenithBoot] ⚠️ engineAuth.handoff needs engineAuth.accountSocket: /account/handoff answers 501.",
         );
       }
+      // The device authorization flow (RFC 8628): device keys a member approves on the panel. Needs the tenant
+      // piece, which mints and checks them; a bad setting stops the boot.
+      if (config.engineAuth.deviceAuthorization) {
+        const dm = userManager as unknown as {
+          configureDeviceAuthorization?: (o: unknown) => void;
+        };
+        const tenant = engineCaps["tenant"] as { deviceKeys?: unknown } | undefined;
+        if (!tenant?.deviceKeys || !dm.configureDeviceAuthorization) {
+          throw new Error(
+            "engineAuth.deviceAuthorization needs the tenant piece (features.multiTenant).",
+          );
+        }
+        dm.configureDeviceAuthorization({
+          config: config.engineAuth.deviceAuthorization,
+          keys: () => tenant.deviceKeys,
+        });
+        console.log("[ZenithBoot] device authorization on (/device/code)");
+      }
       // Functions every session limited to a micro-app may call besides its app's own (a bad list stops the boot).
       const scope = userManager as unknown as {
         configureSessionScope?: (o: { sharedFunctions?: unknown }) => void;

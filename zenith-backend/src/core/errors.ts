@@ -103,16 +103,20 @@ export enum ZenithErrorCode {
 export class ZenithError extends Error {
   readonly code: ZenithErrorCode;
   readonly httpStatus: number;
+  /** Fields the answer carries besides `code` and `error`, such as `reason`. */
+  readonly extra?: Readonly<Record<string, unknown>>;
 
   constructor(
     code: ZenithErrorCode,
     message: string,
     httpStatus = 400,
+    extra?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ZenithError";
     this.code = code;
     this.httpStatus = httpStatus;
+    if (extra) this.extra = extra;
     // Captura el stack trace en Deno/V8 si está disponible
     if (Error.captureStackTrace) {
       Error.captureStackTrace(this, ZenithError);
@@ -121,6 +125,7 @@ export class ZenithError extends Error {
 
   toJSON(): Record<string, unknown> {
     return {
+      ...(this.extra ?? {}),
       code: this.code,
       error: this.message,
     };
@@ -198,6 +203,15 @@ export const ZenithErrors = {
   /** 401 — API key is invalid, expired, or not found */
   apiKeyInvalid: () =>
     new ZenithError(ZenithErrorCode.UNAUTHORIZED, "Invalid or revoked API key.", 401),
+
+  /**
+   * 401 — a device key (`dk_…`) whose secret is right but whose time is up: `reason: "device_key_expired"`, so the
+   * device runs the device authorization flow again. An unknown or revoked key gets {@link ZenithErrors.apiKeyInvalid}.
+   */
+  deviceKeyExpired: () =>
+    new ZenithError(ZenithErrorCode.UNAUTHORIZED, "This device key has expired.", 401, {
+      reason: "device_key_expired",
+    }),
 
   /** 409 — Duplicate entry (e.g., username taken, email taken) */
   duplicate: (field: string, value?: string) =>

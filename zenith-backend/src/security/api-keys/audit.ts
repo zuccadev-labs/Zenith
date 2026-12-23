@@ -14,6 +14,8 @@
  *   - key.scope_denied  — a valid key without the scope for the operation
  *   - key.manage_denied — a key with keys:manage asked for something past its bounds (ADR-024)
  *   - key.job_invoked   — a key started a job
+ *   - key.device_approved / key.device_denied — a person approved or denied a device in the device authorization
+ *                         flow (traits/auth/device-authorization.ts); never the device code nor the user code
  *
  * Output: one JSON line per event on stdout (stderr for warnings and errors), and best-effort appended to
  * `./logs/api-key-audit.jsonl` when that directory exists.
@@ -21,7 +23,7 @@
  * Privacy: never the key's plaintext, nor its hash: only the `keyId` (its public part).
  */
 
-import type { ApiKeyInvalidReason, ApiKeyRecord } from "./types.ts";
+import type { ApiKeyInvalidReason, ApiKeyPrefix, ApiKeyRecord } from "./types.ts";
 
 const LOG_PATH = "./logs/api-key-audit.jsonl";
 
@@ -34,7 +36,9 @@ export type ApiKeyAuditEvent =
   | "key.rate_limited"
   | "key.scope_denied"
   | "key.manage_denied"
-  | "key.job_invoked";
+  | "key.job_invoked"
+  | "key.device_approved"
+  | "key.device_denied";
 
 export interface ApiKeyAuditEntry {
   "@timestamp": string;
@@ -45,7 +49,7 @@ export interface ApiKeyAuditEntry {
   "event.dataset": "zenith.api_keys";
   "event.outcome": "success" | "failure" | "unknown";
   "key.id"?: string;
-  "key.prefix"?: "sk" | "pk" | "rk";
+  "key.prefix"?: ApiKeyPrefix;
   "key.env"?: "live" | "test";
   "key.app_id"?: string;
   "key.name"?: string;
@@ -56,6 +60,9 @@ export interface ApiKeyAuditEntry {
   "actor.id"?: string;
   "reason"?: ApiKeyInvalidReason | string;
   "job.name"?: string;
+  "tenant.id"?: string;
+  /** The micro-app a device key is for. */
+  "zenith.app"?: string;
   "message": string;
 }
 
@@ -93,7 +100,34 @@ export const audit = {
     });
   },
 
-  created(record: ApiKeyRecord, actor: string): Promise<void> {
+  /**
+   * A person approved or denied a device (the device authorization flow): who (`user:<id>`), for which customer and
+   * micro-app. Never the device code, the user code nor a key.
+   */
+  device(
+    outcome: "approved" | "denied",
+    p: { actor: string; app: string; tenantId?: string; scopes?: string[]; clientIp?: string },
+  ): Promise<void> {
+    return writeLog({
+      "@timestamp": new Date().toISOString(),
+      "log.level": "info",
+      "event.kind": "event",
+      "event.category": "configuration",
+      "event.action": outcome === "approved" ? "key.device_approved" : "key.device_denied",
+      "event.dataset": "zenith.api_keys",
+      "event.outcome": "success",
+      "actor.id": p.actor,
+      "zenith.app": p.app,
+      ...(p.tenantId ? { "tenant.id": p.tenantId } : {}),
+      ...(p.scopes ? { "key.scopes": p.scopes } : {}),
+      ...(p.clientIp ? { "client.ip": p.clientIp } : {}),
+      "message": `Device for app ${p.app} ${outcome} by ${p.actor}${
+        p.tenantId ? ` in tenant ${p.tenantId}` : ""
+      }`,
+    });
+  },
+
+  created(record: Omit<ApiKeyRecord, "hash">, actor: string): Promise<void> {
     return writeLog({
       "@timestamp": new Date().toISOString(),
       "log.level": "info",
@@ -108,6 +142,8 @@ export const audit = {
       "key.app_id": record.appId,
       "key.name": record.name,
       "key.scopes": record.scopes,
+      ...(record.tenantId ? { "tenant.id": record.tenantId } : {}),
+      ...(record.app ? { "zenith.app": record.app } : {}),
       "actor.id": actor,
       "message":
         `API key '${record.name}' created for app ${record.appId} (${record.prefix}_${record.env}_${record.id})`,
@@ -155,7 +191,7 @@ export const audit = {
     });
   },
 
-  revoked(record: ApiKeyRecord, actor: string, reason: string): Promise<void> {
+  revoked(record: Omit<ApiKeyRecord, "hash">, actor: string, reason: string): Promise<void> {
     return writeLog({
       "@timestamp": new Date().toISOString(),
       "log.level": "warn",

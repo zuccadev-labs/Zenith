@@ -134,6 +134,9 @@ const DEFAULT_COLLECTION = "api_keys";
 const INDEX_NAME_ID = "idx_id_unique";
 const INDEX_NAME_APP = "idx_appId";
 const INDEX_NAME_EXPIRES = "idx_expiresAt_ttl";
+const INDEX_NAME_PURGE = "idx_purgeAt_ttl";
+/** How long a device key's record outlives its expiry, so its device hears `device_key_expired` and not `not_found`. */
+export const DEVICE_KEY_PURGE_AFTER_MS = 30 * 86_400_000;
 /** Created by earlier versions; dropped at init (rotated-out records are kept, see below). */
 const INDEX_NAME_ROTATION = "idx_rotationExpiresAt_ttl";
 
@@ -222,6 +225,11 @@ export class MongoDBStore implements IApiKeyStore {
     await this.collection.createIndex(
       { expiresAt: 1 },
       { name: INDEX_NAME_EXPIRES, expireAfterSeconds: 0, sparse: true },
+    );
+    // Device keys: deleted 30 days after their expiry (serialize), so an expired one is still recognised.
+    await this.collection.createIndex(
+      { purgeAt: 1 },
+      { name: INDEX_NAME_PURGE, expireAfterSeconds: 0, sparse: true },
     );
     // No TTL on `rotationExpiresAt`: a rotated-out record must outlive its grace for the revocation cascade
     // (verify refuses it after the grace). Earlier versions created one; drop it so it can never delete them.
@@ -386,7 +394,10 @@ export class MongoDBStore implements IApiKeyStore {
    */
   private serialize(rec: ApiKeyRecord): Record<string, unknown> {
     const doc: Record<string, unknown> = { ...rec };
-    if (rec.expiresAt) doc.expiresAt = new Date(rec.expiresAt);
+    if (rec.kind === "device" && rec.expiresAt) {
+      // A string `expiresAt` is out of the TTL index's reach; `purgeAt` deletes the record a month later.
+      doc.purgeAt = new Date(new Date(rec.expiresAt).getTime() + DEVICE_KEY_PURGE_AFTER_MS);
+    } else if (rec.expiresAt) doc.expiresAt = new Date(rec.expiresAt);
     if (rec.rotationExpiresAt) doc.rotationExpiresAt = new Date(rec.rotationExpiresAt);
     if (rec.lastUsedAt) doc.lastUsedAt = new Date(rec.lastUsedAt);
     return doc;
@@ -397,7 +408,7 @@ export class MongoDBStore implements IApiKeyStore {
    * `_id` (ObjectId auto-generado por MongoDB) se descarta.
    */
   private deserialize(doc: any): ApiKeyRecord {
-    const { _id: _ignored, updatedAt: _u, ...rest } = doc;
+    const { _id: _ignored, updatedAt: _u, purgeAt: _p, ...rest } = doc;
     const rec = rest as ApiKeyRecord;
     const mutable = rec as unknown as Record<string, unknown>;
     if (mutable.expiresAt instanceof Date) mutable.expiresAt = mutable.expiresAt.toISOString();

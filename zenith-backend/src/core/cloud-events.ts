@@ -225,7 +225,7 @@ export function createZenEvents(deps: {
       const still = typeof exists === "function" ? await exists(userId).catch(() => false) : false;
       if (!still) {
         const p = safePrincipal(e.principal);
-        return p?.kind === "apiKey" ? await standingKey(p) : {};
+        return p?.kind === "apiKey" || p?.kind === "device" ? await standingKey(p) : {};
       }
     }
     if (userId) {
@@ -256,7 +256,8 @@ export function createZenEvents(deps: {
           ? { ...fresh, tenantId: t, tenantRole: role, tenantRoleRaw: role }
           : fresh;
       } else principal = fresh;
-    } else if (p?.kind === "apiKey") {
+    } else if (p?.kind === "apiKey" || p?.kind === "device") {
+      // A device key stands as a key: only while active, with its current scopes, never as its owner.
       principal = (await standingKey(p)).principal;
     }
     return { ...(auth ? { auth } : {}), ...(principal ? { principal } : {}) };
@@ -264,7 +265,7 @@ export function createZenEvents(deps: {
 
   /** A key principal, only while the key is active, with the scopes it has now (not when the event was emitted). */
   const standingKey = async (
-    p: ZenithPrincipal & { kind: "apiKey" },
+    p: ZenithPrincipal & { kind: "apiKey" | "device" },
   ): Promise<{ principal?: ZenithPrincipal }> => {
     const keys = deps.engine()?.["api-key-manager"]?.();
     if (typeof keys?.currentScopes === "function") {

@@ -28,6 +28,25 @@
 
 ### Added
 
+- Device keys and the device authorization flow (RFC 8628), off by default
+  (`engineAuth.deviceAuthorization {verificationUri, apps?, codeTtlSeconds?,
+  intervalSeconds?, keyTtlDays?, maxKeyTtlDays?}`, needs `multiTenant`). A
+  device calls `POST /device/code` and polls `POST /device/token`; a member
+  approves on the panel with `GET /device/verify`, `POST /device/approve`
+  (recent sign-in, else 403/210 `reauth_required`) or `POST /device/deny`. The
+  next poll mints a `dk_live_…` key once: owned by the approver, bound to one
+  tenant and one micro-app, scopes within that app's functions, key policies
+  and the licence cap applied, expiring in at most 365 days (default 90). Its
+  `metadata.device` always carries `projects` and `environments` (`["*"]` when
+  the approval omits one). It acts as principal `kind: "device"` (actor
+  `device:<id>`, metered as a key), never as the person, and stops working when
+  its owner leaves the tenant. An expired device key answers 401/212 with
+  `reason: "device_key_expired"`; in MongoDB its record is kept until 30 days
+  past expiry (`purgeAt`). The owner lists and revokes them with
+  `GET`/`DELETE /account/device-keys`; the tenant admin sees them in
+  `/t/:tenantId/keys`. Only SHA-256 hashes of the codes are stored, and
+  `device_code`/`user_code` are redacted from logged params.
+
 - `Zen.Auth.requireRecentAuth(req, seconds, { mfa })` for Cloud Code: refuses
   (code 210, `reason:
   "reauth_required"`) unless the caller is a person who

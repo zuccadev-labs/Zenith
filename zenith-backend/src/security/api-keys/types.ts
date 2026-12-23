@@ -4,7 +4,8 @@
  * Tipos del sistema de API Keys estilo Stripe.
  *
  * Formato de key: `<prefix>_<env>_<id>_<secret>`
- *   - prefix: sk (server), pk (publishable/client), rk (restricted)
+ *   - prefix: sk (server), pk (publishable/client), rk (restricted), dk (a person's device, from the device
+ *             authorization flow: traits/auth/device-authorization.ts)
  *   - env:    live, test
  *   - id:     8 chars alfanuméricos (público, aparece en logs)
  *   - secret: 32 chars alfanuméricos (secreto; se guarda su SHA-256, manager.ts)
@@ -12,7 +13,7 @@
  * Ejemplo: sk_live_aB3xY9zK_qR7vN2pT8mE4wK6hJ1cV0sZ9bF2dL5gX8n
  */
 
-export type ApiKeyPrefix = "sk" | "pk" | "rk";
+export type ApiKeyPrefix = "sk" | "pk" | "rk" | "dk";
 export type ApiKeyEnv = "live" | "test";
 
 /**
@@ -111,6 +112,23 @@ export interface ApiKeyRecord {
    * customer's: `ctx.tenantId` comes from here, never from the `Zen-Tenant-Id` header.
    */
   tenantId?: string;
+  /**
+   * `device`: a key owned by a person (`ownerId`) for one device, bound to one customer (`tenantId`) and one micro-app
+   * (`app`), minted by the device authorization flow (prefix `dk`). Always expires.
+   */
+  kind?: "device";
+  /** The `_User` who approved the device and owns the key (device keys only). */
+  ownerId?: string;
+  /** The device as it named itself when it asked for the key (device keys only). */
+  device?: DeviceInfo;
+  /** The micro-app the key is for (device keys only). */
+  app?: string;
+}
+
+/** A device as it names itself in the device authorization flow. */
+export interface DeviceInfo {
+  name: string;
+  platform: string;
 }
 
 /**
@@ -126,6 +144,7 @@ export type ApiKeyInvalidReason =
   | "wrong_secret" // id existe pero el secret no coincide
   | "revoked" // key revocada
   | "expired" // expirada
+  | "device_key_expired" // a device key (dk) past its expiry: the device runs the device flow again
   | "rotated_grace_over" // periodo de gracia de rotación terminado
   | "ip_not_allowed" // la IP del cliente está fuera de la política de la key
   | "policy_missing" // key con scope * sin lista de IP (dato antiguo): se rechaza
@@ -162,4 +181,9 @@ export interface ApiKeyCreateOptions {
   metadata?: Record<string, unknown>;
   /** The customer the key belongs to (ADR-022). */
   tenantId?: string;
+  /** A device key (prefix `dk`): needs `ownerId`, `device`, `app`, `tenantId` and an expiry. */
+  kind?: "device";
+  ownerId?: string;
+  device?: DeviceInfo;
+  app?: string;
 }

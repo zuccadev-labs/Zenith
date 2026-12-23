@@ -18,7 +18,7 @@
  * Verificación: comparación en tiempo constante (core/crypto.ts).
  */
 
-import { checkKeyPolicy, ipAllowed, needsAllowlist } from "./policy.ts";
+import { ApiKeyPolicyError, checkKeyPolicy, ipAllowed, needsAllowlist } from "./policy.ts";
 import { randomString, sha256Hex, timingSafeEqualString } from "../../core/crypto.ts";
 import { verify as argon2Verify } from "@node-rs/argon2";
 import { DEFAULT_RATE_LIMITS } from "./scopes.ts";
@@ -97,7 +97,7 @@ export function parseKey(plaintext: string): {
   // sk_live_aB3xY9zK_qR7vN2pT8mE4wK6hJ1cV0sZ9bF2dL5gX8n
   // ^^^^^^^^ ^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   // prefix   env    <id>_<secret>   (id=8, secret=32, separados por _)
-  const m = plaintext.match(/^(sk|pk|rk)_(live|test)_([A-Za-z0-9]{8})_([A-Za-z0-9]{32})$/);
+  const m = plaintext.match(/^(sk|pk|rk|dk)_(live|test)_([A-Za-z0-9]{8})_([A-Za-z0-9]{32})$/);
   if (!m) return null;
   return {
     prefix: m[1] as ApiKeyPrefix,
@@ -156,6 +156,30 @@ export async function verifySecret(id: string, secret: string, stored: string): 
   }
 }
 
+// ─── Device keys ─────────────────────────────────────────────────────────────
+
+/** Longest life of a device key, in days (`engineAuth.deviceAuthorization.maxKeyTtlDays` may only lower it). */
+export const DEVICE_KEY_MAX_DAYS = 365;
+
+/**
+ * A device key (prefix `dk`, kind `device`) has an owner, a device, a micro-app, a customer and an expiry within
+ * {@link DEVICE_KEY_MAX_DAYS}; no other key uses the prefix. Throws {@link ApiKeyPolicyError}.
+ */
+function checkDeviceKey(opts: ApiKeyCreateOptions, expiresAt: string | undefined): void {
+  const device = opts.kind === "device";
+  if (device !== (opts.prefix === "dk")) {
+    throw new ApiKeyPolicyError("Prefix dk is for device keys only, and a device key is dk.");
+  }
+  if (!device) return;
+  if (!opts.ownerId || !opts.app || !opts.tenantId || !opts.device?.name || !opts.device.platform) {
+    throw new ApiKeyPolicyError("A device key needs ownerId, app, tenantId and device.");
+  }
+  const left = expiresAt ? new Date(expiresAt).getTime() - Date.now() : NaN;
+  if (!(left > 0) || left > DEVICE_KEY_MAX_DAYS * 86_400_000 + 60_000) {
+    throw new ApiKeyPolicyError(`A device key must expire within ${DEVICE_KEY_MAX_DAYS} days.`);
+  }
+}
+
 // ─── Manager class ───────────────────────────────────────────────────────────
 
 export interface ApiKeyStore {
@@ -197,6 +221,7 @@ export class ApiKeyManager {
    */
   async create(opts: ApiKeyCreateOptions): Promise<ApiKeyCreateResult> {
     const expiresAt = parseExpiresIn(opts.expiresIn) ?? undefined;
+    checkDeviceKey(opts, expiresAt);
     // Before any secret exists: a key that breaks the policy is never created.
     const allowedIps = checkKeyPolicy({
       prefix: opts.prefix,
@@ -226,6 +251,14 @@ export class ApiKeyManager {
       },
       metadata: opts.metadata ?? {},
       ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
+      ...(opts.kind === "device"
+        ? {
+          kind: "device" as const,
+          ownerId: opts.ownerId,
+          device: { name: opts.device!.name, platform: opts.device!.platform },
+          app: opts.app,
+        }
+        : {}),
     };
 
     await this.store.put(record);
@@ -261,7 +294,9 @@ export class ApiKeyManager {
     }
 
     if (record.expiresAt && new Date(record.expiresAt) <= new Date()) {
-      return { valid: false, reason: "expired", keyId: parsed.id };
+      // Only the holder of the secret learns it was a device key that ran out (it runs the device flow again).
+      const reason = record.kind === "device" ? "device_key_expired" : "expired";
+      return { valid: false, reason, keyId: parsed.id };
     }
 
     if (record.rotationExpiresAt && new Date(record.rotationExpiresAt) <= new Date()) {
@@ -392,6 +427,9 @@ export class ApiKeyManager {
       ...(old.allowedIps?.length ? { allowedIps: old.allowedIps } : {}),
       metadata: { ...old.metadata, rotatedFrom: oldId },
       ...(old.tenantId ? { tenantId: old.tenantId } : {}),
+      ...(old.kind === "device"
+        ? { kind: "device" as const, ownerId: old.ownerId, device: old.device, app: old.app }
+        : {}),
     });
 
     // The same clock reading for the grace: two could let its end pass the bound by a few ms.

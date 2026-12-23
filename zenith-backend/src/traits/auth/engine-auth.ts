@@ -55,6 +55,7 @@ import { GRACE_MS, newRefreshSecret, refreshHash } from "./cookie-session.ts";
 import type { AccountSessions } from "./account-sessions.ts";
 import type { AccountHint, AccountLookup } from "./account-lookup.ts";
 import type { SessionHandoff, SessionMinter } from "./handoff.ts";
+import type { DeviceAuthorization, DeviceAuthorizationConfig } from "./device-authorization.ts";
 import type { AccountIdentities } from "./account-identities.ts";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -146,6 +147,11 @@ export interface EngineAuthConfig {
    * sign in again. 60 to 86400; default 600.
    */
   readonly reauthWindowSeconds?: number;
+  /**
+   * The device authorization flow (RFC 8628, device-authorization.ts): a CLI, a laptop or a phone gets a device key
+   * (`dk_…`) a member approves on the panel (`verificationUri`). Needs the tenant piece; off (501) by default.
+   */
+  readonly deviceAuthorization?: DeviceAuthorizationConfig;
 }
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
@@ -2131,6 +2137,7 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
 export type ClientIpSource = "socket" | "forwarded" | "relayed" | "unknown";
 
 type Ctx = {
+  appId?: string;
   sessionToken?: string;
   params?: Record<string, string | undefined>;
   clientIp?: string;
@@ -2246,6 +2253,35 @@ async (req: Request, ctx: Ctx): Promise<Response> => {
   }
 };
 
+/** A device authorization route: 501 until `engineAuth.deviceAuthorization`; errors as Parse errors. */
+const withDevice = (
+  device: () => DeviceAuthorization | null,
+  run: (d: DeviceAuthorization, req: Request, ctx: Ctx) => Promise<Response>,
+) =>
+async (req: Request, ctx: Ctx): Promise<Response> => {
+  const d = device();
+  if (!d) {
+    return json({
+      code: P.OTHER_CAUSE,
+      error:
+        "Device authorization is not configured on this server (engineAuth.deviceAuthorization).",
+    }, 501);
+  }
+  try {
+    return await run(d, req, ctx);
+  } catch (e) {
+    return fail(e);
+  }
+};
+
+/** `POST /device/token`'s body: JSON or a form (`application/x-www-form-urlencoded`, as RFC 8628 §3.4 sends it). */
+async function readGrant(req: Request): Promise<Record<string, unknown>> {
+  if ((req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) {
+    return Object.fromEntries(new URLSearchParams(await req.text()));
+  }
+  return await readJson(req);
+}
+
 /**
  * `POST /requestPasswordReset {email}` and the `requestPasswordReset` function: Zen.Cloud.beforePasswordResetRequest
  * (key `_User`) first, then the account flows. The same `{}` whether the address has an account or not.
@@ -2275,6 +2311,7 @@ export function userRoutes(
   sessions: () => AccountSessions | null = () => null,
   lookup: () => AccountLookup | null = () => null,
   identities: () => AccountIdentities | null = () => null,
+  device: () => DeviceAuthorization | null = () => null,
 ) {
   // Only a real address is forwarded to engine-auth (the pipeline says "unknown" when it has none).
   const ip = (
@@ -2937,6 +2974,132 @@ export function userRoutes(
         handoff,
         async (h, req, ctx) =>
           json(await h.redeem(await readJson(req), limitIp(ctx), ctx.installationId)),
+      ),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/device/code",
+      _openapi: {
+        summary: "Pide un código para autorizar un dispositivo (RFC 8628)",
+        description:
+          "Sin sesión. {app, name, platform}: la micro-app (una de engineAuth.deviceAuthorization.apps, o cualquiera declarada), el nombre del dispositivo (1 a 64 caracteres) y su plataforma (1 a 32). Responde {device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}. 10 por minuto e IP. Sin engineAuth.deviceAuthorization, 501.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(await d.code(await readJson(req), limitIp(ctx), String(ctx.appId ?? ""))),
+      ),
+    },
+    {
+      access: "public" as const,
+      method: "POST" as const,
+      path: "/device/token",
+      _openapi: {
+        summary: "Recoge la clave de dispositivo (RFC 8628)",
+        description:
+          "Sin sesión. {device_code} en JSON o en formulario, con grant_type urn:ietf:params:oauth:grant-type:device_code opcional. Aprobado: {apiKey, keyId, tenantId, app, expiresAt, scopes}, una sola vez. Si no, 400 con {code, error, error_description}: authorization_pending (124), slow_down (155, con interval: 5 s más), access_denied (119), expired_token (101), invalid_request o unsupported_grant_type (142). 120 por minuto e IP.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(await d.token(await readGrant(req), limitIp(ctx), String(ctx.appId ?? ""))),
+      ),
+    },
+    {
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/device/verify",
+      _openapi: {
+        summary: "Muestra qué dispositivo pide acceso",
+        description:
+          "Con la sesión de Parse y ?user_code= (mayúsculas o minúsculas, con o sin guion). Responde {app, name, platform, createdAt, expiresAt}. Un código desconocido, caducado o ya usado, 101. 20 por minuto y usuario. No acepta API keys.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(
+            await d.verify(tokenOf(req, ctx), new URL(req.url).searchParams.get("user_code")),
+          ),
+      ),
+    },
+    {
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/device/approve",
+      _openapi: {
+        summary: "Aprueba un dispositivo",
+        description:
+          "Con la sesión de Parse de un inicio reciente (engineAuth.reauthWindowSeconds; si no, 403, 210, reason: reauth_required). {user_code, tenantId, scopes?, projects?, environments?, expiresInDays?}: un cliente del que eres miembro (si no, 119); scopes dentro de las funciones de la micro-app (por defecto todas); projects y environments van a metadata.device de la clave. La clave se crea en la siguiente consulta del dispositivo. Pasa las políticas de keys y el tope de la licencia. Código desconocido, caducado o usado, 101.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(
+            await d.approve(
+              tokenOf(req, ctx),
+              await readJson(req),
+              String(ctx.appId ?? ""),
+              ctx.clientIp,
+            ),
+          ),
+      ),
+    },
+    {
+      access: "user" as const,
+      method: "POST" as const,
+      path: "/device/deny",
+      _openapi: {
+        summary: "Rechaza un dispositivo",
+        description:
+          "Con la sesión de Parse. {user_code}: la siguiente consulta del dispositivo responde access_denied. Código desconocido, caducado o usado, 101.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(await d.deny(tokenOf(req, ctx), await readJson(req), ctx.clientIp)),
+      ),
+    },
+    {
+      access: "user" as const,
+      method: "GET" as const,
+      path: "/account/device-keys",
+      _openapi: {
+        summary: "Lista mis claves de dispositivo",
+        description:
+          "Con la sesión de Parse. Las claves de dispositivo no revocadas del usuario, de todos sus clientes: {results: [{keyId, name, platform, tenantId, app, scopes, projects, environments, createdAt, lastUsedAt, expiresAt}]}. Nunca la clave ni su hash.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) => json(await d.listKeys(tokenOf(req, ctx), String(ctx.appId ?? ""))),
+      ),
+    },
+    {
+      access: "user" as const,
+      method: "DELETE" as const,
+      path: "/account/device-keys/:keyId",
+      _openapi: {
+        summary: "Revoca una de mis claves de dispositivo",
+        description:
+          "Con la sesión de Parse. Efecto inmediato. Una clave que no es tuya, o desconocida, 101.",
+        tags: ["Device Authorization"],
+      },
+      handler: withDevice(
+        device,
+        async (d, req, ctx) =>
+          json(
+            await d.revokeKey(
+              tokenOf(req, ctx),
+              String(ctx.appId ?? ""),
+              String(ctx.params?.keyId ?? ""),
+            ),
+          ),
       ),
     },
   ];

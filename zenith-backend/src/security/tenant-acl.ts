@@ -36,7 +36,9 @@ export function tenantMemberOf(
   if (typeof tenantId !== "string" || !TENANT_ID_PATTERN.test(tenantId) || !principal) {
     return undefined;
   }
-  if (principal.kind === "apiKey") return principal.tenantId === tenantId ? tenantId : undefined;
+  if (principal.kind === "apiKey" || principal.kind === "device") {
+    return principal.tenantId === tenantId ? tenantId : undefined;
+  }
   if (principal.kind === "user") {
     const role = principal.tenantRoleRaw ?? principal.tenantRole;
     return principal.tenantId === tenantId && !principal.operator && typeof role === "string"
