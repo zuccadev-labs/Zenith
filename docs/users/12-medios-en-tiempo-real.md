@@ -145,7 +145,8 @@ Al publicar:
 - Hay un máximo de 20 dispositivos con clave activa por usuario.
 
 En la respuesta de `GET`, las claves van en `keys` y `publicKey` es la más reciente. El servidor importa cada clave
-con WebCrypto para comprobar que es pública y de ese algoritmo, y la guarda en SPKI. Rechaza una JWK con miembros
+clásica con WebCrypto para comprobar que es pública y de ese algoritmo, y la guarda en SPKI; las poscuánticas, más
+abajo, se comprueban por su tamaño. Rechaza una JWK con miembros
 privados, una clave PKCS#8 y cualquier otro campo del cuerpo, así que una clave privada no se guarda ni por descuido.
 
 El SDK de cliente lo hace por ti con `ZenithE2EE`: genera el par con la privada no extraíble, sube la pública,
@@ -169,8 +170,8 @@ privada.
 
 En el SDK, `publishPostQuantumKey({publicKey, algorithm, deviceId})` publica la clave que generó el WASM del motor, y
 `getPeerPostQuantumKeys(userId, algorithm?)` devuelve los bytes de las claves de otro usuario. `getPeerKeys` sigue
-devolviendo solo las que importa WebCrypto. La semilla privada se queda en el navegador, envuelta con una clave
-AES-GCM no extraíble de WebCrypto.
+devolviendo solo las que importa WebCrypto. El SDK no guarda la semilla privada: se queda en tu
+código, y conviene guardarla envuelta con una clave AES-GCM no extraíble de WebCrypto.
 
 El cifrado de los datos sigue siendo AES-GCM de 256 bits, que ya resiste: lo que cambia es cómo se acuerda la clave.
 Ese cifrado ocurre en el navegador. Si lo hiciera el servidor, vería los datos en claro.

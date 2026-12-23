@@ -30,6 +30,13 @@
 
 ### Changed
 
+- Docs: release audit against the code. The site's home and the root READMEs
+  invite readers to star the repository on GitHub; the home's stats give the
+  real counts (427 documented routes, 74 features). `tools/docs-coverage.ts`
+  now also checks those stats, the `master` count of `README.md` and
+  `README.es.md`, and `README.es.md`'s links. The plugin-signature alert's text
+  quotes the log line the loader really writes.
+
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
   minute after boot and then hourly, and the class gets indexes on `startedAt`

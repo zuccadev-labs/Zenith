@@ -299,7 +299,7 @@ pieza `sign` de syncbin. La mitad Ed25519 de la clave es una clave WebCrypto no 
 Se activa con `engineAuth.cookieSessions`, que necesita `accountSocket`. engine-auth necesita su bloque `"sign": {}`;
 si no lo tiene, el arranque avisa.
 
-```ts title="zenith.config.ts"
+```ts title="zen.config.ts"
 engineAuth: {
   // …
   accountSocket: "/run/engine-auth/account.sock",
@@ -501,7 +501,7 @@ suelta al acabar, o la retoma otra si la primera cae a medias (2 minutos). Una c
 
 En la configuración de Zenith:
 
-```ts title="zenith.config.ts"
+```ts title="zen.config.ts"
 engineAuth: {
   accountSocket: "/run/engine-auth/account.sock",
   // purgeSync: false,                       // apagarla
@@ -948,7 +948,9 @@ Añadir una forma de entrar (vincular un proveedor, registrar una llave de acces
 hace poco: 10 minutos por defecto, `engineAuth.reauthWindowSeconds` (de 60 a 86400). Así, una sesión robada no puede
 añadirse su propia forma de entrar. Una sesión más antigua recibe 403, código 210, con `reason: "reauth_required"`: el
 cliente vuelve a iniciar sesión y repite con la sesión nueva. Una sesión traspasada (`/account/handoff`) cuenta desde el
-inicio de sesión de la que la originó. Desvincular, listar, renombrar y borrar no lo piden.
+inicio de sesión de la que la originó. Desvincular, listar, renombrar y borrar no lo piden. La misma regla vale para
+aprobar un dispositivo ([Claves de dispositivo](./23-claves-de-dispositivo.md)), y Cloud Code la aplica a sus propias
+funciones con `Zen.Auth.requireRecentAuth` ([Cloud Code](./07-cloud-code.md)).
 
 Con los correos de cuenta encendidos (`configureAccount`, los de recuperar la contraseña), cada vínculo nuevo y cada
 llave registrada mandan un aviso al correo de la cuenta («Nueva forma de entrar en tu cuenta»). Si el correo falla,
@@ -1112,13 +1114,13 @@ como engine-auth, para que la contraseña no viaje dos veces: el código 210 es 
 Las rutas son del usuario de la sesión (acceso `user`). Necesitan una sesión de Parse completa: una sesión limitada a
 una micro-app recibe 403 (código 119) y un token `Bearer` de otro servicio, 209.
 
-| Ruta                                                | Qué hace                                                                    | SDK                                    |
-| --------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- |
-| `GET /account/mfa`                                  | `{available, totp, pending, recoveryLeft, sessionMfa, required}`            | `ZenithUser.mfaStatus()`               |
-| `POST /account/mfa/totp/enroll`                     | `{secret, otpauthUri}`: el QR para la app                                   | `ZenithUser.enrollTotp()`              |
-| `POST /account/mfa/totp/confirm {code}`             | Lo activa con el primer código; `{recoveryCodes}`: 10 códigos, una sola vez | `ZenithUser.confirmTotp(code)`         |
-| `POST /account/mfa/recovery {code \| recoveryCode}` | `{recoveryCodes}` nuevos; los anteriores dejan de valer                     | `ZenithUser.regenerateRecoveryCodes()` |
-| `POST /account/mfa/disable {code \| recoveryCode}`  | `{disabled}`                                                                | `ZenithUser.disableMfa()`              |
+| Ruta                                                | Qué hace                                                                    | SDK                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------- |
+| `GET /account/mfa`                                  | `{available, totp, pending, recoveryLeft, sessionMfa, required}`            | `ZenithUser.mfaStatus()`                     |
+| `POST /account/mfa/totp/enroll`                     | `{secret, otpauthUri}`: el QR para la app                                   | `ZenithUser.enrollTotp()`                    |
+| `POST /account/mfa/totp/confirm {code}`             | Lo activa con el primer código; `{recoveryCodes}`: 10 códigos, una sola vez | `ZenithUser.confirmTotp(code)`               |
+| `POST /account/mfa/recovery {code \| recoveryCode}` | `{recoveryCodes}` nuevos; los anteriores dejan de valer                     | `ZenithUser.regenerateRecoveryCodes(factor)` |
+| `POST /account/mfa/disable {code \| recoveryCode}`  | `{disabled}`                                                                | `ZenithUser.disableMfa(factor)`              |
 
 `sessionMfa` dice si esta sesión pasó el segundo factor; `required`, si la política (abajo) se lo exige al usuario.
 Activarlo no cambia la sesión que lo activó: la siguiente se abre ya con el código. Muestra los códigos de

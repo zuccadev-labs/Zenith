@@ -18,10 +18,10 @@ procedencia. Un proyecto, como el backend de producción, depende de la versión
 | `@zuccadev-labs/zenith-client` | 0.5.6   | npm      | `sdk/Typescript/` | `zenith-client-v*`      |
 | `@zuccadev-labs/create-zenith` | 0.1.1   | npm      | `create-zenith/`  | `create-zenith-v*`      |
 
-Todas salieron el 2026-11-19. Ese día, antes de las de la tabla, también se publicaron `@zuccadev-labs/zenith` 0.1.0
-y `@zuccadev-labs/zenith-cli` 0.2.0 en JSR, y `0.0.0-stage` de `@zuccadev-labs/zenith-client` y de
-`@zuccadev-labs/create-zenith` en npm (lo dicen `https://jsr.io/@zuccadev-labs/<paquete>/meta.json` y
-`npm view <paquete> time`). `tools/docs-coverage.ts` comprueba que esta tabla da la versión de cada manifiesto.
+La tabla da la versión de cada manifiesto, y `CHANGELOG.md` la fecha de cada versión. La primera publicación fue el
+2026-11-19: ese día salieron `@zuccadev-labs/zenith` 0.1.0 y `@zuccadev-labs/zenith-cli` 0.2.0 en JSR, y
+`0.0.0-stage` de `@zuccadev-labs/zenith-client` y de `@zuccadev-labs/create-zenith` en npm (lo dicen
+`https://jsr.io/@zuccadev-labs/<paquete>/meta.json` y `npm view <paquete> time`). `tools/docs-coverage.ts` comprueba que esta tabla da la versión de cada manifiesto.
 
 ## Publicar una versión
 

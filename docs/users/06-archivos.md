@@ -6,7 +6,7 @@ tipo: guia
 # Archivos
 
 Tus usuarios suben archivos con `ZenithFile` o con `POST /files/:filename`, como en Parse Server. Cada subida
-devuelve una URL absoluta y firmada: un enlace que se abre sin cabeceras durante una hora, así que `file.url()`
+devuelve una URL absoluta y firmada: un enlace que se abre sin cabeceras durante una hora, así que `file.url`
 sirve en un `<img>`. Cada vez que lees un objeto que apunta al archivo, la respuesta trae una URL nueva, si puedes
 leer el archivo.
 
