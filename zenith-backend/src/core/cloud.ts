@@ -100,25 +100,25 @@ export const ZenAppRegistry = new Map<string, any>();
 // ─── Tipos del Cloud Code ──────────────────────────────────────────────────────
 
 /**
- * Objeto de Request que recibe toda Cloud Function o Trigger.
- * Equivalente a `Parse.Cloud.FunctionRequest`.
+ * The request every Cloud Function or trigger receives.
+ * The equivalent of `Parse.Cloud.FunctionRequest`.
  */
 export interface CloudFunctionRequest {
-  /** Parámetros enviados por el cliente */
+  /** Parameters the client sent. */
   readonly params: Record<string, unknown>;
-  /** Usuario autenticado (si existe) */
+  /** The signed-in user, if any. */
   readonly user?: { objectId: string; username?: string };
-  /** Información de autenticación */
+  /** Authentication details of the request. */
   readonly auth?: ZenithAuthContext;
-  /** Si la request fue hecha con Master Key */
+  /** Whether the request used the master key. */
   readonly master: boolean;
-  /** Headers originales de la request HTTP */
+  /** The original HTTP request headers. */
   readonly headers: Record<string, string>;
-  /** IP del cliente */
+  /** The client's IP address. */
   readonly ip?: string;
   /** Where `ip` comes from (`ZenithRequestContext.clientIpSource`): `relayed` and `unknown` do not tell clients apart. */
   readonly ipSource?: "socket" | "forwarded" | "relayed" | "unknown";
-  /** Installation ID del cliente */
+  /** The client's installation id. */
   readonly installationId?: string;
   /** Who calls: a user, an API key (with its metadata) or a customer's OAuth token (ADR-022). */
   readonly principal?: ZenithPrincipal;
@@ -129,7 +129,7 @@ export interface CloudFunctionRequest {
    * status and effective limits. Absent outside a micro-app or without the piece.
    */
   readonly license?: Readonly<ZenEffectiveLicense>;
-  /** Logueo nativo de la función (Parse Parity) */
+  /** The function's own logger (Parse parity). */
   readonly log: {
     info: (msg: string, metadata?: any) => void;
     error: (msg: string, metadata?: any) => void;
@@ -153,15 +153,15 @@ export interface CloudTriggerRequest<T = ZenithObject> {
   readonly original?: T;
   /** Usuario autenticado */
   readonly user?: { objectId: string; username?: string };
-  /** Información de autenticación */
+  /** Authentication details of the request. */
   readonly auth?: ZenithAuthContext;
-  /** Si la request fue hecha con Master Key */
+  /** Whether the request used the master key. */
   readonly master: boolean;
   /** Contexto compartido entre beforeSave y afterSave */
   context: Record<string, unknown>;
-  /** IP del cliente */
+  /** The client's IP address. */
   readonly ip?: string;
-  /** Installation ID del cliente */
+  /** The client's installation id. */
   readonly installationId?: string;
   /** Logueo nativo (Parse Parity) */
   readonly log: {
@@ -183,7 +183,7 @@ export interface CloudBeforeFindRequest {
   query: Record<string, unknown>;
   /** Usuario autenticado */
   readonly user?: { objectId: string; username?: string };
-  /** Si la request fue hecha con Master Key */
+  /** Whether the request used the master key. */
   readonly master: boolean;
   /** Contexto compartido */
   readonly context: Record<string, unknown>;
@@ -208,14 +208,19 @@ export interface CloudBeforeFindRequest {
  */
 export interface CloudFunctionResponse {
   (code: number, message: string): never;
+  /**
+   * Answers with a Parse error: `error(code, message)`, `error(message)` (code 141) or
+   * `error({code, message})`. Throws a {@link ZenithError}.
+   */
   error(
     codeOrMessage: number | string | { code?: number; message?: string },
     message?: string,
   ): never;
+  /** Sets the function's result; it wins over what the handler returns. */
   success(value?: unknown): void;
 }
 
-/** Handler de una Cloud Function: `(request, response)`; declaring `response` is optional. */
+/** A Cloud Function handler: `(request, response)`; declaring `response` is optional. */
 export type CloudFunctionHandler = (
   request: CloudFunctionRequest,
   response: CloudFunctionResponse,
@@ -279,6 +284,7 @@ export async function invokeCloudFunction(
 
 /** What `Zen.Cloud.onLiveQueryEvent` receives (Parse Server's LiveQuery event handler request). */
 export interface CloudLiveQueryEventRequest {
+  /** What happened: a socket opened or closed, a client connected, (un)subscribed, or an error. */
   readonly event:
     | "ws_connect"
     | "ws_disconnect"
@@ -291,13 +297,19 @@ export interface CloudLiveQueryEventRequest {
   readonly clients: number;
   /** Subscriptions on this process, after the event. */
   readonly subscriptions: number;
+  /** The LiveQuery client id of the socket. */
   readonly clientId?: string;
+  /** The session token the client connected with, if any. */
   readonly sessionToken?: string;
+  /** Whether the client connected with the master key. */
   readonly useMasterKey: boolean;
+  /** The installation id the client sent, if any. */
   readonly installationId?: string;
+  /** The signed-in user of the socket, with their roles. */
   readonly user?: { objectId: string; roles?: string[] };
   /** `subscribe`, `unsubscribe` and `subscribe_error`: the subscription. */
   readonly requestId?: number;
+  /** `subscribe`, `unsubscribe` and `subscribe_error`: the class of the subscription. */
   readonly className?: string;
   /** `connect_error` and `subscribe_error`: what went wrong. */
   readonly error?: { code: number; message: string };
@@ -309,15 +321,19 @@ export type CloudLiveQueryEventHandler = (
 
 /** What `Zen.Cloud.beforePublish` receives: an offer or answer a media room member is about to send. */
 export interface CloudMediaPublishRequest {
+  /** The media room. */
   readonly roomId: string;
   /** The sender. */
   readonly participantId: string;
   /** The member the signal goes to. */
   readonly target: string;
+  /** Whether the signal is an SDP offer or an answer. */
   readonly type: "offer" | "answer";
   /** The session description as the client sent it; replace it to change what the target receives. */
   sdp: unknown;
+  /** The signed-in user sending the signal, with their roles. */
   readonly user?: { objectId: string; roles?: string[] };
+  /** Whether the sender used the master key. */
   readonly master: boolean;
 }
 
@@ -325,32 +341,38 @@ export type CloudMediaPublishHandler = (request: CloudMediaPublishRequest) => Pr
 
 /** What `Zen.Cloud.onStreamEvent` receives: something that happened in a media room. */
 export interface CloudStreamEventRequest {
+  /** What happened in the room: a member joined, left or published an offer or answer. */
   readonly event: "join" | "leave" | "publish";
+  /** The media room. */
   readonly roomId: string;
+  /** The member the event is about. */
   readonly participantId: string;
   /** Members of the room after the event. */
   readonly participants: number;
   /** `publish`: the member the offer or answer went to, and which one it was. */
   readonly target?: string;
+  /** `publish`: whether it was an SDP offer or an answer. */
   readonly type?: "offer" | "answer";
+  /** The signed-in user of the member, with their roles. */
   readonly user?: { objectId: string; roles?: string[] };
+  /** Whether the member used the master key. */
   readonly master: boolean;
 }
 
 export type CloudStreamEventHandler = (request: CloudStreamEventRequest) => Promise<void> | void;
 
-/** Handler de un Trigger de ciclo de vida */
+/** A lifecycle trigger handler. */
 export type CloudTriggerHandler = (request: CloudTriggerRequest) => Promise<void> | void;
 
-/** Handler de un beforeFind trigger */
+/** A `beforeFind` trigger handler. */
 export type CloudBeforeFindHandler = (request: CloudBeforeFindRequest) => Promise<void> | void;
 
-/** Handler de un afterFind trigger */
+/** An `afterFind` trigger handler. */
 export type CloudAfterFindHandler = (
   request: { className: string; objects: ZenithObject[]; query: Record<string, unknown> },
 ) => Promise<ZenithObject[]> | ZenithObject[];
 
-/** Handler de un Background Job */
+/** A background job handler. */
 export type CloudJobHandler = (
   request: {
     params: Record<string, unknown>;
@@ -375,9 +397,11 @@ export interface CloudMcpTool {
   annotations?: Record<string, boolean>;
 }
 
-/** Validator para Cloud Functions y Triggers */
+/** Validation and access rules of a Cloud Function or trigger. */
 export interface CloudValidator {
+  /** Rejects the call without a signed-in user. */
   requireUser?: boolean;
+  /** Only the master key may call it. */
   requireMaster?: boolean;
   /**
    * Functions only: anyone may call it, without a session (Parse's default). Zenith's default is master-only
@@ -388,7 +412,9 @@ export interface CloudValidator {
   validateMasterKey?: boolean;
   /** The default: the master key skips the validator. Kept for older code; `validateMasterKey` overrides it. */
   skipWithMasterKey?: boolean;
+  /** The user must hold at least one of these roles. */
   requireAnyUserRoles?: string[];
+  /** The user must hold every one of these roles. */
   requireAllUserRoles?: string[];
   /**
    * Publishes the function as an MCP tool (mcp piece, ADR-022). Only functions that declare it are tools; who may
@@ -401,11 +427,15 @@ export interface CloudValidator {
    * security/sanitize.ts). Names match at any depth, ignoring case, `_` and `-`.
    */
   redact?: string[];
+  /**
+   * Per-field rules for the params (functions) or the object (triggers): required, type, default,
+   * constant, allowed options or a check, and the error message.
+   */
   fields?: Record<string, {
     required?: boolean;
     type?: string;
     default?: unknown;
-    /** Si es true, el campo no puede modificarse después de su creación inicial (Parse parity) */
+    /** When true, the field cannot change after the object is created (Parse parity). */
     constant?: boolean;
     options?: unknown[] | ((val: any) => boolean | Promise<boolean>);
     error?: string;
@@ -707,8 +737,11 @@ function warnNotWired(category: string): void {
 
 /** What `Zen.Cloud.httpRequest` takes. Parse's `url`, `method`, `headers`, `body`, `params` and `followRedirects`. */
 export interface CloudHttpRequestOptions {
+  /** The URL to call; private and loopback addresses are refused. */
   url: string;
+  /** HTTP method (default `GET`). */
   method?: string;
+  /** Request headers. */
   headers?: Record<string, string>;
   /** A string or bytes go as they are; anything else as JSON (with `content-type: application/json`). */
   // deno-lint-ignore no-explicit-any
@@ -727,7 +760,9 @@ export interface CloudHttpRequestOptions {
 
 /** What `Zen.Cloud.httpRequest` returns, Parse's shape plus the raw bytes. */
 export interface CloudHttpResponse {
+  /** HTTP status code of the response. */
   status: number;
+  /** Response headers, lower-cased names. */
   headers: Record<string, string>;
   /** The body as UTF-8 text. */
   text: string;
@@ -741,6 +776,7 @@ export interface CloudHttpResponse {
   json<T = unknown>(): T;
   /** The URL that answered, after any redirects. */
   url: string;
+  /** Whether the response came after following at least one redirect. */
   redirected: boolean;
 }
 
@@ -2536,12 +2572,17 @@ const enginePiece = <T>(api: string, name: string, feature: string): T => {
 
 /** What a request of the micro-app sees (`request.license`): plan, status and effective limits. */
 export interface ZenEffectiveLicense {
+  /** The micro-app the license is for. */
   app: string;
+  /** The plan of the license. */
   plan: string;
+  /** `active`, `suspended` or `revoked`. */
   status: string;
+  /** The effective limits: the plan's, overridden by the license's own. */
   limits: Record<string, unknown>;
   /** Present, and true, on an unlimited license: every numeric limit reads `null`. */
   unlimited?: true;
+  /** When the license ends (ISO 8601), if it does. */
   expiresAt?: string;
 }
 

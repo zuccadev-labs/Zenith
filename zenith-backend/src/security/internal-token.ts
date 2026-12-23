@@ -33,16 +33,25 @@ export const INTERNAL_TOKEN_MAX_LIFETIME_SEC = 300;
 /** Clock difference tolerated between the node that mints and the node that checks. */
 export const INTERNAL_TOKEN_CLOCK_SKEW_SEC = 30;
 
+/** The claims of a `Zen-Internal-Token` (a JWT signed with RS256). */
 export interface InternalTokenClaims {
+  /** Who the token speaks for: the calling service. */
   sub: string;
+  /** Issued at, in Unix seconds. */
   iat: number;
+  /** Expires at, in Unix seconds; at most {@link INTERNAL_TOKEN_MAX_LIFETIME_SEC} after `iat`. */
   exp: number;
+  /** Audience: the Zenith app the token is meant for. */
   aud?: string;
+  /** Issuer: the service that minted the token. */
   iss?: string;
+  /** Unique token id; with a replay cache, each `jti` is accepted once. */
   jti?: string;
+  /** Other claims, passed through untouched. */
   [k: string]: unknown;
 }
 
+/** Why {@link verifyInternalToken} refused a token. */
 export type InternalTokenRejection =
   | "malformed"
   | "bad_alg"
@@ -59,6 +68,7 @@ export type InternalTokenRejection =
   | "missing_jti"
   | "replayed";
 
+/** The outcome of {@link verifyInternalToken}: the claims, or the reason for the refusal. */
 export type InternalTokenResult =
   | { ok: true; claims: InternalTokenClaims }
   | { ok: false; reason: InternalTokenRejection };
@@ -99,6 +109,11 @@ export function internalTokenKeyId(pem: string): string {
  */
 export class InternalTokenReplayCache {
   readonly #seen = new Map<string, number>();
+  /**
+   * Creates an empty cache.
+   *
+   * @param max Most live `jti`s kept; when full, new tokens are refused until some expire.
+   */
   constructor(readonly max = 10_000) {}
 
   /** Records `jti` (valid until `exp`, in seconds); false if it was already there or the cache is full. */

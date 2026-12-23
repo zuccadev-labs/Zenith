@@ -18,6 +18,12 @@ import type { MintedTokens, SessionMinter } from "./handoff.ts";
 
 /** A refusal of engine-auth (`bad_code`, `rate_limited`, `email_taken`…) or `unavailable`. */
 export class AccountApiError extends Error {
+  /**
+   * Creates the error.
+   *
+   * @param code The machine-readable reason (`bad_code`, `unavailable`…).
+   * @param message A human-readable description.
+   */
   constructor(readonly code: string, message: string) {
     super(message);
     this.name = "AccountApiError";
@@ -56,19 +62,26 @@ export function acceptedView<T>(view: T): T {
 
 /** An account as engine-auth shows it (never a password hash). */
 export interface AccountView {
+  /** engine-auth's account id (the `sub` of its tokens and the objectId of the `_User` profile). */
   id: string;
   /** engine-auth 0.1.17+: `regular`, or `anonymous`, which Zenith refuses ({@link acceptedView}). */
   kind?: string;
+  /** The account's e-mail, when it has one. */
   email?: string | null;
+  /** Whether the e-mail was confirmed. */
   emailVerified?: boolean;
+  /** The account's user name, when it has one. */
   username?: string | null;
+  /** Whether the account is disabled and cannot sign in. */
   disabled?: boolean;
+  /** The provider the account was created with. */
   provider?: string;
   /**
    * engine-auth 0.1.14+: an account imported with a user name engine-auth does not accept (RFC 8265 PRECIS) has none
    * and must choose one; `usernameSuggestion` is a valid, free name close to the old one, when there is one.
    */
   usernameRequired?: boolean;
+  /** A valid, free user name close to the old one, when `usernameRequired` is set. */
   usernameSuggestion?: string | null;
   /**
    * engine-auth 0.1.15+ (`emailVerification.mode: grace`): until when (RFC 3339, UTC) a new account has to confirm its
@@ -123,9 +136,13 @@ export interface AccountApi {
  * sign-in). Without a hash the account gets a password with the reset flow (`/account/resetPassword`).
  */
 export interface ImportedAccount {
+  /** The account id to keep (the objectId of the `_User` profile). */
   id: string;
+  /** The account's e-mail. */
   email?: string;
+  /** Whether the e-mail is already verified. */
   emailVerified?: boolean;
+  /** Whether the account is imported disabled. */
   disabled?: boolean;
   /** Unix seconds. */
   createdAt?: number;
@@ -143,8 +160,11 @@ export interface ImportedAccount {
 
 /** Something an account was imported without (engine-auth 0.1.13+): `unsupported_hash`, `bad_username`. */
 export interface AccountImportWarning {
+  /** The id of the account the warning is about. */
   id: string;
+  /** Why: `unsupported_hash`, `bad_username`, `authdata_unknown`… */
   reason: string;
+  /** A human-readable description of the warning. */
   message?: string;
   /** engine-auth 0.2.3, with the `authdata_*` and `identity_taken` warnings: the `authData` key. */
   provider?: string;
@@ -157,22 +177,35 @@ export interface AccountImportWarning {
  * `username_taken`…) and, from engine-auth 0.1.13, what an account came without (`warnings`).
  */
 export interface AccountImportResult {
+  /** Ids of the accounts created. */
   imported: string[];
+  /** Ids that already existed and were left as they were. */
   existing: string[];
+  /** Accounts refused, with the reason (`email_taken`, `username_taken`…). */
   conflicts: { id: string; reason: string; message?: string }[];
+  /** What an account was imported without (engine-auth 0.1.13+). */
   warnings?: AccountImportWarning[];
 }
 
 /** A live session of an account as engine-auth lists it (`account/sessions`, engine-auth 0.1.13+). Times in Unix s. */
 export interface EngineSession {
+  /** The session id (`sid`). */
   id: string;
+  /** The OAuth client the session was issued to. */
   clientId?: string | null;
+  /** The sign-in provider of the session. */
   provider?: string | null;
+  /** Authentication methods of the session (`pwd`, `otp`…). */
   amr?: string[] | null;
+  /** When the session started. */
   createdAt?: number | null;
+  /** When the session was last used. */
   lastSeenAt?: number | null;
+  /** When the session expires. */
   expiresAt?: number | null;
+  /** The session it was handed off from, if any. */
   parentSid?: string | null;
+  /** Whether it is the caller's current session. */
   current?: boolean;
 }
 
@@ -191,42 +224,63 @@ export interface SessionsApi {
 
 /** A provider identity linked to an account (`account/socials`, engine-auth 0.2.3). `createdAt` in Unix seconds. */
 export interface SocialIdentity {
+  /** The provider id, as configured in engine-auth. */
   provider: string;
+  /** The provider type (`oidc`, `oauth2`). */
   providerType?: string;
   /** The provider's stable id of the user (Parse's `authData.<provider>.id`). */
   subject: string;
+  /** The e-mail the provider reported, if any. */
   email?: string | null;
   /** `true` when linked to an existing account; `false` for the identity the account was created (or imported) with. */
   linked?: boolean;
+  /** When the identity was linked. */
   createdAt?: number | null;
 }
 
 /** What proves an identity at the provider: the token its SDK gave the app, or an authorization `code`. */
 export interface SocialProof {
+  /** An OpenID Connect ID token from the provider's SDK. */
   idToken?: string;
+  /** An OAuth access token, for providers that check it (`tokenCheck`). */
   accessToken?: string;
+  /** An authorization code to exchange at the provider. */
   code?: string;
+  /** The redirect URI the `code` was issued for. */
   redirectUri?: string;
+  /** The PKCE verifier of the `code`. */
   codeVerifier?: string;
+  /** The nonce the `idToken` must carry. */
   nonce?: string;
 }
 
 /** A passkey of an account as engine-auth shows it (never the public key). Times in Unix seconds. */
 export interface PasskeyView {
+  /** The passkey's id in engine-auth. */
   id: string;
+  /** The WebAuthn credential id. */
   credentialId: string;
+  /** The name the user gave it. */
   name: string;
+  /** The authenticator's AAGUID. */
   aaguid?: string;
+  /** WebAuthn transports the authenticator reported (`usb`, `internal`…). */
   transports?: string[];
+  /** Whether the credential may be backed up (synced passkey). */
   backupEligible?: boolean;
+  /** Whether the credential is currently backed up. */
   backupState?: boolean;
+  /** When the passkey was registered. */
   createdAt?: number | null;
+  /** When the passkey was last used to sign in. */
   lastUsedAt?: number | null;
 }
 
 /** A WebAuthn ceremony engine-auth started: `options` go to `navigator.credentials`, `ceremony` comes back with it. */
 export interface PasskeyCeremony {
+  /** The ceremony id to send back with the authenticator's response. */
   ceremony: string;
+  /** The WebAuthn options for `navigator.credentials.create()` or `.get()`. */
   options: Record<string, unknown>;
 }
 
@@ -235,31 +289,45 @@ export interface PasskeyCeremony {
  * socket trusts its caller: Zenith passes only the signed-in user's own id.
  */
 export interface IdentitiesApi {
+  /** The provider identities linked to the account. */
   socials(p: { userId: string }): Promise<{ identities: SocialIdentity[] }>;
+  /** Links a provider identity to the account after checking the proof at the provider. */
   linkSocial(
     p: { userId: string; provider: string } & SocialProof,
   ): Promise<{ identity: SocialIdentity }>;
+  /** Unlinks the identity of `provider` from the account. */
   unlinkSocial(p: { userId: string; provider: string }): Promise<{ ok: boolean }>;
+  /** Starts a passkey registration: the options for `navigator.credentials.create()`. */
   passkeyRegisterOptions(p: { userId: string }): Promise<PasskeyCeremony>;
+  /** Finishes a passkey registration with the authenticator's response. */
   passkeyRegisterVerify(
     p: { userId: string; ceremony: string; response: unknown; name?: string },
   ): Promise<{ passkey: PasskeyView }>;
+  /** The account's passkeys. */
   passkeys(p: { userId: string }): Promise<{ passkeys: PasskeyView[] }>;
+  /** Renames a passkey (`id` or its WebAuthn `credentialId`). */
   passkeyRename(p: { userId: string; id: string; name: string }): Promise<{ ok: boolean }>;
+  /** Deletes a passkey (`id` or its WebAuthn `credentialId`). */
   passkeyDelete(p: { userId: string; id: string }): Promise<{ ok: boolean }>;
+  /** engine-auth's `engine/status`: version, features, capabilities and providers. */
   engineStatus(): Promise<EngineAuthStatus>;
 }
 
 /** An account engine-auth deleted (`account/purged-since`, engine-auth 0.1.15+). `purgedAt` in Unix seconds. */
 export interface PurgedAccount {
+  /** The id of the deleted account. */
   id: string;
+  /** When engine-auth deleted it. */
   purgedAt: number;
+  /** Why it was deleted (`unverified_email`…). */
   reason: string;
 }
 
 /** Where the next page of `account/purged-since` starts: after `after` at `since`, or later. */
 export interface PurgedCursor {
+  /** Unix seconds of the last account read. */
   since: number;
+  /** Id of the last account read at `since`. */
   after: string;
 }
 
@@ -268,6 +336,7 @@ export interface PurgedCursor {
  * confirmed in time), oldest first, kept 30 days. `next` is `null` at the end of the list.
  */
 export interface PurgedApi {
+  /** One page of deleted accounts, oldest first, from `since` (and after `after`). */
   purgedSince(
     p: { since: number; after?: string; limit?: number },
   ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }>;
@@ -282,10 +351,15 @@ export interface PurgedApi {
  * issued to).
  */
 export interface EngineAuthStatus {
+  /** Whether engine-auth reports itself running. */
   running?: boolean;
+  /** engine-auth's version. */
   version?: string;
+  /** The libraries engine-auth loaded (engine-auth 0.2.0+). */
   features?: { id: string; version: string }[];
+  /** What its configuration turns on: `tokens`, `passwords`, `totp`, `ldap`, `oidc`, `passkeys`. */
   capabilities?: string[];
+  /** The configured sign-in providers and, from 0.3.1, the proofs each social one accepts. */
   providers?: { id: string; label?: string; type?: string; accepts?: string[] }[];
 }
 
@@ -426,8 +500,20 @@ export async function reportEngineAuthStatus(
 export class AccountSocketClient
   implements AccountApi, SessionMinter, SessionsApi, AccountLookupApi, PurgedApi, IdentitiesApi {
   #nextId = 1;
+  /**
+   * A client for engine-auth's account socket; it connects on each call.
+   *
+   * @param socket Path of engine-auth's account socket.
+   * @param timeoutMs How long a call may take before it fails (default 15 s).
+   */
   constructor(readonly socket: string, readonly timeoutMs = 15_000) {}
 
+  /**
+   * Sends one JSON-RPC call over the socket and returns its `result`.
+   *
+   * @throws {AccountApiError} `unavailable` when the socket cannot be reached, or engine-auth's
+   *   own refusal code.
+   */
   async call<T>(method: string, params: Record<string, unknown>): Promise<T> {
     let conn: Deno.UnixConn;
     try {
@@ -537,6 +623,7 @@ export class AccountSocketClient
   checkUsername(p: { username: string }): Promise<UsernameCheck> {
     return this.call<UsernameCheck>("account/username-check", { username: p.username });
   }
+  /** One page of the accounts engine-auth deleted (`account/purged-since`). */
   purgedSince(
     p: { since: number; after?: string; limit?: number },
   ): Promise<{ accounts: PurgedAccount[]; next: PurgedCursor | null }> {
@@ -553,25 +640,31 @@ export class AccountSocketClient
   revokeOtherSessions(p: { userId: string; keepSid?: string }): Promise<{ revoked: number }> {
     return this.call<{ revoked: number }>("account/sessions-revoke", p);
   }
+  /** The account's linked provider identities (`account/socials`). */
   socials(p: { userId: string }): Promise<{ identities: SocialIdentity[] }> {
     return this.call("account/socials", p);
   }
+  /** Links a provider identity after checking the proof (`account/link-social`). */
   linkSocial(
     p: { userId: string; provider: string } & SocialProof,
   ): Promise<{ identity: SocialIdentity }> {
     return this.call("account/link-social", { ...p });
   }
+  /** Unlinks the identity of `provider` (`account/unlink-social`). */
   unlinkSocial(p: { userId: string; provider: string }): Promise<{ ok: boolean }> {
     return this.call("account/unlink-social", p);
   }
+  /** Starts a passkey registration (`account/passkey-register-options`). */
   passkeyRegisterOptions(p: { userId: string }): Promise<PasskeyCeremony> {
     return this.call("account/passkey-register-options", p);
   }
+  /** Finishes a passkey registration (`account/passkey-register-verify`). */
   passkeyRegisterVerify(
     p: { userId: string; ceremony: string; response: unknown; name?: string },
   ): Promise<{ passkey: PasskeyView }> {
     return this.call("account/passkey-register-verify", p);
   }
+  /** The account's passkeys (`account/passkeys`). */
   passkeys(p: { userId: string }): Promise<{ passkeys: PasskeyView[] }> {
     return this.call("account/passkeys", p);
   }
@@ -579,6 +672,7 @@ export class AccountSocketClient
   passkeyRename(p: { userId: string; id: string; name: string }): Promise<{ ok: boolean }> {
     return this.call("account/passkey-rename", p);
   }
+  /** Deletes a passkey by id or `credentialId` (`account/passkey-delete`). */
   passkeyDelete(p: { userId: string; id: string }): Promise<{ ok: boolean }> {
     return this.call("account/passkey-delete", p);
   }

@@ -91,6 +91,11 @@ export async function revertOwnerId(db: MigrationDb): Promise<Record<string, num
   return reverted;
 }
 
+/**
+ * Fills `ownerId` in `Cart` and `Order` documents from their `user` pointer; idempotent, and
+ * `down` removes only what it filled. In a project:
+ * `export const { up, down } = ecommerceOwnerIdMigration;`, then `zen migrate run`.
+ */
 export const ecommerceOwnerIdMigration: ZenithMigration = {
   name: "ecommerce_001_owner_id",
   up: async (db) => {

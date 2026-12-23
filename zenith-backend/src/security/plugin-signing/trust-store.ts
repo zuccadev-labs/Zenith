@@ -22,23 +22,23 @@
 import { canonicalJson } from "./canonical.ts";
 import type { TrustedAuthorKey, TrustStore } from "./types.ts";
 
-/** Path del trust store global del usuario. */
+/** Path of the user's global trust store (`~/.zenith/trusted-keys.json`). */
 export function globalTrustPath(): string {
   const home = Deno.env.get("HOME") || Deno.env.get("USERPROFILE") || "/tmp";
   return `${home}/.zenith/trusted-keys.json`;
 }
 
-/** Path del trust store del proyecto (override). */
+/** Path of the project's trust store (`.zenith/trusted-keys.json`), which wins over the global one. */
 export function projectTrustPath(projectRoot: string = Deno.cwd()): string {
   return `${projectRoot}/.zenith/trusted-keys.json`;
 }
 
-/** Crea un trust store vacío. */
+/** Creates an empty trust store. */
 export function emptyTrustStore(): TrustStore {
   return { version: "1.0", keys: [] };
 }
 
-/** Carga trust store desde un path. Si no existe, retorna vacío. */
+/** Loads a trust store from a path; an empty one when the file does not exist. */
 export async function loadTrustStore(path: string): Promise<TrustStore> {
   try {
     const content = await Deno.readTextFile(path);
@@ -52,7 +52,7 @@ export async function loadTrustStore(path: string): Promise<TrustStore> {
   }
 }
 
-/** Carga trust store merge: global + project (project wins). */
+/** Loads the global and the project trust stores merged (the project wins). */
 export async function loadMergedTrustStore(
   projectRoot: string = Deno.cwd(),
 ): Promise<TrustStore> {
@@ -70,7 +70,7 @@ export async function loadMergedTrustStore(
   };
 }
 
-/** Persiste trust store. Crea el directorio si no existe. */
+/** Saves a trust store, creating its directory if needed. */
 export async function saveTrustStore(
   path: string,
   store: TrustStore,
@@ -90,7 +90,7 @@ export async function saveTrustStore(
   await Deno.writeTextFile(path, content);
 }
 
-/** Busca una key en el trust store. */
+/** Finds a key by id in the trust store. */
 export function findKey(
   store: TrustStore,
   keyId: string,
@@ -98,7 +98,7 @@ export function findKey(
   return store.keys.find((k) => k.keyId === keyId);
 }
 
-/** Busca keys por author ID. */
+/** Finds the keys of an author id. */
 export function findKeysByAuthor(
   store: TrustStore,
   authorId: string,
@@ -106,7 +106,7 @@ export function findKeysByAuthor(
   return store.keys.filter((k) => k.keyId.startsWith(`${authorId}-`));
 }
 
-/** Agrega una key al trust store. Lanza si ya existe. */
+/** Adds a key to the trust store; throws when it is already there. */
 export function addKey(
   store: TrustStore,
   key: TrustedAuthorKey,
@@ -120,7 +120,7 @@ export function addKey(
   };
 }
 
-/** Revoca una key. Retorna nuevo store. */
+/** Revokes a key; returns a new store. */
 export function revokeKey(
   store: TrustStore,
   keyId: string,
@@ -137,7 +137,7 @@ export function revokeKey(
   return { version: "1.0", keys: updated };
 }
 
-/** Quita una key del trust store. Retorna nuevo store. */
+/** Removes a key from the trust store; returns a new store. */
 export function removeKey(
   store: TrustStore,
   keyId: string,
@@ -148,7 +148,7 @@ export function removeKey(
   };
 }
 
-/** Valida estructura de un trust store. */
+/** Checks a trust store's structure; throws when invalid. */
 export function validateTrustStore(value: unknown): TrustStore {
   if (!value || typeof value !== "object") {
     throw new Error("Trust store must be an object");

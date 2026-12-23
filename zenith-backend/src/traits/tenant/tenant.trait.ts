@@ -62,20 +62,31 @@ export interface TenantOAuth {
   claims?: { teams?: string; roles?: string };
 }
 
+/** A customer (`_Tenant`) of the tenant piece. */
 export interface Tenant {
+  /** The customer's id. */
   tenantId: string;
+  /** Display name. */
   name: string;
+  /** A suspended customer's requests are refused. */
   status: "active" | "suspended";
+  /** The customer's own OAuth/OIDC provider for its members, if any. */
   oauth?: TenantOAuth;
+  /** Free-form data of the customer. */
   metadata?: Record<string, unknown>;
+  /** When the customer was created. */
   createdAt?: string;
 }
 
 /** What a customer admin asks for when creating a key, as a micro-app's `keyPolicy` sees it. */
 export interface KeyRequest {
+  /** The customer the key is for. */
   tenantId: string;
+  /** The key's name. */
   name: string;
+  /** Scopes the key asks for. */
   scopes: string[];
+  /** Free-form data of the key. */
   metadata: Record<string, unknown>;
 }
 
