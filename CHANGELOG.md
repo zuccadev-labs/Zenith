@@ -44,6 +44,17 @@
   invited address to be verified (`_User.emailVerified: true`), as tenant
   invitations already did. Before, signing up with someone else's address
   was enough to match it.
+- Webhooks and Cloud Code Hooks: `ZENITH_WEBHOOKS_ALLOW_PRIVATE` is ignored
+  in production, with a warning, like `ZENITH_EGRESS_ALLOW_PRIVATE`. The new
+  `ZENITH_WEBHOOKS_ALLOW_HOSTS` opens internal receivers one by one, in
+  production too.
+- Webhooks: without `WEBHOOK_SECRETS_KEY`, production refuses to create an
+  endpoint or rotate its secret (error 143) instead of storing the secret in
+  plaintext. Development still stores it in plaintext, with a warning.
+- Logs: a webhook URL in the log loses its userinfo, query string and
+  fragment. The multi-app server's per-request line follows
+  `ZENITH_REQUEST_LOG` (`on`/`off`); without it, on in development and off
+  in production.
 
 ### Changed
 

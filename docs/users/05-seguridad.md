@@ -732,10 +732,11 @@ Para que `httpRequest` llegue a un servicio interno, nómbralo en `ZENITH_EGRESS
 `https:`, nunca link-local (`169.254.0.0/16`, `fe80::/10`). Un CIDR más ancho que /8 (IPv4) o /32 (IPv6) se ignora con
 un aviso, y vale para una IP escrita en la URL o para un nombre cuyas direcciones caen todas en él ([Cloud Code](./07-cloud-code.md#servicios-internos)). En desarrollo,
 `ZENITH_EGRESS_ALLOW_HTTP=1` y `ZENITH_EGRESS_ALLOW_PRIVATE=1` lo relajan más; en producción el segundo se ignora.
-`ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` relaja los hooks.
+Los webhooks y los hooks tienen su propia lista, `ZENITH_WEBHOOKS_ALLOW_HOSTS`, con las mismas reglas y válida en
+producción; `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` los relaja en desarrollo y en producción se ignora.
 
 Con un destino privado permitido, un nombre que el DNS no resuelve se trata distinto según quién lo pide. Los
-destinos que configura el operador (Prometheus, Loki, webhooks y hooks con `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1`) lo dejan
+destinos que configura el operador (Prometheus, Loki, webhooks y hooks con un destino privado permitido) lo dejan
 resolver a `fetch`: puede estar solo en `/etc/hosts` (`extra_hosts` de Docker, `hostAliases` de Kubernetes), que
 `Deno.resolveDns` no lee, y un fallo pasajero del DNS no debe impedir el arranque. `Zen.Cloud.httpRequest` lo
 rechaza. En los dos casos, una IP de metadatos o un nombre que el DNS resuelve a una no pasan.
