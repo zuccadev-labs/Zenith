@@ -128,7 +128,7 @@ const mfaRequired = () =>
   }, { status: 403 });
 
 Deno.test("mfa: /login answers 401 (210) with the mfaToken and opens no session; /login/mfa finishes it", async () => {
-  const { db, engine, call } = setup();
+  const { f, db, engine, call } = setup();
   engine.answers["/api/login"] = mfaRequired;
   const first = await call("POST", "/login", { username: "ana", password: "x" });
   assertEquals(first.status, 401);
@@ -165,6 +165,10 @@ Deno.test("mfa: /login answers 401 (210) with the mfaToken and opens no session;
   assertEquals(sent.body, { clientId: "zenith", mfaToken: "zmt_secret", code: "123456" });
   const s = db.tables["_Session"][0];
   assertEquals(s.mfa, true);
+  // The session's identity says when the user signed in, for Zen.Auth.requireRecentAuth.
+  const id = await f.verifySession(ok.body.sessionToken);
+  assertEquals([id?.mfa, id?.authTime], [true, s.authAt]);
+  assert(typeof s.authAt === "number" && Date.now() - s.authAt < 60_000);
   assert(typeof s.access === "string" && s.access.startsWith("v1."), "access token stored sealed");
   assert(!JSON.stringify(s).includes("eyJ"), "no token in clear");
 

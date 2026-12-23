@@ -12,64 +12,78 @@
 
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
-  minute after boot and then hourly, and the class gets indexes on `startedAt` and
-  `{jobName, startedAt}`.
+  minute after boot and then hourly, and the class gets indexes on `startedAt`
+  and `{jobName, startedAt}`.
 
-- The default port is 1409 (it was 1337, Parse Server's). `zen dev`, `zen init`'s
-  `.env`, the CLI's default server URL, `zen deploy`'s Kubernetes manifest, the
-  Dockerfile, the Helm chart and the docs use it. A deployment that sets
-  `ZENITH_PORT` keeps its port.
+- The default port is 1409 (it was 1337, Parse Server's). `zen dev`,
+  `zen init`'s `.env`, the CLI's default server URL, `zen deploy`'s Kubernetes
+  manifest, the Dockerfile, the Helm chart and the docs use it. A deployment
+  that sets `ZENITH_PORT` keeps its port.
 - Headers: every response header Zenith adds has a `Zen-*` name. A job's answer
-  carries `Zen-Job-Status-Id` as well as Parse's `X-Parse-Job-Status-Id`; the CSV
-  export's limit is `Zen-Max-Records` (was `x-max-records`). CORS answers expose
-  those and `Retry-After` (`Access-Control-Expose-Headers`), so a browser on another
-  origin can read them, and every CORS answer uses one header list (the mounted-apps
-  router had shorter copies).
+  carries `Zen-Job-Status-Id` as well as Parse's `X-Parse-Job-Status-Id`; the
+  CSV export's limit is `Zen-Max-Records` (was `x-max-records`). CORS answers
+  expose those and `Retry-After` (`Access-Control-Expose-Headers`), so a browser
+  on another origin can read them, and every CORS answer uses one header list
+  (the mounted-apps router had shorter copies).
 
 ### Added
 
-- Cookie sessions bound to a browser key (`engineAuth.cookieSessions {origins,
-  accessSeconds}`). A sign-in with `Zen-Session-Mode: cookie` and a `sessionKey`
-  (ML-DSA-65 + Ed25519 composite, RFC 10073) returns a short access handle (5 min
-  by default) and sets an HttpOnly `__Host-zen-rt` cookie. `POST /session/refresh`
-  trades the cookie plus a `Zen-Session-Proof` signed by that key for a new handle
-  and a new cookie. Reusing an old cookie after a 10 s grace revokes the session.
+- `Zen.Auth.requireRecentAuth(req, seconds, { mfa })` for Cloud Code: refuses
+  (code 210, `reason:
+  "reauth_required"`) unless the caller is a person who
+  signed in within `seconds`, with a second factor when `mfa`.
+  `request.principal` (kind `user`) and `request.auth` now carry `mfa` and
+  `authTime` (ms; the session's sign-in, a handoff keeps its parent's, or a
+  bearer token's `auth_time`).
+
+- Cookie sessions bound to a browser key
+  (`engineAuth.cookieSessions {origins,
+  accessSeconds}`). A sign-in with
+  `Zen-Session-Mode: cookie` and a `sessionKey` (ML-DSA-65 + Ed25519 composite,
+  RFC 10073) returns a short access handle (5 min by default) and sets an
+  HttpOnly `__Host-zen-rt` cookie. `POST /session/refresh` trades the cookie
+  plus a `Zen-Session-Proof` signed by that key for a new handle and a new
+  cookie. Reusing an old cookie after a 10 s grace revokes the session.
   `POST /session/logout` ends it. Signatures are checked by engine-auth 0.4.0's
   `signatures` capability (syncbin `sign`). Listed origins get credentialed CORS
-  (their origin, `Access-Control-Allow-Credentials`, `Vary: Origin`); every other
-  origin keeps `*`.
-- E2EE key directory (`/e2ee/keys`): post-quantum public keys. `X-Wing` (X25519 +
-  ML-KEM-768, draft-connolly-cfrg-xwing-kem, 1216 bytes) for key agreement and
-  `MLDSA65-Ed25519` (the composite signature of RFC 10073, 1984 bytes). WebCrypto
-  cannot import them, so they travel raw in base64url without padding and are
-  checked by their exact size; the server still never receives a private part.
+  (their origin, `Access-Control-Allow-Credentials`, `Vary: Origin`); every
+  other origin keeps `*`.
+- E2EE key directory (`/e2ee/keys`): post-quantum public keys. `X-Wing`
+  (X25519 + ML-KEM-768, draft-connolly-cfrg-xwing-kem, 1216 bytes) for key
+  agreement and `MLDSA65-Ed25519` (the composite signature of RFC 10073, 1984
+  bytes). WebCrypto cannot import them, so they travel raw in base64url without
+  padding and are checked by their exact size; the server still never receives a
+  private part.
 - SDK (`zenith-client`): `ZenithE2EE.publishPostQuantumKey()` and
-  `getPeerPostQuantumKeys()`, for the keys syncbin's `kem` and `sign` WASM produce.
-  `getPeerKeys()` keeps returning only the keys WebCrypto imports.
+  `getPeerPostQuantumKeys()`, for the keys syncbin's `kem` and `sign` WASM
+  produce. `getPeerKeys()` keeps returning only the keys WebCrypto imports.
 
 ### Added
 
-- SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in Parse.
+- SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in
+  Parse.
   - `persist: "local" | "session" | "memory"` in `Zenith.initialize`, and
-    `Zenith.setPersistence()`, which moves the session across: a "keep me signed in"
-    left unticked uses `"session"`. `ZenithProvider` takes `persist`.
-  - A 209 on any REST request, or on LiveQuery's `connect`, drops the stored token
-    and user in every tab. A 209 for a token passed to that call, or for one that
-    another sign-in already replaced, does not.
-  - `ZenithUser.currentSession()` reads `GET /sessions/me`: `expiresAt` as a `Date`,
-    `restricted` and `mfa`, never the token.
-  - `Zenith.onSessionChange()` reports `signin`, `signout`, `invalid`, `expired` and
-    `remote`. Tabs of the same app tell each other over a `BroadcastChannel`, or the
-    `storage` event where there is none; the message carries no token.
-  - React: `useZenithUser()` adds `expiresAt`. The store checks the stored user with
-    `/users/me` and `/sessions/me` and signs out everywhere when it expires.
+    `Zenith.setPersistence()`, which moves the session across: a "keep me signed
+    in" left unticked uses `"session"`. `ZenithProvider` takes `persist`.
+  - A 209 on any REST request, or on LiveQuery's `connect`, drops the stored
+    token and user in every tab. A 209 for a token passed to that call, or for
+    one that another sign-in already replaced, does not.
+  - `ZenithUser.currentSession()` reads `GET /sessions/me`: `expiresAt` as a
+    `Date`, `restricted` and `mfa`, never the token.
+  - `Zenith.onSessionChange()` reports `signin`, `signout`, `invalid`, `expired`
+    and `remote`. Tabs of the same app tell each other over a
+    `BroadcastChannel`, or the `storage` event where there is none; the message
+    carries no token.
+  - React: `useZenithUser()` adds `expiresAt`. The store checks the stored user
+    with `/users/me` and `/sessions/me` and signs out everywhere when it
+    expires.
 
 ### Changed
 
 - SDK: `ZenithUser.fetchCurrent()` returns `null` only when the server ended the
-  session (209). Offline or on a 5xx it throws and keeps the session; before, any
-  failure signed out. The cached user no longer stores a copy of the token: it lives
-  under its own key only.
+  session (209). Offline or on a 5xx it throws and keeps the session; before,
+  any failure signed out. The cached user no longer stores a copy of the token:
+  it lives under its own key only.
 
 ## [0.3.24] — 2026-12-16
 
@@ -78,12 +92,12 @@ Also `zen` 0.4.25 (new projects depend on the engine `^0.3.24`).
 ### Fixed
 
 - Cloud Code's `Zen.DB.insert` keeps an `objectId` the server chose again
-  (`useMasterKey`, or a job), as before 0.3.17 (Parse's `allowCustomObjectId`): a
-  second insert with the same id is a 137, so it works as an idempotency key. Since
-  0.3.17 the CRUD pipeline dropped it silently and stored a generated id, which the
-  0.3.17 entry did not say (`triggers: false` did not write "exactly as before" for
-  this). As a user's Cloud Code it is now refused (119) instead of dropped; an id
-  that is not 1 to 64 letters, digits, `-` or `_` is a 111.
+  (`useMasterKey`, or a job), as before 0.3.17 (Parse's `allowCustomObjectId`):
+  a second insert with the same id is a 137, so it works as an idempotency key.
+  Since 0.3.17 the CRUD pipeline dropped it silently and stored a generated id,
+  which the 0.3.17 entry did not say (`triggers: false` did not write "exactly
+  as before" for this). As a user's Cloud Code it is now refused (119) instead
+  of dropped; an id that is not 1 to 64 letters, digits, `-` or `_` is a 111.
 
 ## [0.3.23] — 2026-12-16
 
@@ -91,10 +105,11 @@ Also `zen` 0.4.24 (new projects depend on the engine `^0.3.23`).
 
 ### Added
 
-- `Zen.Permissions.declare([{ name, description }])` and `Zen.Permissions.list()`: cloud
-  code declares the `area:action` permissions its own functions check, so roles can hold
-  them (`/admin/roles` refused any undeclared name) and the dashboard offers them. Only
-  concrete names; a name a piece declared is refused, and a refused list changes nothing.
+- `Zen.Permissions.declare([{ name, description }])` and
+  `Zen.Permissions.list()`: cloud code declares the `area:action` permissions
+  its own functions check, so roles can hold them (`/admin/roles` refused any
+  undeclared name) and the dashboard offers them. Only concrete names; a name a
+  piece declared is refused, and a refused list changes nothing.
 
 ## [0.3.22] — 2026-12-16
 
@@ -103,96 +118,111 @@ Also `zen` 0.4.23 (new projects depend on the engine `^0.3.22`).
 ### Added
 
 - fieldEncryption checks its keyring at boot with engine-vault's `keyring.check`
-  (`vault_keywrap` 0.4.0, engine-vault 0.3.2): it loads the keyring's connector without
-  touching a key. A connector that is not installed (for `hashicorp`,
-  `libzutool_keyring_hashicorp` and engine-vault's `features.json` next to the libraries)
-  stops the boot with engine-vault's message; on success one line logs the provider,
-  feature, version and path. An older `vault_keywrap` without `keyring.check` only logs a
-  warning, so existing installs keep booting.
+  (`vault_keywrap` 0.4.0, engine-vault 0.3.2): it loads the keyring's connector
+  without touching a key. A connector that is not installed (for `hashicorp`,
+  `libzutool_keyring_hashicorp` and engine-vault's `features.json` next to the
+  libraries) stops the boot with engine-vault's message; on success one line
+  logs the provider, feature, version and path. An older `vault_keywrap` without
+  `keyring.check` only logs a warning, so existing installs keep booting.
 - Social sign-in takes an oauth2 provider's `access_token` (Parse's GitHub shape
-  `{id, access_token}`) when engine-auth's `engine/status` says the provider `accepts`
-  `"accessToken"` (engine-auth 0.3.1, an oauth2 provider with `tokenCheck`, which asks the
-  provider which app the token was issued to). Without that, or with an engine-auth that
-  does not report `accepts`, the token is still refused before engine-auth (404/101), as is
-  an `access_token` sent with a `code`.
+  `{id, access_token}`) when engine-auth's `engine/status` says the provider
+  `accepts` `"accessToken"` (engine-auth 0.3.1, an oauth2 provider with
+  `tokenCheck`, which asks the provider which app the token was issued to).
+  Without that, or with an engine-auth that does not report `accepts`, the token
+  is still refused before engine-auth (404/101), as is an `access_token` sent
+  with a `code`.
 
 ### Changed
 
-- engine-auth's `upstream_unavailable` (the provider, or its token check, is down or
-  answered 5xx) answers 502 with Parse's code 100 and a generic message, instead of 502
-  with code 1.
-- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.1 (was 0.3.0). The docs
-  list engine-vault 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1, `keyring_hashicorp` 0.1.2)
-  as tested; the contract fieldEncryption uses is unchanged apart from `keyring.check`.
+- engine-auth's `upstream_unavailable` (the provider, or its token check, is
+  down or answered 5xx) answers 502 with Parse's code 100 and a generic message,
+  instead of 502 with code 1.
+- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.1 (was 0.3.0).
+  The docs list engine-vault 0.3.2 (`vault_keywrap` 0.4.0, `vault` 1.3.1,
+  `keyring_hashicorp` 0.1.2) as tested; the contract fieldEncryption uses is
+  unchanged apart from `keyring.check`.
 
 ## [0.3.21] — 2026-12-16
 
-Also `zen` 0.4.22 (new projects depend on the engine `^0.3.21`) and `@zuccadev-labs/zenith-client` 0.5.5.
+Also `zen` 0.4.22 (new projects depend on the engine `^0.3.21`) and
+`@zuccadev-labs/zenith-client` 0.5.5.
 
 ### Added
 
-- Social sign-in with Parse's `authData`, through engine-auth 0.2.3's `oidc` and `oauth2`
-  providers (off by default; `engineAuth.social.providers` lists the engine-auth provider ids
-  accepted as `authData` keys, and needs `engineAuth.accountSocket`):
-  - `POST /users` with `authData` (Google `{id, id_token, nonce}`, Apple `{id, token, nonce}`,
-    GitHub and any oauth2 `{id, code, redirect_uri, code_verifier}`) signs in or signs up
-    through engine-auth's `/api/login/social`: 201 for a new account, 200 for an existing
-    one. The `id` must match the identity engine-auth signed in. Access tokens are refused for
-    every provider (404/101), and an ID token must be a JWT: engine-auth up to 0.3.0 does not
-    check which app an oauth2 access token was issued to. A new profile's e-mail comes from
-    engine-auth's ID token only after Zenith verifies its signature, issuer, audience and
-    subject. Parse's codes: 252
-    for a provider not accepted, 101 (404) for a proof the provider refuses, 204 without a
-    verified e-mail, 203 for an e-mail of another account (never merged), 142 for several
-    providers or a `password` alongside. An account with TOTP answers the 401/210
-    `mfaToken` step of `/login/mfa`; the `engineAuth.mfa` policy holds a social session back
-    like a password one.
-  - `PUT /users/<own id>` with `authData` (Parse's `linkWith`; `{<provider>: null}` for
-    `_unlinkFrom`) links or unlinks the identity in engine-auth. Only the owner with a Parse
-    session, and only `authData`: 208 for an identity of another account, 119 for the last
-    way in. Everything is checked before the profile is written and the link runs after
-    `beforeSave` and the write; an `id` mismatch undoes only a link this request made.
+- Social sign-in with Parse's `authData`, through engine-auth 0.2.3's `oidc` and
+  `oauth2` providers (off by default; `engineAuth.social.providers` lists the
+  engine-auth provider ids accepted as `authData` keys, and needs
+  `engineAuth.accountSocket`):
+  - `POST /users` with `authData` (Google `{id, id_token, nonce}`, Apple
+    `{id, token, nonce}`, GitHub and any oauth2
+    `{id, code, redirect_uri, code_verifier}`) signs in or signs up through
+    engine-auth's `/api/login/social`: 201 for a new account, 200 for an
+    existing one. The `id` must match the identity engine-auth signed in. Access
+    tokens are refused for every provider (404/101), and an ID token must be a
+    JWT: engine-auth up to 0.3.0 does not check which app an oauth2 access token
+    was issued to. A new profile's e-mail comes from engine-auth's ID token only
+    after Zenith verifies its signature, issuer, audience and subject. Parse's
+    codes: 252 for a provider not accepted, 101 (404) for a proof the provider
+    refuses, 204 without a verified e-mail, 203 for an e-mail of another account
+    (never merged), 142 for several providers or a `password` alongside. An
+    account with TOTP answers the 401/210 `mfaToken` step of `/login/mfa`; the
+    `engineAuth.mfa` policy holds a social session back like a password one.
+  - `PUT /users/<own id>` with `authData` (Parse's `linkWith`;
+    `{<provider>: null}` for `_unlinkFrom`) links or unlinks the identity in
+    engine-auth. Only the owner with a Parse session, and only `authData`: 208
+    for an identity of another account, 119 for the last way in. Everything is
+    checked before the profile is written and the link runs after `beforeSave`
+    and the write; an `id` mismatch undoes only a link this request made.
     `authData` is never stored in `_User`; master writes are unchanged.
-  - `GET /account/socials` (user): the caller's linked identities, with Parse's `id`.
-- Passkeys (WebAuthn) through engine-auth 0.2.3's `webauthn` block (off by default;
-  `engineAuth.passkeys: true`, needs `engineAuth.accountSocket`):
-  - user routes `POST /account/passkeys/register/options`, `POST /account/passkeys/register/verify`,
-    `GET /account/passkeys`, `PUT /account/passkeys/:id` (rename) and `DELETE /account/passkeys/:id`;
-  - public routes `POST /login/passkey/options` (discoverable: never names an account) and
-    `POST /login/passkey`, which returns a Parse session counted as a second factor only with
-    user verification (`amr` with `hwk` and `user`); every refused passkey, whatever the
-    reason (signature, `uv_required`, account state), answers the same 404/101;
-  - `POST /login/mfa/webauthn/options` and a `webauthn` factor in `POST /login/mfa`.
-    The public routes share the 10-per-minute `auth:<ip>` bucket of `/login`.
-- Recent sign-in for new ways in: linking a provider and registering a passkey need a session
-  signed in within `engineAuth.reauthWindowSeconds` (default 600, 60 to 86400); an older one
-  answers 403, code 210, `reason: "reauth_required"`. A handed-off session counts from its
-  parent's sign-in. With the account e-mails on, each new link and passkey sends a notice to
-  the account's address.
-- engine-auth capabilities: the boot report warns about a social provider engine-auth lacks
-  (or that is not `oidc`/`oauth2`) and about `engineAuth.passkeys` without `passkeys`; the
-  routes answer 501 (code -1) for them, from a 60-second cache of `engine/status` (a failed
-  `engine/status` is remembered for 5 seconds).
-- `zen parse import --accounts` sends each `_auth_data_<provider>.id` (never a token, read
-  inside MongoDB; not `anonymous`) as `authData` to engine-auth 0.2.3's `account/import`, counts
-  the accounts (`authDataSent`) and shows the new warnings (`authdata_unknown`,
-  `authdata_invalid`, `identity_taken`) with their provider.
-- SDK (`@zuccadev-labs/zenith-client`): `ZenithUser.logInWith`, `linkWith`, `unlinkFrom`,
-  `socials`, `passkeyLoginOptions`, `logInWithPasskey`, `mfaPasskeyOptions`, `passkeys`,
-  `passkeyRegisterOptions`, `registerPasskey`, `renamePasskey`, `deletePasskey`, and a
-  `{webauthn}` factor in `logInWithMfa`. `linkWith` no longer rejects with 108.
+  - `GET /account/socials` (user): the caller's linked identities, with Parse's
+    `id`.
+- Passkeys (WebAuthn) through engine-auth 0.2.3's `webauthn` block (off by
+  default; `engineAuth.passkeys: true`, needs `engineAuth.accountSocket`):
+  - user routes `POST /account/passkeys/register/options`,
+    `POST /account/passkeys/register/verify`, `GET /account/passkeys`,
+    `PUT /account/passkeys/:id` (rename) and `DELETE /account/passkeys/:id`;
+  - public routes `POST /login/passkey/options` (discoverable: never names an
+    account) and `POST /login/passkey`, which returns a Parse session counted as
+    a second factor only with user verification (`amr` with `hwk` and `user`);
+    every refused passkey, whatever the reason (signature, `uv_required`,
+    account state), answers the same 404/101;
+  - `POST /login/mfa/webauthn/options` and a `webauthn` factor in
+    `POST /login/mfa`. The public routes share the 10-per-minute `auth:<ip>`
+    bucket of `/login`.
+- Recent sign-in for new ways in: linking a provider and registering a passkey
+  need a session signed in within `engineAuth.reauthWindowSeconds` (default 600,
+  60 to 86400); an older one answers 403, code 210, `reason: "reauth_required"`.
+  A handed-off session counts from its parent's sign-in. With the account
+  e-mails on, each new link and passkey sends a notice to the account's address.
+- engine-auth capabilities: the boot report warns about a social provider
+  engine-auth lacks (or that is not `oidc`/`oauth2`) and about
+  `engineAuth.passkeys` without `passkeys`; the routes answer 501 (code -1) for
+  them, from a 60-second cache of `engine/status` (a failed `engine/status` is
+  remembered for 5 seconds).
+- `zen parse import --accounts` sends each `_auth_data_<provider>.id` (never a
+  token, read inside MongoDB; not `anonymous`) as `authData` to engine-auth
+  0.2.3's `account/import`, counts the accounts (`authDataSent`) and shows the
+  new warnings (`authdata_unknown`, `authdata_invalid`, `identity_taken`) with
+  their provider.
+- SDK (`@zuccadev-labs/zenith-client`): `ZenithUser.logInWith`, `linkWith`,
+  `unlinkFrom`, `socials`, `passkeyLoginOptions`, `logInWithPasskey`,
+  `mfaPasskeyOptions`, `passkeys`, `passkeyRegisterOptions`, `registerPasskey`,
+  `renamePasskey`, `deletePasskey`, and a `{webauthn}` factor in `logInWithMfa`.
+  `linkWith` no longer rejects with 108.
 
 ### Changed
 
-- An engine-auth error code Zenith does not map answers a generic message ("The authentication
-  service refused the request."), never engine-auth's `error_description`.
-- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.0 (was 0.2.1) and the new
-  `tests/integration/engine-auth-identities.test.ts` (passkeys with a software authenticator,
-  social sign-in with local OIDC and oauth2 providers). engine-auth 0.3.0 no longer ships the
-  `auth` facade (`libzutool_auth.so`): it is dropped from the pinned checksums and Zenith's
+- An engine-auth error code Zenith does not map answers a generic message ("The
+  authentication service refused the request."), never engine-auth's
+  `error_description`.
+- CI: the `e2e (engine-auth, MongoDB)` job runs engine-auth 0.3.0 (was 0.2.1)
+  and the new `tests/integration/engine-auth-identities.test.ts` (passkeys with
+  a software authenticator, social sign-in with local OIDC and oauth2
+  providers). engine-auth 0.3.0 no longer ships the `auth` facade
+  (`libzutool_auth.so`): it is dropped from the pinned checksums and Zenith's
   verifier runs on `auth_core` alone (the facade fallback stays in code). The
-  anonymous-account test runs on 0.1.17 to 0.2.2 only: engine-auth 0.2.3 removed anonymous
-  accounts.
+  anonymous-account test runs on 0.1.17 to 0.2.2 only: engine-auth 0.2.3 removed
+  anonymous accounts.
 
 ## [0.3.20] — 2026-12-16
 
@@ -200,190 +230,232 @@ Also `zen` 0.4.21 (new projects depend on the engine `^0.3.20`).
 
 ### Changed
 
-- The engine-auth token verifier opens `auth_core` (`libzutool_auth_core`, engine-auth 0.2.0)
-  first and falls back to the `auth` facade (`libzutool_auth`), which syncbin will retire,
-  when `auth_core` is absent or does not list `auth.verify`. Both are looked up in
-  `engineAuth.libDir`, then `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`, with syncbin-ffi's
-  `syncbin_*` then `zutool_*` symbols. One log line says which feature and version answers
+- The engine-auth token verifier opens `auth_core` (`libzutool_auth_core`,
+  engine-auth 0.2.0) first and falls back to the `auth` facade
+  (`libzutool_auth`), which syncbin will retire, when `auth_core` is absent or
+  does not list `auth.verify`. Both are looked up in `engineAuth.libDir`, then
+  `$SYNCBIN_LIB_DIR`, then `$ZUTOOL_LIB_DIR`, with syncbin-ffi's `syncbin_*`
+  then `zutool_*` symbols. One log line says which feature and version answers
   tokens (and, for the facade, why `auth_core` was not used).
 - Anonymous users are refused everywhere, by design and whatever engine-auth's
   `anonymous.enabled` says (engine-auth 0.1.17+ can create anonymous accounts):
-  - an engine-auth token whose `amr` contains `anon` is refused like a bad token (209
-    where a session is required), at sign-in, as a bearer and when a session refreshes (the
-    session is ended), so an anonymous account never gets a `_User` or a `_Session`;
-  - `POST /users` and `POST /login` with `authData.anonymous` (Parse's anonymous login and
-    `linkWith("anonymous")`) answer 400, code 252 (`UNSUPPORTED_SERVICE`, as Parse Server with
-    anonymous users off), before engine-auth is called;
-  - an engine-auth account view with `kind: "anonymous"` is refused by the account socket
-    client (`anonymous_account`) and answered 209 by `/users/me` and the account flows; an
-    engine-auth session with `amr` `anon` is left out of `GET /account/sessions`.
+  - an engine-auth token whose `amr` contains `anon` is refused like a bad token
+    (209 where a session is required), at sign-in, as a bearer and when a
+    session refreshes (the session is ended), so an anonymous account never gets
+    a `_User` or a `_Session`;
+  - `POST /users` and `POST /login` with `authData.anonymous` (Parse's anonymous
+    login and `linkWith("anonymous")`) answer 400, code 252
+    (`UNSUPPORTED_SERVICE`, as Parse Server with anonymous users off), before
+    engine-auth is called;
+  - an engine-auth account view with `kind: "anonymous"` is refused by the
+    account socket client (`anonymous_account`) and answered 209 by `/users/me`
+    and the account flows; an engine-auth session with `amr` `anon` is left out
+    of `GET /account/sessions`.
 - `zen parse import --accounts` no longer sends Parse anonymous users
-  (`_auth_data_anonymous`) without an e-mail or a password to engine-auth's `account/import`;
-  the report counts them (`anonymousSkipped`). Their `_User` profiles are still copied.
-- CI: the `e2e (engine-auth, MongoDB)` job pulls engine-auth 0.2.1 (binary and feature
-  libraries) from registry.zucca.dev with oras (pinned, checksum-verified) and a read-only
-  robot account, checks the manifest digest and every file's sha256 before running, and
-  runs every integration file that starts engine-auth, so the tests gated on newer
-  engine-auth versions run in CI. It no longer builds engine-auth 0.1.10 from zutool. Pull
-  requests from forks and Dependabot skip it with a notice; on `main` and same-repository
-  pull requests a missing registry secret fails it.
+  (`_auth_data_anonymous`) without an e-mail or a password to engine-auth's
+  `account/import`; the report counts them (`anonymousSkipped`). Their `_User`
+  profiles are still copied.
+- CI: the `e2e (engine-auth, MongoDB)` job pulls engine-auth 0.2.1 (binary and
+  feature libraries) from registry.zucca.dev with oras (pinned,
+  checksum-verified) and a read-only robot account, checks the manifest digest
+  and every file's sha256 before running, and runs every integration file that
+  starts engine-auth, so the tests gated on newer engine-auth versions run in
+  CI. It no longer builds engine-auth 0.1.10 from zutool. Pull requests from
+  forks and Dependabot skip it with a notice; on `main` and same-repository pull
+  requests a missing registry secret fails it.
 
 ### Added
 
-- With `engineAuth.accountSocket`, the boot reads engine-auth's `engine/status` once (2 s at
-  most) and logs its `features` and `capabilities` (engine-auth 0.2.0+). It warns when the
-  app asks for something that engine-auth does not offer: `engineAuth.mfa.enabled` without
-  `totp`, or a non-`local` `provider` without `ldap`. Warnings only; the boot goes on.
-- Integration lab: engine-auth gets every `libzutool_auth*.so` of `ZUTOOL_LIB_DIR`, or of
-  the new optional `ENGINE_AUTH_LIB_DIR`, so Zenith can be tested with the facade alone
-  against engine-auth 0.2.0.
+- With `engineAuth.accountSocket`, the boot reads engine-auth's `engine/status`
+  once (2 s at most) and logs its `features` and `capabilities` (engine-auth
+  0.2.0+). It warns when the app asks for something that engine-auth does not
+  offer: `engineAuth.mfa.enabled` without `totp`, or a non-`local` `provider`
+  without `ldap`. Warnings only; the boot goes on.
+- Integration lab: engine-auth gets every `libzutool_auth*.so` of
+  `ZUTOOL_LIB_DIR`, or of the new optional `ENGINE_AUTH_LIB_DIR`, so Zenith can
+  be tested with the facade alone against engine-auth 0.2.0.
 
 ## [0.3.19] — 2026-12-16
 
-Also `zen` 0.4.20 (new projects depend on the engine `^0.3.19`) and `zenith-client` 0.5.4.
+Also `zen` 0.4.20 (new projects depend on the engine `^0.3.19`) and
+`zenith-client` 0.5.4.
 
 ### Added
 
-- The `fieldEncryption` piece (off by default): schema fields marked `sensitive: true` are
-  stored encrypted at rest (`{"__type": "Encrypted", "v": 1, "kid", "ct"}`), bound to
-  `tenant|class|objectId|field`, with per-tenant data keys wrapped by a keyring and kept in
-  the hidden `_TenantKey` class. Zenith does no cryptography of its own: sealing, key
-  wrapping and blind indexes are syncbin engine-vault features (`vault_keywrap`, `vault`)
-  loaded over FFI; boot fails if the piece is on and they are missing. The database adapter
-  is decorated, so REST, `/batch`, GraphQL, triggers, `Zen.DB`, LiveQuery (also between
-  replicas) and exports read plaintext and the Parse wire format is unchanged.
-- `searchable: true` on a sensitive field keeps a blind index (`_bi_<field>`, never sent to
-  clients) for `$eq`, `$in`, `$ne` and `$nin`; other operators, sorting, `distinct` and
-  aggregations on a sensitive field answer 102.
-- Master-only `/field-encryption/*` routes and `zen fields status|encrypt|reencrypt|rotate|rewrap`:
-  migrate a populated field to encryption (resumable, conditional writes, refuses to leave
-  plaintext mixed in), rotate a tenant's data key and re-encrypt, rewrap data keys after a
+- The `fieldEncryption` piece (off by default): schema fields marked
+  `sensitive: true` are stored encrypted at rest
+  (`{"__type": "Encrypted", "v": 1, "kid", "ct"}`), bound to
+  `tenant|class|objectId|field`, with per-tenant data keys wrapped by a keyring
+  and kept in the hidden `_TenantKey` class. Zenith does no cryptography of its
+  own: sealing, key wrapping and blind indexes are syncbin engine-vault features
+  (`vault_keywrap`, `vault`) loaded over FFI; boot fails if the piece is on and
+  they are missing. The database adapter is decorated, so REST, `/batch`,
+  GraphQL, triggers, `Zen.DB`, LiveQuery (also between replicas) and exports
+  read plaintext and the Parse wire format is unchanged.
+- `searchable: true` on a sensitive field keeps a blind index (`_bi_<field>`,
+  never sent to clients) for `$eq`, `$in`, `$ne` and `$nin`; other operators,
+  sorting, `distinct` and aggregations on a sensitive field answer 102.
+- Master-only `/field-encryption/*` routes and
+  `zen fields status|encrypt|reencrypt|rotate|rewrap`: migrate a populated field
+  to encryption (resumable, conditional writes, refuses to leave plaintext mixed
+  in), rotate a tenant's data key and re-encrypt, rewrap data keys after a
   key-encryption key rotation.
-- Crypto-shredding (GDPR art. 17): master-only `POST /field-encryption/keys/shred {tenantId}`
-  and `zen fields shred --tenant <id> --yes` (without `--yes` it only lists what would be
-  destroyed and exits non-zero). It writes a permanent tombstone (hidden `_TenantKeyShred`)
-  first, deletes every `_TenantKey` generation of the tenant and zeroizes its cached keys; the
-  tenant never gets a data key again (no `dek.new`), and its id cannot be reused by the
-  multiTenant piece. Its sensitive values read as `null`, writing them answers 119, and every
-  instance checks the tombstone before using a cached key (at most 5 s late). Then
-  `KeyWrapProvider.destroyTenant` calls the keyring's `dek.destroy` (required at boot), which
-  destroys the tenant's key-encryption key and the blind-index key derived from it, so backups
-  of `_TenantKey` no longer unwrap. `immediate: true` means the destruction is final; a keyring
-  that only schedules it answers `immediate: false`, returned as `keyringImmediate: false` and
-  audited (a `pendingUntil` date may be added later, only alongside `immediate: false`). After
-  it the keyring refuses that tenant for good, even if a database restore brings back its
-  `_TenantKey` rows without the tombstone: reads are `null`, equality queries match none of its
-  rows and writes answer 119; Zenith never asks the keyring to recreate it (`allowRecreate`).
-  Each shred writes an audit line (`zenith.field_encryption`, `field_encryption.shred`).
-- `DELETE /tenants/:tenantId` (master) and `zen tenants delete --id <id> --yes`: shreds the
-  tenant's data keys first when fieldEncryption is on (a failed shred deletes nothing), then
-  revokes its API keys and removes its members, invitations and `_Tenant` row; audited as
-  `tenant.delete`. Rows of tenant-scoped classes are kept.
-- `liveQueryOnSensitive` (`equality` by default, or `any`): what a LiveQuery `where` may ask of
-  a sensitive field. With `equality` it is what `/classes` answers (`$exists`, null, and
-  `$eq`/`$in`/`$ne`/`$nin` on a searchable field); anything else answers 102 at subscribe and
-  update time, since ranges and patterns let a subscriber infer values from which events
-  arrive. Stored server-side (hidden `_FieldEncryptionSettings`), changed only through the
-  master routes `GET`/`PUT /field-encryption/settings` or `zen fields config live-query`,
-  audited; `fieldEncryption.liveQueryOnSensitive` in the config only applies until a value is
-  stored.
+- Crypto-shredding (GDPR art. 17): master-only
+  `POST /field-encryption/keys/shred {tenantId}` and
+  `zen fields shred --tenant <id> --yes` (without `--yes` it only lists what
+  would be destroyed and exits non-zero). It writes a permanent tombstone
+  (hidden `_TenantKeyShred`) first, deletes every `_TenantKey` generation of the
+  tenant and zeroizes its cached keys; the tenant never gets a data key again
+  (no `dek.new`), and its id cannot be reused by the multiTenant piece. Its
+  sensitive values read as `null`, writing them answers 119, and every instance
+  checks the tombstone before using a cached key (at most 5 s late). Then
+  `KeyWrapProvider.destroyTenant` calls the keyring's `dek.destroy` (required at
+  boot), which destroys the tenant's key-encryption key and the blind-index key
+  derived from it, so backups of `_TenantKey` no longer unwrap.
+  `immediate: true` means the destruction is final; a keyring that only
+  schedules it answers `immediate: false`, returned as `keyringImmediate: false`
+  and audited (a `pendingUntil` date may be added later, only alongside
+  `immediate: false`). After it the keyring refuses that tenant for good, even
+  if a database restore brings back its `_TenantKey` rows without the tombstone:
+  reads are `null`, equality queries match none of its rows and writes answer
+  119; Zenith never asks the keyring to recreate it (`allowRecreate`). Each
+  shred writes an audit line (`zenith.field_encryption`,
+  `field_encryption.shred`).
+- `DELETE /tenants/:tenantId` (master) and `zen tenants delete --id <id> --yes`:
+  shreds the tenant's data keys first when fieldEncryption is on (a failed shred
+  deletes nothing), then revokes its API keys and removes its members,
+  invitations and `_Tenant` row; audited as `tenant.delete`. Rows of
+  tenant-scoped classes are kept.
+- `liveQueryOnSensitive` (`equality` by default, or `any`): what a LiveQuery
+  `where` may ask of a sensitive field. With `equality` it is what `/classes`
+  answers (`$exists`, null, and `$eq`/`$in`/`$ne`/`$nin` on a searchable field);
+  anything else answers 102 at subscribe and update time, since ranges and
+  patterns let a subscriber infer values from which events arrive. Stored
+  server-side (hidden `_FieldEncryptionSettings`), changed only through the
+  master routes `GET`/`PUT /field-encryption/settings` or
+  `zen fields config live-query`, audited;
+  `fieldEncryption.liveQueryOnSensitive` in the config only applies until a
+  value is stored.
 
-- A signed-in user's engine-auth sessions (engine-auth 0.1.13+ over `engineAuth.accountSocket`):
-  `GET /account/sessions` lists the account's live sessions of every client (`{results: [{sid,
+- A signed-in user's engine-auth sessions (engine-auth 0.1.13+ over
+  `engineAuth.accountSocket`): `GET /account/sessions` lists the account's live
+  sessions of every client
+  (`{results: [{sid,
   current, clientId, provider, amr, parentSid, createdAt, lastSeenAt, expiresAt, objectId?,
-  installationId?, app?}]}`), `DELETE /account/sessions/:sid` ends one and those handed off
-  from it, `POST /account/sessions/revoke-others` ends all but the caller's. `user` routes for
-  a full Parse session only; the account is always the caller's, and a `sid` that is not one
-  of its live sessions answers 404 (101). Zenith deletes the `_Session` rows of what ended, so
-  their tokens stop at once. 30 revocations per account per 15 min. Master-only
+  installationId?, app?}]}`),
+  `DELETE /account/sessions/:sid` ends one and those handed off from it,
+  `POST /account/sessions/revoke-others` ends all but the caller's. `user`
+  routes for a full Parse session only; the account is always the caller's, and
+  a `sid` that is not one of its live sessions answers 404 (101). Zenith deletes
+  the `_Session` rows of what ended, so their tokens stop at once. 30
+  revocations per account per 15 min. Master-only
   `GET /account/users/:objectId/sessions`, `DELETE …/sessions/:sid` and
-  `POST …/sessions/revoke`, republished by the admin piece as `/admin/users/:objectId/sessions…`
-  (`users:read` to list, `users:manage` to end). 501 without the socket or with an older
-  engine-auth. SDK: `ZenithUser.sessions()`, `revokeSession(sid)`, `revokeOtherSessions()`.
+  `POST …/sessions/revoke`, republished by the admin piece as
+  `/admin/users/:objectId/sessions…` (`users:read` to list, `users:manage` to
+  end). 501 without the socket or with an older engine-auth. SDK:
+  `ZenithUser.sessions()`, `revokeSession(sid)`, `revokeOtherSessions()`.
 - Public `POST /account/username/check {username}` (engine-auth 0.1.14's
-  `account/username-check`): `{available, username}` (the form engine-auth would store), 400
-  (142) with `reason` for an invalid name, nothing else about any account; 30 per minute per
-  client IP. SDK: `validateUsername()` (RFC 8265 PRECIS and engine-auth's rule, checked
-  against engine-auth's shared vectors, vendored in `sdk/Typescript/test/data/`) and
-  `ZenithUser.checkUsername()`.
-- `POST /login`, `POST /login/mfa` and `GET /users/me` carry `usernameRequired: true` and
-  `usernameSuggestion` for an account imported from Parse with a username engine-auth 0.1.14
-  does not accept, until it chooses one with `POST /account/username`. SDK:
-  `user.usernameRequired`, `user.usernameSuggestion`.
-- engine-auth 0.1.15/0.1.16 grace mode (`emailVerification: {mode: "grace", graceS}` in
-  engine-auth's config, recommended in production with 86400): `POST /users`, `POST /login`,
-  `POST /login/mfa` and `GET /users/me` carry `emailVerified` and, until it is confirmed,
-  `verifyBy` (a Parse date) read from engine-auth's account view. SDK: `user.emailVerified`,
-  `user.verifyBy`.
+  `account/username-check`): `{available, username}` (the form engine-auth would
+  store), 400 (142) with `reason` for an invalid name, nothing else about any
+  account; 30 per minute per client IP. SDK: `validateUsername()` (RFC 8265
+  PRECIS and engine-auth's rule, checked against engine-auth's shared vectors,
+  vendored in `sdk/Typescript/test/data/`) and `ZenithUser.checkUsername()`.
+- `POST /login`, `POST /login/mfa` and `GET /users/me` carry
+  `usernameRequired: true` and `usernameSuggestion` for an account imported from
+  Parse with a username engine-auth 0.1.14 does not accept, until it chooses one
+  with `POST /account/username`. SDK: `user.usernameRequired`,
+  `user.usernameSuggestion`.
+- engine-auth 0.1.15/0.1.16 grace mode
+  (`emailVerification: {mode: "grace", graceS}` in engine-auth's config,
+  recommended in production with 86400): `POST /users`, `POST /login`,
+  `POST /login/mfa` and `GET /users/me` carry `emailVerified` and, until it is
+  confirmed, `verifyBy` (a Parse date) read from engine-auth's account view.
+  SDK: `user.emailVerified`, `user.verifyBy`.
 - Purge sync (`engineAuth.purgeSync`, on with `accountSocket`; `false` or
-  `{intervalSeconds}`): polls engine-auth's `account/purged-since` and deletes Zenith's side of
-  each account engine-auth deleted: `_User` through the CRUD as the server (`beforeDelete` and
-  `afterDelete` on `_User` run, LiveQuery closes the user's sockets on every replica with
-  4001), its `_Session` rows, the `_Installation` rows pointing to it, and with the tenant
-  piece its memberships and the pending invitations it sent. Nothing else the user owns is
-  deleted. The cursor lives in the hidden class `_AuthPurgeSync` behind a lease, so it resumes
-  after a restart and one instance walks the list at a time. Each account is audited
-  (`zenith.account.purge`) with its id and reason only. It turns itself off on an engine-auth
-  without the operation. Any `reason` in the list is cleaned the same way and recorded.
-- `TenantTrait` `forgetUser(userId)`; LiveQuery closes a deleted `_User`'s sockets.
-- `AccountSocketClient` gains `listSessions`, `revokeSession`, `revokeOtherSessions`,
-  `accountView` and `checkUsername`; new exported types `SessionsApi`, `EngineSession`,
-  `AccountLookupApi`, `AccountView`, `UsernameCheck`, `AccountImportWarning`, `PurgedApi`,
-  `PurgedAccount`, `PurgedCursor`, `AccountHint`, and `PurgeSync` with `forgetAccount`.
+  `{intervalSeconds}`): polls engine-auth's `account/purged-since` and deletes
+  Zenith's side of each account engine-auth deleted: `_User` through the CRUD as
+  the server (`beforeDelete` and `afterDelete` on `_User` run, LiveQuery closes
+  the user's sockets on every replica with 4001), its `_Session` rows, the
+  `_Installation` rows pointing to it, and with the tenant piece its memberships
+  and the pending invitations it sent. Nothing else the user owns is deleted.
+  The cursor lives in the hidden class `_AuthPurgeSync` behind a lease, so it
+  resumes after a restart and one instance walks the list at a time. Each
+  account is audited (`zenith.account.purge`) with its id and reason only. It
+  turns itself off on an engine-auth without the operation. Any `reason` in the
+  list is cleaned the same way and recorded.
+- `TenantTrait` `forgetUser(userId)`; LiveQuery closes a deleted `_User`'s
+  sockets.
+- `AccountSocketClient` gains `listSessions`, `revokeSession`,
+  `revokeOtherSessions`, `accountView` and `checkUsername`; new exported types
+  `SessionsApi`, `EngineSession`, `AccountLookupApi`, `AccountView`,
+  `UsernameCheck`, `AccountImportWarning`, `PurgedApi`, `PurgedAccount`,
+  `PurgedCursor`, `AccountHint`, and `PurgeSync` with `forgetAccount`.
 
 ### Changed
 
-- Sign-up and sign-in data changes map engine-auth 0.1.15's refusals: `email_required` is 204,
-  `username_taken` 202, `email_taken` 203, and `identifier_not_allowed` (`accounts.identifiers:
-  ["email"]`) 142 with `reason`. A sign-up whose `username` equals its `email` (what many Parse
-  apps send) no longer passes it to engine-auth as a user name.
-- engine-auth's username refusals (0.1.14: `username_length`, `username_character`,
-  `username_mixed_script`) answer 400 with code 142 and a `reason` field, at sign-up and in
-  `POST /account/username`. That route no longer applies its own ASCII-only pattern: engine-auth
-  decides (RFC 8265 PRECIS, one script), and the profile keeps the form engine-auth stored.
-- `zen parse import --accounts` sends each `_User`'s username and Parse Server's bcrypt
-  `_hashed_password` to engine-auth's `account/import` (0.1.13+ verifies bcrypt and rehashes it
-  with Argon2id at the first sign-in), so users keep their password. Users with a username but
-  no e-mail now get an account too. The hash goes only to the socket, never to the output. The
-  report's `accounts` has `withoutLogin` (no e-mail and no username) instead of `withoutEmail`,
-  `bcryptImported`, conflicts with their `reason`, and engine-auth's `warnings` (`bad_username`
-  with its `suggestion`, `unsupported_hash`) by id.
-- The fieldEncryption `hashicorp` keyring docs and errors recommend `SYNCBIN_KEYRING_VAULT_ADDR`,
-  `SYNCBIN_KEYRING_VAULT_TOKEN` and `SYNCBIN_KEYRING_VAULT_NAMESPACE` (keyring_hashicorp 0.1.1,
-  engine-vault 0.3.1), which keep the keyring apart from Zenith's Vault plugin (`VAULT_ADDR`);
-  the connector falls back to `VAULT_*` and never mixes the two sets. The real-library test
-  accepts either set.
-- fieldEncryption follows the published engine-vault 0.3.0 contract (`vault_keywrap` 0.3.0,
-  `vault` 1.3.0). `fieldEncryption.keyring` (`{provider, ref}`, e.g. `{provider: "local",
-  ref: "<dir>"}`) is now required and validated, and every key operation names it; the
-  boot fails without it or when `vault_keywrap` lacks `dek.destroy`. `provider` is `local`
-  or `hashicorp` (`keyring_hashicorp` 0.1.0: `ref` is the Transit mount path, and the
-  connector reads `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and `VAULT_NAMESPACE`
-  from the server's environment). A keyring or config carrying `key`/`keyPath`, or any
-  field other than `provider` and `ref` (such as a token), is refused: Zenith never holds a
-  master key or a Vault credential. Data keys are 64 hex, wrapped keys `zwrap:v2:…` (keys
-  stored with 0.2.0 still open), and `envelope.seal/open` take UTF-8 `aad` and `plaintext`;
-  `envelope.open` is always `strict` (a value that is not an envelope fails) and a
-  `sealed: false` answer is still refused; a value opened with a previous key is resealed by
-  the adapter with `envelope.seal`. "Tenant key destroyed" from `dek.new` and `blind`, as
-  from `dek.unwrap` and `dek.rewrap`, is `TenantKeyDestroyedError`; a wrapped key of another
-  tenant (`invalid` since 0.3.0) is never taken for a destroyed one. `blind`
-  refuses `|` in the tenant or field, and an `appId` with `|` is refused when the piece
-  is on. `KeyWrapProvider.destroyTenant` is required; a shred answers `keyring:
-  "destroyed"` or `"failed"` and, when the keyring only schedules it,
-  `keyringImmediate: false` (audited as `zenith.keyring_immediate`) instead of
-  `pendingUntil`. `GET /field-encryption/status` reports `keyring` (the provider) instead
-  of `keyringDestroys`.
-- `/schemas` refuses (119) turning a populated field sensitive or back, and deleting a
-  populated sensitive column; `zen fields encrypt` migrates it instead.
-- `compliance`'s `encryptPII` uses the fieldEncryption piece when it is on: PII fields that
-  require encryption must be declared sensitive and are sealed by the adapter.
+- Sign-up and sign-in data changes map engine-auth 0.1.15's refusals:
+  `email_required` is 204, `username_taken` 202, `email_taken` 203, and
+  `identifier_not_allowed` (`accounts.identifiers:
+  ["email"]`) 142 with
+  `reason`. A sign-up whose `username` equals its `email` (what many Parse apps
+  send) no longer passes it to engine-auth as a user name.
+- engine-auth's username refusals (0.1.14: `username_length`,
+  `username_character`, `username_mixed_script`) answer 400 with code 142 and a
+  `reason` field, at sign-up and in `POST /account/username`. That route no
+  longer applies its own ASCII-only pattern: engine-auth decides (RFC 8265
+  PRECIS, one script), and the profile keeps the form engine-auth stored.
+- `zen parse import --accounts` sends each `_User`'s username and Parse Server's
+  bcrypt `_hashed_password` to engine-auth's `account/import` (0.1.13+ verifies
+  bcrypt and rehashes it with Argon2id at the first sign-in), so users keep
+  their password. Users with a username but no e-mail now get an account too.
+  The hash goes only to the socket, never to the output. The report's `accounts`
+  has `withoutLogin` (no e-mail and no username) instead of `withoutEmail`,
+  `bcryptImported`, conflicts with their `reason`, and engine-auth's `warnings`
+  (`bad_username` with its `suggestion`, `unsupported_hash`) by id.
+- The fieldEncryption `hashicorp` keyring docs and errors recommend
+  `SYNCBIN_KEYRING_VAULT_ADDR`, `SYNCBIN_KEYRING_VAULT_TOKEN` and
+  `SYNCBIN_KEYRING_VAULT_NAMESPACE` (keyring_hashicorp 0.1.1, engine-vault
+  0.3.1), which keep the keyring apart from Zenith's Vault plugin
+  (`VAULT_ADDR`); the connector falls back to `VAULT_*` and never mixes the two
+  sets. The real-library test accepts either set.
+- fieldEncryption follows the published engine-vault 0.3.0 contract
+  (`vault_keywrap` 0.3.0, `vault` 1.3.0). `fieldEncryption.keyring`
+  (`{provider, ref}`, e.g. `{provider: "local",
+  ref: "<dir>"}`) is now
+  required and validated, and every key operation names it; the boot fails
+  without it or when `vault_keywrap` lacks `dek.destroy`. `provider` is `local`
+  or `hashicorp` (`keyring_hashicorp` 0.1.0: `ref` is the Transit mount path,
+  and the connector reads `VAULT_ADDR`, `VAULT_TOKEN` or `~/.vault-token`, and
+  `VAULT_NAMESPACE` from the server's environment). A keyring or config carrying
+  `key`/`keyPath`, or any field other than `provider` and `ref` (such as a
+  token), is refused: Zenith never holds a master key or a Vault credential.
+  Data keys are 64 hex, wrapped keys `zwrap:v2:…` (keys stored with 0.2.0 still
+  open), and `envelope.seal/open` take UTF-8 `aad` and `plaintext`;
+  `envelope.open` is always `strict` (a value that is not an envelope fails) and
+  a `sealed: false` answer is still refused; a value opened with a previous key
+  is resealed by the adapter with `envelope.seal`. "Tenant key destroyed" from
+  `dek.new` and `blind`, as from `dek.unwrap` and `dek.rewrap`, is
+  `TenantKeyDestroyedError`; a wrapped key of another tenant (`invalid` since
+  0.3.0) is never taken for a destroyed one. `blind` refuses `|` in the tenant
+  or field, and an `appId` with `|` is refused when the piece is on.
+  `KeyWrapProvider.destroyTenant` is required; a shred answers
+  `keyring:
+  "destroyed"` or `"failed"` and, when the keyring only schedules
+  it, `keyringImmediate: false` (audited as `zenith.keyring_immediate`) instead
+  of `pendingUntil`. `GET /field-encryption/status` reports `keyring` (the
+  provider) instead of `keyringDestroys`.
+- `/schemas` refuses (119) turning a populated field sensitive or back, and
+  deleting a populated sensitive column; `zen fields encrypt` migrates it
+  instead.
+- `compliance`'s `encryptPII` uses the fieldEncryption piece when it is on: PII
+  fields that require encryption must be declared sensitive and are sealed by
+  the adapter.
 - `zen parse import` refuses a target class that has sensitive fields.
 
 ### Fixed
 
-- Rotating an API key under a manager key reads the clock once, so the new key can no longer
-  expire a few milliseconds after the manager that bounds it.
+- Rotating an API key under a manager key reads the clock once, so the new key
+  can no longer expire a few milliseconds after the manager that bounds it.
 
 ## [0.3.18] — 2026-12-15
 
@@ -391,98 +463,109 @@ Also `zen` 0.4.19 (new projects depend on the engine `^0.3.18`).
 
 ### Changed
 
-- The engine loads `libzutool_auth` through `@zuccadev-labs/syncbin-ffi` ^0.3.1, which replaces
-  `@zuccadev-labs/zutool-ffi` (same API; `ZutoolError` is now `SyncbinError`). It opens the
-  new `syncbin_<id>_*` libraries and the current `zutool_<id>_*` ones, and reads
-  `SYNCBIN_LIB_DIR`, then `ZUTOOL_LIB_DIR`.
+- The engine loads `libzutool_auth` through `@zuccadev-labs/syncbin-ffi` ^0.3.1,
+  which replaces `@zuccadev-labs/zutool-ffi` (same API; `ZutoolError` is now
+  `SyncbinError`). It opens the new `syncbin_<id>_*` libraries and the current
+  `zutool_<id>_*` ones, and reads `SYNCBIN_LIB_DIR`, then `ZUTOOL_LIB_DIR`.
 
 ## [0.3.17] — 2026-12-15
 
-Also `zen` 0.4.18 (new projects depend on the engine `^0.3.17`). 0.3.16 and `zen` 0.4.17
-were never published; their changes are in this release.
+Also `zen` 0.4.18 (new projects depend on the engine `^0.3.17`). 0.3.16 and
+`zen` 0.4.17 were never published; their changes are in this release.
 
 ### Added
 
-- The `$select` and `$dontSelect` query operators in `/classes` queries (and `count`),
-  with Parse Server semantics: `{field: {$select: {query: {className, where}, key}}}`
-  keeps the objects whose `field` equals the `key` value (a dotted path) of some object
-  the subquery matches; `$dontSelect` keeps the others. As with `$inQuery`, the CRUD
-  runs the subquery as the caller, with the CLP `find` and read ACL of its class, so
-  hidden objects add no value; it matches at most 1000 objects and counts towards the
-  5 subqueries per query. Other shapes are 102; a `key` that is not a field name, or is
-  `ACL`, is 105.
-- ScyllaDB adapter: Parse Dates, GeoPoints and Relations. Dates and `createdAt`/`updatedAt` go to
-  `timestamp` columns and read back as with MongoDB (ISO strings for the timestamps, `Date` for the
-  rest, which the CRUD answers as `{__type: "Date", iso}`); GeoPoints go to
-  `frozen<tuple<double, double>>` (latitude, longitude) and read back as `{__type: "GeoPoint"}`.
-  The join collection `_Join:<field>:<Class>` of a Relation maps to the table
-  `_Join_<len(field)>_<field>_<Class>`, created on first use with indexes on `owningId` and
-  `relatedId`, so `AddRelation`/`RemoveRelation` (from the CRUD or a trait's `db.update`) and
-  `$relatedTo` work. `$nearSphere`, `$within` and `$geoWithin` run as a latitude-band prefilter in
-  CQL plus an exact great-circle check and distance sort in the adapter; a geo query that would
-  read more than 10,000 rows answers 102.
-- `scylla://host:port/<keyspace>`: the keyspace the adapter's client connects to.
-- `tests/integration/scylla-adapter.test.ts`, against a real ScyllaDB node (`ZENITH_TEST_SCYLLA`).
+- The `$select` and `$dontSelect` query operators in `/classes` queries (and
+  `count`), with Parse Server semantics:
+  `{field: {$select: {query: {className, where}, key}}}` keeps the objects whose
+  `field` equals the `key` value (a dotted path) of some object the subquery
+  matches; `$dontSelect` keeps the others. As with `$inQuery`, the CRUD runs the
+  subquery as the caller, with the CLP `find` and read ACL of its class, so
+  hidden objects add no value; it matches at most 1000 objects and counts
+  towards the 5 subqueries per query. Other shapes are 102; a `key` that is not
+  a field name, or is `ACL`, is 105.
+- ScyllaDB adapter: Parse Dates, GeoPoints and Relations. Dates and
+  `createdAt`/`updatedAt` go to `timestamp` columns and read back as with
+  MongoDB (ISO strings for the timestamps, `Date` for the rest, which the CRUD
+  answers as `{__type: "Date", iso}`); GeoPoints go to
+  `frozen<tuple<double, double>>` (latitude, longitude) and read back as
+  `{__type: "GeoPoint"}`. The join collection `_Join:<field>:<Class>` of a
+  Relation maps to the table `_Join_<len(field)>_<field>_<Class>`, created on
+  first use with indexes on `owningId` and `relatedId`, so
+  `AddRelation`/`RemoveRelation` (from the CRUD or a trait's `db.update`) and
+  `$relatedTo` work. `$nearSphere`, `$within` and `$geoWithin` run as a
+  latitude-band prefilter in CQL plus an exact great-circle check and distance
+  sort in the adapter; a geo query that would read more than 10,000 rows
+  answers 102.
+- `scylla://host:port/<keyspace>`: the keyspace the adapter's client connects
+  to.
+- `tests/integration/scylla-adapter.test.ts`, against a real ScyllaDB node
+  (`ZENITH_TEST_SCYLLA`).
 
 - `zen parse import` copies a MongoDB database written by Parse Server into the
   database of a Zenith app: every class in Parse's `_SCHEMA` (converted to how
   Zenith stores it: `_created_at`/`_updated_at` → `createdAt`/`updatedAt`,
   `_p_<field>` → Pointer, `_acl`/`_rperm`/`_wperm` → `ACL`, `[lng, lat]`
   GeoPoints → GeoJSON with a `2dsphere` index, File names →
-  `{__type: "File", name}`, Polygons and Bytes to their Parse values), the
-  class definitions into `_SCHEMA` (fields, CLP, indexes; the engine keeps its
-  own for `_User`, `_Role`, `_Session` and `_Installation`), the
-  `_Join:<field>:<Class>` relations, `_User` and `_Role`. Fields that start
-  with `_` (password hashes, tokens, `authData`, lockout counters) are dropped
-  unread; `_Session`, Parse Server's internal classes and, unless
-  `--installations`, `_Installation` are skipped. Writes are upserts by
-  objectId, so a re-run gives the same result; a target that already holds
-  data for those classes is refused unless `--merge`. `--dry-run`,
-  `--classes`, `--batch` and `--json`; URIs are printed without credentials or
-  query string. With `--accounts <socket>`, each copied `_User` with an e-mail
-  gets an engine-auth account with the same id through `account/import`,
-  without a password (Parse's bcrypt hashes are not sent).
+  `{__type: "File", name}`, Polygons and Bytes to their Parse values), the class
+  definitions into `_SCHEMA` (fields, CLP, indexes; the engine keeps its own for
+  `_User`, `_Role`, `_Session` and `_Installation`), the `_Join:<field>:<Class>`
+  relations, `_User` and `_Role`. Fields that start with `_` (password hashes,
+  tokens, `authData`, lockout counters) are dropped unread; `_Session`, Parse
+  Server's internal classes and, unless `--installations`, `_Installation` are
+  skipped. Writes are upserts by objectId, so a re-run gives the same result; a
+  target that already holds data for those classes is refused unless `--merge`.
+  `--dry-run`, `--classes`, `--batch` and `--json`; URIs are printed without
+  credentials or query string. With `--accounts <socket>`, each copied `_User`
+  with an e-mail gets an engine-auth account with the same id through
+  `account/import`, without a password (Parse's bcrypt hashes are not sent).
 - The engine exports `AccountSocketClient` (engine-auth's local account API)
   with `importAccounts`, and the types `ImportedAccount` and
   `AccountImportResult`.
 
-- `POST /batch` takes `/users/<objectId>` and `/roles[/<objectId>]` operations (with or
-  without the `/parse` mount prefix), as Parse Server does. Each resolves to `_User` or
-  `_Role` like the router's Parse aliases, so it runs the same CRUD call and checks as the
-  standalone route: a user reads and saves only its own profile, roles stay master key
-  only, an API key needs the scope of each operation, and `_Role` writes clear the role
-  caches. Sign-up (`POST /users`) and `/users/me` are refused per operation with 119:
-  sign-up goes to engine-auth under its per-address limit, which a batch would multiply
+- `POST /batch` takes `/users/<objectId>` and `/roles[/<objectId>]` operations
+  (with or without the `/parse` mount prefix), as Parse Server does. Each
+  resolves to `_User` or `_Role` like the router's Parse aliases, so it runs the
+  same CRUD call and checks as the standalone route: a user reads and saves only
+  its own profile, roles stay master key only, an API key needs the scope of
+  each operation, and `_Role` writes clear the role caches. Sign-up
+  (`POST /users`) and `/users/me` are refused per operation with 119: sign-up
+  goes to engine-auth under its per-address limit, which a batch would multiply
   (a difference from Parse Server).
 
 ### Changed
 
-- ScyllaDB adapter: class and field names are quoted in CQL, so tables are created with quoted,
-  case-preserving names (`"_Session"`, `"leaseUntil"`). Unquoted, CQL folded camelCase to lower
-  case and rejected names starting with `_`, so no statement on `_Session` or `_User` could run.
+- ScyllaDB adapter: class and field names are quoted in CQL, so tables are
+  created with quoted, case-preserving names (`"_Session"`, `"leaseUntil"`).
+  Unquoted, CQL folded camelCase to lower case and rejected names starting with
+  `_`, so no statement on `_Session` or `_User` could run.
 - ScyllaDB adapter: `update` and `updateIf` stamp `updatedAt` and ignore a given
-  `createdAt`/`updatedAt`, as the MongoDB adapter does; columns a row never set are left out of
-  the object instead of read as `null`; `bigint` values read back as numbers.
-- The database-agnostic Parse value helpers (dates, GeoPoints, geo conditions, Relation
-  operations) moved from `mongo-values.ts` to `parse-values.ts`, shared by both adapters.
+  `createdAt`/`updatedAt`, as the MongoDB adapter does; columns a row never set
+  are left out of the object instead of read as `null`; `bigint` values read
+  back as numbers.
+- The database-agnostic Parse value helpers (dates, GeoPoints, geo conditions,
+  Relation operations) moved from `mongo-values.ts` to `parse-values.ts`, shared
+  by both adapters.
 
 - Writes through `/classes` and `/batch` are checked against every Parse field
-  type the class schema declares, as Parse Server does: String, Number,
-  Boolean, Date, Object, Array, Pointer and Relation (with `targetClass`),
-  GeoPoint, Polygon, File, Bytes and ACL. Field operations must fit too:
-  `Increment` only on Number, `Add`/`AddUnique`/`Remove` only on Array,
+  type the class schema declares, as Parse Server does: String, Number, Boolean,
+  Date, Object, Array, Pointer and Relation (with `targetClass`), GeoPoint,
+  Polygon, File, Bytes and ACL. Field operations must fit too: `Increment` only
+  on Number, `Add`/`AddUnique`/`Remove` only on Array,
   `AddRelation`/`RemoveRelation`/`Batch` only on a Relation of that class,
   `Delete` on anything. A mismatch is 400 with code 111 (`INCORRECT_TYPE`) and
-  Parse's message (`schema mismatch for Class.field; expected Number but got
-  String`); before, only Number and Boolean were checked, with code 142. A
-  missing required field is still 142. Only the fields a write sets (or a
-  `beforeSave` trigger changes) are checked, so objects already stored with a
-  mismatched value stay readable and updatable. Unlike Parse, a Date field
-  also takes an ISO 8601 string with time and zone (how the Zenith SDK sends a
-  JavaScript `Date`), and `_Role.users`/`_Role.roles` also take arrays of
-  Pointers, the other form Zenith reads role members from.
-- **Behaviour change:** Cloud Code's `Zen.DB.insert`, `update` and `delete`
-  now write through the app's CRUD, the same pipeline as `/classes`, instead of
+  Parse's message
+  (`schema mismatch for Class.field; expected Number but got
+  String`); before,
+  only Number and Boolean were checked, with code 142. A missing required field
+  is still 142. Only the fields a write sets (or a `beforeSave` trigger changes)
+  are checked, so objects already stored with a mismatched value stay readable
+  and updatable. Unlike Parse, a Date field also takes an ISO 8601 string with
+  time and zone (how the Zenith SDK sends a JavaScript `Date`), and
+  `_Role.users`/`_Role.roles` also take arrays of Pointers, the other form
+  Zenith reads role members from.
+- **Behaviour change:** Cloud Code's `Zen.DB.insert`, `update` and `delete` now
+  write through the app's CRUD, the same pipeline as `/classes`, instead of
   straight to the database adapter. As the request's user they check the class
   and its CLP (119), the object's write ACL (101), give a new object without an
   `ACL` its creator alone (123 without a user) and refuse classes starting with
@@ -503,19 +586,19 @@ were never published; their changes are in this release.
 
 ### Fixed
 
-- API keys: a rotation grace capped by a manager's expiry could end a few milliseconds
-  after it (the grace and its end came from two clock readings). It now ends at the cap
-  at most.
+- API keys: a rotation grace capped by a manager's expiry could end a few
+  milliseconds after it (the grace and its end came from two clock readings). It
+  now ends at the cap at most.
 
-- Tenant invitations: when two accepts of the same invitation race, the loser always gets
-  404 (already used); before, it got 409 or 404 depending on timing. An existing member
-  still gets 409, and the invitation stays pending.
+- Tenant invitations: when two accepts of the same invitation race, the loser
+  always gets 404 (already used); before, it got 409 or 404 depending on timing.
+  An existing member still gets 409, and the invitation stays pending.
 
 ### Security
 
-- A customer's identity-provider token without a `sub` claim is refused (401). Before,
-  every such token became the same OAuth principal with an empty `sub`, so code keyed on
-  `req.principal.sub` would mix different people's data.
+- A customer's identity-provider token without a `sub` claim is refused (401).
+  Before, every such token became the same OAuth principal with an empty `sub`,
+  so code keyed on `req.principal.sub` would mix different people's data.
 
 ## [0.3.15] — 2026-12-13
 
@@ -524,40 +607,42 @@ Also `zen` 0.4.16 (new projects depend on the engine `^0.3.15`) and
 
 ### Added
 
-- Two-factor sign-in (TOTP) on top of engine-auth 0.1.9+ (`mfa` in its
-  config). `POST /login` of an account with a second factor answers 401,
-  code 210 (`MFA_REQUIRED`, Parse's `MFA_ERROR` slot) with
-  `{mfaToken, expiresIn, methods}` and opens no session; `POST /login/mfa
-  {mfaToken, code | recoveryCode}` finishes it and answers as `/login`. A wrong
-  code is 400 (210, retry with the same token); an expired, spent or worn-out
-  token is 400 (101). `/login/mfa` counts in the strict per-IP login limit.
+- Two-factor sign-in (TOTP) on top of engine-auth 0.1.9+ (`mfa` in its config).
+  `POST /login` of an account with a second factor answers 401, code 210
+  (`MFA_REQUIRED`, Parse's `MFA_ERROR` slot) with
+  `{mfaToken, expiresIn, methods}` and opens no session;
+  `POST /login/mfa
+  {mfaToken, code | recoveryCode}` finishes it and answers as
+  `/login`. A wrong code is 400 (210, retry with the same token); an expired,
+  spent or worn-out token is 400 (101). `/login/mfa` counts in the strict per-IP
+  login limit.
 - Second-factor management for the signed-in user (access `user`, full Parse
   sessions only; a session limited to a micro-app gets 403, 119):
   `GET /account/mfa`, `POST /account/mfa/totp/enroll`,
   `POST /account/mfa/totp/confirm`, `POST /account/mfa/recovery` and
-  `POST /account/mfa/disable` (the last two need `code` or `recoveryCode`).
-  They call engine-auth's `/api/mfa` endpoints with the session's own access
-  token, now kept sealed in `_Session.access`.
-- `engineAuth.mfa: {enabled, requiredRoles, requiredUsers}` (off by default):
-  a listed user (`_User` objectId) or a holder of a listed `_Role` or
-  engine-auth group whose session did not pass a second factor reaches only
-  `GET /users/me`, `GET /sessions/me`, `POST /logout`, `GET /health`,
-  `POST /login`, `POST /login/mfa` and the MFA set-up routes; anything else is
-  403, code 210, with `mfaSetupRequired: true` (gate `mfa-policy-gate`,
-  order 6). After confirming, the user signs in again. Such a user cannot turn
-  the second factor off (403, 119). The master key is unaffected. A bad value
-  stops the boot.
-- `_Session.mfa` records whether the sign-in passed a second factor (`amr`
-  with `otp` or `mfa`); a handed-off session inherits its parent's.
-  `ctx.auth.mfa`, `GET /sessions/me` (`mfa`, and `restricted` for a held-back
-  session) and `mfaSetupRequired` on `/login` and `GET /users/me` expose it.
+  `POST /account/mfa/disable` (the last two need `code` or `recoveryCode`). They
+  call engine-auth's `/api/mfa` endpoints with the session's own access token,
+  now kept sealed in `_Session.access`.
+- `engineAuth.mfa: {enabled, requiredRoles, requiredUsers}` (off by default): a
+  listed user (`_User` objectId) or a holder of a listed `_Role` or engine-auth
+  group whose session did not pass a second factor reaches only `GET /users/me`,
+  `GET /sessions/me`, `POST /logout`, `GET /health`, `POST /login`,
+  `POST /login/mfa` and the MFA set-up routes; anything else is 403, code 210,
+  with `mfaSetupRequired: true` (gate `mfa-policy-gate`, order 6). After
+  confirming, the user signs in again. Such a user cannot turn the second factor
+  off (403, 119). The master key is unaffected. A bad value stops the boot.
+- `_Session.mfa` records whether the sign-in passed a second factor (`amr` with
+  `otp` or `mfa`); a handed-off session inherits its parent's. `ctx.auth.mfa`,
+  `GET /sessions/me` (`mfa`, and `restricted` for a held-back session) and
+  `mfaSetupRequired` on `/login` and `GET /users/me` expose it.
 - `@zuccadev-labs/zenith-client`: `ZenithUser.logIn` throws
   `ZenithMfaRequiredError` (a `ZenithError` with code 210) carrying `mfaToken`,
-  `expiresIn` and `methods`; `ZenithUser.logInWithMfa(mfaToken, {code} |
-  {recoveryCode})`, `mfaStatus()`, `enrollTotp()`, `confirmTotp(code)`,
-  `regenerateRecoveryCodes(factor)`, `disableMfa(factor)` and the
-  `mfaSetupRequired` getter. `ZenithError.data` carries the extra fields of an
-  error answer.
+  `expiresIn` and `methods`;
+  `ZenithUser.logInWithMfa(mfaToken, {code} |
+  {recoveryCode})`, `mfaStatus()`,
+  `enrollTotp()`, `confirmTotp(code)`, `regenerateRecoveryCodes(factor)`,
+  `disableMfa(factor)` and the `mfaSetupRequired` getter. `ZenithError.data`
+  carries the extra fields of an error answer.
 
 ### Changed
 
@@ -582,10 +667,10 @@ Also `zen` 0.4.15 (new projects depend on the engine `^0.3.14`).
 - `engineAuth.scopedSessionFunctions` (default `[]`): Cloud Code functions that
   every session limited to a micro-app may call besides its app's own, such as a
   panel's read-only `org_mine`, `org_get` and `org_member_list`. They run as the
-  user, so their own checks apply. Names must be exact (non-empty, no spaces,
-  no `*`, at most 128 characters, at most 100 names) and not claimed by a
-  declared micro-app; a bad list stops the boot. If a micro-app declared later
-  claims a listed name, the app's ownership wins. Full sessions are unaffected.
+  user, so their own checks apply. Names must be exact (non-empty, no spaces, no
+  `*`, at most 128 characters, at most 100 names) and not claimed by a declared
+  micro-app; a bad list stops the boot. If a micro-app declared later claims a
+  listed name, the app's ownership wins. Full sessions are unaffected.
 
 ## [0.3.13] — 2026-12-13
 
@@ -596,14 +681,14 @@ Also `zen` 0.4.14 (new projects depend on the engine `^0.3.13`) and
 
 - Session handoff limited to one micro-app: `POST /account/handoff` accepts
   `app` (the id of a micro-app declared with `Zen.Apps.define`; any other value
-  is 400, code 142). The session redeemed from that code is stored with `app`
-  in `_Session` (`restricted: true`), keeps it across refreshes, and reaches
-  only that app's functions and routes plus `GET /users/me`,
-  `GET /sessions/me`, `POST /logout` and `GET /health`; everything else,
-  including other apps' functions, functions no app claims, `/classes`,
-  `/account/*` and a new handoff, answers 403, code 119. Sockets (LiveQuery,
-  media rooms) refuse it. The redeem answer and `GET /users/me` carry
-  `sessionApp`, and the audit line ends with `app=<id>`.
+  is 400, code 142). The session redeemed from that code is stored with `app` in
+  `_Session` (`restricted: true`), keeps it across refreshes, and reaches only
+  that app's functions and routes plus `GET /users/me`, `GET /sessions/me`,
+  `POST /logout` and `GET /health`; everything else, including other apps'
+  functions, functions no app claims, `/classes`, `/account/*` and a new
+  handoff, answers 403, code 119. Sockets (LiveQuery, media rooms) refuse it.
+  The redeem answer and `GET /users/me` carry `sessionApp`, and the audit line
+  ends with `app=<id>`.
 - `engineAuth.handoffRequireApp` (default `false`): refuse a handoff code that
   names no micro-app (400, code 142).
 - SDK: `ZenithUser.handoff(codeChallenge, { app })` and `user.sessionApp`.
@@ -645,11 +730,11 @@ Also `zen` 0.4.12 (new projects depend on the engine `^0.3.11`).
   every customer of the plan within 30 s; each change is an admin audit line
   (`plans.set`/`plans.reset`) with before, after and the affected count.
 - Unlimited licenses: `unlimited: true` on a `_License` reads every cap as
-  `null` (Zenith's limits, the app's `limitsSchema`, `max*`/`requests*` keys
-  and any key a plan gives a number); `feature_*` flags and the app's other
-  keys keep their value. Usage is still recorded and the per-customer
-  safety cap still applies. A license in force whose `maxKeys` is `null` lifts
-  the customer's key cap; a plan that says nothing about `maxKeys` does not.
+  `null` (Zenith's limits, the app's `limitsSchema`, `max*`/`requests*` keys and
+  any key a plan gives a number); `feature_*` flags and the app's other keys
+  keep their value. Usage is still recorded and the per-customer safety cap
+  still applies. A license in force whose `maxKeys` is `null` lifts the
+  customer's key cap; a plan that says nothing about `maxKeys` does not.
 - RBAC permission `plans:manage`, held by no base role but `superadmin`: needed
   for `/admin/plans/…` and for a license body sent through `/admin/licenses`
   that lifts a cap: `unlimited: true`, a `null` limit, or a number above what
@@ -671,8 +756,9 @@ Also `zen` 0.4.12 (new projects depend on the engine `^0.3.11`).
 - `Zen.Licenses.{effective, plans, set, invalidate}`: one place that resolves a
   customer's limits. `set(tenantId, app, patch, { by, fn?, allowLift? })`
   requires who asks, audits before and after (`licenses.set`), and throws on a
-  lift without `allowLift: true`. With an external cache (`REDIS_URI`), writes to licenses
-  and plans bump a shared generation that every replica checks every 2 s.
+  lift without `allowLift: true`. With an external cache (`REDIS_URI`), writes
+  to licenses and plans bump a shared generation that every replica checks every
+  2 s.
 
 ### Changed
 
@@ -696,19 +782,18 @@ Also `zen` 0.4.11 (new projects depend on the engine `^0.3.10`).
 
 - Master access is audited: each network request granted master access by the
   static master key, by a `Zen-Internal-Token` or by an API key with scope `*`
-  writes one ECS line with `event.dataset: "zenith.master"`
-  (`master_key.used`; `internal_token.used` with the token's `iss`, `sub` and
-  `jti`; `api_key.used` with the key's public id), with the method, the path
-  without its query string, the client address and its source (path and
-  address cut to 256 characters). A master key presented and refused
-  (`http_off`, `not_loopback`, `proxy_headers`, `wrong_value`) writes
-  `master_key.refused`, at most 10 lines a minute per reason and process;
-  what the limit drops is counted in a `master_key.refused_suppressed` line
-  (`zenith.suppressed` by reason) on the first request after the minute
-  closes. `proxy_headers` is used only for a loopback or trusted-proxy
-  connection, so a remote client cannot pick its reason. No credential,
-  header or body is logged. The free-text `[SecOps]` refusal warnings are
-  replaced by these lines.
+  writes one ECS line with `event.dataset: "zenith.master"` (`master_key.used`;
+  `internal_token.used` with the token's `iss`, `sub` and `jti`; `api_key.used`
+  with the key's public id), with the method, the path without its query string,
+  the client address and its source (path and address cut to 256 characters). A
+  master key presented and refused (`http_off`, `not_loopback`, `proxy_headers`,
+  `wrong_value`) writes `master_key.refused`, at most 10 lines a minute per
+  reason and process; what the limit drops is counted in a
+  `master_key.refused_suppressed` line (`zenith.suppressed` by reason) on the
+  first request after the minute closes. `proxy_headers` is used only for a
+  loopback or trusted-proxy connection, so a remote client cannot pick its
+  reason. No credential, header or body is logged. The free-text `[SecOps]`
+  refusal warnings are replaced by these lines.
 - A function chain started by an API key keeps that key's scopes: when a key
   invokes a function that is not public (`POST /functions/:name` or MCP
   `tools/call`, also with a session alongside), every `Zen.Cloud.run` in that
@@ -717,44 +802,45 @@ Also `zen` 0.4.11 (new projects depend on the engine `^0.3.10`).
   checked, not the target's access: a key with `functions:invoke` reaches a
   master-only helper through a chain, as internal helpers are reached. A public
   entry function starts no chain, so it serves a key as it serves an anonymous
-  caller. Otherwise it throws 119 with a generic message (the
-  function's name is only logged) and the target does not run. An unknown
-  name answers the same 119 unless the scopes cover it (then 141). Before, a
-  key limited to `functions:invoke:inv_*` could reach `vault_*` through an
-  `inv_*` function (confused deputy). `master: true` does not skip the check.
-  Triggers, custom routes, LiveQuery, jobs and `Zen.Events` handlers start no
-  chain, and event handlers never inherit the emitter's. **Breaking** for
-  micro-apps whose functions, invoked by a key, call functions outside that
-  key's scopes: add their own authorization check and pass `asServer: true`,
-  or widen the key's scopes.
-- Durable `Zen.Events` handlers of an event emitted with an API key run with
-  the key's current scopes (`ApiKeyManager.currentScopes`), not the ones it
-  had when the event was queued.
+  caller. Otherwise it throws 119 with a generic message (the function's name is
+  only logged) and the target does not run. An unknown name answers the same 119
+  unless the scopes cover it (then 141). Before, a key limited to
+  `functions:invoke:inv_*` could reach `vault_*` through an `inv_*` function
+  (confused deputy). `master: true` does not skip the check. Triggers, custom
+  routes, LiveQuery, jobs and `Zen.Events` handlers start no chain, and event
+  handlers never inherit the emitter's. **Breaking** for micro-apps whose
+  functions, invoked by a key, call functions outside that key's scopes: add
+  their own authorization check and pass `asServer: true`, or widen the key's
+  scopes.
+- Durable `Zen.Events` handlers of an event emitted with an API key run with the
+  key's current scopes (`ApiKeyManager.currentScopes`), not the ones it had when
+  the event was queued.
 
 ### Added
 
-- `ZenCloudRunOptions.asServer`: runs a `Zen.Cloud.run` call with the
-  server's authority, ignoring the scopes of the API key that started the
-  chain, for use after the function's own authorization check. It covers that
-  call only; the licence, the customer and metering still apply.
+- `ZenCloudRunOptions.asServer`: runs a `Zen.Cloud.run` call with the server's
+  authority, ignoring the scopes of the API key that started the chain, for use
+  after the function's own authorization check. It covers that call only; the
+  licence, the customer and metering still apply.
 - `ApiKeyManager.currentScopes(id)`: the key's scopes now, or null when it no
   longer works.
 
 ### Changed
 
-- Metering counts each `Zen.Cloud.run` call made inside a request into
-  another micro-app's function as `fn:<name>` for that micro-app (ok, error,
-  or denied when refused by scope, licence or quota), with the request's app,
-  customer and subject, as the same call over HTTP, and checks that
-  micro-app's quotas (over them, 155 and the target does not run). Helpers of
-  the caller's own micro-app, functions of no micro-app, master-key requests
-  and jobs are not counted; the outer HTTP or MCP call is still counted once
-  by the gate or MCP. Metering failures never fail the call.
+- Metering counts each `Zen.Cloud.run` call made inside a request into another
+  micro-app's function as `fn:<name>` for that micro-app (ok, error, or denied
+  when refused by scope, licence or quota), with the request's app, customer and
+  subject, as the same call over HTTP, and checks that micro-app's quotas (over
+  them, 155 and the target does not run). Helpers of the caller's own micro-app,
+  functions of no micro-app, master-key requests and jobs are not counted; the
+  outer HTTP or MCP call is still counted once by the gate or MCP. Metering
+  failures never fail the call.
 
 ## [0.3.9] — 2026-12-11
 
-Also `zen` 0.4.10 (new projects depend on the engine `^0.3.9`) and `@zuccadev-labs/zenith-client` 0.5.1
-(`LiveQueryClient` sends the chosen customer and stops reconnecting after 4001/4003).
+Also `zen` 0.4.10 (new projects depend on the engine `^0.3.9`) and
+`@zuccadev-labs/zenith-client` 0.5.1 (`LiveQueryClient` sends the chosen
+customer and stops reconnecting after 4001/4003).
 
 ### Added
 

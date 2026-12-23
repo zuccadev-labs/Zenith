@@ -103,6 +103,8 @@ export function principalOf(ctx: ZenithRequestContext): ZenithPrincipal | undefi
       userId: ctx.auth.userId,
       roles: callerFields(ctx).user?.roles ?? [],
       ...(ctx.tenantId ? { tenantId: ctx.tenantId } : {}),
+      ...(ctx.auth.mfa === true ? { mfa: true as const } : {}),
+      ...(typeof ctx.auth.authTime === "number" ? { authTime: ctx.auth.authTime } : {}),
     };
   }
   if (ctx.apiKey) {

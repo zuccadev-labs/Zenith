@@ -443,6 +443,10 @@ export type ZenithPrincipal =
      * It has no `tenantRole`; every such request is audited.
      */
     readonly operator?: true;
+    /** The sign-in passed a second factor (as `request.auth.mfa`). */
+    readonly mfa?: true;
+    /** When the user last proved who they are, in ms since the epoch (as `request.auth.authTime`). */
+    readonly authTime?: number;
   }
   | {
     readonly kind: "apiKey";
@@ -491,6 +495,11 @@ export interface ZenithAuthContext {
    * the MFA policy gate (traits/auth/mfa-policy.ts) reads it. Absent means no second factor.
    */
   readonly mfa?: boolean;
+  /**
+   * When the user last proved who they are, in ms since the epoch: the session's sign-in (a handoff keeps its
+   * parent's), or a bearer token's `auth_time`. Absent when unknown. `Zen.Auth.requireRecentAuth` reads it.
+   */
+  readonly authTime?: number;
 }
 
 // ─── Operaciones CRUD ─────────────────────────────────────────────────────────

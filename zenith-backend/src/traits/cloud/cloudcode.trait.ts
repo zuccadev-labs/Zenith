@@ -22,6 +22,7 @@ import {
   ZenAPI,
   ZenAppRegistry,
   zenithContext,
+  ZenReauthRequired,
 } from "../../core/cloud.ts";
 import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
@@ -717,7 +718,9 @@ export const CloudCodeTrait = createTraitDescriptor({
             // details) reached any caller.
             if (e instanceof ZenithError || Number.isInteger(err.code)) {
               const code = Number.isInteger(err.code) ? err.code! : 141;
-              return json(400, { code, error: err.message ?? "Cloud function failed." });
+              // Zen.Auth.requireRecentAuth's refusal says why, so the client knows to sign in again.
+              const reason = e instanceof ZenReauthRequired ? { reason: e.reason } : {};
+              return json(400, { code, error: err.message ?? "Cloud function failed.", ...reason });
             }
             console.error(`[Cloud:${functionName}] failed:`, e);
             return json(400, { code: 141, error: "Cloud function failed." });
