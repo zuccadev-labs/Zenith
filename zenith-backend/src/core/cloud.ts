@@ -3212,8 +3212,16 @@ export class ZenReauthRequired extends ZenCloudError {
 /** The longest window `Zen.Auth.requireRecentAuth` accepts: a day. */
 const RECENT_AUTH_MAX_SECONDS = 86_400;
 
+/** What `Zen.Auth.requireRecentAuth` reads from a Cloud Code request. */
+export interface ZenRecentAuthRequest {
+  readonly principal?: ZenithPrincipal;
+  readonly auth?: { readonly authTime?: number; readonly mfa?: boolean };
+}
+
 /** `Zen.Auth`: what Cloud Code can check about how the caller signed in. */
-export const ZenAuth = {
+export const ZenAuth: {
+  requireRecentAuth(request: ZenRecentAuthRequest, seconds: number, opts?: { mfa?: boolean }): void;
+} = {
   /**
    * Throws {@link ZenReauthRequired} unless the caller is a person who proved who they are in the last `seconds`
    * (and, with `mfa`, with a second factor). Anything that is not a signed-in user (the master key, an API key, a
@@ -3221,7 +3229,7 @@ export const ZenAuth = {
    * approvals; the client signs in again (passkey or second factor) and retries with the new session.
    */
   requireRecentAuth(
-    request: { principal?: ZenithPrincipal; auth?: { authTime?: number; mfa?: boolean } },
+    request: ZenRecentAuthRequest,
     seconds: number,
     opts: { mfa?: boolean } = {},
   ): void {
