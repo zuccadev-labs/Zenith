@@ -96,6 +96,13 @@
   polling. ACL, CLP and protected fields still apply to every event; media
   rooms still refuse scoped sessions.
 
+### Fixed
+
+- **Cache client:** a command issued while the RESP client was still connecting waits for `AUTH` and `SELECT`. It
+  could run before them, on database 0 instead of the configured one.
+- **Types:** the settings of `SurrealStore` are exported as `SurrealStoreConfig` (they shared the name `SurrealConfig`
+  with the database adapter), and `InternalTokenReplayCache` is exported as a class, so it can be created.
+
 ### Changed
 
 - Tests: end-to-end coverage for device keys and cookie sessions. Against a real

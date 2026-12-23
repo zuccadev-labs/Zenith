@@ -346,14 +346,16 @@ export type { MintedTokens, SessionMinter } from "./traits/auth/handoff.ts";
 export type { FieldEncryptionConfig, ZenithAuthContext } from "./core/types.ts";
 export type { ZenithMigration } from "./traits/migration/migration.trait.ts";
 export type { DeviceAuthorizationConfig } from "./traits/auth/device-authorization.ts";
-export type {
-  InternalTokenRejection,
-  InternalTokenReplayCache,
-} from "./security/internal-token.ts";
+export type { InternalTokenRejection } from "./security/internal-token.ts";
+export { InternalTokenReplayCache } from "./security/internal-token.ts";
 export type { LimitSpec } from "./core/micro-apps.ts";
 export type { ParseConfigParams } from "./traits/parse-config/parse-config.trait.ts";
 export type { AuthCrud } from "./traits/auth/engine-auth.ts";
-export type { SurrealQueryOptions, SurrealStatementResult } from "./traits/stores/surrealdb.ts";
+export type {
+  SurrealQueryOptions,
+  SurrealStatementResult,
+  SurrealStoreConfig,
+} from "./traits/stores/surrealdb.ts";
 export type {
   KvV2Response,
   PkiIssueResponse,

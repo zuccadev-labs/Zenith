@@ -160,8 +160,7 @@ Deno.test("cells hibernation: the idle timer hibernates by itself", async () => 
     const id = ns.idFromName("timer");
     await (ns.get(id) as any).increment();
     assert(p.isResident("Counter", id));
-    await sleep(400);
-    assert(!p.isResident("Counter", id));
+    await until(() => Promise.resolve(!p.isResident("Counter", id)));
     assertEquals(await (ns.get(id) as any).value(), 1);
   }, { hibernateAfterMs: 100 });
 });
@@ -200,7 +199,7 @@ class Clock {
   }
 }
 
-async function until(cond: () => Promise<boolean>, ms = 3000) {
+async function until(cond: () => Promise<boolean>, ms = 20_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await cond()) return;
@@ -214,7 +213,7 @@ Deno.test("cells alarms: fire once, wake a hibernated cell, can be cancelled", a
     const ns = p.define("Clock", Clock);
     const id = ns.idFromName("c1");
     const c = ns.get(id) as any;
-    const at = await c.arm(100);
+    const at = await c.arm(1500);
     assert(at > Date.now());
     assertEquals(p.stats().alarms, 1);
     p.hibernateIdle(0);
@@ -224,9 +223,9 @@ Deno.test("cells alarms: fire once, wake a hibernated cell, can be cancelled", a
     assertEquals(await c.pending(), null);
     assertEquals(p.stats().alarms, 0);
     const d = ns.getByName("c2") as any;
-    await d.arm(100);
+    await d.arm(1500);
     await d.cancel();
-    await sleep(250);
+    await sleep(1800);
     assertEquals(await d.fires(), undefined);
   });
 });

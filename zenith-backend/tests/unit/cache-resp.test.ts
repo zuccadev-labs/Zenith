@@ -164,8 +164,13 @@ Deno.test({
       assertEquals(await client.get("a"), "1", "an error reply leaves the connection usable");
       // The server drops the connection: the next command reconnects (and authenticates again).
       srv.dropAll();
-      await new Promise((r) => setTimeout(r, 50));
-      assertEquals(await client.get("b"), "2");
+      // Until the client sees the drop, a command may still fail on the old connection.
+      let again: string | null = null;
+      for (let i = 0; again === null && i < 200; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+        again = await client.get("b").catch(() => null);
+      }
+      assertEquals(again, "2");
       assertEquals(srv.seen.filter(([c]) => c === "AUTH").length, 2);
     } finally {
       client.close();
@@ -185,6 +190,28 @@ Deno.test({
     const client = new RespClient(`redis://:nope@127.0.0.1:${srv.port}`);
     try {
       await assertRejects(() => client.connect(), RespError, "WRONGPASS");
+    } finally {
+      client.close();
+      srv.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "RespClient: a command issued during the handshake waits for AUTH and SELECT",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    let late: Promise<string | null> | undefined;
+    const srv = fakeServer(([cmd]) => {
+      if (cmd === "AUTH") late = client.get("x");
+      return cmd === "GET" ? "$1\r\nv\r\n" : cmd === "PING" ? "+PONG\r\n" : "+OK\r\n";
+    });
+    const client = new RespClient(`redis://app:s3cret@127.0.0.1:${srv.port}/3`);
+    try {
+      await client.connect();
+      assertEquals(await late, "v");
+      assertEquals(srv.seen.slice(0, 2).map(([c]) => c), ["AUTH", "SELECT"]);
     } finally {
       client.close();
       srv.close();

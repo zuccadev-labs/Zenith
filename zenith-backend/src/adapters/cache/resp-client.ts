@@ -234,10 +234,11 @@ export class RespClient {
   }
 
   async #ensure(): Promise<Deno.Conn> {
+    // While connecting, `#conn` is already set for the handshake: wait for AUTH and SELECT, or the command would run
+    // unauthenticated or on database 0.
+    if (this.#connecting) return await this.#connecting;
     if (this.#conn) return this.#conn;
-    if (!this.#connecting) {
-      this.#connecting = this.#open().finally(() => (this.#connecting = null));
-    }
+    this.#connecting = this.#open().finally(() => (this.#connecting = null));
     return await this.#connecting;
   }
 
