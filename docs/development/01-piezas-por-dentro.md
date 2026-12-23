@@ -34,7 +34,7 @@ que publica una capacidad. Qué piezas hay y cómo se encienden está en
 
 ### `barrits build`
 
-`deno task barrits build .` describe hoy 71 traits: los 63 de `src/traits/` y 8 de fuera (los adaptadores de
+`deno task barrits build .` describe hoy 77 traits: los 69 de `src/traits/` y 8 de fuera (los adaptadores de
 `src/adapters/` y `src/core/server.trait.ts`). barrits 0.3.1 solo lee los JSDoc bajo una carpeta `traits/`, así que
 `barrits.config.ts` pasa esos 8 como `contracts.traits`, leídos de su mismo JSDoc. El CLI además exige una carpeta
 `barrits/`; por eso existe `zenith-backend/barrits/`, vacía. El trait de las funciones de tiempo de ejecución
@@ -70,7 +70,7 @@ Reglas:
 - **Opcional cuando se puede.** Si las demás piezas pueden vivir sin el motor, lo declaran con `uses:` y el
   adaptador es una pieza más del catálogo, que se enciende y se apaga como las otras.
 - **Versionado independiente.** Cada motor publica su paquete (JSR, npm o la biblioteca nativa) y Zenith declara
-  un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.1`, `@zuccadev-labs/syncbin-ffi@^0.3.1`); la
+  un rango compatible en `deno.json` (`@zuccadev-labs/barrits@^0.3.2`, `@zuccadev-labs/syncbin-ffi@^0.3.1`); la
   versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
   entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.
 

@@ -2,6 +2,8 @@
 
 **English** | [Español](./README.es.md)
 
+[![GitHub stars](https://img.shields.io/github/stars/zuccadev-labs/Zenith?style=social)](https://github.com/zuccadev-labs/Zenith/stargazers)
+
 Backend as a service (BaaS) for Deno, compatible with the Parse Server SDKs and built on
 [barrits](https://jsr.io/@zuccadev-labs/barrits): every capability of the engine is a trait that is switched on or
 off in the project configuration.
@@ -75,7 +77,7 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 
 - The master key only works from localhost (an address forwarded by a proxy never counts as localhost), and the
   routes that run the server (`/schemas`, features, webhooks, automation, the ERP catalog…) are for it alone. With
-  the default features, 113 of the 261 routes are `master`; which ones are open to users, and why, is in
+  the default features, 115 of the 304 routes are `master`; which ones are open to users, and why, is in
   [Acceso y API keys](docs/users/05-seguridad.md).
 - Users live in engine-auth: without `engineAuth` configured, the user routes respond 503.
 - LiveQuery (`/livequery`) reaches the clients of every replica only with `liveQuery.fanout: "mongo"`, the default
@@ -97,6 +99,11 @@ The full walkthrough, with what the server requires first (classes, users, keys)
 | `k8s/`, `infra/`, `observability/` | Helm chart, image registry, Terraform and dashboards                                                                                                                                                                                                                        |
 
 For AI agents: `AGENTS.md`. Security: `SECURITY.md`.
+
+## Give it a star
+
+If Zenith is useful to you, give it a [star on GitHub](https://github.com/zuccadev-labs/Zenith): it helps other
+people find the project and tells me it is worth carrying on.
 
 ## License
 

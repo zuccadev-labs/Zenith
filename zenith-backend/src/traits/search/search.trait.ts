@@ -61,6 +61,10 @@ export const PER_CLASS = 1000;
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * Search trait: full-text search over several classes, ranked by score, plus searchbox suggestions
+ * (`/zen/search`, `/zen/search/suggest`). Every read goes through the CRUD with the caller's CLP
+ * and ACL.
+ *
  * @barrits-trait ZenithSearch
  * @barrits-summary ZenithSearch
  * @barrits-provides search_routes, search

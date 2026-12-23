@@ -327,6 +327,37 @@ export type {
 export type { DatabaseAdapter, ZenithConfig, ZenithObject, ZenithQuery } from "./core/types.ts";
 export type { EngineAuthConfig } from "./traits/auth/engine-auth.ts";
 export type { EnginePushConfig } from "./traits/push/engine-push.trait.ts";
+// Types referenced by the public API above, exported so the JSR docs can link them.
+export type {
+  AccountApi,
+  EngineAuthStatus,
+  IdentitiesApi,
+  PasskeyCeremony,
+  PasskeyView,
+  SocialIdentity,
+  SocialProof,
+} from "./traits/auth/account-client.ts";
+export type { MintedTokens, SessionMinter } from "./traits/auth/handoff.ts";
+export type { FieldEncryptionConfig, ZenithAuthContext } from "./core/types.ts";
+export type { ZenithMigration } from "./traits/migration/migration.trait.ts";
+export type { DeviceAuthorizationConfig } from "./traits/auth/device-authorization.ts";
+export type {
+  InternalTokenRejection,
+  InternalTokenReplayCache,
+} from "./security/internal-token.ts";
+export type { LimitSpec } from "./core/micro-apps.ts";
+export type { ParseConfigParams } from "./traits/parse-config/parse-config.trait.ts";
+export type { AuthCrud } from "./traits/auth/engine-auth.ts";
+export type { SurrealQueryOptions, SurrealStatementResult } from "./traits/stores/surrealdb.ts";
+export type {
+  KvV2Response,
+  PkiIssueResponse,
+  TokenInfo,
+  VaultLogger,
+} from "./security/secrets/vault-client.ts";
+export type { AccountLinks } from "./traits/auth/account-flows.ts";
+export type { EmailAdapter, EmailOptions } from "./adapters/email/types.ts";
+export type { FileUploadConfig } from "./traits/storage/upload-policy.ts";
 export type {
   AclService,
   AiService,
@@ -424,6 +455,15 @@ function assertSingleEngineCopy(): void {
   );
 }
 
+/**
+ * Composes and boots one Zenith app: selects the traits `config` turns on, connects the adapters,
+ * runs the engine migrations and builds the schema.
+ *
+ * @param config The app's configuration (app id, keys, database, features…).
+ * @returns The composed engine and its HTTP handler (`null` when no trait provides one); serve it
+ *   with `Deno.serve`.
+ * @throws {Error} When the configuration is invalid or a required service cannot be reached.
+ */
 export async function createZenithApp(
   config: ZenithConfig,
 ): Promise<{ engine: EngineAPI; handler: ((req: Request) => Promise<Response>) | null }> {

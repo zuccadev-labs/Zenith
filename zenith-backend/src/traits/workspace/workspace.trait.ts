@@ -71,6 +71,8 @@ export function invitedMember(body: { userId?: unknown }, ctx: any): string {
 }
 
 /**
+ * Workspace trait: members, roles (`admin`, `member`, `guest`) and invitations of a workspace.
+ *
  * @barrits-trait ZenithWorkspace
  * @barrits-summary ZenithWorkspace
  * @barrits-provides workspace_routes, workspace

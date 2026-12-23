@@ -16,8 +16,11 @@
 /** The role that holds every permission; only the master key grants it. */
 export const SUPERADMIN = "superadmin";
 
+/** A permission of the catalogue, with what it allows. */
 export interface PermissionInfo {
+  /** The permission's name (`plans:manage`…). */
   readonly name: string;
+  /** What it allows, for a panel. */
   readonly description: string;
 }
 

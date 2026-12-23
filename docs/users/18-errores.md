@@ -87,7 +87,7 @@ Code, `response.error(código, mensaje)` responde 400 con ese código ([Cloud Co
 | `MUST_CREATE_USER`       | 207    | El usuario tiene que existir antes                                                          |
 | `ACCOUNT_ALREADY_LINKED` | 208    | El proveedor externo ya está vinculado a otra cuenta                                        |
 | `INVALID_SESSION_TOKEN`  | 209    | Token de sesión caducado, revocado o no válido                                              |
-| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor (login o política)                                             |
+| `MFA_REQUIRED`           | 210    | Hace falta un segundo factor, o un inicio de sesión reciente (`reason: "reauth_required"`)  |
 | `ACCOUNT_LOCKED`         | 211    | Cuenta bloqueada                                                                            |
 | `UNAUTHORIZED`           | 212    | Petición no autorizada                                                                      |
 
@@ -180,7 +180,7 @@ authentication service refused the request.», nunca con la descripción de engi
 
 ## Códigos que todavía no llegan
 
-- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 352 y 355 (sala de medios) y 600 y 601
+- De los rangos propios, hoy se emiten 301 y 303 (LiveQuery), 350, 352 y 355 (sala de medios) y 600 y 601
   (`Zen.Shell`). Los demás están definidos y reservados.
 - El SDK de cliente todavía no tiene los tres códigos del rango 600 (`SHELL_COMMAND_NOT_ALLOWED`,
   `SHELL_EXECUTION_FAILED` y `PLUGIN_INITIALIZATION_ERROR`).

@@ -156,22 +156,28 @@ export interface EngineAuthConfig {
 
 /** The subset of `database-crud` the facade needs. `updateIf` is required: it is the lease. */
 export interface AuthCrud {
+  /** Objects of `collection` matching `where`, up to `limit`. */
   find(
     collection: string,
     query: { where?: Record<string, unknown>; limit?: number },
   ): Promise<Record<string, unknown>[]>;
+  /** The first object of `collection` matching `where`, or `null`. */
   findOne(
     collection: string,
     query: { where?: Record<string, unknown> },
   ): Promise<Record<string, unknown> | null>;
+  /** Creates an object; returns it with its objectId. */
   insert(collection: string, data: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Updates an object by objectId. */
   update(collection: string, objectId: string, data: Record<string, unknown>): Promise<unknown>;
+  /** Updates an object only if it still matches `conditions`; `null` when it did not. */
   updateIf?(
     collection: string,
     objectId: string,
     conditions: Record<string, unknown>,
     data: Record<string, unknown>,
   ): Promise<unknown | null>;
+  /** Deletes an object by objectId. */
   delete(collection: string, objectId: string): Promise<void>;
 }
 

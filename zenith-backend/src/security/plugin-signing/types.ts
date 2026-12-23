@@ -10,13 +10,13 @@
  * Ver ADR-004-plugin-signing.md para el threat model completo.
  */
 
-/** Versión del formato de manifest. Incrementar si cambia la estructura. */
+/** Manifest format version; bumped when the structure changes. */
 export const MANIFEST_VERSION = "1.0" as const;
 
-/** Algoritmo de firma soportado. Ed25519 (RFC 8032). */
+/** The supported signature algorithm: Ed25519 (RFC 8032). */
 export type SignatureAlgorithm = "Ed25519";
 
-/** Permisos que un plugin puede solicitar. Mismo set que API key scopes. */
+/** Permissions a plugin may request; the same set as API key scopes. */
 export type PluginPermission =
   | "data:read"
   | "data:write"
@@ -29,48 +29,48 @@ export type PluginPermission =
   | "webhooks:read"
   | "webhooks:write";
 
-/** Información del autor del plugin. */
+/** The plugin's author. */
 export interface PluginAuthor {
-  /** ID único y estable (ej. "acme-corp"). Lowercase, alphanumeric + hyphens. */
+  /** Unique, stable id (e.g. "acme-corp"): lowercase letters, digits and hyphens. */
   readonly id: string;
-  /** Identificador de la clave pública dentro del keyring del autor. */
+  /** Id of the public key in the author's keyring. */
   readonly keyId: string;
-  /** Email de contacto (opcional, no validado criptográficamente). */
+  /** Contact e-mail (optional, not covered cryptographically). */
   readonly contact?: string;
 }
 
-/** El cuerpo del plugin dentro del manifest (lo que se firma). */
+/** The plugin part of the manifest: what is signed. */
 export interface PluginArtifact {
-  /** Nombre del archivo del plugin (ej. "crm.plugin.ts"). */
+  /** File name of the plugin (e.g. "crm.plugin.ts"). */
   readonly name: string;
-  /** Versión semver del plugin. */
+  /** The plugin's semver version. */
   readonly version: string;
-  /** SHA-256 del contenido del archivo, en hex. */
+  /** SHA-256 of the file contents, in hex. */
   readonly sha256: string;
-  /** Tamaño en bytes del archivo. */
+  /** File size in bytes. */
   readonly size: number;
-  /** Permisos requeridos. El backend rechaza el plugin si el scope de la API key no los cubre. */
+  /** Permissions required; the backend refuses the plugin when the API key scope does not cover them. */
   readonly permissions: readonly PluginPermission[];
-  /** Información del autor. */
+  /** The author. */
   readonly author: PluginAuthor;
 }
 
-/** Firma criptográfica. */
+/** The cryptographic signature. */
 export interface PluginSignature {
-  /** Algoritmo usado. */
+  /** Algorithm used. */
   readonly alg: SignatureAlgorithm;
-  /** ID de la clave que firmó. Debe matchear `PluginAuthor.keyId`. */
+  /** Id of the signing key; must match `PluginAuthor.keyId`. */
   readonly keyId: string;
-  /** Firma en base64 (64 bytes para Ed25519 → 88 chars base64). */
+  /** The signature in base64 (64 bytes for Ed25519, 88 base64 chars). */
   readonly value: string;
-  /** Timestamp ISO-8601 de cuándo se firmó. No se usa para validar (sin clock skew), solo para auditoría. */
+  /** ISO 8601 time of signing. Not used to validate (no clock skew), only for auditing. */
   readonly signedAt: string;
 }
 
 /**
- * Manifest firmado completo.
+ * A complete signed manifest.
  *
- * Estructura en disco (`<plugin-file>.manifest.json`):
+ * On disk (`<plugin-file>.manifest.json`):
  * ```json
  * {
  *   "manifestVersion": "1.0",
@@ -88,27 +88,27 @@ export interface SignedPluginManifest {
   readonly signature: PluginSignature;
 }
 
-/** Entrada en el trust store. */
+/** An entry of the trust store. */
 export interface TrustedAuthorKey {
-  /** Key ID. Formato: `<author-id>-ed25519-<fingerprint-short>`. */
+  /** Key id, as `<author-id>-ed25519-<fingerprint-short>`. */
   readonly keyId: string;
-  /** Clave pública Ed25519 en base64 (32 bytes raw → 44 chars base64). */
+  /** Ed25519 public key in base64 (32 raw bytes, 44 base64 chars). */
   readonly publicKey: string;
-  /** Algoritmo. Por ahora solo Ed25519. */
+  /** Algorithm; only Ed25519 for now. */
   readonly alg: SignatureAlgorithm;
-  /** ISO-8601 timestamp de cuándo se agregó al trust store. */
+  /** ISO 8601 time the key was added to the trust store. */
   readonly addedAt: string;
-  /** Quién lo agregó: "user" (manual), "root" (firmado por root), "tofu" (auto-aprobado). */
+  /** Who added it: "user" (by hand), "root" (signed by root) or "tofu" (approved on first use). */
   readonly addedBy: "user" | "root" | "tofu";
-  /** Etiqueta humana para identificar la clave (ej. "acme-corp prod key 2024"). */
+  /** A human label for the key (e.g. "acme-corp prod key 2024"). */
   readonly label?: string;
-  /** Si está revocada. Una clave revocada sigue contando para validar firmas previas (auditoría) pero no para nuevas. */
+  /** Whether the key is revoked. A revoked key still verifies earlier signatures in audit mode, never new ones. */
   readonly revokedAt?: string;
-  /** Razón de la revocación. */
+  /** Why the key was revoked. */
   readonly revokedReason?: string;
 }
 
-/** Trust store completo. */
+/** A complete trust store. */
 export interface TrustStore {
   /** Trust store file format version. */
   readonly version: "1.0";
@@ -116,7 +116,7 @@ export interface TrustStore {
   readonly keys: TrustedAuthorKey[];
 }
 
-/** Resultado de una verificación. */
+/** The outcome of a verification. */
 export type VerificationResult =
   | { readonly ok: true; readonly keyId: string; readonly author: string }
   | {
@@ -125,7 +125,7 @@ export type VerificationResult =
     readonly detail?: string;
   };
 
-/** Razones de fallo. Cada una tiene un código que se puede loggear / alertar. */
+/** Why a verification failed; each reason is a code that can be logged or alerted on. */
 export type VerificationFailure =
   | "manifest_version_unsupported"
   | "manifest_malformed"
@@ -140,14 +140,14 @@ export type VerificationFailure =
   | "plugin_sha256_mismatch"
   | "plugin_size_mismatch";
 
-/** Opciones del verifier. */
+/** Options of {@link verifyPlugin}. */
 export interface VerifyOptions {
-  /** Path del archivo del plugin. Se re-hashea para validar sha256. */
+  /** Path of the plugin file; it is hashed again to check `sha256`. */
   readonly pluginPath: string;
-  /** Manifest firmado (parsed). */
+  /** The signed manifest, parsed. */
   readonly manifest: SignedPluginManifest;
-  /** Trust store. */
+  /** The trust store to check the key against. */
   readonly trust: TrustStore;
-  /** Si true, una key revocada todavía verifica (modo auditoría). Default false. */
+  /** When true, a revoked key still verifies (audit mode). Default false. */
   readonly allowRevoked?: boolean;
 }

@@ -3,9 +3,13 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
+/** A schema migration the migrations piece runs once per app and tracks. */
 export interface ZenithMigration {
+  /** Unique name; applied migrations are recorded under it. */
   name: string;
+  /** Applies the migration. */
   up: (db: any, schema: any) => Promise<void>;
+  /** Reverts what `up` did. */
   down: (db: any, schema: any) => Promise<void>;
 }
 

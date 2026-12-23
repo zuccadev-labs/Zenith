@@ -19,6 +19,13 @@
   engine-auth 0.4.0 (with its `sign` library), and the test lab copies
   `libzutool_sign.so` to engine-auth when present.
 
+- Docs: release audit against the code. The site's home and the root READMEs
+  invite readers to star the repository on GitHub; the home's stats give the
+  real counts (427 documented routes, 74 features). `tools/docs-coverage.ts`
+  now also checks those stats, the `master` count of `README.md` and
+  `README.es.md`, and `README.es.md`'s links. The plugin-signature alert's text
+  quotes the log line the loader really writes.
+
 - `_JobStatus` no longer grows forever: runs older than
   `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
   minute after boot and then hourly, and the class gets indexes on `startedAt`
@@ -37,6 +44,12 @@
 
 ### Added
 
+- JSR API docs: every exported symbol of `@zuccadev-labs/zenith` (`.`, `./openapi`,
+  `./plugin-signing`) has a doc comment, and the types the public API references
+  are exported too (`AccountApi`, `IdentitiesApi`, `SessionMinter`,
+  `ZenithAuthContext`, `ZenithMigration`, `EmailAdapter`, `FileUploadConfig`,
+  `TokenInfo`, `ParseConfigParams`…), so `deno doc --lint` passes on every entry
+  point.
 - Device keys and the device authorization flow (RFC 8628), off by default
   (`engineAuth.deviceAuthorization {verificationUri, apps?, codeTtlSeconds?,
   intervalSeconds?, keyTtlDays?, maxKeyTtlDays?}`, needs `multiTenant`). A

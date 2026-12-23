@@ -282,7 +282,7 @@ groups:
         annotations:
           summary: "Zen-Internal-Token rejected — check the internal_token.rejected audit lines"
 
-      # A plugin whose signature does not verify aborts the boot (mod.ts, [SecOps H-05]): the process never
+      # A plugin whose signature does not verify aborts the boot (security/plugin-signing/loader.ts): the process never
       # serves /metrics, so a counter could not be scraped. It shows as a pod that cannot start.
       - alert: ZenithCrashLooping
         expr: max by (pod) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",pod=~"zenith-.*"}) > 0
@@ -292,7 +292,7 @@ groups:
           team: security
         annotations:
           summary: "Zenith pod {{ $labels.pod }} cannot start"
-          description: "Read its log. '[SecOps H-05] ABORT' means a plugin signature did not verify (possible tampering); '[SecOps] ABORT' a plugin hash not in plugins.lock.json."
+          description: "Read its log. '[SecOps] Plugin signature verification FAILED' means a plugin signature did not verify (possible tampering); '[SecOps] ABORT' a plugin hash not in plugins.lock.json."
 
   # ----------------------------------------------------------------
   # 6. Background work: webhooks and the durable job queue (ADR-017)
