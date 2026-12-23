@@ -187,6 +187,11 @@ export interface Identity {
   readonly app?: string;
   /** The sign-in passed a second factor (`amr` with `otp` or `mfa`, or a handoff from such a session). */
   readonly mfa?: boolean;
+  /**
+   * When the user last proved who they are (ms since the epoch): `_Session.authAt` (its sign-in, or the parent's for
+   * a handoff), or a bearer token's `auth_time`. Absent when unknown: `Zen.Auth.requireRecentAuth` then refuses.
+   */
+  readonly authTime?: number;
 }
 
 /** Parse Server error: `{code, error}` with an HTTP status. */
@@ -265,6 +270,16 @@ export function reauthRequired(): ParseError {
   );
   e.extra = { reason: "reauth_required" };
   return e;
+}
+
+/** `{authTime}` (ms) from an OIDC `auth_time` claim in seconds, or nothing when it is missing or not a number. */
+function authTimeOf(raw: unknown): { authTime?: number } {
+  const s = typeof raw === "number"
+    ? raw
+    : typeof raw === "string" && /^\d+$/.test(raw)
+    ? Number(raw)
+    : NaN;
+  return Number.isFinite(s) && s > 0 ? { authTime: s * 1000 } : {};
 }
 
 /** The JWS algorithms of engine-auth's ID tokens Zenith verifies itself (WebCrypto). */
@@ -1649,6 +1664,7 @@ export class EngineAuthFacade {
       via: "session",
       ...(typeof d.app === "string" && d.app ? { app: d.app } : {}),
       ...(d.mfa === true ? { mfa: true } : {}),
+      ...(typeof d.authAt === "number" && Number.isFinite(d.authAt) ? { authTime: d.authAt } : {}),
     };
   }
 
@@ -1860,6 +1876,8 @@ export class EngineAuthFacade {
       actor: act?.sub,
       via: "bearer",
       ...(this.#passedMfa(token) ? { mfa: true } : {}),
+      // OIDC `auth_time` (seconds), only: `iat` is when this token was issued, a refresh included, not the sign-in.
+      ...(authTimeOf(c.auth_time ?? this.#claims(token).auth_time)),
     };
   }
 

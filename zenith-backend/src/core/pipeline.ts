@@ -650,6 +650,10 @@ export function resolveAuthentication(authService: any): PipelineStep {
         ...(typeof payload.app === "string" && payload.app ? { app: payload.app } : {}),
         // The sign-in passed a second factor: the MFA policy gate reads it (traits/auth/mfa-policy.ts).
         ...(payload.mfa === true ? { mfa: true } : {}),
+        // When the user last proved who they are (ms): Zen.Auth.requireRecentAuth reads it.
+        ...(typeof payload.authTime === "number" && Number.isFinite(payload.authTime)
+          ? { authTime: payload.authTime }
+          : {}),
       },
     };
   };

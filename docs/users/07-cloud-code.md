@@ -5,24 +5,30 @@ tipo: guia
 
 # Cloud Code
 
-Cloud Code es el código de tu servidor que vive junto a tus datos: funciones que la app llama por su nombre y
-triggers que corren antes o después de guardar, borrar o leer. Se escribe con `Zen.Cloud`, la misma API que
-`Parse.Cloud`, en `cloud/main.ts`.
+Cloud Code es el código de tu servidor que vive junto a tus datos: funciones que
+la app llama por su nombre y triggers que corren antes o después de guardar,
+borrar o leer. Se escribe con `Zen.Cloud`, la misma API que `Parse.Cloud`, en
+`cloud/main.ts`.
 
 ```ts
 // cloud/main.ts
 import { Zen } from "@zuccadev-labs/zenith";
 
-Zen.Cloud.define("hello", (req) => ({ message: `hello ${req.params.name ?? "world"}` }), { public: true });
+Zen.Cloud.define(
+  "hello",
+  (req) => ({ message: `hello ${req.params.name ?? "world"}` }),
+  { public: true },
+);
 ```
 
-`zen dev` recarga los cambios solo. En un binario de `zen compile`, Cloud Code va dentro y cambiarlo exige compilar
-otra vez ([Producción](./13-produccion.md)).
+`zen dev` recarga los cambios solo. En un binario de `zen compile`, Cloud Code
+va dentro y cambiarlo exige compilar otra vez
+([Producción](./13-produccion.md)).
 
 ## Funciones
 
-Una función recibe `req` (con `params`, `user` y `master`) y devuelve el resultado. El tercer argumento, el
-validador, dice quién puede llamarla.
+Una función recibe `req` (con `params`, `user` y `master`) y devuelve el
+resultado. El tercer argumento, el validador, dice quién puede llamarla.
 
 ```ts
 Zen.Cloud.define("countOpenTodos", async (req) => {
@@ -39,26 +45,30 @@ Zen.Cloud.define("countOpenTodos", async (req) => {
 | `public: true`                               | Cualquiera, sin sesión                                                                              |
 | `requireMaster: true`                        | La master key                                                                                       |
 
-Una función que no existe responde igual que una cerrada, así que nadie averigua cuáles tienes. Una API key nunca
-pasa un requisito de roles: representa un servicio, no a un usuario.
+Una función que no existe responde igual que una cerrada, así que nadie averigua
+cuáles tienes. Una API key nunca pasa un requisito de roles: representa un
+servicio, no a un usuario.
 
 :::note[Diferente de Parse]
 
-En Parse cualquiera puede llamar a una función. En Zenith, una función sin validador es solo de la master key:
-ábrela tú con `requireUser` o `public` ([ADR-013](../investigations/adr/13-composition-and-access.md)).
+En Parse cualquiera puede llamar a una función. En Zenith, una función sin
+validador es solo de la master key: ábrela tú con `requireUser` o `public`
+([ADR-013](../investigations/adr/13-composition-and-access.md)).
 
 :::
 
 :::caution
 
-Los roles de usuario todavía no salen de la clase `_Role`: mira [Seguridad](./05-seguridad.md#roles) antes de
-proteger una función con `requireAnyUserRoles`.
+Los roles de usuario todavía no salen de la clase `_Role`: mira
+[Seguridad](./05-seguridad.md#roles) antes de proteger una función con
+`requireAnyUserRoles`.
 
 :::
 
 ### Qué trae `req`
 
-El tipo es `ZenCloudRequest` (el mismo que `CloudFunctionRequest`), exportado por `@zuccadev-labs/zenith`:
+El tipo es `ZenCloudRequest` (el mismo que `CloudFunctionRequest`), exportado
+por `@zuccadev-labs/zenith`:
 
 ```ts
 import { Zen, type ZenCloudRequest } from "@zuccadev-labs/zenith";
@@ -69,18 +79,48 @@ Zen.Cloud.define("quota", (req: ZenCloudRequest) => {
 }, { requireUser: true });
 ```
 
-| Campo                  | Qué es                                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- |
-| `params`               | Los parámetros que manda el cliente                                                                       |
-| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                               |
-| `master`               | `true` si llama la master key o el acceso master                                                          |
-| `principal`            | Quién llama: `user` (con `roles`, `tenantId` y `tenantRole`), `apiKey`, `oauth` o `master`                |
-| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                  |
-| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`) |
-| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                        |
+| Campo                  | Qué es                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `params`               | Los parámetros que manda el cliente                                                                           |
+| `user`                 | `{ objectId, username? }` del usuario con sesión, si lo hay                                                   |
+| `master`               | `true` si llama la master key o el acceso master                                                              |
+| `principal`            | Quién llama: `user` (con `roles`, `tenantId`, `tenantRole`, `mfa` y `authTime`), `apiKey`, `oauth` o `master` |
+| `tenantId`             | El cliente de la petición, con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md))                      |
+| `license`              | La licencia en vigor de la micro-app: `{ app, plan, status, limits, expiresAt? }` (`ZenEffectiveLicense`)     |
+| `headers`, `ip`, `log` | Las cabeceras de la petición, la IP del cliente y un registro con `info` y `error`                            |
 
-`tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`, `member` por defecto). `license` falta
-fuera de una micro-app o sin la pieza `licenses`.
+`tenantRole` es el papel del usuario en ese cliente (`_TenantMember.role`,
+`member` por defecto). `license` falta fuera de una micro-app o sin la pieza
+`licenses`. `mfa` es `true` si el inicio de sesión pasó un segundo factor, y
+`authTime` es cuándo el usuario demostró quién es, en milisegundos: el inicio de
+sesión de la sesión (una sesión entregada a una micro-app conserva el de la
+sesión de la que salió) o el `auth_time` de un token. Falta si no se sabe.
+`req.auth` trae los mismos dos campos.
+
+### Pedir un inicio de sesión reciente: `Zen.Auth.requireRecentAuth`
+
+Para un paso delicado (aprobar algo en producción, revelar un secreto), una
+función puede exigir que el usuario haya entrado hace poco, y con un segundo
+factor:
+
+```ts
+Zen.Cloud.define("approveProdRun", (req) => {
+  Zen.Auth.requireRecentAuth(req, 300, { mfa: true }); // entró hace 5 minutos como mucho, con segundo factor
+  // …
+}, { requireUser: true });
+```
+
+Si no se cumple, lanza `ZenReauthRequired` y la función responde 400
+`{ code: 210, error, reason: "reauth_required" }`, el mismo código y motivo que
+las rutas de la cuenta que piden un inicio de sesión reciente. El cliente vuelve
+a iniciar sesión (con passkey o con el segundo factor) y repite la llamada con
+la sesión nueva.
+
+- Solo pasa una persona con sesión. La master key, una API key, un webhook o un
+  token sin `auth_time` se rechazan: ninguno puede volver a iniciar sesión.
+- `seconds` es un entero de 1 a 86 400; otro valor lanza `TypeError`.
+- Una hora de inicio de sesión más de un minuto en el futuro cuenta como
+  desconocida.
 
 ### Llamar a una función
 
@@ -100,12 +140,13 @@ curl -X POST http://localhost:1409/functions/countOpenTodos \
 { "result": 3 }
 ```
 
-`ZenithCloud.run(nombre, params, { sessionToken, useMasterKey })` devuelve directamente `result`.
+`ZenithCloud.run(nombre, params, { sessionToken, useMasterKey })` devuelve
+directamente `result`.
 
 ### Llamar a otra función desde el servidor
 
-`Zen.Cloud.run(nombre, params, opciones)` corre una función desde Cloud Code, también una de otra micro-app del mismo
-servidor, sin pasar por HTTP:
+`Zen.Cloud.run(nombre, params, opciones)` corre una función desde Cloud Code,
+también una de otra micro-app del mismo servidor, sin pasar por HTTP:
 
 ```ts title="cloud/main.ts de inventario"
 Zen.Cloud.define("inv_report_incident", async (req) => {
@@ -114,64 +155,87 @@ Zen.Cloud.define("inv_report_incident", async (req) => {
 }, { requireUser: true });
 ```
 
-- **Cliente y principal.** La función destino recibe el `tenantId` y el `principal` de la petición en la que corre
-  la llamada. Su `principal.tenantRole` es el rol guardado traducido con los `tenantRoles` de la micro-app destino
-  (nunca el nombre que le daba la que llama), o el rol guardado si la destino no es de una micro-app; el guardado
-  sigue en `tenantRoleRaw`.
-- **Licencia de la destino.** Si la función es de una micro-app (`Zen.Apps.define`), el cliente necesita una
-  licencia en vigor de esa micro-app, no de la que llama; sin ella, la llamada lanza un `Zen.Error` con el código 119
-  (`license required: <app>`), y la destino recibe en `req.license` su propia licencia.
-- **No se cambia de cliente.** Dentro de una petición con cliente, `{ tenantId }` solo puede repetir el suyo: otro
-  responde 119, también con `master: true`. Dentro de una petición sin cliente, nombrar uno exige `master: true` o
-  que el usuario de la sesión sea miembro de ese cliente; si no, 119. Así una función que reenvía
-  `req.params.org` no deja a nadie actuar en un cliente ajeno.
-- **Fuera de una petición** (un job o un horario), `{ tenantId }` dice para qué cliente es la llamada, y sin cliente
-  solo `{ master: true }` corre una función de una micro-app con licencias.
-- **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino no corre.
-- **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o en círculo) recibe 141 en la novena.
-- **Una cadena que empezó una API key conserva sus scopes.** Cuando una key llama a una función que no es pública
-  (`POST /functions/:nombre` o `tools/call` de MCP, también con una sesión al lado), cada `Zen.Cloud.run` de esa
-  cadena, en cualquier nivel de anidación, necesita que la key cubra la función destino
-  (`functions:invoke:<nombre>`). Si no, la llamada lanza un `Zen.Error` con el código 119 y un mensaje genérico
-  (`This API key's scopes do not cover a function this call needs.`): el nombre de la función solo va al log del
-  servidor, y la destino no corre. Así una key con `functions:invoke:inv_*` que llama a `inv_report` no llega a
-  `vault_*` a través de ella. Un nombre que no existe responde igual, salvo que los scopes lo cubran (entonces, 141).
-  `master: true` no lo salta.
-- **Dentro de una cadena se mira el scope de la key, no el acceso de la destino.** Una key con `functions:invoke`
-  llega a través de la cadena a una función auxiliar solo para master (sin validador), igual que llegan las
+- **Cliente y principal.** La función destino recibe el `tenantId` y el
+  `principal` de la petición en la que corre la llamada. Su
+  `principal.tenantRole` es el rol guardado traducido con los `tenantRoles` de
+  la micro-app destino (nunca el nombre que le daba la que llama), o el rol
+  guardado si la destino no es de una micro-app; el guardado sigue en
+  `tenantRoleRaw`.
+- **Licencia de la destino.** Si la función es de una micro-app
+  (`Zen.Apps.define`), el cliente necesita una licencia en vigor de esa
+  micro-app, no de la que llama; sin ella, la llamada lanza un `Zen.Error` con
+  el código 119 (`license required: <app>`), y la destino recibe en
+  `req.license` su propia licencia.
+- **No se cambia de cliente.** Dentro de una petición con cliente,
+  `{ tenantId }` solo puede repetir el suyo: otro responde 119, también con
+  `master: true`. Dentro de una petición sin cliente, nombrar uno exige
+  `master: true` o que el usuario de la sesión sea miembro de ese cliente; si
+  no, 119. Así una función que reenvía `req.params.org` no deja a nadie actuar
+  en un cliente ajeno.
+- **Fuera de una petición** (un job o un horario), `{ tenantId }` dice para qué
+  cliente es la llamada, y sin cliente solo `{ master: true }` corre una función
+  de una micro-app con licencias.
+- **Un cliente que no existe** responde 101, y uno suspendido, 119: la destino
+  no corre.
+- **Hasta 8 llamadas anidadas.** Una función que se llama a sí misma (directa o
+  en círculo) recibe 141 en la novena.
+- **Una cadena que empezó una API key conserva sus scopes.** Cuando una key
+  llama a una función que no es pública (`POST /functions/:nombre` o
+  `tools/call` de MCP, también con una sesión al lado), cada `Zen.Cloud.run` de
+  esa cadena, en cualquier nivel de anidación, necesita que la key cubra la
+  función destino (`functions:invoke:<nombre>`). Si no, la llamada lanza un
+  `Zen.Error` con el código 119 y un mensaje genérico
+  (`This API key's scopes do not cover a function this call needs.`): el nombre
+  de la función solo va al log del servidor, y la destino no corre. Así una key
+  con `functions:invoke:inv_*` que llama a `inv_report` no llega a `vault_*` a
+  través de ella. Un nombre que no existe responde igual, salvo que los scopes
+  lo cubran (entonces, 141). `master: true` no lo salta.
+- **Dentro de una cadena se mira el scope de la key, no el acceso de la
+  destino.** Una key con `functions:invoke` llega a través de la cadena a una
+  función auxiliar solo para master (sin validador), igual que llegan las
   funciones internas; por HTTP directo no llegaría.
-- **Una función destino pública no necesita scope:** una key sin `functions:invoke` la corre también dentro de una
-  cadena.
-- **Lo que no empieza una cadena:** una función pública llamada con una key (atiende a la key como a un anónimo,
-  también en sus auxiliares), los triggers (de una escritura en `/classes`), las rutas propias
-  (`Zen.API.defineRoute`), LiveQuery, los jobs y los handlers de `Zen.Events`. Un handler de evento nunca hereda la
-  cadena de quien emitió, ni en proceso ni durable; un evento durable corre con los scopes que la key tiene al
-  entregarse, no los que tenía al emitirse. Las sesiones de usuario, la master key y los tokens OAuth de un cliente
-  no empiezan cadena.
-- **`asServer: true`** corre la llamada con la autoridad del servidor, sin mirar los scopes de la key. Úsalo solo
-  después de tu propia comprobación de quién llama. Vale para esa llamada: las que haga la destino se comprueban de
-  nuevo contra la key. La licencia, el cliente y la medición siguen aplicando.
+- **Una función destino pública no necesita scope:** una key sin
+  `functions:invoke` la corre también dentro de una cadena.
+- **Lo que no empieza una cadena:** una función pública llamada con una key
+  (atiende a la key como a un anónimo, también en sus auxiliares), los triggers
+  (de una escritura en `/classes`), las rutas propias (`Zen.API.defineRoute`),
+  LiveQuery, los jobs y los handlers de `Zen.Events`. Un handler de evento nunca
+  hereda la cadena de quien emitió, ni en proceso ni durable; un evento durable
+  corre con los scopes que la key tiene al entregarse, no los que tenía al
+  emitirse. Las sesiones de usuario, la master key y los tokens OAuth de un
+  cliente no empiezan cadena.
+- **`asServer: true`** corre la llamada con la autoridad del servidor, sin mirar
+  los scopes de la key. Úsalo solo después de tu propia comprobación de quién
+  llama. Vale para esa llamada: las que haga la destino se comprueban de nuevo
+  contra la key. La licencia, el cliente y la medición siguen aplicando.
 
   ```ts
   Zen.Cloud.define("inv_reserve", async (req) => {
     await checkCanReserve(req.principal, req.params); // tu comprobación
-    return await Zen.Cloud.run("vault_lock", { id: req.params.id }, { asServer: true });
+    return await Zen.Cloud.run("vault_lock", { id: req.params.id }, {
+      asServer: true,
+    });
   }, { requireUser: true });
   ```
 
-- **Medición entre micro-apps.** Con la pieza `metering`, una llamada dentro de una petición a una función de
-  **otra** micro-app cuenta como `fn:<nombre>` para la micro-app destino (`ok`, `error` o `denied`), con el cliente y
-  el sujeto de la petición, igual que la misma llamada por HTTP, y pasa por las cuotas de esa micro-app (155 al
-  pasarlas; la destino no corre). Una función auxiliar de la misma micro-app, o una que no es de ninguna, no cuenta
-  aparte. La llamada exterior la cuenta la ruta o MCP. Las peticiones con la master key y los jobs no cuentan.
-- **El validador de la destino no corre:** es una llamada del servidor, como en Parse, y quien decide hacerla es la
-  función que llama. Las comprobaciones que dependen de quién llama, hazlas con `req.principal` en la función destino
-  (una key trae sus `scopes`).
+- **Medición entre micro-apps.** Con la pieza `metering`, una llamada dentro de
+  una petición a una función de **otra** micro-app cuenta como `fn:<nombre>`
+  para la micro-app destino (`ok`, `error` o `denied`), con el cliente y el
+  sujeto de la petición, igual que la misma llamada por HTTP, y pasa por las
+  cuotas de esa micro-app (155 al pasarlas; la destino no corre). Una función
+  auxiliar de la misma micro-app, o una que no es de ninguna, no cuenta aparte.
+  La llamada exterior la cuenta la ruta o MCP. Las peticiones con la master key
+  y los jobs no cuentan.
+- **El validador de la destino no corre:** es una llamada del servidor, como en
+  Parse, y quien decide hacerla es la función que llama. Las comprobaciones que
+  dependen de quién llama, hazlas con `req.principal` en la función destino (una
+  key trae sus `scopes`).
 - Una función que no existe lanza un `Zen.Error` con el código 141.
 
 ### Validar los parámetros
 
-`fields` comprueba los parámetros de una función, o los campos del objeto en un trigger, como en Parse Server.
+`fields` comprueba los parámetros de una función, o los campos del objeto en un
+trigger, como en Parse Server.
 
 ```ts
 Zen.Cloud.define("addComment", async (req) => {/* … */}, {
@@ -192,28 +256,35 @@ Zen.Cloud.define("addComment", async (req) => {/* … */}, {
 | `constant` | En un update, el campo recupera su valor original               |
 | `error`    | El mensaje si falla                                             |
 
-Si falla, responde 400 con el código 142 y el texto «Validation failed. …». La master key se salta el validador,
-salvo con `validateMasterKey: true`.
+Si falla, responde 400 con el código 142 y el texto «Validation failed. …». La
+master key se salta el validador, salvo con `validateMasterKey: true`.
 
 ### Parámetros sensibles en el log
 
-Lo que una función escribe con `req.log.info` o `req.log.error`, y los parámetros que guarda `_JobStatus`, salen con
-los valores sensibles cambiados por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos.
+Lo que una función escribe con `req.log.info` o `req.log.error`, y los
+parámetros que guarda `_JobStatus`, salen con los valores sensibles cambiados
+por `[redacted]`, a cualquier profundidad. La función recibe los suyos intactos.
 
-- **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`, `token`, `apiKey`, `authorization`,
-  `cookie`, `privateKey`, `privKey`, `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `otp` o `mfa`;
-  las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`, `seed`, `pin`, `cvv`, `cvc`,
-  `cardNumber`, `iban` o `ssn`; y `code` cuando su valor es texto (un código de OAuth), no cuando es un número (un
-  código de error de Parse). Se comparan sin mayúsculas, `_` ni `-`: `client_secret` y `X-Api-Key` cuentan;
-  `countryCode` y `passenger`, no.
-- **Las tuyas**: `redact` en el validador añade nombres exactos para esa función, y en las opciones de un job
+- **Siempre**: cualquier clave que contenga `password`, `passwd`, `secret`,
+  `token`, `apiKey`, `authorization`, `cookie`, `privateKey`, `privKey`,
+  `credential`, `bearer`, `jwt`, `mnemonic`, `connectionString`, `otp` o `mfa`;
+  las que se llamen exactamente `codeVerifier`, `pwd`, `pass`, `auth`, `dsn`,
+  `seed`, `pin`, `cvv`, `cvc`, `cardNumber`, `iban` o `ssn`; y `code` cuando su
+  valor es texto (un código de OAuth), no cuando es un número (un código de
+  error de Parse). Se comparan sin mayúsculas, `_` ni `-`: `client_secret` y
+  `X-Api-Key` cuentan; `countryCode` y `passenger`, no.
+- **Las tuyas**: `redact` en el validador añade nombres exactos para esa
+  función, y en las opciones de un job
   (`Zen.Cloud.job(nombre, fn, { redact })`), para ese job.
-- **Texto suelto**: en un texto de `req.log`, en `req.message()` de un job y en el mensaje de error que guarda
-  `_JobStatus`, los valores de esos parámetros (de 4 caracteres o más) que aparezcan dentro se cambian por
-  `[redacted]`. Un secreto que no venga en los parámetros no se puede reconocer en un texto.
-- **Qué se recorre**: objetos planos y listas. Un `Error` sale como `{ name, message, stack }` más sus campos; un
-  `Map`, un `Set`, una fecha o una instancia de clase salen tal cual, sin mirar dentro. Un ciclo sale como
-  `[circular]`, un objeto repetido como `[repeated]`, y pasados 5000 nodos el resto es `[truncated]`.
+- **Texto suelto**: en un texto de `req.log`, en `req.message()` de un job y en
+  el mensaje de error que guarda `_JobStatus`, los valores de esos parámetros
+  (de 4 caracteres o más) que aparezcan dentro se cambian por `[redacted]`. Un
+  secreto que no venga en los parámetros no se puede reconocer en un texto.
+- **Qué se recorre**: objetos planos y listas. Un `Error` sale como
+  `{ name, message, stack }` más sus campos; un `Map`, un `Set`, una fecha o una
+  instancia de clase salen tal cual, sin mirar dentro. Un ciclo sale como
+  `[circular]`, un objeto repetido como `[repeated]`, y pasados 5000 nodos el
+  resto es `[truncated]`.
 
 ```ts
 Zen.Cloud.define("vault_store", async (req) => {
@@ -222,8 +293,9 @@ Zen.Cloud.define("vault_store", async (req) => {
 }, { requireUser: true, redact: ["value"] });
 ```
 
-`Zen.Cloud.redact(valor, extra?)` devuelve la misma copia para tus propios logs. Zenith no escribe los parámetros de
-una función en ningún otro sitio: ni en el log de peticiones, ni en las trazas, ni en el consumo, que solo guarda
+`Zen.Cloud.redact(valor, extra?)` devuelve la misma copia para tus propios logs.
+Zenith no escribe los parámetros de una función en ningún otro sitio: ni en el
+log de peticiones, ni en las trazas, ni en el consumo, que solo guarda
 `fn:<nombre>`.
 
 ### Errores
@@ -238,15 +310,20 @@ Zen.Cloud.define("reserve", async () => {
 }, { requireUser: true });
 ```
 
-- Un error con `code` entero, o un `ZenithError`, responde 400 con ese código y tu mensaje.
-- Cualquier otro error (un `Error` normal, un `TypeError`, un fallo de la base de datos) responde 400 con el código
-  141 y el mensaje `Cloud function failed.`; el detalle queda en el log del servidor. Parse Server devuelve el
-  mensaje de cualquier error; Zenith no, porque puede llevar datos internos (una consulta, una dirección).
-- El segundo argumento de la función es el `response` de Parse Server 2: `response.error(código, mensaje)` o
-  `response.error(mensaje)` lanzan el error, y `response.success(valor)` fija el resultado, que gana a lo que
-  devuelva la función. También se llama como función: `response(código, mensaje)`.
-- `response` solo cuenta mientras la función corre. Un `success` o un `error` desde un callback que la función no
-  esperó llega tarde: se registra en el log y se ignora.
+- Un error con `code` entero, o un `ZenithError`, responde 400 con ese código y
+  tu mensaje.
+- Cualquier otro error (un `Error` normal, un `TypeError`, un fallo de la base
+  de datos) responde 400 con el código 141 y el mensaje
+  `Cloud function failed.`; el detalle queda en el log del servidor. Parse
+  Server devuelve el mensaje de cualquier error; Zenith no, porque puede llevar
+  datos internos (una consulta, una dirección).
+- El segundo argumento de la función es el `response` de Parse Server 2:
+  `response.error(código, mensaje)` o `response.error(mensaje)` lanzan el error,
+  y `response.success(valor)` fija el resultado, que gana a lo que devuelva la
+  función. También se llama como función: `response(código, mensaje)`.
+- `response` solo cuenta mientras la función corre. Un `success` o un `error`
+  desde un callback que la función no esperó llega tarde: se registra en el log
+  y se ignora.
 
 ### Jobs
 
@@ -264,8 +341,9 @@ curl -X POST http://localhost:1409/jobs/cleanup -H "X-Parse-Application-Id: miap
   -H "X-Parse-Master-Key: $MASTER" -H "Content-Type: application/json" -d '{"since": "2026-01-01"}'
 ```
 
-Con la master key, como en Parse, o con una API key con scope `jobs:invoke` (todos los jobs) o `jobs:invoke:<job>`
-(solo ese). Así un temporizador de otra máquina lanza un job sin la master key, que en producción no cruza la red:
+Con la master key, como en Parse, o con una API key con scope `jobs:invoke`
+(todos los jobs) o `jobs:invoke:<job>` (solo ese). Así un temporizador de otra
+máquina lanza un job sin la master key, que en producción no cruza la red:
 
 ```bash title="Una key solo para el job cleanup"
 zen api-keys create --name cron-cleanup --scopes "jobs:invoke:cleanup" --allowed-ips 203.0.113.20
@@ -273,20 +351,29 @@ curl -X POST https://api.example.com/jobs/cleanup -H "X-Parse-Application-Id: mi
   -H "Zen-Api-Key: $CLEANUP_KEY" -H "Content-Type: application/json" -d '{}'
 ```
 
-Una key con otro scope, o con `jobs:invoke:<otro>`, responde 403 con el código 119; también una sesión de usuario
-y una key de un cliente (`--tenant`), porque un job corre con permisos de master sobre toda la app. Cada job lanzado
-con una key deja una línea `key.job_invoked` en el registro de auditoría de keys (`api-key-audit.jsonl` y la salida) con el id público de la key y el nombre del job.
+Una key con otro scope, o con `jobs:invoke:<otro>`, responde 403 con el código
+119; también una sesión de usuario y una key de un cliente (`--tenant`), porque
+un job corre con permisos de master sobre toda la app. Cada job lanzado con una
+key deja una línea `key.job_invoked` en el registro de auditoría de keys
+(`api-key-audit.jsonl` y la salida) con el id público de la key y el nombre del
+job.
 
-Responde enseguida, 200 con las cabeceras `Zen-Job-Status-Id` y `X-Parse-Job-Status-Id` (y el mismo
-id en `{"jobStatusId": …}`), y el job sigue en segundo plano. Su estado queda en la clase `_JobStatus`: `status`
-pasa de `running` a `succeeded` o `failed`, `message` guarda el último `req.message()` (o el error) y `finishedAt`,
-cuándo acabó. Léelo con `GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job (tampoco una
-función de `Zen.Cloud.define`) responde 400 con el código 141. Los `params` de `_JobStatus` se guardan sin los
-valores sensibles ([Parámetros sensibles en el log](#parámetros-sensibles-en-el-log)); el job los recibe enteros.
+Responde enseguida, 200 con las cabeceras `Zen-Job-Status-Id` y
+`X-Parse-Job-Status-Id` (y el mismo id en `{"jobStatusId": …}`), y el job sigue
+en segundo plano. Su estado queda en la clase `_JobStatus`: `status` pasa de
+`running` a `succeeded` o `failed`, `message` guarda el último `req.message()`
+(o el error) y `finishedAt`, cuándo acabó. Léelo con
+`GET /classes/_JobStatus/<id>` y la master key. Un nombre que no es un job
+(tampoco una función de `Zen.Cloud.define`) responde 400 con el código 141. Los
+`params` de `_JobStatus` se guardan sin los valores sensibles
+([Parámetros sensibles en el log](#parámetros-sensibles-en-el-log)); el job los
+recibe enteros.
 
-Los registros de `_JobStatus` se borran solos a los 30 días de empezar. `ZENITH_JOB_STATUS_RETENTION_DAYS` cambia el
-plazo (días enteros, hasta 3650) y `0` los guarda para siempre. El borrado pasa un minuto después del arranque y luego
-cada hora; la clase tiene índices por `startedAt` y por `jobName` con `startedAt`.
+Los registros de `_JobStatus` se borran solos a los 30 días de empezar.
+`ZENITH_JOB_STATUS_RETENTION_DAYS` cambia el plazo (días enteros, hasta 3650) y
+`0` los guarda para siempre. El borrado pasa un minuto después del arranque y
+luego cada hora; la clase tiene índices por `startedAt` y por `jobName` con
+`startedAt`.
 
 ### Jobs programados
 
@@ -297,8 +384,16 @@ Zen.Cloud.job("inv_expirations", async (req) => {
   // req.tenantId: el cliente de esta ejecución; req.schedule: "inv_expirations_daily"
 });
 
-Zen.Cloud.schedule("inv_expirations_daily", { at: "06:00", job: "inv_expirations", tenant: "all" });
-Zen.Cloud.schedule("inv_sync", { every: "15m", job: "inv_sync", params: { full: false } });
+Zen.Cloud.schedule("inv_expirations_daily", {
+  at: "06:00",
+  job: "inv_expirations",
+  tenant: "all",
+});
+Zen.Cloud.schedule("inv_sync", {
+  every: "15m",
+  job: "inv_sync",
+  params: { full: false },
+});
 ```
 
 | Opción   | Qué hace                                                                                                |
@@ -311,31 +406,40 @@ Zen.Cloud.schedule("inv_sync", { every: "15m", job: "inv_sync", params: { full: 
 | `tenant` | Sin él, una ejecución para la app; `"<id>"`, para ese cliente; `"all"`, una por cliente no suspendido   |
 | `app`    | La micro-app del job; sin él, la de su prefijo de nombre. Con `tenant`, salta los clientes sin licencia |
 
-Va exactamente una de `every`, `at` o `cron`. Una declaración que no se entiende lanza un error al cargar Cloud
-Code; repetir el nombre sustituye la anterior.
+Va exactamente una de `every`, `at` o `cron`. Una declaración que no se entiende
+lanza un error al cargar Cloud Code; repetir el nombre sustituye la anterior.
 
-- **Una instancia por turno.** Cada 15 segundos, cada instancia mira qué toca. El registro del horario en
-  `_JobSchedule` (solo de la master key) se reclama con una actualización condicional sobre el turno, la concesión y
-  un contador de reclamaciones, como la cola de trabajos: corre la instancia que la gana, y las demás lo saltan. El
-  contador que escribió es su prueba de que el registro sigue siendo suyo.
-- **Concesión renovada.** Mientras el job corre, la concesión (10 minutos) se renueva cada 3; al acabar, el
-  registro pasa al turno siguiente solo si sigue siendo suyo. Una instancia que se quedó colgada y perdió el registro
-  no lo toca.
-- **Al menos una vez.** Si la instancia cae a mitad, otra lo repite cuando vence su concesión: el job tiene que
-  poder repetirse sin daño.
-- **Cada horario va por su cuenta.** Uno largo (un `tenant: "all"` con muchos clientes) no retrasa a los demás.
-- **Licencias.** Con `tenant`, un cliente sin licencia en vigor de la micro-app del job (`app`, o la del prefijo de
-  su nombre) se salta. Sin micro-app, corre para todos los clientes activos.
-- **Filtra por cliente.** Un job programado corre como el servidor, con permisos sobre todos los datos de la app:
-  filtra cada consulta por `req.tenantId` (`Zen.DB.find(…, { where: { tenantId: req.tenantId } })`).
-- **Sin solaparse ni recuperar turnos.** El siguiente turno se calcula al acabar. Un job más largo que su intervalo
-  no se solapa consigo mismo, y los turnos perdidos con el servidor parado no se repiten: corre una vez y sigue.
-- **Cada ejecución deja un `_JobStatus`** con `source: "schedule"`, `schedule` y, si lo hay, `tenantId`. Corre en
-  el contexto de la app y del cliente, así que `Zen.DB` y `Zen.Cloud.run` los ven.
-- **Si algo falta**, no corre y el log lo avisa una vez: un job que no existe, un cliente que no existe o está
-  suspendido, o `tenant: "all"` sin la pieza `multiTenant`.
-- Una expresión cron completa (días de la semana, listas, rangos) no está: para eso, un temporizador de fuera con
-  una key `jobs:invoke:<job>`, como arriba.
+- **Una instancia por turno.** Cada 15 segundos, cada instancia mira qué toca.
+  El registro del horario en `_JobSchedule` (solo de la master key) se reclama
+  con una actualización condicional sobre el turno, la concesión y un contador
+  de reclamaciones, como la cola de trabajos: corre la instancia que la gana, y
+  las demás lo saltan. El contador que escribió es su prueba de que el registro
+  sigue siendo suyo.
+- **Concesión renovada.** Mientras el job corre, la concesión (10 minutos) se
+  renueva cada 3; al acabar, el registro pasa al turno siguiente solo si sigue
+  siendo suyo. Una instancia que se quedó colgada y perdió el registro no lo
+  toca.
+- **Al menos una vez.** Si la instancia cae a mitad, otra lo repite cuando vence
+  su concesión: el job tiene que poder repetirse sin daño.
+- **Cada horario va por su cuenta.** Uno largo (un `tenant: "all"` con muchos
+  clientes) no retrasa a los demás.
+- **Licencias.** Con `tenant`, un cliente sin licencia en vigor de la micro-app
+  del job (`app`, o la del prefijo de su nombre) se salta. Sin micro-app, corre
+  para todos los clientes activos.
+- **Filtra por cliente.** Un job programado corre como el servidor, con permisos
+  sobre todos los datos de la app: filtra cada consulta por `req.tenantId`
+  (`Zen.DB.find(…, { where: { tenantId: req.tenantId } })`).
+- **Sin solaparse ni recuperar turnos.** El siguiente turno se calcula al
+  acabar. Un job más largo que su intervalo no se solapa consigo mismo, y los
+  turnos perdidos con el servidor parado no se repiten: corre una vez y sigue.
+- **Cada ejecución deja un `_JobStatus`** con `source: "schedule"`, `schedule`
+  y, si lo hay, `tenantId`. Corre en el contexto de la app y del cliente, así
+  que `Zen.DB` y `Zen.Cloud.run` los ven.
+- **Si algo falta**, no corre y el log lo avisa una vez: un job que no existe,
+  un cliente que no existe o está suspendido, o `tenant: "all"` sin la pieza
+  `multiTenant`.
+- Una expresión cron completa (días de la semana, listas, rangos) no está: para
+  eso, un temporizador de fuera con una key `jobs:invoke:<job>`, como arriba.
 
 ## Triggers
 
@@ -357,24 +461,31 @@ Zen.Cloud.beforeSave("Todo", (req) => {
 | `beforeConnect`, `beforeSubscribe`, `afterLiveQueryEvent`, `onLiveQueryEvent`       | [LiveQuery](./08-livequery.md)                     |
 | `beforeWatch`, `beforePublish`, `onStreamEvent`                                     | [Medios](./12-medios-en-tiempo-real.md)            |
 
-- **`before*`**: si lanza un error, la operación se cancela y el cliente recibe 400 con el código 142 y tu mensaje
-  (un `ZenithError` conserva su código). Lo que cambies en `req.object` se guarda, también en un update.
-- **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error se registra en el log y no llega al
-  cliente. `afterFind` sí puede rechazar la lectura.
-- **Sin bucles:** lo que un trigger escribe con `Zen.DB` sobre lo que vigila no lo vuelve a disparar. Mientras corre
-  un `beforeSave` o un `afterSave` de una clase, guardar en esa clase no corre sus triggers de guardado; mientras
-  corre un `beforeDelete` o un `afterDelete` de un objeto, borrar ese mismo objeto no corre los suyos. Borrar otros
-  objetos de la clase (un borrado en cascada) sí corre los de cada uno. Vale también a través de `Zen.Cloud.run`.
-- **`onLiveQueryEvent` y `onStreamEvent`** solo observan: corren después del hecho y no frenan nada.
-- **`beforePasswordResetRequest`** corre antes de enviar el enlace de `/requestPasswordReset` o de la función
-  `requestPasswordReset` de `authFunctions` (`req.object.email`): si lanza un error, la petición se rechaza.
+- **`before*`**: si lanza un error, la operación se cancela y el cliente recibe
+  400 con el código 142 y tu mensaje (un `ZenithError` conserva su código). Lo
+  que cambies en `req.object` se guarda, también en un update.
+- **`afterSave` y `afterDelete`**: el objeto ya está guardado, así que un error
+  se registra en el log y no llega al cliente. `afterFind` sí puede rechazar la
+  lectura.
+- **Sin bucles:** lo que un trigger escribe con `Zen.DB` sobre lo que vigila no
+  lo vuelve a disparar. Mientras corre un `beforeSave` o un `afterSave` de una
+  clase, guardar en esa clase no corre sus triggers de guardado; mientras corre
+  un `beforeDelete` o un `afterDelete` de un objeto, borrar ese mismo objeto no
+  corre los suyos. Borrar otros objetos de la clase (un borrado en cascada) sí
+  corre los de cada uno. Vale también a través de `Zen.Cloud.run`.
+- **`onLiveQueryEvent` y `onStreamEvent`** solo observan: corren después del
+  hecho y no frenan nada.
+- **`beforePasswordResetRequest`** corre antes de enviar el enlace de
+  `/requestPasswordReset` o de la función `requestPasswordReset` de
+  `authFunctions` (`req.object.email`): si lanza un error, la petición se
+  rechaza.
 
 Funcionan igual en `zen dev` y en un binario compilado.
 
 ## Clases definidas en código
 
-`Zen.Cloud.defineSchema` declara una clase y sus campos desde Cloud Code, sin pasar por `/schemas`. Los plugins
-declaran así las suyas.
+`Zen.Cloud.defineSchema` declara una clase y sus campos desde Cloud Code, sin
+pasar por `/schemas`. Los plugins declaran así las suyas.
 
 ```ts
 Zen.Cloud.defineSchema("Todo", {
@@ -394,46 +505,63 @@ Zen.Cloud.defineSchema("Todo", {
 
 - **Sin `clp`**, la clase es solo de la master key: ábrela operación a operación
   ([permisos de clase](./05-seguridad.md#permisos-de-clase-clp)).
-- **Al crear**, se rellenan los `defaultValue` y un campo `required` que falta responde 142, también por
-  `/classes`.
-- **`/schemas`** la lista con `definedBy: "cloud"`. Un campo o un CLP que añadas después por `/schemas` se guarda, y
-  desde entonces manda lo guardado.
-- **Si la defines dos veces** con campos distintos, gana la última y el log lo avisa.
-- **`sensitive: true`** (y `searchable: true`) en un campo lo guarda cifrado, con la pieza `fieldEncryption`: ver
-  [Cifrado de campos](./22-cifrado-de-campos.md). Sin la pieza, el arranque falla.
-- **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver abajo).
-- **`tenantScoped: true`**: cada objeto es de un cliente, en su campo `tenantId`, y la clase queda **aislada por
-  cliente**. Vale para `/classes` (también dentro de `/batch`), `Zen.DB` sin `useMasterKey` y LiveQuery:
-  - **Lecturas** (`find`, `get`, `count`, `include`, subconsultas y LiveQuery): solo las filas del cliente de la
-    petición. Una petición sin cliente no ve ninguna.
-  - **Cambios y borrados:** solo de una fila del cliente de la petición. Se comprueba en la misma operación de la
-    base de datos (`{objectId, tenantId}`), así que una fila que cambió de cliente entretanto no se toca. Una fila de
-    otro cliente responde 101, como si no existiera.
-  - **Altas:** la fila lleva el cliente de la petición aunque no lo mande. Nombrar otro, cambiarlo o quitarlo responde
-    119, y también cualquier operación sobre `tenantId` (`AddRelation`, `Add`, `Increment`…).
-  - **Sin cliente** (una petición sin `Zen-Tenant-Id` ni key de un cliente, o el servidor sin la pieza
-    `multiTenant`), no se escribe nada: ni filas sin `tenantId` ni cambios (119).
-  - **Lo que cuelga de un registro** (notas, comentarios, adjuntos, timeline, favoritos y etiquetas) sigue la misma
-    regla: un registro de otro cliente responde 404.
-  - **El servidor no cambia:** la master key, `useMasterKey` y el código fuera de una petición (un job) leen y
-    escriben cualquier cliente.
+- **Al crear**, se rellenan los `defaultValue` y un campo `required` que falta
+  responde 142, también por `/classes`.
+- **`/schemas`** la lista con `definedBy: "cloud"`. Un campo o un CLP que añadas
+  después por `/schemas` se guarda, y desde entonces manda lo guardado.
+- **Si la defines dos veces** con campos distintos, gana la última y el log lo
+  avisa.
+- **`sensitive: true`** (y `searchable: true`) en un campo lo guarda cifrado,
+  con la pieza `fieldEncryption`: ver
+  [Cifrado de campos](./22-cifrado-de-campos.md). Sin la pieza, el arranque
+  falla.
+- **`indexes`** crea los índices al arrancar, después de cargar Cloud Code (ver
+  abajo).
+- **`tenantScoped: true`**: cada objeto es de un cliente, en su campo
+  `tenantId`, y la clase queda **aislada por cliente**. Vale para `/classes`
+  (también dentro de `/batch`), `Zen.DB` sin `useMasterKey` y LiveQuery:
+  - **Lecturas** (`find`, `get`, `count`, `include`, subconsultas y LiveQuery):
+    solo las filas del cliente de la petición. Una petición sin cliente no ve
+    ninguna.
+  - **Cambios y borrados:** solo de una fila del cliente de la petición. Se
+    comprueba en la misma operación de la base de datos
+    (`{objectId, tenantId}`), así que una fila que cambió de cliente entretanto
+    no se toca. Una fila de otro cliente responde 101, como si no existiera.
+  - **Altas:** la fila lleva el cliente de la petición aunque no lo mande.
+    Nombrar otro, cambiarlo o quitarlo responde 119, y también cualquier
+    operación sobre `tenantId` (`AddRelation`, `Add`, `Increment`…).
+  - **Sin cliente** (una petición sin `Zen-Tenant-Id` ni key de un cliente, o el
+    servidor sin la pieza `multiTenant`), no se escribe nada: ni filas sin
+    `tenantId` ni cambios (119).
+  - **Lo que cuelga de un registro** (notas, comentarios, adjuntos, timeline,
+    favoritos y etiquetas) sigue la misma regla: un registro de otro cliente
+    responde 404.
+  - **El servidor no cambia:** la master key, `useMasterKey` y el código fuera
+    de una petición (un job) leen y escriben cualquier cliente.
 
-  El ACL y el CLP se siguen aplicando encima: dentro de su cliente, un miembro ve y cambia lo que su ACL le deja
-  ([LiveQuery](./08-livequery.md#clientes)). Sin esta opción, `tenantId` es un campo más y solo filtra el ACL.
+  El ACL y el CLP se siguen aplicando encima: dentro de su cliente, un miembro
+  ve y cambia lo que su ACL le deja ([LiveQuery](./08-livequery.md#clientes)).
+  Sin esta opción, `tenantId` es un campo más y solo filtra el ACL.
 
-  `tenantScoped` se declara solo en el código, con `defineSchema`: `/schemas` no lo pone ni lo quita. Cloud Code se
-  carga antes de que el servidor acepte peticiones, así que ninguna llega a una clase antes de que esté aislada.
+  `tenantScoped` se declara solo en el código, con `defineSchema`: `/schemas` no
+  lo pone ni lo quita. Cloud Code se carga antes de que el servidor acepte
+  peticiones, así que ninguna llega a una clase antes de que esté aislada.
 
-  En MongoDB, la comprobación en la misma operación usa `deleteIf` y `updateIf` del adaptador. Con un adaptador sin
-  ellos, se lee la fila y después se escribe.
-- **Si el nombre es de una pieza del motor** (`Contact`, `Note`…), el arranque falla y el error nombra la pieza:
-  renombra tu clase o apaga esa pieza. Las clases de cada pieza están en
+  En MongoDB, la comprobación en la misma operación usa `deleteIf` y `updateIf`
+  del adaptador. Con un adaptador sin ellos, se lee la fila y después se
+  escribe.
+- **Si el nombre es de una pieza del motor** (`Contact`, `Note`…), el arranque
+  falla y el error nombra la pieza: renombra tu clase o apaga esa pieza. Las
+  clases de cada pieza están en
   [Acceso por pieza](../development/11-acceso-por-pieza.md).
 
 ### Índices
 
 ```ts
-Zen.Cloud.defineSchema("inv_Asset", { tenantId: { type: "String" }, fqdn: { type: "String" } }, {
+Zen.Cloud.defineSchema("inv_Asset", {
+  tenantId: { type: "String" },
+  fqdn: { type: "String" },
+}, {
   indexes: {
     byTenant: { tenantId: 1, updatedAt: -1 }, // compuesto, en este orden
     oneFqdn: { fields: { tenantId: 1, fqdn: 1 }, unique: true },
@@ -441,28 +569,40 @@ Zen.Cloud.defineSchema("inv_Asset", { tenantId: { type: "String" }, fqdn: { type
 });
 ```
 
-- Cada índice es `{ campo: 1 | -1 | "text" | "2dsphere" }`, como en `/schemas`, o
-  `{ fields: { … }, unique: true }` para uno único (solo con `1` y `-1`). Hasta 8 campos; `objectId` es `_id`.
-- **Único por cliente**: pon `tenantId` primero (`{ tenantId: 1, fqdn: 1 }`). Sin él, el valor es único entre
-  todos los clientes y uno bloquea al otro; el arranque lo avisa si la clase tiene `tenantId`.
-- **Solo algunos objetos**: `sparse: true` deja fuera los que no tienen los campos, y
+- Cada índice es `{ campo: 1 | -1 | "text" | "2dsphere" }`, como en `/schemas`,
+  o `{ fields: { … }, unique: true }` para uno único (solo con `1` y `-1`).
+  Hasta 8 campos; `objectId` es `_id`.
+- **Único por cliente**: pon `tenantId` primero (`{ tenantId: 1, fqdn: 1 }`).
+  Sin él, el valor es único entre todos los clientes y uno bloquea al otro; el
+  arranque lo avisa si la clase tiene `tenantId`.
+- **Solo algunos objetos**: `sparse: true` deja fuera los que no tienen los
+  campos, y
   `partialFilterExpression: { campo: valor | { $exists: true } | { $eq | $gt | $gte | $lt | $lte | $type: … } }`
-  indexa solo los que cumplen el filtro (por ejemplo, `{ deletedAt: { $exists: false } }` no vale: MongoDB solo
-  admite `$exists: true`). Uno u otro, no los dos.
-- **Un duplicado** en `/classes` o en una escritura de `Zen.DB` responde 400 con el código 137 (`A duplicate value
-  for a field with unique values was provided`), como Parse, sin el nombre del índice ni el valor. Por `updateIf`
-  llega el error del controlador.
-- Se crean al arrancar, en la base de cada app. Arrancar otra vez con los mismos no cambia nada.
-- Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base no tiene índices), el log lo avisa y
-  el arranque sigue.
-- **Uno `unique` que no se puede crear detiene el arranque**: hay duplicados, otro índice con ese nombre o una base
-  sin índices (ScyllaDB, SurrealDB). Tu código cuenta con esa unicidad; sin ella, no arranca.
-- Una declaración mal formada también detiene el arranque, con el error 105 o 102 que dice cuál.
-- Quitar un índice del código no lo borra de la base: bórralo con `PUT /schemas/<clase>` y `{"__op": "Delete"}`.
+  indexa solo los que cumplen el filtro (por ejemplo,
+  `{ deletedAt: { $exists: false } }` no vale: MongoDB solo admite
+  `$exists: true`). Uno u otro, no los dos.
+- **Un duplicado** en `/classes` o en una escritura de `Zen.DB` responde 400 con
+  el código 137
+  (`A duplicate value
+  for a field with unique values was provided`), como
+  Parse, sin el nombre del índice ni el valor. Por `updateIf` llega el error del
+  controlador.
+- Se crean al arrancar, en la base de cada app. Arrancar otra vez con los mismos
+  no cambia nada.
+- Si uno no se puede crear (ya hay otro con ese nombre y otros campos, o la base
+  no tiene índices), el log lo avisa y el arranque sigue.
+- **Uno `unique` que no se puede crear detiene el arranque**: hay duplicados,
+  otro índice con ese nombre o una base sin índices (ScyllaDB, SurrealDB). Tu
+  código cuenta con esa unicidad; sin ella, no arranca.
+- Una declaración mal formada también detiene el arranque, con el error 105 o
+  102 que dice cuál.
+- Quitar un índice del código no lo borra de la base: bórralo con
+  `PUT /schemas/<clase>` y `{"__op": "Delete"}`.
 
 ## Rutas HTTP propias
 
-`Zen.API.defineRoute` sirve una ruta de tu app con las mismas reglas de acceso que las del motor.
+`Zen.API.defineRoute` sirve una ruta de tu app con las mismas reglas de acceso
+que las del motor.
 
 ```ts
 Zen.API.defineRoute({
@@ -484,24 +624,29 @@ Zen.API.defineRoute({
 | `app`, `tenantFrom`      | Ruta entrante de una micro-app (webhooks): ver abajo                          |
 | `_openapi`               | `summary` y `description` para `/openapi.json`                                |
 
-- El `handler` recibe la `Request` y el contexto: `ctx.params`, `ctx.user` (con `roles`) y `ctx.master`.
-- `req.rawBody` es el cuerpo tal como llegó, en bytes (`Uint8Array`), para comprobar una firma. `req.json()` y
-  `req.text()` siguen funcionando. Un cuerpo mayor que `maxBodyBytes` recibe 413 (código 116) sin llegar al
-  `handler`.
+- El `handler` recibe la `Request` y el contexto: `ctx.params`, `ctx.user` (con
+  `roles`) y `ctx.master`.
+- `req.rawBody` es el cuerpo tal como llegó, en bytes (`Uint8Array`), para
+  comprobar una firma. `req.json()` y `req.text()` siguen funcionando. Un cuerpo
+  mayor que `maxBodyBytes` recibe 413 (código 116) sin llegar al `handler`.
 - Tus rutas se montan después de las del motor: si coinciden, gana la del motor.
-- Valen para todas las apps del proceso y se leen al arrancar: una ruta definida más tarde no se sirve hasta
-  reiniciar. Definir otra vez el mismo método y ruta sustituye a la anterior.
+- Valen para todas las apps del proceso y se leen al arrancar: una ruta definida
+  más tarde no se sirve hasta reiniciar. Definir otra vez el mismo método y ruta
+  sustituye a la anterior.
 - Salen en `/openapi.json` con la etiqueta `Custom`.
 
-El atajo `express.get`, `post`, `put` y `delete` de la capacidad `cloud` hace lo mismo: el tercer argumento lleva
-`access`, `scope`, `requireRoles` y `requireApiKey`, y el manejador recibe `{ params, query, user, master, request }`
-(en `POST` y `PUT`, `params` es el cuerpo JSON más los parámetros de la ruta). Lo que devuelve sale como JSON, o tal
-cual si es una `Response`.
+El atajo `express.get`, `post`, `put` y `delete` de la capacidad `cloud` hace lo
+mismo: el tercer argumento lleva `access`, `scope`, `requireRoles` y
+`requireApiKey`, y el manejador recibe
+`{ params, query, user, master, request }` (en `POST` y `PUT`, `params` es el
+cuerpo JSON más los parámetros de la ruta). Lo que devuelve sale como JSON, o
+tal cual si es una `Response`.
 
 ### Firmas de otros servicios: `Zen.Crypto`
 
-Un webhook de GitHub, Gitea o Shopify firma el cuerpo con un HMAC. Compruébalo sobre `req.rawBody`, nunca sobre el
-JSON leído y vuelto a serializar: un espacio de diferencia cambia la firma.
+Un webhook de GitHub, Gitea o Shopify firma el cuerpo con un HMAC. Compruébalo
+sobre `req.rawBody`, nunca sobre el JSON leído y vuelto a serializar: un espacio
+de diferencia cambia la firma.
 
 ```ts title="cloud/main.ts"
 Zen.API.defineRoute({
@@ -512,7 +657,9 @@ Zen.API.defineRoute({
     const secret = Deno.env.get("GITHUB_WEBHOOK_SECRET")!;
     const sig = req.headers.get("x-hub-signature-256");
     if (!(await Zen.Crypto.verifyHmac("sha256", secret, req.rawBody, sig))) {
-      return Response.json({ code: 209, error: "Bad signature." }, { status: 401 });
+      return Response.json({ code: 209, error: "Bad signature." }, {
+        status: 401,
+      });
     }
     const event = await req.json();
     return Response.json({ received: event.action });
@@ -526,13 +673,16 @@ Zen.API.defineRoute({
 | `Zen.Crypto.signHmac(alg, secret, datos, "hex")`     | El HMAC en hexadecimal (o `"base64"`)                                                        |
 | `Zen.Crypto.secretEquals(a, b)`                      | Compara dos secretos en tiempo constante: el `X-Gitlab-Token` de GitLab, que no es una firma |
 
-- Acepta `sha256=<hex>` (GitHub), el hexadecimal solo (Gitea, Forgejo) y base64 o base64url (Shopify).
+- Acepta `sha256=<hex>` (GitHub), el hexadecimal solo (Gitea, Forgejo) y base64
+  o base64url (Shopify).
 - Un prefijo de otro algoritmo no vale: con `sha256`, `sha1=…` es `false`.
-- Falla cerrado: sin cabecera, con una firma mal formada o de otra longitud, `false`. Un secreto vacío o un
-  algoritmo desconocido lanzan un error, porque son un fallo del código.
+- Falla cerrado: sin cabecera, con una firma mal formada o de otra longitud,
+  `false`. Un secreto vacío o un algoritmo desconocido lanzan un error, porque
+  son un fallo del código.
 - La comparación tarda lo mismo sea cual sea el byte que difiere.
 
-Una firma válida no impide que alguien que capturó una entrega la mande otra vez. Para eso:
+Una firma válida no impide que alguien que capturó una entrega la mande otra
+vez. Para eso:
 
 | Llamada                                                  | Qué hace                                                                                                                                                                                    |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -540,32 +690,43 @@ Una firma válida no impide que alguien que capturó una entrega la mande otra v
 | `Zen.Crypto.claimDelivery(integración, id, opciones)`    | Lo mismo por partes: devuelve una reserva con `release()`, o `null` si la entrega ya llegó                                                                                                  |
 | `Zen.Crypto.withinTolerance(marca, segundos = 300)`      | Si una marca de tiempo firmada (segundos, milisegundos o ISO) está a menos de `segundos` de ahora                                                                                           |
 
-- La entrega se guarda en la base de la app (`_InboundDelivery`) bajo la app, la micro-app y el cliente de la
-  petición, más la integración que nombras (`"github"`): las réplicas la comparten, dos que la reclaman a la vez no
-  ganan las dos y un cliente no gasta los ids de otro. Con MongoDB, un índice TTL borra las caducadas.
-- Solo frena un reenvío si el servicio firma el id o una marca de tiempo (Standard Webhooks, Stripe, Slack). El
-  `X-GitHub-Delivery` de GitHub va sin firmar: quien capture una entrega la reenvía con otro id, así que ahí solo evita
-  repetir el trabajo cuando GitHub reintenta. Qué hacer con cada servicio, en
+- La entrega se guarda en la base de la app (`_InboundDelivery`) bajo la app, la
+  micro-app y el cliente de la petición, más la integración que nombras
+  (`"github"`): las réplicas la comparten, dos que la reclaman a la vez no ganan
+  las dos y un cliente no gasta los ids de otro. Con MongoDB, un índice TTL
+  borra las caducadas.
+- Solo frena un reenvío si el servicio firma el id o una marca de tiempo
+  (Standard Webhooks, Stripe, Slack). El `X-GitHub-Delivery` de GitHub va sin
+  firmar: quien capture una entrega la reenvía con otro id, así que ahí solo
+  evita repetir el trabajo cuando GitHub reintenta. Qué hacer con cada servicio,
+  en
   [Entregas repetidas y reenvíos](./20-micro-apps.md#entregas-repetidas-y-reenvíos).
 
-Si el webhook es de una micro-app que cobra a sus clientes, declara la ruta como entrante, con `app` y
-`tenantFrom`: la licencia y el consumo del cliente se aplican antes del `handler`
+Si el webhook es de una micro-app que cobra a sus clientes, declara la ruta como
+entrante, con `app` y `tenantFrom`: la licencia y el consumo del cliente se
+aplican antes del `handler`
 ([Webhooks de una micro-app](./20-micro-apps.md#webhooks-de-una-micro-app)).
 
 ## Peticiones a otros servicios: `Zen.Cloud.httpRequest`
 
-`Zen.Cloud.httpRequest` es el `Parse.Cloud.httpRequest` de Zenith, con la política de salida del motor: la misma
-que usan los webhooks salientes y los hooks.
+`Zen.Cloud.httpRequest` es el `Parse.Cloud.httpRequest` de Zenith, con la
+política de salida del motor: la misma que usan los webhooks salientes y los
+hooks.
 
 ```ts
 const res = await Zen.Cloud.httpRequest({
   url: "https://api.github.com/repos/acme/app/issues",
   method: "POST",
-  headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  headers: {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+  },
   body: { title: "Ticket 42" }, // un objeto sale como JSON
   timeoutMs: 10_000,
 });
-if (res.status !== 201) throw new Zen.Error(141, "GitHub no creó la incidencia.");
+if (res.status !== 201) {
+  throw new Zen.Error(141, "GitHub no creó la incidencia.");
+}
 const issue = res.json<{ number: number }>();
 ```
 
@@ -580,29 +741,36 @@ const issue = res.json<{ number: number }>();
 | `followRedirects`  | `false`     | Como en Parse. Con `true`, sigue hasta `maxRedirects` (5; 10 como mucho)      |
 | `maxResponseBytes` | 10 MiB      | El cuerpo de respuesta más grande; 50 MiB como mucho                          |
 
-La respuesta trae `status`, `headers`, `text` (el cuerpo como texto), `data` (el JSON, o el texto si no lo es),
-`bytes` (el cuerpo tal cual; `buffer` es lo mismo), `json()`, `url` (la que respondió) y `redirected`. Una respuesta
-4xx o 5xx no lanza: mira `status`.
+La respuesta trae `status`, `headers`, `text` (el cuerpo como texto), `data` (el
+JSON, o el texto si no lo es), `bytes` (el cuerpo tal cual; `buffer` es lo
+mismo), `json()`, `url` (la que respondió) y `redirected`. Una respuesta 4xx o
+5xx no lanza: mira `status`.
 
 Lo que rechaza, con un error que dice por qué:
 
 - Una URL que no es `https:`, o que lleva usuario y contraseña.
-- Un destino que no es Internet pública: loopback (`127.0.0.1`, `[::1]`), redes privadas, link-local, `0.0.0.0` y los
-  metadatos de la nube (`169.254.169.254`), escritos como sea (`2130706433`, `0x7f000001`, `[::ffff:127.0.0.1]`).
-  Un nombre se resuelve y todas sus direcciones tienen que ser públicas.
-- Una redirección hacia cualquiera de esos destinos: cada salto se comprueba otra vez, y uno de `https:` a `http:`
-  no se sigue.
-- Una redirección a otro origen que reenviaría el cuerpo (307 o 308). A otro origen, además, solo pasan `Accept`,
-  `Accept-Language`, `Content-Language`, `User-Agent` y `Content-Type`: cualquier otra cabecera (`Authorization`,
+- Un destino que no es Internet pública: loopback (`127.0.0.1`, `[::1]`), redes
+  privadas, link-local, `0.0.0.0` y los metadatos de la nube
+  (`169.254.169.254`), escritos como sea (`2130706433`, `0x7f000001`,
+  `[::ffff:127.0.0.1]`). Un nombre se resuelve y todas sus direcciones tienen
+  que ser públicas.
+- Una redirección hacia cualquiera de esos destinos: cada salto se comprueba
+  otra vez, y uno de `https:` a `http:` no se sigue.
+- Una redirección a otro origen que reenviaría el cuerpo (307 o 308). A otro
+  origen, además, solo pasan `Accept`, `Accept-Language`, `Content-Language`,
+  `User-Agent` y `Content-Type`: cualquier otra cabecera (`Authorization`,
   `X-Api-Key`, `X-Parse-Session-Token`…) puede ser una credencial y se quita.
-- Un cuerpo de respuesta mayor que `maxResponseBytes`, y un servidor que no responde en `timeoutMs`.
+- Un cuerpo de respuesta mayor que `maxResponseBytes`, y un servidor que no
+  responde en `timeoutMs`.
 
-El mensaje del error no dice a qué dirección resolvió el nombre; el log del servidor sí.
+El mensaje del error no dice a qué dirección resolvió el nombre; el log del
+servidor sí.
 
 ### Servicios internos
 
-Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1409/functions/…`) o a un servicio de tu red, ábrelo con
-`ZENITH_EGRESS_ALLOW_HOSTS`, una lista separada por comas. Vale también en producción, porque abre solo lo que nombra:
+Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1409/functions/…`) o a
+un servicio de tu red, ábrelo con `ZENITH_EGRESS_ALLOW_HOSTS`, una lista
+separada por comas. Vale también en producción, porque abre solo lo que nombra:
 
 | Entrada                                       | Qué abre                                                                                                                                                                                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -610,26 +778,33 @@ Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1409/functions/…`) o
 | `rdap.interno`, `host:8443`, `[fd00::1]:8443` | Ese host (y puerto), aunque resuelva a una dirección privada; solo por `https:`                                                                                                                  |
 | `10.0.4.0/24`                                 | Las direcciones privadas de esa red, solo por `https:`: una IP escrita en la URL, o un nombre cuyas direcciones caen todas en ella. Más ancha que /8 (IPv4) o /32 (IPv6), se ignora con un aviso |
 
-Otro puerto, otro nombre del mismo host (`localhost` en vez de `127.0.0.1`) u otro esquema siguen cerrados. Una
-dirección link-local (`169.254.0.0/16`, `fe80::/10`) solo se abre con un origen exacto, y los metadatos de la nube
-(`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la lista.
+Otro puerto, otro nombre del mismo host (`localhost` en vez de `127.0.0.1`) u
+otro esquema siguen cerrados. Una dirección link-local (`169.254.0.0/16`,
+`fe80::/10`) solo se abre con un origen exacto, y los metadatos de la nube
+(`169.254.169.254`, `fd00:ec2::254`…) no se abren nunca, aunque estén en la
+lista.
 
-En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` admite `http:` hacia destinos públicos y `ZENITH_EGRESS_ALLOW_PRIVATE=1`
-admite además cualquier destino privado o de loopback (en `httpRequest`, un nombre que el DNS no resuelve se rechaza; `localhost` es loopback). En producción (`--mode=production` o `ZENITH_MODE=production`)
-`ZENITH_EGRESS_ALLOW_PRIVATE` se ignora con un aviso: usa la lista.
+En desarrollo, `ZENITH_EGRESS_ALLOW_HTTP=1` admite `http:` hacia destinos
+públicos y `ZENITH_EGRESS_ALLOW_PRIVATE=1` admite además cualquier destino
+privado o de loopback (en `httpRequest`, un nombre que el DNS no resuelve se
+rechaza; `localhost` es loopback). En producción (`--mode=production` o
+`ZENITH_MODE=production`) `ZENITH_EGRESS_ALLOW_PRIVATE` se ignora con un aviso:
+usa la lista.
 
 :::note[Diferente de Parse]
 
-`Parse.Cloud.httpRequest` rechaza la promesa con una respuesta 4xx o 5xx, llega a cualquier destino y sigue
-redirecciones con `followRedirects`. Aquí una respuesta con error se devuelve como las demás, los destinos privados se
-rechazan salvo los de `ZENITH_EGRESS_ALLOW_HOSTS` y una redirección a otro origen no lleva tus cabeceras.
+`Parse.Cloud.httpRequest` rechaza la promesa con una respuesta 4xx o 5xx, llega
+a cualquier destino y sigue redirecciones con `followRedirects`. Aquí una
+respuesta con error se devuelve como las demás, los destinos privados se
+rechazan salvo los de `ZENITH_EGRESS_ALLOW_HOSTS` y una redirección a otro
+origen no lleva tus cabeceras.
 
 :::
 
 ## Leer y escribir desde Cloud Code: `Zen.DB`
 
-`Zen.DB` lee y escribe como el usuario de la petición, con su ACL y el CLP de la clase. `{ useMasterKey: true }`
-escribe como el servidor y se salta los dos.
+`Zen.DB` lee y escribe como el usuario de la petición, con su ACL y el CLP de la
+clase. `{ useMasterKey: true }` escribe como el servidor y se salta los dos.
 
 ```ts
 const mine = await Zen.DB.find("Todo", { where: { done: false } }); // solo lo que el usuario puede leer
@@ -638,12 +813,14 @@ await Zen.DB.update("Todo", todo.objectId, { done: true }); // comprueba el CLP 
 await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 ```
 
-`find`, `findOne`, `count`, `insert`, `update`, `updateIf` y `delete` toman un tercer argumento con `useMasterKey`
-y `targetAppId` (otra app del mismo servidor). `insert`, `update` y `delete` toman además `triggers` (ver abajo).
+`find`, `findOne`, `count`, `insert`, `update`, `updateIf` y `delete` toman un
+tercer argumento con `useMasterKey` y `targetAppId` (otra app del mismo
+servidor). `insert`, `update` y `delete` toman además `triggers` (ver abajo).
 
 ### Las escrituras pasan por el CRUD
 
-`insert`, `update` y `delete` hacen lo mismo que `POST`, `PUT` y `DELETE` en `/classes`, con el mismo código:
+`insert`, `update` y `delete` hacen lo mismo que `POST`, `PUT` y `DELETE` en
+`/classes`, con el mismo código:
 
 | Paso                                                                                       | Como el usuario de la petición | Con `useMasterKey`, en un job o fuera de una petición |
 | ------------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------- |
@@ -656,43 +833,54 @@ y `targetAppId` (otra app del mismo servidor). `insert`, `update` y `delete` tom
 | Valores por defecto y campos requeridos del esquema                                        | Sí                             | Sí                                                    |
 | Eventos (`<Clase>.created`…) y LiveQuery                                                   | Sí                             | Sí                                                    |
 
-Un trigger que lanza un error cancela la escritura con 142, como en `/classes`. Un usuario puede guardar su propio
-`_User` (los campos que `/classes` le deja); `_Installation` solo se escribe con `useMasterKey`. `updateIf`
-comprueba la clase y el CLP de `update` y el ACL, pero no corre triggers: es un solo paso atómico en la base.
+Un trigger que lanza un error cancela la escritura con 142, como en `/classes`.
+Un usuario puede guardar su propio `_User` (los campos que `/classes` le deja);
+`_Installation` solo se escribe con `useMasterKey`. `updateIf` comprueba la
+clase y el CLP de `update` y el ACL, pero no corre triggers: es un solo paso
+atómico en la base.
 
-`{ useMasterKey: true, triggers: false }` escribe sin correr los triggers del objeto, como escribía `Zen.DB` hasta la
-0.3.15. Solo vale con `useMasterKey` (o en un job): sin él responde 119.
+`{ useMasterKey: true, triggers: false }` escribe sin correr los triggers del
+objeto, como escribía `Zen.DB` hasta la 0.3.15. Solo vale con `useMasterKey` (o
+en un job): sin él responde 119.
 
 :::caution
 
-Hasta la 0.3.15, `Zen.DB.insert`, `update` y `delete` escribían directamente en el adaptador: sin CLP, sin ACL por
-defecto (un `insert` sin `ACL` creaba un objeto público) y sin triggers. Si tu Cloud Code escribe como el usuario en
-una clase que su CLP no le abre, o crea objetos que otros deben leer sin mandarles un `ACL`, ahora recibe 119 o crea
-objetos que solo ve su creador. Pasa `{ useMasterKey: true }` donde el servidor escribe por su cuenta, o manda el
-`ACL` que quieres. `{ useMasterKey: true, triggers: false }` deja la escritura como era.
+Hasta la 0.3.15, `Zen.DB.insert`, `update` y `delete` escribían directamente en
+el adaptador: sin CLP, sin ACL por defecto (un `insert` sin `ACL` creaba un
+objeto público) y sin triggers. Si tu Cloud Code escribe como el usuario en una
+clase que su CLP no le abre, o crea objetos que otros deben leer sin mandarles
+un `ACL`, ahora recibe 119 o crea objetos que solo ve su creador. Pasa
+`{ useMasterKey: true }` donde el servidor escribe por su cuenta, o manda el
+`ACL` que quieres. `{ useMasterKey: true, triggers: false }` deja la escritura
+como era.
 
 :::
 
-:::note[Diferente de Parse]
-En Parse Server, `save()` en Cloud Code sin `sessionToken` ni `useMasterKey` escribe sin usuario. `Zen.DB` escribe
-como el usuario de la petición sin que lo pases, igual que ya leía. Un objeto sin `ACL` es solo de su creador, como
-en `/classes`, y no público. Un trigger que guarda en su propia clase no se vuelve a disparar, donde Parse entraría
-en un bucle.
+:::note[Diferente de Parse] En Parse Server, `save()` en Cloud Code sin
+`sessionToken` ni `useMasterKey` escribe sin usuario. `Zen.DB` escribe como el
+usuario de la petición sin que lo pases, igual que ya leía. Un objeto sin `ACL`
+es solo de su creador, como en `/classes`, y no público. Un trigger que guarda
+en su propia clase no se vuelve a disparar, donde Parse entraría en un bucle.
 :::
 
 ```ts
-const open = await Zen.DB.count("Ticket", { where: { tenantId, status: "open" } }); // un número
+const open = await Zen.DB.count("Ticket", {
+  where: { tenantId, status: "open" },
+}); // un número
 ```
 
-`count` cuenta lo que el usuario puede leer, con el mismo filtro de ACL que `find`. Lo cuenta la base cuando su
-adaptador sabe (MongoDB); si no, se leen las coincidencias y se cuentan. `limit`, `skip`, `order` y `keys` no
-cambian la cuenta.
+`count` cuenta lo que el usuario puede leer, con el mismo filtro de ACL que
+`find`. Lo cuenta la base cuando su adaptador sabe (MongoDB); si no, se leen las
+coincidencias y se cuentan. `limit`, `skip`, `order` y `keys` no cambian la
+cuenta.
 
 ### La consulta de `find`, `findOne` y `count`
 
-`find`, `findOne` y `count` toman una consulta de Parse: el filtro va en `where`, y a su lado solo las opciones `order`,
-`limit`, `skip`, `keys`, `excludeKeys`, `include`, `count`, `readPreference`, `includeReadPreference`,
-`subqueryReadPreference`, `hint` y `explain`. Cualquier otra clave responde con un error 102 que la nombra:
+`find`, `findOne` y `count` toman una consulta de Parse: el filtro va en
+`where`, y a su lado solo las opciones `order`, `limit`, `skip`, `keys`,
+`excludeKeys`, `include`, `count`, `readPreference`, `includeReadPreference`,
+`subqueryReadPreference`, `hint` y `explain`. Cualquier otra clave responde con
+un error 102 que la nombra:
 
 ```ts
 await Zen.DB.find("_License", { where: { tenantId, app } }); // bien
@@ -701,38 +889,52 @@ await Zen.DB.find("_License", { tenantId, app }); // ZenithError 102: «unknown 
 
 :::caution
 
-Hasta la 0.3.5, un filtro fuera de `where` se ignoraba y la consulta devolvía todas las filas que el ACL dejaba leer;
-con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve esas claves a `where`.
+Hasta la 0.3.5, un filtro fuera de `where` se ignoraba y la consulta devolvía
+todas las filas que el ACL dejaba leer; con `useMasterKey`, todas. Si tu Cloud
+Code falla con 102 tras actualizar, mueve esas claves a `where`.
 
 :::
 
 ### Lo que `insert` y `update` escriben
 
-- `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de la escritura, en ISO. Un
-  `createdAt` que pasas tú (una cadena ISO o un `Date`) se respeta, para importar datos.
-- Un `objectId` que eliges tú se respeta con `useMasterKey` (o en un job), como el `allowCustomObjectId` de Parse:
-  de 1 a 64 letras, cifras, `-` o `_` (111 si no). Un segundo `insert` con el mismo id responde 137, así que sirve
-  como clave de idempotencia. Como usuario responde 119. Funciona con MongoDB y ScyllaDB; SurrealDB pone su propio id.
-  Entre la 0.3.17 y la 0.3.23 se ignoraba sin avisar y se guardaba otro.
-- Los nombres de campo son los de Parse: empiezan por una letra y siguen con letras, cifras o `_` (105 si no).
-- El ACL se puede escribir como en Parse (`read` y `write`) o con las claves cortas (`r` y `w`): se guarda con las
-  cortas, como lo guarda `/classes`, y uno mal formado responde 123. Las respuestas a los clientes lo devuelven con
+- `insert` pone `createdAt` y `updatedAt` como el CRUD de `/classes`: la hora de
+  la escritura, en ISO. Un `createdAt` que pasas tú (una cadena ISO o un `Date`)
+  se respeta, para importar datos.
+- Un `objectId` que eliges tú se respeta con `useMasterKey` (o en un job), como
+  el `allowCustomObjectId` de Parse: de 1 a 64 letras, cifras, `-` o `_` (111 si
+  no). Un segundo `insert` con el mismo id responde 137, así que sirve como
+  clave de idempotencia. Como usuario responde 119. Funciona con MongoDB y
+  ScyllaDB; SurrealDB pone su propio id. Entre la 0.3.17 y la 0.3.23 se ignoraba
+  sin avisar y se guardaba otro.
+- Los nombres de campo son los de Parse: empiezan por una letra y siguen con
+  letras, cifras o `_` (105 si no).
+- El ACL se puede escribir como en Parse (`read` y `write`) o con las claves
+  cortas (`r` y `w`): se guarda con las cortas, como lo guarda `/classes`, y uno
+  mal formado responde 123. Las respuestas a los clientes lo devuelven con
   `read` y `write`. `{ __op: "Delete" }` en un `update` lo quita.
-- `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo pases. Devuelven el objeto entero, leído
-  después de escribir (con su ACL y las operaciones ya aplicadas), y eso es lo que llega a LiveQuery: un suscriptor
+- `update` y `updateIf` ponen `updatedAt` y no tocan `createdAt`, aunque lo
+  pases. Devuelven el objeto entero, leído después de escribir (con su ACL y las
+  operaciones ya aplicadas), y eso es lo que llega a LiveQuery: un suscriptor
   que no puede leer el objeto no recibe nada.
-- Un campo con valor `undefined` no se escribe, ni arriba ni dentro de un objeto: no se guarda como `null`. En un
-  `update`, deja el valor que había. Para borrar un campo, usa `{ __op: "Delete" }`; para vaciarlo, `null`.
-- En un `insert`, las operaciones de Parse quedan como su valor, como en Parse: `Increment` es su cantidad y `Add`,
-  la lista. `AddRelation` se escribe en cuanto el objeto existe: `_Role.users` con
-  `{ __op: "AddRelation", objects: [puntero] }` da el rol, en `insert` y en `update`.
-- Un `Pointer` se guarda siempre con sus claves en el orden de los SDK (`__type`, `className`, `objectId`). Las
-  consultas por puntero (igualdad, `$eq`, `$ne`, `$in`, `$nin`, `$all`) y `Remove` buscan sus seis órdenes, así que
-  también encuentran los que Cloud Code guardó en otro orden antes de esta versión, sin migrar nada. `AddUnique` de un
-  puntero deja una sola copia: quita las del mismo puntero en otro orden.
-- Un índice único ve dos órdenes de un mismo puntero como valores distintos. Si una clase tiene un índice único sobre
-  un campo de punteros que se escribieron en otro orden antes de esta versión, reescribe esas filas (un `update` del
-  campo lo guarda en el orden de los SDK) antes de fiarte del índice. Zenith no lo migra al arrancar.
+- Un campo con valor `undefined` no se escribe, ni arriba ni dentro de un
+  objeto: no se guarda como `null`. En un `update`, deja el valor que había.
+  Para borrar un campo, usa `{ __op: "Delete" }`; para vaciarlo, `null`.
+- En un `insert`, las operaciones de Parse quedan como su valor, como en Parse:
+  `Increment` es su cantidad y `Add`, la lista. `AddRelation` se escribe en
+  cuanto el objeto existe: `_Role.users` con
+  `{ __op: "AddRelation", objects: [puntero] }` da el rol, en `insert` y en
+  `update`.
+- Un `Pointer` se guarda siempre con sus claves en el orden de los SDK
+  (`__type`, `className`, `objectId`). Las consultas por puntero (igualdad,
+  `$eq`, `$ne`, `$in`, `$nin`, `$all`) y `Remove` buscan sus seis órdenes, así
+  que también encuentran los que Cloud Code guardó en otro orden antes de esta
+  versión, sin migrar nada. `AddUnique` de un puntero deja una sola copia: quita
+  las del mismo puntero en otro orden.
+- Un índice único ve dos órdenes de un mismo puntero como valores distintos. Si
+  una clase tiene un índice único sobre un campo de punteros que se escribieron
+  en otro orden antes de esta versión, reescribe esas filas (un `update` del
+  campo lo guarda en el orden de los SDK) antes de fiarte del índice. Zenith no
+  lo migra al arrancar.
 
 ### Operadores comprobados con MongoDB
 
@@ -749,28 +951,31 @@ con `useMasterKey`, todas. Si tu Cloud Code falla con 102 tras actualizar, mueve
 | `limit` y `skip`                                              | Sin `limit` devuelve todo: en Cloud Code no hay límite por defecto ni máximo       |
 | `updateIf(cls, id, { qty: { $gte: 1 } }, { qty: Increment })` | Atómico: devuelve `null` cuando la condición ya no se cumple                       |
 
-:::note[Diferente de Parse]
-En Parse Server una consulta de Cloud Code devuelve 100 objetos si no pide otro `limit`. `Zen.DB` devuelve todos los
-que cumplen el filtro: pon `limit` en las consultas que pueden crecer.
-:::
+:::note[Diferente de Parse] En Parse Server una consulta de Cloud Code devuelve
+100 objetos si no pide otro `limit`. `Zen.DB` devuelve todos los que cumplen el
+filtro: pon `limit` en las consultas que pueden crecer. :::
 
 ## Parámetros de la app: `Zen.Config`
 
-Los mismos parámetros que lee `GET /config` y cambia `PUT /config` con la master key (la pieza `parseConfig`):
+Los mismos parámetros que lee `GET /config` y cambia `PUT /config` con la master
+key (la pieza `parseConfig`):
 
 ```ts
 const welcome = await Zen.Config.get("welcome"); // uno
 const all = await Zen.Config.get(); // todos, también los que solo ve la master key
-await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, { masterKeyOnly: { apiSecret: true } });
+await Zen.Config.save({ maxItems: 50, old: { __op: "Delete" } }, {
+  masterKeyOnly: { apiSecret: true },
+});
 ```
 
-Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que lo hace, y en las demás en 5
-segundos como mucho.
+Cada réplica los guarda 5 segundos. Un cambio se ve al momento en la réplica que
+lo hace, y en las demás en 5 segundos como mucho.
 
 ## Claves, licencias y consumo de los clientes
 
-Con varias micro-apps y clientes ([Micro-apps](./20-micro-apps.md)), un panel propio puede gestionar desde Cloud Code
-lo mismo que las rutas de clientes, con sus mismas reglas:
+Con varias micro-apps y clientes ([Micro-apps](./20-micro-apps.md)), un panel
+propio puede gestionar desde Cloud Code lo mismo que las rutas de clientes, con
+sus mismas reglas:
 
 | Llamada                                                                       | Qué hace                                                                                                                                                            | Pieza         |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -786,20 +991,26 @@ lo mismo que las rutas de clientes, con sus mismas reglas:
 | `Zen.Permissions.declare([{ name, description }])`, `Zen.Permissions.list()`  | Declara los permisos `área:acción` que comprueban tus funciones, para que un rol pueda llevarlos ([Seguridad](./05-seguridad.md#roles-y-permisos)); los lista todos | `rbac`        |
 | `Zen.Metering.usage(month, { tenantId? })`                                    | El consumo de un mes, como `GET /metering/usage`                                                                                                                    | `metering`    |
 
-Actúan como el servidor: quién puede hacer qué lo decide tu función antes de llamarlas. Un rechazo llega como
-`Zen.Error` con el código de Parse de la ruta (142, 119, 101). Con la pieza apagada, lanzan un error que dice qué
-pieza encender (`features.multiTenant`).
+Actúan como el servidor: quién puede hacer qué lo decide tu función antes de
+llamarlas. Un rechazo llega como `Zen.Error` con el código de Parse de la ruta
+(142, 119, 101). Con la pieza apagada, lanzan un error que dice qué pieza
+encender (`features.multiTenant`).
 
-`Zen.Tenants` responde por cualquier cliente y cualquier usuario, así que compruébalo antes de contestar a un
-cliente. Los roles son los guardados en `_TenantMember`, no los nombres de una micro-app (`tenantRoles`); `members`
+`Zen.Tenants` responde por cualquier cliente y cualquier usuario, así que
+compruébalo antes de contestar a un cliente. Los roles son los guardados en
+`_TenantMember`, no los nombres de una micro-app (`tenantRoles`); `members`
 devuelve hasta 1000.
 
 ```ts title="cloud/main.ts"
 Zen.Cloud.define("org_members", async (req) => {
   const tenantId = req.principal?.tenantId;
-  if (!tenantId || req.principal?.kind !== "user") throw new Zen.Error(119, "Elige un cliente.");
+  if (!tenantId || req.principal?.kind !== "user") {
+    throw new Zen.Error(119, "Elige un cliente.");
+  }
   const role = await Zen.Tenants.memberRole(tenantId, req.principal.userId);
-  if (role !== "admin") throw new Zen.Error(119, "Solo los administradores del cliente.");
+  if (role !== "admin") {
+    throw new Zen.Error(119, "Solo los administradores del cliente.");
+  }
   return await Zen.Tenants.members(tenantId);
 }, { requireUser: true });
 ```
@@ -815,82 +1026,114 @@ await Zen.Events.emit("inventory.item.low", { itemId, name, ownerId });
 // compras: escucha
 Zen.Events.on("inventory.item.low", async (event) => {
   // event: { id, name, payload, tenantId?, appId, app?, emittedAt, durable, principal? }
-  await Zen.DB.insert("PurchaseRequest", { itemId: event.payload.itemId, tenantId: event.tenantId });
+  await Zen.DB.insert("PurchaseRequest", {
+    itemId: event.payload.itemId,
+    tenantId: event.tenantId,
+  });
 });
 ```
 
-- **Nombres** `<app>.<entidad>.<acción>`: la app en minúsculas, como en `Zen.Apps.define`; si no, 142.
-- **Cada micro-app emite lo suyo:** el código de una micro-app solo emite nombres que empiezan por su id (119 si no),
-  y `event.app` dice qué micro-app lo emitió. Es código de una micro-app:
+- **Nombres** `<app>.<entidad>.<acción>`: la app en minúsculas, como en
+  `Zen.Apps.define`; si no, 142.
+- **Cada micro-app emite lo suyo:** el código de una micro-app solo emite
+  nombres que empiezan por su id (119 si no), y `event.app` dice qué micro-app
+  lo emitió. Es código de una micro-app:
   - sus funciones y sus jobs, por los `functions` de `Zen.Apps.define`;
-  - sus rutas de `Zen.API.defineRoute`: las que nombran la app (`app`) o caen bajo uno de sus `routes`;
-  - los manejadores de `Zen.Events.on` registrados desde ese código, que corren como esa app aunque emita otra.
+  - sus rutas de `Zen.API.defineRoute`: las que nombran la app (`app`) o caen
+    bajo uno de sus `routes`;
+  - los manejadores de `Zen.Events.on` registrados desde ese código, que corren
+    como esa app aunque emita otra.
 
-  El código que no es de ninguna micro-app solo emite nombres que no empiezan por el id de una micro-app declarada.
-  Eso incluye los triggers y los manejadores registrados al cargar el módulo (fuera de una función), que corren como
-  ninguna app. Para que un manejador así corra como su micro-app, nómbrala:
-  `Zen.Events.on("inventory.item.low", handler, { app: "inventory" })`. Solo vale para un evento de esa micro-app,
-  declarada, y no desde el código de otra (119). Dos micro-apps no pueden reclamar la misma función ni la misma ruta.
-- **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y `emit` nunca espera ni falla por ellos.
-- **En el cliente del que emite:** cada manejador corre con la app, el cliente (`tenantId`), el principal y el
-  usuario de quien emitió, así que `Zen.DB` aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una
-  petición no se puede emitir para otro cliente (119); un job o código fuera de una petición puede nombrar uno con
-  `{ tenantId }`, que tiene que existir y no estar suspendido.
-- **Aislados:** el error de un manejador se registra en el log y no llega a quien emite ni a los demás. Cada uno
-  recibe su copia del `payload`, que es JSON de hasta 64 KiB (142 si no).
-- **Sin bucles:** un manejador que emite, cuyo manejador emite… se corta a los 8 niveles.
+  El código que no es de ninguna micro-app solo emite nombres que no empiezan
+  por el id de una micro-app declarada. Eso incluye los triggers y los
+  manejadores registrados al cargar el módulo (fuera de una función), que corren
+  como ninguna app. Para que un manejador así corra como su micro-app, nómbrala:
+  `Zen.Events.on("inventory.item.low", handler, { app: "inventory" })`. Solo
+  vale para un evento de esa micro-app, declarada, y no desde el código de otra
+  (119). Dos micro-apps no pueden reclamar la misma función ni la misma ruta.
+- **Después de `emit`:** los manejadores corren cuando `emit` ya ha vuelto, y
+  `emit` nunca espera ni falla por ellos.
+- **En el cliente del que emite:** cada manejador corre con la app, el cliente
+  (`tenantId`), el principal y el usuario de quien emitió, así que `Zen.DB`
+  aplica el mismo ACL y las mismas entradas `tenant:<id>`. Dentro de una
+  petición no se puede emitir para otro cliente (119); un job o código fuera de
+  una petición puede nombrar uno con `{ tenantId }`, que tiene que existir y no
+  estar suspendido.
+- **Aislados:** el error de un manejador se registra en el log y no llega a
+  quien emite ni a los demás. Cada uno recibe su copia del `payload`, que es
+  JSON de hasta 64 KiB (142 si no).
+- **Sin bucles:** un manejador que emite, cuyo manejador emite… se corta a los 8
+  niveles.
 
 | Entrega                                  | Garantía                                                                                       |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | En proceso (por defecto)                 | Como mucho una vez, en la réplica que emite. Un proceso que se para pierde lo que no entregó   |
 | `emit(name, payload, { durable: true })` | Al menos una vez, en cualquier réplica: es un trabajo `zen.event` de la cola duradera (`_Job`) |
 
-Un evento duradero necesita la pieza `queue` (si no, `emit` lanza un error). Si un manejador falla, el trabajo se
-reintenta con espera creciente (`maxAttempts`, 5 por defecto, de 1 a 20) y **todos** sus manejadores vuelven a correr:
-descarta los repetidos por `event.id`, que es el mismo en cada intento. Lo ejecuta la réplica que lo reclama, con los
-manejadores que tenga registrados; Cloud Code es el mismo en todas.
+Un evento duradero necesita la pieza `queue` (si no, `emit` lanza un error). Si
+un manejador falla, el trabajo se reintenta con espera creciente (`maxAttempts`,
+5 por defecto, de 1 a 20) y **todos** sus manejadores vuelven a correr: descarta
+los repetidos por `event.id`, que es el mismo en cada intento. Lo ejecuta la
+réplica que lo reclama, con los manejadores que tenga registrados; Cloud Code es
+el mismo en todas.
 
-Un evento duradero se entrega más tarde, quizá cuando quien lo emitió ya no tiene los mismos permisos. Al
-entregarlo se comprueba otra vez:
+Un evento duradero se entrega más tarde, quizá cuando quien lo emitió ya no
+tiene los mismos permisos. Al entregarlo se comprueba otra vez:
 
-- el cliente tiene que existir y estar activo; si no, el trabajo falla con ese motivo y no corre ningún manejador;
-- los roles del usuario se leen otra vez de `_Role` (los grupos del directorio se quitan);
-- las entradas `tenant:<id>`, solo si sigue siendo miembro, con el rol que tenga ahora;
-- el operador, solo si sigue siendo `superadmin`; una API key, solo si sigue activa; un principal de OAuth, cuyo token
-  ya no está, se quita;
-- el usuario tiene que seguir existiendo (su perfil `_User`); si se borró, los manejadores corren sin usuario. Una
-  cuenta desactivada en engine-auth conserva su perfil: sus sesiones acaban en la siguiente renovación.
+- el cliente tiene que existir y estar activo; si no, el trabajo falla con ese
+  motivo y no corre ningún manejador;
+- los roles del usuario se leen otra vez de `_Role` (los grupos del directorio
+  se quitan);
+- las entradas `tenant:<id>`, solo si sigue siendo miembro, con el rol que tenga
+  ahora;
+- el operador, solo si sigue siendo `superadmin`; una API key, solo si sigue
+  activa; un principal de OAuth, cuyo token ya no está, se quita;
+- el usuario tiene que seguir existiendo (su perfil `_User`); si se borró, los
+  manejadores corren sin usuario. Una cuenta desactivada en engine-auth conserva
+  su perfil: sus sesiones acaban en la siguiente renovación.
 
 ## Avisos a un usuario: `Zen.Notifications`
 
 ```ts
-await Zen.Notifications.send(userId, { title: "Stock bajo", body: "Tornillos: quedan 2", link: "/items/42" });
+await Zen.Notifications.send(userId, {
+  title: "Stock bajo",
+  body: "Tornillos: quedan 2",
+  link: "/items/42",
+});
 ```
 
-Guarda la notificación en `Notification` y la entrega al momento: a las pestañas del usuario que escuchan
-`GET /zen/notifications/stream` (SSE) y, con `enginePush` configurado, a sus dispositivos. Necesita la pieza
-`notifications`.
+Guarda la notificación en `Notification` y la entrega al momento: a las pestañas
+del usuario que escuchan `GET /zen/notifications/stream` (SSE) y, con
+`enginePush` configurado, a sus dispositivos. Necesita la pieza `notifications`.
 
-- **Dentro de la petición de un cliente, solo a sus miembros** (119 si no lo es), y la notificación guarda ese
-  `tenantId`.
-- **Sin cliente, con la pieza `multiTenant`**, el código tiene que decir que quiere avisar a cualquier usuario del
-  servidor en las opciones, `send(userId, { body }, { anyUser: true })`; si no, 119. `anyUser` dentro del borrador no
-  vale: el borrador puede venir de lo que mandó un cliente, y Zenith solo lee de él sus campos conocidos. Cada envío
-  así deja una línea
-  `notifications.send_any_user` (`event.dataset: zenith.tenant`). Sin la pieza `multiTenant`, a cualquier usuario,
-  como antes.
-- `body` hasta 2000 caracteres, `title` hasta 200, `type` (`info` por defecto, `success`, `warning`, `error`,
-  `mention`, `task` o `comment`), `targetClassName` y `targetId`.
-- `link` es una ruta de la app (`/…`, que se queda en el mismo origen) o una URL que empieza por `http://` o
-  `https://`. `javascript:`, `data:`, `//otro`, `http:otro`, `https:/otro`, las barras invertidas, los espacios y los
+- **Dentro de la petición de un cliente, solo a sus miembros** (119 si no lo
+  es), y la notificación guarda ese `tenantId`.
+- **Sin cliente, con la pieza `multiTenant`**, el código tiene que decir que
+  quiere avisar a cualquier usuario del servidor en las opciones,
+  `send(userId, { body }, { anyUser: true })`; si no, 119. `anyUser` dentro del
+  borrador no vale: el borrador puede venir de lo que mandó un cliente, y Zenith
+  solo lee de él sus campos conocidos. Cada envío así deja una línea
+  `notifications.send_any_user` (`event.dataset: zenith.tenant`). Sin la pieza
+  `multiTenant`, a cualquier usuario, como antes.
+- `body` hasta 2000 caracteres, `title` hasta 200, `type` (`info` por defecto,
+  `success`, `warning`, `error`, `mention`, `task` o `comment`),
+  `targetClassName` y `targetId`.
+- `link` es una ruta de la app (`/…`, que se queda en el mismo origen) o una URL
+  que empieza por `http://` o `https://`. `javascript:`, `data:`, `//otro`,
+  `http:otro`, `https:/otro`, las barras invertidas, los espacios y los
   caracteres de control responden 142.
-- El SSE vive en cada réplica: con varias, el aviso en vivo llega a las pestañas conectadas a la réplica que lo manda,
-  y las demás lo ven en `GET /zen/notifications`.
+- El SSE vive en cada réplica: con varias, el aviso en vivo llega a las pestañas
+  conectadas a la réplica que lo manda, y las demás lo ven en
+  `GET /zen/notifications`.
 
 ## Relacionado
 
-- [Webhooks y hooks](./09-webhooks-y-hooks.md): que una URL externa resuelva una función o un trigger.
-- [Micro-apps](./20-micro-apps.md#webhooks-de-una-micro-app): webhooks con licencia y consumo del cliente.
+- [Webhooks y hooks](./09-webhooks-y-hooks.md): que una URL externa resuelva una
+  función o un trigger.
+- [Micro-apps](./20-micro-apps.md#webhooks-de-una-micro-app): webhooks con
+  licencia y consumo del cliente.
 - [Errores](./18-errores.md): los códigos.
-- [ADR-013](../investigations/adr/13-composition-and-access.md): acceso por defecto.
-- Código: `zenith-backend/src/core/cloud.ts` y `zenith-backend/src/traits/cloud/`.
+- [ADR-013](../investigations/adr/13-composition-and-access.md): acceso por
+  defecto.
+- Código: `zenith-backend/src/core/cloud.ts` y
+  `zenith-backend/src/traits/cloud/`.

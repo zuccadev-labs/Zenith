@@ -3192,6 +3192,64 @@ export class ZenCloudError extends ZenithError {
   }
 }
 
+/**
+ * The refusal of `Zen.Auth.requireRecentAuth`: code 210 (`MFA_REQUIRED`, the step-up code) with
+ * `reason: "reauth_required"`, as engine-auth's own recent-sign-in check answers. A Cloud Code function answers it
+ * as `{code: 210, error, reason}`.
+ */
+export class ZenReauthRequired extends ZenCloudError {
+  readonly reason = "reauth_required";
+  constructor(readonly maxAgeSeconds: number, readonly mfa: boolean) {
+    super(
+      ZenithErrorCode.MFA_REQUIRED,
+      mfa
+        ? `Sign in again with a second factor to confirm it is you: this needs a sign-in from the last ${maxAgeSeconds} seconds.`
+        : `Sign in again to confirm it is you: this needs a sign-in from the last ${maxAgeSeconds} seconds.`,
+    );
+  }
+}
+
+/** The longest window `Zen.Auth.requireRecentAuth` accepts: a day. */
+const RECENT_AUTH_MAX_SECONDS = 86_400;
+
+/** What `Zen.Auth.requireRecentAuth` reads from a Cloud Code request. */
+export interface ZenRecentAuthRequest {
+  readonly principal?: ZenithPrincipal;
+  readonly auth?: { readonly authTime?: number; readonly mfa?: boolean };
+}
+
+/** `Zen.Auth`: what Cloud Code can check about how the caller signed in. */
+export const ZenAuth: {
+  requireRecentAuth(request: ZenRecentAuthRequest, seconds: number, opts?: { mfa?: boolean }): void;
+} = {
+  /**
+   * Throws {@link ZenReauthRequired} unless the caller is a person who proved who they are in the last `seconds`
+   * (and, with `mfa`, with a second factor). Anything that is not a signed-in user (the master key, an API key, a
+   * webhook, a token whose sign-in time is unknown) is refused too: none of them can sign in again. For sensitive
+   * approvals; the client signs in again (passkey or second factor) and retries with the new session.
+   */
+  requireRecentAuth(
+    request: ZenRecentAuthRequest,
+    seconds: number,
+    opts: { mfa?: boolean } = {},
+  ): void {
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > RECENT_AUTH_MAX_SECONDS) {
+      throw new TypeError(
+        `Zen.Auth.requireRecentAuth: seconds must be an integer from 1 to ${RECENT_AUTH_MAX_SECONDS}.`,
+      );
+    }
+    const mfa = opts.mfa === true;
+    const p = request?.principal;
+    // The principal wins when there is one; `request.auth` covers a context that only carries the session.
+    const who = p ? (p.kind === "user" ? p : null) : request?.auth ?? null;
+    const at = who?.authTime;
+    const fresh = typeof at === "number" && Number.isFinite(at) &&
+      Date.now() - at <= seconds * 1000 &&
+      at <= Date.now() + 60_000;
+    if (!who || !fresh || (mfa && who.mfa !== true)) throw new ZenReauthRequired(seconds, mfa);
+  },
+};
+
 /** `Zen.Stores`: the external stores of micro-apps (ADR-022), by the name `zen.config.ts` gives them. */
 export const ZenStores: { get(name: string): SurrealStore } = {
   /**
@@ -3257,6 +3315,7 @@ export const ZenCells: ZenCellsAPI = createZenCells(() => zenithContext.getStore
  */
 export const Zen = {
   Cloud: ZenCloud,
+  Auth: ZenAuth,
   /** `new Zen.Error(code, message)`, as `Parse.Error`. */
   Error: ZenCloudError,
   /** Micro-apps this server sells (ADR-022); the licenses piece enforces them. */
