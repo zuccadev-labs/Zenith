@@ -102,7 +102,7 @@ Lo que cambió al dejar un solo archivo de reglas:
 
 - **`ZenithCircuitOpen`** pasa al archivo canónico, ahora que el circuit breaker publica su estado.
 - **`ZenithCrashLooping`** reemplaza a `ZenithPluginSignatureInvalid`. Cuando la firma de un plugin no verifica, el
-  arranque se aborta (`[SecOps H-05] ABORT`) y el proceso nunca sirve `/metrics`, así que un contador de fallos no se
+  arranque se aborta (`[PluginLoader] Plugin '<nombre>' failed: [SecOps] Plugin signature verification FAILED …`) y el proceso nunca sirve `/metrics`, así que un contador de fallos no se
   podía raspar. Lo que se ve es un pod que no arranca, y eso es lo que vigila la alerta. La descripción indica qué
   línea buscar en el log.
 - **`ZenithHpaAtMax`** usaba una etiqueta `deployment` que kube-state-metrics no pone. Ahora usa

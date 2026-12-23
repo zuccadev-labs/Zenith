@@ -44,7 +44,7 @@ El binario de `zen compile` arranca en modo producción. Fuera de él, lo activa
 | Límites de peticiones        | En memoria (`rateLimit.store: "memory"`)               | En MongoDB (`"mongo"`)                              |
 | Fan-out de LiveQuery         | Local (`liveQuery.fanout: "local"`)                    | MongoDB (`"mongo"`)                                 |
 | `trustedProxies` vacío       | Nada                                                   | Aviso al arrancar                                   |
-| Master key por HTTP          | Encendida, solo desde la máquina                       | Encendida, con un aviso al arrancar                 |
+| Master key por HTTP          | Encendida, solo desde la máquina                       | Apagada salvo `ZENITH_MASTER_KEY_HTTP=on`           |
 
 Cambiar `cloud/` o un plugin exige compilar otra vez: el binario no lee la carpeta `plugins/` que tenga al lado.
 

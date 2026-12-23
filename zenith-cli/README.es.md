@@ -32,12 +32,16 @@ arrancar. `plugins.lock.json` (`zen plugins-lock`) es obligatorio solo si la car
 | Operaciones   | `deploy [--target local\|docker\|k8s] [--dry-run]` | Compila `./zenith-server` y después construye una imagen o escribe un manifiesto. No despliega nada (ver abajo)      |
 |               | `logs`, `migrate`                                  | El búfer de log del servidor (`/zen/logs`) y las migraciones de `migrations/` (`/zen/migrations`), con la master key |
 |               | `generate docs\|openapi\|schema\|sdk`              | OpenAPI 3.1 a partir de las rutas que monta el proyecto, y lo que sale de ella                                       |
+|               | `parse import --from <uri> [--to] [--dry-run]`     | Copia los datos de un Parse Server a Zenith (`--classes`, `--merge`)                                                 |
 | Plugins       | `plugin keygen\|sign\|verify\|trust\|revoke\|list` | Firma de plugins con Ed25519                                                                                         |
 |               | `plugins-lock [dir]`                               | `plugins.lock.json` (SHA-256 de cada plugin)                                                                         |
 | Integraciones | `webhook`, `email`, `calendar`, `automation`       | Sus APIs HTTP                                                                                                        |
 | Seguridad     | `api-keys list\|create\|revoke\|rotate`            | Las API keys de la app (`/zen/api-keys`)                                                                             |
+|               | `fields status\|encrypt\|reencrypt\|rotate\|…`     | Campos sensibles cifrados (`fieldEncryption`)                                                                        |
 |               | `agent list\|get\|run\|chat`                       | Agentes del backend                                                                                                  |
 |               | `mtls-gen-dev [--out] [--cn] [--days]`             | CA y certificados mTLS de desarrollo (necesita `openssl`)                                                            |
+| Micro-apps    | `tenants list\|create\|suspend\|activate\|…`       | Los clientes del servidor (`multiTenant`)                                                                            |
+|               | `licenses apps\|list\|grant\|set\|usage`           | Licencias de micro-apps y consumo (`licenses`, `metering`)                                                           |
 
 `zen --help` imprime la misma tabla a partir del registro de comandos (cada comando es un trait de barrits);
 `zen --version` imprime la versión del CLI. Instalado con `-n zenith jsr:@zuccadev-labs/zenith-cli`, el mismo CLI
