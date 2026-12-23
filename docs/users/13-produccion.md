@@ -197,6 +197,7 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 | `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                         | `maxBodyBytes`, 1 MiB                                                       |
 | `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                  | `hsts`, encendido                                                           |
 | `ZENITH_TENANT_SAFETY_RPS`                     | Peticiones por segundo de un cliente en cada réplica, con cualquier licencia | 300                                                                         |
+| `ZENITH_JOB_STATUS_RETENTION_DAYS`             | Días que se guarda cada `_JobStatus`; `0`, para siempre                      | 30 días                                                                     |
 | `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`                   | Sin Vault                                                                   |
 
 ### Integraciones

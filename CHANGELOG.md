@@ -10,6 +10,11 @@
 
 ### Changed
 
+- `_JobStatus` no longer grows forever: runs older than
+  `ZENITH_JOB_STATUS_RETENTION_DAYS` (default 30, `0` keeps them) are deleted a
+  minute after boot and then hourly, and the class gets indexes on `startedAt` and
+  `{jobName, startedAt}`.
+
 - The default port is 1409 (it was 1337, Parse Server's). `zen dev`, `zen init`'s
   `.env`, the CLI's default server URL, `zen deploy`'s Kubernetes manifest, the
   Dockerfile, the Helm chart and the docs use it. A deployment that sets

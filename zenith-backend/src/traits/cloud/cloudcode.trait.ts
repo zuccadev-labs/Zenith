@@ -27,6 +27,13 @@ import { ensureIndexes } from "../../core/gates.ts";
 import { appOfFunction } from "../../core/micro-apps.ts";
 import { redactParams, scrubText, sensitiveValues } from "../../security/sanitize.ts";
 import { createScheduler, SCHEDULE_CLASS } from "./scheduler.ts";
+import {
+  JOB_STATUS_FIRST_PURGE_MS,
+  JOB_STATUS_INDEXES,
+  JOB_STATUS_PURGE_EVERY_MS,
+  jobStatusRetentionDays,
+  purgeJobStatus,
+} from "./job-status-retention.ts";
 import { CUSTOM_ROUTES_CAPABILITY } from "../../core/route-collection.ts";
 import { denied } from "../../core/router.ts";
 import { functionScope } from "../../security/api-keys/scopes.ts";
@@ -210,6 +217,7 @@ export const CloudCodeTrait = createTraitDescriptor({
     const SCHEDULE_TICK_MS = 15_000;
     let appId: string | undefined;
     let scheduleTimer: ReturnType<typeof setInterval> | null = null;
+    let purgeTimers: Array<ReturnType<typeof setTimeout>> = [];
     const db = () => deps.traits?.["db"];
     const scheduler = createScheduler({
       db,
@@ -460,11 +468,29 @@ export const CloudCodeTrait = createTraitDescriptor({
 
       /**
        * Every `SCHEDULE_TICK_MS` (15 s), the schedules that are due, one instance per tick. Without schedules it
-       * reads nothing. Also the unique index on `_JobSchedule.name`.
+       * reads nothing. Also the unique index on `_JobSchedule.name`, the `_JobStatus` indexes and its retention
+       * (job-status-retention.ts): a pass a minute after boot, then every hour.
        */
       startBackground: async () => {
         if (scheduleTimer !== null) return;
-        await ensureIndexes(db(), "cloud", [[SCHEDULE_CLASS, { name: 1 }, { unique: true }]]);
+        await ensureIndexes(db(), "cloud", [
+          [SCHEDULE_CLASS, { name: 1 }, { unique: true }],
+          ...JOB_STATUS_INDEXES,
+        ]);
+        const days = jobStatusRetentionDays();
+        if (days !== null) {
+          const purge = () =>
+            void purgeJobStatus(db(), days).then((n) => {
+              if (n) console.info(`[cloud] _JobStatus: ${n} runs older than ${days} days deleted`);
+            }).catch((e) =>
+              console.warn(`[cloud] _JobStatus retention: ${(e as Error)?.message ?? e}`)
+            );
+          purgeTimers = [
+            setTimeout(purge, JOB_STATUS_FIRST_PURGE_MS),
+            setInterval(purge, JOB_STATUS_PURGE_EVERY_MS),
+          ];
+          for (const t of purgeTimers) Deno.unrefTimer(t);
+        }
         // Not awaited: each schedule runs on its own and one still running is skipped (scheduler.ts).
         scheduleTimer = setInterval(() => {
           if (!_cloudCodeRegistry.listSchedules().length) return;
@@ -477,6 +503,8 @@ export const CloudCodeTrait = createTraitDescriptor({
       stopBackground: () => {
         if (scheduleTimer !== null) clearInterval(scheduleTimer);
         scheduleTimer = null;
+        for (const t of purgeTimers) clearTimeout(t);
+        purgeTimers = [];
       },
 
       /** A function and its validator, local or global (mcp reads the tool declarations). */
