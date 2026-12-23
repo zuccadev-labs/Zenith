@@ -97,8 +97,8 @@ await todo.save();
 Puedes mandar el ACL con `read` y `write`, como en Parse, o con las claves cortas `r` y `w`. Se guarda con las
 cortas y las respuestas lo devuelven con `read` y `write`. Un ACL mal formado (una entrada que no es `*`, un id,
 `role:<nombre>` o `tenant:<id>`, o un permiso que no es booleano) responde 400 con el código 123. El ACL acepta
-nombres de rol con espacios, como Parse (`role:Content Editors`), pero hoy un rol de `_Role` cuyo nombre lleva espacios
-no se resuelve para sus miembros: nombra los roles con letras, dígitos, `_` y `-`. `Zen.DB` lee el ACL como Parse Server: solo
+nombres de rol con espacios, como Parse (`role:Content Editors`), y un rol de `_Role` con ese nombre vale para sus
+miembros. `Zen.DB` lee el ACL como Parse Server: solo
 rechaza (123) lo que Parse rechaza o no se puede guardar (algo que no es un objeto, `*unresolved`, una clave vacía,
 que empieza por `$` o lleva un `.`), y un permiso que no es `true` no concede nada.
 
