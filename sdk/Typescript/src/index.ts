@@ -7,6 +7,7 @@ export {
   ZenithReauthRequiredError,
   ZenithDeviceKeyExpiredError,
   ZenithDeviceFlowError,
+  ZenithCloudFunctionMissingError,
 } from "./core/ZenithError.js";
 export type { ZenithDeviceFlowErrorKind } from "./core/ZenithError.js";
 export type { ZenithSessionChange, ZenithSessionListener } from "./core/Zenith.js";
@@ -39,6 +40,51 @@ export { ZenithFile, ZenithAPIKey } from "./objects/ZenithFile.js";
 export { ZenithAppConfig } from "./objects/ZenithAppConfig.js";
 export { ZenithTenantInvitations } from "./account/ZenithTenantInvitations.js";
 export type { ZenithTenantInvitation } from "./account/ZenithTenantInvitations.js";
+
+export { ZenithBatch } from "./objects/ZenithBatch.js";
+export type { ZenithBatchRequest, ZenithBatchResult } from "./objects/ZenithBatch.js";
+export { ZenithInstallation } from "./objects/ZenithInstallation.js";
+export type { ZenithInstallationFields, ZenithInstallationObject } from "./objects/ZenithInstallation.js";
+export { ZenithJobs } from "./objects/ZenithJobs.js";
+export type { ZenithJobStatus } from "./objects/ZenithJobs.js";
+export { ZenithTenantAdmin } from "./account/ZenithTenantAdmin.js";
+export type {
+  ZenithTenantMember,
+  ZenithTenantPendingInvitation,
+  ZenithTenantKey,
+  ZenithLicense,
+  ZenithUsage,
+} from "./account/ZenithTenantAdmin.js";
+export type { SendOptions } from "./rest/RESTController.js";
+
+// ─── Search, GraphQL, workspaces, views, collaboration, blog and forum, agents ─
+export { ZenithSearch } from "./features/ZenithSearch.js";
+export type { ZenithSearchFilter, ZenithSearchCondition, ZenithSearchHit } from "./features/ZenithSearch.js";
+export { ZenithGraphQL } from "./features/ZenithGraphQL.js";
+export type { ZenithGraphQLError } from "./features/ZenithGraphQL.js";
+export { ZenithWorkspaces } from "./features/ZenithWorkspaces.js";
+export type { ZenithWorkspaceRole, ZenithWorkspaceMember, ZenithWorkspaceInvitation } from "./features/ZenithWorkspaces.js";
+export { ZenithViews } from "./features/ZenithViews.js";
+export type { ZenithView, ZenithViewInput } from "./features/ZenithViews.js";
+export { ZenithCollaboration } from "./features/ZenithCollaboration.js";
+export type {
+  ZenithComment,
+  ZenithNote,
+  ZenithAttachment,
+  ZenithTask,
+  ZenithTaskInput,
+  ZenithTaskStatus,
+} from "./features/ZenithCollaboration.js";
+export { ZenithBlog, ZenithForum } from "./features/ZenithBlogForum.js";
+export type {
+  ZenithBlogPost,
+  ZenithBlogPostInput,
+  ZenithForumCategory,
+  ZenithForumThread,
+  ZenithForumReply,
+} from "./features/ZenithBlogForum.js";
+export { ZenithAgents } from "./features/ZenithAgents.js";
+export type { ZenithAgentMessage, ZenithAgentReply } from "./features/ZenithAgents.js";
 
 // ─── Device flow (RFC 8628) and cookie sessions ──────────────────────────────
 export {

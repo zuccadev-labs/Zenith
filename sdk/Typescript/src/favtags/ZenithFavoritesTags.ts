@@ -8,78 +8,62 @@ export interface ZenithFavorite  { objectId: string; user: any; targetClassName:
 export interface ZenithTag       { objectId: string; name: string; color: string; icon?: string; description?: string; workspaceId?: string; createdAt: string; }
 export interface ZenithTagAssign { objectId: string; tag: any; targetClassName: string; targetId: string; assignedBy?: any; createdAt: string; }
 
+const enc = encodeURIComponent;
+
 export class ZenithFavoritesTags {
-  private readonly h: () => Record<string, string>;
-
-  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
-  // can be built before initialize() and keeps working after a login or logout.
-  constructor(private readonly z: typeof Zenith) {
-    this.h = () => RESTController.headers();
-  }
-
-  private get base(): string {
-    return this.z.getConfig().serverURL;
-  }
+  // Every call goes through RESTController.send: the server's refusal is a ZenithError, a 209 ends the session and a
+  // cookie session renews first.
+  constructor(_z?: typeof Zenith) {}
 
   // ── Favorites ──────────────────────────────────────────────────────────────
 
   async listFavorites(): Promise<{ results: ZenithFavorite[] }> {
-    return (await fetch(`${this.base}/zen/favorites`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/favorites");
   }
 
   /** Toggle: agrega si no existe, quita si existe */
   async toggleFavorite(targetClassName: string, targetId: string): Promise<{ added: boolean; favorite?: ZenithFavorite }> {
-    return (await fetch(`${this.base}/zen/favorites/toggle`, {
-      method: "POST", headers: this.h(),
-      body: JSON.stringify({ targetClassName, targetId }),
-    })).json();
+    return await RESTController.send("POST", "/zen/favorites/toggle", { body: { targetClassName, targetId } });
   }
 
   /** Drag & drop — enviar array de objectIds en el nuevo orden */
   async reorderFavorites(ids: string[]): Promise<{ success: boolean }> {
-    return (await fetch(`${this.base}/zen/favorites/reorder`, {
-      method: "PUT", headers: this.h(), body: JSON.stringify({ ids }),
-    })).json();
+    return await RESTController.send("PUT", "/zen/favorites/reorder", { body: { ids } });
   }
 
   // ── Tags CRUD ──────────────────────────────────────────────────────────────
 
   async listTags(workspaceId?: string): Promise<{ results: ZenithTag[] }> {
-    const q = workspaceId ? `?workspaceId=${workspaceId}` : "";
-    return (await fetch(`${this.base}/zen/tags${q}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/tags", { query: { workspaceId } });
   }
 
   async createTag(data: { name: string; color?: string; icon?: string; description?: string; workspaceId?: string }): Promise<ZenithTag> {
-    return (await fetch(`${this.base}/zen/tags`, { method: "POST", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("POST", "/zen/tags", { body: data });
   }
 
   async updateTag(objectId: string, data: Partial<ZenithTag>): Promise<ZenithTag> {
-    return (await fetch(`${this.base}/zen/tags/${objectId}`, { method: "PUT", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("PUT", `/zen/tags/${enc(objectId)}`, { body: data });
   }
 
   async deleteTag(objectId: string): Promise<{ success: boolean; removedAssignments: number }> {
-    return (await fetch(`${this.base}/zen/tags/${objectId}`, { method: "DELETE", headers: this.h() })).json();
+    return await RESTController.send("DELETE", `/zen/tags/${enc(objectId)}`);
   }
 
   // ── Tag Assignments ────────────────────────────────────────────────────────
 
   async assignTag(tagId: string, targetClassName: string, targetId: string): Promise<ZenithTagAssign> {
-    return (await fetch(`${this.base}/zen/tags/${tagId}/assign`, {
-      method: "POST", headers: this.h(), body: JSON.stringify({ targetClassName, targetId }),
-    })).json();
+    return await RESTController.send("POST", `/zen/tags/${enc(tagId)}/assign`, { body: { targetClassName, targetId } });
   }
 
   async unassignTag(tagId: string, targetClassName: string, targetId: string): Promise<{ success: boolean }> {
-    return (await fetch(`${this.base}/zen/tags/${tagId}/unassign`, {
-      method: "POST", headers: this.h(), body: JSON.stringify({ targetClassName, targetId }),
-    })).json();
+    return await RESTController.send("POST", `/zen/tags/${enc(tagId)}/unassign`, { body: { targetClassName, targetId } });
   }
 
   async getTagsForRecord(targetClassName: string, targetId: string): Promise<{ results: ZenithTag[] }> {
-    return (await fetch(`${this.base}/zen/tags/record/${targetClassName}/${targetId}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/tags/record/${enc(targetClassName)}/${enc(targetId)}`);
   }
 
   async getRecordsByTag(tagId: string): Promise<{ results: ZenithTagAssign[] }> {
-    return (await fetch(`${this.base}/zen/tags/${tagId}/records`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/tags/${enc(tagId)}/records`);
   }
 }

@@ -2,79 +2,67 @@
  * ZenithEmail — SDK client for /zen/email
  * Channel management + threads + send
  */
-import type { Zenith } from "../core/Zenith.ts";
+import { Zenith } from "../core/Zenith.js";
 import { RESTController } from "../rest/RESTController.js";
 
 export interface EmailChannel  { objectId: string; name: string; email: string; provider: string; status: string; syncInterval: number; lastSyncAt?: string; }
 export interface MessageThread { objectId: string; subject: string; channelId: string; targetClassName: string; targetId: string; participants: string[]; messageCount: number; status: string; isRead: boolean; lastMessageAt: string; assignedTo?: any; }
 export interface EmailMessage  { objectId: string; threadId: string; from: string; to: string[]; subject: string; bodyText: string; bodyHtml?: string; direction: "inbound" | "outbound"; sentAt: string; isRead: boolean; attachments: any[]; }
 
+const enc = encodeURIComponent;
+
 export class ZenithEmail {
-  private readonly h: () => Record<string, string>;
-
-  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
-  // can be built before initialize() and keeps working after a login or logout.
-  constructor(private readonly z: typeof Zenith) {
-    this.h = () => RESTController.headers();
-  }
-
-  private get base(): string {
-    return this.z.getConfig().serverURL;
-  }
+  // Every call goes through RESTController.send: the server's refusal is a ZenithError, a 209 ends the session and a
+  // cookie session renews first.
+  constructor(_z?: typeof Zenith) {}
 
   // ── Channels ───────────────────────────────────────────────────────────────
   async listChannels(): Promise<{ results: EmailChannel[] }> {
-    return (await fetch(`${this.base}/zen/email/channels`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/email/channels");
   }
 
   async createChannel(data: { name: string; email: string; provider: "imap" | "gmail" | "outlook" | "sendgrid" | "ses" | "mailgun"; imapHost?: string; imapPort?: number; smtpHost?: string; smtpPort?: number; syncInterval?: number }): Promise<EmailChannel> {
-    return (await fetch(`${this.base}/zen/email/channels`, { method: "POST", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("POST", "/zen/email/channels", { body: data });
   }
 
   async updateChannel(objectId: string, data: Partial<EmailChannel>): Promise<EmailChannel> {
-    return (await fetch(`${this.base}/zen/email/channels/${objectId}`, { method: "PUT", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("PUT", `/zen/email/channels/${enc(objectId)}`, { body: data });
   }
 
   async deleteChannel(objectId: string): Promise<void> {
-    await fetch(`${this.base}/zen/email/channels/${objectId}`, { method: "DELETE", headers: this.h() });
+    await RESTController.send("DELETE", `/zen/email/channels/${enc(objectId)}`);
   }
 
   /** Forzar sync inmediato de un canal */
   async sync(channelId: string): Promise<{ synced: number; threads: number }> {
-    return (await fetch(`${this.base}/zen/email/channels/${channelId}/sync`, { method: "POST", headers: this.h() })).json();
+    return await RESTController.send("POST", `/zen/email/channels/${enc(channelId)}/sync`);
   }
 
   // ── Threads ────────────────────────────────────────────────────────────────
   async listThreads(opts?: { channelId?: string; targetClassName?: string; targetId?: string; status?: string; limit?: number; skip?: number }): Promise<{ results: MessageThread[]; total: number }> {
-    const q = new URLSearchParams(Object.entries(opts ?? {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-    return (await fetch(`${this.base}/zen/email/threads?${q}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/email/threads", { query: opts });
   }
 
   async getThread(objectId: string): Promise<MessageThread> {
-    return (await fetch(`${this.base}/zen/email/threads/${objectId}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/email/threads/${enc(objectId)}`);
   }
 
   async closeThread(objectId: string): Promise<MessageThread> {
-    return (await fetch(`${this.base}/zen/email/threads/${objectId}/close`, { method: "POST", headers: this.h() })).json();
+    return await RESTController.send("POST", `/zen/email/threads/${enc(objectId)}/close`);
   }
 
   async assignThread(objectId: string, userId: string): Promise<MessageThread> {
-    return (await fetch(`${this.base}/zen/email/threads/${objectId}/assign`, {
-      method: "POST", headers: this.h(), body: JSON.stringify({ userId }),
-    })).json();
+    return await RESTController.send("POST", `/zen/email/threads/${enc(objectId)}/assign`, { body: { userId } });
   }
 
   // ── Messages ───────────────────────────────────────────────────────────────
   async listMessages(threadId: string, opts?: { limit?: number; skip?: number }): Promise<{ results: EmailMessage[]; total: number }> {
-    const q = new URLSearchParams(Object.entries(opts ?? {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-    return (await fetch(`${this.base}/zen/email/threads/${threadId}/messages?${q}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/email/threads/${enc(threadId)}/messages`, { query: opts });
   }
 
   /** Enviar email outbound */
   async send(data: { channelId: string; to: string[]; subject: string; body: string; html?: string; threadId?: string }): Promise<EmailMessage> {
-    return (await fetch(`${this.base}/zen/email/send`, {
-      method: "POST", headers: this.h(), body: JSON.stringify(data),
-    })).json();
+    return await RESTController.send("POST", "/zen/email/send", { body: data });
   }
 }
 
@@ -87,87 +75,71 @@ export interface CalendarEvent   { objectId: string; channelId: string; external
 export interface CalendarSlot    { objectId: string; channelId: string; startAt: string; endAt: string; duration: number; title: string; isBooked: boolean; bookedBy?: string; }
 
 export class ZenithCalendar {
-  private readonly h: () => Record<string, string>;
-
-  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
-  // can be built before initialize() and keeps working after a login or logout.
-  constructor(private readonly z: typeof Zenith) {
-    this.h = () => RESTController.headers();
-  }
-
-  private get base(): string {
-    return this.z.getConfig().serverURL;
-  }
+  // Every call goes through RESTController.send (see ZenithEmail).
+  constructor(_z?: typeof Zenith) {}
 
   // ── Channels ───────────────────────────────────────────────────────────────
   async listChannels(): Promise<{ results: CalendarChannel[] }> {
-    return (await fetch(`${this.base}/zen/calendar/channels`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/calendar/channels");
   }
 
   async createChannel(data: { name: string; email: string; provider: "google" | "outlook" | "caldav" | "ical"; timezone?: string; syncInterval?: number }): Promise<CalendarChannel> {
-    return (await fetch(`${this.base}/zen/calendar/channels`, { method: "POST", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("POST", "/zen/calendar/channels", { body: data });
   }
 
   async deleteChannel(objectId: string): Promise<void> {
-    await fetch(`${this.base}/zen/calendar/channels/${objectId}`, { method: "DELETE", headers: this.h() });
+    await RESTController.send("DELETE", `/zen/calendar/channels/${enc(objectId)}`);
   }
 
   async sync(channelId: string): Promise<{ synced: number; created: number; updated: number }> {
-    return (await fetch(`${this.base}/zen/calendar/channels/${channelId}/sync`, { method: "POST", headers: this.h() })).json();
+    return await RESTController.send("POST", `/zen/calendar/channels/${enc(channelId)}/sync`);
   }
 
   // ── Events ─────────────────────────────────────────────────────────────────
   async listEvents(opts?: { channelId?: string; from?: string; to?: string; targetId?: string; status?: string; limit?: number }): Promise<{ results: CalendarEvent[]; total: number }> {
-    const q = new URLSearchParams(Object.entries(opts ?? {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
-    return (await fetch(`${this.base}/zen/calendar/events?${q}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", "/zen/calendar/events", { query: opts });
   }
 
   async getEvent(objectId: string): Promise<CalendarEvent> {
-    return (await fetch(`${this.base}/zen/calendar/events/${objectId}`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/calendar/events/${enc(objectId)}`);
   }
 
   async createEvent(data: { channelId: string; title: string; startAt: string; endAt: string; description?: string; location?: string; attendees?: any[]; isAllDay?: boolean; recurrence?: string }): Promise<CalendarEvent> {
-    return (await fetch(`${this.base}/zen/calendar/events`, { method: "POST", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("POST", "/zen/calendar/events", { body: data });
   }
 
   async updateEvent(objectId: string, data: Partial<CalendarEvent>): Promise<CalendarEvent> {
-    return (await fetch(`${this.base}/zen/calendar/events/${objectId}`, { method: "PUT", headers: this.h(), body: JSON.stringify(data) })).json();
+    return await RESTController.send("PUT", `/zen/calendar/events/${enc(objectId)}`, { body: data });
   }
 
   async cancelEvent(objectId: string): Promise<{ success: boolean }> {
-    return (await fetch(`${this.base}/zen/calendar/events/${objectId}`, { method: "DELETE", headers: this.h() })).json();
+    return await RESTController.send("DELETE", `/zen/calendar/events/${enc(objectId)}`);
   }
 
   async checkConflicts(channelId: string, startAt: string, endAt: string): Promise<{ hasConflicts: boolean; conflicts: CalendarEvent[] }> {
-    return (await fetch(`${this.base}/zen/calendar/conflicts`, {
-      method: "POST", headers: this.h(), body: JSON.stringify({ channelId, startAt, endAt }),
-    })).json();
+    return await RESTController.send("POST", "/zen/calendar/conflicts", { body: { channelId, startAt, endAt } });
   }
 
   // ── Slots / Booking ────────────────────────────────────────────────────────
   async listSlots(channelId: string): Promise<{ results: CalendarSlot[] }> {
-    return (await fetch(`${this.base}/zen/calendar/channels/${channelId}/slots`, { headers: this.h() })).json();
+    return await RESTController.send("GET", `/zen/calendar/channels/${enc(channelId)}/slots`);
   }
 
   async createSlot(channelId: string, data: { startAt: string; endAt: string; title?: string; duration?: number; bufferMins?: number }): Promise<CalendarSlot> {
-    return (await fetch(`${this.base}/zen/calendar/channels/${channelId}/slots`, {
-      method: "POST", headers: this.h(), body: JSON.stringify(data),
-    })).json();
+    return await RESTController.send("POST", `/zen/calendar/channels/${enc(channelId)}/slots`, { body: data });
   }
 
   async bookSlot(objectId: string, email: string, name?: string): Promise<{ slot: CalendarSlot; event: CalendarEvent }> {
-    return (await fetch(`${this.base}/zen/calendar/slots/${objectId}/book`, {
-      method: "POST", headers: this.h(), body: JSON.stringify({ email, name }),
-    })).json();
+    return await RESTController.send("POST", `/zen/calendar/slots/${enc(objectId)}/book`, { body: { email, name } });
   }
 
   // ── iCal feeds ────────────────────────────────────────────────────────────
   /** URL del feed iCal (.ics) para un record CRM — para suscribir en Google Calendar */
   icsUrlForRecord(targetClassName: string, targetId: string): string {
-    return `${this.base}/zen/calendar/ics/record/${targetClassName}/${targetId}`;
+    return `${Zenith.getConfig().serverURL}/zen/calendar/ics/record/${enc(targetClassName)}/${enc(targetId)}`;
   }
 
   icsUrlForChannel(channelId: string): string {
-    return `${this.base}/zen/calendar/ics/channel/${channelId}`;
+    return `${Zenith.getConfig().serverURL}/zen/calendar/ics/channel/${enc(channelId)}`;
   }
 }

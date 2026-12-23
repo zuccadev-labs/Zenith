@@ -19,55 +19,38 @@ export interface ZenithNotification {
 }
 
 export class ZenithNotifications {
-  private readonly headers: () => Record<string, string>;
-
-  // The server URL and auth headers come from Zenith.initialize(), read at call time: the client
-  // can be built before initialize() and keeps working after a login or logout.
-  constructor(private readonly zenith: typeof Zenith) {
-    this.headers = () => RESTController.headers();
-  }
-
-  private get base(): string {
-    return this.zenith.getConfig().serverURL;
-  }
+  // Every call goes through RESTController.send: the server's refusal is a ZenithError, a 209 ends the session and a
+  // cookie session renews first. The server URL and headers are read at call time, so the client can be built before
+  // Zenith.initialize() and keeps working after a login or logout.
+  constructor(_zenith?: typeof Zenith) {}
 
   /** Listar todas las notificaciones del usuario */
   async list(opts?: { limit?: number; skip?: number; unreadOnly?: boolean }): Promise<{ results: ZenithNotification[]; unreadCount: number }> {
-    const q = new URLSearchParams();
-    if (opts?.limit)      q.set("limit", String(opts.limit));
-    if (opts?.skip)       q.set("skip",  String(opts.skip));
-    if (opts?.unreadOnly) q.set("unreadOnly", "true");
-    const res = await fetch(`${this.base}/zen/notifications?${q}`, { headers: this.headers() });
-    return res.json();
+    return await RESTController.send("GET", "/zen/notifications", {
+      query: { limit: opts?.limit || undefined, skip: opts?.skip || undefined, unreadOnly: opts?.unreadOnly ? "true" : undefined },
+    });
   }
 
   /** Marcar una notificación como leída */
   async markRead(objectId: string): Promise<ZenithNotification> {
     // The engine declares this route as PUT (notifications.trait.ts); POST answered 404.
-    const res = await fetch(`${this.base}/zen/notifications/${objectId}/read`, {
-      method: "PUT", headers: this.headers(),
-    });
-    return res.json();
+    return await RESTController.send("PUT", `/zen/notifications/${encodeURIComponent(objectId)}/read`);
   }
 
   /** Marcar todas como leídas */
   async markAllRead(): Promise<{ updated: number }> {
-    const res = await fetch(`${this.base}/zen/notifications/read-all`, {
-      method: "POST", headers: this.headers(),
-    });
-    return res.json();
+    return await RESTController.send("POST", "/zen/notifications/read-all");
   }
 
   /** Eliminar notificación */
   async delete(objectId: string): Promise<void> {
-    await fetch(`${this.base}/zen/notifications/${objectId}`, {
-      method: "DELETE", headers: this.headers(),
-    });
+    await RESTController.send("DELETE", `/zen/notifications/${encodeURIComponent(objectId)}`);
   }
 
   /**
    * Suscribirse a notificaciones en tiempo real vía SSE.
    * @param onNotification Callback que se llama con cada notificación.
+   * @param onError Llamado si la conexión no se abre o se corta (un `ZenithError` si el servidor la rechazó).
    * @returns AbortController para cancelar la suscripción.
    *
    * @example
@@ -75,12 +58,13 @@ export class ZenithNotifications {
    * // Cuando quieras desconectar:
    * ctl.abort();
    */
-  subscribe(onNotification: (n: ZenithNotification) => void): AbortController {
+  subscribe(onNotification: (n: ZenithNotification) => void, onError?: (e: unknown) => void): AbortController {
     const ctl = new AbortController();
     (async () => {
-      const res = await fetch(`${this.base}/zen/notifications/stream`, {
-        headers: { ...this.headers(), accept: "text/event-stream" },
+      const res: Response = await RESTController.send("GET", "/zen/notifications/stream", {
+        headers: { accept: "text/event-stream" },
         signal: ctl.signal,
+        as: "response",
       });
       if (!res.body) return;
       const reader = res.body.getReader();
@@ -101,7 +85,9 @@ export class ZenithNotifications {
           } catch { /* ignore parse errors */ }
         }
       }
-    })().catch(() => {});
+    })().catch((e) => {
+      if (!ctl.signal.aborted) onError?.(e);
+    });
     return ctl;
   }
 }

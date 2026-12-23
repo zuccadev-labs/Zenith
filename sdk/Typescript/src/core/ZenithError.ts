@@ -177,6 +177,22 @@ export class ZenithDeviceFlowError extends ZenithError {
 }
 
 /**
+ * The Cloud Code function called does not exist on this server (code 141, `Invalid function`). Its `code` stays 141, as
+ * Parse sends it; `functionName` says which one. `Zenith.AI.prompt` and `Zenith.Web3.call` throw it when the app has
+ * not defined the functions they call (`ai_prompt`, `web3_call`).
+ */
+export class ZenithCloudFunctionMissingError extends ZenithError {
+  public readonly functionName: string | undefined;
+
+  constructor(message: string, functionName?: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.SCRIPT_FAILED, message, data);
+    this.name = 'ZenithCloudFunctionMissingError';
+    this.functionName = functionName;
+    Object.setPrototypeOf(this, ZenithCloudFunctionMissingError.prototype);
+  }
+}
+
+/**
  * The typed error for a server refusal: {@link ZenithReauthRequiredError} and {@link ZenithDeviceKeyExpiredError}
  * where the answer says so, a plain {@link ZenithError} otherwise.
  */
@@ -186,6 +202,9 @@ export function errorFromAnswer(code: number, message: string, data?: Record<str
   }
   if (code === ZenithErrorCode.UNAUTHORIZED && data?.reason === "device_key_expired") {
     return new ZenithDeviceKeyExpiredError(message, data);
+  }
+  if (code === ZenithErrorCode.SCRIPT_FAILED && /^Invalid function\b/.test(message)) {
+    return new ZenithCloudFunctionMissingError(message, /"([^"]+)"/.exec(message)?.[1], data);
   }
   return new ZenithError(code, message, data);
 }

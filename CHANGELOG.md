@@ -17,6 +17,24 @@
   `README.es.md`, and `README.es.md`'s links. The plugin-signature alert's text
   quotes the log line the loader really writes.
 
+- SDK: every module client (notifications, favorites and tags, email,
+  calendar, automations, CSV, file upload) now goes through the shared REST
+  layer: a refusal throws a `ZenithError` with the server's code instead of
+  returning the error body, a 209 ends the session, and a cookie session renews
+  first. Ids in paths are URL-encoded. `ZenithNotifications.subscribe()` takes
+  an `onError` callback.
+- SDK: `ZenithAPIKey` no longer requires the master key: without one it uses the
+  client's own credentials (a `keys:manage` API key via `{ apiKey }` or
+  `Zenith.useDeviceKey()`); every method takes per-call request options.
+- SDK: `Zenith.AI.prompt()` and `Zenith.Web3.call()` are documented as calling
+  the app's own Cloud functions (`ai_prompt`, `web3_call`) and throw
+  `ZenithCloudFunctionMissingError` when the app lacks them; any "Invalid
+  function" 141 is that typed error (its `code` stays 141).
+
+- SDK (security): `CookieStorageAdapter` is deprecated in favour of
+  `persist: "cookie"`; it now writes session cookies (`Secure`,
+  `SameSite=Strict`, no one-year `max-age`), drops the old year-long cookie, and
+  warns once.
 - SDK (security): `Zenith.initialize()` refuses a master key in a browser page
   (code 119), and `ZenithProvider` no longer takes a `masterKey` prop: it would
   ship in the bundle, and the server only accepts it from loopback. A media room
@@ -119,6 +137,18 @@
   code is loaded only in this mode.
 - SDK: `ZenithAppConfig.get()` (`GET /config`) and `ZenithTenantInvitations`
   (`list`, `accept`, `decline` on `/zen/tenant-invitations`).
+- SDK: clients for the remaining user and public routes. `ZenithBatch.run()`
+  (`/batch`, up to 50 operations), `ZenithInstallation` (a stable installation
+  id sent as `Zen-Installation-Id`; save, get, update), `ZenithFile.signedUrl()`
+  and `ZenithFile.setACL()`, `ZenithJobs` (`run`, reading the job status id from
+  the body or the header; `status` on `_JobStatus`), `ZenithSearch` (`search`,
+  `suggest`), `ZenithGraphQL` (`execute`, `query`), `ZenithWorkspaces`,
+  `ZenithViews` (with `timeline`), `ZenithCollaboration` (comments, notes,
+  multipart attachments, tasks), `ZenithBlog`, `ZenithForum`, `ZenithAgents`,
+  and `ZenithTenantAdmin` (members, invitations and keys of `/t/:tenantId` with a
+  `tenant:admin` key; `licenses()`; `usage()` on `/metering/usage`).
+- SDK: `RESTController.send()` (query, JSON or raw body, text or `Response`
+  answers) and a per-call `apiKey` request option.
 
 ### Added
 

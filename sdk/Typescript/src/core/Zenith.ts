@@ -2,38 +2,58 @@ import type { ZenithConfig, ZenithContext } from "../types/ZenithConfig.js";
 import { ZenithStorage, type ZenithPersistence } from "./StorageController.js";
 import { ZenithCloud } from "../objects/ZenithCloud.js";
 import { ZenithFile } from "../objects/ZenithFile.js";
-import { ZenithError, ZenithErrorCode } from "./ZenithError.js";
+import { ZenithCloudFunctionMissingError, ZenithError, ZenithErrorCode } from "./ZenithError.js";
 import type { CookieSession } from "../auth/cookieSession.js";
 
 /**
+ * Calls a Cloud Code function of the app's own, and explains its absence: the server has no such function built in.
+ */
+async function appFunction(name: string, params: Record<string, unknown>, what: string): Promise<any> {
+  try {
+    return await ZenithCloud.run(name, params);
+  } catch (e) {
+    if (e instanceof ZenithCloudFunctionMissingError) {
+      throw new ZenithCloudFunctionMissingError(
+        `${what} calls the Cloud Code function "${name}", which this app does not define. ` +
+          `Define it with Zen.Cloud.define("${name}", …) (the server's ai and web3 pieces are master-only).`,
+        name,
+      );
+    }
+    throw e;
+  }
+}
+
+/**
  * @class ZenithAIWrapper
- * Wrapper for enterprise AI orchestration in the Zenith backend.
+ * Calls the app's own Cloud Code function `ai_prompt` (`{agentId, input}` → `{response}`). Zenith has none built in:
+ * its `ai` piece (`/ai/chat`, `/ai/rag`) is master-only, so a client goes through a function the app defines.
  */
 class ZenithAIWrapper {
   /**
-   * Dispatches a prompt to an AI agent configured in the Zenith Cloud.
+   * Runs the app's `ai_prompt` function. Throws `ZenithCloudFunctionMissingError` when the app has not defined it.
    * @param agentId The identifier of the AI agent model to use.
    * @param input The text prompt to process.
    */
   public async prompt(agentId: string, input: string): Promise<string> {
-    const res = await ZenithCloud.run("ai_prompt", { agentId, input });
-    return res.response || res;
+    const res = await appFunction("ai_prompt", { agentId, input }, "Zenith.AI.prompt");
+    return res?.response || res;
   }
 }
 
 /**
  * @class ZenithWeb3Wrapper
- * Wrapper for native Web3 interactions securely brokered by Zenith Cloud.
+ * Calls the app's own Cloud Code function `web3_call` (`{contract, method, args}`). Zenith has none built in: its
+ * `web3` piece (`/web3/*`) is master-only, so a client goes through a function the app defines.
  */
 class ZenithWeb3Wrapper {
   /**
-   * Executes a smart contract read/write via the backend to avoid exposing client RPCs.
+   * Runs the app's `web3_call` function. Throws `ZenithCloudFunctionMissingError` when the app has not defined it.
    * @param contract The contract address.
    * @param method The ABI method to invoke.
    * @param args The arguments for the method.
    */
   public async call(contract: string, method: string, args: any[]): Promise<any> {
-    return await ZenithCloud.run("web3_call", { contract, method, args });
+    return await appFunction("web3_call", { contract, method, args }, "Zenith.Web3.call");
   }
 }
 
