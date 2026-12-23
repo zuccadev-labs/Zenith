@@ -223,6 +223,61 @@ Deno.test("handoff: a code gives a new session for the same user; only hashes ar
   assertEquals((await f.verifySession(token))?.sub, "u1");
 });
 
+Deno.test("handoff: from a cookie session, the new session is tied to it and ends with it", async () => {
+  const { f, h, db, revoked, signIn } = setup();
+  const key = { alg: "mldsa65-ed25519", pub: "pub", kid: "kid" };
+  const origin = await signIn();
+  const grant = await f.bindCookie(origin, key, 300);
+  const redeem = async (token: string) => {
+    const { code, codeVerifier } = await issued(h, token);
+    return (await h.redeem({ code, codeVerifier }, "198.51.100.9")).sessionToken as string;
+  };
+  const child = await redeem(grant.sessionToken);
+  const rows = db.tables["_Session"];
+  const parentRow = rows.find((r) => r.cookieHash);
+  const childRow = rows.find((r) => r.createdWith.action === "handoff");
+  assertEquals(childRow?.parentSession, parentRow?.objectId);
+  assert(childRow!.expiresAt <= parentRow!.expiresAt, "never outlives the cookie session");
+  // A session handed off from the tied one is tied to the same cookie session.
+  const grandchild = await redeem(child);
+  const grandRow = db.tables["_Session"].find((r) =>
+    r.createdWith.action === "handoff" && r.objectId !== childRow!.objectId
+  );
+  assertEquals(grandRow?.parentSession, parentRow?.objectId);
+  assertEquals((await f.verifySession(child))?.sub, "u1");
+  assertEquals((await f.verifySession(grandchild))?.sub, "u1");
+
+  // Logging out of the cookie session ends both, cache included, and revokes their engine-auth tokens.
+  await f.logOutCookie(grant.secret);
+  assertEquals(await f.verifySession(child), null);
+  assertEquals(await f.verifySession(grandchild), null);
+  assertEquals(db.tables["_Session"].length, 0);
+  // engine-auth revoked the cookie session's tokens and both handed-off sessions' tokens.
+  assert(revoked.length >= 3);
+});
+
+Deno.test("handoff: a session tied to a cookie session ends however the parent ended", async () => {
+  const { f, h, db, signIn } = setup();
+  const origin = await signIn();
+  const grant = await f.bindCookie(origin, { alg: "mldsa65-ed25519", pub: "pub", kid: "kid" }, 300);
+  const { code, codeVerifier } = await issued(h, grant.sessionToken);
+  const child = (await h.redeem({ code, codeVerifier }, "198.51.100.9")).sessionToken as string;
+  // The parent's row disappears without the facade (another instance, an operator): the child is checked on use.
+  const parent = db.tables["_Session"].find((r) => r.cookieHash)!;
+  await db.crud.delete("_Session", parent.objectId);
+  assertEquals(await f.verifySession(child), null);
+  assertEquals(db.tables["_Session"].length, 0);
+});
+
+Deno.test("handoff: from a token session, the new session stays independent", async () => {
+  const { h, db, signIn } = setup();
+  const origin = await signIn();
+  const { code, codeVerifier } = await issued(h, origin);
+  await h.redeem({ code, codeVerifier }, "198.51.100.9");
+  const child = db.tables["_Session"].find((r) => r.createdWith.action === "handoff");
+  assertEquals(child?.parentSession, undefined);
+});
+
 Deno.test("handoff: the challenge is mandatory and S256 only", async () => {
   const { h, db, signIn } = setup();
   const origin = await signIn();
