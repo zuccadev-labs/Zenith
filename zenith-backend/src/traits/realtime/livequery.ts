@@ -66,6 +66,7 @@ import {
 import type { ZenithRequestContext } from "../../core/types.ts";
 import { liveQueryWhere, matchesWhere } from "./match.ts";
 import { DATA_SUBSCRIBE_SCOPE, hasScope } from "../../security/api-keys/scopes.ts";
+import { checkProtectedQuery, hideProtectedFields } from "../rest/protected-fields.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { isTenantScoped } from "../../core/cloud-schema.ts";
@@ -251,10 +252,13 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       reconnect,
     });
 
-  /** The class `caller` may subscribe to, with its CLP; throws 119/103 like `/classes`. */
-  const classAllowed = async (className: string, caller: SocketCaller) => {
+  /**
+   * The class `caller` may subscribe to, with its CLP; throws 119/103 like `/classes`. Returns the CLP whose
+   * `protectedFields` apply to the caller (none for the master key).
+   */
+  const classAllowed = async (className: string, caller: SocketCaller): Promise<Doc | null> => {
     clientClassName(className);
-    if (caller.master) return;
+    if (caller.master) return null;
     if (isServerClass(className)) {
       throw fail(
         ZenithErrorCode.OPERATION_FORBIDDEN,
@@ -274,6 +278,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         `Permission denied for action find on class ${className}.`,
       );
     }
+    return (def.clp ?? null) as Doc | null;
   };
 
   const keysOf = (q: Doc): string[] => {
@@ -654,7 +659,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
         throw fail(ZenithErrorCode.INVALID_QUERY, "query must be an object.");
       }
       const className = String((q as Doc).className ?? "");
-      await classAllowed(className, caller);
+      const clp = await classAllowed(className, caller);
       const query: Doc = {
         className,
         where: liveQueryWhere(
@@ -675,6 +680,8 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       const where = liveQueryWhere(
         caller.master ? (query.where as Doc ?? {}) : clientWhere(query.where),
       );
+      // As /classes: no matching on a field the class protects from the caller (events would tell its value).
+      if (clp) checkProtectedQuery(className, clp, caller, where);
       await deps.whereGuard?.(className, where);
       const keys = Array.isArray(query.keys) ? fieldList((query.keys as string[]).join(",")) : [];
       conn.subs.set(id, {
@@ -778,9 +785,12 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
     event: "create" | "enter" | "update" | "leave" | "delete",
     object: Doc,
     original: Doc | undefined,
+    clp: Doc | null = null,
   ) => {
-    let out = project(object, sub.className, sub.keys);
-    let orig = original ? project(original, sub.className, sub.keys) : undefined;
+    // Without the fields the class protects from the subscriber, before `keys` projects (protected-fields.ts).
+    const hide = (o: Doc) => clp ? hideProtectedFields(sub.className, clp, sub.caller, o) : o;
+    let out = project(hide(object), sub.className, sub.keys);
+    let orig = original ? project(hide(original), sub.className, sub.keys) : undefined;
     try {
       const request: Doc = {
         ...hookCaller(sub.caller),
@@ -821,21 +831,23 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
       if (!conn.connected) continue;
       for (const sub of conn.subs.values()) {
         if (sub.className !== className) continue;
+        let clp: Doc | null;
         try {
-          // The CLP may have changed since the subscription.
-          await classAllowed(className, sub.caller);
+          // The CLP may have changed since the subscription, its protectedFields too.
+          clp = await classAllowed(className, sub.caller);
+          if (clp) checkProtectedQuery(className, clp, sub.caller, sub.where);
         } catch {
           continue;
         }
         if (op === "create") {
-          if (sees(sub, object)) await deliver(conn, sub, "create", object, undefined);
+          if (sees(sub, object)) await deliver(conn, sub, "create", object, undefined, clp);
         } else if (op === "delete") {
-          if (sees(sub, object)) await deliver(conn, sub, "delete", object, undefined);
+          if (sees(sub, object)) await deliver(conn, sub, "delete", object, undefined, clp);
         } else {
           const before = sees(sub, original);
           const after = sees(sub, object);
-          if (before && after) await deliver(conn, sub, "update", object, original);
-          else if (after) await deliver(conn, sub, "enter", object, undefined);
+          if (before && after) await deliver(conn, sub, "update", object, original, clp);
+          else if (after) await deliver(conn, sub, "enter", object, undefined, clp);
           else if (before) {
             // Left because it stopped matching: the subscriber still reads it, as in Parse. Left because its ACL no
             // longer lets the subscriber read it: `leave` names it and nothing more. Before, it carried the object
@@ -843,7 +855,7 @@ export function createLiveQueryServer(deps: LiveQueryDeps): LiveQueryServer {
             // An object moved to another customer is not readable either: `leave` names it only.
             const readable = mayRead(sub, object);
             const out = readable ? object : { objectId: object.objectId };
-            await deliver(conn, sub, "leave", out, original);
+            await deliver(conn, sub, "leave", out, original, clp);
           }
         }
       }

@@ -13,6 +13,7 @@ import {
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { sensitiveOptionError } from "../fieldencryption/field-crypto.ts";
 import { isImplicitDefaultClp } from "../rest/crud.guard.ts";
+import { validateProtectedFields } from "../rest/protected-fields.ts";
 
 /** Nobody but the master key: the CLP of a class Cloud Code defines without `options.clp`. */
 const CLOSED_CLP = {
@@ -553,6 +554,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
+        validateProtectedFields(options.clp?.protectedFields, schemaRecord.fields);
         const specs = indexSpecs(options.indexes);
         schemaRecord.indexes = Object.fromEntries(
           specs.filter((s) => s.spec).map((s) => [s.name, s.spec]),
@@ -756,9 +758,20 @@ export const SchemaManagementTrait = createTraitDescriptor({
         return out;
       },
 
-      setCLP: async (className: string, clp: any) => {
+      /** `adding`: fields the same request adds, which `protectedFields` may already name. */
+      setCLP: async (className: string, clp: any, adding: Record<string, any> = {}) => {
         const schema = traitApi.own(className);
         if (!schema) throw new Error(`class not found: ${className}`);
+        // As Parse: keys and field names it knows; a server class's fields are the server's, not all declared.
+        const added = Object.fromEntries(
+          Object.entries(adding).filter(([, f]) =>
+            f && typeof f === "object" && f.__op !== "Delete"
+          ),
+        );
+        validateProtectedFields(
+          clp?.protectedFields,
+          className.startsWith("_") ? null : { ...(schema.fields ?? {}), ...added },
+        );
         // The implicit default (every operation `{"*": true}`) means "any signed-in user" and never opens writes to
         // anonymous callers (crud.guard.ts, clpAllows). Merging a change into it would leave its write rules behind as
         // explicit `*` grants, so restricting reads would open anonymous writes: the new CLP replaces it instead.
@@ -1027,7 +1040,7 @@ export const SchemaManagementTrait = createTraitDescriptor({
           }
           const specs = indexSpecs(body.indexes);
           const clp = clpOf(body);
-          if (clp) await traitApi.setCLP(className, clp);
+          if (clp) await traitApi.setCLP(className, clp, body.fields ?? {});
           for (const [fieldName, fieldDef] of Object.entries<any>(body.fields ?? {})) {
             if (fieldDef?.__op === "Delete") await traitApi.deleteColumn(className, fieldName);
             else if (typeof fieldDef?.type !== "string") {
