@@ -761,6 +761,52 @@ Lo que rechaza, con un error que dice por qué:
 El mensaje del error no dice a qué dirección resolvió el nombre; el log del
 servidor sí.
 
+### Qué falló: `code`
+
+Todo error de `httpRequest` es un `CloudHttpError` (se importa de
+`@zuccadev-labs/zenith`) con un `code` estable. Decide por `code`, no por el
+texto del mensaje: el mensaje puede cambiar, el código no.
+
+| `code`               | Cuándo                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request`    | Las opciones no valen: sin `url`, una URL que no se entiende, un límite que no es un entero positivo                |
+| `blocked`            | La política de salida rechaza el destino o una redirección (no `https:`, una dirección privada, un puerto cerrado…) |
+| `dns`                | El nombre del host no resuelve                                                                                      |
+| `timeout`            | No llegó la respuesta entera en `timeoutMs`                                                                         |
+| `connection_refused` | Nadie escucha en el destino                                                                                         |
+| `tls`                | Falló el saludo TLS: certificado caducado, autofirmado o de otro nombre                                             |
+| `too_large`          | El cuerpo pasa de `maxResponseBytes`. No se devuelve nada: ni la respuesta ni un trozo                              |
+| `network`            | Cualquier otro fallo de la conexión (reinicio, red inalcanzable…)                                                   |
+
+```ts
+import { CloudHttpError } from "@zuccadev-labs/zenith";
+
+try {
+  await Zen.Cloud.httpRequest({ url, maxResponseBytes: 1_000_000 });
+} catch (e) {
+  if (e instanceof CloudHttpError && (e.code === "timeout" || e.code === "network")) {
+    return { retry: true };
+  }
+  throw e;
+}
+```
+
+El mensaje nombra como mucho el host, nunca la URL entera (la consulta puede
+llevar un token); el error original queda en `cause`. `CLOUD_HTTP_ERROR_CODES`
+es la lista de los códigos.
+
+:::caution
+
+Hasta esta versión, una respuesta mayor que `maxResponseBytes` lanzaba
+«refused by the egress policy (The response is larger than … bytes.)», como si
+la política hubiera rechazado el destino. Ahora lanza `too_large` con el
+mensaje «the response is larger than … bytes (maxResponseBytes)». Los fallos de
+conexión, que antes salían como el `TypeError` de `fetch` («fetch failed»),
+salen ahora como `CloudHttpError` con su `code`. Si tu código miraba el texto
+del mensaje, mira `code`.
+
+:::
+
 ### Servicios internos
 
 Si tu Cloud Code llama al propio motor (`http://127.0.0.1:1409/functions/…`) o a
@@ -810,7 +856,8 @@ await Zen.DB.delete("Todo", todo.objectId, { useMasterKey: true });
 
 `find`, `findOne`, `count`, `insert`, `update`, `updateIf` y `delete` toman un
 tercer argumento con `useMasterKey` y `targetAppId` (otra app del mismo
-servidor). `insert`, `update` y `delete` toman además `triggers` (ver abajo).
+servidor); `increment`, el quinto. `insert`, `update` y `delete` toman además
+`triggers` (ver abajo).
 
 ### Las escrituras pasan por el CRUD
 
@@ -868,6 +915,33 @@ const open = await Zen.DB.count("Ticket", {
 `find`. Lo cuenta la base cuando su adaptador sabe (MongoDB); si no, se leen las
 coincidencias y se cuentan. `limit`, `skip`, `order` y `keys` no cambian la
 cuenta.
+
+### Sumar a un contador: `increment`
+
+```ts
+const n = await Zen.DB.increment("Counter", counterId, "value"); // suma 1 y devuelve el valor guardado
+await Zen.DB.increment("Product", id, "stock", -2, { useMasterKey: true }); // resta 2
+```
+
+`Zen.DB.increment(clase, id, campo, cantidad = 1, opciones?)` suma `cantidad`
+(negativa resta) a un campo numérico en un solo paso de la base, y devuelve el
+valor que quedó guardado. Dos llamadas a la vez nunca pierden una suma ni
+devuelven el mismo número, así que sirve para numerar (facturas, turnos):
+
+| Base de datos | Cómo lo hace                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| MongoDB       | Un `findOneAndUpdate` con `$inc`, que devuelve el documento después de escribir                                |
+| ScyllaDB      | Una transacción ligera (`UPDATE … IF`) que relee y reintenta si otra escritura cambió el campo (hasta 5 veces) |
+
+- Comprueba lo mismo que `updateIf`: la clase y el CLP de `update` y el ACL de
+  escritura del objeto (con `useMasterKey`, nada de eso). No corre triggers.
+  Llega a LiveQuery con el objeto entero.
+- Un campo que no existe cuenta desde 0. Un objeto que no existe, o que es de
+  otro cliente en una clase por cliente, es 101.
+- `objectId`, `createdAt`, `updatedAt`, `ACL`, `tenantId` y los nombres que no
+  son de Parse (con punto, con `$`) son 105; una cantidad que no es un número
+  finito, 107. Un campo cifrado con [Cifrado de campos](./22-cifrado-de-campos.md)
+  no se puede sumar: guarda texto cifrado, no un número.
 
 ### La consulta de `find`, `findOne` y `count`
 

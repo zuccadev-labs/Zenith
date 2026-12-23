@@ -15,7 +15,11 @@ async function setup() {
   const db = fakeDb();
   const fns = new Map<string, (req: any) => unknown>();
   const cloud = { define: (n: string, fn: any) => void fns.set(n, fn) };
-  const roles: Record<string, string[]> = { boss: ["superadmin"], dev: ["developer"] };
+  const roles: Record<string, string[]> = {
+    boss: ["superadmin"],
+    dev: ["developer"],
+    tess: ["beta-tester"],
+  };
   const authentication = { resolveUserRoles: (id: string) => Promise.resolve(roles[id] ?? []) };
   const traits: Record<string, any> = { db, cloud, authentication };
   traits["permissions"] = (RbacTrait as any).create({ traits })["permissions"];
@@ -90,10 +94,11 @@ Deno.test("apps: stable sees stable, beta sees both; rollout needs a computer's 
   await make("1.2.0", "stable", { rolloutPercent: 0, minVersion: "1.0.0" });
   const stable = await ana("getLatestRelease", { appId: "app", currentVersion: "0.9.0" });
   assertEquals([stable.release.version, stable.updateAvailable], ["1.0.0", true]);
-  assertEquals(
-    (await ana("getLatestRelease", { appId: "app", channel: "beta" })).release.version,
-    "1.1.0-beta.1",
-  );
+  // beta only for holders of apps.betaRole (beta-tester by default); anyone else falls back to stable.
+  const tess = await as("tess")("getLatestRelease", { appId: "app", channel: "beta" });
+  assertEquals([tess.release.version, tess.channel], ["1.1.0-beta.1", "beta"]);
+  const notBeta = await ana("getLatestRelease", { appId: "app", channel: "beta" });
+  assertEquals([notBeta.release.version, notBeta.channel], ["1.0.0", "stable"]);
   const app = await ana("getApp", { appId: "app" });
   assertEquals(Object.keys(app.latest).sort(), ["beta:any", "stable:any"]);
   assertEquals(await code(as(null)("getLatestRelease", { appId: "app" })), 209);

@@ -105,6 +105,24 @@
 
 ### Changed
 
+- `Zen.Cloud.httpRequest` failures are `CloudHttpError`s with a stable `code`
+  (`invalid_request`, `blocked`, `dns`, `timeout`, `connection_refused`, `tls`,
+  `too_large`, `network`; `CLOUD_HTTP_ERROR_CODES`), so callers no longer match
+  on the message. A response past `maxResponseBytes` throws `too_large` ("the
+  response is larger than N bytes (maxResponseBytes)") instead of an egress
+  refusal; nothing of the body is returned. Connection failures that used to
+  surface as fetch's bare `TypeError` now carry their code, the host and the
+  original error as `cause`, never the URL.
+- The `beta` channel of the apps catalogue is served only to holders of
+  `apps.betaRole` (default `beta-tester`, inherited roles included):
+  `getLatestRelease` (by session or by a computer's owner) and update orders
+  resolve on `stable` for anyone else. `getLatestRelease` answers the `channel`
+  it served. An order for an explicit beta `releaseId` fails for a computer
+  whose owner lacks the role (checked at each delivery); orders the master key
+  requested get the channel or release they ask for.
+- Segments: a cached evaluation answers the cached user ids (a cache hit used to
+  answer `[]`), kept for the segment's `refreshInterval` and dropped on any
+  `_Role` write; rules are validated when a segment is defined (142).
 - Tests: end-to-end coverage for device keys and cookie sessions. Against a real
   MongoDB, the `purgeAt` TTL index, an expired device key answering
   `device_key_expired`, revocation and the tenant gate after its owner leaves;
@@ -167,6 +185,23 @@
   (the mounted-apps router had shorter copies).
 
 ### Added
+
+- `Zen.DB.increment(className, objectId, field, amount = 1, options?)`: adds to
+  a numeric field in one atomic step (MongoDB `findOneAndUpdate` with `$inc`,
+  ScyllaDB a lightweight transaction) and returns the stored value. Checks the
+  class, the `update` CLP and the write ACL as `updateIf` does; runs no
+  triggers.
+- `GET /users/me/roles` (`user`, session only): `{roles, segments}`, the
+  caller's `_Role` names (inherited included) and the segments that contain it.
+  `GET /users/me` adds the same fields only with `Zen-Include: roles` (added to
+  the CORS allowed headers); the Parse answer is unchanged otherwise.
+- Segment rules on roles (`{"field": "$role", "op": "has", "value": "<role>"}`)
+  and, on the segmentation API, `isMember(segment, userId)` and
+  `segmentsOf(userId)`, which read one user instead of scanning `_User`, and
+  `usersInSegments(names)`.
+- Audiences by role or segment: `requestAppUpdate` takes `roles` and `segments`
+  (managers only) and `/push` takes `roles` and `segments`, which narrow
+  `channels`/`where` to the installations of those users.
 
 - JSR API docs: every exported symbol of `@zuccadev-labs/zenith` (`.`, `./openapi`,
   `./plugin-signing`) has a doc comment, and the types the public API references

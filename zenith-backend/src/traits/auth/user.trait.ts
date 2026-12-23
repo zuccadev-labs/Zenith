@@ -49,6 +49,10 @@ export type { EngineAuthConfig } from "./engine-auth.ts";
 
 const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
 
+/** Whether a comma-separated header (`Zen-Include: roles, …`) names `what`. */
+const includes = (header: string | null, what: string) =>
+  !!header && header.split(",").some((v) => v.trim().toLowerCase() === what);
+
 /**
  * `user-manager.configure(config.engineAuth)` runs once after composition (the database adapter is
  * injected after composition too). Until then every route answers 503 and every token is
@@ -58,6 +62,7 @@ const NOT_CONFIGURED = "Authentication is not configured (engineAuth).";
  * @barrits-summary ZenithUserManagement
  * @barrits-provides user-routes, user-manager, authentication, session-scope-gate, mfa-policy-gate
  * @barrits-consumes database-crud
+ * @barrits-tags uses:segmentation
  * @barrits-state engineAuth
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -72,6 +77,8 @@ export const UserManagementTrait = createTraitDescriptor({
     "mfa-policy-gate",
   ],
   consumes: ["database-crud"],
+  // Optional: the segments `GET /users/me/roles` lists (segmentation piece); without it, `segments` is empty.
+  tags: ["uses:segmentation"],
   state: ["engineAuth"],
   runtimes: ["deno"],
   summary:
@@ -348,7 +355,95 @@ export const UserManagementTrait = createTraitDescriptor({
       signer: () => cookieSigner,
       options: () => cookieOptions,
     };
+    /**
+     * The `_Role` names `userId` holds (inherited ones included, as the pipeline resolves them) and the segments that
+     * contain it, when the segmentation piece is composed.
+     */
+    const rolesAndSegments = async (userId: string) => {
+      const roles = await roleResolverFor(caps["database-crud"] as RoleCrud).rolesOf(userId);
+      const segmentation = caps["segmentation"] as
+        | { segmentsOf?: (id: string) => Promise<string[]> }
+        | undefined;
+      const segments = typeof segmentation?.segmentsOf === "function"
+        ? await segmentation.segmentsOf(userId)
+        : [];
+      return { roles: [...roles].sort(), segments };
+    };
+    const rolesRoutes = [
+      {
+        // The caller's own roles and segments: a session user only (no API key reaches it: `user` without scope).
+        access: "user" as const,
+        method: "GET" as const,
+        path: "/users/me/roles",
+        _openapi: {
+          summary: "Roles y segmentos del usuario de la sesión",
+          description:
+            'Responde {roles, segments}: los nombres de _Role del usuario, también los heredados, y los segmentos que lo contienen (pieza segmentation; sin ella, []). Lo mismo llega en GET /users/me con la cabecera "Zen-Include: roles".',
+          tags: ["User Management"],
+        },
+        handler: async (_req: Request, ctx: any) => {
+          const userId = ctx?.auth?.userId;
+          if (typeof userId !== "string" || !userId) {
+            return new Response(
+              JSON.stringify({ code: P.INVALID_SESSION_TOKEN, error: "Invalid session token." }),
+              { status: 400, headers: { "content-type": "application/json" } },
+            );
+          }
+          try {
+            return new Response(JSON.stringify(await rolesAndSegments(userId)), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          } catch (e) {
+            console.error("[users/me/roles] reading the roles failed:", e);
+            return new Response(
+              JSON.stringify({
+                code: P.CONNECTION_FAILED,
+                error: "The user's roles could not be read right now. Try again.",
+              }),
+              { status: 503, headers: { "content-type": "application/json" } },
+            );
+          }
+        },
+      },
+    ];
+    /**
+     * `GET /users/me` adds `roles` and `segments` only when the client asks with `Zen-Include: roles`: the Parse
+     * answer stays as it is otherwise. They are read for the user the answer is about (the session's).
+     */
+    const withIncludedRoles = (r: any) =>
+      r.method === "GET" && r.path === "/users/me"
+        ? {
+          ...r,
+          handler: async (req: Request, ctx: any) => {
+            const res: Response = await r.handler(req, ctx);
+            if (!res.ok || !includes(req.headers.get("zen-include"), "roles")) return res;
+            const body = await res.clone().json().catch(() => null);
+            if (!body || typeof body.objectId !== "string") return res;
+            try {
+              const extra = await rolesAndSegments(body.objectId);
+              const headers = new Headers(res.headers);
+              headers.delete("content-length");
+              return new Response(JSON.stringify({ ...body, ...extra }), {
+                status: res.status,
+                headers,
+              });
+            } catch (e) {
+              console.error("[users/me] reading the roles failed:", e);
+              return new Response(
+                JSON.stringify({
+                  code: P.CONNECTION_FAILED,
+                  error: "The user's roles could not be read right now. Try again.",
+                }),
+                { status: 503, headers: { "content-type": "application/json" } },
+              );
+            }
+          },
+        }
+        : r;
+
     const routes = [
+      ...rolesRoutes,
       ...userRoutes(
         current,
         () => account,
@@ -361,7 +456,7 @@ export const UserManagementTrait = createTraitDescriptor({
         COOKIE_SIGN_IN_ROUTES.has(`${r.method} ${r.path}`)
           ? { ...r, handler: withCookieSignIn(r.handler, cookieDeps) }
           : r
-      ),
+      ).map(withIncludedRoles),
       ...cookieSessionRoutes(cookieDeps),
     ]
       .map((r) => ({

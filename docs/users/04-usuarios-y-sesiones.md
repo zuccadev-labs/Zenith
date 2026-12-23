@@ -234,6 +234,9 @@ curl http://localhost:1409/users/me \
 cargar la página vale `null` hasta que `currentAsync()` lee el almacenamiento. En React tienes `useZenithUser`, de
 `@zuccadev-labs/zenith-client/react`.
 
+Los roles del usuario (también los heredados) y sus segmentos se leen con `GET /users/me/roles`, o en `GET /users/me`
+con la cabecera `Zen-Include: roles` ([Roles y segmentos](./24-roles-y-segmentos.md)).
+
 ### El usuario actual en el navegador
 
 El SDK guarda el token y el usuario actual, como el de Parse, y los mantiene al día solo:

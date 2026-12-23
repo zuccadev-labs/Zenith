@@ -25,6 +25,8 @@ Pieza opcional: estas rutas se montan con `features.push: true` en `zen.config.t
 
 **Acceso:** master key.
 
+Como en Parse: channels y/o where sobre \_Installation, y data. Además, roles y segments (listas de 1 a 50 nombres) limitan el envío a las instalaciones cuyo user tiene uno de esos roles (también heredados) o está en uno de esos segmentos; solos, envían a todas las instalaciones de esos usuarios. segments necesita la pieza segmentation.
+
 La especificación no describe el cuerpo.
 
 **Respuestas**

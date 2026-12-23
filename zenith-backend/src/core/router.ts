@@ -299,8 +299,11 @@ export class ZenithRouter {
   private static aliased(method: string, pathname: string): string {
     if (pathname.startsWith("/roles")) return pathname.replace("/roles", "/classes/_Role");
     if (pathname.startsWith("/users")) {
-      // POST /users is the signup and /users/me is its own route.
-      if ((pathname === "/users" && method === "POST") || pathname === "/users/me") return pathname;
+      // POST /users is the signup; /users/me and /users/me/roles are routes of their own.
+      if (
+        (pathname === "/users" && method === "POST") || pathname === "/users/me" ||
+        pathname === "/users/me/roles"
+      ) return pathname;
       return pathname.replace("/users", "/classes/_User");
     }
     if (pathname.startsWith("/installations")) {

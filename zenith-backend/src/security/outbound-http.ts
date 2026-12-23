@@ -58,10 +58,21 @@ export interface OutboundPolicy {
  */
 export class OutboundBlockedError extends Error {
   override name = "OutboundBlockedError";
-  constructor(message: string, readonly detail?: string) {
+  constructor(
+    message: string,
+    readonly detail?: string,
+    /**
+     * Why it was refused: `policy` (the destination or a redirect is not allowed), `dns` (the name does not resolve)
+     * or `too_large` (the response passed `maxResponseBytes`).
+     */
+    readonly reason: OutboundBlockReason = "policy",
+  ) {
     super(message);
   }
 }
+
+/** What {@link OutboundBlockedError.reason} can be. */
+export type OutboundBlockReason = "policy" | "dns" | "too_large";
 
 export const DEFAULT_OUTBOUND_TIMEOUT_MS = 15_000;
 
@@ -228,7 +239,9 @@ async function resolveChecked(
 ): Promise<string[]> {
   const bare = bareHost(host);
   const addresses = await addressesOf(bare, policy, signal);
-  if (addresses.length === 0) throw new OutboundBlockedError(`Host "${bare}" does not resolve.`);
+  if (addresses.length === 0) {
+    throw new OutboundBlockedError(`Host "${bare}" does not resolve.`, undefined, "dns");
+  }
   const metadata = addresses.filter(isMetadataAddress);
   if (metadata.length) throw blockedError(bare, metadata);
   const blocked = addresses.filter((a) => !allowed(a));
@@ -393,7 +406,11 @@ export async function outboundRequest(
       const declared = Number(res.headers.get("content-length") ?? NaN);
       if (Number.isFinite(declared) && declared > maxBytes) {
         await res.body?.cancel().catch(() => {});
-        throw new OutboundBlockedError(`The response is larger than ${maxBytes} bytes.`);
+        throw new OutboundBlockedError(
+          `The response is larger than ${maxBytes} bytes.`,
+          undefined,
+          "too_large",
+        );
       }
       const bytes = await readBounded(res.body, maxBytes);
       return { status: res.status, headers: res.headers, body: bytes, url, redirects: hop };
@@ -450,7 +467,11 @@ async function readBounded(
       total += value.byteLength;
       if (total > limit) {
         await reader.cancel().catch(() => {});
-        throw new OutboundBlockedError(`The response is larger than ${limit} bytes.`);
+        throw new OutboundBlockedError(
+          `The response is larger than ${limit} bytes.`,
+          undefined,
+          "too_large",
+        );
       }
       chunks.push(value);
     }

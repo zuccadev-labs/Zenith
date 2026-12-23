@@ -43,6 +43,7 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 | [Sesión actual](#get-sessions-me)                                                             | `GET /sessions/me`                                | Pública |
 | [Registra un usuario o inicia sesión con authData](#post-users)                               | `POST /users`                                     | Pública |
 | [Usuario actual](#get-users-me)                                                               | `GET /users/me`                                   | Pública |
+| [Roles y segmentos del usuario de la sesión](#get-users-me-roles)                             | `GET /users/me/roles`                             | Usuario |
 
 ## Estado del segundo factor del usuario de la sesión {#get-account-mfa}
 
@@ -692,4 +693,23 @@ curl -X POST "http://localhost:1409/users" \
 ```bash
 curl "http://localhost:1409/users/me" \
   -H "X-Parse-Application-Id: miapp"
+```
+
+## Roles y segmentos del usuario de la sesión {#get-users-me-roles}
+
+`GET /users/me/roles`
+
+**Acceso:** usuario con sesión.
+
+Responde `{roles, segments}`: los nombres de \_Role del usuario, también los heredados, y los segmentos que lo contienen (pieza segmentation; sin ella, []). Lo mismo llega en GET /users/me con la cabecera "Zen-Include: roles".
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/users/me/roles" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```

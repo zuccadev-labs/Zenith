@@ -11,7 +11,9 @@
  *   to a percentage of computers, set a minimum version, and be yanked.
  * - **Who.** Reading needs a session; creating, publishing and yanking need the permission `apps:publish` (RBAC:
  *   `superadmin`, `admin`, `developer` by default). `getLatestRelease` also accepts a computer's `deviceToken`.
- * - **Channels.** `stable` sees stable releases; `beta` sees stable and beta, and the newest wins.
+ * - **Channels.** `stable` sees stable releases; `beta` sees stable and beta, and the newest wins. Only holders of
+ *   `apps.betaRole` (default `beta-tester`, inherited roles included) get `beta`: anyone else asking for it is
+ *   served `stable`, in `getLatestRelease` and in the releases update orders deliver.
  * - **Rollout.** Each computer falls in a stable bucket 0–99 per release (sha256 of release and computer) and gets it
  *   when the bucket is below `rolloutPercent`. Without a computer, only releases at 100 % count.
  * - **Audit.** Every change (create and update an app; create, publish, change and yank a release) appends one
@@ -147,7 +149,13 @@ const page = (p: Doc, max: number) => {
 export interface AppsConfig {
   /** Extra `_Role` names that may publish, besides holders of `apps:publish` (RBAC). Default none. */
   readonly publishers?: string[];
+  /** The `_Role` whose holders see the `beta` channel. Default {@link DEFAULT_BETA_ROLE}. */
+  readonly betaRole?: string;
 }
+
+/** The `_Role` that sees the `beta` channel when `apps.betaRole` is not set. */
+export const DEFAULT_BETA_ROLE = "beta-tester";
+const ROLE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 
 export const AppsTrait = createTraitDescriptor({
   name: "ZenithApps",
@@ -158,11 +166,32 @@ export const AppsTrait = createTraitDescriptor({
     const caps = (deps.traits ?? deps) as Record<string, any>;
     const db = caps["db"];
     let publishers: string[] = [];
+    let betaRole = DEFAULT_BETA_ROLE;
 
     const rolesOf = async (req: Doc): Promise<string[]> => {
       if (Array.isArray(req?.user?.roles)) return req.user.roles.map(String);
       const id = req?.user?.objectId;
       return id ? (await caps["authentication"]?.resolveUserRoles?.(id).catch(() => [])) ?? [] : [];
+    };
+    /** The roles of a user by id (a computer's owner); none when they cannot be read (fewer roles, less access). */
+    const rolesOfUser = async (userId: unknown): Promise<string[]> =>
+      typeof userId === "string" && userId
+        ? (await caps["authentication"]?.resolveUserRoles?.(userId).catch(() => [])) ?? []
+        : [];
+    /**
+     * The channel a user is served: `beta` only when asked for and the user holds `apps.betaRole`; `stable`
+     * otherwise. `roles`, when given, are the user's already resolved.
+     */
+    const channelFor = async (
+      userId: string | undefined,
+      channel: string,
+      roles?: string[],
+    ): Promise<string> => {
+      if (channel !== "beta") return "stable";
+      const held = roles ?? await rolesOfUser(userId);
+      return held.map((r) => String(r).replace(/^role:/, "")).includes(betaRole)
+        ? "beta"
+        : "stable";
     };
     /** Publishing needs `apps:publish` (RBAC), or one of `apps.publishers` if that list is set. */
     const mustPublish = async (req: Doc) => {
@@ -238,7 +267,16 @@ export const AppsTrait = createTraitDescriptor({
     const api = {
       configure: (c: AppsConfig = {}) => {
         if (c.publishers) publishers = c.publishers.map(String);
+        if (c.betaRole !== undefined) {
+          if (typeof c.betaRole !== "string" || !ROLE_NAME.test(c.betaRole)) {
+            throw new Error("apps.betaRole must be a _Role name ([A-Za-z0-9_-], up to 128).");
+          }
+          betaRole = c.betaRole;
+        }
       },
+      /** The `_Role` that sees `beta` (`apps.betaRole`). */
+      betaRole: () => betaRole,
+      channelFor,
       latest,
       release: (id: string) => db.read(RELEASE_CLASS, id),
       /** A published release of `appId` with this version for the platform (or `any`), if any. */
@@ -515,6 +553,8 @@ export const AppsTrait = createTraitDescriptor({
       const p = req.params ?? {};
       let platform = str(p.platform, 40);
       let deviceKey: string | undefined;
+      /** Whose roles decide the channel when a computer asks: its owner. */
+      let owner: string | undefined;
       let channel = p.channel ?? "stable";
       if (typeof p.deviceToken === "string" && p.deviceToken) {
         const device = await caps["devices"]?.deviceFromToken?.(p.deviceToken);
@@ -527,6 +567,7 @@ export const AppsTrait = createTraitDescriptor({
         }
         platform = `${device.platform}-${device.arch}`;
         deviceKey = device.objectId;
+        owner = typeof device.owner === "string" ? device.owner : undefined;
         if (p.channel === undefined) {
           channel = (device.apps ?? []).find((x: Doc) => x.appId === p.appId)?.channel ?? "stable";
         }
@@ -539,12 +580,18 @@ export const AppsTrait = createTraitDescriptor({
       }
       if (!(CHANNELS as readonly string[]).includes(channel)) throw bad("channel: stable or beta.");
       const a = await appOf(p.appId);
-      const r = await latest(a.appId, channel, platform, deviceKey);
+      // `beta` only for holders of apps.betaRole: the computer's owner, or the signed-in user. The master key is the
+      // server and gets what it asks for.
+      const served = req.master && !owner
+        ? channel
+        : await channelFor(owner, channel, owner ? undefined : await rolesOf(req));
+      const r = await latest(a.appId, served, platform, deviceKey);
       const current = typeof p.currentVersion === "string" && VERSION.test(p.currentVersion)
         ? p.currentVersion
         : null;
       return {
         release: r ? publicRelease(r) : null,
+        channel: served,
         updateAvailable: !!r && (!current || compareVersions(r.version, current) > 0),
         mandatory: !!r?.minVersion && !!current && compareVersions(current, r.minVersion) < 0,
       };
