@@ -55,6 +55,18 @@
   fragment. The multi-app server's per-request line follows
   `ZENITH_REQUEST_LOG` (`on`/`off`); without it, on in development and off
   in production.
+- CLI: `zen` no longer sends the master key or an API key over plain
+  `http://` to a host that is not loopback; `--allow-insecure-http` or
+  `ZENITH_ALLOW_INSECURE_HTTP=1` in the environment (never from `.env`)
+  opts in. A non-loopback `ZENITH_SERVER_URL` from the current folder's
+  `.env` is refused unless the credential comes from that same `.env`, so
+  a cloned repository cannot point your exported keys at its own server.
+- CLI: `zen plugin keygen` creates the private key with mode 0600 (it was
+  written world-readable and then chmodded, ignoring failures), never
+  overwrites an existing one, and fails if the mode cannot be set.
+- CLI: `--api-key -` and `zen plugin sign --key=-` read the secret from
+  stdin; a value typed on the command line still works but warns that it
+  is visible in the shell history and the process list.
 
 ### Changed
 
