@@ -193,6 +193,24 @@ export class ZenithCloudFunctionMissingError extends ZenithError {
 }
 
 /**
+ * A query filtered, sorted or `select`ed a field the class's `protectedFields` hide from the caller (code 119, as
+ * Parse). Reads leave those fields out, and matching on one would reveal its value. Its `code` stays 119; `field` and
+ * `className` say which.
+ */
+export class ZenithProtectedFieldError extends ZenithError {
+  public readonly field: string | undefined;
+  public readonly className: string | undefined;
+
+  constructor(message: string, field?: string, className?: string, data?: Record<string, any>) {
+    super(ZenithErrorCode.OPERATION_FORBIDDEN, message, data);
+    this.name = 'ZenithProtectedFieldError';
+    this.field = field;
+    this.className = className;
+    Object.setPrototypeOf(this, ZenithProtectedFieldError.prototype);
+  }
+}
+
+/**
  * The typed error for a server refusal: {@link ZenithReauthRequiredError} and {@link ZenithDeviceKeyExpiredError}
  * where the answer says so, a plain {@link ZenithError} otherwise.
  */
@@ -203,6 +221,10 @@ export function errorFromAnswer(code: number, message: string, data?: Record<str
   if (code === ZenithErrorCode.UNAUTHORIZED && data?.reason === "device_key_expired") {
     return new ZenithDeviceKeyExpiredError(message, data);
   }
+  const hidden = code === ZenithErrorCode.OPERATION_FORBIDDEN
+    ? /^This user is not allowed to query (\S+) on class (\S+)$/.exec(message)
+    : null;
+  if (hidden) return new ZenithProtectedFieldError(message, hidden[1], hidden[2], data);
   if (code === ZenithErrorCode.SCRIPT_FAILED && /^Invalid function\b/.test(message)) {
     return new ZenithCloudFunctionMissingError(message, /"([^"]+)"/.exec(message)?.[1], data);
   }

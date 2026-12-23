@@ -8,6 +8,7 @@ export {
   ZenithDeviceKeyExpiredError,
   ZenithDeviceFlowError,
   ZenithCloudFunctionMissingError,
+  ZenithProtectedFieldError,
 } from "./core/ZenithError.js";
 export type { ZenithDeviceFlowErrorKind } from "./core/ZenithError.js";
 export type { ZenithSessionChange, ZenithSessionListener } from "./core/Zenith.js";

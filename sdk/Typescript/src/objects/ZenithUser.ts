@@ -677,7 +677,11 @@ export class ZenithUser extends ZenithObject {
    *
    * Pass `app` (the id of a micro-app declared on the server) when the receiving web is that app: the session it
    * gets is limited to the app's functions and routes and cannot hand off again. A panel that opens micro-apps should
-   * always pass it. An unknown app rejects with code 142.
+   * always pass it. An unknown app rejects with code 142. Such a session may also use LiveQuery, but only for the
+   * classes the app declares (`Zen.Apps.define({ classes })`); any other class answers 119.
+   *
+   * From a cookie session (`persist: "cookie"`), the session the code gives is tied to it: it ends when this one
+   * ends (log out, revocation, expiry). From a token session it stays independent.
    */
   public static async handoff(
     codeChallenge: string,

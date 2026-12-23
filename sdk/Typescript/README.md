@@ -197,6 +197,9 @@ session gets 119.
 `Zenith.AI.prompt` and `Zenith.Web3.call` call Cloud Code functions of your app (`ai_prompt`, `web3_call`); Zenith has
 none built in (its `ai` and `web3` pieces are master-only). Without them they throw `ZenithCloudFunctionMissingError`.
 
+A query that filters, sorts or `select`s a field the CLP (`protectedFields`) hides from you throws
+`ZenithProtectedFieldError` (code 119, with `field` and `className`).
+
 `CookieStorageAdapter` is deprecated: a cookie a script can read is no safer than localStorage. It now writes session
 cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the console; use `persist: "cookie"`.
 

@@ -118,6 +118,11 @@
   the app's own Cloud functions (`ai_prompt`, `web3_call`) and throw
   `ZenithCloudFunctionMissingError` when the app lacks them; any "Invalid
   function" 141 is that typed error (its `code` stays 141).
+- SDK: a query refused for filtering, sorting or selecting a protected field
+  (`This user is not allowed to query <field> on class <Class>`, 119) throws
+  `ZenithProtectedFieldError` with `field` and `className`. `ZenithUser.handoff()`
+  documents that a session handed off from a cookie session ends with it, and
+  that an app-scoped session may use LiveQuery for its app's declared classes.
 
 - SDK (security): `CookieStorageAdapter` is deprecated in favour of
   `persist: "cookie"`; it now writes session cookies (`Secure`,

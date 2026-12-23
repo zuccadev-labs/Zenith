@@ -132,3 +132,15 @@ test("Zenith.AI and Zenith.Web3 explain a missing app function with a typed erro
   serve(() => ({ status: 400, body: { code: 141, error: "Out of credits." } }));
   await assert.rejects(() => Zenith.AI.prompt("bot", "hi"), (e) => !(e instanceof ZenithCloudFunctionMissingError) && e.code === 141);
 });
+
+test("a filter on a protected field is a ZenithProtectedFieldError (code 119)", async () => {
+  const { ZenithQuery, ZenithProtectedFieldError } = await import("../dist/index.js");
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ code: 119, error: "This user is not allowed to query salary on class Employee" }), { status: 403 });
+  await assert.rejects(
+    () => new ZenithQuery("Employee").equalTo("salary", 1).find(),
+    (e) => e instanceof ZenithProtectedFieldError && e.code === 119 && e.field === "salary" && e.className === "Employee",
+  );
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: 119, error: "Permission denied." }), { status: 403 });
+  await assert.rejects(() => new ZenithQuery("Employee").find(), (e) => e.code === 119 && !(e instanceof ZenithProtectedFieldError));
+});

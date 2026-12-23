@@ -187,6 +187,9 @@ Algunas rutas no aceptan una sesión de usuario, y el SDK no lo esconde:
 no las trae, porque sus piezas `ai` y `web3` son solo master. Si tu app no las define, lanzan
 `ZenithCloudFunctionMissingError`.
 
+Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`protectedFields`) te oculta lanza
+`ZenithProtectedFieldError` (código 119, con `field` y `className`).
+
 > **`CookieStorageAdapter` está obsoleto.** Una cookie que un script puede leer no protege más que localStorage.
 > Ahora guarda cookies de sesión (`Secure`, `SameSite=Strict`, sin caducidad de un año) y avisa por consola. Usa
 > `persist: "cookie"`.
