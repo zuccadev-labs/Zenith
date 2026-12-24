@@ -3041,7 +3041,7 @@
       "name": "Compliance",
       "item": [
         {
-          "name": "Consulta el registro de auditoría",
+          "name": "Consulta el registro de auditoría, de lo más reciente a lo más antiguo",
           "request": {
             "method": "GET",
             "header": [
@@ -3474,65 +3474,6 @@
               "path": [
                 "events",
                 "replay"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Federation",
-      "item": [
-        {
-          "name": "Lanza una ronda de gossip",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/federation/gossip",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "federation",
-                "gossip"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Lista los nodos conocidos de la federación",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/federation/peers",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "federation",
-                "peers"
               ]
             }
           },
@@ -5796,95 +5737,6 @@
               "path": [
                 "shell",
                 "history"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Mediastream",
-      "item": [
-        {
-          "name": "Lee el manifiesto HLS de un stream",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/streams/:channelId/manifest.m3u8",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "streams",
-                ":channelId",
-                "manifest.m3u8"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Inicia un stream en directo",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/streams/:channelId/start",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "streams",
-                ":channelId",
-                "start"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Detiene un stream en directo",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "X-Parse-Application-Id",
-                "value": "{{appId}}"
-              },
-              {
-                "key": "X-Parse-Master-Key",
-                "value": "{{masterKey}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/streams/:channelId/stop",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "streams",
-                ":channelId",
-                "stop"
               ]
             }
           },
