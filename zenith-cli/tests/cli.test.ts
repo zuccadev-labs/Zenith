@@ -857,6 +857,12 @@ Deno.test("fields shred: without --yes it only says what it would destroy and fa
     assert(!seen.some((s) => s.method === "DELETE"));
     assertEquals(await main(["tenants", "delete", "--id", "acme", "--yes"]), 0);
     assert(seen.some((s) => s.method === "DELETE" && s.path === "/tenants/acme"));
+    assertEquals(
+      await main(["tenants", "delete", "--id", "acme", "--erase-data"]),
+      1,
+      "needs --yes",
+    );
+    assertEquals(seen.filter((s) => s.method === "DELETE").length, 1);
     assert(seen.every((s) => s.headers.get("x-parse-master-key")));
   });
 });

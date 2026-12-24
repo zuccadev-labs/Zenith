@@ -6,6 +6,42 @@
 
 ---
 
+## [0.5.1] — 2026-12-24
+
+Also `zen` 0.6.1.
+
+### Added
+
+- `rateLimit.requestsPerMinute` and `ZENITH_RATE_LIMIT_PER_MINUTE`: the limit
+  of requests from one address, 100 by default and fixed until now. Sign-in and
+  sign-up keep their limit of 10.
+- Deleting a customer can delete its data too: `DELETE /tenants/:id?eraseData=true`
+  and `zen tenants delete --erase-data`. It covers the tenant-scoped classes and
+  the customer's CMS content. Without it, the answer says what stays
+  (`remaining`).
+- `shutdownOnSignal`: an orderly stop for a server of your own.
+- `tools/kind-test/run.sh`: the Helm chart on kind, under traffic. The CI now
+  boots the image it builds (`tools/image-smoke.sh`).
+
+### Changed
+
+- Finding the route of a request no longer tries every route. One process
+  serves about 540 requests a second where it served 310, on the same machine.
+
+### Fixed
+
+- The Docker image did not boot with a read-only filesystem, as the Helm chart
+  runs it: the cells piece created its folder outside `/data`. Nor without a
+  Stripe account: its example app turned billing on always.
+  Nor on a new database: its first migration called a function that no longer
+  exists, to create a sample `Post` class. That migration is gone.
+- Replicas that started together on a new database: all but one crashed once
+  creating the app's keys. With Vault each could end up with a different pair.
+- A project compiled with `zen` ended at once on SIGTERM, cutting requests and
+  jobs in progress; the engine's own server cut requests. Both now finish them
+  first, for at most 10 seconds.
+- The load tests called routes that did not exist; they are new.
+
 ## [0.5.0] — 2026-12-24
 
 Also `zen` 0.6.0 (new projects depend on the engine `^0.5.0`).

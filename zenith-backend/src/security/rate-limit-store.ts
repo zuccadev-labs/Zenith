@@ -199,3 +199,20 @@ export function rateLimitStoreKind(
   }
   return kind;
 }
+
+/** Requests a minute from one address when nothing says otherwise. */
+export const DEFAULT_REQUESTS_PER_MINUTE = 100;
+
+/** The per-address limit: `ZENITH_RATE_LIMIT_PER_MINUTE`, else `rateLimit.requestsPerMinute`, else 100. */
+export function requestsPerMinute(
+  configured: number | undefined,
+  fromEnv: string | undefined = Deno.env.get("ZENITH_RATE_LIMIT_PER_MINUTE"),
+): number {
+  const n = fromEnv ? Number(fromEnv) : configured ?? DEFAULT_REQUESTS_PER_MINUTE;
+  if (!Number.isInteger(n) || n < 1 || n > 1_000_000) {
+    throw new Error(
+      `rateLimit.requestsPerMinute must be an integer from 1 to 1000000, not "${fromEnv || n}".`,
+    );
+  }
+  return n;
+}

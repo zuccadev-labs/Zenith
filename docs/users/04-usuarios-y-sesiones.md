@@ -1266,8 +1266,8 @@ Los roles (`_Role` y los grupos de engine-auth) están en [Seguridad](./05-segur
 
 `POST /login` y `POST /users` comparten un contador por IP (`auth:<ip>`) de 10 peticiones por minuto; la undécima
 responde 429 con código 155. El límite está fijo en el pipeline (`applyRateLimit`, en
-`zenith-backend/src/core/pipeline.ts`): no hay un ajuste para subirlo, tampoco en la pieza `rateLimit`, que solo elige
-dónde se cuenta (`rateLimit.store`). En pruebas que registran muchos usuarios:
+`zenith-backend/src/core/pipeline.ts`): no hay un ajuste para subirlo. `rateLimit.requestsPerMinute` cambia el de las
+demás rutas, no este. En pruebas que registran muchos usuarios:
 
 - **Registra con la master key desde loopback.** Una petición con master key no pasa por el límite. Solo vale desde
   `127.0.0.1` y sin cabeceras de proxy, como en las pruebas locales.

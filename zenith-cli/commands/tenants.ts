@@ -9,7 +9,7 @@
  *   zen tenants oauth --id acme --issuer https://login.acme.com/realms/acme [--audience <url>]
  *                     [--scopes memory] [--teams-claim groups] [--roles-claim realm_access.roles]
  *   zen tenants member --id acme --user <userId> [--role admin] [--remove]
- *   zen tenants delete --id acme --yes   (irreversible; con fieldEncryption destruye sus claves de datos)
+ *   zen tenants delete --id acme --yes [--erase-data]   (irreversible; con fieldEncryption destruye sus claves)
  *
  * La primera key de un cliente la crea el operador: zen api-keys create --tenant acme --scopes "tenant:admin,…".
  * Servidor y app: ZENITH_SERVER_URL, ZENITH_APP_ID y ZENITH_MASTER_KEY (o el .env del proyecto).
@@ -30,6 +30,7 @@ zen tenants — clientes del servidor (pieza multiTenant)
   member --id <id> --user <userId>   Añade un usuario al cliente (--role, o --remove para quitarlo)
   delete --id <id> --yes             Borra el cliente: revoca sus keys, quita sus miembros e invitaciones y, con
                                      fieldEncryption, destruye antes sus claves de datos. Irreversible
+                                     --erase-data borra también sus objetos y su contenido del CMS
 `;
 
 const list = (v: string | undefined) => v?.split(",").map((s) => s.trim()).filter(Boolean);
@@ -47,7 +48,7 @@ export async function run(argv: string[]): Promise<void> {
       "user",
       "role",
     ],
-    boolean: ["help", "json", "remove", "yes"],
+    boolean: ["help", "json", "remove", "yes", "erase-data"],
     alias: { help: "h" },
   });
   const sub = args._[0] as string | undefined;
@@ -120,14 +121,25 @@ export async function run(argv: string[]): Promise<void> {
       if (!args.yes) {
         console.log(
           `Se borraría el cliente ${id}: sus keys, miembros e invitaciones, y con fieldEncryption sus claves de ` +
-            "datos (sus campos sensibles se leerían como null y el id no podría volver a usarse).",
+            "datos (sus campos sensibles se leerían como null y el id no podría volver a usarse)." +
+            (args["erase-data"]
+              ? " También todos sus objetos de las clases tenantScoped y su contenido del CMS."
+              : " Sus objetos quedarían en la base; --erase-data los borra también."),
         );
         throw new Error("Es irreversible: repite el comando con --yes para hacerlo.");
       }
-      const r = await zenApiCall(cfg, "DELETE", path());
+      const r = await zenApiCall(
+        cfg,
+        "DELETE",
+        `${path()}${args["erase-data"] ? "?eraseData=true" : ""}`,
+      );
       console.log(
         `✅ Cliente ${id} borrado (${r.keysRevoked} keys revocadas, ${r.members} miembros quitados).`,
       );
+      const counts = (o?: Record<string, number>) =>
+        Object.entries(o ?? {}).map(([k, n]) => `${k}: ${n}`).join(", ");
+      if (counts(r.erased)) console.log(`🗑️  Objetos borrados: ${counts(r.erased)}.`);
+      if (counts(r.remaining)) console.log(`⚠️  Quedan en la base: ${counts(r.remaining)}.`);
       if (r.shred) {
         console.log(
           `🗑️  ${r.shred.deleted} claves de datos destruidas; keyring: ${r.shred.keyring}${

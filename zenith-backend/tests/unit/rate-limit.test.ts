@@ -8,6 +8,7 @@ import {
   memoryRateLimitStore,
   type RateLimitStore,
   rateLimitStoreKind,
+  requestsPerMinute,
   withMemoryFallback,
 } from "../../src/security/rate-limit-store.ts";
 import { applyRateLimit, storeLimiter } from "../../src/core/pipeline.ts";
@@ -177,4 +178,22 @@ Deno.test("rate limit: EMQX with the shared MQTT secret is not held to the per-I
   } finally {
     Deno.env.delete("ZENITH_IOT_MQTT_SECRET");
   }
+});
+
+Deno.test("rate limit: requestsPerMinute raises the per-address limit, never the one of sign-in", async () => {
+  const step = applyRateLimit(storeLimiter(memoryRateLimitStore()), 250);
+  for (let i = 0; i < 250; i++) assertEquals(await status(step, req("/classes/Note"), anon), 200);
+  assertEquals(await status(step, req("/classes/Note"), anon), 429);
+  for (let i = 0; i < 10; i++) assertEquals(await status(step, req("/login", "POST"), anon), 200);
+  assertEquals(await status(step, req("/login", "POST"), anon), 429);
+});
+
+Deno.test("rate limit: requestsPerMinute comes from the environment, then the configuration; a bad one throws", () => {
+  assertEquals(requestsPerMinute(undefined, undefined), 100);
+  assertEquals(requestsPerMinute(600, undefined), 600);
+  assertEquals(requestsPerMinute(600, "50"), 50);
+  for (const bad of [0, -1, 1.5, NaN, 2_000_000]) {
+    assertThrows(() => requestsPerMinute(bad, undefined), Error, "requestsPerMinute");
+  }
+  assertThrows(() => requestsPerMinute(undefined, "many"), Error, "requestsPerMinute");
 });

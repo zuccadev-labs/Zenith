@@ -88,3 +88,62 @@ export async function stopBackground(
   );
   return stopped.size;
 }
+
+/** What a server gives to be drained (`Deno.serve`'s answer). */
+export interface Drainable {
+  shutdown(): Promise<void>;
+}
+
+/** Longest wait for the requests in progress when the process is told to stop. */
+export const DRAIN_MS = 10_000;
+
+/**
+ * Orderly end of a server: stops taking connections and lets the requests in progress finish (at most `drainMs`: an
+ * open WebSocket never ends by itself), and only then stops the background work, which those requests may still use.
+ */
+export async function drainAndStop(
+  server: Drainable | undefined,
+  engines: readonly Record<string, unknown>[],
+  options: { drainMs?: number; warn?: (m: string) => void } = {},
+): Promise<void> {
+  const drainMs = options.drainMs ?? DRAIN_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (server) {
+    const drained = await Promise.race([
+      server.shutdown().then(() => true, () => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), drainMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!drained) {
+      (options.warn ?? console.warn)(`[lifecycle] connections open after ${drainMs} ms`);
+    }
+  }
+  await Promise.all(engines.map((e) => stopBackground(e, { warn: options.warn })));
+}
+
+/**
+ * On SIGTERM or SIGINT, {@link drainAndStop} and exit with 0. Without it a restart cuts the requests and jobs in
+ * progress. A second signal does not wait.
+ */
+export function shutdownOnSignal(
+  server: () => Drainable | undefined,
+  engines: readonly Record<string, unknown>[],
+): void {
+  let stopping = false;
+  const stop = async (signal: string) => {
+    if (stopping) Deno.exit(1);
+    stopping = true;
+    console.log(`[Zenith] ${signal}: finishing the requests in progress…`);
+    await drainAndStop(server(), engines);
+    Deno.exit(0);
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    try {
+      Deno.addSignalListener(signal, () => void stop(signal));
+    } catch {
+      // Not every platform has every signal (Windows has no SIGTERM listener).
+    }
+  }
+}

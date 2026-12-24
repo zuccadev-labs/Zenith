@@ -730,6 +730,18 @@ if (!HAS_VAULT) {
     await client.kvDelete(path);
   });
 
+  Deno.test("VaultClient: kvCreate writes once, also with several at a time, on real Vault", async () => {
+    const client = new VaultClient({ address: TEST_ADDR!, token: TEST_TOKEN!, logger: silent });
+    const path = `zenith/test/${Date.now()}/create`;
+    const won = await Promise.all([1, 2, 3].map((n) => client.kvCreate(path, { n })));
+    assertEquals(won.filter(Boolean).length, 1);
+    assertEquals((await client.kvGet(path))!.data, { n: won.indexOf(true) + 1 });
+    await client.kvDelete(path);
+    assertEquals(await client.kvCreate(path, { n: 9 }), false, "its versions remain");
+    await client.kvPut(path, { n: 9 });
+    assertEquals((await client.kvGet(path))!.data, { n: 9 });
+  });
+
   Deno.test("VaultClient: lookupSelf returns valid token info", async () => {
     // The dev root token never expires (ttl 0, no expire_time): a child token with a TTL shows that
     // the expiry is parsed. Before, the test asserted a TTL on the root token and could never pass.

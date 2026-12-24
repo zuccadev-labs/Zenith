@@ -120,6 +120,15 @@ aparte de una micro-app.
   de su namespace, gRPC solo de las otras réplicas, y la salida a Internet nunca llega a `169.254.169.254` ni a las
   redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o por CIDR).
 
+## Reiniciar sin cortes
+
+Al recibir `SIGTERM`, Zenith termina las peticiones que tiene en curso, 10 segundos como mucho, y después se cierra.
+Da al proceso más tiempo que ese antes de matarlo (`TimeoutStopSec` en systemd,
+`terminationGracePeriodSeconds` en Kubernetes). Los proyectos compilados con `zen` lo hacen desde la 0.5.1.
+
+Con una sola réplica quedan los segundos que tarda en arrancar: haz que tu proxy espere y reintente
+([ejemplo con Caddy](../development/09-rendimiento.md#reinicios)).
+
 ## Varias réplicas
 
 Para correr varias copias del servidor detrás de un balanceador, revisa esta lista:
@@ -193,17 +202,18 @@ el README del chart de Helm (`k8s/helm/zenith/README.md`).
 
 ### Seguridad y secretos
 
-| Variable                                       | Para qué                                                                     | Sin ella                                                                    |
-| ---------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                            | `rateLimit.store`                                                           |
-| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault                | Apagado en producción sin Vault                                             |
-| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)                   | Vale hasta que caduca                                                       |
-| `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config          | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
-| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                         | `maxBodyBytes`, 1 MiB                                                       |
-| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                  | `hsts`, encendido                                                           |
-| `ZENITH_TENANT_SAFETY_RPS`                     | Peticiones por segundo de un cliente en cada réplica, con cualquier licencia | 300                                                                         |
-| `ZENITH_JOB_STATUS_RETENTION_DAYS`             | Días que se guarda cada `_JobStatus`; `0`, para siempre                      | 30 días                                                                     |
-| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`                   | Sin Vault                                                                   |
+| Variable                                       | Para qué                                                                                                                                                                                     | Sin ella                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `ZENITH_RATE_LIMIT_STORE`                      | `memory` o `mongo`; manda sobre `rateLimit.store`                                                                                                                                            | `rateLimit.store`                                                           |
+| `ZENITH_RATE_LIMIT_PER_MINUTE`                 | Peticiones por minuto desde una IP, sin API key; manda sobre `rateLimit.requestsPerMinute`. Súbelo si mucha gente comparte IP (una oficina, una red móvil). El de iniciar sesión sigue en 10 | 100                                                                         |
+| `ZENITH_INTERNAL_TOKEN_KEYSTORE`               | `mongo` enciende `Zen-Internal-Token` en producción sin Vault                                                                                                                                | Apagado en producción sin Vault                                             |
+| `ZENITH_INTERNAL_TOKEN_ONE_TIME`               | `on`: cada `Zen-Internal-Token` vale una vez (por proceso)                                                                                                                                   | Vale hasta que caduca                                                       |
+| `ZENITH_MASTER_KEY_HTTP`                       | `on`/`off`: la API acepta o no la master key; manda sobre la config                                                                                                                          | `masterKeyOverHttp`; si no, encendida en desarrollo y apagada en producción |
+| `ZENITH_MAX_BODY_BYTES`                        | Tamaño máximo del cuerpo; manda sobre `maxBodyBytes`                                                                                                                                         | `maxBodyBytes`, 1 MiB                                                       |
+| `ZENITH_HSTS`                                  | `off` quita `Strict-Transport-Security`; manda sobre `hsts`                                                                                                                                  | `hsts`, encendido                                                           |
+| `ZENITH_TENANT_SAFETY_RPS`                     | Peticiones por segundo de un cliente en cada réplica, con cualquier licencia                                                                                                                 | 300                                                                         |
+| `ZENITH_JOB_STATUS_RETENTION_DAYS`             | Días que se guarda cada `_JobStatus`; `0`, para siempre                                                                                                                                      | 30 días                                                                     |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Vault para los secretos y la clave de `Zen-Internal-Token`                                                                                                                                   | Sin Vault                                                                   |
 
 ### Integraciones
 

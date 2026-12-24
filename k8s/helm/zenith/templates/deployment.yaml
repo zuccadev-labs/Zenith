@@ -87,6 +87,9 @@ spec:
             - name: {{ .name }}
               value: {{ .value | quote }}
             {{- end }}
+            # Images before 0.5.1 do not set it, and the root filesystem is read-only.
+            - name: ZENITH_CELLS_DIR
+              value: /data/cells
             # The scrape listener (src/observability/metrics-server.ts): GET /metrics, every app, no credentials.
             - name: ZENITH_PORT
               value: {{ .Values.zenith.port | quote }}

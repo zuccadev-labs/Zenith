@@ -42,7 +42,9 @@ import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
-import { startBackground, stopBackground } from "./core/lifecycle.ts";
+import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+export { shutdownOnSignal } from "./core/lifecycle.ts";
+export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
 import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
 import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
@@ -55,7 +57,7 @@ import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
 import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
-import { generateKeyPairSync } from "node:crypto";
+import { appKeysOf, loadOrCreateAppKeys } from "./security/app-keys.ts";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import {
   corsHeadersFor,
@@ -70,7 +72,6 @@ import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
 import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
-import { initialSchemaMigration } from "./migrations/001_initial_schema.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
 import "./adapters/git.adapter.ts";
 import "./adapters/vault.adapter.ts";
@@ -1139,66 +1140,44 @@ export async function createZenithApp(
             "Check VAULT_TOKEN or AppRole credentials in environment.",
         );
       }
-      const vaultClient = ZenPlugins.Vault.client() as {
-        kvGet: (path: string) => Promise<
-          {
-            data?: { privateKey?: string; publicKey?: string; previousPublicKey?: string };
-            metadata?: { version: number };
-          } | null
-        >;
-      };
-      const secret = await vaultClient.kvGet(`zenith/${config.appId}/jwt-keys`);
-      if (secret?.data?.privateKey && secret?.data?.publicKey) {
-        privateKeyStr = secret.data.privateKey;
-        publicKeyStr = secret.data.publicKey;
-        previousPublicKey = secret.data.previousPublicKey;
-        console.log(
-          `[ZenithBoot] 🔑 Llaves RSA cargadas desde Vault (v${secret.metadata?.version ?? "?"}).`,
-        );
-      } else {
-        console.log(
-          `[ZenithBoot] 🔑 No se encontraron llaves en Vault. Generando nuevas y guardando...`,
-        );
-        const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-          modulusLength: 2048,
-          publicKeyEncoding: { type: "spki", format: "pem" },
-          privateKeyEncoding: { type: "pkcs8", format: "pem" },
-        });
-        privateKeyStr = privateKey;
-        publicKeyStr = publicKey;
-        await ZenPlugins.Vault.kvPut(`zenith/${config.appId}/jwt-keys`, {
-          privateKey: privateKeyStr,
-          publicKey: publicKeyStr,
-          createdAt: new Date().toISOString(),
-        });
-        console.log(`[ZenithBoot] 🔑 Llaves RSA generadas y guardadas en Vault.`);
-      }
+      const vaultClient = ZenPlugins.Vault.client();
+      const path = `zenith/${config.appId}/jwt-keys`;
+      const { keys, created } = await loadOrCreateAppKeys({
+        read: async () => appKeysOf((await vaultClient.kvGet(path))?.data),
+        create: async (k) => {
+          const value = { ...k, createdAt: new Date().toISOString() };
+          if (await vaultClient.kvCreate(path, value)) return true;
+          // Refused: another replica was first, or the secret was deleted and its versions remain.
+          if (appKeysOf((await vaultClient.kvGet(path))?.data)) return false;
+          await vaultClient.kvPut(path, value);
+          return true;
+        },
+      });
+      ({ privateKey: privateKeyStr, publicKey: publicKeyStr, previousPublicKey } = keys);
+      console.log(
+        `[ZenithBoot] 🔑 Llaves RSA ${
+          created ? "generadas y guardadas en" : "cargadas desde"
+        } Vault.`,
+      );
     } else {
-      const jwtKeys = await globalConfigCol.findOne({ _id: "jwt_keys" });
-      if (!jwtKeys) {
-        console.log(`[ZenithBoot] 🔑 Generando nuevas llaves RSA para App: ${config.appId}...`);
-        const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-          modulusLength: 2048,
-          publicKeyEncoding: { type: "spki", format: "pem" },
-          privateKeyEncoding: { type: "pkcs8", format: "pem" },
-        });
-        privateKeyStr = privateKey;
-        publicKeyStr = publicKey;
-
-        await globalConfigCol.insertOne({
-          _id: "jwt_keys",
-          privateKey: privateKeyStr,
-          publicKey: publicKeyStr,
-          createdAt: new Date(),
-        });
-      } else {
-        console.log(`[ZenithBoot] 🔑 Llaves RSA cargadas desde base de datos.`);
-        privateKeyStr = jwtKeys.privateKey as string;
-        publicKeyStr = jwtKeys.publicKey as string;
-        previousPublicKey = typeof jwtKeys.previousPublicKey === "string"
-          ? jwtKeys.previousPublicKey
-          : undefined;
-      }
+      const { keys, created } = await loadOrCreateAppKeys({
+        read: async () => appKeysOf(await globalConfigCol.findOne({ _id: "jwt_keys" })),
+        create: async (k) => {
+          try {
+            await globalConfigCol.insertOne({ _id: "jwt_keys", ...k, createdAt: new Date() });
+            return true;
+          } catch (e) {
+            if ((e as { code?: number }).code === 11000) return false;
+            throw e;
+          }
+        },
+      });
+      ({ privateKey: privateKeyStr, publicKey: publicKeyStr, previousPublicKey } = keys);
+      console.log(
+        `[ZenithBoot] 🔑 Llaves RSA ${
+          created ? "generadas para" : "cargadas desde base de datos para"
+        } ${config.appId}.`,
+      );
     }
 
     // Zen-Internal-Token signs with this pair. In production without Vault it stays off unless the operator
@@ -1361,31 +1340,15 @@ if (import.meta.main) {
       (engine as { migrations?: { register(m: unknown): void; migrate(): Promise<unknown> } })
         .migrations;
     if (migrations) {
-      migrations.register(initialSchemaMigration);
       migrations.register(parseValuesAsBsonMigration);
       await migrations.migrate();
     }
   }
 
-  // SIGTERM/SIGINT: stop every app's background work (queue, webhooks, the last flush to Loki and
-  // remote_write), then exit. Without it the process died mid-delivery.
-  let stopping = false;
-  const shutdown = async (signal: string) => {
-    if (stopping) return;
-    stopping = true;
-    console.log(`[Zenith] ${signal}: stopping background work…`);
-    await Promise.all(
-      engines.map((e) => stopBackground(e as unknown as Record<string, unknown>)),
-    );
-    Deno.exit(0);
-  };
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    try {
-      Deno.addSignalListener(signal, () => void shutdown(signal));
-    } catch {
-      // Not every platform has every signal (Windows has no SIGTERM listener).
-    }
-  }
+  // SIGTERM/SIGINT: finish the requests in progress, stop every app's background work (queue, webhooks, the last
+  // flush to Loki and remote_write), then exit.
+  let server: Deno.HttpServer | undefined;
+  shutdownOnSignal(() => server, engines as unknown as Record<string, unknown>[]);
 
   // Prometheus scrape listener (observability/metrics-server.ts): its own port, metrics only, every app.
   const metricsPort = Number(Deno.env.get("ZENITH_METRICS_PORT") ?? 0);
@@ -1401,7 +1364,7 @@ if (import.meta.main) {
     const port = apps.length > 0 ? apps[0].config.port : 23614;
 
     const logRequests = requestLogEnabled();
-    Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
+    server = Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
       const url = new URL(req.url);
       // Process health for Kubernetes probes and load balancers: no Application ID, no mount path. The server only
       // listens once every app is composed, so answering means it is up. Before, /health outside a mount was 404

@@ -1598,6 +1598,19 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       schedule: async (id: string, when: Doc, scope: Scope) =>
         editorView(await schedule(id, scope, CLOUD, when)),
       delete: (id: string, scope: Scope) => removeEntry(id, scope),
+      /** Deletes every entry of a customer, with its versions; what was live is announced as unpublished. */
+      eraseTenant: async (tenantId: string): Promise<number> => {
+        if (typeof tenantId !== "string" || !tenantId) throw bad("tenantId is required.");
+        let erased = 0;
+        for (;;) {
+          const rows: Doc[] = await db.find(CMS_ENTRY_CLASS, { tenantId }, { limit: 200 });
+          if (!rows.length) return erased;
+          for (const e of rows) {
+            await removeEntry(e.objectId, tenantId);
+            erased++;
+          }
+        }
+      },
     };
 
     return { "cms-routes": cms_routes, cms: api };
