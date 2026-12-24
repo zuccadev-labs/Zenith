@@ -155,7 +155,7 @@ Una API key necesita `files:read` para pedir una URL y `files:write` para subir 
 
 En Parse, la URL de un archivo es pública para siempre. En Zenith, descargar por nombre es de la master key; el
 acceso público es siempre una URL firmada que caduca, y un archivo es solo de quien lo sube salvo
-`files.publicRead: true` o un ACL que lo comparta. Con la pieza [`cdn`](./25-cdn.md), un archivo público sí tiene una
+`files.publicRead: true` o un ACL que lo comparta. Con la pieza [`cdn`](./27-cdn.md), un archivo público sí tiene una
 URL que no caduca, en tu CDN.
 
 :::

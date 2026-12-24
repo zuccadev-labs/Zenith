@@ -18,7 +18,7 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 - **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
   texto y un enlace de vista previa para quien no tiene cuenta. Borrar un cliente no borra su contenido.
 - **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
-  ([CDN](../users/25-cdn.md#lo-que-no-he-comprobado)).
+  ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
   y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.

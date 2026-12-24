@@ -881,7 +881,7 @@
       "npm:mongodb@^7.10.0"
     ],
     "links": {
-      "jsr:@zuccadev-labs/zenith@0.4.1": {
+      "jsr:@zuccadev-labs/zenith@0.5.0": {
         "dependencies": [
           "jsr:@std/assert@^1.0.19",
           "jsr:@std/cli@^1.0.32",
