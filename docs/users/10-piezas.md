@@ -87,13 +87,13 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `files`               | core          | núcleo                                                |                     | Archivos (`/files` de Parse)                                                                          |
 | `observability`       | platform      | núcleo                                                |                     | Salud, métricas y trazas                                                                              |
 | `migrations`          | data          | núcleo                                                |                     | Migraciones de esquema                                                                                |
-| `database`            | data          | núcleo                                                |                     | Adaptador de base de datos (MongoDB o ScyllaDB)                                                       |
+| `database`            | data          | núcleo                                                |                     | Adaptador de base de datos (MongoDB)                                                                  |
 | `billing`             | business      | no                                                    | `saas`              | Facturación y pagos (Stripe)                                                                          |
 | `search.opensearch`   | data          | no                                                    | `ecommerce`         | Búsqueda de catálogo (OpenSearch)                                                                     |
 | `segmentation`        | security      | no                                                    | `gdpr`              | Segmentación, derecho al olvido y portabilidad                                                        |
 | `edge`                | platform      | no                                                    |                     | Ejecución de módulos WebAssembly dentro del servidor                                                  |
 | `eventStreaming`      | integrations  | no                                                    | `events`            | Registro de eventos (`_Event`) y reproducción                                                         |
-| `web3`                | integrations  | no                                                    |                     | Login con wallet e IPFS                                                                               |
+| `web3`                | integrations  | no                                                    |                     | Firmas de wallet: Sign-In with Ethereum (EIP-4361) y saldos; no abre sesiones ([Web3](#web3))         |
 | `http`                | transport     | núcleo, nodo `http`                                   |                     | Servidor HTTP                                                                                         |
 | `realtime`            | transport     | sí, nodo `http`                                       |                     | LiveQuery por WebSocket. Requiere `http`                                                              |
 | `graphql`             | transport     | sí, nodo `graphql`                                    |                     | API GraphQL                                                                                           |
@@ -116,12 +116,14 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `admin`               | security      | no                                                    |                     | Panel de clientes y licencias para el rol de administrador: ver [Micro-apps](./20-micro-apps.md)      |
 | `mcp`                 | ai            | no                                                    |                     | Servidor MCP: funciones de Cloud Code como herramientas: ver [Micro-apps](./20-micro-apps.md)         |
 | `externalStores`      | data          | no                                                    |                     | Almacenes externos de micro-apps (SurrealDB): ver [Micro-apps](./20-micro-apps.md)                    |
+| `classDatabases`      | data          | no                                                    |                     | Clases en otras bases MongoDB: ver [Varias bases de datos](./25-varias-bases-de-datos.md)             |
 | `compliance`          | security      | no                                                    |                     | Registro de auditoría firmado y registro de datos personales                                          |
 | `fieldEncryption`     | security      | no                                                    |                     | Campos sensibles cifrados en reposo: ver [Cifrado de campos](./22-cifrado-de-campos.md)               |
 | `cache`               | platform      | sí                                                    |                     | Caché con TTL e invalidación por etiquetas: en memoria, o Redis/LuxDB con `cacheURI`                  |
 | `enginePush`          | integrations  | sí                                                    |                     | Avisos por engine-push de zutool (socket local): dispositivos, Telegram, Slack y email                |
 | `push`                | integrations  | no                                                    |                     | Notificaciones push (FCM y APNs)                                                                      |
 | `queue`               | platform      | sí                                                    |                     | Cola de trabajos persistente (reintentos, DLQ, prioridad)                                             |
+| `cdn`                 | integrations  | no                                                    |                     | Archivos públicos detrás de tu CDN, con purga duradera: ver [CDN](./27-cdn.md) (requiere `queue`)     |
 | `cells`               | platform      | sí                                                    |                     | Celdas (Durable Objects): ver [Celdas](./11-celdas.md)                                                |
 | `resilience`          | platform      | sí                                                    |                     | Circuit breaker                                                                                       |
 | `crm`                 | business      | sí                                                    |                     | CRM                                                                                                   |
@@ -133,8 +135,9 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `search`              | data          | sí                                                    |                     | Búsqueda global                                                                                       |
 | `metadata`            | data          | sí                                                    |                     | Objetos y campos personalizados                                                                       |
 | `blogForum`           | business      | sí                                                    |                     | Blog y foro                                                                                           |
+| `cms`                 | business      | no                                                    |                     | Contenido: tipos, borradores, versiones, programación, idiomas y API pública: ver [CMS](./26-cms.md)  |
 | `agents.adk`          | ai            | sí                                                    | `agents`            | Agentes de negocio (Google ADK)                                                                       |
-| `marketplace`         | platform      | sí                                                    |                     | Marketplace de plugins                                                                                |
+| `marketplace`         | platform      | sí                                                    |                     | Registro de plugins instalados y su configuración; no descarga ni carga código                        |
 | `notifications`       | collaboration | sí                                                    |                     | Notificaciones en la app (SSE)                                                                        |
 | `favoritesTags`       | collaboration | sí                                                    |                     | Favoritos y etiquetas                                                                                 |
 | `webhooks`            | integrations  | sí                                                    |                     | Webhooks salientes (Standard Webhooks): ver [Webhooks](./09-webhooks-y-hooks.md)                      |
@@ -146,6 +149,26 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 
 Zenith no trae integración con Neo4j: `features.graph` no es una pieza y el arranque la avisa como clave
 desconocida.
+
+## Web3
+
+La pieza `web3` comprueba firmas de wallet desde tu propio backend; todas sus rutas son de la master key. Para un
+inicio de sesión hace falta decir qué dominios y cadenas valen:
+
+```ts title="zen.config.ts"
+features: { web3: true },
+web3: { domains: ["app.example.com"], chainIds: [1] },
+```
+
+1. Tu backend pide un nonce con `POST /web3/siwe/nonce`. Vale una vez, durante 10 minutos.
+2. La wallet firma un mensaje [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361) con ese nonce, un dominio y una
+   cadena de la lista.
+3. Tu backend manda `{message, signature}` a `POST /web3/siwe`. Responde `{userId, address, authenticated}`, o 401 si
+   algo no vale o el nonce ya se usó. Sin `web3.domains` rechaza todo con un 400.
+
+No abre una sesión de Zenith: devuelve el `_User` de esa dirección, y lo crea si no existe. `POST /web3/verify` solo
+dice de quién es una firma, y una firma se puede repetir: no lo uses para iniciar sesión. Guardar archivos en IPFS no
+está hecho.
 
 ## gRPC entre nodos
 

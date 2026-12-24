@@ -30,9 +30,16 @@
  * answer relayed), with `{event, roomId, participantId, participants, target?, type?, user, master}`. It only
  * observes: it does not hold the socket, and what it throws is only logged.
  *
- * Rooms live in this process and in this app: with several replicas, two members only meet on the same replica.
+ * Rooms belong to one app. Who is in them is kept by a registry (room-registry.ts): in this process by default, or in
+ * the app's MongoDB (`useRegistry`), and then members connected to different replicas meet in the same room.
  */
 import { ZenithErrorCode } from "../../core/errors.ts";
+import {
+  localRoomRegistry,
+  type MediaRoomRegistry,
+  type RoomEntry,
+  type RoomMessage,
+} from "./room-registry.ts";
 import { runRegistryTrigger } from "../cloud/registry-triggers.ts";
 import {
   callerOfContext,
@@ -74,11 +81,27 @@ export interface MediaRoomDeps {
 
 interface Member {
   participantId: string;
+  conn: string;
+  /** Its entry number; 0 while the registry has not answered. */
+  seq: number;
   username?: string;
   e2ee: boolean;
   guard: ReturnType<typeof socketGuard>;
   caller: SocketCaller;
 }
+
+/** What this replica knows of a room in which it has members. */
+interface Room {
+  /** Members connected here. */
+  local: Map<string, Member>;
+  /** Connections waiting for the registry, with the signals that arrived for them meanwhile. */
+  pending: Map<Member, Record<string, unknown>[]>;
+  /** Everybody, here or elsewhere, by their latest entry. Those who left stay a while, to know a late message. */
+  view: Map<string, RoomEntry & { goneAt?: number }>;
+}
+
+/** How long a departed member is remembered: longer than any message takes. */
+const REMEMBER_MS = 60_000;
 
 export interface MediaRoomServer {
   handleUpgrade(
@@ -88,6 +111,14 @@ export interface MediaRoomServer {
   ): Response;
   stats(): { rooms: number; participants: number };
   closeAll(): void;
+  /** Replaces the registry; call it before any socket opens. */
+  useRegistry(next: MediaRoomRegistry): Promise<void>;
+  registryKind(): MediaRoomRegistry["kind"];
+  /** Closes the sockets, waits for the rooms to know, and stops the registry. */
+  stop(): Promise<void>;
+  /** The engine's lifecycle (core/lifecycle.ts): nothing to start; a shutdown calls `stop`. */
+  startBackground(): void;
+  stopBackground(): Promise<void>;
 }
 
 const cleanName = (v: unknown): string | undefined =>
@@ -97,7 +128,124 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
   const limits: MediaRoomLimits = { ...DEFAULT_MEDIA_ROOM_LIMITS, ...deps.limits };
   const runTrigger = deps.runTrigger ?? runRegistryTrigger;
   const log = deps.log ?? ((m: string, e?: unknown) => console.error(`[MediaRoom] ${m}`, e ?? ""));
-  const rooms = new Map<string, Map<string, Member>>();
+  const rooms = new Map<string, Room>();
+  let registry: MediaRoomRegistry = localRoomRegistry();
+  let renewing: ReturnType<typeof setInterval> | undefined;
+  const inFlight = new Set<Promise<unknown>>();
+
+  const live = (room: Room | undefined) =>
+    room ? [...room.view.values()].filter((e) => e.goneAt === undefined) : [];
+  const forgetIfEmpty = (roomId: string, room: Room) => {
+    if (room.local.size === 0 && room.pending.size === 0 && rooms.get(roomId) === room) {
+      rooms.delete(roomId);
+    }
+  };
+  /** Work that outlives its socket: failures are logged, and `stop` waits for it. */
+  const background = (what: string, work: Promise<unknown>) => {
+    const p: Promise<unknown> = work.catch((e) => log(`${what} failed`, e)).finally(() =>
+      inFlight.delete(p)
+    );
+    inFlight.add(p);
+  };
+
+  /** Somebody entered. Those who were there before are told, and will send their offers. */
+  const entered = (room: Room, e: RoomEntry) => {
+    const known = room.view.get(e.participantId);
+    if (known && known.seq >= e.seq) return;
+    const replaced = room.local.get(e.participantId);
+    if (replaced && replaced.conn !== e.conn) {
+      room.local.delete(e.participantId);
+      replaced.guard.close(4002, "Joined from another connection.");
+    }
+    room.view.set(e.participantId, e);
+    for (const m of room.local.values()) {
+      if (m.participantId === e.participantId || m.seq >= e.seq) continue;
+      m.guard.send({
+        type: "peer_joined",
+        participantId: e.participantId,
+        username: e.username,
+      });
+    }
+  };
+
+  /** Somebody left with the entry `seq`: a later entry of theirs stays. */
+  const exited = (room: Room, participantId: string, seq: number) => {
+    const known = room.view.get(participantId);
+    const now = Date.now();
+    if (!known) {
+      return void room.view.set(participantId, { participantId, conn: "", seq, goneAt: now });
+    }
+    if (known.goneAt !== undefined || known.seq > seq) return;
+    known.goneAt = now;
+    for (const m of room.local.values()) {
+      if (m.participantId !== participantId) m.guard.send({ type: "peer_left", participantId });
+    }
+    for (const [id, e] of room.view) {
+      if (e.goneAt !== undefined && now - e.goneAt > REMEMBER_MS) room.view.delete(id);
+    }
+  };
+
+  const deliver = (room: Room, to: string, payload: Record<string, unknown>) => {
+    room.local.get(to)?.guard.send(payload);
+    for (const [m, waiting] of room.pending) if (m.participantId === to) waiting.push(payload);
+  };
+
+  const onRemote = (msg: RoomMessage) => {
+    const room = rooms.get(msg.room);
+    if (!room) return;
+    if (msg.k === "joined") entered(room, msg.entry);
+    else if (msg.k === "left") exited(room, msg.participantId, msg.seq);
+    else deliver(room, msg.to, msg.payload);
+  };
+
+  const enter = (roomId: string, m: Member) =>
+    registry.join(roomId, {
+      participantId: m.participantId,
+      conn: m.conn,
+      username: m.username,
+    }, limits.maxParticipantsPerRoom);
+
+  /** Those whose replica stopped renewing them. */
+  const announceGone = async (roomId: string, room: Room, gone: RoomEntry[]) => {
+    for (const e of gone) {
+      exited(room, e.participantId, e.seq);
+      await registry.publish({
+        k: "left",
+        room: roomId,
+        participantId: e.participantId,
+        seq: e.seq,
+      });
+    }
+  };
+
+  /** Renews this replica's members and corrects what a lost message left wrong. */
+  const renew = async (roomId: string, room: Room) => {
+    const state = await registry.renew!(roomId, [...room.local.values()].map((m) => m.conn));
+    const seq = state?.seq ?? Infinity;
+    if (state) {
+      await announceGone(roomId, room, state.gone);
+      for (const e of state.members) entered(room, e);
+    }
+    const present = new Set(state?.members.map((e) => e.conn));
+    for (const e of live(room)) {
+      const mine = room.local.get(e.participantId);
+      if (present.has(e.conn) || e.seq > seq) continue;
+      if (!mine || mine.conn !== e.conn) {
+        exited(room, e.participantId, e.seq);
+        continue;
+      }
+      // The lease of a member still connected here ran out (the database was away): it enters again.
+      const again = await enter(roomId, mine);
+      const entry = again?.members.find((x) => x.conn === mine.conn);
+      if (!entry) mine.guard.close(1013, "The room is full.");
+      else if (room.local.get(mine.participantId) !== mine) await registry.leave(roomId, mine.conn);
+      else {
+        mine.seq = entry.seq;
+        entered(room, entry);
+        await registry.publish({ k: "joined", room: roomId, entry });
+      }
+    }
+  };
 
   const refuse = (guard: Member["guard"], code: number, error: string, close: number) => {
     guard.send({ type: "error", code, error });
@@ -117,7 +265,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       event,
       roomId,
       participantId: member.participantId,
-      participants: rooms.get(roomId)?.size ?? 0,
+      participants: live(rooms.get(roomId)).length,
       ...hookCaller(member),
       ...extra,
     };
@@ -160,13 +308,25 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
       // Only if this socket is still the member's: a replaced socket leaves nothing behind.
       const left = me;
       me = undefined;
-      if (room?.get(left.participantId) === left) {
-        room.delete(left.participantId);
-        for (const other of room.values()) {
-          other.guard.send({ type: "peer_left", participantId: left.participantId });
-        }
-        if (room.size === 0) rooms.delete(roomId);
+      const wasHere = room?.local.get(left.participantId) === left;
+      if (room && wasHere) {
+        room.local.delete(left.participantId);
+        exited(room, left.participantId, left.seq);
+        forgetIfEmpty(roomId, room);
         notify("leave", roomId, left);
+      }
+      background("leaving a room", withdraw(left));
+    };
+
+    /** Takes the connection out of the registry and tells the other replicas. */
+    const withdraw = async (m: Member) => {
+      if (await registry.leave(roomId, m.conn)) {
+        await registry.publish({
+          k: "left",
+          room: roomId,
+          participantId: m.participantId,
+          seq: m.seq,
+        });
       }
     };
 
@@ -220,35 +380,66 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
             1013,
           );
         }
-        room = new Map();
+        room = { local: new Map(), pending: new Map(), view: new Map() };
         rooms.set(roomId, room);
       }
-      const previous = room.get(participantId);
-      if (!previous && room.size >= limits.maxParticipantsPerRoom) {
-        if (room.size === 0) rooms.delete(roomId);
-        return refuse(guard, ZenithErrorCode.STREAM_QUOTA_EXCEEDED, "The room is full.", 1013);
-      }
-      me = {
+      const member: Member = {
         participantId,
+        conn: crypto.randomUUID(),
+        seq: 0,
         username: cleanName(msg.username),
         e2ee: msg.e2eeMode === "strict_sframe",
         guard,
         caller,
       };
-      room.set(participantId, me);
-      if (previous) previous.guard.close(4002, "Joined from another connection.");
+      const waiting: Record<string, unknown>[] = [];
+      room.pending.set(member, waiting);
+      let state: Awaited<ReturnType<typeof enter>>;
+      try {
+        state = await enter(roomId, member);
+      } catch (e) {
+        log("joining a room failed", e);
+        room.pending.delete(member);
+        forgetIfEmpty(roomId, room);
+        return refuse(
+          guard,
+          ZenithErrorCode.INTERNAL_SERVER_ERROR,
+          "The room is not available now. Try again.",
+          1013,
+        );
+      }
+      room.pending.delete(member);
+      const mine = state?.members.find((e) => e.conn === member.conn);
+      if (!state || !mine) {
+        forgetIfEmpty(roomId, room);
+        return refuse(guard, ZenithErrorCode.STREAM_QUOTA_EXCEEDED, "The room is full.", 1013);
+      }
+      member.seq = mine.seq;
+      for (const e of state.members) if (e !== mine) entered(room, e);
+      const newer = (room.view.get(participantId)?.seq ?? 0) > mine.seq;
+      if (newer || socket.readyState !== WebSocket.OPEN) {
+        // Replaced, or gone, while the registry answered.
+        forgetIfEmpty(roomId, room);
+        if (newer) guard.close(4002, "Joined from another connection.");
+        return await withdraw(member);
+      }
+      entered(room, mine);
+      room.local.set(participantId, member);
+      me = member;
+      const others = live(room).filter((e) => e.participantId !== participantId);
+      const show = (e: RoomEntry) => ({ participantId: e.participantId, username: e.username });
       guard.send({
         type: "joined",
         participantId,
-        participants: [...room.values()]
-          .filter((m) => m !== me)
-          .map((m) => ({ participantId: m.participantId, username: m.username })),
+        participants: others.filter((e) => e.seq < mine.seq).map(show),
       });
-      for (const other of room.values()) {
-        if (other === me) continue;
-        other.guard.send({ type: "peer_joined", participantId, username: me.username });
+      for (const e of others) {
+        if (e.seq > mine.seq) guard.send({ type: "peer_joined", ...show(e) });
       }
-      notify("join", roomId, me);
+      for (const payload of waiting) guard.send(payload);
+      notify("join", roomId, member);
+      await registry.publish({ k: "joined", room: roomId, entry: mine });
+      await announceGone(roomId, room, state.gone);
     };
 
     const unknownTarget = () =>
@@ -257,11 +448,14 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         code: ZenithErrorCode.OBJECT_NOT_FOUND,
         error: "Unknown target.",
       });
-    const targetOf = (msg: Record<string, unknown>) => {
-      const target = typeof msg.target === "string"
-        ? rooms.get(roomId)?.get(msg.target)
+    /** The other member a signal is for, here or on another replica. */
+    const targetOf = (msg: Record<string, unknown>): string | undefined => {
+      const known = typeof msg.target === "string"
+        ? rooms.get(roomId)?.view.get(msg.target)
         : undefined;
-      return me && target && target !== me ? target : undefined;
+      return me && known && known.goneAt === undefined && known.participantId !== me.participantId
+        ? known.participantId
+        : undefined;
     };
 
     const relay = async (msg: Record<string, unknown>) => {
@@ -274,7 +468,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         const request = {
           roomId,
           participantId: sender.participantId,
-          target: target.participantId,
+          target,
           type: msg.type,
           sdp,
           ...hookCaller(sender),
@@ -294,7 +488,7 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
         target = targetOf(msg);
         if (!target) return unknownTarget();
       }
-      target.guard.send({
+      const payload = {
         type: me.e2ee ? "e2ee_signal" : "standard_signal",
         senderId: me.participantId,
         payload: {
@@ -303,10 +497,12 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
           ...(msg.candidate !== undefined ? { candidate: msg.candidate } : {}),
           ...(me.username ? { username: me.username } : {}),
         },
-      });
-      if (publishes) {
-        notify("publish", roomId, me, { target: target.participantId, type: msg.type });
-      }
+      };
+      const sender = me;
+      const room = rooms.get(roomId)!;
+      if (room.local.has(target)) deliver(room, target, payload);
+      else await registry.publish({ k: "signal", room: roomId, to: target, payload });
+      if (publishes) notify("publish", roomId, sender, { target, type: msg.type });
     };
 
     const onMessage = async (data: unknown) => {
@@ -361,14 +557,43 @@ export function createMediaRoomServer(deps: MediaRoomDeps): MediaRoomServer {
     return response;
   };
 
+  const closeAll = () => {
+    for (const r of rooms.values()) {
+      for (const m of [...r.local.values(), ...r.pending.keys()]) m.guard.close(1001, "Shutdown.");
+    }
+  };
+
+  const stop = async () => {
+    clearInterval(renewing);
+    closeAll();
+    // A closed socket tells the registry when its close event runs; a moment is enough, and the lease covers the rest.
+    const deadline = Date.now() + 2_000;
+    while ((rooms.size > 0 || inFlight.size > 0) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await registry.stop();
+  };
+
   return {
     handleUpgrade,
     stats: () => ({
       rooms: rooms.size,
-      participants: [...rooms.values()].reduce((n, r) => n + r.size, 0),
+      participants: [...rooms.values()].reduce((n, r) => n + r.local.size, 0),
     }),
-    closeAll: () => {
-      for (const r of rooms.values()) for (const m of r.values()) m.guard.close(1001, "Shutdown.");
+    closeAll,
+    registryKind: () => registry.kind,
+    useRegistry: async (next) => {
+      clearInterval(renewing);
+      await registry.stop();
+      registry = next;
+      await registry.start(onRemote);
+      if (!registry.renew) return;
+      renewing = setInterval(() => {
+        for (const [id, room] of rooms) background("renewing a room", renew(id, room));
+      }, registry.renewEveryMs);
     },
+    stop,
+    startBackground: () => {},
+    stopBackground: stop,
   };
 }

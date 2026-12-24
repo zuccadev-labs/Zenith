@@ -721,6 +721,19 @@ const AUTH_PATHS: ReadonlySet<string> = new Set([
   "/login/passkey/options",
 ]);
 
+/** The path of the public files the `cdn` piece serves (traits/cdn/cdn.trait.ts). */
+export const CDN_FILES_PATH = "/cdn/files/";
+
+/**
+ * The request comes from the operator's CDN: it carries `Zen-CDN-Secret` (`ZENITH_CDN_ORIGIN_SECRET`), which the CDN
+ * adds to what it asks the origin.
+ */
+async function isCdn(req: Request): Promise<boolean> {
+  const secret = Deno.env.get("ZENITH_CDN_ORIGIN_SECRET");
+  const given = req.headers.get("zen-cdn-secret");
+  return !!secret && !!given && await timingSafeEqualString(given, secret);
+}
+
 export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
   // Defaults: 100 req/min global, 10 req/min para auth endpoints
   const GLOBAL_MAX = 100;
@@ -747,6 +760,8 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
     // EMQX calls /iot/mqtt/* from one address for every device of the fleet: with the shared secret, the per-device
     // failure limit of the IoT trait governs those calls, not the per-IP one (a fleet reconnecting would get 429).
     if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;
+    // A CDN asks for every visitor's files from a few addresses: with its secret, public files are not limited.
+    if (url.pathname.startsWith(CDN_FILES_PATH) && await isCdn(req)) return ctx;
     const limit = isSensitive ? AUTH_MAX : GLOBAL_MAX;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 
@@ -765,7 +780,7 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
 /** Types a browser shows inline from `GET /files/:filename`; anything else is served as a download. */
-const INLINE_FILE_TYPES = new Set([
+export const INLINE_FILE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/gif",
@@ -806,10 +821,18 @@ export function hstsEnabled(configured: boolean | undefined, env?: string): bool
   return configured !== false;
 }
 
+/** What a response says when its route does not: errors and per-user answers never stay in a cache in between. */
+export const DEFAULT_CACHE_CONTROL = "private, no-store";
+
+/** Whether `Cache-Control` lets a shared cache (a CDN, a proxy) keep the response. */
+const sharedCacheable = (headers: Headers) =>
+  /(^|[\s,])(public|s-maxage)\b/i.test(headers.get("cache-control") ?? "");
+
 /**
  * Adds the security headers to `headers` (those a route already set are kept): `X-Content-Type-Options: nosniff`,
- * `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, {@link API_CSP}, HSTS over HTTPS, and
- * `Content-Disposition: attachment` for a file from `GET /files/:filename` that is not an image.
+ * `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, {@link API_CSP}, HSTS over HTTPS,
+ * {@link DEFAULT_CACHE_CONTROL}, and `Content-Disposition: attachment` for a file from `GET /files/:filename` that
+ * is not an image. A response that sets a cookie is never left cacheable, whatever its route says.
  */
 export function applySecurityHeaders(
   req: Request,
@@ -823,6 +846,10 @@ export function applySecurityHeaders(
   setDefault("Referrer-Policy", "no-referrer");
   setDefault("X-Frame-Options", "DENY");
   setDefault("Content-Security-Policy", API_CSP);
+  setDefault("Cache-Control", DEFAULT_CACHE_CONTROL);
+  if (headers.has("set-cookie") && sharedCacheable(headers)) {
+    headers.set("Cache-Control", DEFAULT_CACHE_CONTROL);
+  }
   if (opts.hsts !== false && viaHttps(req, opts.trustedProxies)) {
     setDefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
@@ -900,7 +927,10 @@ export function createRequestHandler(
 
       // Inyectar CORS en todas las respuestas exitosas
       const newHeaders = new Headers(response.headers);
-      for (const [k, v] of Object.entries(corsHeaders)) {
+      // A response a CDN may keep is served to every origin, and most CDNs ignore `Vary: Origin`: it must not carry
+      // the origin (and the credentials permission) of whoever asked first.
+      const cors = sharedCacheable(newHeaders) ? getCORSHeaders(corsOrigin) : corsHeaders;
+      for (const [k, v] of Object.entries(cors)) {
         if (k === "Vary") newHeaders.append(k, v);
         else newHeaders.set(k, v);
       }

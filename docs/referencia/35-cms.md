@@ -1,0 +1,589 @@
+---
+title: "CMS (API)"
+sidebar_label: "CMS"
+description: "Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido."
+tipo: referencia
+sidebar_position: 35
+generado: zen generate docs
+---
+
+# CMS
+
+Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.
+
+:::note
+Pieza opcional: estas rutas se montan con `features.cms: true` en `zen.config.ts`.
+:::
+
+| Operación                                                                                | Ruta                                                          | Acceso  |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
+| [Lista el contenido publicado de un cliente](#get-t-tenantid-cms-content-type)           | `GET /t/{tenantId}/cms/content/{type}`                        | Pública |
+| [Lee una entrada publicada de un cliente](#get-t-tenantid-cms-content-type-slug)         | `GET /t/{tenantId}/cms/content/{type}/{slug}`                 | Pública |
+| [Lista el contenido publicado de un tipo](#get-zen-cms-content-type)                     | `GET /zen/cms/content/{type}`                                 | Pública |
+| [Lee una entrada publicada por slug u objectId](#get-zen-cms-content-type-slug)          | `GET /zen/cms/content/{type}/{slug}`                          | Pública |
+| [Lista las entradas con su borrador](#get-zen-cms-entries)                               | `GET /zen/cms/entries`                                        | Usuario |
+| [Crea una entrada en borrador](#post-zen-cms-entries)                                    | `POST /zen/cms/entries`                                       | Usuario |
+| [Lee una entrada con su borrador](#get-zen-cms-entries-objectid)                         | `GET /zen/cms/entries/{objectId}`                             | Usuario |
+| [Cambia el borrador de una entrada](#put-zen-cms-entries-objectid)                       | `PUT /zen/cms/entries/{objectId}`                             | Usuario |
+| [Borra una entrada y sus versiones](#delete-zen-cms-entries-objectid)                    | `DELETE /zen/cms/entries/{objectId}`                          | Usuario |
+| [Vista previa del borrador](#get-zen-cms-entries-objectid-preview)                       | `GET /zen/cms/entries/{objectId}/preview`                     | Usuario |
+| [Publica el borrador de una entrada](#post-zen-cms-entries-objectid-publish)             | `POST /zen/cms/entries/{objectId}/publish`                    | Usuario |
+| [Programa la publicación o la retirada](#post-zen-cms-entries-objectid-schedule)         | `POST /zen/cms/entries/{objectId}/schedule`                   | Usuario |
+| [Retira una entrada publicada](#post-zen-cms-entries-objectid-unpublish)                 | `POST /zen/cms/entries/{objectId}/unpublish`                  | Usuario |
+| [Lista las versiones publicadas de una entrada](#get-zen-cms-entries-objectid-versions)  | `GET /zen/cms/entries/{objectId}/versions`                    | Usuario |
+| [Lee una versión de una entrada](#get-zen-cms-entries-objectid-versions-version)         | `GET /zen/cms/entries/{objectId}/versions/{version}`          | Usuario |
+| [Copia una versión al borrador](#post-zen-cms-entries-objectid-versions-version-restore) | `POST /zen/cms/entries/{objectId}/versions/{version}/restore` | Usuario |
+| [Lista los tipos de contenido](#get-zen-cms-types)                                       | `GET /zen/cms/types`                                          | Usuario |
+| [Crea un tipo de contenido](#post-zen-cms-types)                                         | `POST /zen/cms/types`                                         | Usuario |
+| [Lee un tipo de contenido](#get-zen-cms-types-type)                                      | `GET /zen/cms/types/{type}`                                   | Usuario |
+| [Sustituye la definición de un tipo de contenido](#put-zen-cms-types-type)               | `PUT /zen/cms/types/{type}`                                   | Usuario |
+| [Borra un tipo de contenido sin entradas](#delete-zen-cms-types-type)                    | `DELETE /zen/cms/types/{type}`                                | Usuario |
+
+## Lista el contenido publicado de un cliente {#get-t-tenantid-cms-content-type}
+
+`GET /t/{tenantId}/cms/content/{type}`
+
+**Acceso:** pública, sin credenciales.
+
+Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un campo private no sale ni se puede filtrar.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido | Descripción                                                           |
+| ---------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `tenantId` | ruta     | `string` | Sí        |                                                                       |
+| `type`     | ruta     | `string` | Sí        |                                                                       |
+| `locale`   | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include`  | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+| `where`    | consulta | `string` | No        | Filtro JSON sobre campos públicos.                                    |
+| `order`    | consulta | `string` | No        | Hasta 3 campos, con - para descendente; por defecto -publishedAt.     |
+| `limit`    | consulta | `string` | No        | De 1 a 100; por defecto 20.                                           |
+| `skip`     | consulta | `string` | No        | De 0 a 10 000.                                                        |
+| `count`    | consulta | `string` | No        | 1 para recibir también el total.                                      |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/t/<tenantId>/cms/content/<type>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Lee una entrada publicada de un cliente {#get-t-tenantid-cms-content-type-slug}
+
+`GET /t/{tenantId}/cms/content/{type}/{slug}`
+
+**Acceso:** pública, sin credenciales.
+
+Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un campo private no sale ni se puede filtrar.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido | Descripción                                                           |
+| ---------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `tenantId` | ruta     | `string` | Sí        |                                                                       |
+| `type`     | ruta     | `string` | Sí        |                                                                       |
+| `slug`     | ruta     | `string` | Sí        |                                                                       |
+| `locale`   | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include`  | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/t/<tenantId>/cms/content/<type>/<slug>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Lista el contenido publicado de un tipo {#get-zen-cms-content-type}
+
+`GET /zen/cms/content/{type}`
+
+**Acceso:** pública, sin credenciales.
+
+Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un campo private no sale ni se puede filtrar.
+
+**Parámetros**
+
+| Nombre    | En       | Tipo     | Requerido | Descripción                                                           |
+| --------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `type`    | ruta     | `string` | Sí        |                                                                       |
+| `locale`  | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include` | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+| `where`   | consulta | `string` | No        | Filtro JSON sobre campos públicos.                                    |
+| `order`   | consulta | `string` | No        | Hasta 3 campos, con - para descendente; por defecto -publishedAt.     |
+| `limit`   | consulta | `string` | No        | De 1 a 100; por defecto 20.                                           |
+| `skip`    | consulta | `string` | No        | De 0 a 10 000.                                                        |
+| `count`   | consulta | `string` | No        | 1 para recibir también el total.                                      |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/content/<type>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Lee una entrada publicada por slug u objectId {#get-zen-cms-content-type-slug}
+
+`GET /zen/cms/content/{type}/{slug}`
+
+**Acceso:** pública, sin credenciales.
+
+Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un campo private no sale ni se puede filtrar.
+
+**Parámetros**
+
+| Nombre    | En       | Tipo     | Requerido | Descripción                                                           |
+| --------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `type`    | ruta     | `string` | Sí        |                                                                       |
+| `slug`    | ruta     | `string` | Sí        |                                                                       |
+| `locale`  | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include` | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/content/<type>/<slug>" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Lista las entradas con su borrador {#get-zen-cms-entries}
+
+`GET /zen/cms/entries`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read. Solo las del cliente de la petición.
+
+**Parámetros**
+
+| Nombre   | En       | Tipo     | Requerido | Descripción                      |
+| -------- | -------- | -------- | --------- | -------------------------------- |
+| `type`   | consulta | `string` | No        | Solo las de este tipo.           |
+| `status` | consulta | `string` | No        | draft, published o scheduled.    |
+| `limit`  | consulta | `string` | No        | De 1 a 100; por defecto 20.      |
+| `skip`   | consulta | `string` | No        | De 0 a 10 000.                   |
+| `count`  | consulta | `string` | No        | 1 para recibir también el total. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/entries" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea una entrada en borrador {#post-zen-cms-entries}
+
+`POST /zen/cms/entries`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Cuerpo: `{ type, fields, slug? }`.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee una entrada con su borrador {#get-zen-cms-entries-objectid}
+
+`GET /zen/cms/entries/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Cambia el borrador de una entrada {#put-zen-cms-entries-objectid}
+
+`PUT /zen/cms/entries/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Lo publicado no cambia. Cuerpo: `{ fields?, slug?, rev? }`; con rev, 409 si alguien la cambió antes.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra una entrada y sus versiones {#delete-zen-cms-entries-objectid}
+
+`DELETE /zen/cms/entries/{objectId}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Publicada o programada, hace falta cms:publish.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Vista previa del borrador {#get-zen-cms-entries-objectid-preview}
+
+`GET /zen/cms/entries/{objectId}/preview`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read. Con la forma de la API pública, más los campos private y las referencias a borradores.
+
+**Parámetros**
+
+| Nombre     | En       | Tipo     | Requerido | Descripción                                                           |
+| ---------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `objectId` | ruta     | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`.                                                |
+| `locale`   | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include`  | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/preview" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Publica el borrador de una entrada {#post-zen-cms-entries-objectid-publish}
+
+`POST /zen/cms/entries/{objectId}/publish`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:publish. Cuerpo opcional: `{ rev }`.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/publish" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Programa la publicación o la retirada {#post-zen-cms-entries-objectid-schedule}
+
+`POST /zen/cms/entries/{objectId}/schedule`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:publish. Cuerpo: `{ publishAt?, unpublishAt?, rev? }`; null quita la fecha. Saldrá el borrador tal como está ahora.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/schedule" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Retira una entrada publicada {#post-zen-cms-entries-objectid-unpublish}
+
+`POST /zen/cms/entries/{objectId}/unpublish`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:publish. El borrador y las versiones se quedan. Cuerpo opcional: `{ rev }`.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/unpublish" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista las versiones publicadas de una entrada {#get-zen-cms-entries-objectid-versions}
+
+`GET /zen/cms/entries/{objectId}/versions`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read. De la más nueva a la más antigua; limit y skip.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/versions" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee una versión de una entrada {#get-zen-cms-entries-objectid-versions-version}
+
+`GET /zen/cms/entries/{objectId}/versions/{version}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+| `version`  | ruta | `string` | Sí        |                        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/versions/<version>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Copia una versión al borrador {#post-zen-cms-entries-objectid-versions-version-restore}
+
+`POST /zen/cms/entries/{objectId}/versions/{version}/restore`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Sustituye el borrador; no publica nada. Cuerpo opcional: `{ rev }`.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+| `version`  | ruta | `string` | Sí        |                        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/versions/<version>/restore" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lista los tipos de contenido {#get-zen-cms-types}
+
+`GET /zen/cms/types`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/types" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un tipo de contenido {#post-zen-cms-types}
+
+`POST /zen/cms/types`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:types. name, fields, locales, defaultLocale, public, singleton, slug y slugFrom.
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/types" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lee un tipo de contenido {#get-zen-cms-types-type}
+
+`GET /zen/cms/types/{type}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:read.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `type` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/types/<type>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Sustituye la definición de un tipo de contenido {#put-zen-cms-types-type}
+
+`PUT /zen/cms/types/{type}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:types. Con entradas, no cambian el tipo de un campo, localized, singleton, slug ni defaultLocale.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `type` | ruta | `string` | Sí        |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `200`: Updated.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X PUT "http://localhost:1409/zen/cms/types/<type>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Borra un tipo de contenido sin entradas {#delete-zen-cms-types-type}
+
+`DELETE /zen/cms/types/{type}`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:types.
+
+**Parámetros**
+
+| Nombre | En   | Tipo     | Requerido |
+| ------ | ---- | -------- | --------- |
+| `type` | ruta | `string` | Sí        |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/cms/types/<type>" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```

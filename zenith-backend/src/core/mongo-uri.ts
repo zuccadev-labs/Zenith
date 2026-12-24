@@ -34,3 +34,28 @@ export function mongoDatabaseName(uri: string | undefined, fallback: string): st
   }
   return name;
 }
+
+/**
+ * The main database is MongoDB: accounts, keys, settings and the bus between replicas live there. Any other scheme
+ * stops the boot with this message instead of the driver's. The URI is a secret: only its scheme is quoted.
+ */
+export function assertMongoUri(uri: string): void {
+  if (/^mongodb(\+srv)?:\/\//.test(uri)) return;
+  const scheme = uri.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1];
+  throw new Error(
+    `databaseURI must be a MongoDB connection string (mongodb:// or mongodb+srv://)${
+      scheme ? `, not ${scheme}://` : ""
+    }. Other databases are side stores: see docs/users/13-produccion.md.`,
+  );
+}
+
+/**
+ * What tells one database of MongoDB from another: its hosts, sorted, and its name. Two names of one server
+ * (`localhost` and `127.0.0.1`) give different targets. `client` is a connected `MongoClient`.
+ */
+export function mongoTarget(
+  client: { readonly options: { readonly hosts: readonly unknown[] } },
+  database: string,
+): string {
+  return `${client.options.hosts.map(String).sort().join(",")}/${database}`;
+}

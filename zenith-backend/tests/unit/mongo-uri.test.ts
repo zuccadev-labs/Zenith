@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { mongoDatabaseName } from "../../src/core/mongo-uri.ts";
+import { assertMongoUri, mongoDatabaseName } from "../../src/core/mongo-uri.ts";
 
 Deno.test("mongoDatabaseName: the database in the URI path wins over the appId", () => {
   assertEquals(mongoDatabaseName("mongodb://db:27017/shop", "my-app"), "shop");
@@ -28,4 +28,13 @@ Deno.test("mongoDatabaseName: a name MongoDB would reject fails at boot", () => 
   assertThrows(() => mongoDatabaseName("mongodb://db/a.b", "x"), Error, "invalid database");
   assertThrows(() => mongoDatabaseName("mongodb://db/a%2Fb", "x"), Error, "invalid database");
   assertThrows(() => mongoDatabaseName("mongodb://db/%E0%A4%A", "x"), Error, "invalid database");
+});
+
+Deno.test("assertMongoUri: only MongoDB is a main database, and the message never quotes the credentials", () => {
+  assertMongoUri("mongodb://db:27017/shop");
+  assertMongoUri("mongodb+srv://u:p@cluster.example/shop");
+  for (const uri of ["scylla://root:s3cret@db:9042/ks", "surreal://root:s3cret@db", "s3cret"]) {
+    const e = assertThrows(() => assertMongoUri(uri), Error, "must be a MongoDB connection string");
+    assertEquals(e.message.includes("s3cret"), false);
+  }
 });

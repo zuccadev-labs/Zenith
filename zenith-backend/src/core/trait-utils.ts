@@ -8,6 +8,8 @@
  * serialización de respuestas ni lógica de paginación.
  */
 
+import { ZenithError, ZenithErrorCode } from "./errors.ts";
+
 // ─── Respuestas HTTP estandarizadas (Parse Server compat) ─────────────────────
 
 // ─── Wire format ──────────────────────────────────────────────────────────────
@@ -71,6 +73,21 @@ export function errRes(err: any): Response {
     JSON.stringify({ code: 1, error: "Internal server error." }),
     { status: 500, headers: { "content-type": "application/json" } },
   );
+}
+
+/** The request's body as a JSON object; anything else is Parse's 107 (400), not a 500. */
+export async function jsonObject(req: Request): Promise<Record<string, any>> {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch (e) {
+    if (typeof (e as { httpStatus?: unknown })?.httpStatus === "number") throw e; // the body limit's 413
+    throw new ZenithError(ZenithErrorCode.INVALID_JSON, "The body must be JSON.", 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ZenithError(ZenithErrorCode.INVALID_JSON, "The body must be a JSON object.", 400);
+  }
+  return body as Record<string, any>;
 }
 
 /** 204 No Content (para DELETE) */

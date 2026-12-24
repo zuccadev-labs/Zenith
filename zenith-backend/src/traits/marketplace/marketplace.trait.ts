@@ -1,20 +1,15 @@
 /**
- * Plugin Marketplace Trait — Registro, instalación y gestión de plugins.
+ * Plugin registry (`/zen/plugins/*`, master only): a fixed catalog of the engine's own pieces and a record, in
+ * `_InstalledPlugin`, of the plugins an operator marks as installed, their state and configuration.
  *
- * El binario Zenith es la base — el CLI (`zen`) es la herramienta de desarrollo.
- * Este trait implementa el marketplace en el servidor para que los usuarios
- * puedan descubrir, instalar y gestionar plugins sin tocar código:
- *
- *   zen plugin install @vendor/mi-plugin    (CLI → llama a este API)
- *   zen plugin list                          (CLI → llama a este API)
- *
- * Patrón Adaptador: cada plugin registra su propio Trait mediante
- * `registerPlugin()`. El motor los compone en el pipeline de Barrits.
+ * It does not download, load, start or stop any code: a plugin's code is loaded at boot from `pluginsPath` or the
+ * compiled binary (plugins/, plugin-signing/). A plugin that wants to honour its record reads it from `pluginRegistry`.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
   errRes,
+  jsonObject,
   jsonRes,
   NO_CONTENT,
   now,
@@ -79,14 +74,9 @@ export interface InstalledPlugin {
   error?: string;
 }
 
-/** Registro en memoria — sincronizado con _InstalledPlugin en DB */
-const INSTALLED = new Map<string, InstalledPlugin>();
-/** Adaptador: handlers registrados por plugins en runtime */
-const PLUGIN_ADAPTERS = new Map<string, { manifest: PluginManifest; adapter: any }>();
-
 /**
- * Barrits trait for the server-side plugin marketplace. Provides `marketplace_routes` (the
- * `/zen/plugins/*` HTTP API used by `zen plugin`: browse the catalog, install, enable, disable,
+ * Barrits trait for the server-side plugin registry. Provides `marketplace_routes` (the
+ * `/zen/plugins/*` HTTP API: browse the catalog, install, enable, disable,
  * reconfigure and uninstall) and `pluginRegistry`, where plugins register their adapters at
  * startup. Installations are persisted through the `db` capability.
  *
@@ -105,25 +95,40 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
   runtimes: ["deno"],
 
   summary:
-    "Plugin Marketplace: discover, install, enable/disable plugins. Adapter pattern — plugins register their own Trait. CLI `zen plugin` commands use this API.",
+    "Plugin registry: a catalog and the record of installed plugins, their state and configuration. It loads no code.",
 
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 
-    // Bootstrap: cargar plugins instalados de la DB
-    (async () => {
-      try {
-        const list = await db.find("_InstalledPlugin", {});
-        for (const p of list) INSTALLED.set(p.pluginId, p);
-      } catch { /* tabla vacía en primer boot */ }
-    })();
+    /** Handlers plugins register at startup, in this app only. */
+    const adapters = new Map<string, { manifest: PluginManifest; adapter: any }>();
+
+    /** The installation record, read from the database each time: every replica and app sees its own state. */
+    const installed = async (pluginId: string): Promise<InstalledPlugin> => {
+      const p = await db.findOne("_InstalledPlugin", { pluginId });
+      if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
+      return p;
+    };
+    const change = async (pluginId: string, patch: Partial<InstalledPlugin>) => {
+      const p = await installed(pluginId);
+      return await db.update("_InstalledPlugin", { objectId: p.objectId }, {
+        ...patch,
+        updatedAt: now(),
+      });
+    };
+    const configOf = (raw: unknown): Record<string, any> => {
+      if (raw === undefined) return {};
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw ZenithErrors.validationFailed("config must be an object.");
+      }
+      return raw as Record<string, any>;
+    };
 
     const api = {
       // ── Catálogo (puede expandirse conectando a un registry remoto) ───────
 
       async listCatalog(q: Record<string, any>) {
-        // En producción: fetch desde https://registry.zuccadev.com/plugins
-        // Por ahora retorna plugins instalados + builtin
+        // The engine's own pieces. There is no remote registry.
         const builtin: PluginManifest[] = [
           {
             id: "@zenith/crm-core",
@@ -190,24 +195,10 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
             tags: ["email"],
             category: "integration",
             pricing: "freemium",
-            entryPoint: "traits/integrations/email.trait.ts",
+            entryPoint: "traits/email/email.sync.trait.ts",
             provides: ["email_routes"],
             requires: ["db", "events"],
             license: "Apache-2.0",
-          },
-          {
-            id: "@zenith/slack-notify",
-            name: "Slack Notifications",
-            version: "1.0.0",
-            description: "Send CRM events to Slack channels.",
-            author: "Zenith",
-            tags: ["slack", "notify"],
-            category: "integration",
-            pricing: "free",
-            entryPoint: "traits/integrations/slack.trait.ts",
-            provides: ["slack_notify"],
-            requires: ["events"],
-            license: "MIT",
           },
           {
             id: "@zenith/stripe-billing",
@@ -242,78 +233,56 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
 
       // ── Plugins instalados ────────────────────────────────────────────────
 
-      listInstalled: () => ({ results: Array.from(INSTALLED.values()) }),
+      listInstalled: async () => ({ results: await db.find("_InstalledPlugin", {}) }),
 
-      async getInstalled(pluginId: string) {
-        const p = INSTALLED.get(pluginId);
-        if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
-        return p;
-      },
+      getInstalled: installed,
 
-      async install(pluginId: string, config: Record<string, any> = {}) {
-        if (INSTALLED.has(pluginId)) {
+      /** Records the plugin as installed. It downloads and loads nothing: plugins load at boot (`pluginsPath`). */
+      async install(pluginId: string, rawConfig?: Record<string, any>): Promise<InstalledPlugin> {
+        if (typeof pluginId !== "string" || !/^(@[\w.-]+\/)?[\w.-]{1,100}$/.test(pluginId)) {
+          throw ZenithErrors.validationFailed("pluginId: a package name, such as @vendor/plugin.");
+        }
+        const config = configOf(rawConfig);
+        if (await db.findOne("_InstalledPlugin", { pluginId })) {
           throw ZenithErrors.validationFailed(`Plugin '${pluginId}' ya está instalado.`);
         }
-        const record: InstalledPlugin = {
-          objectId: crypto.randomUUID(),
+        return await db.create("_InstalledPlugin", {
           pluginId,
           version: config.version ?? "latest",
           status: "active",
           config,
           installedAt: now(),
           updatedAt: now(),
-        };
-        await db.create("_InstalledPlugin", record);
-        INSTALLED.set(pluginId, record);
-        return record;
+        });
       },
 
-      async enable(pluginId: string) {
-        const p = INSTALLED.get(pluginId);
-        if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
-        const updated = { ...p, status: "active" as const, updatedAt: now() };
-        await db.update("_InstalledPlugin", { objectId: p.objectId }, updated);
-        INSTALLED.set(pluginId, updated);
-        return updated;
-      },
+      enable: (pluginId: string) => change(pluginId, { status: "active" }),
 
-      async disable(pluginId: string) {
-        const p = INSTALLED.get(pluginId);
-        if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
-        const updated = { ...p, status: "disabled" as const, updatedAt: now() };
-        await db.update("_InstalledPlugin", { objectId: p.objectId }, updated);
-        INSTALLED.set(pluginId, updated);
-        return updated;
-      },
+      disable: (pluginId: string) => change(pluginId, { status: "disabled" }),
 
       async uninstall(pluginId: string) {
-        const p = INSTALLED.get(pluginId);
-        if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
+        const p = await installed(pluginId);
         await db.delete("_InstalledPlugin", { objectId: p.objectId });
-        INSTALLED.delete(pluginId);
         return { success: true };
       },
 
-      async updateConfig(pluginId: string, config: Record<string, any>) {
-        const p = INSTALLED.get(pluginId);
-        if (!p) throw ZenithErrors.notFound("InstalledPlugin", pluginId);
-        const updated = { ...p, config: { ...p.config, ...config }, updatedAt: now() };
-        await db.update("_InstalledPlugin", { objectId: p.objectId }, updated);
-        INSTALLED.set(pluginId, updated);
-        return updated;
+      async updateConfig(pluginId: string, rawConfig: Record<string, any>) {
+        const patch = configOf(rawConfig);
+        const p = await installed(pluginId);
+        return await change(pluginId, { config: { ...p.config, ...patch } });
       },
 
       // ── Adapter Pattern ────────────────────────────────────────────────────
 
       /** Los plugins llaman esto al arrancar para registrar su adaptador */
       registerPlugin: (manifest: PluginManifest, adapter: any) => {
-        PLUGIN_ADAPTERS.set(manifest.id, { manifest, adapter });
+        adapters.set(manifest.id, { manifest, adapter });
         return { registered: true, pluginId: manifest.id };
       },
 
-      getAdapter: (pluginId: string) => PLUGIN_ADAPTERS.get(pluginId),
+      getAdapter: (pluginId: string) => adapters.get(pluginId),
 
-      listAdapters: () => Array.from(PLUGIN_ADAPTERS.values()).map(({ manifest }) => manifest),
+      listAdapters: () => Array.from(adapters.values()).map(({ manifest }) => manifest),
     };
 
     const marketplace_routes = [
@@ -335,7 +304,13 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
         method: "GET" as const,
         path: "/zen/plugins/installed",
         _openapi: { summary: "Lista los plugins instalados", tags: ["Plugins"] },
-        handler: (_req: Request, _ctx: any) => jsonRes(api.listInstalled()),
+        handler: async (_req: Request, _ctx: any) => {
+          try {
+            return jsonRes(await api.listInstalled());
+          } catch (e) {
+            return errRes(e);
+          }
+        },
       },
       {
         method: "GET" as const,
@@ -355,12 +330,13 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
         path: "/zen/plugins/install",
         _openapi: {
           summary: "Instala un plugin",
-          description: "Desde la CLI: zen plugin install.",
+          description:
+            "Cuerpo {pluginId, config?}. Solo apunta el plugin y su configuración en la base de datos: no descarga ni carga código.",
           tags: ["Plugins"],
         },
         handler: async (req: Request, _ctx: any) => {
           try {
-            const b = await req.json();
+            const b = await jsonObject(req);
             return jsonRes(await api.install(b.pluginId, b.config), 201);
           } catch (e) {
             return errRes(e);
@@ -404,7 +380,7 @@ export const PluginMarketplaceTrait: AnyTraitDescriptor = createTraitDescriptor(
           try {
             const p = pathParams("/zen/plugins/installed/:pluginId/config", req.url)!;
             return jsonRes(
-              await api.updateConfig(decodeURIComponent(p.pluginId), await req.json()),
+              await api.updateConfig(decodeURIComponent(p.pluginId), await jsonObject(req)),
             );
           } catch (e) {
             return errRes(e);

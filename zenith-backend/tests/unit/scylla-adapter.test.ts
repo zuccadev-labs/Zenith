@@ -9,7 +9,7 @@ import cassandra from "cassandra-driver";
 import {
   type CqlClient,
   createScyllaAdapter,
-  MAX_GEO_SCAN,
+  MAX_SCAN,
   scyllaTable,
 } from "../../src/adapters/database/scylla.adapter.ts";
 import { EngineAuthFacade } from "../../src/traits/auth/engine-auth.ts";
@@ -304,7 +304,7 @@ Deno.test("scylla geo: $nearSphere narrows to a band of latitudes, checks the di
   assertEquals(
     log[0].cql,
     `SELECT * FROM "Shop" WHERE "open" = ? AND "place" >= ? AND "place" <= ? LIMIT ${
-      MAX_GEO_SCAN + 1
+      MAX_SCAN + 1
     } ALLOW FILTERING`,
   );
   const [, lo, hi] = log[0].params as InstanceType<typeof Tuple>[];
@@ -353,7 +353,7 @@ Deno.test("scylla geo: a malformed condition or a scan past the cap is a 102", a
   );
   assertEquals((lone as { code?: number }).code, 102);
 
-  const many = Array.from({ length: MAX_GEO_SCAN + 1 }, (_, i) => at(`s${i}`, 0, 0));
+  const many = Array.from({ length: MAX_SCAN + 1 }, (_, i) => at(`s${i}`, 0, 0));
   const big = createScyllaAdapter(fakeClient([many]).client);
   const cap = await assertRejects(() =>
     big.find("Shop", {
@@ -361,4 +361,98 @@ Deno.test("scylla geo: a malformed condition or a scan past the cap is a 102", a
     })
   );
   assertEquals((cap as { code?: number }).code, 102);
+});
+
+const ids = (rows: Array<{ objectId?: string }>) => rows.map((o) => o.objectId);
+
+Deno.test("scylla order: every match is read, sorted in the adapter and cut after the sort", async () => {
+  // The table's own order, as Scylla answers it: a LIMIT 2 in CQL would have kept d and a.
+  const rows = () => [[
+    { id: "d", score: 1, name: "z" },
+    { id: "a", score: 5, name: "b" },
+    { id: "c", name: "x" }, // no score
+    { id: "b", score: 5, name: "a" },
+    { id: "e", score: null, name: "y" },
+  ]];
+  const { client, log } = fakeClient(rows());
+  const top = await createScyllaAdapter(client).find("Game", {
+    where: { open: true },
+    order: "-score,name",
+    limit: 2,
+  });
+  assertEquals(ids(top), ["b", "a"]);
+  assertEquals(
+    log[0].cql,
+    `SELECT * FROM "Game" WHERE "open" = ? LIMIT ${MAX_SCAN + 1} ALLOW FILTERING`,
+  );
+  const run = (query: Record<string, unknown>) =>
+    createScyllaAdapter(fakeClient(rows()).client).find("Game", query);
+  // Without a value first when ascending, last when descending; ties by objectId.
+  assertEquals(ids(await run({ order: "score" })), ["c", "e", "d", "a", "b"]);
+  assertEquals(ids(await run({ order: "-score" })), ["a", "b", "d", "c", "e"]);
+  assertEquals(ids(await run({ order: "-objectId", limit: 1 })), ["e"]);
+  assertEquals(ids(await run({ order: "score", skip: 2, limit: 2 })), ["d", "a"]);
+  const one = await createScyllaAdapter(fakeClient(rows()).client).findOne("Game", {
+    order: "name",
+  });
+  assertEquals(one?.objectId, "b");
+});
+
+Deno.test("scylla order: dates by time, createdAt too, and geo results by the order asked for", async () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+  const rows = () => [[
+    { id: "b", due: day(9), createdAt: day(1), place: new Tuple(0, 0) },
+    { id: "a", due: day(10), createdAt: day(3), place: new Tuple(0, 0.1) },
+    { id: "c", due: day(2), createdAt: day(2), place: new Tuple(0, 0.2) },
+  ]];
+  const run = (query: Record<string, unknown>) =>
+    createScyllaAdapter(fakeClient(rows()).client).find("Task", query);
+  assertEquals(ids(await run({ order: "due" })), ["c", "b", "a"]);
+  assertEquals(ids(await run({ order: "-createdAt" })), ["a", "c", "b"]);
+  const near = { place: { $nearSphere: { __type: "GeoPoint", latitude: 0, longitude: 0 } } };
+  assertEquals(ids(await run({ where: near })), ["b", "a", "c"]);
+  assertEquals(ids(await run({ where: near, order: "due" })), ["c", "b", "a"]);
+  assertEquals(ids(await run({ where: near, skip: 1, limit: 1 })), ["a"]);
+});
+
+Deno.test("scylla skip: without an order it cuts the page; skip rows are read, not returned", async () => {
+  const { client, log } = fakeClient([[{ id: "a" }, { id: "b" }, { id: "c" }]]);
+  assertEquals(ids(await createScyllaAdapter(client).find("T", { skip: 1, limit: 2 })), ["b", "c"]);
+  assertEquals(log[0].cql, 'SELECT * FROM "T" LIMIT 3');
+  const all = fakeClient([[{ id: "a" }, { id: "b" }, { id: "c" }]]);
+  assertEquals(ids(await createScyllaAdapter(all.client).find("T", { skip: 2 })), ["c"]);
+  assertEquals(all.log[0].cql, `SELECT * FROM "T" LIMIT ${MAX_SCAN + 1}`);
+});
+
+Deno.test("scylla order and skip: past the cap they are refused (102), never answered in part", async () => {
+  const many = () => [Array.from({ length: MAX_SCAN + 1 }, (_, i) => ({ id: `s${i}`, n: i }))];
+  for (const query of [{ order: "n", limit: 1 }, { order: "-n" }, { skip: 5 }]) {
+    const db = createScyllaAdapter(fakeClient(many()).client);
+    const e = await assertRejects(() => db.find("T", query));
+    assertEquals((e as { code?: number }).code, 102, JSON.stringify(query));
+  }
+  const { client, log } = fakeClient([]);
+  const deep = await assertRejects(() =>
+    createScyllaAdapter(client).find("T", { skip: MAX_SCAN, limit: 1 })
+  );
+  assertEquals((deep as { code?: number }).code, 102);
+  assertEquals(log.length, 0, "refused before reading");
+  // Exactly the cap is answered.
+  const full = createScyllaAdapter(fakeClient([many()[0].slice(1)]).client);
+  assertEquals(ids(await full.find("T", { order: "-n", limit: 1 })), [`s${MAX_SCAN}`]);
+});
+
+Deno.test("scylla reads: every page of the driver, not only the first one (5000 rows)", async () => {
+  const pages: Record<string, { rows: unknown[]; pageState?: string }> = {
+    first: { rows: [{ id: "a", n: 1 }], pageState: "p2" },
+    p2: { rows: [{ id: "b", n: 9 }], pageState: "p3" },
+    p3: { rows: [{ id: "c", n: 5 }] },
+  };
+  const client = {
+    execute: (_cql: string, _params: unknown[], o: { pageState?: string }) =>
+      Promise.resolve(pages[o.pageState ?? "first"]),
+  } as unknown as CqlClient;
+  const db = createScyllaAdapter(client);
+  assertEquals(ids(await db.find("T", { order: "-n", limit: 1 })), ["b"]);
+  assertEquals((await db.find("T", {})).length, 3);
 });

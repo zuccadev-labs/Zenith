@@ -74,6 +74,19 @@ Reglas:
   versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
   entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.
 
+## Ponerse entre el motor y la base de datos
+
+Una pieza que decide dónde se guarda cada clase da la capacidad `database-layer` (`core/database-layer.ts`): el
+arranque le pasa el adaptador de la base principal y usa el que devuelve. Queda debajo de `database-crud`, y por tanto
+debajo de `db`, del CRUD, de `Zen.DB`, del esquema, de las migraciones y del cifrado de campos: nada se la salta. Lo
+único que va directo a la base principal son colecciones del propio motor (`_Installation` al crear su índice,
+`_GlobalConfig`, las API keys, el límite de peticiones y el fan-out de LiveQuery).
+
+Hoy la da una pieza, `classDatabases` (`traits/databases/`): `routed-adapter.ts` reparte cada llamada según la clase, y
+la colección de una relación (`_Join:<campo>:<Clase>`) va con su clase. `closeConnections()` cierra lo que la capa
+abrió, después de parar el trabajo en segundo plano (`core/lifecycle.ts`). Cómo se usa está en
+[Varias bases de datos](../users/25-varias-bases-de-datos.md).
+
 ## Sesiones de engine-auth
 
 Cómo guarda Zenith una sesión de Parse respaldada por engine-auth (la guía de uso está en
@@ -89,6 +102,14 @@ Cómo guarda Zenith una sesión de Parse respaldada por engine-auth (la guía de
   he probado contra un nodo, no contra un clúster ([abajo](#scylladb-como-base-de-datos)).
 
 ## ScyllaDB como base de datos
+
+:::warning
+
+Hoy no se puede usar: el arranque necesita MongoDB para las cuentas, las claves, la configuración y el bus entre
+réplicas, y con `databaseURI` `scylla://` se detiene. Lo que sigue describe el adaptador, que tiene sus pruebas pero
+ninguna app lo usa como base principal.
+
+:::
 
 Con `databaseURI` `scylla://host:9042/<keyspace>` (o `cassandra://`) la pieza `database` usa `ScyllaAdapter`, con el
 cliente conectado a ese keyspace. Lo que hay que saber:
@@ -124,8 +145,13 @@ cliente conectado a ese keyspace. Lo que hay que saber:
   `$polygon` o `$centerSphere`. Sin índice geográfico, la base filtra por la franja de latitudes que la condición
   permite (las tuplas se comparan por la latitud primero) y Zenith comprueba la condición exacta con la distancia
   sobre la esfera (6371 km de radio) y ordena por distancia. Una consulta que leería más de 10 000 filas
-  (`MAX_GEO_SCAN`) responde 102. Diferencias con MongoDB: `$box` es un rango de latitudes y longitudes y `$polygon`
+  (`MAX_SCAN`) responde 102. Diferencias con MongoDB: `$box` es un rango de latitudes y longitudes y `$polygon`
   se comprueba sobre el plano de las coordenadas, no con arcos sobre la esfera.
+- **`order` y `skip`:** CQL solo ordena por columnas de agrupación y no sabe saltar filas. El adaptador lee todos los
+  objetos que cumplen el filtro, los ordena como MongoDB (`compareByOrder`: sin valor primero, fechas por su hora,
+  mayúsculas antes que minúsculas) y corta la página; los empates van por `objectId`. Si tendría que leer más de
+  10 000 filas (`MAX_SCAN`) responde 102 en vez de devolver una página de una parte. Sin `order` ni `skip` no hay
+  tope: la base aplica el `limit`.
 - **`updateIf`** usa transacciones ligeras: `UPDATE … WHERE id = ? IF <condiciones>`, y solo se da por hecho si
   Scylla responde `[applied] = true`. CQL no sabe sumar a una columna normal, así que un `Increment` lee el valor,
   añade `IF columna = <lo leído>` y, si solo falló eso porque otra escritura se adelantó, vuelve a leer y lo
@@ -137,12 +163,16 @@ cliente conectado a ese keyspace. Lo que hay que saber:
 Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
 (`tests/unit/scylla-adapter.test.ts`) y contra un nodo de ScyllaDB en Docker (`tests/integration/scylla-adapter.test.ts`,
 con `ZENITH_TEST_SCYLLA=host:puerto`): fechas, GeoPoints y las cinco consultas geográficas, relaciones escritas como
-las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo` y `updateIf` con `Increment`.
+las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo` y `updateIf` con `Increment`. El orden lo
+compara con el de un MongoDB real `tests/integration/scylla-order-parity-mongo.test.ts`, con las filas servidas por el
+cliente simulado.
 
 ### Lo que no he comprobado
 
 - Un clúster de ScyllaDB: solo un nodo, y en la CI no hay ScyllaDB. Tampoco cómo se comportan las transacciones
   ligeras de `updateIf` con mucha contención entre réplicas.
+- `order`, `skip` y la lectura de resultados de más de una página (5000 filas) contra un nodo real: solo con el
+  cliente simulado.
 - El CRUD entero sobre ScyllaDB: sus filtros de ACL usan `$or` y la búsqueda de roles campos con punto
   (`users.objectId`), que el adaptador no traduce a CQL; la prueba contra el nodo llama al adaptador como lo llama
   el CRUD, no por `/classes`.

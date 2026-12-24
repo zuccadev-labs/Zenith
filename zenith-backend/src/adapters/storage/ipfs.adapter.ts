@@ -1,36 +1,23 @@
 /**
- * IPFS decentralized storage adapter for Zenith — Content-addressed, peer-to-peer storage.
+ * IPFS gateway URLs for Zenith. Storing content on IPFS is not implemented.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { StorageAdapter } from "../../core/types.ts";
-import { randomHex } from "../../core/crypto.ts";
+
+const unsupported = (what: string) =>
+  new Error(`IPFS: ${what} is not implemented; only gateway URLs of content already on IPFS are.`);
 
 /**
- * Creates an IPFS (InterPlanetary File System) decentralized storage adapter.
- * Connects Zenith with IPFS nodes or pinning services via a configurable HTTP gateway.
- * Uploads return an `ipfs://` CID URI; downloads and signed URLs resolve through the gateway.
+ * Gateway URLs for content that is already on IPFS (`ipfs://<cid>`). Nothing here talks to an IPFS node or a pinning
+ * service: storing, reading and unpinning throw. Before, an upload answered an invented CID and the content was lost.
  *
  * @param gatewayUrl - HTTP gateway URL for IPFS (e.g. "https://ipfs.io" or local gateway)
- * @returns StorageAdapter — interface for decentralized file operations
  */
 export function createIPFSAdapter(gatewayUrl: string): StorageAdapter {
   return {
-    upload: async (path: string, data: Uint8Array, _contentType: string): Promise<string> => {
-      // Mock: En un entorno real usaríamos ipfs-http-client o Pinata
-      console.log(`[IPFS] Uploading to decentralized storage: ${path} (${data.length} bytes)`);
-      const mockCid = "Qm" + randomHex(32);
-      return `ipfs://${mockCid}/${path}`;
-    },
-
-    download: async (_path: string): Promise<Uint8Array> => {
-      console.log(`[IPFS] Downloading from IPFS gateway...`);
-      return new Uint8Array(0);
-    },
-
-    delete: async (_path: string): Promise<void> => {
-      // IPFS es inmutable por diseño. "Borrar" suele implicar hacer unpit (unpin)
-      console.log(`[IPFS] Unpinning CID from node...`);
-    },
+    upload: () => Promise.reject(unsupported("upload")),
+    download: () => Promise.reject(unsupported("download")),
+    delete: () => Promise.reject(unsupported("delete")),
 
     getSignedUrl: async (path: string, _expiresIn?: number): Promise<string> => {
       // Devuelve la ruta a través del Gateway HTTP público o privado

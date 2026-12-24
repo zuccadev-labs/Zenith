@@ -16,8 +16,11 @@ export interface WsClient {
   close(): Promise<void>;
 }
 
-export async function wsClient(url: string): Promise<WsClient> {
-  const ws = new WebSocket(url);
+export async function wsClient(
+  url: string,
+  headers?: Record<string, string>,
+): Promise<WsClient> {
+  const ws = headers ? new WebSocket(url, { headers }) : new WebSocket(url);
   const inbox: any[] = [];
   const waiters: Array<(m: any) => void> = [];
   ws.onmessage = (e) => {

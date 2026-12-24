@@ -55,14 +55,17 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "compliance",
   "fieldEncryption",
   "push",
+  "cdn",
   "metering",
   "licenses",
   "mcp",
   "externalStores",
+  "classDatabases",
   "admin",
   "authFunctions",
   "apps",
   "devices",
+  "cms",
 ];
 
 /** Optional pieces that cannot start without others (the catalogue's `requires`): turned on with them. */
@@ -158,6 +161,7 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Límite de peticiones",
     "Consultar y reiniciar el contador de peticiones de una clave.",
   ],
+  ["CDN", "CDN", "Archivos públicos detrás de la CDN del cliente y su purga (pieza cdn)."],
   ["Cache", "Caché", "Leer e invalidar valores de la caché."],
   ["Queue", "Cola de jobs", "Encolar jobs, listarlos por estado y reintentar los fallidos."],
   [
@@ -188,6 +192,11 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
   ],
   ["Metadata", "Objetos personalizados", "Objetos y campos personalizados, sin escribir código."],
   ["Blog", "Blog", "Posts, votos y acceso premium."],
+  [
+    "CMS",
+    "CMS",
+    "Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.",
+  ],
   ["Forum", "Foro", "Categorías, miembros, hilos y respuestas."],
   ["Favorites", "Favoritos", "Los favoritos del usuario y su orden."],
   ["Tags", "Etiquetas", "Etiquetas personales o de un workspace y su asignación a registros."],

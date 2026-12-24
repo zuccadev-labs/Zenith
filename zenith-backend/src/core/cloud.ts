@@ -16,6 +16,7 @@
  * se registran en un store inmutable que el CloudCodeTrait consume.
  */
 
+import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
   ZenithAuthContext,
   ZenithObject,
@@ -54,6 +55,7 @@ import {
   type ZenNotificationsAPI,
 } from "./cloud-events.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
+import { createZenCms, type ZenCmsAPI } from "./cloud-cms.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
 import { type GateContext, type GateResult, outcomeOfCode } from "./gates.ts";
@@ -2736,6 +2738,15 @@ export const ZenNotifications: ZenNotificationsAPI = createZenNotifications({
   engine: () => ZENITH_ENGINE.current as never,
 });
 
+/**
+ * `Zen.Cms`: published content and its drafts from Cloud Code (cms piece), as the server and in the request's
+ * customer.
+ *
+ * @example
+ * const { results } = await Zen.Cms.list("post", { locale: "es", limit: 5 });
+ */
+export const ZenCms: ZenCmsAPI = createZenCms({ engine: () => ZENITH_ENGINE.current });
+
 // ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
 
 /** A piece of the engine for Cloud Code, or a clear error naming the feature that turns it on. */
@@ -2927,6 +2938,18 @@ export const ZenMetering: {
     if (!appId) throw new Error("Zen.Metering: no app to work on.");
     return await m.usage(appId, month, opts.tenantId) as ZenUsage;
   },
+};
+
+/**
+ * `Zen.CDN` (cdn piece): purges the customer's CDN from Cloud Code, as durable jobs with retries.
+ *
+ * @example
+ * await Zen.CDN.purge({ urls: ["https://www.example.com/blog/hello"], tags: ["blog"] });
+ */
+export const ZenCDN: CdnApi = {
+  capabilities: () => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").capabilities(),
+  purge: async (what) => await enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").purge(what),
+  tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
 };
 
 // ─── Configuración Global (Zen.Config) ──────────────────────
@@ -3559,6 +3582,8 @@ export const Zen = {
   Events: ZenEvents,
   /** Notifications stored and delivered at once (notifications piece). */
   Notifications: ZenNotifications,
+  /** Content types' entries: published reads, drafts, publishing (cms piece). */
+  Cms: ZenCms,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,
   API: ZenAPI,
@@ -3567,6 +3592,8 @@ export const Zen = {
   Plugins: ZenPlugins,
   Shell: ZenShell,
   Cells: ZenCells,
+  /** Purges of the customer's CDN (cdn piece). */
+  CDN: ZenCDN,
   App: (appId: string): ZenAppHandle => ({
     DB: {
       find: (c: string, q: any) => ZenDB.find(c, q, { targetAppId: appId }),

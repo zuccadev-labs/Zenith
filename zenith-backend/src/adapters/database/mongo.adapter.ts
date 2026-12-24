@@ -24,7 +24,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
-import { type RelationWrite, relationWrite } from "./parse-values.ts";
+import { orderFields, type RelationWrite, relationWrite } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
 export interface MongoExtras {
@@ -47,8 +47,10 @@ export interface MongoExtras {
   dropClass(collection: string): Promise<void>;
   distinct(collection: string, field: string, where?: Record<string, unknown>): Promise<unknown[]>;
   aggregate(collection: string, pipeline: Record<string, unknown>[]): Promise<ZenithObject[]>;
-  /** Migration 002: see normalizeStoredValues. */
-  normalizeStoredValues(): Promise<{ collections: number }>;
+  /** Migration 002, on the collections `only` accepts (all by default): see normalizeStoredValues. */
+  normalizeStoredValues(
+    only?: (collection: string) => boolean,
+  ): Promise<{ collections: number }>;
 }
 
 /** Default server-side time limit of a read, in ms. */
@@ -181,12 +183,9 @@ export function createMongoAdapter(
 
   const sortOf = (order?: string) => {
     if (!order) return undefined;
-    const sortObj: Record<string, 1 | -1> = {};
-    for (const f of order.split(",")) {
-      const name = f.replace(/^-/, "");
-      sortObj[name === "objectId" ? "_id" : name] = f.startsWith("-") ? -1 : 1;
-    }
-    return sortObj;
+    return Object.fromEntries(
+      orderFields(order).map(([name, dir]) => [name === "objectId" ? "_id" : name, dir]),
+    ) as Record<string, 1 | -1>;
   };
 
   /** Runs `fn`; a `$nearSphere` without its `2dsphere` index creates the index and runs once more (Parse Server). */
@@ -403,18 +402,22 @@ export function createMongoAdapter(
       )).map((d) => fromStoredDoc(d) as ZenithObject);
     },
 
-    normalizeStoredValues: () => normalizeStoredValues(db),
+    normalizeStoredValues: (only) => normalizeStoredValues(db, only),
   };
 }
 
 /**
  * Migration 002 (`002_parse_values_as_bson`): in every collection, `createdAt`/`updatedAt` stored as ISO strings
  * become dates, and top-level fields stored as `{__type: "Date"}` or `{__type: "GeoPoint"}` objects become dates and
- * GeoJSON points (the storage of mongo-values.ts). A string that is not a date stays as it is. Idempotent.
+ * GeoJSON points (the storage of mongo-values.ts). A string that is not a date stays as it is. Idempotent. `only`
+ * leaves out the collections it refuses.
  */
-export async function normalizeStoredValues(db: Db): Promise<{ collections: number }> {
+export async function normalizeStoredValues(
+  db: Db,
+  only: (collection: string) => boolean = () => true,
+): Promise<{ collections: number }> {
   const names = (await db.listCollections({}, { nameOnly: true }).toArray())
-    .map((c) => c.name).filter((n) => !n.startsWith("system."));
+    .map((c) => c.name).filter((n) => !n.startsWith("system.") && only(n));
   for (const name of names) {
     const col = db.collection(name);
     for (const ts of TIMESTAMPS) {

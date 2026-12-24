@@ -8,6 +8,7 @@ import { callerFields, denied } from "../../core/router.ts";
 import { aclAllows, normalizeAcl } from "../rest/crud.guard.ts";
 import { ZenithError } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
+import { PRIVATE_NO_STORE, serveFile } from "./serve-file.ts";
 import {
   contentRefusal,
   declaredType,
@@ -64,8 +65,8 @@ export async function verifyFileSignature(
 /** Life of the URLs Zenith hands out for files (upload answer and objects read back): one hour. */
 export const FILE_URL_SECONDS = 3600;
 /**
- * Expiries are rounded up to this step, so reading the same object twice within it gives the same URL and a
- * browser can cache the image. A URL then lives between FILE_URL_SECONDS and FILE_URL_SECONDS + this.
+ * Expiries are rounded up to this step, so reading the same object twice within it gives the same URL (a page does
+ * not reload the image). A URL then lives between FILE_URL_SECONDS and FILE_URL_SECONDS + this.
  */
 export const FILE_URL_STEP_SECONDS = 900;
 
@@ -102,6 +103,38 @@ function mountPrefix(req: Request): string {
 }
 
 type Doc = Record<string, any>;
+
+/**
+ * Whether anyone may read this `_File`: its ACL says so outright (`{"*": {r: true}}`). A record without an ACL is
+ * not public here: what goes to a shared cache has to be public on purpose.
+ */
+export const isPublicFile = (file: Doc | null | undefined): boolean => file?.ACL?.["*"]?.r === true;
+
+/** What the `cdn` piece plugs into file storage. */
+export interface PublicFileUrls {
+  /** The lasting URL of a public file, or undefined to give a signed one. */
+  url(file: Doc): string | undefined;
+  /** A public file is about to stop being served (deleted, or its ACL closed). Throwing stops the change. */
+  retire(file: Doc): Promise<void>;
+}
+
+/** What identifies the content of a `_File`: written once, never overwritten. */
+export const contentId = (file: Doc): string => String(file.storageKey ?? file.objectId);
+
+/** The `_File` as an HTTP answer to a GET or HEAD, or null if its content is missing. */
+export const fileResponse = (req: Request, file: Doc, headers: Record<string, string>) =>
+  serveFile(req, {
+    path: contentPath(file as { storageKey?: string; objectId: string }),
+    contentId: contentId(file),
+    contentType: file.contentType,
+    ...(file.createdAt
+      ? {
+        storedAt: file.createdAt instanceof Date
+          ? file.createdAt.toISOString()
+          : String(file.createdAt),
+      }
+      : {}),
+  }, headers);
 
 /** The `{__type: "File"}` values inside `obj` (fields, arrays, nested and included objects), up to `depth`. */
 function fileRefs(obj: unknown, out: Doc[] = [], depth = 0): Doc[] {
@@ -150,6 +183,7 @@ export const FileStorageTrait = createTraitDescriptor({
     // Upload limits (`files` in the app configuration): createZenithApp calls configure() at boot.
     let policy: FileUploadPolicy = uploadPolicy();
     let publicBase: string | undefined;
+    let publicUrls: PublicFileUrls | undefined;
 
     /** `/files/<objectId>/<name>?expires=…&sig=…` for a `_File` record. */
     const signedPath = async (file: Doc, expires: number) =>
@@ -175,6 +209,11 @@ export const FileStorageTrait = createTraitDescriptor({
         publicBase = publicServerUrl(opts.publicServerURL);
       },
 
+      /** The `cdn` piece: lasting URLs for public files, and notice of those that stop being public. */
+      usePublicUrls: (urls: PublicFileUrls) => {
+        publicUrls = urls;
+      },
+
       /**
        * Where the file URLs of a response start: `publicServerURL` when the app sets it; otherwise the origin the
        * request arrived at plus its mount prefix (X-Forwarded-Prefix); without a request, a path from the root.
@@ -190,6 +229,7 @@ export const FileStorageTrait = createTraitDescriptor({
        * without headers (`<img src>`) for about an hour (fileUrlExpiry). Only for files whose `_File` ACL lets
        * `caller` read them: any other file keeps its name and loses its `url`, so a client that writes someone
        * else's file name into its own object gets nothing to download. The stored `url` is never trusted.
+       * With the `cdn` piece on, a public file gets its lasting URL on the CDN instead.
        * Changes `objects` in place.
        */
       signFileFields: async (
@@ -211,7 +251,8 @@ export const FileStorageTrait = createTraitDescriptor({
         for (const ref of refs) {
           const record = byName.get(ref.name);
           if (record && aclAllows(record.ACL, "r", caller)) {
-            ref.url = `${base}${await signedPath(record, expires)}${appQuery(opts.appId)}`;
+            ref.url = (isPublicFile(record) ? publicUrls?.url(record) : undefined) ??
+              `${base}${await signedPath(record, expires)}${appQuery(opts.appId)}`;
           } else {
             delete ref.url;
           }
@@ -307,6 +348,7 @@ export const FileStorageTrait = createTraitDescriptor({
         if (files.length === 0) return false;
         const file = files[0];
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("beforeDelete", { file, user: null });
+        if (isPublicFile(file)) await publicUrls?.retire(file);
         await db.delete("_File", { objectId: file.objectId });
         await Deno.remove(contentPath(file)).catch(() => {});
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("afterDelete", { file, user: null });
@@ -333,7 +375,7 @@ export const FileStorageTrait = createTraitDescriptor({
         return await signedPath(file, expires);
       },
 
-      /** The file a signed URL points to, or null if the signature, expiry or name do not match. */
+      /** The `_File` a signed URL points to, or null if the signature, expiry or name do not match. */
       downloadSigned: async (
         objectId: string,
         name: string,
@@ -343,15 +385,7 @@ export const FileStorageTrait = createTraitDescriptor({
         if (!(await verifyFileSignature(objectId, expires, sig))) return null;
         const file = await db.read("_File", objectId);
         if (!file || file.name !== name) return null;
-        try {
-          return {
-            data: await Deno.readFile(contentPath(file)),
-            contentType: file.contentType as string,
-            name: file.name as string,
-          };
-        } catch (_e) {
-          return null;
-        }
+        return file;
       },
     };
 
@@ -432,9 +466,10 @@ export const FileStorageTrait = createTraitDescriptor({
           // prefix). `url` is signed and opens without headers for about an hour, so `file.url()` works in an
           // <img>; reading an object back gives a fresh one (signFileFields). GET /files/:filename by name stays
           // master-only.
-          const url = `${traitApi.urlBase(req)}${await signedPath(file, fileUrlExpiry())}${
-            appQuery(ctx?.appId)
-          }`;
+          const url = (isPublicFile(file) ? publicUrls?.url(file) : undefined) ??
+            `${traitApi.urlBase(req)}${await signedPath(file, fileUrlExpiry())}${
+              appQuery(ctx?.appId)
+            }`;
           return new Response(JSON.stringify({ name: file.name, url }), {
             status: 201,
             headers: { "content-type": "application/json", location: url },
@@ -455,19 +490,11 @@ export const FileStorageTrait = createTraitDescriptor({
         },
         handler: async (req: Request) => {
           const filename = decodeURIComponent(new URL(req.url).pathname.split("/")[2]);
-          const result = await traitApi.download(filename);
-          if (!result) {
-            return new Response(JSON.stringify({ error: "file not found" }), {
-              status: 404,
-              headers: { "content-type": "application/json" },
-            });
-          }
-          return new Response(result.data, {
-            status: 200,
-            headers: {
-              "content-type": result.contentType,
-              "content-length": String(result.data.length),
-            },
+          const [file] = await db.find("_File", { name: filename });
+          const res = file && await fileResponse(req, file, { "cache-control": PRIVATE_NO_STORE });
+          return res || new Response(JSON.stringify({ error: "file not found" }), {
+            status: 404,
+            headers: { "content-type": "application/json" },
           });
         },
       },
@@ -488,31 +515,23 @@ export const FileStorageTrait = createTraitDescriptor({
           const url = new URL(req.url);
           const objectId = String(ctx?.params?.objectId ?? "");
           const name = decodeURIComponent(String(ctx?.params?.filename ?? ""));
-          const result = await traitApi.downloadSigned(
+          const file = await traitApi.downloadSigned(
             objectId,
             name,
             url.searchParams.get("expires"),
             url.searchParams.get("sig"),
           );
-          // One answer for a bad signature and a missing file: the URL reveals nothing.
-          if (!result) {
-            return new Response(
-              JSON.stringify({ code: 119, error: "Invalid or expired signed URL." }),
-              { status: 403, headers: { "content-type": "application/json" } },
-            );
-          }
-          return new Response(result.data, {
-            status: 200,
-            headers: {
-              "content-type": result.contentType || "application/octet-stream",
-              "content-length": String(result.data.length),
-              "x-content-type-options": "nosniff",
-              "cache-control": "private, max-age=0",
-              "content-disposition": `attachment; filename*=UTF-8''${
-                encodeURIComponent(result.name)
-              }`,
-            },
+          // no-store whatever the file's ACL: the URL is a credential, and a copy would outlive its expiry.
+          const res = file && await fileResponse(req, file, {
+            "x-content-type-options": "nosniff",
+            "cache-control": PRIVATE_NO_STORE,
+            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
           });
+          // One answer for a bad signature and a missing file: the URL reveals nothing.
+          return res || new Response(
+            JSON.stringify({ code: 119, error: "Invalid or expired signed URL." }),
+            { status: 403, headers: { "content-type": "application/json" } },
+          );
         },
       },
       {
@@ -625,6 +644,7 @@ export const FileStorageTrait = createTraitDescriptor({
             if (e instanceof ZenithError) return json(400, { code: e.code, error: e.message });
             return json(400, { code: 107, error: "The body must be JSON with an ACL object." });
           }
+          if (isPublicFile(record) && !isPublicFile({ ACL: acl })) await publicUrls?.retire(record);
           await db.update("_File", { objectId: record.objectId }, { ACL: acl });
           return json(200, { name: record.name, ACL: acl });
         },

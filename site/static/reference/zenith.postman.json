@@ -3038,6 +3038,104 @@
       ]
     },
     {
+      "name": "CDN",
+      "item": [
+        {
+          "name": "Sirve un archivo público para la CDN",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cdn/files/:objectId/:version/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cdn",
+                "files",
+                ":objectId",
+                ":version",
+                ":filename"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cabeceras de un archivo público para la CDN",
+          "request": {
+            "method": "HEAD",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cdn/files/:objectId/:version/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cdn",
+                "files",
+                ":objectId",
+                ":version",
+                ":filename"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Purga URL o etiquetas de la CDN",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/zen/cdn/purge",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cdn",
+                "purge"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Compliance",
       "item": [
         {
@@ -5745,6 +5843,614 @@
       ]
     },
     {
+      "name": "CMS",
+      "item": [
+        {
+          "name": "Lista el contenido publicado de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/cms/content/:type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "cms",
+                "content",
+                ":type"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una entrada publicada de un cliente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/t/:tenantId/cms/content/:type/:slug",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                ":tenantId",
+                "cms",
+                "content",
+                ":type",
+                ":slug"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista el contenido publicado de un tipo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/content/:type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "content",
+                ":type"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una entrada publicada por slug u objectId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/content/:type/:slug",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "content",
+                ":type",
+                ":slug"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las entradas con su borrador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una entrada en borrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una entrada con su borrador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el borrador de una entrada",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra una entrada y sus versiones",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Vista previa del borrador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "preview"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Publica el borrador de una entrada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "publish"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Programa la publicación o la retirada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/schedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "schedule"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retira una entrada publicada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/unpublish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "unpublish"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las versiones publicadas de una entrada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "versions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una versión de una entrada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/versions/:version",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "versions",
+                ":version"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Copia una versión al borrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/versions/:version/restore",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "versions",
+                ":version",
+                "restore"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los tipos de contenido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "types"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea un tipo de contenido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "types"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee un tipo de contenido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/types/:type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "types",
+                ":type"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sustituye la definición de un tipo de contenido",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/types/:type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "types",
+                ":type"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un tipo de contenido sin entradas",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/types/:type",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "types",
+                ":type"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Tenant",
       "item": [
         {
@@ -6506,7 +7212,7 @@
           "response": []
         },
         {
-          "name": "Inicia sesión con Ethereum (EIP-4361)",
+          "name": "Comprueba un inicio de sesión con Ethereum (EIP-4361)",
           "request": {
             "method": "POST",
             "header": [
@@ -6527,6 +7233,34 @@
               "path": [
                 "web3",
                 "siwe"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea el nonce de un inicio de sesión con Ethereum",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/web3/siwe/nonce",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "web3",
+                "siwe",
+                "nonce"
               ]
             }
           },

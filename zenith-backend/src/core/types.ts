@@ -103,6 +103,10 @@ export interface ZenithConfig {
    * a user may upload (`allowAnonymous`, default `false`).
    */
   readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
+  /** The customer's CDN in front of public files (features.cdn): its URL, how long it keeps them, how to purge it. */
+  readonly cdn?: import("../traits/cdn/cdn.trait.ts").CdnConfig;
+  /** Sign-In with Ethereum (features.web3): the domains and chains a signed message may name. */
+  readonly web3?: import("../traits/web3/web3.trait.ts").Web3Config;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
@@ -254,8 +258,13 @@ export interface ZenithConfig {
    * monolith. `"zeromq"` was removed in 0.4.1: it is accepted, with a warning, and does nothing.
    */
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
-  /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
+  /** Database connection URI of the main database: `mongodb://` or `mongodb+srv://`. */
   readonly databaseURI?: string;
+  /**
+   * Extra MongoDB databases, by name, with the classes that live in each (features.classDatabases); every other class
+   * stays in `databaseURI`. Without `uri`, `ZENITH_DATABASE_<NAME>_URI`.
+   */
+  readonly databases?: Record<string, { readonly uri?: string; readonly classes: string[] }>;
   /**
    * Redis or LuxDB for the cache piece (`redis://[user:pass@]host:port[/db]`, `rediss://` for TLS). Without
    * it the cache is in memory, per process. Unreachable at boot: production stops, development warns.
@@ -278,6 +287,9 @@ export interface ZenithConfig {
   readonly apps?: { readonly publishers?: string[]; readonly betaRole?: string };
   /** Computers and update orders (features.devices): `_Role` names that act on every user's computers. */
   readonly devices?: { readonly managers?: string[] };
+
+  /** Content (features.cms): what a member's role in a customer may do there, and the versions kept per entry. */
+  readonly cms?: import("../traits/cms/cms.trait.ts").CmsConfig;
 
   /** MCP server (features.mcp, ADR-022): origins a browser may call from, and what `initialize` says. */
   readonly mcp?: {
@@ -331,7 +343,7 @@ export interface ZenithConfig {
     // Fase 20: El Titán Distribuido
     readonly edge?: boolean; // Activa EdgeTrait (WebAssembly Sandboxing)
     readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
-    readonly web3?: boolean; // Activa Web3Trait (Logins Crypto e IPFS)
+    readonly web3?: boolean; // Web3Trait: wallet signatures (EIP-4361) and balances
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait
@@ -349,6 +361,7 @@ export interface ZenithConfig {
     // Activos salvo que se pongan a false
     readonly cache?: boolean; // CacheTrait
     readonly queue?: boolean; // JobQueueTrait
+    readonly cdn?: boolean; // CdnTrait (off by default): public files behind the customer's CDN
     readonly resilience?: boolean; // CircuitBreakerTrait
     readonly push?: boolean; // PushTrait (desactivado por defecto)
     readonly cells?: boolean; // CellsTrait (ADR-019): celdas/Durable Objects, sesiones de agentes

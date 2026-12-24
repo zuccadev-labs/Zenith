@@ -18,6 +18,7 @@ import {
   main,
   readCloudCodeList,
   runDevCommand,
+  VERSION,
   writeEntry,
 } from "../zen.ts";
 
@@ -238,6 +239,11 @@ Deno.test("the engine version new projects get is the engine's own", async () =>
   );
   assertEquals(ENGINE_VERSION, engine.version);
   assertEquals(ENGINE_JSR, `jsr:@zuccadev-labs/zenith@^${engine.version}`);
+});
+
+Deno.test("zen --version answers the published version", async () => {
+  const cli = JSON.parse(await Deno.readTextFile(new URL("../deno.json", import.meta.url)));
+  assertEquals(VERSION, cli.version);
 });
 
 Deno.test("generate openapi: the routes the router mounts, never an empty spec", async () => {

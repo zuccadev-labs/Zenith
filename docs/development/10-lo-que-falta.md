@@ -15,18 +15,20 @@ la de las piezas, el 2026-12-24.
 La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
 y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto es lo que sigue faltando:
 
-- **CMS:** hay blog, foro, vistas y campos personalizados. Faltan tipos de contenido propios con borradores,
-  publicación programada e idiomas.
-- **Una base de datos por clase:** cada app tiene una base principal, y almacenes aparte para caché, vectores, series
-  y búsqueda. No se puede mandar una clase a otra base.
-- **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
-- **Salas de medios y celdas en varias réplicas:** funcionan en un solo proceso. Las celdas distribuidas dependen de
-  `celld`, que es experimental, y no hay integración con workerd.
-- **Orden en ScyllaDB:** el adaptador no aplica `order`. Una consulta ordenada con límite puede devolver otros
-  objetos sin avisar.
+- **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
+  texto y un enlace de vista previa para quien no tiene cuenta. Borrar un cliente no borra su contenido.
+- **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
+  ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
+- **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
+  y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.
+- **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
 - **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
   reiniciar.
-- **Pruebas propias** para `marketplace`, `automation` y `web3`, que tienen pocas o ninguna.
+- **`web3`** no abre una sesión de Zenith: comprueba la firma y devuelve el usuario. engine-auth no tiene inicio de
+  sesión con wallet. Guardar en IPFS tampoco está hecho.
+- **`marketplace`** solo apunta qué plugins están instalados: no los descarga, carga ni detiene.
+- **`automation`** suma `runCount` y `errorCount` sin atomicidad, así que ejecuciones simultáneas pueden contar de
+  menos. Sus reglas corren en el proceso que recibe el evento, sin reintentos.
 
 ## Lo que espera a engine-auth
 

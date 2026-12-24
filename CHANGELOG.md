@@ -6,6 +6,67 @@
 
 ---
 
+## [0.5.0] — 2026-12-24
+
+Also `zen` 0.6.0 (new projects depend on the engine `^0.5.0`).
+
+### Added
+
+- **`cms` piece** (off by default): a headless CMS. Content types with
+  validated fields, slugs and singletons; drafts next to an unchanged published
+  version; version history with restore; scheduled publishing and unpublishing,
+  safe with several replicas; per-language values with fallback; references to
+  entries and files; a public read API with filters, order and pages, also per
+  customer (`/t/:tenantId/cms/content`). Permissions `cms:read`, `cms:edit`,
+  `cms:publish` and `cms:types`; `cms.tenantRoles` for members of a customer.
+  Events `CmsEntry.published`, `CmsEntry.unpublished` and `CmsType.updated`.
+  `Zen.Cms` in Cloud Code. The base role `admin` holds `cms:*` when it is
+  created; an existing `admin` role is not changed.
+- **`cdn` piece** (off by default): lasting CDN URLs for public files, cache
+  headers, durable purges (signed webhook, Cloudflare, Fastly, CloudFront),
+  `POST /zen/cdn/purge` and `Zen.CDN`. Not yet run against the real services.
+- **`classDatabases` piece** (off by default): `databases` declares extra
+  MongoDB databases and the classes that live in each; server classes stay in
+  `databaseURI`. Permissions, customer scope, field encryption, `include`,
+  subqueries, relations and LiveQuery work across them; an aggregate that joins
+  two is refused (102). `/ready` checks every database.
+- **Media rooms across replicas:** with `liveQuery.fanout: "mongo"`, members
+  connected to different servers meet in the same room.
+- File downloads: ETag, Last-Modified, conditional requests and one byte range.
+- `POST /web3/siwe/nonce`, `web3.domains` and `web3.chainIds`.
+
+### Changed
+
+- Responses without their own `Cache-Control` are `private, no-store`, errors
+  and signed file URLs included.
+- Automation refuses rules that could never run: `cron:` triggers, `wait` over
+  30 s, unknown actions, operators or fields.
+- A `databaseURI` that is not MongoDB stops the boot with a clear message. The
+  docs offered ScyllaDB as the main database; it never worked.
+- `marketplace`, `web3` and `automation` are described as what they do.
+
+### Fixed
+
+- ScyllaDB ignored `order` and `skip`, and returned only the first page of the
+  driver (5000 rows). A query that needs to sort more than 10,000 rows is
+  refused (102).
+- Automation: rules that triggered themselves forever, `Deal.*` matching
+  `Dealership.*`, an action without a class writing to `Contact`, failed
+  webhooks logged as success, and rules running with the piece turned off.
+- Marketplace: installations are read from the database, per app.
+- The IPFS adapter reports that storing is not implemented; it returned an
+  invented CID and lost the content.
+- `zen --version` answered 0.4.25 in `zen` 0.5.0 and 0.5.1.
+- Invalid JSON sent to `web3`, `automation` or `marketplace` answers 400.
+
+### Security
+
+- **Breaking:** Sign-In with Ethereum requires a single-use nonce from the
+  server, a domain of `web3.domains`, a chain of `web3.chainIds` and valid
+  dates. Without `web3.domains` it is refused.
+- `verifyTypedData` covers the message, not only the domain.
+- Automation actions no longer cross apps in one process.
+
 ## [0.4.1] — 2026-12-24
 
 Also `zen` 0.5.1, whose list of optional pieces follows the catalog.

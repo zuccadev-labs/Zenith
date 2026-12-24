@@ -15,6 +15,7 @@ import type { ZenithConfig } from "../../src/core/types.ts";
 
 const ALL_FEATURES = {
   saas: true,
+  cms: true,
   ai: true,
   ecommerce: true,
   gdpr: true,
@@ -30,6 +31,7 @@ const ALL_FEATURES = {
   multiTenant: true,
   compliance: true,
   push: true,
+  cdn: true,
 };
 
 const toSpecPath = (p: string) => p.replace(/:([A-Za-z0-9_]+)/g, "{$1}");

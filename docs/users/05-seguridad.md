@@ -695,6 +695,7 @@ Cada respuesta de la API lleva estas cabeceras, salvo las que la ruta ya pone:
 | `X-Content-Type-Options`    | `nosniff`                                                              |
 | `Referrer-Policy`           | `no-referrer`                                                          |
 | `X-Frame-Options`           | `DENY`                                                                 |
+| `Cache-Control`             | `private, no-store`: ninguna caché guarda la respuesta                 |
 | `Content-Security-Policy`   | `default-src 'none'; frame-ancestors 'none'; sandbox`                  |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, solo en peticiones por `https:` |
 

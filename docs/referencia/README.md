@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 423 rutas con todas las piezas: 302 se montan con las piezas por defecto y 121 son de piezas opcionales, marcadas en su página.
+Documenta 448 rutas con todas las piezas: 302 se montan con las piezas por defecto y 146 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 172 son master, 188 son de usuario y 63 son públicas.
+De ellas, 174 son master, 205 son de usuario y 69 son públicas.
 
 ## Errores
 
@@ -61,52 +61,54 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Salud, métricas y logs](./17-salud-metricas-y-logs.md)    | 6     | Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.                              |
 | [Piezas en caliente](./18-piezas-en-caliente.md)           | 2     | Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.                                            |
 | [Límite de peticiones](./19-limite-de-peticiones.md)       | 2     | Consultar y reiniciar el contador de peticiones de una clave.                                                      |
-| [Caché](./20-cache.md)                                     | 2     | Leer e invalidar valores de la caché.                                                                              |
-| [Cola de jobs](./21-cola-de-jobs.md)                       | 3     | Encolar jobs, listarlos por estado y reintentar los fallidos.                                                      |
-| [Celdas](./22-celdas.md)                                   | 4     | El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.                      |
-| [Criptografía](./23-criptografia.md)                       | 2     | Hash de contraseñas con Argon2id y firmas HMAC.                                                                    |
-| [Ejecución de scripts](./24-ejecucion-de-scripts.md)       | 2     | Ejecutar un script en un sandbox y ver las ejecuciones activas.                                                    |
-| [Shell](./25-shell.md)                                     | 2     | Ejecutar comandos de una lista permitida y consultar el historial.                                                 |
-| [CRM](./26-crm.md)                                         | 18    | Contactos, leads, deals y el resumen del pipeline.                                                                 |
-| [ERP](./27-erp.md)                                         | 17    | Productos, stock, pedidos, facturas y empleados.                                                                   |
-| [Colaboración](./28-colaboracion.md)                       | 15    | Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.                                             |
-| [Workspaces](./29-workspaces.md)                           | 6     | Miembros e invitaciones de un workspace.                                                                           |
-| [Vistas](./30-vistas.md)                                   | 5     | Vistas guardadas con sus filtros, su orden y sus campos.                                                           |
-| [Línea de tiempo](./31-linea-de-tiempo.md)                 | 1     | La actividad de un registro: notas, tareas, comentarios, adjuntos y actividades.                                   |
-| [Objetos personalizados](./32-objetos-personalizados.md)   | 9     | Objetos y campos personalizados, sin escribir código.                                                              |
-| [Blog](./33-blog.md)                                       | 9     | Posts, votos y acceso premium.                                                                                     |
-| [Foro](./34-foro.md)                                       | 15    | Categorías, miembros, hilos y respuestas.                                                                          |
-| [Favoritos](./35-favoritos.md)                             | 3     | Los favoritos del usuario y su orden.                                                                              |
-| [Etiquetas](./36-etiquetas.md)                             | 8     | Etiquetas personales o de un workspace y su asignación a registros.                                                |
-| [CSV](./37-csv.md)                                         | 3     | Importar y exportar registros en CSV.                                                                              |
-| [Email](./38-email.md)                                     | 11    | Canales IMAP/SMTP, hilos, mensajes y envío.                                                                        |
-| [Calendario](./39-calendario.md)                           | 15    | Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.                                        |
-| [Automatizaciones](./40-automatizaciones.md)               | 9     | Reglas IF-THEN, sus acciones, sus pruebas y su historial.                                                          |
-| [Plugins](./41-plugins.md)                                 | 8     | Catálogo, instalación, configuración y estado de los plugins.                                                      |
-| [Agentes ADK](./42-agentes-adk.md)                         | 6     | Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.                                         |
-| [Orquestador de agentes](./43-orquestador-de-agentes.md)   | 3     | Registrar agentes y lanzar ejecuciones.                                                                            |
-| [IA](./44-ia.md)                                           | 2     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
-| [Facturación con Stripe](./45-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
-| [Segmentos y RGPD](./46-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
-| [Cumplimiento](./47-cumplimiento.md)                       | 2     | Registro de auditoría y campos con datos personales.                                                               |
-| [Claves E2EE](./48-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
-| [Salas SFrame](./49-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
-| [WebAssembly](./50-webassembly.md)                         | 2     | Desplegar módulos WASM e invocar sus funciones.                                                                    |
-| [Eventos](./51-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
-| [IoT](./52-iot.md)                                         | 6     | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
-| [Push](./53-push.md)                                       | 1     | Enviar notificaciones push.                                                                                        |
-| [Clientes](./54-clientes.md)                               | 20    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
-| [Licencias](./55-licencias.md)                             | 8     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
-| [Consumo](./56-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
-| [MCP](./57-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
-| [Series temporales](./58-series-temporales.md)             | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
-| [Base vectorial](./59-base-vectorial.md)                   | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
-| [Web3](./60-web3.md)                                       | 3     | Sign-In With Ethereum, verificación de firmas y saldo de una dirección.                                            |
-| [Workflows](./61-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
-| [Configuración de la app](./62-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
-| [Administración](./63-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
-| [Cifrado de campos](./64-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
-| [Device Authorization](./65-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
+| [CDN](./20-cdn.md)                                         | 3     | Archivos públicos detrás de la CDN del cliente y su purga (pieza cdn).                                             |
+| [Caché](./21-cache.md)                                     | 2     | Leer e invalidar valores de la caché.                                                                              |
+| [Cola de jobs](./22-cola-de-jobs.md)                       | 3     | Encolar jobs, listarlos por estado y reintentar los fallidos.                                                      |
+| [Celdas](./23-celdas.md)                                   | 4     | El proveedor de celdas, las celdas de una clase, su hibernación y las llamadas a sus métodos.                      |
+| [Criptografía](./24-criptografia.md)                       | 2     | Hash de contraseñas con Argon2id y firmas HMAC.                                                                    |
+| [Ejecución de scripts](./25-ejecucion-de-scripts.md)       | 2     | Ejecutar un script en un sandbox y ver las ejecuciones activas.                                                    |
+| [Shell](./26-shell.md)                                     | 2     | Ejecutar comandos de una lista permitida y consultar el historial.                                                 |
+| [CRM](./27-crm.md)                                         | 18    | Contactos, leads, deals y el resumen del pipeline.                                                                 |
+| [ERP](./28-erp.md)                                         | 17    | Productos, stock, pedidos, facturas y empleados.                                                                   |
+| [Colaboración](./29-colaboracion.md)                       | 15    | Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.                                             |
+| [Workspaces](./30-workspaces.md)                           | 6     | Miembros e invitaciones de un workspace.                                                                           |
+| [Vistas](./31-vistas.md)                                   | 5     | Vistas guardadas con sus filtros, su orden y sus campos.                                                           |
+| [Línea de tiempo](./32-linea-de-tiempo.md)                 | 1     | La actividad de un registro: notas, tareas, comentarios, adjuntos y actividades.                                   |
+| [Objetos personalizados](./33-objetos-personalizados.md)   | 9     | Objetos y campos personalizados, sin escribir código.                                                              |
+| [Blog](./34-blog.md)                                       | 9     | Posts, votos y acceso premium.                                                                                     |
+| [CMS](./35-cms.md)                                         | 21    | Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.                         |
+| [Foro](./36-foro.md)                                       | 15    | Categorías, miembros, hilos y respuestas.                                                                          |
+| [Favoritos](./37-favoritos.md)                             | 3     | Los favoritos del usuario y su orden.                                                                              |
+| [Etiquetas](./38-etiquetas.md)                             | 8     | Etiquetas personales o de un workspace y su asignación a registros.                                                |
+| [CSV](./39-csv.md)                                         | 3     | Importar y exportar registros en CSV.                                                                              |
+| [Email](./40-email.md)                                     | 11    | Canales IMAP/SMTP, hilos, mensajes y envío.                                                                        |
+| [Calendario](./41-calendario.md)                           | 15    | Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.                                        |
+| [Automatizaciones](./42-automatizaciones.md)               | 9     | Reglas IF-THEN, sus acciones, sus pruebas y su historial.                                                          |
+| [Plugins](./43-plugins.md)                                 | 8     | Catálogo, instalación, configuración y estado de los plugins.                                                      |
+| [Agentes ADK](./44-agentes-adk.md)                         | 6     | Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.                                         |
+| [Orquestador de agentes](./45-orquestador-de-agentes.md)   | 3     | Registrar agentes y lanzar ejecuciones.                                                                            |
+| [IA](./46-ia.md)                                           | 2     | Completions de chat y generación aumentada con recuperación (RAG).                                                 |
+| [Facturación con Stripe](./47-facturacion-con-stripe.md)   | 3     | Clientes, suscripciones y el webhook de Stripe.                                                                    |
+| [Segmentos y RGPD](./48-segmentos-y-rgpd.md)               | 4     | Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido.                                 |
+| [Cumplimiento](./49-cumplimiento.md)                       | 2     | Registro de auditoría y campos con datos personales.                                                               |
+| [Claves E2EE](./50-claves-e2ee.md)                         | 3     | Claves públicas por dispositivo para el cifrado de extremo a extremo.                                              |
+| [Salas SFrame](./51-salas-sframe.md)                       | 3     | Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.                                                     |
+| [WebAssembly](./52-webassembly.md)                         | 2     | Desplegar módulos WASM e invocar sus funciones.                                                                    |
+| [Eventos](./53-eventos.md)                                 | 2     | Emitir eventos de dominio y reproducir el registro de eventos.                                                     |
+| [IoT](./54-iot.md)                                         | 6     | Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría.                                   |
+| [Push](./55-push.md)                                       | 1     | Enviar notificaciones push.                                                                                        |
+| [Clientes](./56-clientes.md)                               | 20    | Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos.          |
+| [Licencias](./57-licencias.md)                             | 8     | Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente.                                  |
+| [Consumo](./58-consumo.md)                                 | 2     | El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar.                       |
+| [MCP](./59-mcp.md)                                         | 5     | El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente.    |
+| [Series temporales](./60-series-temporales.md)             | 3     | Escribir y consultar puntos, y la API de datasource de Grafana.                                                    |
+| [Base vectorial](./61-base-vectorial.md)                   | 3     | Colecciones vectoriales: crearlas, insertar vectores y buscar.                                                     |
+| [Web3](./62-web3.md)                                       | 4     | Sign-In With Ethereum, verificación de firmas y saldo de una dirección.                                            |
+| [Workflows](./63-workflows.md)                             | 2     | Definir workflows y lanzarlos a mano.                                                                              |
+| [Configuración de la app](./64-configuracion-de-la-app.md) | 3     | Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor.     |
+| [Administración](./65-administracion.md)                   | 36    | Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key. |
+| [Cifrado de campos](./66-cifrado-de-campos.md)             | 8     | Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key.        |
+| [Device Authorization](./67-device-authorization.md)       | 7     | Rutas de Device Authorization.                                                                                     |
 
 ## Piezas opcionales
 
@@ -114,23 +116,25 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 
 | Clave             | Rutas | Secciones                                                                |
 | ----------------- | ----- | ------------------------------------------------------------------------ |
-| `admin`           | 36    | [Administración](./63-administracion.md)                                 |
-| `agents`          | 3     | [Orquestador de agentes](./43-orquestador-de-agentes.md)                 |
-| `ai`              | 2     | [IA](./44-ia.md)                                                         |
-| `compliance`      | 2     | [Cumplimiento](./47-cumplimiento.md)                                     |
-| `e2ee_media`      | 6     | [Claves E2EE](./48-claves-e2ee.md), [Salas SFrame](./49-salas-sframe.md) |
-| `edge`            | 2     | [WebAssembly](./50-webassembly.md)                                       |
-| `events`          | 2     | [Eventos](./51-eventos.md)                                               |
-| `fieldEncryption` | 8     | [Cifrado de campos](./64-cifrado-de-campos.md)                           |
-| `gdpr`            | 4     | [Segmentos y RGPD](./46-segmentos-y-rgpd.md)                             |
-| `iot`             | 6     | [IoT](./52-iot.md)                                                       |
-| `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
-| `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
-| `metering`        | 2     | [Consumo](./56-consumo.md)                                               |
-| `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
-| `push`            | 1     | [Push](./53-push.md)                                                     |
-| `saas`            | 3     | [Facturación con Stripe](./45-facturacion-con-stripe.md)                 |
-| `timeseries`      | 3     | [Series temporales](./58-series-temporales.md)                           |
-| `vectordb`        | 3     | [Base vectorial](./59-base-vectorial.md)                                 |
-| `web3`            | 3     | [Web3](./60-web3.md)                                                     |
-| `workflow`        | 2     | [Workflows](./61-workflows.md)                                           |
+| `admin`           | 36    | [Administración](./65-administracion.md)                                 |
+| `agents`          | 3     | [Orquestador de agentes](./45-orquestador-de-agentes.md)                 |
+| `ai`              | 2     | [IA](./46-ia.md)                                                         |
+| `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
+| `cms`             | 21    | [CMS](./35-cms.md)                                                       |
+| `compliance`      | 2     | [Cumplimiento](./49-cumplimiento.md)                                     |
+| `e2ee_media`      | 6     | [Claves E2EE](./50-claves-e2ee.md), [Salas SFrame](./51-salas-sframe.md) |
+| `edge`            | 2     | [WebAssembly](./52-webassembly.md)                                       |
+| `events`          | 2     | [Eventos](./53-eventos.md)                                               |
+| `fieldEncryption` | 8     | [Cifrado de campos](./66-cifrado-de-campos.md)                           |
+| `gdpr`            | 4     | [Segmentos y RGPD](./48-segmentos-y-rgpd.md)                             |
+| `iot`             | 6     | [IoT](./54-iot.md)                                                       |
+| `licenses`        | 8     | [Licencias](./57-licencias.md)                                           |
+| `mcp`             | 5     | [MCP](./59-mcp.md)                                                       |
+| `metering`        | 2     | [Consumo](./58-consumo.md)                                               |
+| `multiTenant`     | 20    | [Clientes](./56-clientes.md)                                             |
+| `push`            | 1     | [Push](./55-push.md)                                                     |
+| `saas`            | 3     | [Facturación con Stripe](./47-facturacion-con-stripe.md)                 |
+| `timeseries`      | 3     | [Series temporales](./60-series-temporales.md)                           |
+| `vectordb`        | 3     | [Base vectorial](./61-base-vectorial.md)                                 |
+| `web3`            | 4     | [Web3](./62-web3.md)                                                     |
+| `workflow`        | 2     | [Workflows](./63-workflows.md)                                           |

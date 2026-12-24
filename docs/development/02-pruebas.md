@@ -250,16 +250,17 @@ La primera vez (2026-11-11) destapó fallos que ninguna validación estática ve
 
 Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
 
-| Tema                                     | Pruebas                                                                                                                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Facturación: medición y cuotas           | `tests/unit/billing-metering.test.ts` (base en memoria); `tests/integration/billing-metering-mongo.test.ts`, cuatro réplicas contra MongoDB                      |
-| Facturación: cliente y webhook de Stripe | `tests/unit/billing-stripe.test.ts`, con un `fetch` simulado y firmas calculadas con WebCrypto                                                                   |
-| Suscripciones y posts premium            | `tests/unit/blogforum-entitlement.test.ts`                                                                                                                       |
-| Tienda                                   | `tests/unit/ecommerce-plugin.test.ts`, `tests/unit/ecommerce-migrations.test.ts`; `tests/integration/ecommerce-adapters.test.ts` (MongoDB y, si está, SurrealDB) |
-| Órdenes del ERP en `ErpOrder`            | `tests/unit/erp-migrations.test.ts`; `tests/integration/billing-metering-mongo.test.ts`                                                                          |
-| Registros de negocio con ACL             | `tests/unit/owned-records-migration.test.ts`; `tests/integration/business-owned-records.test.ts`                                                                 |
-| LiveQuery entre réplicas                 | `tests/integration/realtime-e2e.test.ts`                                                                                                                         |
-| ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado; `tests/integration/scylla-adapter.test.ts`, contra un nodo (`ZENITH_TEST_SCYLLA`)     |
+| Tema                                     | Pruebas                                                                                                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Facturación: medición y cuotas           | `tests/unit/billing-metering.test.ts` (base en memoria); `tests/integration/billing-metering-mongo.test.ts`, cuatro réplicas contra MongoDB                                                                                                        |
+| Facturación: cliente y webhook de Stripe | `tests/unit/billing-stripe.test.ts`, con un `fetch` simulado y firmas calculadas con WebCrypto                                                                                                                                                     |
+| Suscripciones y posts premium            | `tests/unit/blogforum-entitlement.test.ts`                                                                                                                                                                                                         |
+| Tienda                                   | `tests/unit/ecommerce-plugin.test.ts`, `tests/unit/ecommerce-migrations.test.ts`; `tests/integration/ecommerce-adapters.test.ts` (MongoDB y, si está, SurrealDB)                                                                                   |
+| Órdenes del ERP en `ErpOrder`            | `tests/unit/erp-migrations.test.ts`; `tests/integration/billing-metering-mongo.test.ts`                                                                                                                                                            |
+| Registros de negocio con ACL             | `tests/unit/owned-records-migration.test.ts`; `tests/integration/business-owned-records.test.ts`                                                                                                                                                   |
+| LiveQuery entre réplicas                 | `tests/integration/realtime-e2e.test.ts`                                                                                                                                                                                                           |
+| Varias bases de datos                    | `tests/unit/class-databases.test.ts`; `tests/integration/class-databases-mongo.test.ts`, tres bases de MongoDB                                                                                                                                     |
+| ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado; `tests/integration/scylla-adapter.test.ts`, contra un nodo (`ZENITH_TEST_SCYLLA`); `tests/integration/scylla-order-parity-mongo.test.ts`, su orden contra el de MongoDB |
 
 ## Lo que no he comprobado
 

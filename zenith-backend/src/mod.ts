@@ -38,15 +38,18 @@
  */
 import { composeZenith } from "./core/compose.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
+import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { startBackground, stopBackground } from "./core/lifecycle.ts";
+import type { DatabaseLayer } from "./core/database-layer.ts";
+import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
 import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
-import { mongoDatabaseName } from "./core/mongo-uri.ts";
+import { assertMongoUri, mongoDatabaseName, mongoTarget } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
@@ -56,6 +59,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import {
   corsHeadersFor,
+  DEFAULT_CACHE_CONTROL,
   proxyBootWarnings,
   requestLogEnabled,
   setCredentialedOrigins,
@@ -94,6 +98,8 @@ import {
   localFanout,
   mongoFanout,
 } from "./traits/realtime/fanout.ts";
+import type { MediaRoomServer } from "./traits/media/media-room.ts";
+import { mongoRoomRegistry } from "./traits/media/room-registry.ts";
 import {
   type FieldEncryptionBoot,
   fieldEncryptionBootChecks,
@@ -276,6 +282,16 @@ export {
   type SyncKvStorage,
   type ZenCellsAPI,
 } from "./traits/cells/mod.ts";
+export { CmsTrait } from "./traits/cms/cms.trait.ts";
+export type { CmsConfig, CmsEntryEvent } from "./traits/cms/cms.trait.ts";
+export type {
+  ZenCmsAPI,
+  ZenCmsContent,
+  ZenCmsDraft,
+  ZenCmsEntry,
+  ZenCmsOptions,
+  ZenCmsQuery,
+} from "./core/cloud-cms.ts";
 export { PluginMarketplaceTrait } from "./traits/marketplace/marketplace.trait.ts";
 export { FIELD_TYPES } from "./traits/metadata/metadata.trait.ts";
 export type { FieldType, MetaField, MetaObject } from "./traits/metadata/metadata.trait.ts";
@@ -308,6 +324,15 @@ export type {
   AutomationRule,
   ConditionOp,
 } from "./traits/automation/automation.trait.ts";
+export { CdnTrait } from "./traits/cdn/cdn.trait.ts";
+export type { CdnApi, CdnConfig, CdnPurge } from "./traits/cdn/cdn.trait.ts";
+export type {
+  CdnCredentialsRef,
+  CdnPurgeConfig,
+  CdnPurgeProvider,
+  CdnPurgeRequest,
+} from "./traits/cdn/providers.ts";
+export type { Web3Config } from "./traits/web3/web3.trait.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -479,6 +504,7 @@ export async function createZenithApp(
 ): Promise<{ engine: EngineAPI; handler: ((req: Request) => Promise<Response>) | null }> {
   console.log(`🚀 Bootstrapping Zenith Engine for App: ${config.appId}...`);
   assertSingleEngineCopy();
+  let databaseLayer: DatabaseLayer | undefined;
 
   try {
     const activeTraits = selectTraits(config);
@@ -598,12 +624,25 @@ export async function createZenithApp(
       );
     };
 
+    // A piece between the main database and everything above it (core/database-layer.ts): classDatabases.
+    databaseLayer = (engine as unknown as Record<string, unknown>)["database-layer"] as
+      | DatabaseLayer
+      | undefined;
+    assertDatabasesPiece(config, !!databaseLayer);
+
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
+    assertMongoUri(mongoUri);
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
     // The database named in the URI path wins; without one, the appId names it.
     const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
     const mongoPlugin = createMongoAdapter(appDb);
+    // Under field encryption, so the fields of a class in another database are sealed too.
+    const database = databaseLayer
+      ? await databaseLayer.wrapDatabase(mongoPlugin, config.databases, {
+        target: mongoTarget(mongoClient, appDb.databaseName),
+      })
+      : mongoPlugin;
     // One _Installation per device id: two first registrations racing would otherwise create twins.
     await appDb.collection("_Installation").createIndex(
       { installationId: 1 },
@@ -635,7 +674,7 @@ export async function createZenithApp(
       injectDatabase("injectScyllaPlugin", createScyllaAdapter(scyllaClient));
     }
 
-    injectDatabase("injectMongoPlugin", mongoPlugin);
+    injectDatabase("injectMongoPlugin", database);
 
     // Zen.DB (Cloud Code) resolves this app's adapter, CRUD (its writes run through /classes's pipeline) and
     // LiveQuery here.
@@ -665,6 +704,13 @@ export async function createZenithApp(
           : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".
+    const mediaRooms = engineCaps["mediaRooms"] as MediaRoomServer | undefined;
+    if (mediaRooms?.useRegistry && liveQueryFanoutKind(config) === "mongo") {
+      await mediaRooms.useRegistry(mongoRoomRegistry(appDb));
+      console.log("[ZenithBoot] Media rooms: shared between replicas");
     }
 
     // Request limits (per IP and per API key): in this process, or in this app's database for every replica. A
@@ -918,6 +964,26 @@ export async function createZenithApp(
       );
     }
 
+    // The customer's CDN (features.cdn): an invalid configuration or a missing credential stops the boot here.
+    const cdn = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, d: CdnProviderDeps & { production: boolean }) => void }
+    >)["cdn"];
+    if (cdn?.configure) {
+      const { ZenPlugins } = await import("./core/cloud.ts");
+      const vault = ZenPlugins.Vault;
+      cdn.configure(config.cdn, {
+        production: isProductionMode(),
+        ...(vault?.isActive()
+          ? {
+            vault: async (path: string) =>
+              ((await vault.kvGet(path)) as { data?: Record<string, unknown> } | null)?.data ??
+                null,
+          }
+          : {}),
+      });
+    }
+
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
     // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never
@@ -956,6 +1022,9 @@ export async function createZenithApp(
     }
 
     if (config.features?.web3) {
+      (engineCaps["web3"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+        config.web3 ?? {},
+      );
       const ipfsPlugin = createIPFSAdapter("https://ipfs.io");
       optionalCall(engine, "injectIPFSPlugin", ipfsPlugin);
     }
@@ -1025,6 +1094,9 @@ export async function createZenithApp(
     );
     (engineCaps["devices"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.devices ?? {},
+    );
+    (engineCaps["cms"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.cms ?? {},
     );
     const stores = engineCaps["external-stores"] as
       | { configure?: (s: unknown) => Promise<string[]> }
@@ -1214,6 +1286,7 @@ export async function createZenithApp(
       | { ensureCodeIndexes?: () => Promise<string[]> }
       | undefined;
     if (schemaCap?.ensureCodeIndexes) await schemaCap.ensureCodeIndexes();
+    await databaseLayer?.checkClasses?.();
     // Sensitive fields declared without the piece, or malformed, stop the boot; populated ones declared in code
     // start their migration (traits/fieldencryption/boot.ts).
     await fieldEncryptionBootChecks(engine as unknown as Record<string, unknown>);
@@ -1225,6 +1298,7 @@ export async function createZenithApp(
     return { engine, handler };
   } catch (error) {
     console.error(`❌ Failed to compose Zenith Engine for ${config.appId}:`, error);
+    await databaseLayer?.closeConnections();
     throw error;
   }
 }
@@ -1333,7 +1407,9 @@ if (import.meta.main) {
       // listens once every app is composed, so answering means it is up. Before, /health outside a mount was 404
       // and the chart's probes never passed.
       if ((url.pathname === "/health" || url.pathname === "/healthz") && req.method === "GET") {
-        return Response.json({ status: "ok", apps: apps.length });
+        return Response.json({ status: "ok", apps: apps.length }, {
+          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
+        });
       }
       // Readiness for the Kubernetes readinessProbe: every app's database (and external cache)
       // answers. 503 with each app's checks when one does not, so the pod leaves the Service.
@@ -1345,7 +1421,10 @@ if (import.meta.main) {
         return Response.json({
           status: ready ? "ready" : "unavailable",
           apps: Object.fromEntries(reports),
-        }, { status: ready ? 200 : 503 });
+        }, {
+          status: ready ? 200 : 503,
+          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
+        });
       }
       const appIdHeader = req.headers.get("Zen-Application-Id") ??
         req.headers.get("X-Parse-Application-Id") ?? url.searchParams.get("appId");
@@ -1403,7 +1482,11 @@ if (import.meta.main) {
               }),
               {
                 status: 403,
-                headers: { "Content-Type": "application/json", ...corsHeadersFor(req) },
+                headers: {
+                  "Content-Type": "application/json",
+                  "Cache-Control": DEFAULT_CACHE_CONTROL,
+                  ...corsHeadersFor(req),
+                },
               },
             );
           }
@@ -1416,6 +1499,7 @@ if (import.meta.main) {
           status: 404,
           headers: {
             "Content-Type": "application/json",
+            "Cache-Control": DEFAULT_CACHE_CONTROL,
             "Access-Control-Allow-Origin": "*",
           },
         },

@@ -59,6 +59,7 @@ import { MeteringTrait } from "./metering/metering.trait.ts";
 import { LicensesTrait } from "./licenses/licenses.trait.ts";
 import { McpTrait } from "./mcp/mcp.trait.ts";
 import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
+import { ClassDatabasesTrait } from "./databases/databases.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
 import { FieldEncryptionTrait } from "./fieldencryption/field-encryption.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
@@ -76,6 +77,7 @@ import { SearchTrait } from "./search/search.trait.ts";
 import { TimelineTrait } from "./timeline/timeline.trait.ts";
 import { MetadataTrait } from "./metadata/metadata.trait.ts";
 import { BlogForumTrait } from "./blogforum/blogforum.trait.ts";
+import { CmsTrait } from "./cms/cms.trait.ts";
 import { ADKAgentsTrait } from "./agents/adk.agents.trait.ts";
 import { PluginMarketplaceTrait } from "./marketplace/marketplace.trait.ts";
 import { NotificationsTrait } from "./notifications/notifications.trait.ts";
@@ -91,6 +93,7 @@ import { AdminTrait } from "./admin/admin.trait.ts";
 import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 import { AppsTrait } from "./apps/apps.trait.ts";
 import { RbacTrait } from "./rbac/rbac.trait.ts";
+import { CdnTrait } from "./cdn/cdn.trait.ts";
 import { DevicesTrait } from "./apps/devices.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
@@ -269,7 +272,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "web3",
     group: "integrations",
     default: false,
-    summary: "Login con wallet e IPFS",
+    summary: "Firmas de wallet: Sign-In with Ethereum (EIP-4361) y saldos; no abre sesiones",
     traits: [Web3Trait, IPFSStorageTrait],
   },
 
@@ -448,6 +451,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     traits: [ExternalStoresTrait],
   },
   {
+    id: "classDatabases",
+    group: "data",
+    default: false,
+    summary: "Bases de datos MongoDB adicionales, con las clases que viven en cada una",
+    traits: [ClassDatabasesTrait],
+  },
+  {
     id: "compliance",
     group: "security",
     default: false,
@@ -490,6 +500,15 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary: "Cola de trabajos persistente (reintentos, DLQ, prioridad)",
     traits: [JobQueueTrait],
+  },
+  {
+    id: "cdn",
+    group: "integrations",
+    default: false,
+    summary:
+      "Archivos públicos detrás de la CDN del cliente: URL propia, cabeceras de caché y purga duradera",
+    requires: ["queue"],
+    traits: [CdnTrait],
   },
   {
     id: "cells",
@@ -556,6 +575,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     traits: [BlogForumTrait],
   },
   {
+    id: "cms",
+    group: "business",
+    default: false,
+    summary: "CMS: tipos de contenido, borradores, versiones, programación, idiomas y API pública",
+    traits: [CmsTrait],
+  },
+  {
     id: "agents.adk",
     feature: "agents",
     group: "ai",
@@ -567,7 +593,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "marketplace",
     group: "platform",
     default: true,
-    summary: "Marketplace de plugins",
+    summary: "Registro de plugins instalados; no descarga ni carga código",
     traits: [PluginMarketplaceTrait],
   },
   {

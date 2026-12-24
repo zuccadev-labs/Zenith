@@ -14,6 +14,7 @@ const MONGO = Deno.env.get("ZENITH_TEST_MONGO");
 const PASSWORD = "otra frase larga para zenith";
 const ALL_FEATURES = {
   saas: true,
+  cms: true,
   ai: true,
   ecommerce: true,
   gdpr: true,
@@ -30,6 +31,7 @@ const ALL_FEATURES = {
   multiTenant: true,
   compliance: true,
   push: true,
+  cdn: true,
 };
 
 // ─── Composition ─────────────────────────────────────────────────────────────
