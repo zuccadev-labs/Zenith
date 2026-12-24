@@ -94,6 +94,8 @@ import {
   localFanout,
   mongoFanout,
 } from "./traits/realtime/fanout.ts";
+import type { MediaRoomServer } from "./traits/media/media-room.ts";
+import { mongoRoomRegistry } from "./traits/media/room-registry.ts";
 import {
   type FieldEncryptionBoot,
   fieldEncryptionBootChecks,
@@ -665,6 +667,13 @@ export async function createZenithApp(
           : fanout,
       );
       console.log(`[ZenithBoot] LiveQuery fan-out: ${fanoutKind}`);
+    }
+
+    // Media rooms across replicas: the same choice as LiveQuery, since both answer "is there more than one replica?".
+    const mediaRooms = engineCaps["mediaRooms"] as MediaRoomServer | undefined;
+    if (mediaRooms?.useRegistry && liveQueryFanoutKind(config) === "mongo") {
+      await mediaRooms.useRegistry(mongoRoomRegistry(appDb));
+      console.log("[ZenithBoot] Media rooms: shared between replicas");
     }
 
     // Request limits (per IP and per API key): in this process, or in this app's database for every replica. A

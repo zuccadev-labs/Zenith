@@ -20,8 +20,8 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 - **Una base de datos por clase:** cada app tiene una base principal, y almacenes aparte para caché, vectores, series
   y búsqueda. No se puede mandar una clase a otra base.
 - **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
-- **Salas de medios y celdas en varias réplicas:** funcionan en un solo proceso. Las celdas distribuidas dependen de
-  `celld`, que es experimental, y no hay integración con workerd.
+- **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
+  y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.
 - **Orden en ScyllaDB:** el adaptador no aplica `order`. Una consulta ordenada con límite puede devolver otros
   objetos sin avisar.
 - **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al

@@ -60,6 +60,20 @@ Si escribes tu propio cliente, la sala habla este protocolo por el WebSocket:
 El `participantId` es el `objectId` del usuario, nunca uno que elija el cliente. Si el mismo usuario entra otra vez
 (otra pestaña, una reconexión), su socket nuevo sustituye al anterior.
 
+## Con varias réplicas
+
+Dos personas conectadas a servidores distintos se encuentran en la misma sala. Se activa con la misma opción que
+[LiveQuery entre réplicas](./08-livequery.md): `liveQuery.fanout: "mongo"` o `ZENITH_LIVEQUERY_FANOUT=mongo`, que es lo
+que se usa en modo producción. No necesita Redis: usa la base de datos de la app.
+
+- **Quién está en cada sala** se guarda en `_MediaRoom`, con el nombre que cada uno dio al entrar. El límite de
+  personas cuenta las de todos los servidores.
+- **Las señales** (con las direcciones de red de los navegadores) pasan por `_MediaSignal` y se borran a los pocos
+  minutos. El audio y el vídeo no pasan por ahí.
+- **Si un servidor cae**, sus participantes salen de la sala en un minuto como mucho.
+
+Por la API, esas dos clases solo las lee la master key.
+
 ## Quién entra en una sala
 
 Por defecto, cualquier usuario con sesión de la app. Con `beforeWatch` decides tú; lanzar un error rechaza la
@@ -191,8 +205,8 @@ transformación SFrame del cliente.
   hay un servidor de medios que reenvíe.
 - **STUN, sin TURN.** El SDK usa el STUN público de Google. Detrás de algunas redes (NAT simétrico, redes de
   empresa), dos navegadores no se ven sin un servidor TURN, y Zenith no trae uno.
-- **Una réplica.** Las salas viven en el proceso: con varias réplicas, dos participantes solo se encuentran si
-  están en la misma.
+- **Una réplica, salvo que lo actives.** Sin `liveQuery.fanout: "mongo"`, dos participantes solo se encuentran si están
+  en el mismo servidor ([con varias réplicas](#con-varias-réplicas)).
 - **Topes por socket:** mensajes de hasta 64 KiB, 200 mensajes cada 10 s, 10 s para mandar `join` y 1000 salas por
   proceso. El servidor hace ping y cierra el socket que no contesta en 60 s.
 - **`beforePublish` no ve los medios**, solo la descripción de sesión que los anuncia.
