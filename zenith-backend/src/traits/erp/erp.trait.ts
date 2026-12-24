@@ -320,6 +320,28 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
       });
     }
 
+    /** Takes `qty` of a product in one step from the stock it read; what is left, or why it could not. */
+    const takeStock = async (
+      id: string,
+      qty: number,
+    ): Promise<string | { stockQty: number; min: number; name: string }> => {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const product = await db.read("Product", id);
+        if (!product) return `Producto ${id} no encontrado.`;
+        const stock = product.stockQty ?? 0;
+        if (stock < qty) {
+          return `Stock insuficiente para '${product.name}': disponible ${stock}, requerido ${qty}.`;
+        }
+        const stockQty = stock - qty;
+        if (
+          await db.updateIf("Product", id, { stockQty: product.stockQty ?? null }, { stockQty })
+        ) {
+          return { stockQty, min: product.minStockQty ?? 0, name: product.name };
+        }
+      }
+      return `El stock del producto ${id} cambia demasiado deprisa; inténtalo de nuevo.`;
+    };
+
     // 3. Cloud Functions
     if (cloud?.define) {
       /**
@@ -336,52 +358,59 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
           );
         }
 
-        // ── Fase 1: Validar stock ANTES de modificar (integridad transaccional) ──
-        const stockErrors: string[] = [];
+        // One line per product: two lines of the same product need the sum of both.
+        const wanted = new Map<string, number>();
         for (const item of order.items ?? []) {
-          if (!item.product?.objectId) continue;
-          const product = await db.read("Product", item.product.objectId);
-          if (!product) {
-            stockErrors.push(`Producto ${item.product.objectId} no encontrado.`);
-          } else if ((product.stockQty ?? 0) < (item.qty ?? 0)) {
-            stockErrors.push(
-              `Stock insuficiente para '${product.name}': disponible ${product.stockQty}, requerido ${item.qty}.`,
-            );
-          }
-        }
-        if (stockErrors.length > 0) {
-          throw ZenithErrors.invalidRequest(
-            `Fulfillment bloqueado por stock:\n${stockErrors.join("\n")}`,
-          );
+          const id = item.product?.objectId;
+          if (id) wanted.set(id, (wanted.get(id) ?? 0) + (Number(item.qty) || 0));
         }
 
-        // ── Fase 2: Aplicar la deducción (todo o nada) ────────────────────────
-        for (const item of order.items ?? []) {
-          if (!item.product?.objectId) continue;
-          const product = await db.read("Product", item.product.objectId);
-          const newStock = (product.stockQty ?? 0) - (item.qty ?? 0);
-          await db.update("Product", { objectId: item.product.objectId }, { stockQty: newStock });
-          // Alerta de stock bajo
-          if (newStock <= (product.minStockQty ?? 0)) {
-            obs?.warn?.(
-              `[ERPTrait] ⚠️ Stock bajo para '${product.name}': ${newStock} unidades restantes.`,
-            );
-            if (events) {
-              events.emit("ERP.lowStock", {
-                productId: item.product.objectId,
-                name: product.name,
-                stockQty: newStock,
-              });
-            }
-          }
-        }
-
-        // ── Fase 3: Actualizar estado y auditar ───────────────────────────────
-        const prev = { status: order.status };
-        await db.update(ERP_ORDER_CLASS, { objectId: orderId }, {
+        // The order is taken first and in one step: of two requests at once, only one ships it.
+        const taken = await db.updateIf(ERP_ORDER_CLASS, orderId, { status: "approved" }, {
           status: "fulfilled",
           updatedAt: new Date().toISOString(),
         });
+        if (!taken) {
+          throw ZenithErrors.invalidRequest(`La orden ${orderId} ya se está cumpliendo.`);
+        }
+
+        // Each product goes down only from the stock that was read; if one is short, all of it is given back.
+        const done: Array<[string, number]> = [];
+        const low: Array<{ productId: string; name: string; stockQty: number }> = [];
+        try {
+          const short: string[] = [];
+          for (const [id, qty] of wanted) {
+            const left = await takeStock(id, qty);
+            if (typeof left === "string") short.push(left);
+            else {
+              done.push([id, qty]);
+              if (left.stockQty <= left.min) {
+                low.push({ productId: id, name: left.name, stockQty: left.stockQty });
+              }
+            }
+          }
+          if (short.length) {
+            throw ZenithErrors.invalidRequest(
+              `Fulfillment bloqueado por stock:\n${short.join("\n")}`,
+            );
+          }
+        } catch (e) {
+          for (const [id, qty] of done) {
+            await db.update("Product", { objectId: id }, {
+              stockQty: { __op: "Increment", amount: qty },
+            });
+          }
+          await db.update(ERP_ORDER_CLASS, { objectId: orderId }, { status: "approved" });
+          throw e;
+        }
+        for (const p of low) {
+          obs?.warn?.(
+            `[ERPTrait] ⚠️ Stock bajo para '${p.name}': ${p.stockQty} unidades restantes.`,
+          );
+          events?.emit?.("ERP.lowStock", p);
+        }
+
+        const prev = { status: order.status };
         auditLog(db, obs, "ORDER_FULFILLED", orderId, ERP_ORDER_CLASS, request.user, prev, {
           status: "fulfilled",
         });

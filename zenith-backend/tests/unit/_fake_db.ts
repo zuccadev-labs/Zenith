@@ -1,7 +1,7 @@
 /**
  * In-memory db with the calls of the common `db` layer that the outbox, the queue, webhooks and hooks
  * use: find/findOne/read/create/update/updateIf/upsert/delete/count, with top-level filters: equality (a missing field
- * equals null, as in MongoDB), `$gte`, `$lte` and `$in`; `find` takes `order`, `skip` and `limit`. Shared by the unit tests.
+ * equals null, as in MongoDB), `$gte`, `$lte`, `$ne` and `$in`; `find` takes `order`, `skip` and `limit`. Shared by the unit tests.
  */
 export function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
@@ -14,6 +14,8 @@ export function fakeDb() {
         ? x !== undefined && x !== null && (x as any) >= w
         : o === "$lte"
         ? x !== undefined && x !== null && (x as any) <= w
+        : o === "$ne"
+        ? !eq(x, w)
         : o === "$in"
         ? (w as unknown[]).some((y) => Array.isArray(x) ? x.includes(y) : eq(x, y))
         : false
@@ -21,16 +23,26 @@ export function fakeDb() {
   const isOp = (v: unknown) =>
     !!v && typeof v === "object" && !Array.isArray(v) &&
     Object.keys(v).some((k) => k.startsWith("$"));
+  // Dotted paths, through arrays as MongoDB does; a literal key with that name wins.
+  const get = (r: any, path: string): any => {
+    if (path in r) return r[path];
+    let xs: any[] = [r];
+    let many = false;
+    for (const k of path.split(".")) {
+      xs = xs.flatMap((x) => {
+        if (Array.isArray(x)) many = true;
+        return Array.isArray(x) ? x.map((y) => y?.[k]) : [x?.[k]];
+      });
+    }
+    return many ? xs : xs[0];
+  };
   const match = (r: Record<string, any>, where: Record<string, unknown>): boolean =>
-    Object.entries(where).every(([k, v]) =>
-      k === "$and"
-        ? (v as Record<string, unknown>[]).every((w) => match(r, w))
-        : isOp(v)
-        ? op(r[k], v as Record<string, any>)
-        : Array.isArray(r[k]) && !Array.isArray(v)
-        ? r[k].includes(v)
-        : eq(r[k], v)
-    );
+    Object.entries(where).every(([k, v]) => {
+      if (k === "$and") return (v as Record<string, unknown>[]).every((w) => match(r, w));
+      const x = get(r, k);
+      if (isOp(v)) return op(x, v as Record<string, any>);
+      return Array.isArray(x) && !Array.isArray(v) ? x.includes(v) : eq(x, v);
+    });
   const table = (c: string) => (rows[c] ??= []);
   // Parse's Increment op, as the db layer applies it.
   const apply = (r: Record<string, any>, data: Record<string, any>) => {

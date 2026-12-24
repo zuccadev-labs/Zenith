@@ -23,6 +23,7 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { ensureIndexes } from "../../core/gates.ts";
+import { findPage } from "../../core/trait-utils.ts";
 import { can, registerPermissions } from "../../security/permissions.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 
@@ -284,21 +285,18 @@ export const DevicesTrait = createTraitDescriptor({
         skip?: number;
         limit?: number;
       } = {}) => {
-        let rows: Doc[] = await db.find(DEVICE_CLASS, {}, { limit: 5000 });
-        if (f.owners) {
-          const owners = new Set(f.owners);
-          rows = rows.filter((d) => owners.has(d.owner));
-        }
-        if (!f.includeRevoked) rows = rows.filter((d) => !d.revoked);
-        if (f.appId) {
-          rows = rows.filter((d) => (d.apps ?? []).some((a: Doc) => a.appId === f.appId));
-        }
-        rows.sort((a, b) => String(b.lastSeenAt ?? "").localeCompare(String(a.lastSeenAt ?? "")));
-        const skip = Math.max(f.skip ?? 0, 0);
-        const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+        const where: Record<string, unknown> = {
+          ...(f.owners ? { owner: { $in: f.owners } } : {}),
+          ...(f.includeRevoked ? {} : { revoked: { $ne: true } }),
+          ...(f.appId ? { "apps.appId": f.appId } : {}),
+        };
+        const { results: rows, total } = await findPage(db, DEVICE_CLASS, where, "-lastSeenAt", {
+          skip: Math.max(f.skip ?? 0, 0),
+          limit: Math.min(Math.max(f.limit ?? 50, 1), 200),
+        });
         const names = new Map<string, Doc | null>();
         const results = [];
-        for (const d of rows.slice(skip, skip + limit)) {
+        for (const d of rows) {
           if (!names.has(d.owner)) {
             names.set(d.owner, await db.read("_User", d.owner).catch(() => null));
           }
@@ -310,7 +308,7 @@ export const DevicesTrait = createTraitDescriptor({
             ...(app ? { installedVersion: app.version, channel: app.channel ?? "stable" } : {}),
           });
         }
-        return { results, total: rows.length };
+        return { results, total };
       },
       startBackground: () =>
         ensureIndexes(db, "devices", [
