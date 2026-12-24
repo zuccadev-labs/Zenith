@@ -125,11 +125,31 @@ export interface PageOpts {
 
 export function parsePage(q: Record<string, any>): PageOpts {
   return {
-    limit: Math.min(parseInt(q.limit ?? "100", 10), 1000),
-    skip: parseInt(q.skip ?? "0", 10),
+    limit: Math.max(Math.min(parseInt(q.limit ?? "100", 10), 1000), 0),
+    skip: Math.max(parseInt(q.skip ?? "0", 10), 0),
     order: q.order,
     count: q.count === "1",
   };
+}
+
+/**
+ * One page of `cls` and how many rows match, both answered by the database: only the page is read. `objectId` breaks
+ * ties, so the pages of one list never repeat or lose a row.
+ */
+export async function findPage(
+  db: any,
+  cls: string,
+  where: Record<string, unknown>,
+  order: string,
+  { limit, skip }: { limit: number; skip: number },
+): Promise<{ results: any[]; total: number }> {
+  const n = Number.isFinite(limit) ? limit : 100;
+  const from = Number.isFinite(skip) && skip > 0 ? skip : 0;
+  const [results, total] = await Promise.all([
+    n > 0 ? db.find(cls, where, { order: `${order},objectId`, limit: n, skip: from }) : [],
+    db.count(cls, where),
+  ]);
+  return { results, total };
 }
 
 // ─── Filter Engine Avanzado ───────────────────────────────────────────────────
@@ -277,17 +297,30 @@ export const now = (): string => new Date().toISOString();
 
 // ─── Trait classes ────────────────────────────────────────────────────────────
 
+/** `["userId,-createdAt"]` as `{ userId_createdAt: { userId: 1, createdAt: -1 } }`. */
+const indexesOf = (specs: string[]): Record<string, Record<string, 1 | -1>> =>
+  Object.fromEntries(specs.map((spec) => [
+    spec.replaceAll("-", "").replaceAll(/[.,]/g, "_"),
+    Object.fromEntries(
+      spec.split(",").map((f) => [f.replace(/^-/, ""), f.startsWith("-") ? -1 : 1]),
+    ),
+  ]));
+
 /**
  * Registers the classes a trait keeps its data in with the schema capability (`defineTraitSchema`,
  * traits/schema/schema.trait.ts): they appear in `/schemas` as `trait:<trait>` and are closed through `/classes`
  * unless their options open them. `classes` maps each class to its fields, or to `{ fields, options }`. A trait built
  * alone (a unit test without the schema capability) registers nothing. A class another trait, Cloud Code or a plugin
  * already defines throws, which stops the boot.
+ *
+ * `indexes` lists, per class, what the trait asks of it, written as an `order`: `"userId,-createdAt"` is an index on
+ * `userId` and then `createdAt`, newest first. They are created in the background once the server is up.
  */
 export function defineTraitClasses(
   deps: { traits?: Record<string, any> },
   trait: string,
   classes: Record<string, Record<string, any>>,
+  indexes: Record<string, string[]> = {},
 ): void {
   const schema = deps.traits?.["schema"];
   if (typeof schema?.defineTraitSchema !== "function") return;
@@ -299,7 +332,10 @@ export function defineTraitClasses(
       trait,
       className,
       wrapped ? def.fields : def,
-      wrapped ? def.options ?? {} : {},
+      {
+        ...(wrapped ? def.options : {}),
+        ...(indexes[className] ? { indexes: indexesOf(indexes[className]) } : {}),
+      },
     );
   }
 }

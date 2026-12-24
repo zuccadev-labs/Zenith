@@ -97,7 +97,9 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithWorkspace", WORKSPACE_SCHEMAS);
+    defineTraitClasses(deps, "ZenithWorkspace", WORKSPACE_SCHEMAS, {
+      WorkspaceMember: ["user.objectId,status", "workspaceId"],
+    });
 
     // ── traitApi ──────────────────────────────────────────────────────────────
 

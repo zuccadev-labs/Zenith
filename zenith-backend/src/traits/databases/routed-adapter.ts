@@ -102,6 +102,7 @@ export function createRoutedAdapter(
     findOne: (c, query) => at(c).findOne(c, query),
     insert: (c, data) => at(c).insert(c, data),
     update: (c, id, data) => at(c).update(c, id, data),
+    updateAndRead: (c, id, data) => at(c).updateAndRead!(c, id, data),
     delete: (c, id) => at(c).delete(c, id),
     updateIf: (c, id, conditions, data) => at(c).updateIf!(c, id, conditions, data),
     deleteIf: (c, id, conditions) => at(c).deleteIf!(c, id, conditions),

@@ -122,7 +122,10 @@ export async function ensureIndexes(
   // deno-lint-ignore no-explicit-any
   db: any,
   piece: string,
-  specs: Array<[cls: string, spec: Record<string, 1 | -1>, opts?: { unique?: boolean }]>,
+  specs: Array<[cls: string, spec: Record<string, 1 | -1>, opts?: {
+    unique?: boolean;
+    partialFilterExpression?: Record<string, unknown>;
+  }]>,
 ): Promise<void> {
   if (typeof db?.supports === "function" && !db.supports("createIndex")) return;
   for (const [cls, spec, opts] of specs) {

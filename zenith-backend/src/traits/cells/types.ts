@@ -1,8 +1,8 @@
 /**
  * @module @zenith/traits/cells/types
  *
- * The binding surface of cells (ADR-019): the Cloudflare Durable Objects API, which celld implements
- * as well. A cell class written against these types runs on Zenith's `local` provider, on celld and on
+ * The binding surface of cells (ADR-019): the Cloudflare Durable Objects API, which workerd implements
+ * as well. A cell class written against these types runs on Zenith's `local` provider, on workerd and on
  * Cloudflare without changes, as long as it only touches `ctx` and `env`.
  *
  * Only the subset that the `local` provider really implements is declared here; the rest of the
@@ -147,7 +147,7 @@ export interface DurableObjectState {
   readonly storage: DurableObjectStorage;
   /**
    * Closes the input gate while `callback` runs: no other event reaches the cell until it settles.
-   * Limited to 30 s (as in celld); a timeout resets the cell.
+   * Limited to 30 s (as in workerd); a timeout resets the cell.
    */
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
   /** Keeps the cell resident until `promise` settles. */

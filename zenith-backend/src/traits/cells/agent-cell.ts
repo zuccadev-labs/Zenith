@@ -5,9 +5,9 @@
  * own SQLite, and turns run one at a time, in arrival order, without blocking reads of the history.
  * The model and the tools are not in the cell: `env.AGENT_RUNTIME` runs one ReAct turn over the
  * history the cell hands it, so the same class runs wherever that binding exists (in Zenith it is the
- * ADK agents trait; on celld it would be a service binding back to Zenith, which is pending).
+ * ADK agents trait; on workerd it would be a service binding back to Zenith, which is pending).
  *
- * Self-contained on purpose (only type imports): it can be bundled for celld as it is.
+ * Self-contained on purpose (only type imports): it can be bundled for workerd as it is.
  */
 import type { CellEnv, DurableObjectState } from "./types.ts";
 

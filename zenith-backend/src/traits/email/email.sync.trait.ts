@@ -45,13 +45,13 @@ import {
 import {
   defineTraitClasses,
   errRes,
+  findPage,
   jsonRes,
   now,
   parsePage,
   pathParams,
   ptr,
   queryParams,
-  sortResults,
 } from "../../core/trait-utils.ts";
 
 // ── Tipos públicos ─────────────────────────────────────────────────────────────
@@ -350,7 +350,10 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const hostResolver: ((host: string) => Promise<string[]>) | undefined = deps.resolveHost;
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA);
+    defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA, {
+      MessageThread: ["channelId,-lastMessageAt,objectId", "channelId,subject", "targetId"],
+      EmailMessage: ["threadId,sentAt,objectId", "channelId"],
+    });
     // Channels, threads and messages written before the routes were open to users get the ACL of their owner.
     deps.traits["migrations"]?.register?.(emailOwnerAclMigration);
 
@@ -408,14 +411,19 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       owner: Access | null,
     ): Promise<{ className: string; objectId: string } | null> {
       const scope = (where: Record<string, any>) => owner ? readQuery(where, owner) : where;
-      const contacts = await db.find("Contact", scope({ email })).catch(() => []);
-      if (contacts[0]) return { className: "Contact", objectId: contacts[0].objectId };
-      const leads = await db.find("Lead", scope({})).then((r: any[]) =>
-        r.filter((l) => l.contact?.email === email || l.email === email)
-      ).catch(() => []);
-      if (leads[0]) return { className: "Lead", objectId: leads[0].objectId };
-      const accounts = await db.find("Account", scope({ email })).catch(() => []);
-      if (accounts[0]) return { className: "Account", objectId: accounts[0].objectId };
+      // Two reads for a lead, not one `$or`: an encrypted `email` takes equality only.
+      for (
+        const [className, field] of [
+          ["Contact", "email"],
+          ["Lead", "email"],
+          ["Lead", "contact.email"],
+          ["Account", "email"],
+        ]
+      ) {
+        const [found] = await db.find(className, scope({ [field]: email }), { limit: 1 })
+          .catch(() => []);
+        if (found) return { className, objectId: found.objectId };
+      }
       return null;
     }
 
@@ -725,12 +733,13 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           if (typeof q[k] === "string" && q[k]) where[k] = q[k];
         }
         if (q.isRead) where.isRead = q.isRead === "true";
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("MessageThread", readQuery(where, a));
-        return {
-          results: sortResults(all, "-lastMessageAt").slice(skip, skip + limit),
-          total: all.length,
-        };
+        return await findPage(
+          db,
+          "MessageThread",
+          readQuery(where, a),
+          "-lastMessageAt",
+          parsePage(q),
+        );
       },
       async getThread(objectId: string, ctx: any = { master: true }) {
         return recordFor(db, "MessageThread", objectId, await accessOf(db, ctx));
@@ -763,10 +772,14 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       async listMessages(threadId: string, q: Record<string, any>, ctx: any = { master: true }) {
         const a = await accessOf(db, ctx);
         await recordFor(db, "MessageThread", threadId, a);
-        const { limit, skip } = parsePage(q);
         // Each message by its own ACL too: reading the thread is not enough.
-        const all = await db.find("EmailMessage", readQuery({ threadId }, a));
-        return { results: sortResults(all, "sentAt").slice(skip, skip + limit), total: all.length };
+        return await findPage(
+          db,
+          "EmailMessage",
+          readQuery({ threadId }, a),
+          "sentAt",
+          parsePage(q),
+        );
       },
 
       /** Server-side send through any channel (automations, Cloud Code). */

@@ -287,6 +287,30 @@ export function createMongoAdapter(
       return { objectId, ...data } as ZenithObject;
     },
 
+    updateAndRead: async (
+      collection: string,
+      objectId: string,
+      data: Partial<ZenithObject>,
+    ): Promise<ZenithObject | null> => {
+      const relations: RelationWrite[] = [];
+      const doc = await db.collection(collection).findOneAndUpdate(
+        { _id: toId(objectId) as ObjectId },
+        buildUpdatePayload(data, relations),
+        { returnDocument: "after" },
+      );
+      if (!doc) return null;
+      await writeRelations(collection, objectId, relations);
+      const pull = legacyPulls(data);
+      const last = pull
+        ? await db.collection(collection).findOneAndUpdate(
+          { _id: toId(objectId) as ObjectId },
+          pull,
+          { returnDocument: "after" },
+        )
+        : doc;
+      return fromStoredDoc(last) as unknown as ZenithObject | null;
+    },
+
     updateIf: async (
       collection: string,
       objectId: string,
@@ -511,6 +535,8 @@ export const DatabaseMongoTrait = createTraitDescriptor({
         insert: (col: string, data: ZenithObject) => adapter!.insert(col, data),
         update: (col: string, id: string, data: Partial<ZenithObject>) =>
           adapter!.update(col, id, data),
+        updateAndRead: (col: string, id: string, data: Partial<ZenithObject>) =>
+          adapter!.updateAndRead!(col, id, data),
         delete: (col: string, id: string) => adapter!.delete(col, id),
         // Compare-and-set: the update applies only if `conditions` still hold (leases, optimistic locks).
         updateIf: (

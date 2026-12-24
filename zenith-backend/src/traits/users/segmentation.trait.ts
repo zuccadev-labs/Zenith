@@ -4,6 +4,7 @@
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { scan } from "../../core/outbox.ts";
 import {
   finderOfDb,
   roleCacheGeneration,
@@ -134,6 +135,27 @@ export const SegmentationTrait = createTraitDescriptor({
       return segments[0];
     };
 
+    /**
+     * The rows of `className` that belong to `userId` (`userId`, or a `user` pointer). The database looks for them;
+     * where it cannot (an encrypted field does not take `$or`), the class is read page by page.
+     */
+    const rowsOfUser = async (className: string, userId: string) => {
+      const mine = (r: any) => r.userId === userId || (r.user && r.user.objectId === userId);
+      const read = async (where: Record<string, unknown>) => {
+        const out: Record<string, any>[] = [];
+        for await (const r of scan<Record<string, any>>(db, className, where, "objectId", 10_000)) {
+          if (mine(r)) out.push(r);
+        }
+        return out;
+      };
+      try {
+        return await read({ $or: [{ userId }, { "user.objectId": userId }] });
+      } catch (e) {
+        if ((e as { code?: unknown }).code !== ZenithErrorCode.INVALID_QUERY) throw e;
+        return await read({});
+      }
+    };
+
     const traitApi: any = {
       segmentCache: new Map<string, CachedSegment>(),
 
@@ -178,14 +200,16 @@ export const SegmentationTrait = createTraitDescriptor({
           const before: Set<string> | null = holders;
           holders = before ? new Set([...before].filter((id: string) => ids.has(id))) : ids;
         }
-        const users: Record<string, any>[] = holders === null
-          ? await db.find("_User", {})
-          : holders.size
-          ? await db.find("_User", { objectId: { $in: [...holders] } }, { limit: holders.size })
-          : [];
-        const matched = users
-          .filter((u) => rules.every((r) => r.field === ROLE_FIELD || fieldRuleMatches(u, r)))
-          .map((u) => u.objectId as string);
+        const matched: string[] = [];
+        if (holders === null || holders.size) {
+          // Page by page: only the ids of those who match stay in memory, not every user.
+          const where = holders === null ? {} : { objectId: { $in: [...holders] } };
+          for await (const u of scan<Record<string, any>>(db, "_User", where, "objectId", 10_000)) {
+            if (rules.every((r) => r.field === ROLE_FIELD || fieldRuleMatches(u, r))) {
+              matched.push(u.objectId);
+            }
+          }
+        }
         traitApi.segmentCache.set(name, {
           count: matched.length,
           computedAt: Date.now(),
@@ -250,10 +274,7 @@ export const SegmentationTrait = createTraitDescriptor({
         };
         for (const className of allClasses) {
           if (className === "_User") continue;
-          const records = await db.find(className, {});
-          const userRelated = records.filter((r: any) =>
-            r.userId === userId || (r.user && r.user.objectId === userId)
-          );
+          const userRelated = await rowsOfUser(className, userId);
           if (userRelated.length > 0) (data.relatedObjects as any)[className] = userRelated;
         }
         return data;
@@ -266,10 +287,7 @@ export const SegmentationTrait = createTraitDescriptor({
         const allClasses = await db.listClasses();
         for (const className of allClasses) {
           if (className === "_User") continue;
-          const records = await db.find(className, {});
-          const userRelated = records.filter((r: any) =>
-            r.userId === userId || (r.user && r.user.objectId === userId)
-          );
+          const userRelated = await rowsOfUser(className, userId);
           for (const r of userRelated) {
             await db.delete(className, { objectId: r.objectId });
           }

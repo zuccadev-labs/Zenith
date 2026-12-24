@@ -17,6 +17,7 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import { ensureIndexes } from "../../core/gates.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -25,6 +26,7 @@ import { productionMode } from "../../core/pipeline.ts";
 import { safeFetch, webhookOutboundPolicy } from "../../security/outbound-http.ts";
 import {
   errRes,
+  findPage,
   jsonObject,
   jsonRes,
   NO_CONTENT,
@@ -33,7 +35,6 @@ import {
   pathParams,
   ptr,
   queryParams,
-  sortResults,
 } from "../../core/trait-utils.ts";
 
 // ── Tipos del motor ───────────────────────────────────────────────────────────
@@ -174,6 +175,8 @@ type ActionRegistry = Map<string, ActionHandler>;
 
 /** Longest `wait`: the rule waits in this process, so a long one would be lost with it. */
 const MAX_WAIT_MS = 30_000;
+/** How long a replica goes on with the rules it read before it sees a change made by another one. */
+const RULES_TTL_MS = 5_000;
 const waitMs = (p: Record<string, unknown>) =>
   (Number(p?.hours ?? 0) * 3600 + Number(p?.minutes ?? 0) * 60 + Number(p?.seconds ?? 0)) * 1000;
 
@@ -525,9 +528,10 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       }));
 
       await db.update("AutomationRule", { objectId: rule.objectId }, {
-        runCount: rule.runCount + 1,
+        // Added by the database: rules run at the same time, and each one counts.
+        runCount: { __op: "Increment", amount: 1 },
         lastRunAt: now(),
-        errorCount: status === "error" ? rule.errorCount + 1 : rule.errorCount,
+        ...(status === "error" ? { errorCount: { __op: "Increment", amount: 1 } } : {}),
         lastError: lastError ?? null,
         updatedAt: now(),
       }).catch(() => {});
@@ -537,8 +541,36 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Conectar al bus de eventos ────────────────────────────────────────────
 
+    // The active rules, read again after a while: every write emits an event, and reading them each time would add a
+    // query to every write. A change made here counts at once; one made by another replica, within RULES_TTL_MS.
+    let cached: { rules: Promise<any[]>; until: number } | undefined;
+    const forgetRules = () => {
+      cached = undefined;
+    };
+    /** A write to the rules, after which they are read again. */
+    const changed = async <T>(write: Promise<T>): Promise<T> => {
+      try {
+        return await write;
+      } finally {
+        forgetRules();
+      }
+    };
+    const activeRules = (): Promise<any[]> => {
+      if (cached && cached.until > Date.now()) return cached.rules;
+      const entry = {
+        rules: db.find("AutomationRule", { isActive: true }) as Promise<any[]>,
+        until: Date.now() + RULES_TTL_MS,
+      };
+      cached = entry;
+      // A failed read is not kept: the next event tries again.
+      entry.rules.catch(() => {
+        if (cached === entry) cached = undefined;
+      });
+      return entry.rules;
+    };
+
     async function dispatchEvent(eventName: string, data: Record<string, unknown>) {
-      const allRules = await db.find("AutomationRule", { isActive: true }).catch(() => []);
+      const allRules = await activeRules().catch(() => []);
       for (const rule of allRules) {
         const pattern = rule.trigger?.event;
         if (!pattern) continue;
@@ -574,6 +606,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // Every event of the bus. The rules run after the emitter goes on: it does not wait for them.
     events?.on?.("*", (e: { event?: string; payload?: unknown }) => {
+      if (e?.event?.startsWith("AutomationRule.")) forgetRules();
       if (!e?.event || !enabled() || typeof e.payload !== "object" || e.payload === null) return;
       const { event, payload } = e;
       void Promise.resolve().then(() => dispatchEvent(event, payload as Record<string, unknown>))
@@ -654,17 +687,17 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
       listActions: () => ({ actions: Array.from(ACTIONS.keys()) }),
 
+      /** A rule's log, newest first. */
+      startBackground: () =>
+        ensureIndexes(db, "automation", [["AutomationLog", {
+          ruleId: 1,
+          createdAt: -1,
+          _id: 1,
+        }]]),
+
       async list(q: Record<string, any>) {
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("AutomationRule", {});
-        let res = all;
-        if (q.isActive !== undefined) {
-          res = res.filter((r: any) => r.isActive === (q.isActive === "true"));
-        }
-        return {
-          results: sortResults(res, "-createdAt").slice(skip, skip + limit),
-          total: res.length,
-        };
+        const where = q.isActive !== undefined ? { isActive: q.isActive === "true" } : {};
+        return await findPage(db, "AutomationRule", where, "-createdAt", parsePage(q));
       },
 
       async get(objectId: string) {
@@ -678,7 +711,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!data.name || !data.trigger || !data.actions) {
           throw ZenithErrors.validationFailed("name, trigger.event y actions[] son obligatorios.");
         }
-        return db.create("AutomationRule", {
+        return changed(db.create("AutomationRule", {
           ...data,
           isActive: data.isActive ?? true,
           runCount: 0,
@@ -686,7 +719,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
           createdBy: ctx.user ? ptr("_User", ctx.user.objectId) : null,
           createdAt: now(),
           updatedAt: now(),
-        });
+        }));
       },
 
       async update(objectId: string, body: Record<string, any>) {
@@ -694,23 +727,25 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!await db.read("AutomationRule", objectId)) {
           throw ZenithErrors.notFound("AutomationRule", objectId);
         }
-        return db.update("AutomationRule", { objectId }, { ...data, updatedAt: now() });
+        return changed(
+          db.update("AutomationRule", { objectId }, { ...data, updatedAt: now() }),
+        );
       },
 
       async toggle(objectId: string) {
         const rule = await db.read("AutomationRule", objectId);
         if (!rule) throw ZenithErrors.notFound("AutomationRule", objectId);
-        return db.update("AutomationRule", { objectId }, {
+        return changed(db.update("AutomationRule", { objectId }, {
           isActive: !rule.isActive,
           updatedAt: now(),
-        });
+        }));
       },
 
       async delete(objectId: string) {
         if (!await db.read("AutomationRule", objectId)) {
           throw ZenithErrors.notFound("AutomationRule", objectId);
         }
-        await db.delete("AutomationRule", { objectId });
+        await changed(db.delete("AutomationRule", { objectId }));
         return { success: true };
       },
 
@@ -721,12 +756,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       async logs(ruleId: string, q: Record<string, any>) {
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("AutomationLog", { ruleId });
-        return {
-          results: sortResults(all, "-createdAt").slice(skip, skip + limit),
-          total: all.length,
-        };
+        return await findPage(db, "AutomationLog", { ruleId }, "-createdAt", parsePage(q));
       },
     };
 

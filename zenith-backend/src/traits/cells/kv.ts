@@ -1,7 +1,7 @@
 /**
  * @module @zenith/traits/cells/kv
  *
- * KV namespaces (Cloudflare's `KVNamespace`) built on a cell, as celld builds them: each namespace is
+ * KV namespaces (Cloudflare's `KVNamespace`) built on a cell, as workerd builds them: each namespace is
  * one cell of the internal class `ZenithKV`, named after the binding, with its entries in that cell's
  * SQLite. Expired entries are invisible at once and removed by the cell's alarm.
  *

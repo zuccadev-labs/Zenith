@@ -221,12 +221,12 @@ No escribas un informe en un archivo del repositorio.
 
 ## Cuando falta algo
 
-| Falta                                             | Qué hacer                                                             |
-| ------------------------------------------------- | --------------------------------------------------------------------- |
-| Un dato que no está en el código                  | No lo escribas. Dilo en el informe                                    |
-| Un motor externo (engine-auth, celld) para probar | Dilo; no lo simules en una prueba que se presenta como de integración |
-| Una decisión de diseño                            | Proponla al mantenedor; un ADR nuevo va con `estado: propuesta`       |
-| Una regla que no cubre el caso                    | Detente y pregunta; no improvises acceso, límites ni formato de cable |
+| Falta                                               | Qué hacer                                                             |
+| --------------------------------------------------- | --------------------------------------------------------------------- |
+| Un dato que no está en el código                    | No lo escribas. Dilo en el informe                                    |
+| Un motor externo (engine-auth, workerd) para probar | Dilo; no lo simules en una prueba que se presenta como de integración |
+| Una decisión de diseño                              | Proponla al mantenedor; un ADR nuevo va con `estado: propuesta`       |
+| Una regla que no cubre el caso                      | Detente y pregunta; no improvises acceso, límites ni formato de cable |
 
 ## Archivo
 

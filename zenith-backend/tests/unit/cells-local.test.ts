@@ -125,7 +125,7 @@ Deno.test("cells input gate: awaiting I/O lets events interleave unless blockCon
     const ns = p.define("Counter", Counter);
     const open = ns.getByName("open") as any;
     await Promise.all(Array.from({ length: 10 }, () => open.slowIncrement(false)));
-    // Cloudflare/celld semantics: the read-modify-write across a timer races (lost updates).
+    // Cloudflare/workerd semantics: the read-modify-write across a timer races (lost updates).
     assert((await open.value("slow")) < 10);
     const gated = ns.getByName("gated") as any;
     await Promise.all(Array.from({ length: 10 }, () => gated.slowIncrement(true)));

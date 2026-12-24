@@ -74,6 +74,7 @@ export function memDb() {
       const skip = opts.skip ?? 0;
       return structuredClone(all.slice(skip, opts.limit ? skip + opts.limit : undefined));
     },
+    count: async (c: string, where: Doc = {}) => t(c).filter((r) => match(r, where)).length,
     findOne: async (c: string, where: Doc = {}) =>
       structuredClone(t(c).find((r) => match(r, where)) ?? null),
     read: async (c: string, id: string) =>
@@ -93,7 +94,9 @@ export function memDb() {
       if (r) {
         for (const [k, v] of Object.entries(structuredClone(data))) {
           if (v && typeof v === "object" && (v as Doc).__op === "Delete") delete r[k];
-          else r[k] = v;
+          else if (v && typeof v === "object" && (v as Doc).__op === "Increment") {
+            r[k] = (r[k] ?? 0) + (v as Doc).amount;
+          } else r[k] = v;
         }
       }
       return structuredClone(r ?? null);

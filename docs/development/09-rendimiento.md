@@ -24,6 +24,22 @@ montadas. La 0.5.1 las busca con un índice.
 Un proceso usa un solo núcleo para tu código. Para atender más, añade réplicas
 ([Varias réplicas](../users/13-produccion.md#varias-réplicas)).
 
+## Lo que cambió en la 0.6.0
+
+Las piezas leían colecciones enteras para quedarse con una página, y casi ninguna tenía índices. Medido contra
+MongoDB 8, antes y después:
+
+| Operación                                              | 0.5.1   | 0.6.0  |
+| ------------------------------------------------------ | ------- | ------ |
+| Vuelta de la cola con 200 000 trabajos en espera       | 1516 ms | 0,6 ms |
+| Página de 20 notificaciones, con 100 000 guardadas     | 26,8 ms | 2,7 ms |
+| Espacios de trabajo de un usuario, con 50 000 miembros | 18,4 ms | 0,4 ms |
+
+La cola da una vuelta por segundo en cada réplica, y esa lectura gastaba además 900 MB de memoria. Los espacios de
+trabajo se consultan en cada petición de CRM, correo y calendario.
+
+No he repetido la prueba de peticiones por segundo con la 0.6.0.
+
 ## Repetir la medida
 
 Necesitas Deno, MongoDB y k6 (vale su imagen de Docker, `grafana/k6`).

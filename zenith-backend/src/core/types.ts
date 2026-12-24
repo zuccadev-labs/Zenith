@@ -183,7 +183,7 @@ export interface ZenithConfig {
   readonly enginePush?: import("../traits/push/engine-push.trait.ts").EnginePushConfig;
 
   /**
-   * Cells (ADR-019): provider (`local` by default, `celld` experimental), directory, limits, KV and
+   * Cells (ADR-019): provider (`local` by default, `workerd` experimental), directory, limits, KV and
    * Queue bindings. Without it, the local provider in `ZENITH_CELLS_DIR` (or `.zenith/cells`).
    */
   readonly cells?: import("../traits/cells/api.ts").CellsConfig;
@@ -637,6 +637,15 @@ export interface DatabaseAdapter {
   insert(collection: string, data: ZenithObject): Promise<ZenithObject>;
   /** Applies `data` to the object `objectId` and returns the updated object. */
   update(collection: string, objectId: string, data: Partial<ZenithObject>): Promise<ZenithObject>;
+  /**
+   * `update` that answers the whole object as stored, in one round trip; `null` when there is none (MongoDB). An
+   * adapter that wraps another one wraps this too, or leaves it out.
+   */
+  updateAndRead?(
+    collection: string,
+    objectId: string,
+    data: Partial<ZenithObject>,
+  ): Promise<ZenithObject | null>;
   /**
    * Atomically updates only if the document meets the conditions (equality or `$gte`).
    * Returns null when it was not applied. Optional: not every engine can guarantee it.

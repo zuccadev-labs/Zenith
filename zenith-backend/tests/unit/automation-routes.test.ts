@@ -213,3 +213,45 @@ Deno.test("automation: the class of an event", () => {
     ["Deal", "Deal", "Contact", undefined, undefined],
   );
 });
+
+Deno.test("automation: events do not read the rules each time, and a change to a rule counts at once", async () => {
+  const { db, events, rule, settle, call, logs } = rig();
+  let reads = 0;
+  const find = db.find;
+  db.find = (cls: string, ...rest: unknown[]) => {
+    if (cls === "AutomationRule") reads++;
+    return (find as any)(cls, ...rest);
+  };
+  for (let i = 0; i < 20; i++) await events.emit("Note.updated", { objectId: `n${i}` });
+  await settle(0);
+  assertEquals(reads, 1, "one read for twenty events");
+
+  // Created, turned off, turned on and deleted: the next event already knows.
+  const { body } = await rule("Note.updated", [task()]);
+  await events.emit("Note.updated", { objectId: "a" });
+  assertEquals((await settle(1)).length, 1);
+  await call(master, "POST", `/zen/automation/rules/${body.objectId}/toggle`);
+  await events.emit("Note.updated", { objectId: "b" });
+  assertEquals((await settle(1)).length, 1);
+  await call(master, "POST", `/zen/automation/rules/${body.objectId}/toggle`);
+  await Promise.all(["c", "d", "e"].map((objectId) => events.emit("Note.updated", { objectId })));
+  assertEquals((await settle(4)).length, 4);
+  // Runs at the same time are all counted.
+  assertEquals(db.rows.AutomationRule[0].runCount, 4);
+  await call(master, "DELETE", `/zen/automation/rules/${body.objectId}`);
+  await events.emit("Note.updated", { objectId: "f" });
+  await settle(4);
+  assertEquals(logs().length, 4);
+});
+
+Deno.test("automation: a failed read of the rules is not remembered", async () => {
+  const { db, events, rule, settle } = rig();
+  await rule("Note.updated", [task()]);
+  const find = db.find;
+  db.find = () => Promise.reject(new Error("database away"));
+  await events.emit("Note.updated", { objectId: "a" });
+  await settle(0);
+  db.find = find;
+  await events.emit("Note.updated", { objectId: "b" });
+  assertEquals((await settle(1)).length, 1);
+});

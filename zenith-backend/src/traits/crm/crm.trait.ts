@@ -287,7 +287,13 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
     const obs = deps.traits["telemetry"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithCRMTrait", CRM_SCHEMAS);
+    defineTraitClasses(deps, "ZenithCRMTrait", CRM_SCHEMAS, {
+      Contact: ["email", "workspaceId"],
+      Lead: ["email", "contact.email", "workspaceId"],
+      Account: ["email", "workspaceId"],
+      Deal: ["stage", "workspaceId"],
+      Activity: ["lead.objectId", "workspaceId"],
+    });
     // Records written before the routes were open to users get an ACL from their owner.
     deps.traits["migrations"]?.register?.(crmOwnerAclMigration);
 
@@ -371,7 +377,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       await cloud?.runAfterFind?.(cls, { results, ...hookCtx(ctx) });
       const resp: Record<string, any> = { results };
       if (query.count === "1" || query.count === 1) {
-        resp.count = (await db.find(cls, filtered)).length;
+        resp.count = await db.count(cls, filtered);
       }
       return resp;
     };

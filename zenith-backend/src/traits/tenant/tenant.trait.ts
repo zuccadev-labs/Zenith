@@ -1076,6 +1076,7 @@ export const TenantTrait = createTraitDescriptor({
           [TENANT_CLASS, { tenantId: 1 }, { unique: true }],
           [MEMBER_CLASS, { tenantId: 1, userId: 1 }, { unique: true }],
           [MEMBER_CLASS, { tenantId: 1, role: 1 }],
+          [MEMBER_CLASS, { userId: 1 }],
           [INVITATION_CLASS, { tenantId: 1, status: 1 }],
           [INVITATION_CLASS, { email: 1, status: 1 }],
         ]),

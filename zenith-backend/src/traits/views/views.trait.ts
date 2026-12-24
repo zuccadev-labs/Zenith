@@ -141,7 +141,12 @@ export const ViewsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithViews", VIEWS_SCHEMAS);
+    defineTraitClasses(deps, "ZenithViews", VIEWS_SCHEMAS, {
+      ZenithView: ["objectType"],
+      ZenithViewField: ["view.objectId"],
+      ZenithViewFilter: ["view.objectId"],
+      ZenithViewSort: ["view.objectId"],
+    });
 
     // Helper: carga una vista con sus filters, sorts y fields en una sola respuesta
     async function hydrateView(view: any) {

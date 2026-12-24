@@ -1,6 +1,7 @@
 /**
  * Parse Server-compatible schema management: add/update/delete columns, set CLP (class-level permissions), validate objects against schema, system class protection.
  */
+import { ensureIndexes } from "../../core/gates.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import {
   claimTraitClass,
@@ -643,6 +644,28 @@ export const SchemaManagementTrait = createTraitDescriptor({
           }
         }
         return done;
+      },
+
+      /**
+       * The indexes the engine's own queries need: the roles of a user (each session), its installations, and those
+       * the traits declare (`defineTraitClasses`). None is unique, so none can fail over the data that is there.
+       */
+      startBackground: async (): Promise<void> => {
+        const specs: Array<[string, Record<string, 1 | -1>]> = [
+          ["_Role", { "users.objectId": 1 }],
+          ["_Role", { "roles.objectId": 1 }],
+          ["_Role", { name: 1 }],
+          ["_Join:users:_Role", { relatedId: 1 }],
+          ["_Join:roles:_Role", { relatedId: 1 }],
+          ["_Installation", { "user.objectId": 1 }],
+          ["_Installation", { channels: 1 }],
+        ];
+        for (const [className, { options }] of traitClasses) {
+          for (const { spec } of codeIndexSpecs(className, options.indexes)) {
+            specs.push([className, spec as Record<string, 1 | -1>]);
+          }
+        }
+        await ensureIndexes(db, "schema", specs);
       },
 
       /**

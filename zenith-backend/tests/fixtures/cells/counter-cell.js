@@ -1,5 +1,5 @@
 // A portable cell: no imports, only `ctx` and `env`. The same file runs on Zenith's local provider
-// and, bundled by `celld deploy`/`celld dev`, on celld (tests/unit/cells-celld.test.ts).
+// and, in the project generated for it, on workerd (tests/integration/cells-workerd.test.ts).
 export class Counter {
   constructor(ctx, env) {
     this.ctx = ctx;

@@ -15,12 +15,12 @@ import { ZenithErrors } from "../../core/errors.ts";
 import {
   defineTraitClasses,
   errRes,
+  findPage,
   jsonRes,
   now,
   parsePage,
   pathParams,
   queryParams,
-  sortResults,
 } from "../../core/trait-utils.ts";
 
 const NOTIFICATION_SCHEMA = {
@@ -95,7 +95,9 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithNotifications", NOTIFICATION_SCHEMA);
+    defineTraitClasses(deps, "ZenithNotifications", NOTIFICATION_SCHEMA, {
+      Notification: ["userId,-createdAt,objectId", "userId,isRead"],
+    });
 
     // Escuchar eventos del sistema y convertirlos en notificaciones
     if (events) {
@@ -188,11 +190,12 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         const where: Record<string, any> = { userId };
         if (q.type) where.type = q.type;
         if (q.isRead !== undefined) where.isRead = q.isRead === "true";
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("Notification", where);
-        const unreadCount = all.filter((n: any) => !n.isRead).length;
-        const results = sortResults(all, "-createdAt").slice(skip, skip + limit);
-        return { results, unreadCount, total: all.length };
+        const [page, unreadCount] = await Promise.all([
+          findPage(db, "Notification", where, "-createdAt", parsePage(q)),
+          // Unread among the ones asked for: none when only the read ones are listed.
+          where.isRead === true ? 0 : db.count("Notification", { ...where, isRead: false }),
+        ]);
+        return { results: page.results, unreadCount, total: page.total };
       },
 
       async markRead(objectId: string, userId: string, master = false) {

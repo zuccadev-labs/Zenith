@@ -217,7 +217,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithBlogForum", CONTENT_SCHEMAS);
+    defineTraitClasses(deps, "ZenithBlogForum", CONTENT_SCHEMAS, {
+      BlogPost: ["slug", "status,-publishedAt,objectId"],
+      ForumThread: ["category.objectId,-lastReplyAt,objectId"],
+      ForumReply: ["thread.objectId,createdAt"],
+      ForumCategoryMember: ["user.objectId", "category.objectId"],
+      PremiumGrant: ["user.objectId"],
+      ContentVote: ["targetId,targetClassName"],
+    });
 
     // ─── Who may do what ──────────────────────────────────────────────────────
 
@@ -376,21 +383,26 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
           where.tags = q.tag;
         }
         const { limit, skip, order } = parsePage(q);
-        let results = await db.find("BlogPost", where);
-        if (q.tag) {
-          results = results.filter((p: any) => Array.isArray(p.tags) && p.tags.includes(q.tag));
+        // The published ones and the caller's own (`postVisible`), asked of the database.
+        if (!ctx?.master) {
+          const me = userIdOf(ctx);
+          where.$or = [{ status: "published" }, ...(me ? [{ "author.objectId": me }] : [])];
         }
         const isEntitled = entitlementOf(ctx);
-        results = await Promise.all(
-          results.filter((p: any) => postVisible(p, ctx)).map((p: any) =>
-            postView(p, ctx, isEntitled)
-          ),
-        );
         const safeOrder = typeof order === "string" && /^-?[A-Za-z]{1,64}$/.test(order)
           ? order
           : "-publishedAt";
+        const page = await db.find("BlogPost", where, {
+          order: `${safeOrder},objectId`,
+          skip: skip || 0,
+          limit: limit || 100,
+        });
         return {
-          results: sortResults(results, safeOrder).slice(skip || 0, (skip || 0) + (limit || 100)),
+          results: await Promise.all(
+            page.filter((p: any) => postVisible(p, ctx)).map((p: any) =>
+              postView(p, ctx, isEntitled)
+            ),
+          ),
         };
       },
 
@@ -570,27 +582,38 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
           where.status = q.status;
         }
         const { limit, skip, order } = parsePage(q);
-        let all = await db.find("ForumThread", where);
         if (!ctx?.master) {
           const viewer = viewerOf(ctx);
-          const open = new Set<string>();
-          for (const c of await db.find("ForumCategory", {})) {
-            if (await viewer.visible(c)) open.add(c.objectId);
+          const open: string[] = [];
+          for (
+            const c of await db.find(
+              "ForumCategory",
+              q.categoryId ? { objectId: q.categoryId } : {},
+            )
+          ) {
+            if (await viewer.visible(c)) open.push(c.objectId);
           }
-          all = all.filter((t: any) => open.has(t.category?.objectId));
+          if (!open.length) return { results: [] };
+          where["category.objectId"] = { $in: open };
         }
         const safeOrder = typeof order === "string" && /^-?[A-Za-z]{1,64}$/.test(order)
           ? order
           : "-lastReplyAt";
         const isEntitled = entitlementOf(ctx);
-        const page = sortResults(all, safeOrder).slice(skip || 0, (skip || 0) + (limit || 100));
+        const page = await db.find("ForumThread", where, {
+          order: `${safeOrder},objectId`,
+          skip: skip || 0,
+          limit: limit || 100,
+        });
         return { results: await Promise.all(page.map((t: any) => threadView(t, ctx, isEntitled))) };
       },
 
       /** A thread with its replies (oldest first); a premium one is locked like a premium post. */
       async getThread(objectId: string, ctx: any = { master: true }) {
         const thread = await threadFor(objectId, ctx);
-        await db.update("ForumThread", { objectId }, { viewCount: (thread.viewCount ?? 0) + 1 })
+        await db.update("ForumThread", { objectId }, {
+          viewCount: { __op: "Increment", amount: 1 },
+        })
           .catch(() => {});
         const isEntitled = entitlementOf(ctx);
         const locked = await threadView(thread, ctx, isEntitled);

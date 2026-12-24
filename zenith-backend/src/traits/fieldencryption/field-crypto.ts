@@ -220,6 +220,7 @@ export interface CrudAdapter {
   insert(collection: string, data: Doc): Promise<Doc>;
   update(collection: string, objectId: string, data: Doc): Promise<Doc>;
   delete(collection: string, objectId: string): Promise<unknown>;
+  updateAndRead?(collection: string, objectId: string, data: Doc): Promise<Doc | null>;
   updateIf?(collection: string, objectId: string, conditions: Doc, data: Doc): Promise<Doc | null>;
   increment?(
     collection: string,
@@ -1126,6 +1127,14 @@ export class FieldCrypto {
         return await inner.delete(c, id);
       },
     };
+    if (inner.updateAndRead) {
+      wrapped.updateAndRead = async (c: string, id: string, data: Doc) => {
+        if (hidden(c)) throw reserved(c);
+        const { stored } = await sealUpdate(c, id, data);
+        const r = await inner.updateAndRead!(c, id, stored);
+        return r ? (await rows(c, [r]))[0] : null;
+      };
+    }
     if (inner.updateIf) {
       wrapped.updateIf = async (c: string, id: string, conditions: Doc, data: Doc) => {
         if (hidden(c)) throw reserved(c);

@@ -1,7 +1,7 @@
 /**
  * @module @zenith/traits/cells
  *
- * Cells (ADR-019): the binding surface (Cloudflare Durable Objects API), the `local` and `celld`
+ * Cells (ADR-019): the binding surface (Cloudflare Durable Objects API), the `local` and `workerd`
  * providers, KV and Queue bindings, and the agent conversation cell.
  */
 export * from "./types.ts";
@@ -35,21 +35,21 @@ export {
   registerQueueConsumer,
 } from "./queue.ts";
 export {
-  type CelldCellClass,
-  CelldCellsClient,
-  type CelldClientOptions,
-  celldDeploy,
-  type CelldDeployOptions,
-  type CelldDevNode,
-  celldEntryModule,
-  type CelldNamespace,
-  type CelldProject,
-  type CelldProjectOptions,
-  type CelldWranglerConfig,
-  celldWranglerConfig,
-  generateCelldProject,
-  startCelldDev,
-} from "./celld.ts";
+  generateWorkerdProject,
+  startWorkerd,
+  WORKERD_VERSION,
+  type WorkerdCellClass,
+  WorkerdCellsClient,
+  type WorkerdCellsNamespace,
+  type WorkerdClientOptions,
+  workerdEntryModule,
+  type WorkerdNode,
+  type WorkerdNodeOptions,
+  type WorkerdProject,
+  type WorkerdProjectOptions,
+  type WorkerdWranglerConfig,
+  workerdWranglerConfig,
+} from "./workerd.ts";
 export {
   type AgentCellTurnResult,
   type AgentMessage,

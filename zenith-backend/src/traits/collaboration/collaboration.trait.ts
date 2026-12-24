@@ -159,7 +159,12 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
     const fileStore = deps.traits["storage"] ?? deps.traits["fileStore"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithCollaboration", COLLAB_SCHEMAS);
+    defineTraitClasses(deps, "ZenithCollaboration", COLLAB_SCHEMAS, {
+      Note: ["targetId,targetClassName"],
+      Task: ["targetId,targetClassName", "author.objectId", "assignee.objectId"],
+      Comment: ["targetId,targetClassName"],
+      Attachment: ["targetId,targetClassName"],
+    });
 
     // ── Who may do what ───────────────────────────────────────────────────────
 

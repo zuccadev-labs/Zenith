@@ -1,0 +1,86 @@
+---
+description: "Las celdas distribuidas pasan de celld, archivado, a workerd: mismo proyecto y mismo cliente, otro binario."
+tipo: adr
+estado: aceptada
+fecha: 2026-12-24
+---
+
+# ADR-025 — Las celdas distribuidas corren en workerd, no en celld
+
+Sustituye al proveedor `celld` de [ADR-019](./19-cells.md) (su decisión 4). El resto de ADR-019 sigue igual.
+
+## Contexto
+
+ADR-019 dejó dos proveedores: `local`, en el proceso de Zenith, y `celld`, experimental, para varios nodos. El
+repositorio de celld se archivó el 2026-12-10 y su trabajo se unió a workerd, el runtime de Cloudflare Workers
+(Apache-2.0). workerd sirve ahora un proyecto `wrangler.json` por sí solo, guarda los Durable Objects en SQLite y tiene
+un clúster experimental sobre un bucket. Seguir con celld es depender de un binario sin parches de seguridad.
+
+## Decisión
+
+1. **Un proveedor `workerd` sustituye a `celld`**, detrás de `cells.workerd.experimental: true`. La API de las celdas
+   no cambia: mismas clases, mismo _router_, mismo cliente HTTP y mismo token `ZENITH_CELLS_TOKEN`.
+2. **La versión se fija en un sitio**, la constante `WORKERD_VERSION` (la del paquete de npm). `startWorkerd` rechaza
+   otra salvo con `anyVersion`.
+3. **Zenith no descarga ni supervisa workerd.** Quien opera instala el paquete y da la ruta (`WORKERD_BIN`).
+   `startWorkerd` es para desarrollo y pruebas.
+4. **El token es un secreto declarado** (`secrets.required` en `wrangler.json`): workerd lo lee de su entorno y no
+   arranca sin él. No va en los argumentos, ni en el proyecto, ni en un archivo. La clave del clúster viaja igual.
+   `startWorkerd` no le pasa a workerd el entorno de Zenith.
+5. **Los módulos de JavaScript corren sin empaquetar** (`no_bundle`), así que ya no hace falta `esbuild` salvo con
+   TypeScript o imports.
+6. **`provider: "celld"` detiene el arranque.** Las piezas retiradas del catálogo solo avisan, porque no hacían nada;
+   esto decide dónde está el estado. Ignorarlo abriría celdas vacías en `local`, unas distintas en cada réplica. Lo
+   mismo con un proveedor desconocido, que antes caía en `local` sin decirlo. Un bloque `cells.celld` sobrante, con
+   otro proveedor, solo avisa.
+7. **Una celda inalcanzable no es un error de la celda.** workerd marca con `remote` los errores del código de la
+   celda; los que llegan sin esa marca y con `retryable` u `overloaded` salen como 502 `remote`. Zenith no repite la
+   llamada, porque pudo ejecutarse.
+
+## Opciones consideradas
+
+| Opción                                                     | A favor                                                      | En contra                                                              |
+| ---------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| workerd como binario externo (la elegida)                  | El sucesor directo; el proyecto y el cliente casi no cambian | Binario de 148 MiB; el clúster es experimental también en workerd      |
+| Quedarse en celld 0.6.3                                    | Ya estaba hecho                                              | Archivado: sin correcciones                                            |
+| Quitar lo distribuido y dejar solo `local`                 | Menos código                                                 | Ninguna salida para varias réplicas                                    |
+| Un arriendo propio sobre MongoDB para el proveedor `local` | Sin otro binario; las celdas verían la IA y `db` de Zenith   | Hay que escribir y probar el _fencing_ y la replicación de cada SQLite |
+
+## Consecuencias
+
+- Las exportaciones `*Celld*` desaparecen y las sustituyen las `*Workerd*`. `celldDeploy` no tiene equivalente: cada
+  nodo sirve el proyecto de su disco.
+- El estado de un bucket de celld no se traslada.
+- workerd no es un _sandbox_ reforzado, según su propio README: las celdas siguen siendo código de confianza.
+- El listener no tiene TLS: loopback, o un proxy con `https` delante. El tráfico entre nodos va sin cifrar: red
+  privada.
+- Siguen pendientes, como en ADR-019, los _service bindings_ de vuelta a Zenith, KV y Queue en este proveedor y los
+  WebSockets desde `Zen.Cells`.
+
+## Verificación
+
+Con workerd 1.20261217.1 en Linux x86-64, en una máquina compartida y con carga:
+
+| Qué                                            | Resultado                                                                                            |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 100 llamadas concurrentes a una celda          | 100 números distintos y consecutivos                                                                 |
+| `kill -9` del único nodo y arranque            | Todo lo confirmado sigue ahí                                                                         |
+| Sin token, con otro o sin `Bearer`             | 401; un WebSocket tampoco se abre                                                                    |
+| Dos nodos, `kill -9` del dueño                 | El otro sirve la celda entre 18,1 y 20,0 s después (8 veces); ninguna escritura confirmada se pierde |
+| Dos nodos, `SIGTERM` del dueño                 | 0,2 s (1 vez)                                                                                        |
+| Dueño parado con `SIGSTOP` más que su arriendo | El otro toma la celda; al reanudarlo, el viejo no confirma nada y termina con código 1 (1 vez)       |
+
+`tests/integration/cells-workerd.test.ts` repite las cuatro primeras filas, con 50 llamadas, y arranca una app
+de Zenith sobre workerd. Se omite sin `WORKERD_BIN`, y la de dos nodos, sin `ZENITH_TEST_WORKERD_BUCKET`.
+
+## Lo que no he comprobado
+
+El clúster lo probé contra un servidor S3 mínimo, en memoria, escrito para la prueba y fuera del repositorio: no
+contra S3, R2 ni RustFS. Tampoco nodos en máquinas distintas, cortes de red, más de dos nodos, Kubernetes, el
+empaquetado con `esbuild` ni otra plataforma. Por eso sigue siendo experimental.
+
+## Referencias
+
+- [workerd](https://github.com/cloudflare/workerd): README y `workerd serve --help` de la 1.20261217.1
+- [celld](https://github.com/denoland/celld), archivado
+- Guía de uso: [Celdas](../../users/11-celdas.md#proveedor-workerd-experimental)

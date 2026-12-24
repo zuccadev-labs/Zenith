@@ -121,6 +121,12 @@ function memoryAdapter() {
       if (r) apply(r, data);
       return { objectId: id, ...data };
     },
+    updateAndRead: async (c: string, id: string, data: Doc) => {
+      const r = t(c).find((x) => x.objectId === id);
+      if (!r) return null;
+      apply(r, data);
+      return structuredClone(r);
+    },
     updateIf: async (c: string, id: string, cond: Doc, data: Doc) => {
       const r = t(c).find((x) => x.objectId === id && matches(x, cond));
       if (!r) return null;
@@ -248,6 +254,30 @@ Deno.test("round trip: clients see plaintext, the database holds only sealed val
   const list = await crud.listClass("Patient", {}, ana);
   assertEquals(list.results[0].notes, "allergic to penicillin");
   assert(!JSON.stringify(list).includes("_bi_"));
+});
+
+Deno.test("an update seals what it writes and answers the whole row open, without the blind index", async () => {
+  const { raw, crud } = await setup();
+  const made = await crud.createObject(
+    "Patient",
+    { name: "Ana", ssn: "111-11-1111", notes: "penicillin" },
+    ana,
+  );
+  const updated = await crud.updateObject(
+    "Patient",
+    made.objectId,
+    { ssn: "222-22-2222" },
+    ana,
+  );
+  assertEquals(
+    [updated.ssn, updated.notes, updated.name],
+    ["222-22-2222", "penicillin", "Ana"],
+  );
+  assert(!JSON.stringify(updated).includes("_bi_"));
+  const dump = JSON.stringify(raw.rows);
+  for (const secret of ["111-11-1111", "222-22-2222", "penicillin"]) {
+    assert(!dump.includes(secret), `${secret} is not in the database`);
+  }
 });
 
 Deno.test("triggers and LiveQuery see plaintext, never the blind index", async () => {

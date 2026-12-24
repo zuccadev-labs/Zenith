@@ -4,7 +4,8 @@
  * Trabajo pendiente en la base de datos que varias instancias se reparten sin duplicarlo. Lo usan la
  * cola de trabajos (`queue/job.queue.trait.ts`) y la entrega de webhooks (`webhooks/webhook.delivery.ts`).
  *
- * Cada registro tiene `status: "pending"`, `attempts`, `nextAttemptAt` y `leaseUntil`. Una instancia lo
+ * Cada registro tiene `status: "pending"`, `attempts`, `nextAttemptAt` y `leaseUntil`; uno pendiente sin
+ * `nextAttemptAt` no se reclama nunca. Una instancia lo
  * **reclama** con `updateIf`, poniendo como condición los valores que leyó de `attempts`, `status` y
  * `leaseUntil`, y fija una concesión (`leaseUntil` = ahora + `leaseMs`). Si otra instancia lo tomó antes,
  * la condición ya no se cumple y lo omite. Si la instancia que lo tenía se cae sin terminar, al vencer la
@@ -29,8 +30,8 @@ export interface ClaimOptions<T extends OutboxRecord> {
   readonly leaseMs: number;
   /** Filtro extra para la consulta (por ejemplo, `{ type }`). */
   readonly where?: Record<string, unknown>;
-  /** Orden entre los vencidos. Por defecto, el que vence antes. */
-  readonly order?: (a: T, b: T) => number;
+  /** Orden entre los vencidos, como en `db.find`. Por defecto `nextAttemptAt`: el que vence antes. */
+  readonly order?: string;
   /** Última comprobación antes de reclamar (por ejemplo, que el endpoint no esté pausado). */
   readonly accept?: (record: T) => boolean | Promise<boolean>;
 }
@@ -48,24 +49,48 @@ export function isDue(r: OutboxRecord, now: number): boolean {
 export const isLeased = (r: OutboxRecord, now: number): boolean =>
   !!r.leaseUntil && Date.parse(r.leaseUntil) > now;
 
+/** Registros por lectura de `scan`. */
+const PAGE = 200;
+
+/**
+ * Las filas de `cls` que cumplen `where`, en el orden de `order`, leídas por páginas: quien las recorre para cuando
+ * tiene bastantes, sin traer el resto. La base salta las anteriores en cada página: para recorrer una clase entera, pide
+ * páginas grandes.
+ */
+export async function* scan<T>(
+  db: any,
+  cls: string,
+  where: Record<string, unknown>,
+  order: string,
+  page: number = PAGE,
+): AsyncGenerator<T> {
+  for (let skip = 0;; skip += page) {
+    const rows = (await db.find(cls, where, { order, limit: page, skip })) as T[];
+    yield* rows;
+    if (rows.length < page) return;
+  }
+}
+
 /**
  * Reclama hasta `limit` registros vencidos de `cls`. Devuelve los que esta instancia ganó, con la
  * concesión ya puesta: el llamador los procesa y después los cierra o los reprograma (dejando
- * `leaseUntil: null`).
+ * `leaseUntil: null`). La base filtra y ordena los vencidos: con un índice que empiece por `status`, cada vuelta
+ * cuesta lo mismo haya cien pendientes o un millón.
  */
 export async function claimDue<T extends OutboxRecord>(
   db: any,
   cls: string,
   opts: ClaimOptions<T>,
 ): Promise<T[]> {
-  const order = opts.order ??
-    ((a: T, b: T) => String(a.nextAttemptAt ?? "").localeCompare(String(b.nextAttemptAt ?? "")));
-  const due = ((await db.find(cls, { status: "pending", ...(opts.where ?? {}) })) as T[])
-    .filter((r) => isDue(r, opts.now))
-    .sort(order);
+  const where = {
+    ...(opts.where ?? {}),
+    status: "pending",
+    nextAttemptAt: { $lte: iso(opts.now) },
+  };
   const claimed: T[] = [];
-  for (const r of due) {
+  for await (const r of scan<T>(db, cls, where, opts.order ?? "nextAttemptAt")) {
     if (claimed.length >= opts.limit) break;
+    if (!isDue(r, opts.now)) continue;
     if (opts.accept && !(await opts.accept(r))) continue;
     const won = await db.updateIf(cls, r.objectId, {
       attempts: r.attempts ?? 0,
@@ -75,6 +100,7 @@ export async function claimDue<T extends OutboxRecord>(
       leaseUntil: iso(opts.now + opts.leaseMs),
     });
     if (won) claimed.push({ ...r, ...won });
+    if (claimed.length >= opts.limit) break;
   }
   return claimed;
 }

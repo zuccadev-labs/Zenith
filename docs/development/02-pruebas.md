@@ -54,10 +54,14 @@ cd zenith-backend && TMPDIR=$HOME/.cache/zutool-tmp deno test -A --no-check --un
 | `cells-local`    | Ids, puerta de entrada, `blockConcurrencyWhile`, hibernación, alarmas, almacenamiento, SQL, transacciones y límites |
 | `cells-bindings` | KV, Queue, `Zen.Cells` y las rutas de administración                                                                |
 | `cells-agents`   | Agentes sobre celdas                                                                                                |
-| `cells-celld`    | Proyecto generado, router, cliente HTTP y una prueba de punta a punta contra `celld dev`                            |
+| `cells-workerd`  | Proyecto generado, router, cliente HTTP, comprobaciones del arranque y una configuración que aún nombra celld       |
 
-La prueba de punta a punta de `cells-celld` se salta sin `CELLD_BIN` y `ESBUILD_DIR` (o sus copias en
-`$HOME/.cache/zutool-tmp/celld-bin`).
+`tests/integration/cells-workerd.test.ts` corre el workerd real y se omite, con un aviso, si falta lo que necesita:
+
+| Variable                                         | Qué es                                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `WORKERD_BIN`                                    | El ejecutable de workerd ([cómo se instala](../users/11-celdas.md#proveedor-workerd-experimental)). Sin él se omite todo |
+| `ZENITH_TEST_WORKERD_BUCKET` y las `AWS_*` suyas | `s3://NOMBRE[/PREFIJO]` para la prueba de dos nodos, que tarda medio minuto y deja sus objetos en el bucket              |
 
 ## Todo en local
 
