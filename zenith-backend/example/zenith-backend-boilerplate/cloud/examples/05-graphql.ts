@@ -27,36 +27,18 @@ Zen.Cloud.define("graphql:schema", async () => {
             name: "Query",
             fields: [
               { name: "health", args: [], type: { kind: "SCALAR", name: "String" } },
-              {
-                name: "todo",
-                args: [{
-                  name: "id",
-                  type: { kind: "NON_NULL", ofType: { kind: "SCALAR", name: "ID" } },
-                }],
-                type: { kind: "OBJECT", name: "TodoItem" },
-              },
-              {
-                name: "todos",
-                args: [
-                  { name: "limit", type: { kind: "SCALAR", name: "Int" } },
-                  { name: "skip", type: { kind: "SCALAR", name: "Int" } },
-                ],
-                type: { kind: "LIST", ofType: { kind: "OBJECT", name: "TodoItem" } },
-              },
+              { name: "todo", args: [{ name: "id", type: { kind: "NON_NULL", ofType: { kind: "SCALAR", name: "ID" } } }], type: { kind: "OBJECT", name: "TodoItem" } },
+              { name: "todos", args: [
+                { name: "limit", type: { kind: "SCALAR", name: "Int" } },
+                { name: "skip", type: { kind: "SCALAR", name: "Int" } },
+              ], type: { kind: "LIST", ofType: { kind: "OBJECT", name: "TodoItem" } } },
             ],
           },
           {
             kind: "OBJECT",
             name: "Mutation",
             fields: [
-              {
-                name: "createTodo",
-                args: [{
-                  name: "title",
-                  type: { kind: "NON_NULL", ofType: { kind: "SCALAR", name: "String" } },
-                }],
-                type: { kind: "OBJECT", name: "TodoItem" },
-              },
+              { name: "createTodo", args: [{ name: "title", type: { kind: "NON_NULL", ofType: { kind: "SCALAR", name: "String" } } }], type: { kind: "OBJECT", name: "TodoItem" } },
             ],
           },
           {
@@ -108,10 +90,7 @@ Zen.Cloud.define("graphql:query", async (req) => {
       };
     }
 
-    const limit = Math.min(
-      (variables as Record<string, unknown> | undefined)?.limit as number || 50,
-      100,
-    );
+    const limit = Math.min((variables as Record<string, unknown> | undefined)?.limit as number || 50, 100);
     const skip = (variables as Record<string, unknown> | undefined)?.skip as number || 0;
 
     const todos = await Zen.DB.find("TodoItem", { limit, skip });

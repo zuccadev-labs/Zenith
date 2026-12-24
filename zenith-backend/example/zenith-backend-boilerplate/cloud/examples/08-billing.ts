@@ -56,8 +56,7 @@ Zen.Cloud.define("billing:create-subscription", async (req) => {
           "Authorization": `Bearer ${stripeKey}`,
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body:
-          `payment_method=${paymentMethodId}&email=${req.user?.username}&metadata[userId]=${userId}`,
+        body: `payment_method=${paymentMethodId}&email=${req.user?.username}&metadata[userId]=${userId}`,
       });
 
       stripeCustomerId = customer.data?.id || null;

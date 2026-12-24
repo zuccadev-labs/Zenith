@@ -1,33 +1,8 @@
 # Zenith — API Changelog
 
 > **Convention:** [Semantic Versioning 2.0.0](https://semver.org/). **Format:**
-> `## [version] — YYYY-MM-DD`, then `### Added`, `- **`cms`: an editing panel** (`cms: { panel: true }`,`/zen/cms/panel`). Search,
-  edit in every language, upload files, publish, schedule, go back to a version.
-  It signs in through`/login`(with a second factor too) and uses the same
-  routes as any client. Rich text is written as Tiptap JSON; what another editor
-  wrote is edited as JSON, so nothing is lost. New route`GET /zen/cms/me`.
-
-- **`cms`: text search** (`q`) in the public list, the editors' list and
-  `Zen.Cms.list`: every word, or how it begins, without accents or capitals. It
-  uses an index; entries from before are prepared in the background at boot.
-- **`cms`: preview links.** `POST /zen/cms/entries/:objectId/preview-link` gives a
-  link that shows the draft without an account, 7 days by default and 30 at
-  most; `DELETE` cancels an entry's links. `cms.previewUrl` points it at a page
-  of your website.
-
-### Changed`,`### Fixed`,
-
-> `### Removed`, `### Deprecated`, `- **`metering`:** the month total a quota is checked against is read again once
-> a minute, so a customer spread over several replicas no longer gets the quota
-> of each one. The CSV is sent as it is read, a day at a time.
-
-- **`calendar`:** conflicts, date ranges, slots and pages are found by the
-  database instead of reading every event of the channel (615 ms to 12 ms for
-  conflicts in a channel with 30,000 events). A sync looks up its events and
-  attendees in groups, not one by one. `from` and `to` that are not dates answer
-  400.
-
-### Security`.
+> `## [version] — YYYY-MM-DD`, then `### Added`, `### Changed`, `### Fixed`,
+> `### Removed`, `### Deprecated`, `### Security`.
 
 ---
 
@@ -50,6 +25,19 @@
   `--erase-data` deletes its files too, contents included, and `remaining`
   counts them when it does not. Files uploaded before 0.8.0 have no customer.
 
+- **`cms`: an editing panel** (`cms: { panel: true }`, `/zen/cms/panel`). Search,
+  edit in every language, upload files, publish, schedule, go back to a version.
+  It signs in through `/login` (with a second factor too) and uses the same
+  routes as any client. Rich text is written as Tiptap JSON; what another editor
+  wrote is edited as JSON, so nothing is lost. New route `GET /zen/cms/me`.
+- **`cms`: text search** (`q`) in the public list, the editors' list and
+  `Zen.Cms.list`: every word, or how it begins, without accents or capitals. It
+  uses an index; entries from before are prepared in the background at boot.
+- **`cms`: preview links.** `POST /zen/cms/entries/:objectId/preview-link` gives a
+  link that shows the draft without an account, 7 days by default and 30 at
+  most; `DELETE` cancels an entry's links. `cms.previewUrl` points it at a page
+  of your website.
+
 ### Changed
 
 - **`multiTenant`:** a file uploaded for a customer is reached only by requests
@@ -58,6 +46,15 @@
   stay public, and files without a customer work as before.
 - `_File` has indexes on `name` and `tenantId`, created at boot. Reading an
   object with files scanned the whole class.
+
+- **`metering`:** the month total a quota is checked against is read again once
+  a minute, so a customer spread over several replicas no longer gets the quota
+  of each one. The CSV is sent as it is read, a day at a time.
+- **`calendar`:** conflicts, date ranges, slots and pages are found by the
+  database instead of reading every event of the channel (615 ms to 12 ms for
+  conflicts in a channel with 30,000 events). A sync looks up its events and
+  attendees in groups, not one by one. `from` and `to` that are not dates answer
+  400.
 
 ### Security
 
