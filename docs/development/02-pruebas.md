@@ -159,6 +159,9 @@ export ZENITH_MASTER_KEY=$(openssl rand -hex 40) MONGO_URI="mongodb://127.0.0.1:
 Quitando la concesión de la condición de reclamo (`core/outbox.ts`), la prueba falla con duplicados reales.
 Durante la pausa el driver de MongoDB espera en lugar de fallar, y el trabajo continúa al reanudarse.
 
+La carga con k6 y la prueba del chart en un clúster con kind están en
+[¿Qué se ha medido del rendimiento?](./09-rendimiento.md).
+
 ## La imagen, de verdad
 
 ```bash
@@ -174,9 +177,9 @@ docker run -d --name zenith-smoke --network host --read-only --tmpfs /tmp:exec -
 curl http://127.0.0.1:1409/parse/health
 ```
 
-El arranque con el sistema de archivos de solo lectura encontró dos fallos que las pruebas no veían: el binario no
-incluía `apps.config.ts` (import dinámico que `deno compile` no sigue) y los archivos se escribían en `/app`, donde
-el usuario `zenith` no puede escribir.
+El arranque con el sistema de archivos de solo lectura encontró tres fallos que las pruebas no veían: el binario no
+incluía `apps.config.ts` (import dinámico que `deno compile` no sigue), y los archivos y las celdas se escribían en
+`/app`, donde el usuario `zenith` no puede escribir.
 
 ## Las tareas de `zenith-backend/deno.json`
 

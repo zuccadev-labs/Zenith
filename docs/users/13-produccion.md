@@ -120,6 +120,15 @@ aparte de una micro-app.
   de su namespace, gRPC solo de las otras réplicas, y la salida a Internet nunca llega a `169.254.169.254` ni a las
   redes privadas. Declara tu base de datos en `networkPolicy.egress.mongodb.hosts` (por etiqueta o por CIDR).
 
+## Reiniciar sin cortes
+
+Al recibir `SIGTERM`, Zenith termina las peticiones que tiene en curso, 10 segundos como mucho, y después se cierra.
+Da al proceso más tiempo que ese antes de matarlo (`TimeoutStopSec` en systemd,
+`terminationGracePeriodSeconds` en Kubernetes). Los proyectos compilados con `zen` lo hacen desde la 0.5.1.
+
+Con una sola réplica quedan los segundos que tarda en arrancar: haz que tu proxy espere y reintente
+([ejemplo con Caddy](../development/09-rendimiento.md#reinicios)).
+
 ## Varias réplicas
 
 Para correr varias copias del servidor detrás de un balanceador, revisa esta lista:

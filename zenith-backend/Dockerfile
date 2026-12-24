@@ -43,8 +43,9 @@ COPY --from=builder /app/zenith-server /app/zenith-server
 
 # Deno KV and runtime data live in /data. With a read-only root filesystem, mount /data
 # writable and /tmp writable *with exec*: native addons are extracted there and loaded.
-# Uploaded file contents too (ZENITH_FILES_DIR): /app is read-only for the zenith user.
-ENV ZENITH_MODE=production DENO_DIR=/data HOME=/data ZENITH_FILES_DIR=/data/files
+# Uploaded file contents (ZENITH_FILES_DIR) and the cells' storage (ZENITH_CELLS_DIR) too: /app is read-only for the
+# zenith user, and without the second one the server did not boot.
+ENV ZENITH_MODE=production DENO_DIR=/data HOME=/data ZENITH_FILES_DIR=/data/files ZENITH_CELLS_DIR=/data/cells
 VOLUME ["/data"]
 # 1409: the API. 9090: Prometheus metrics, only when ZENITH_METRICS_PORT=9090 (the Helm chart sets it).
 EXPOSE 1409 9090

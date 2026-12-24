@@ -306,9 +306,13 @@ const server = Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (re
   (req as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info.remoteAddr as Deno.NetAddr;
   return handler(req);
 });
-// SIGTERM or SIGINT: finish the requests in progress and stop the background work (engine 0.5.1 or later).
+${
+      // Not in development: under `deno --watch` a handled signal leaves the watcher waiting, and Ctrl+C would not stop it.
+      staticLink
+        ? `// SIGTERM or SIGINT: finish the requests in progress and stop the background work (engine 0.5.1 or later).
 (zenith as any).shutdownOnSignal?.(() => server, [engine]);
-console.log(\`🌐 Zenith en http://\${hostname ?? "localhost"}:\${port}\`);
+`
+        : ""}console.log(\`🌐 Zenith en http://\${hostname ?? "localhost"}:\${port}\`);
 `,
   );
   return entry;

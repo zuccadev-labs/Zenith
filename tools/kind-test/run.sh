@@ -26,6 +26,12 @@ cleanup() {
   rm -rf "$work"
   exit "$code"
 }
+# Before the trap: a cluster that was already there is not this script's to delete.
+if kind get clusters 2>/dev/null | grep -qx "$name"; then
+  echo "✗ a kind cluster named $name already exists: kind delete cluster --name $name" >&2
+  rm -rf "$work"
+  exit 1
+fi
 trap cleanup EXIT
 
 [ -n "${IMAGE:-}" ] || { say "build $image"; docker build -q -t "$image" "$root/zenith-backend"; }

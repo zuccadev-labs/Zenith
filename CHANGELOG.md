@@ -29,6 +29,8 @@ Also `zen` 0.6.1.
 
 ### Fixed
 
+- The Docker image did not boot with a read-only filesystem, as the Helm chart
+  runs it: the cells piece created its folder outside `/data`.
 - A project compiled with `zen` ended at once on SIGTERM, cutting requests and
   jobs in progress; the engine's own server cut requests. Both now finish them
   first, for at most 10 seconds.
