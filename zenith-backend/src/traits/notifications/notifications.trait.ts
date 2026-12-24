@@ -260,7 +260,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return new Response(stream.pipeThrough(new TextEncoderStream()), {
           headers: {
             "content-type": "text/event-stream",
-            "cache-control": "no-cache",
+            "cache-control": "private, no-store",
             "connection": "keep-alive",
             "x-accel-buffering": "no", // Nginx: deshabilitar buffering
           },

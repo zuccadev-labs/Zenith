@@ -31,6 +31,7 @@ const ALL_FEATURES = {
   multiTenant: true,
   compliance: true,
   push: true,
+  cdn: true,
 };
 
 // ─── Composition ─────────────────────────────────────────────────────────────

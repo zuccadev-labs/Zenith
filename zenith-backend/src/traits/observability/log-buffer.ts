@@ -208,7 +208,7 @@ export function logStream(buffer: LogBuffer, q: LogQuery, signal?: AbortSignal):
     status: 200,
     headers: {
       "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "private, no-store, no-transform",
       "x-accel-buffering": "no",
     },
   });

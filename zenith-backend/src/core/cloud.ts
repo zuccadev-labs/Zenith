@@ -16,6 +16,7 @@
  * se registran en un store inmutable que el CloudCodeTrait consume.
  */
 
+import type { CdnApi } from "../traits/cdn/cdn.trait.ts";
 import type {
   ZenithAuthContext,
   ZenithObject,
@@ -2939,6 +2940,18 @@ export const ZenMetering: {
   },
 };
 
+/**
+ * `Zen.CDN` (cdn piece): purges the customer's CDN from Cloud Code, as durable jobs with retries.
+ *
+ * @example
+ * await Zen.CDN.purge({ urls: ["https://www.example.com/blog/hello"], tags: ["blog"] });
+ */
+export const ZenCDN: CdnApi = {
+  capabilities: () => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").capabilities(),
+  purge: async (what) => await enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").purge(what),
+  tagHeaders: (tags) => enginePiece<CdnApi>("Zen.CDN", "cdn", "cdn").tagHeaders(tags),
+};
+
 // ─── Configuración Global (Zen.Config) ──────────────────────
 
 interface ParseConfigPiece {
@@ -3579,6 +3592,8 @@ export const Zen = {
   Plugins: ZenPlugins,
   Shell: ZenShell,
   Cells: ZenCells,
+  /** Purges of the customer's CDN (cdn piece). */
+  CDN: ZenCDN,
   App: (appId: string): ZenAppHandle => ({
     DB: {
       find: (c: string, q: any) => ZenDB.find(c, q, { targetAppId: appId }),

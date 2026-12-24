@@ -55,6 +55,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "compliance",
   "fieldEncryption",
   "push",
+  "cdn",
   "metering",
   "licenses",
   "mcp",
@@ -160,6 +161,7 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Límite de peticiones",
     "Consultar y reiniciar el contador de peticiones de una clave.",
   ],
+  ["CDN", "CDN", "Archivos públicos detrás de la CDN del cliente y su purga (pieza cdn)."],
   ["Cache", "Caché", "Leer e invalidar valores de la caché."],
   ["Queue", "Cola de jobs", "Encolar jobs, listarlos por estado y reintentar los fallidos."],
   [

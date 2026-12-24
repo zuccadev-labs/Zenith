@@ -31,6 +31,7 @@ const ALL_FEATURES = {
   multiTenant: true,
   compliance: true,
   push: true,
+  cdn: true,
 };
 
 const toSpecPath = (p: string) => p.replace(/:([A-Za-z0-9_]+)/g, "{$1}");

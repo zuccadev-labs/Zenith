@@ -93,6 +93,7 @@ import { AdminTrait } from "./admin/admin.trait.ts";
 import { AuthFunctionsTrait } from "./auth/auth-functions.trait.ts";
 import { AppsTrait } from "./apps/apps.trait.ts";
 import { RbacTrait } from "./rbac/rbac.trait.ts";
+import { CdnTrait } from "./cdn/cdn.trait.ts";
 import { DevicesTrait } from "./apps/devices.trait.ts";
 
 const on = (t: string) => (_c: ZenithConfig, topology: readonly string[]) => topology.includes(t);
@@ -499,6 +500,15 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary: "Cola de trabajos persistente (reintentos, DLQ, prioridad)",
     traits: [JobQueueTrait],
+  },
+  {
+    id: "cdn",
+    group: "integrations",
+    default: false,
+    summary:
+      "Archivos públicos detrás de la CDN del cliente: URL propia, cabeceras de caché y purga duradera",
+    requires: ["queue"],
+    traits: [CdnTrait],
   },
   {
     id: "cells",

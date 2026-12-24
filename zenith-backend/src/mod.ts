@@ -38,6 +38,7 @@
  */
 import { composeZenith } from "./core/compose.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
+import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
@@ -58,6 +59,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import {
   corsHeadersFor,
+  DEFAULT_CACHE_CONTROL,
   proxyBootWarnings,
   requestLogEnabled,
   setCredentialedOrigins,
@@ -322,6 +324,14 @@ export type {
   AutomationRule,
   ConditionOp,
 } from "./traits/automation/automation.trait.ts";
+export { CdnTrait } from "./traits/cdn/cdn.trait.ts";
+export type { CdnApi, CdnConfig, CdnPurge } from "./traits/cdn/cdn.trait.ts";
+export type {
+  CdnCredentialsRef,
+  CdnPurgeConfig,
+  CdnPurgeProvider,
+  CdnPurgeRequest,
+} from "./traits/cdn/providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -953,6 +963,26 @@ export async function createZenithApp(
       );
     }
 
+    // The customer's CDN (features.cdn): an invalid configuration or a missing credential stops the boot here.
+    const cdn = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, d: CdnProviderDeps & { production: boolean }) => void }
+    >)["cdn"];
+    if (cdn?.configure) {
+      const { ZenPlugins } = await import("./core/cloud.ts");
+      const vault = ZenPlugins.Vault;
+      cdn.configure(config.cdn, {
+        production: isProductionMode(),
+        ...(vault?.isActive()
+          ? {
+            vault: async (path: string) =>
+              ((await vault.kvGet(path)) as { data?: Record<string, unknown> } | null)?.data ??
+                null,
+          }
+          : {}),
+      });
+    }
+
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
     // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never
@@ -1373,7 +1403,9 @@ if (import.meta.main) {
       // listens once every app is composed, so answering means it is up. Before, /health outside a mount was 404
       // and the chart's probes never passed.
       if ((url.pathname === "/health" || url.pathname === "/healthz") && req.method === "GET") {
-        return Response.json({ status: "ok", apps: apps.length });
+        return Response.json({ status: "ok", apps: apps.length }, {
+          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
+        });
       }
       // Readiness for the Kubernetes readinessProbe: every app's database (and external cache)
       // answers. 503 with each app's checks when one does not, so the pod leaves the Service.
@@ -1385,7 +1417,10 @@ if (import.meta.main) {
         return Response.json({
           status: ready ? "ready" : "unavailable",
           apps: Object.fromEntries(reports),
-        }, { status: ready ? 200 : 503 });
+        }, {
+          status: ready ? 200 : 503,
+          headers: { "Cache-Control": DEFAULT_CACHE_CONTROL },
+        });
       }
       const appIdHeader = req.headers.get("Zen-Application-Id") ??
         req.headers.get("X-Parse-Application-Id") ?? url.searchParams.get("appId");
@@ -1443,7 +1478,11 @@ if (import.meta.main) {
               }),
               {
                 status: 403,
-                headers: { "Content-Type": "application/json", ...corsHeadersFor(req) },
+                headers: {
+                  "Content-Type": "application/json",
+                  "Cache-Control": DEFAULT_CACHE_CONTROL,
+                  ...corsHeadersFor(req),
+                },
               },
             );
           }
@@ -1456,6 +1495,7 @@ if (import.meta.main) {
           status: 404,
           headers: {
             "Content-Type": "application/json",
+            "Cache-Control": DEFAULT_CACHE_CONTROL,
             "Access-Control-Allow-Origin": "*",
           },
         },

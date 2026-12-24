@@ -39,7 +39,7 @@ Responde 201, con la misma `url` en la cabecera `Location`:
 - **`name`** es el nombre guardado: 32 caracteres aleatorios, `_` y tu nombre limpio (letras, dígitos, `.`, `_` y `-`,
   hasta 128). Dos subidas de `avatar.png` no chocan, y nadie adivina el nombre de un archivo ajeno.
 - **`url`** es absoluta y caduca en una hora o algo más: la caducidad se redondea al cuarto de hora siguiente,
-  para que dos lecturas seguidas den la misma URL y el navegador guarde la imagen en caché. Empieza por
+  para que dos lecturas seguidas den la misma URL. Ninguna caché guarda esa respuesta (`private, no-store`). Empieza por
   `publicServerURL` si tu app lo fija (`"https://api.example.com/parse"`, con la ruta de montaje); si no, por el
   origen al que llegó la petición y el prefijo de `X-Forwarded-Prefix`. En producción, detrás de un proxy que
   termina TLS, fija `publicServerURL`: sin él la URL puede salir con `http://`, y el servidor lo avisa al arrancar.
@@ -155,7 +155,8 @@ Una API key necesita `files:read` para pedir una URL y `files:write` para subir 
 
 En Parse, la URL de un archivo es pública para siempre. En Zenith, descargar por nombre es de la master key; el
 acceso público es siempre una URL firmada que caduca, y un archivo es solo de quien lo sube salvo
-`files.publicRead: true` o un ACL que lo comparta.
+`files.publicRead: true` o un ACL que lo comparta. Con la pieza [`cdn`](./25-cdn.md), un archivo público sí tiene una
+URL que no caduca, en tu CDN.
 
 :::
 

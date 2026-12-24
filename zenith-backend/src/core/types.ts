@@ -103,6 +103,8 @@ export interface ZenithConfig {
    * a user may upload (`allowAnonymous`, default `false`).
    */
   readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
+  /** The customer's CDN in front of public files (features.cdn): its URL, how long it keeps them, how to purge it. */
+  readonly cdn?: import("../traits/cdn/cdn.trait.ts").CdnConfig;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
@@ -357,6 +359,7 @@ export interface ZenithConfig {
     // Activos salvo que se pongan a false
     readonly cache?: boolean; // CacheTrait
     readonly queue?: boolean; // JobQueueTrait
+    readonly cdn?: boolean; // CdnTrait (off by default): public files behind the customer's CDN
     readonly resilience?: boolean; // CircuitBreakerTrait
     readonly push?: boolean; // PushTrait (desactivado por defecto)
     readonly cells?: boolean; // CellsTrait (ADR-019): celdas/Durable Objects, sesiones de agentes
