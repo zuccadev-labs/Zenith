@@ -60,7 +60,7 @@ services:
   #     CLI: surreal sql --conn http://localhost:58000 --user root --pass zenithlab
   # ──────────────────────────────────────────────────────────
   zenith-surrealdb:
-    image: surrealdb/surrealdb:v4.1.0
+    image: surrealdb/surrealdb:v4.1.2
     container_name: zenith-surrealdb
     command: start --log trace --user root --pass ${SURREAL_PASS:?set SURREAL_PASS in .env} rocksdb:/data/surreal.db
     ports:
@@ -84,7 +84,7 @@ services:
   #     UI: http://<VM_IP>:56333/dashboard
   # ──────────────────────────────────────────────────────────
   zenith-qdrant:
-    image: qdrant/qdrant:v1.20.3
+    image: qdrant/qdrant:v1.20.4
     container_name: zenith-qdrant
     ports:
       - "56333:6333"   # REST + Dashboard
@@ -162,7 +162,7 @@ services:
   # 2. Infraestructura Rápida (ScyllaDB & LuxDB)
   # ──────────────────────────────────────────────────────────
   zenith-scylla:
-    image: scylladb/scylla:2026.4.1
+    image: scylladb/scylla:2026.4.2
     container_name: zenith-scylla
     ports:
       - "53042:9042"
@@ -289,7 +289,7 @@ services:
   # 4. Almacenamiento (RustFS)
   # ──────────────────────────────────────────────────────────
   zenith-rustfs:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     container_name: zenith-rustfs
     ports:
       - "8614:9000"
@@ -332,7 +332,7 @@ services:
       - zenith-net
 
   zenith-zitadel:
-    image: ghcr.io/zitadel/zitadel:v4.22.0
+    image: ghcr.io/zitadel/zitadel:v4.22.1
     container_name: zenith-zitadel
     user: "0"
     environment:
@@ -378,7 +378,7 @@ services:
       start_period: 10s
 
   zenith-zitadel-login:
-    image: ghcr.io/zitadel/zitadel-login:v4.22.0
+    image: ghcr.io/zitadel/zitadel-login:v4.22.1
     container_name: zenith-zitadel-login
     ports:
       - "8082:3000"
@@ -423,7 +423,7 @@ services:
       - zenith-net
 
   zenith-keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.4
     container_name: zenith-keycloak
     environment:
       KC_DB: postgres
@@ -473,7 +473,7 @@ services:
       - zenith-net
 
   zenith-postal-rabbitmq:
-    image: rabbitmq:4.4.1-alpine
+    image: rabbitmq:4.4.2-alpine
     container_name: zenith-postal-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: postal
