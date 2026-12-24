@@ -48,6 +48,7 @@ Un endpoint recibe los eventos que encajan con su lista: el nombre exacto, `Pref
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/classes`               | `<Clase>.created`, `<Clase>.updated`, `<Clase>.deleted` (`Todo.created`…)                                                                                                                               |
 | CRM                      | `CRM.contactCreated`, `CRM.contactUpdated`, `CRM.contactDeleted`, `CRM.leadCreated`, `CRM.leadUpdated`, `CRM.leadDeleted`, `CRM.leadConverted`, `CRM.dealCreated`, `CRM.dealUpdated`, `CRM.dealDeleted` |
+| CMS                      | `CmsEntry.published`, `CmsEntry.unpublished`, `CmsType.updated` ([CMS](./25-cms.md#eventos))                                                                                                            |
 | Sincronización de correo | `CRM.emailReceived`                                                                                                                                                                                     |
 
 No hay un evento propio para un trato ganado: cambiar la etapa de un trato emite `CRM.dealUpdated`.

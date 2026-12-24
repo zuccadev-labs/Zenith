@@ -1161,6 +1161,12 @@ tiene los mismos permisos. Al entregarlo se comprueba otra vez:
   manejadores corren sin usuario. Una cuenta desactivada en engine-auth conserva
   su perfil: sus sesiones acaban en la siguiente renovación.
 
+## Contenido: `Zen.Cms`
+
+Con la pieza `cms`, `Zen.Cms.list` y `Zen.Cms.get` leen lo publicado, y `create`, `update`, `publish`, `unpublish`,
+`schedule` y `delete` cambian entradas. Actúa como el servidor, en el cliente de la petición: la función decide quién
+puede llamarla ([CMS](./25-cms.md#desde-cloud-code)).
+
 ## Avisos a un usuario: `Zen.Notifications`
 
 ```ts
