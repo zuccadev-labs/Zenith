@@ -6,7 +6,9 @@
 
 ---
 
-## [Unreleased]
+## [0.4.1] — 2026-12-24
+
+Also `zen` 0.5.1, whose list of optional pieces follows the catalog.
 
 ### Removed
 
