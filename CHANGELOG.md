@@ -119,6 +119,9 @@ Also `zen` 0.5.0 (new projects depend on the engine `^0.4.0`) and
 
 ### Fixed
 
+- **Crash on exit:** the process could die with SIGSEGV while stopping, after native calls of field encryption or of
+  the token verifier: Deno unloaded syncbin's libraries while the threads that had used them were still finishing.
+  They now stay mapped until the process ends.
 - **Cache client:** a command issued while the RESP client was still connecting waits for `AUTH` and `SELECT`. It
   could run before them, on database 0 instead of the configured one.
 - **Types:** the settings of `SurrealStore` are exported as `SurrealStoreConfig` (they shared the name `SurrealConfig`
