@@ -125,10 +125,6 @@
       "description": "Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar."
     },
     {
-      "name": "Federation",
-      "description": "Los pares conocidos y las rondas de gossip entre servidores."
-    },
-    {
       "name": "Field Encryption",
       "description": "Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key."
     },
@@ -173,10 +169,6 @@
     {
       "name": "Media",
       "description": "Señalización de salas de medios por WebSocket."
-    },
-    {
-      "name": "Mediastream",
-      "description": "Iniciar y detener streams en directo y obtener su manifiesto HLS."
     },
     {
       "name": "Metadata",
@@ -8350,9 +8342,46 @@
     "/compliance/audit": {
       "get": {
         "operationId": "get_compliance_audit",
-        "summary": "Consulta el registro de auditoría",
+        "summary": "Consulta el registro de auditoría, de lo más reciente a lo más antiguo",
         "tags": [
           "Compliance"
+        ],
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -10001,180 +10030,6 @@
           }
         ],
         "x-zenith-feature": "events"
-      }
-    },
-    "/federation/gossip": {
-      "post": {
-        "operationId": "post_federation_gossip",
-        "summary": "Lanza una ronda de gossip",
-        "tags": [
-          "Federation"
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ],
-        "x-zenith-feature": "federation"
-      }
-    },
-    "/federation/peers": {
-      "get": {
-        "operationId": "get_federation_peers",
-        "summary": "Lista los nodos conocidos de la federación",
-        "tags": [
-          "Federation"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ],
-        "x-zenith-feature": "federation"
       }
     },
     "/field-encryption/encrypt": {
@@ -17767,166 +17622,6 @@
                 }
               }
             }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
-      }
-    },
-    "/streams/{channelId}/manifest.m3u8": {
-      "get": {
-        "operationId": "get_streams_By_channelId_manifest_m3u8",
-        "summary": "Lee el manifiesto HLS de un stream",
-        "tags": [
-          "Mediastream"
-        ],
-        "parameters": [
-          {
-            "name": "channelId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "HLS manifest"
-          },
-          "404": {
-            "description": "No active stream on this channel (code 350)"
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
-      }
-    },
-    "/streams/{channelId}/start": {
-      "post": {
-        "operationId": "post_streams_By_channelId_start",
-        "summary": "Inicia un stream en directo",
-        "tags": [
-          "Mediastream"
-        ],
-        "parameters": [
-          {
-            "name": "channelId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithObject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request - parámetros inválidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - falta API key, JWT o session token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - ACL/CLP denied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found - el recurso no existe",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests - rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ZenithError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "masterKey": []
-          }
-        ]
-      }
-    },
-    "/streams/{channelId}/stop": {
-      "post": {
-        "operationId": "post_streams_By_channelId_stop",
-        "summary": "Detiene un stream en directo",
-        "tags": [
-          "Mediastream"
-        ],
-        "parameters": [
-          {
-            "name": "channelId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Stream stopped"
-          },
-          "404": {
-            "description": "No active stream on this channel (code 350)"
           }
         },
         "security": [

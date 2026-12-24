@@ -21,7 +21,6 @@ const ALL_FEATURES = {
   edge: true,
   events: true,
   web3: true,
-  federation: true,
   e2ee_media: true,
   vectordb: true,
   iot: true,
@@ -40,7 +39,7 @@ function check(features: Record<string, boolean>) {
     appId: "parity",
     masterKey: "x".repeat(64),
     databaseURI: "mongodb://127.0.0.1:1/parity",
-    topology: ["http", "runner", "ai", "graphql", "zeromq", "grpc"],
+    topology: ["http", "runner", "ai", "graphql", "grpc"],
     features,
   } as unknown as ZenithConfig;
   const engine = composeZenith(selectTraits(config)).traits as Record<string, unknown>;

@@ -4,7 +4,7 @@
  *
  * `createZenithApp()` composes the traits a {@link ZenithConfig} selects, connects the adapters
  * (MongoDB, ScyllaDB, RustFS/S3, Kafka, etc.), loads the JWT keys from Vault or MongoDB and returns
- * an engine ready to serve HTTP, WebSocket, gRPC and ZeroMQ requests. Cloud code imports the
+ * an engine ready to serve HTTP, WebSocket and gRPC requests. Cloud code imports the
  * {@link Zen} namespace from here. The package also exports the business traits, the adapters
  * that can be created standalone (SurrealDB, Qdrant, Scylla time series, embedders) and their types.
  *

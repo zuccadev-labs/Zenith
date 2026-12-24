@@ -108,14 +108,14 @@ responde sus errores con 400, el campo `error` de RFC 8628 y `error_description`
 
 ## Zenith: medios (350 a 399)
 
-| Nombre                          | Código | Significado                                                                                |
-| ------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
-| `STREAM_NOT_FOUND`              | 350    | El canal no tiene un stream activo (`/streams/:channelId/stop` y `manifest.m3u8`, con 404) |
-| `STREAM_CODEC_UNSUPPORTED`      | 351    | Códec no soportado                                                                         |
-| `STREAM_QUOTA_EXCEEDED`         | 352    | Sala llena, o demasiadas salas en el servidor                                              |
-| `RECORDING_FAILED`              | 353    | Falló la grabación                                                                         |
-| `SFRAME_KEY_NEGOTIATION_FAILED` | 354    | Se rechazó la negociación de claves E2EE                                                   |
-| `MEDIA_UNAUTHORIZED`            | 355    | Sin permiso para entrar o emitir en la sala                                                |
+| Nombre                          | Código | Significado                                                             |
+| ------------------------------- | ------ | ----------------------------------------------------------------------- |
+| `STREAM_NOT_FOUND`              | 350    | Reservado. Lo devolvían las rutas de streams HLS, retiradas en la 0.4.1 |
+| `STREAM_CODEC_UNSUPPORTED`      | 351    | Códec no soportado                                                      |
+| `STREAM_QUOTA_EXCEEDED`         | 352    | Sala llena, o demasiadas salas en el servidor                           |
+| `RECORDING_FAILED`              | 353    | Falló la grabación                                                      |
+| `SFRAME_KEY_NEGOTIATION_FAILED` | 354    | Se rechazó la negociación de claves E2EE                                |
+| `MEDIA_UNAUTHORIZED`            | 355    | Sin permiso para entrar o emitir en la sala                             |
 
 ## Zenith: LDAP y OAuth (400 a 449)
 

@@ -1,5 +1,5 @@
 /**
- * WASM-based edge computing runtime: deploy WASM modules that execute on edge nodes close to users, V8 isolate pooling, request/response transformation.
+ * WebAssembly runtime: loads WASM modules and runs them in the server process. It does not distribute them to other nodes, and a module is lost when the process restarts.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
@@ -19,7 +19,7 @@ export const EdgeTrait = createTraitDescriptor({
   state: ["wasmModules"],
   runtimes: ["deno"],
   summary:
-    "WASM-based edge computing runtime: deploy WASM modules that execute on edge nodes close to users, V8 isolate pooling, request/response transformation.",
+    "WebAssembly runtime: loads WASM modules and runs them in the server process. It does not distribute them to other nodes, and a module is lost when the process restarts.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
 

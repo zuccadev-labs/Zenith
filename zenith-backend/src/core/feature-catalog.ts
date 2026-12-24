@@ -47,7 +47,14 @@ export interface FeatureEntry {
 }
 
 /** Topología por defecto cuando `zen.config.ts` no la declara. */
-export const DEFAULT_TOPOLOGY: readonly string[] = ["http", "runner", "ai", "graphql", "zeromq"];
+export const DEFAULT_TOPOLOGY: readonly string[] = ["http", "runner", "ai", "graphql"];
+
+/** Pieces taken out of the engine because they did not do what they announced, and what to use instead. */
+const RETIRED: Readonly<Record<string, string>> = {
+  federation: "it never sent anything to another server; use your database's own replication",
+  zeromq:
+    "it needed a native library that was never shipped; use gRPC, webhooks or the event stream",
+};
 
 export class FeatureConfigError extends Error {
   override name = "FeatureConfigError";
@@ -95,9 +102,14 @@ export function selectFeatures(
   const features = (config.features ?? {}) as Record<string, unknown>;
   const known = new Set(catalog.map(featureKey));
   for (const [key, value] of Object.entries(features)) {
-    if (typeof value === "boolean" && !known.has(key)) {
+    if (typeof value === "boolean" && Object.hasOwn(RETIRED, key)) {
+      if (value) warn(`[features] "${key}" was removed in 0.4.1 (${RETIRED[key]}); ignored.`);
+    } else if (typeof value === "boolean" && !known.has(key)) {
       warn(`[features] "${key}" is not a Zenith feature; ignored.`);
     }
+  }
+  if (topology.includes("zeromq")) {
+    warn(`[topology] "zeromq" was removed in 0.4.1 (${RETIRED.zeromq}); ignored.`);
   }
   for (const e of catalog) {
     if (e.required && features[featureKey(e)] === false) {

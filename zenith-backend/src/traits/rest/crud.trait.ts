@@ -217,7 +217,7 @@ export function batchTarget(
  * @barrits-summary ZenithRestCrud
  * @barrits-provides crud-routes, crud
  * @barrits-consumes cloud, db, schema
- * @barrits-tags uses:events, uses:federation, uses:storage, uses:user-manager
+ * @barrits-tags uses:events, uses:storage, uses:user-manager
  * @barrits-state registeredCollections
  * @barrits-stability experimental
  * @barrits-runtime deno
@@ -226,7 +226,7 @@ export const RestCrudTrait = createTraitDescriptor({
   name: "ZenithRestCrud",
   provides: ["crud-routes", "crud"],
   consumes: ["cloud", "db", "schema"],
-  tags: ["uses:events", "uses:federation", "uses:storage", "uses:user-manager"],
+  tags: ["uses:events", "uses:storage", "uses:user-manager"],
   state: ["registeredCollections"],
   runtimes: ["deno"],
   summary:
@@ -703,7 +703,7 @@ export const RestCrudTrait = createTraitDescriptor({
       throw e;
     };
 
-    /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery, federation. */
+    /** Stores a checked new object: validation, beforeSave/afterSave, events, LiveQuery. */
     const insert = async (
       className: string,
       data: Doc,
@@ -731,7 +731,6 @@ export const RestCrudTrait = createTraitDescriptor({
       if (triggers) await cloud.runAfterSave(className, { object: created, ...hooks(caller) });
       deps.traits["events"]?.emit?.(`${className}.created`, created);
       liveQuery("create", className, created);
-      deps.traits["federation"]?.replicate?.(className, "create", created);
       return created;
     };
 
@@ -927,7 +926,6 @@ export const RestCrudTrait = createTraitDescriptor({
       }
       deps.traits["events"]?.emit?.(`${className}.updated`, updated);
       liveQuery("update", className, updated, original);
-      deps.traits["federation"]?.replicate?.(className, "update", updated);
       if (className === USER && !caller.master) return publicProfile(updated);
       // The answer to a write does not carry what the caller could not read back.
       return shown(className, await clpFor(className, caller, def), caller, updated);
@@ -959,7 +957,6 @@ export const RestCrudTrait = createTraitDescriptor({
       if (triggers) await cloud.runAfterDelete(className, { object: existing, ...hooks(caller) });
       deps.traits["events"]?.emit?.(`${className}.deleted`, existing);
       liveQuery("delete", className, existing);
-      deps.traits["federation"]?.replicate?.(className, "delete", existing);
       return {};
     };
 

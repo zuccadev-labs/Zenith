@@ -1,0 +1,36 @@
+/**
+ * The pieces taken out in 0.4.1 (federation, ZeroMQ, HLS streams): a project that still asks for them boots and is
+ * told so, and their routes are gone.
+ */
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
+import { selectFeatures } from "../../src/core/feature-catalog.ts";
+import { FEATURE_CATALOG } from "../../src/traits/catalog.ts";
+import { MediaStreamTrait } from "../../src/traits/media/mediastream.trait.ts";
+
+function select(config: Record<string, unknown>) {
+  const warnings: string[] = [];
+  const ids = selectFeatures(FEATURE_CATALOG, config as any, (m) => warnings.push(m)).map((e) =>
+    e.id
+  );
+  return { ids, warnings };
+}
+
+Deno.test("retired pieces: asking for one warns with its reason and boots without it", () => {
+  const { ids, warnings } = select({
+    features: { federation: true, zeromq: true },
+    topology: ["http", "zeromq"],
+  });
+  assert(!ids.includes("federation") && !ids.includes("zeromq"));
+  assertEquals(warnings.length, 3);
+  for (const w of warnings) assertStringIncludes(w, "was removed in 0.4.1");
+});
+
+Deno.test("retired pieces: a project that had them off, or never named them, hears nothing", () => {
+  assertEquals(select({ features: { federation: false } }).warnings, []);
+  assertEquals(select({}).warnings, []);
+});
+
+Deno.test("media: the piece keeps the room and no longer has stream routes", () => {
+  const m = (MediaStreamTrait as any).create({ traits: {} });
+  assertEquals(m["mediastream-routes"].map((r: any) => r.path), ["/media/:roomId"]);
+});

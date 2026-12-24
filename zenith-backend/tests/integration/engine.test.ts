@@ -35,7 +35,7 @@ const TEST_CONFIG: ZenithConfig = {
   authDatabaseURI: env("SCYLLA_URI"),
   mediaStorageURI: env("RUSTFS_URI"),
   cacheURI: env("REDIS_URI"),
-  topology: ["http", "runner", "ai", "graphql", "zeromq"],
+  topology: ["http", "runner", "ai", "graphql"],
   features: {
     saas: true,
     ecommerce: false,

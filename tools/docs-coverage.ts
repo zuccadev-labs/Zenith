@@ -17,7 +17,7 @@
  *   - an export of a published package is not named in its README or in the user docs;
  *   - the version of a published package is not the one docs/package/README.md gives;
  *   - a relative link of a README, AGENTS.md, SECURITY.md or CHANGELOG.md points to a file that does not exist
- *     (the links inside docs/ are checked by `zudocs verify`);
+ *     (the links inside docs/ are checked by `zudocs verify`; those to docs/referencia/ also here);
  *   - a versioned document or the site config carries an absolute local path.
  *
  * Usage: deno run -A --unstable-kv --config zenith-backend/deno.json tools/docs-coverage.ts [--write]
@@ -28,7 +28,11 @@
 import { generateProjectOpenApi } from "../zenith-backend/src/openapi.ts";
 import { FEATURE_CATALOG } from "../zenith-backend/src/traits/catalog.ts";
 import { commandTable } from "../zenith-cli/commands/registry.ts";
-import { buildApiReference, OPTIONAL_FEATURES, type SpecGenerator } from "../zenith-cli/commands/_api-reference.ts";
+import {
+  buildApiReference,
+  OPTIONAL_FEATURES,
+  type SpecGenerator,
+} from "../zenith-cli/commands/_api-reference.ts";
 
 const root = new URL("..", import.meta.url);
 const path = (p: string) => new URL(p, root);
@@ -118,7 +122,9 @@ const regenerate =
       "site/static/reference/zenith.postman.json",
       JSON.stringify(ref.postman, null, 2) + "\n",
     ],
-    ...[...ref.pages].map(([name, content]) => [`docs/referencia/${name}`, content] as [string, string]),
+    ...[...ref.pages].map(([name, content]) =>
+      [`docs/referencia/${name}`, content] as [string, string]
+    ),
   ]);
   if (Deno.args.includes("--write")) {
     Deno.mkdirSync(path("docs/referencia"), { recursive: true });
@@ -165,7 +171,9 @@ for (const [f, t] of Object.entries(text)) {
     const expected = m[2] ? liveAll.size : live.size;
     if (Number(m[1]) !== expected) {
       fail(
-        `${f}: dice "${m[0]}"; son ${expected}${m[2] ? " con todas las piezas" : " con las piezas por defecto"}`,
+        `${f}: dice "${m[0]}"; son ${expected}${
+          m[2] ? " con todas las piezas" : " con las piezas por defecto"
+        }`,
       );
     }
   }
@@ -200,7 +208,9 @@ for (const [f, t] of Object.entries(text)) {
     +m[1] !== count.master || +m[2] !== count.user || +m[3] !== count.public
   ) {
     fail(
-      `${doc}: dice ${m[1]}/${m[2]}/${m[3]} (master/user/public); son ${count.master}/${count.user}/${count.public}`,
+      `${doc}: dice ${m[1]}/${m[2]}/${
+        m[3]
+      } (master/user/public); son ${count.master}/${count.user}/${count.public}`,
     );
   }
 }
@@ -215,8 +225,9 @@ for (const [f, t] of Object.entries(text)) {
     .filter((op) => (op.security ?? []).some((s) => "masterKey" in s)).length;
   for (const doc of ["README.md", "README.es.md"]) {
     const m = text[doc]?.match(/(\d+) (?:of the|de las) (\d+) (?:routes are|rutas son) `master`/);
-    if (!m) fail(`${doc}: falta la frase "N of the N routes are \`master\`" (o "N de las N rutas son")`);
-    else if (+m[1] !== master || +m[2] !== live.size) {
+    if (!m) {
+      fail(`${doc}: falta la frase "N of the N routes are \`master\`" (o "N de las N rutas son")`);
+    } else if (+m[1] !== master || +m[2] !== live.size) {
       fail(`${doc}: dice ${m[1]} de ${m[2]} rutas \`master\`; son ${master} de ${live.size}`);
     }
   }
@@ -227,8 +238,13 @@ for (const [f, t] of Object.entries(text)) {
   const site = JSON.parse(read("site/zudocs.config.json")) as {
     home?: { sections?: { type: string; items: { value?: string; label?: string }[] }[] };
   };
-  const stats = (site.home?.sections ?? []).filter((s) => s.type === "stats").flatMap((s) => s.items);
-  const expected: [RegExp, number][] = [[/^rutas documentadas$/, liveAll.size], [/^piezas\b/, FEATURE_CATALOG.length]];
+  const stats = (site.home?.sections ?? []).filter((s) => s.type === "stats").flatMap((s) =>
+    s.items
+  );
+  const expected: [RegExp, number][] = [[/^rutas documentadas$/, liveAll.size], [
+    /^piezas\b/,
+    FEATURE_CATALOG.length,
+  ]];
   for (const [label, n] of expected) {
     const item = stats.find((i) => label.test(i.label ?? ""));
     if (!item) fail(`site/zudocs.config.json: la portada no tiene la cifra ${label}`);
@@ -243,7 +259,9 @@ const cliDoc = "docs/users/19-cli-zen.md";
 const commands = [...new Set([...commandTable().values()].map((c) => c.name))];
 if (!text[cliDoc]) fail(`${cliDoc} no existe`);
 else {
-  const missing = commands.filter((c) => !word(`zen ${c}`).test(text[cliDoc]) && !word(`\`${c}`).test(text[cliDoc]));
+  const missing = commands.filter((c) =>
+    !word(`zen ${c}`).test(text[cliDoc]) && !word(`\`${c}`).test(text[cliDoc])
+  );
   if (missing.length) {
     fail(
       `${cliDoc}: no nombra ${missing.length} comando(s): ${missing.join(", ")}`,
@@ -369,6 +387,15 @@ for (const f of [...allDocs, ...linked, "site/zudocs.config.json"].filter((p) =>
   lines.forEach((l, i) => {
     if (privatePath.test(l)) fail(`${f}:${i + 1}: ruta absoluta local`);
   });
+}
+
+// The generated pages are numbered: one that goes away renames the rest, and the links to them.
+for (const f of allDocs.filter((p) => !p.startsWith("docs/referencia/") && exists(path(p)))) {
+  for (const m of read(f).matchAll(/referencia\/(\d+-[a-z0-9-]+\.md)/g)) {
+    if (!exists(path(`docs/referencia/${m[1]}`))) {
+      fail(`${f}: enlaza a docs/referencia/${m[1]}, que no existe`);
+    }
+  }
 }
 
 if (errors.length) {

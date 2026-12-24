@@ -232,8 +232,8 @@ export interface ZenithConfig {
   };
 
   /**
-   * Secret Key used to authenticate internal ZeroMQ cluster RPC calls.
-   * If set, only nodes knowing this secret can execute cross-app queries.
+   * It has no effect.
+   * @deprecated It belonged to the ZeroMQ transport, removed in 0.4.1.
    */
   readonly clusterSecret?: string;
 
@@ -244,14 +244,14 @@ export interface ZenithConfig {
   readonly webhookKey?: string;
 
   /**
-   * Port on which the ZeroMQ transport server will listen.
-   * Required for node-to-node RPC Federation.
+   * It has no effect.
+   * @deprecated It belonged to the ZeroMQ transport, removed in 0.4.1.
    */
   readonly zmqPort?: number;
 
   /**
    * Node topology: the transports and roles this node serves, from a specialized server to a
-   * monolith. Default: `["http"]`.
+   * monolith. `"zeromq"` was removed in 0.4.1: it is accepted, with a warning, and does nothing.
    */
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
   /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
@@ -332,7 +332,6 @@ export interface ZenithConfig {
     readonly edge?: boolean; // Activa EdgeTrait (WebAssembly Sandboxing)
     readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
     readonly web3?: boolean; // Activa Web3Trait (Logins Crypto e IPFS)
-    readonly federation?: boolean; // Activa FederationTrait (Replicación Activo-Activo CRDT)
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait

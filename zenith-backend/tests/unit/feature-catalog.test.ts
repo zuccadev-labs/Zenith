@@ -11,7 +11,7 @@ import { composeZenith } from "../../src/core/compose.ts";
 import { selectTraits } from "../../src/mod.ts";
 
 const quiet = () => {};
-const ALL_TOPOLOGY = ["http", "runner", "ai", "graphql", "zeromq", "grpc"];
+const ALL_TOPOLOGY = ["http", "runner", "ai", "graphql", "grpc"];
 const allOn = Object.fromEntries(
   FEATURE_CATALOG.filter((e) => !e.required).map((e) => [e.feature ?? e.id, true]),
 );
@@ -95,7 +95,6 @@ Deno.test("feature catalog: selectTraits keeps the boot order and defaults it ha
     "ZenithGraphQL",
     "ZenithRunner",
     "ZenithShellAPI",
-    "ZenithZeroMQ",
     "ZenithFeatureFlags",
     "ZenithCache",
     "ZenithEnginePush",

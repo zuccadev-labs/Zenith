@@ -7,12 +7,26 @@ tipo: referencia
 
 Lo de arriba es lo que más me importa arreglar: fallos de seguridad y cosas que se anuncian y no funcionan. Debajo
 va lo pendiente por área y, al final, el archivo de lo resuelto, con su fecha. La última revisión completa, comprobando
-cada punto contra el código, GitHub y el servidor, la hice el 2026-12-13.
+cada punto contra el código, GitHub y el servidor, la hice el 2026-12-13;
+la de las piezas, el 2026-12-24.
 
 ## Prioridad alta
 
-Nada abierto. Lo que queda abajo no es un fallo del código de este repositorio: depende de otro repositorio
-(engine-auth), de infraestructura real que hay que probar, de una decisión de publicación o es hoja de ruta.
+La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
+y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto es lo que sigue faltando:
+
+- **CMS:** hay blog, foro, vistas y campos personalizados. Faltan tipos de contenido propios con borradores,
+  publicación programada e idiomas.
+- **Una base de datos por clase:** cada app tiene una base principal, y almacenes aparte para caché, vectores, series
+  y búsqueda. No se puede mandar una clase a otra base.
+- **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
+- **Salas de medios y celdas en varias réplicas:** funcionan en un solo proceso. Las celdas distribuidas dependen de
+  `celld`, que es experimental, y no hay integración con workerd.
+- **Orden en ScyllaDB:** el adaptador no aplica `order`. Una consulta ordenada con límite puede devolver otros
+  objetos sin avisar.
+- **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
+  reiniciar.
+- **Pruebas propias** para `marketplace`, `automation` y `web3`, que tienen pocas o ninguna.
 
 ## Lo que espera a engine-auth
 

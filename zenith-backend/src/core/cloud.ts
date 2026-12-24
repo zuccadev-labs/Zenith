@@ -2534,46 +2534,6 @@ export const ZenDB: ZenDBAPI = {
   },
 };
 
-// ─── Wrapper de Federation (RPC Cluster) ──────────────────────────────────────
-
-/**
- * Zenith Federation — RPC entre apps en el clúster.
- * Resuelve llamadas cross-app de forma transparente:
- * - Misma RAM → in-memory directo (sin red)
- * - Distinta máquina → ZeroMQ (vía FederationTrait)
- *
- * @example
- * const remoteUsers = await Zen.Federation.rpcCall({
- *   targetAppId: "app-dos",
- *   action: "db.find",
- *   payload: { className: "_User", query: {} }
- * });
- */
-export const ZenFederation = {
-  /**
-   * Ejecuta una llamada RPC asíncrona hacia otra App en el clúster.
-   * Si la App está en la misma RAM, lo resuelve directamente.
-   * Si está en otra máquina física, usa ZeroMQ (vía FederationTrait).
-   */
-  rpcCall: async (options: { targetAppId: string; action: string; payload: any }): Promise<any> => {
-    const localApp = ZenAppRegistry.get(options.targetAppId);
-
-    // Si la App está en el mismo proceso (Misma RAM), resolvemos in-memory sin red
-    if (localApp && localApp.federation) {
-      return await localApp.federation.handleLocalRpc(options.action, options.payload);
-    }
-
-    // Si la App está en otro servidor, usamos ZeroMQ (el trait inyecta el manejador real aquí)
-    if ((globalThis as any).Zen?.Cluster?.rpcCall) {
-      return await (globalThis as any).Zen.Cluster.rpcCall(options);
-    }
-
-    throw new Error(
-      `[Federation] Cannot reach targetAppId: ${options.targetAppId}. It is not local and ZeroMQ cluster transport is missing.`,
-    );
-  },
-};
-
 // ─── Customers' keys (Zen.Keys) ─────────────────────────────
 
 /** A customer key as `Zen.Keys` lists it: never the hash nor the secret. */
@@ -3413,7 +3373,6 @@ export const ZenShell: ZenShellAPI = {
  * ```
  * import { Zen } from "@zenith/core";
  * Zen.Cloud.define("hello", ...);
- * const remoteUsers = await Zen.Federation.rpcCall({ targetAppId: "APP_DOS", action: "db.find", payload: {} });
  * ```
  */
 /**
@@ -3567,7 +3526,7 @@ export const ZenCells: ZenCellsAPI = createZenCells(() => zenithContext.getStore
 
 /**
  * The namespace cloud code uses: `Cloud` (functions, jobs, triggers), `DB`, `Config`, `Cells` (stateful
- * cells, ADR-019), `Federation`, `GeoPoint`, `Logger`, `API`, `Plugins`, `Shell`, and `App(appId)` for
+ * cells, ADR-019), `GeoPoint`, `Logger`, `API`, `Plugins`, `Shell`, and `App(appId)` for
  * database access to another app of the same server.
  *
  * @example
@@ -3600,7 +3559,6 @@ export const Zen = {
   Events: ZenEvents,
   /** Notifications stored and delivered at once (notifications piece). */
   Notifications: ZenNotifications,
-  Federation: ZenFederation,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,
   API: ZenAPI,
