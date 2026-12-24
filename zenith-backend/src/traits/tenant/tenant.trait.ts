@@ -278,6 +278,8 @@ export const TenantTrait = createTraitDescriptor({
       // Not declared (`uses:cms`): the cms piece uses this one, and that would be a cycle. Read when it is needed.
       const cms = await deps.traits["cms"]?.eraseTenant?.(tenantId);
       if (cms) erased["_CmsEntry"] = (erased["_CmsEntry"] ?? 0) + cms;
+      const files = await deps.traits["storage"]?.eraseTenant?.(tenantId);
+      if (files) erased["_File"] = (erased["_File"] ?? 0) + files;
       for (const cls of scopedClasses()) {
         for (;;) {
           const rows: Array<{ objectId: string }> = await db.find(cls, { tenantId }, {
@@ -295,7 +297,12 @@ export const TenantTrait = createTraitDescriptor({
     };
     const countObjects = async (tenantId: string): Promise<Record<string, number>> => {
       const out: Record<string, number> = {};
-      for (const cls of [...scopedClasses(), ...(deps.traits["cms"] ? ["_CmsEntry"] : [])]) {
+      const own = [
+        ...scopedClasses(),
+        ...(deps.traits["cms"] ? ["_CmsEntry"] : []),
+        ...(deps.traits["storage"] ? ["_File"] : []),
+      ];
+      for (const cls of own) {
         const n = await db.count(cls, { tenantId });
         if (n) out[cls] = n;
       }
@@ -1125,7 +1132,7 @@ export const TenantTrait = createTraitDescriptor({
        * `_Tenant` row. Audited (`tenant.delete`).
        *
        * With `eraseData` it first suspends the customer (so nothing new is written) and deletes its objects in the
-       * tenant-scoped classes and its CMS content; if that fails it stops there, suspended, and can be repeated.
+       * tenant-scoped classes, its files and its CMS content; if that fails it stops there, suspended, and can be repeated.
        * Without it those objects stay: `remaining` says how many and in which classes.
        */
       deleteTenant: async (
@@ -1620,7 +1627,7 @@ export const TenantTrait = createTraitDescriptor({
           tag: "Tenant",
           summary: "Borra un cliente",
           description:
-            "Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Con eraseData=true borra también sus objetos de las clases tenantScoped y su contenido del CMS; sin él quedan, con los campos sensibles a null, y remaining dice cuántos.",
+            "Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Con eraseData=true borra también sus objetos de las clases tenantScoped, sus archivos y su contenido del CMS; sin él quedan, con los campos sensibles a null, y remaining dice cuántos.",
           parameters: [tidParam, {
             name: "eraseData",
             in: "query",

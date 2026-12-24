@@ -33,6 +33,7 @@ import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { createScheduler } from "../cloud/scheduler.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 import { aclAllows, type Caller } from "../rest/crud.guard.ts";
+import { fileAllows } from "../storage/storage.trait.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import {
   type CmsContent,
@@ -379,7 +380,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       const added = [...new Set(files(next))].filter((n) => !old.has(n));
       if (added.length) {
         const rows: Doc[] = await db.find("_File", { name: { $in: added } });
-        const seen = new Set(rows.filter((r) => aclAllows(r.ACL, "r", caller)).map((r) => r.name));
+        const seen = new Set(rows.filter((r) => fileAllows(r, "r", caller)).map((r) => r.name));
         const missing = added.find((n) => !seen.has(n));
         if (missing) throw bad(`File ${missing} does not exist, or you cannot read it.`);
       }

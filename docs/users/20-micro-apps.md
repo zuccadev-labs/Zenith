@@ -65,15 +65,16 @@ miembros (sus sockets de LiveQuery se cierran), sus invitaciones y su registro, 
 (`tenant.delete`). Sin `--yes` solo dice qué borraría. Con la pieza `fieldEncryption`, antes destruye sus claves de
 datos; si eso falla no borra nada, y su id no se puede volver a usar
 ([Destruir las claves de un cliente](./22-cifrado-de-campos.md#destruir-las-claves-de-un-cliente)). Sus
-objetos de las clases `tenantScoped` y su contenido del CMS se quedan en la base, y la respuesta dice cuántos
+objetos de las clases `tenantScoped`, sus archivos y su contenido del CMS se quedan en la base, y la respuesta dice cuántos
 (`remaining`).
 
 Con `--erase-data` (`?eraseData=true`) los borra también. Primero suspende al cliente, para que nadie escriba
 mientras; si algo falla, se queda suspendido y puedes repetir el comando. Ten en cuenta:
 
-- Solo cubre las clases que tu Cloud Code declara `tenantScoped` en ese momento y las entradas del CMS del cliente.
-- No borra los archivos subidos, porque `_File` no guarda de qué cliente son, ni las cuentas de sus usuarios, que
-  pueden pertenecer a otros clientes ([borrar una cuenta](./04-usuarios-y-sesiones.md)).
+- Solo cubre las clases que tu Cloud Code declara `tenantScoped` en ese momento, las entradas del CMS del cliente y
+  [sus archivos](./06-archivos.md#archivos-de-un-cliente).
+- No borra los archivos subidos antes de la 0.8.0, que no guardan de qué cliente son, ni las cuentas de sus usuarios,
+  que pueden pertenecer a otros clientes ([borrar una cuenta](./04-usuarios-y-sesiones.md)).
 - Conserva las licencias y el consumo, que pueden hacer falta para la facturación.
 - No ejecuta los triggers `beforeDelete` ni `afterDelete`, ni toca tus copias de seguridad.
 

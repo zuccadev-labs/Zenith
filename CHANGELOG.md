@@ -20,6 +20,20 @@
   `send_webhook` sends an `Idempotency-Key` header, and custom actions get the
   same value in `ctx.idempotencyKey`. Turning a rule off stops its retries.
 
+- **Files belong to a customer.** With `multiTenant`, `_File` keeps the
+  `tenantId` of the request that uploaded it. Deleting a customer with
+  `--erase-data` deletes its files too, contents included, and `remaining`
+  counts them when it does not. Files uploaded before 0.8.0 have no customer.
+
+### Changed
+
+- **`multiTenant`:** a file uploaded for a customer is reached only by requests
+  of that customer (and the master key). A request of another customer, or
+  without one, gets no URL for it even if its ACL names the user. Public files
+  stay public, and files without a customer work as before.
+- `_File` has indexes on `name` and `tenantId`, created at boot. Reading an
+  object with files scanned the whole class.
+
 ### Security
 
 - **`webhooks`:** the event of each delivery was stored in the clear in

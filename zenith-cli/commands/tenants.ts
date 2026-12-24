@@ -30,7 +30,7 @@ zen tenants — clientes del servidor (pieza multiTenant)
   member --id <id> --user <userId>   Añade un usuario al cliente (--role, o --remove para quitarlo)
   delete --id <id> --yes             Borra el cliente: revoca sus keys, quita sus miembros e invitaciones y, con
                                      fieldEncryption, destruye antes sus claves de datos. Irreversible
-                                     --erase-data borra también sus objetos y su contenido del CMS
+                                     --erase-data borra también sus objetos, sus archivos y su contenido del CMS
 `;
 
 const list = (v: string | undefined) => v?.split(",").map((s) => s.trim()).filter(Boolean);

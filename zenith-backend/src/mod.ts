@@ -651,6 +651,18 @@ export async function createZenithApp(
       )
     );
 
+    // Every read of an object with files looks them up by name, and erasing a customer looks them up by customer.
+    const fileRecords = appDb.collection("_File");
+    await Promise.all([
+      fileRecords.createIndex({ name: 1 }),
+      fileRecords.createIndex({ tenantId: 1 }, { sparse: true }),
+    ]).catch((e: unknown) =>
+      console.warn(
+        "[ZenithBoot] _File has no indexes; reading files will be slow:",
+        (e as Error).message,
+      )
+    );
+
     // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
     // Scylla used to block every boot.
     const scyllaUri =
