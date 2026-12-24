@@ -291,7 +291,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA);
+    defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA, {
+      CalendarEvent: ["channelId,startAt", "channelId,externalId", "targetId"],
+      CalendarSlot: ["channelId,isBooked"],
+    });
     // Channels, events and slots written before the routes were open to users get the ACL of their owner.
     deps.traits["migrations"]?.register?.(calendarOwnerAclMigration);
 

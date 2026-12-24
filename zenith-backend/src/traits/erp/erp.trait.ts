@@ -255,7 +255,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
     const obs = deps.traits["telemetry"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS);
+    defineTraitClasses(deps, "ZenithERPTrait", ERP_SCHEMAS, {
+      Inventory: ["product.objectId"],
+    });
     // Orders used to live in `Order`, shared with the e-commerce plugin: the migration moves them to ErpOrder.
     deps.traits["migrations"]?.register?.(erpOrderClassMigration);
     // Orders and invoices written before customers could read them get an ACL from their customer.
@@ -399,15 +401,9 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         const where = query.where ?? {};
         const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
         const skip = parseInt(query.skip ?? "0", 10);
-        let results = await db.find("Product", where);
-        if (query.order) {
-          const key = query.order.replace(/^-/, "");
-          const desc = query.order.startsWith("-");
-          results.sort((a: any, b: any) =>
-            desc ? (a[key] < b[key] ? 1 : -1) : (a[key] < b[key] ? -1 : 1)
-          );
-        }
-        results = results.slice(skip, skip + limit);
+        const results = limit > 0
+          ? await db.find("Product", where, { limit, skip, order: query.order || undefined })
+          : [];
         await cloud?.runAfterFind?.("Product", { results, user: ctx.user, master: ctx.master });
         return { results };
       },

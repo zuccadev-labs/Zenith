@@ -102,7 +102,11 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const schema = deps.traits["schema"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithFavoritesTags", FAVTAGS_SCHEMAS);
+    defineTraitClasses(deps, "ZenithFavoritesTags", FAVTAGS_SCHEMAS, {
+      Favorite: ["user.objectId,position"],
+      Tag: ["workspaceId", "owner.objectId"],
+      TagAssignment: ["tag.objectId", "targetId,targetClassName"],
+    });
     // Tags had no owner: the migration marks the old ones `global` (master key only).
     deps.traits["migrations"]?.register?.(tagScopeMigration);
 
@@ -135,12 +139,11 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           await db.delete("Favorite", { objectId: existing[0].objectId });
           return { added: false };
         }
-        const allFavs = await db.find("Favorite", { "user.objectId": userId });
         const favorite = await db.create("Favorite", {
           user: ptr("_User", userId),
           targetClassName,
           targetId,
-          position: allFavs.length,
+          position: await db.count("Favorite", { "user.objectId": userId }),
           createdAt: now(),
           updatedAt: now(),
         });
@@ -267,10 +270,12 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
             "user.objectId": me,
             status: "active",
           })).map((m: any) => m.workspaceId).filter((w: unknown) => typeof w === "string");
-          const shared = [];
-          for (const w of new Set(workspaces)) {
-            shared.push(...await db.find("Tag", { workspaceId: w, scope: "workspace" }));
-          }
+          const shared = workspaces.length
+            ? await db.find("Tag", {
+              workspaceId: { $in: [...new Set(workspaces)] },
+              scope: "workspace",
+            })
+            : [];
           results = [...mine, ...shared];
         }
         return { results: sortResults(results, "name") };
@@ -382,8 +387,9 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
       /** The assignments of a tag the caller may read, to records it can read (the first MAX_TAG_RECORDS). */
       async getByTag(tagId: string, ctx: any = { master: true }) {
         await tagFor(tagId, ctx);
-        const assignments = (await db.find("TagAssignment", { "tag.objectId": tagId }))
-          .slice(0, MAX_TAG_RECORDS);
+        const assignments = await db.find("TagAssignment", { "tag.objectId": tagId }, {
+          limit: MAX_TAG_RECORDS,
+        });
         if (ctx?.master) return { results: assignments };
         const caller = callerOf(ctx);
         const results = [];

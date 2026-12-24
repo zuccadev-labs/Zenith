@@ -17,6 +17,7 @@
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import { ensureIndexes } from "../../core/gates.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
@@ -685,6 +686,10 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         return { registered: true, type };
       },
       listActions: () => ({ actions: Array.from(ACTIONS.keys()) }),
+
+      /** A rule's log, newest first. */
+      startBackground: () =>
+        ensureIndexes(db, "automation", [["AutomationLog", { ruleId: 1, createdAt: -1 }]]),
 
       async list(q: Record<string, any>) {
         const where = q.isActive !== undefined ? { isActive: q.isActive === "true" } : {};

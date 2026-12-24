@@ -297,17 +297,30 @@ export const now = (): string => new Date().toISOString();
 
 // ─── Trait classes ────────────────────────────────────────────────────────────
 
+/** `["userId,-createdAt"]` as `{ userId_createdAt: { userId: 1, createdAt: -1 } }`. */
+const indexesOf = (specs: string[]): Record<string, Record<string, 1 | -1>> =>
+  Object.fromEntries(specs.map((spec) => [
+    spec.replaceAll("-", "").replaceAll(/[.,]/g, "_"),
+    Object.fromEntries(
+      spec.split(",").map((f) => [f.replace(/^-/, ""), f.startsWith("-") ? -1 : 1]),
+    ),
+  ]));
+
 /**
  * Registers the classes a trait keeps its data in with the schema capability (`defineTraitSchema`,
  * traits/schema/schema.trait.ts): they appear in `/schemas` as `trait:<trait>` and are closed through `/classes`
  * unless their options open them. `classes` maps each class to its fields, or to `{ fields, options }`. A trait built
  * alone (a unit test without the schema capability) registers nothing. A class another trait, Cloud Code or a plugin
  * already defines throws, which stops the boot.
+ *
+ * `indexes` lists, per class, what the trait asks of it, written as an `order`: `"userId,-createdAt"` is an index on
+ * `userId` and then `createdAt`, newest first. They are created in the background once the server is up.
  */
 export function defineTraitClasses(
   deps: { traits?: Record<string, any> },
   trait: string,
   classes: Record<string, Record<string, any>>,
+  indexes: Record<string, string[]> = {},
 ): void {
   const schema = deps.traits?.["schema"];
   if (typeof schema?.defineTraitSchema !== "function") return;
@@ -319,7 +332,10 @@ export function defineTraitClasses(
       trait,
       className,
       wrapped ? def.fields : def,
-      wrapped ? def.options ?? {} : {},
+      {
+        ...(wrapped ? def.options : {}),
+        ...(indexes[className] ? { indexes: indexesOf(indexes[className]) } : {}),
+      },
     );
   }
 }

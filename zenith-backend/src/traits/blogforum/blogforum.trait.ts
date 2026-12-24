@@ -217,7 +217,14 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
     const events = deps.traits["events"];
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
-    defineTraitClasses(deps, "ZenithBlogForum", CONTENT_SCHEMAS);
+    defineTraitClasses(deps, "ZenithBlogForum", CONTENT_SCHEMAS, {
+      BlogPost: ["slug"],
+      ForumThread: ["category.objectId"],
+      ForumReply: ["thread.objectId,createdAt"],
+      ForumCategoryMember: ["user.objectId", "category.objectId"],
+      PremiumGrant: ["user.objectId"],
+      ContentVote: ["targetId,targetClassName"],
+    });
 
     // ─── Who may do what ──────────────────────────────────────────────────────
 
