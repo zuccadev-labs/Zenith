@@ -6,6 +6,19 @@
 
 ---
 
+## [0.8.0] — Unreleased
+
+### Fixed
+
+- **`billing`:** Stripe does not promise the order of its events. An older
+  `customer.subscription.*` event that arrived late overwrote the newer state,
+  so a cancelled subscription could count as active again. Older events no
+  longer change the mirror, and a cancelled subscription stays cancelled.
+- **Terraform, DigitalOcean module:** the default MongoDB version was `8`, which
+  DigitalOcean does not offer; it is `8.0`.
+
+---
+
 ## [0.7.0] — 2026-12-24
 
 Also `zen` 0.8.0 (new projects depend on the engine `^0.7.0`). Three pieces that

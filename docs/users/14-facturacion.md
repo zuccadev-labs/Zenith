@@ -167,6 +167,9 @@ Cuenta como activa una suscripción en `active` o `trialing` cuyo periodo no ha 
 `_BillingCustomer` del cliente o, si la suscripción se creó fuera de Zenith, de su `metadata.userId`. La pieza
 `blogForum` lo usa para los posts premium.
 
+Stripe no promete el orden de sus eventos: uno más viejo que llega tarde no cambia el espejo, y una suscripción
+cancelada no vuelve a constar como activa.
+
 Para que el espejo siga a Stripe, el endpoint del webhook tiene que recibir `customer.subscription.created`,
 `customer.subscription.updated` y `customer.subscription.deleted`.
 
@@ -179,7 +182,10 @@ suscripción, y el webhook ya trae cada cambio firmado.
 
 :::caution
 
-El cliente, la medición y el webhook están probados con un Stripe simulado, no contra la API real de Stripe.
+El 2026-12-24 pasé la pieza por la API real de Stripe en modo de prueba: clientes, cobros, tarjeta rechazada,
+suscripciones, facturas, uso medido y sus eventos (`tests/integration/billing-stripe-real.test.ts`, con
+`ZENITH_TEST_STRIPE_KEY`). Los eventos los leí de su API y los firmé yo: falta que Stripe llame a un servidor público.
+El uso enviado tarda alrededor de un minuto en verse en Stripe.
 
 :::
 

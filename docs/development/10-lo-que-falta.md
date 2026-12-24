@@ -48,8 +48,9 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
 El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 
-- **Stripe:** el cliente (`stripe.adapter.ts`), los webhooks y el envío de uso a los medidores, contra la API real
-  en modo de prueba. Hoy se prueban con un `fetch` simulado y vectores de firma calculados.
+- **Stripe:** que Stripe entregue un webhook a un servidor público. El cliente, las suscripciones, el uso medido y los
+  eventos pasan contra su API en modo de prueba desde el 2026-12-24
+  (`tests/integration/billing-stripe-real.test.ts`, que no corre en la CI).
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
   clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
   (`tests/integration/scylla-adapter.test.ts`, que no corre en la CI).
@@ -90,8 +91,8 @@ Decisiones y pasos del mantenedor, no del código:
 
 Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto es lo siguiente:
 
-- **workerd en producción:** el clúster contra un bucket real, nodos en máquinas distintas, cortes de red, Kubernetes y
-  el proxy con TLS. Con dos nodos en una máquina y un S3 de prueba el _failover_ funciona
+- **workerd en producción:** el clúster contra S3 o R2, nodos en máquinas distintas, cortes de red, Kubernetes y
+  el proxy con TLS. Con dos nodos en una máquina y RustFS 1.1.0 el _failover_ funciona
   ([ADR-025](../investigations/adr/25-cells-on-workerd.md#verificación)). Hasta entonces se activa con
   `cells.workerd.experimental: true`.
 - **Service bindings de vuelta a Zenith:** en workerd una celda no ve la IA, `db` ni las herramientas de Zenith;

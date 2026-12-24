@@ -75,8 +75,8 @@ de Zenith sobre workerd. Se omite sin `WORKERD_BIN`, y la de dos nodos, sin `ZEN
 
 ## Lo que no he comprobado
 
-El clúster lo probé contra un servidor S3 mínimo, en memoria, escrito para la prueba y fuera del repositorio: no
-contra S3, R2 ni RustFS. Tampoco nodos en máquinas distintas, cortes de red, más de dos nodos, Kubernetes, el
+El clúster lo probé contra un servidor S3 mínimo, en memoria, escrito para la prueba y fuera del repositorio, y el
+2026-12-24 contra RustFS 1.1.0 (el relevo tardó 18 s): no contra S3 ni R2. Tampoco nodos en máquinas distintas, cortes de red, más de dos nodos, Kubernetes, el
 empaquetado con `esbuild` ni otra plataforma. Por eso sigue siendo experimental.
 
 ## Referencias

@@ -160,8 +160,8 @@ terraform apply tfplan
 terraform destroy
 ```
 
-CI runs `fmt -check` and `validate` on it like on the AWS one. The default MongoDB (`8`) and Valkey (`8`) versions are
-what I believe DigitalOcean offers now; `doctl databases options versions` confirms them.
+CI runs `fmt -check` and `validate` on it like on the AWS one. The defaults, MongoDB `8.0` and Valkey
+`8`, are versions DigitalOcean's API offered on 2026-12-24; `doctl databases options versions` lists today's.
 
 ## Cost estimate (us-east-1, prod)
 
