@@ -1,7 +1,7 @@
 /**
  * In-memory db with the calls of the common `db` layer that the outbox, the queue, webhooks and hooks
  * use: find/findOne/read/create/update/updateIf/upsert/delete/count, with top-level filters: equality (a missing field
- * equals null, as in MongoDB), `$gte` and `$in`. Shared by the unit tests.
+ * equals null, as in MongoDB), `$gte`, `$lte` and `$in`; `find` takes `order`, `skip` and `limit`. Shared by the unit tests.
  */
 export function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
@@ -12,6 +12,8 @@ export function fakeDb() {
     Object.entries(v).every(([o, w]) =>
       o === "$gte"
         ? x !== undefined && x !== null && (x as any) >= w
+        : o === "$lte"
+        ? x !== undefined && x !== null && (x as any) <= w
         : o === "$in"
         ? (w as unknown[]).some((y) => eq(x, y))
         : false
@@ -38,8 +40,24 @@ export function fakeDb() {
   };
   const db = {
     rows,
-    find: async (c: string, where: Record<string, unknown> = {}) =>
-      table(c).filter((r) => match(r, where)).map((r) => structuredClone(r)),
+    find: async (
+      c: string,
+      where: Record<string, unknown> = {},
+      opts: { order?: string; skip?: number; limit?: number } = {},
+    ) => {
+      const found = table(c).filter((r) => match(r, where));
+      const keys = (opts.order ?? "").split(",").filter(Boolean);
+      found.sort((a, b) => {
+        for (const k of keys) {
+          const f = k.replace(/^-/, "");
+          const x = a[f] ?? "", y = b[f] ?? "";
+          if (x !== y) return (x < y ? -1 : 1) * (k.startsWith("-") ? -1 : 1);
+        }
+        return 0;
+      });
+      const skip = opts.skip ?? 0;
+      return structuredClone(found.slice(skip, opts.limit ? skip + opts.limit : undefined));
+    },
     count: async (c: string, where: Record<string, unknown> = {}) =>
       table(c).filter((r) => match(r, where)).length,
     findOne: async (c: string, where: Record<string, unknown> = {}) =>

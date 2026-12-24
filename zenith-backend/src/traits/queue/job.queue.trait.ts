@@ -19,10 +19,23 @@
  *   `POST /queue/jobs/:jobId/retry`.
  */
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
-import { claimDue, isLeased } from "../../core/outbox.ts";
+import { ensureIndexes } from "../../core/gates.ts";
+import { claimDue, isLeased, scan } from "../../core/outbox.ts";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 
 export const JOB_CLASS = "_Job";
+
+/** What the queue asks of `_Job`: the due jobs by priority (every second), one by id or by key, and the newest. */
+const JOB_INDEXES: Parameters<typeof ensureIndexes>[2] = [
+  [JOB_CLASS, { status: 1, priority: -1, nextAttemptAt: 1 }],
+  [JOB_CLASS, { status: 1, createdAt: -1 }],
+  [JOB_CLASS, { createdAt: -1 }],
+  [JOB_CLASS, { jobId: 1 }],
+  [JOB_CLASS, { idempotencyKey: 1 }, {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: "string" } },
+  }],
+];
 const MAX_BACKOFF_MS = 3_600_000;
 
 export type JobStatus = "pending" | "running" | "completed" | "failed";
@@ -155,9 +168,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
           now: clock(),
           limit,
           leaseMs,
-          order: (a, b) =>
-            (b.priority ?? 0) - (a.priority ?? 0) ||
-            String(a.nextAttemptAt ?? "").localeCompare(String(b.nextAttemptAt ?? "")),
+          order: "-priority,nextAttemptAt",
           accept: (j) => workers.has(j.type),
         });
         return await Promise.all(claimed.map(run));
@@ -170,7 +181,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
       const reportBacklog = async () => {
         if (!metrics) return;
         for (const status of ["pending", "failed"]) {
-          metrics.gauge("zenith_jobs", (await db.find(JOB_CLASS, { status })).length, { status });
+          metrics.gauge("zenith_jobs", await db.count(JOB_CLASS, { status }), { status });
         }
       };
 
@@ -199,7 +210,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
             const [existing] = await db.find(JOB_CLASS, { idempotencyKey: opts.idempotencyKey });
             if (existing) return view(existing);
           }
-          const job = await db.create(JOB_CLASS, {
+          const row = {
             jobId: crypto.randomUUID(),
             type,
             data: data ?? null,
@@ -210,8 +221,18 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
             nextAttemptAt: iso(clock() + delayMs),
             leaseUntil: null,
             ...(opts.idempotencyKey !== undefined ? { idempotencyKey: opts.idempotencyKey } : {}),
-          });
-          return view(job);
+          };
+          try {
+            return view(await db.create(JOB_CLASS, row));
+          } catch (e) {
+            // Another request with the same key was first (unique index): its job is the answer.
+            if ((e as { code?: unknown }).code !== 11000 || opts.idempotencyKey === undefined) {
+              throw e;
+            }
+            const [first] = await db.find(JOB_CLASS, { idempotencyKey: opts.idempotencyKey });
+            if (!first) throw e;
+            return view(first);
+          }
         },
 
         /** Procesa el siguiente trabajo vencido; `null` si no hay ninguno. */
@@ -225,10 +246,15 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
 
         list: async (status?: JobStatus, limit = 100): Promise<Job[]> => {
           const stored = status === "running" ? "pending" : status;
-          const rows: Job[] = await db.find(JOB_CLASS, stored ? { status: stored } : {});
-          return rows.map(view).filter((j) => !status || j.status === status)
-            .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))
-            .slice(0, limit);
+          const where = stored ? { status: stored } : {};
+          const out: Job[] = [];
+          if (limit <= 0) return out;
+          for await (const row of scan<Job>(db, JOB_CLASS, where, "-createdAt")) {
+            const job = view(row);
+            if (!status || job.status === status) out.push(job);
+            if (out.length >= limit) break;
+          }
+          return out;
         },
 
         /** Vuelve a encolar un trabajo fallido (cola de mensajes muertos) con sus intentos a cero. */
@@ -250,6 +276,7 @@ export function createJobQueueTrait(options: JobQueueOptions = {}): AnyTraitDesc
 
         startBackground() {
           if (timer !== null) return;
+          void ensureIndexes(db, "queue", JOB_INDEXES);
           timer = setInterval(async () => {
             if (busy) return;
             busy = true;

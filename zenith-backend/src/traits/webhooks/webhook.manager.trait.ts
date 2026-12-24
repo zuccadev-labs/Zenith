@@ -22,6 +22,7 @@
  *   mensajes. Un endpoint pausado acumula los mensajes y los entrega al reanudarse; uno sin verificar
  *   no recibe eventos, porque todavía no consta su consentimiento.
  */
+import { ensureIndexes } from "../../core/gates.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import {
@@ -114,6 +115,13 @@ const RESERVED_HEADERS = new Set([
 const MAX_BODY_BYTES = 256 * 1024;
 const ENDPOINT_CACHE_MS = 5_000;
 const WORKER_INTERVAL_MS = 1_000;
+/** The due messages (every second), and an endpoint's messages and attempts. */
+const WEBHOOK_INDEXES: Parameters<typeof ensureIndexes>[2] = [
+  [MESSAGE_CLASS, { status: 1, nextAttemptAt: 1 }],
+  [MESSAGE_CLASS, { endpointId: 1, createdAt: -1 }],
+  [MESSAGE_CLASS, { endpointId: 1, messageId: 1 }],
+  [ATTEMPT_CLASS, { endpointId: 1, messageId: 1 }],
+];
 
 // Shared with the Cloud Code Hooks (security/sanitize.ts); re-exported for existing callers.
 export { sanitizePayload } from "../../security/sanitize.ts";
@@ -352,13 +360,13 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         for (const status of ["pending", "failed"]) {
           metrics.gauge(
             "zenith_webhook_messages",
-            (await db.find(MESSAGE_CLASS, { status })).length,
+            await db.count(MESSAGE_CLASS, { status }),
             { status },
           );
         }
         metrics.gauge(
           "zenith_webhook_endpoints_disabled",
-          (await db.find(ENDPOINT_CLASS, { status: "disabled" })).length,
+          await db.count(ENDPOINT_CLASS, { status: "disabled" }),
         );
       };
       let running: Promise<number> | null = null;
@@ -391,6 +399,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
         deliverDue: runOnce,
         startBackground() {
           if (timer !== null) return;
+          void ensureIndexes(db, "webhooks", WEBHOOK_INDEXES);
           timer = setInterval(
             () =>
               void runOnce().catch((e) =>
@@ -555,10 +564,7 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           await endpointOrThrow(id);
           const where: Record<string, unknown> = { endpointId: id };
           if (status) where.status = status;
-          const results = sortResults(await db.find(MESSAGE_CLASS, where), "-createdAt").slice(
-            0,
-            100,
-          );
+          const results = await db.find(MESSAGE_CLASS, where, { order: "-createdAt", limit: 100 });
           return { results: results.map(({ body: _b, leaseUntil: _l, ...m }: any) => m) };
         },
         async attempts(id: string, messageId: string) {
