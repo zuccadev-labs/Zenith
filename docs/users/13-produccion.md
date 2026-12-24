@@ -90,9 +90,9 @@ Para guardar unas clases en otra base, mira [Varias bases de datos](./25-varias-
 
 :::caution
 
-ScyllaDB (`scylla://host:9042/<keyspace>` o `cassandra://`) también funciona como base de datos. Está probado contra
-un nodo, no contra un clúster, y las tablas las creas tú, con el tipo de columna de cada campo. Los detalles están en
-[ScyllaDB como base de datos](../development/01-piezas-por-dentro.md#scylladb-como-base-de-datos).
+La base principal tiene que ser MongoDB: ahí viven las cuentas, las claves y la configuración. Con otra dirección
+(`scylla://`, por ejemplo) Zenith no arranca. ScyllaDB sirve hoy para las series temporales, y SurrealDB como almacén
+aparte de una micro-app.
 
 :::
 

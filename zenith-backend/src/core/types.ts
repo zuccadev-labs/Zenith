@@ -254,7 +254,7 @@ export interface ZenithConfig {
    * monolith. `"zeromq"` was removed in 0.4.1: it is accepted, with a warning, and does nothing.
    */
   readonly topology?: Array<"http" | "grpc" | "zeromq" | "runner" | "ai" | "graphql">;
-  /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
+  /** Database connection URI of the main database: `mongodb://` or `mongodb+srv://`. */
   readonly databaseURI?: string;
   /**
    * Extra MongoDB databases, by name, with the classes that live in each (features.classDatabases); every other class

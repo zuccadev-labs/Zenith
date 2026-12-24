@@ -15,7 +15,7 @@ Un backend como servicio para Deno que habla el protocolo de Parse Server: `/cla
 contra él. El motor es una composición de traits de [barrits](https://jsr.io/@zuccadev-labs/barrits): cada pieza
 (CRUD, archivos, CRM, colas…) es un trait con una entrada en el catálogo, y la configuración elige cuáles se
 componen. La identidad (contraseñas, OAuth, MFA) vive en engine-auth, un motor externo; Zenith guarda los perfiles en
-`_User` y las sesiones. MongoDB es la base por defecto; ScyllaDB es la alternativa.
+`_User` y las sesiones. MongoDB es la base principal, sin alternativa: el adaptador de ScyllaDB existe, pero el motor no arranca con él.
 
 ## Mapa del repositorio
 

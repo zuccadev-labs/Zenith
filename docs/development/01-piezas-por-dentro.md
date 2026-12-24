@@ -103,6 +103,14 @@ Cómo guarda Zenith una sesión de Parse respaldada por engine-auth (la guía de
 
 ## ScyllaDB como base de datos
 
+:::warning
+
+Hoy no se puede usar: el arranque necesita MongoDB para las cuentas, las claves, la configuración y el bus entre
+réplicas, y con `databaseURI` `scylla://` se detiene. Lo que sigue describe el adaptador, que tiene sus pruebas pero
+ninguna app lo usa como base principal.
+
+:::
+
 Con `databaseURI` `scylla://host:9042/<keyspace>` (o `cassandra://`) la pieza `database` usa `ScyllaAdapter`, con el
 cliente conectado a ese keyspace. Lo que hay que saber:
 

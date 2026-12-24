@@ -48,7 +48,7 @@ import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
-import { mongoDatabaseName, mongoTarget } from "./core/mongo-uri.ts";
+import { assertMongoUri, mongoDatabaseName, mongoTarget } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
@@ -610,6 +610,7 @@ export async function createZenithApp(
     assertDatabasesPiece(config, !!databaseLayer);
 
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
+    assertMongoUri(mongoUri);
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
     // The database named in the URI path wins; without one, the appId names it.
