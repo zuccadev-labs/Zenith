@@ -101,7 +101,19 @@ jobs:
         env:
           DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
-          if [ "$DRY_RUN" = "true" ]; then deno publish --dry-run; else deno publish; fi
+          if [ "$DRY_RUN" = "true" ]; then deno publish --dry-run; exit; fi
+          # zen depends on the engine of this same commit, published by the job next to this one: JSR refuses zen
+          # until that version is there.
+          if [ "$(basename "$PWD")" = "zenith-cli" ]; then
+            v="$(jq -r .version ../zenith-backend/deno.json)"
+            for _ in $(seq 60); do
+              curl -fsS https://jsr.io/@zuccadev-labs/zenith/meta.json \
+                | jq -e --arg v "$v" '.versions | has($v)' > /dev/null && break
+              echo "waiting for @zuccadev-labs/zenith@$v on JSR"
+              sleep 10
+            done
+          fi
+          deno publish
 
   npm:
     needs: plan
