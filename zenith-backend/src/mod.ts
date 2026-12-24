@@ -57,7 +57,7 @@ import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
 import cassandra from "cassandra-driver";
 import { S3Client } from "@aws-sdk/client-s3";
-import { generateKeyPairSync } from "node:crypto";
+import { appKeysOf, loadOrCreateAppKeys } from "./security/app-keys.ts";
 import { internalTokenPolicy } from "./security/internal-token.ts";
 import {
   corsHeadersFor,
@@ -1140,66 +1140,44 @@ export async function createZenithApp(
             "Check VAULT_TOKEN or AppRole credentials in environment.",
         );
       }
-      const vaultClient = ZenPlugins.Vault.client() as {
-        kvGet: (path: string) => Promise<
-          {
-            data?: { privateKey?: string; publicKey?: string; previousPublicKey?: string };
-            metadata?: { version: number };
-          } | null
-        >;
-      };
-      const secret = await vaultClient.kvGet(`zenith/${config.appId}/jwt-keys`);
-      if (secret?.data?.privateKey && secret?.data?.publicKey) {
-        privateKeyStr = secret.data.privateKey;
-        publicKeyStr = secret.data.publicKey;
-        previousPublicKey = secret.data.previousPublicKey;
-        console.log(
-          `[ZenithBoot] 🔑 Llaves RSA cargadas desde Vault (v${secret.metadata?.version ?? "?"}).`,
-        );
-      } else {
-        console.log(
-          `[ZenithBoot] 🔑 No se encontraron llaves en Vault. Generando nuevas y guardando...`,
-        );
-        const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-          modulusLength: 2048,
-          publicKeyEncoding: { type: "spki", format: "pem" },
-          privateKeyEncoding: { type: "pkcs8", format: "pem" },
-        });
-        privateKeyStr = privateKey;
-        publicKeyStr = publicKey;
-        await ZenPlugins.Vault.kvPut(`zenith/${config.appId}/jwt-keys`, {
-          privateKey: privateKeyStr,
-          publicKey: publicKeyStr,
-          createdAt: new Date().toISOString(),
-        });
-        console.log(`[ZenithBoot] 🔑 Llaves RSA generadas y guardadas en Vault.`);
-      }
+      const vaultClient = ZenPlugins.Vault.client();
+      const path = `zenith/${config.appId}/jwt-keys`;
+      const { keys, created } = await loadOrCreateAppKeys({
+        read: async () => appKeysOf((await vaultClient.kvGet(path))?.data),
+        create: async (k) => {
+          const value = { ...k, createdAt: new Date().toISOString() };
+          if (await vaultClient.kvCreate(path, value)) return true;
+          // Refused: another replica was first, or the secret was deleted and its versions remain.
+          if (appKeysOf((await vaultClient.kvGet(path))?.data)) return false;
+          await vaultClient.kvPut(path, value);
+          return true;
+        },
+      });
+      ({ privateKey: privateKeyStr, publicKey: publicKeyStr, previousPublicKey } = keys);
+      console.log(
+        `[ZenithBoot] 🔑 Llaves RSA ${
+          created ? "generadas y guardadas en" : "cargadas desde"
+        } Vault.`,
+      );
     } else {
-      const jwtKeys = await globalConfigCol.findOne({ _id: "jwt_keys" });
-      if (!jwtKeys) {
-        console.log(`[ZenithBoot] 🔑 Generando nuevas llaves RSA para App: ${config.appId}...`);
-        const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-          modulusLength: 2048,
-          publicKeyEncoding: { type: "spki", format: "pem" },
-          privateKeyEncoding: { type: "pkcs8", format: "pem" },
-        });
-        privateKeyStr = privateKey;
-        publicKeyStr = publicKey;
-
-        await globalConfigCol.insertOne({
-          _id: "jwt_keys",
-          privateKey: privateKeyStr,
-          publicKey: publicKeyStr,
-          createdAt: new Date(),
-        });
-      } else {
-        console.log(`[ZenithBoot] 🔑 Llaves RSA cargadas desde base de datos.`);
-        privateKeyStr = jwtKeys.privateKey as string;
-        publicKeyStr = jwtKeys.publicKey as string;
-        previousPublicKey = typeof jwtKeys.previousPublicKey === "string"
-          ? jwtKeys.previousPublicKey
-          : undefined;
-      }
+      const { keys, created } = await loadOrCreateAppKeys({
+        read: async () => appKeysOf(await globalConfigCol.findOne({ _id: "jwt_keys" })),
+        create: async (k) => {
+          try {
+            await globalConfigCol.insertOne({ _id: "jwt_keys", ...k, createdAt: new Date() });
+            return true;
+          } catch (e) {
+            if ((e as { code?: number }).code === 11000) return false;
+            throw e;
+          }
+        },
+      });
+      ({ privateKey: privateKeyStr, publicKey: publicKeyStr, previousPublicKey } = keys);
+      console.log(
+        `[ZenithBoot] 🔑 Llaves RSA ${
+          created ? "generadas para" : "cargadas desde base de datos para"
+        } ${config.appId}.`,
+      );
     }
 
     // Zen-Internal-Token signs with this pair. In production without Vault it stays off unless the operator

@@ -35,6 +35,8 @@ Also `zen` 0.6.1.
   Stripe account: its example app turned billing on always.
   Nor on a new database: its first migration called a function that no longer
   exists, to create a sample `Post` class. That migration is gone.
+- Replicas that started together on a new database: all but one crashed once
+  creating the app's keys. With Vault each could end up with a different pair.
 - A project compiled with `zen` ended at once on SIGTERM, cutting requests and
   jobs in progress; the engine's own server cut requests. Both now finish them
   first, for at most 10 seconds.

@@ -264,6 +264,26 @@ export class VaultClient {
   }
 
   /**
+   * Writes a KV v2 secret only if it never existed (check-and-set 0); `false` when it does, or when it was deleted and
+   * its versions remain.
+   */
+  async kvCreate(path: string, data: Record<string, unknown>): Promise<boolean> {
+    try {
+      await this.rawRequest(
+        "POST",
+        `/v1/${this.cfg.kvMountPath}/data/${path}`,
+        { data, options: { cas: 0 } },
+        true,
+      );
+      return true;
+    } catch (e) {
+      const { status, message } = e as { status?: number; message?: string };
+      if (status === 400 && /check-and-set/i.test(message ?? "")) return false;
+      throw e;
+    }
+  }
+
+  /**
    * Lists the keys under a KV v2 path (folders end with `/`).
    */
   async kvList(path: string): Promise<string[]> {

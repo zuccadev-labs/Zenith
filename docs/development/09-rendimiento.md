@@ -65,7 +65,16 @@ y, con tráfico encima, comprueba:
 
 Al terminar lo borra todo. Es gratis y necesita unos 4 GB de memoria.
 
-KIND_RESULTS
+Resultado del 2026-12-24 con la 0.5.1:
+
+| Prueba                                  | Peticiones | Perdidas | Qué pasó                                    |
+| --------------------------------------- | ---------- | -------- | ------------------------------------------- |
+| Actualizar de versión, 50 por segundo   | 3750       | 0        | Percentil 95 de 4 ms                        |
+| Matar un pod sin avisar, 50 por segundo | 1251       | 0        | Percentil 95 de 3 ms                        |
+| MongoDB sin responder 20 segundos       | —          | —        | Salen del servicio y vuelven, sin reinicios |
+| Autoescalado, 300 por segundo           | 30 001     | 0        | De 2 a 4 réplicas                           |
+
+El clúster tiene un solo nodo, así que esto no prueba la caída de una máquina ni la red de un proveedor.
 
 ## Reinicios
 
