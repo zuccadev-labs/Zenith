@@ -134,9 +134,11 @@ secreto largo en `ZENITH_CDN_ORIGIN_SECRET` y haz que la CDN lo mande al origen 
 
 ## Lo que no he comprobado
 
-**Ningún proveedor se ha probado contra el servicio real**: no tengo cuentas. Las peticiones siguen su documentación
-oficial y las pruebas las comprueban contra un servidor HTTP local; la firma de AWS, además, contra un vector
-publicado. Antes de fiarte, borra un archivo de prueba y mira que su URL deje de responder.
+**Solo Cloudflare se ha probado contra el servicio real** (plan gratuito, 2026-12-24, un archivo PNG): la segunda
+petición salió de su caché, y al borrar el archivo, su URL dejó de responder en unos 7 segundos, también la copia para
+peticiones con `Origin`. Los demás proveedores no: sus peticiones siguen la documentación oficial y las pruebas las
+comprueban contra un servidor HTTP local; la firma de AWS, además, contra un vector publicado. Antes de fiarte, borra un
+archivo de prueba y mira que su URL deje de responder.
 
 ## Relacionado
 

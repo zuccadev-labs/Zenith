@@ -35,8 +35,11 @@
   `customer.subscription.*` event that arrived late overwrote the newer state,
   so a cancelled subscription could count as active again. Older events no
   longer change the mirror, and a cancelled subscription stays cancelled.
-- **Terraform, DigitalOcean module:** the default MongoDB version was `8`, which
-  DigitalOcean does not offer; it is `8.0`.
+- **Helm chart:** `zenith.appId`, `zenith.features` and the database, MQTT and
+  model addresses under `zenith` went to a ConfigMap that nothing read, so
+  setting them did nothing. They are gone; the image's `apps.config.ts` and its
+  environment variables decide. `secret.create` made a Secret the pods did not
+  read: they do now, and it holds only `secret.extraKeys`.
 
 ---
 

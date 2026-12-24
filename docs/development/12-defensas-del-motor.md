@@ -116,7 +116,8 @@ sin `169.254.0.0/16`, loopback ni CGNAT.
   `body-limit`, `security-headers`, `livequery-match`, `graphql-access`, `email-access`, `calendar-access`,
   `workspace-invitations`, `internal-token`, `user-routes-access`). No he medido el coste de leer el cuerpo en el
   router frente a dejarlo en streaming.
-- La `NetworkPolicy` pasa `helm lint` y `helm template`, pero no la he aplicado en un clúster.
+- La `NetworkPolicy` se aplicó el 2026-12-24 en un clúster con Cilium: bloqueó una base de datos que no estaba
+  declarada y dejó pasar las declaradas. No he probado una por una las reglas de entrada.
 - Un adaptador de correo que no usa `channel.resolvedHosts` y resuelve el nombre otra vez sigue expuesto a DNS
   rebinding entre la comprobación y la conexión.
 - La caché de `jti` es de cada proceso: con varias réplicas, un token de un solo uso podría usarse una vez en cada

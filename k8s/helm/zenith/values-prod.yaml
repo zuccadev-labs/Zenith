@@ -138,36 +138,7 @@ networkPolicy:
 
 # ── Zenith App Config ────────────────────────────────────────────────────────
 zenith:
-  appId: "zenith-prod"
   port: 8080
-  features:
-    iot:         true
-    vectordb:    true
-    agents:      true
-    timeseries:  true
-    workflow:    true
-    multiTenant: true
-    compliance:  true
-    saas:        true
-    ecommerce:   true
-  database:
-    surreal:
-      url: "http://mongodb.zenith-prod.svc.cluster.local:27017"
-      namespace: "zenith"
-      database: "production"
-  qdrant:
-    url: "http://qdrant.zenith-prod.svc.cluster.local:6333"
-  mqtt:
-    url: "mqtt://emqx.zenith-prod.svc.cluster.local:1883"
-    namespace: "zenith"
-  scylla:
-    hosts: ["scylla.zenith-prod.svc.cluster.local:9042"]
-    keyspace: zenith
-    ttlDays: 90
-  ollama:
-    url: "http://ollama.zenith-prod.svc.cluster.local:11434"
-    embedModel: "nomic-embed-text"
-    agentModel: "llama3.1"
 
 # ── Secret management (Vault Agent injection) ────────────────────────────────
 vault:

@@ -78,51 +78,9 @@ podDisruptionBudget:
 
 # ── Zenith App Configuration ─────────────────────────────────────────────────
 zenith:
-  appId: "zenith-production"
+  # The port the server listens on. Everything else about the apps (which pieces are on, databases, models) is in
+  # the image's apps.config.ts, which reads the environment variables of `env` and `zenith-secrets`.
   port: 1409
-  # masterKey: se inyecta desde secret (ver secretRef)
-  # jwtSecret: se inyecta desde secret
-
-  # Feature flags — activar según necesidad
-  features:
-    iot:         true
-    vectordb:    true
-    agents:      true
-    timeseries:  true
-    workflow:    true
-    multiTenant: false
-    compliance:  false
-    saas:        false
-    ecommerce:   false
-
-  # Database
-  database:
-    # URI inyectada desde secret
-    surreal:
-      url: "http://surrealdb:8000"
-      namespace: "zenith"
-      database: "production"
-
-  # Vector DB
-  qdrant:
-    url: "http://qdrant:6333"
-
-  # MQTT
-  mqtt:
-    url: "mqtt://emqx:1883"
-    namespace: "zenith"
-
-  # TimeSeries (ScyllaDB)
-  scylla:
-    hosts: ["scylla:9042"]
-    keyspace: "zenith"
-    ttlDays: 90
-
-  # Ollama
-  ollama:
-    url: "http://ollama:11434"
-    embedModel: "nomic-embed-text"
-    agentModel: "llama3.1"
 
 # ── Environment Variables ────────────────────────────────────────────────────
 env:
@@ -257,8 +215,7 @@ serviceMonitor:
 
 # ── Secret del chart ─────────────────────────────────────────────────────────
 # Por defecto los secretos vienen de `zenith-secrets` (envFrom, arriba), creado fuera del chart. Con
-# create: true el chart crea el suyo a partir de zenith.masterKey, etc., más extraKeys. Antes faltaba esta
-# clave y el chart no se podía renderizar sin values-prod.yaml.
+# create: true el chart crea además el suyo con extraKeys (NOMBRE: valor) y el pod lo lee como variables de entorno.
 secret:
   create: false
   extraKeys: {}

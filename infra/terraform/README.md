@@ -160,8 +160,20 @@ terraform apply tfplan
 terraform destroy
 ```
 
-CI runs `fmt -check` and `validate` on it like on the AWS one. The defaults, MongoDB `8.0` and Valkey
-`8`, are versions DigitalOcean's API offered on 2026-12-24; `doctl databases options versions` lists today's.
+CI runs `fmt -check` and `validate` on it like on the AWS one. The defaults are MongoDB `8` and Valkey
+`8`. Write the major only: DigitalOcean also accepts `8.0`, but reports `8`, and every later plan shows a change.
+
+Applied and destroyed against a real account on 2026-12-24 (region `nyc3`), with the chart on top. What to know:
+
+- **MongoDB answers with its public name.** The private URI connects, and then the replica set tells the driver the
+  public host name, so the pods also need port 27017 open to that public address. With the chart's NetworkPolicy, add
+  it to `networkPolicy.egress.mongodb.hosts` next to the VPC range. The database firewall still lets in only the
+  cluster's nodes.
+- **Delete the `LoadBalancer` Services before `terraform destroy`.** Kubernetes creates those load balancers, so
+  Terraform does not know them and they keep costing money.
+- **Recreating a database under the same name** fails for a few minutes with `cluster with that name already exists`.
+- **The first VPC of a region becomes its default one**, and DigitalOcean does not delete a default VPC. It costs
+  nothing.
 
 ## Cost estimate (us-east-1, prod)
 

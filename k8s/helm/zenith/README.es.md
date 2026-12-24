@@ -71,7 +71,7 @@ La lista completa de opciones está en `values.yaml`. Los valores que más se so
 | `replicaCount`       | número de pods                       | `2`                    |
 | `image.tag`          | etiqueta de la imagen                | `""` (`appVersion`)  |
 | `image.digest`       | fijación `sha256:…`, añadida a la etiqueta | `""`             |
-| `zenith.appId`       | app id de Zenith                     | `zenith-production`    |
+| `zenith.port`        | puerto del servidor | `1409` |
 | `ingress.hosts[0].host` | nombre de host público            | `api.zenith.example.com` |
 | `autoscaling.maxReplicas` | máximo del HPA                  | `50`                   |
 | `resources.limits.cpu` | límite de CPU                      | `2000m`                 |

@@ -19,14 +19,13 @@ memoria dentro del servidor) y `web3` (comprobaba firmas de wallet sin abrir ses
 
 - **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
   texto y un enlace de vista previa para quien no tiene cuenta.
-- **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
+- **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
-- **`automation`:** las reglas corren en el proceso que recibe el evento, sin reintentos. Con varias réplicas, un cambio
-  en una regla tarda hasta 5 segundos en llegar a las demás.
+- **`automation`:** con varias réplicas, un cambio en una regla tarda hasta 5 segundos en llegar a las demás.
 
 ## Lo que espera a engine-auth
 
@@ -48,9 +47,6 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
 El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 
-- **Stripe:** que Stripe entregue un webhook a un servidor público. El cliente, las suscripciones, el uso medido y los
-  eventos pasan contra su API en modo de prueba desde el 2026-12-24
-  (`tests/integration/billing-stripe-real.test.ts`, que no corre en la CI).
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
   clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
   (`tests/integration/scylla-adapter.test.ts`, que no corre en la CI).
@@ -59,7 +55,7 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
   `s3-bucket` 5, `acm` 6 e `iam` 6 y Kubernetes 1.37; nunca se ha hecho `plan` contra una cuenta de AWS, ni antes ni
   después de esa migración. El módulo de DigitalOcean (`modules/zenith-do`, entorno `envs/do-test`) también pasa
-  `validate`, pero todavía no lo he aplicado contra una cuenta.
+  `validate`, y el 2026-12-24 lo apliqué y lo destruí en una cuenta real.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
 - **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**

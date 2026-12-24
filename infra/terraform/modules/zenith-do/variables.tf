@@ -66,7 +66,7 @@ variable "database_nodes" {
 variable "mongodb_version" {
   description = "Managed MongoDB version (doctl databases options versions)."
   type        = string
-  default     = "8.0"
+  default     = "8"
 }
 
 variable "valkey_version" {

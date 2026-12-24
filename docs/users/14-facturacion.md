@@ -128,7 +128,9 @@ El tamaño de la ventana, los intervalos y los medidores se cambian con
 
 ## El webhook
 
-En el panel de Stripe, el endpoint es `https://<tu-servidor>/<montaje>/billing/webhook`. Por cada entrega:
+En el panel de Stripe, el endpoint es `https://<tu-servidor>/<montaje>/billing/webhook?appId=<tu-app>`. Stripe no
+manda la cabecera `X-Parse-Application-Id`: si varias apps comparten montaje, sin `?appId=` cada entrega recibe un 403.
+Por cada entrega:
 
 1. **La firma, lo primero.** Stripe manda `Stripe-Signature: t=<segundos>,v1=<hex>[,v1=…]`. Zenith calcula
    HMAC-SHA256 de `"<t>.<cuerpo crudo>"` con el secreto, lo compara en tiempo constante con cada `v1` y exige que
