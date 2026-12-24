@@ -7,7 +7,8 @@ fecha: 2026-11-19
 
 # ADR-019 — La celda (Durable Object) como unidad estándar de trabajo con estado, local o sobre celld
 
-> La fase 1 está implementada; el proveedor `celld` es experimental.
+> La fase 1 está implementada. El proveedor `celld` ya no existe: lo sustituye `workerd`
+> ([ADR-025](./25-cells-on-workerd.md)). Lo que este documento dice de celld describe lo que había.
 
 ## Contexto
 

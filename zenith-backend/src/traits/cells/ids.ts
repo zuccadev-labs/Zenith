@@ -1,10 +1,10 @@
 /**
  * @module @zenith/traits/cells/ids
  *
- * Cell ids, as celld builds them: 32 bytes in hexadecimal. The first 16 bytes are the HMAC-SHA-256 of
+ * Cell ids, as workerd builds them: 32 bytes in hexadecimal. The first 16 bytes are the HMAC-SHA-256 of
  * the name (`idFromName`) or random (`newUniqueId`); the last 16 are the HMAC of the first 16, so
  * `idFromString` refuses an id of another namespace. The namespace key is derived (SHA-256) from the script (app)
- * name and the class name, as in celld: renaming either reaches new, empty cells.
+ * name and the class name, as in workerd: renaming either reaches new, empty cells.
  */
 import { Buffer } from "node:buffer";
 import { createHash, createHmac } from "node:crypto";

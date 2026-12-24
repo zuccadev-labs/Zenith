@@ -2,13 +2,13 @@
  * @module @zenith/traits/cells/local
  *
  * The `local` cells provider (ADR-019): every cell of this process, with the semantics of Cloudflare
- * Durable Objects and celld on a single node.
+ * Durable Objects and workerd on a single node.
  *
  * - **One instance per id:** this process is the only writer of its cells' files (`dir`). Two Zenith
- *   processes must not share a `dir`; for several nodes, use the `celld` provider.
+ *   processes must not share a `dir`; for several nodes, use the `workerd` provider.
  * - **Input gate:** events (fetch, RPC, alarm) reach a cell one at a time, each one on its own
  *   macrotask. Storage calls are synchronous SQLite under a promise, so the code of an event runs
- *   without interleaving until it awaits something that is not storage (as in Cloudflare and celld).
+ *   without interleaving until it awaits something that is not storage (as in Cloudflare and workerd).
  *   `blockConcurrencyWhile()` (and `storage.transaction()`) close the gate until the callback settles.
  * - **Hibernation:** a cell idle for `hibernateAfterMs` leaves memory and closes its database; the
  *   next event constructs it again from storage.
@@ -41,7 +41,7 @@ import {
 export interface LocalCellsOptions {
   /** Directory of the cell databases (one subdirectory per class). */
   dir: string;
-  /** Script name: part of the id key, like the Worker name in celld (default `"zenith"`). */
+  /** Script name: part of the id key, like the Worker name in workerd (default `"zenith"`). */
   scriptName?: string;
   /** Most cells in memory at once (default 1000). */
   maxResidentCells?: number;

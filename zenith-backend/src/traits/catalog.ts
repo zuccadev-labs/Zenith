@@ -515,7 +515,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     group: "platform",
     default: true,
     summary:
-      "Celdas (Durable Objects): actores con SQLite propio, alarmas e hibernación; proveedor local y celld (experimental)",
+      "Celdas (Durable Objects): actores con SQLite propio, alarmas e hibernación; proveedor local y workerd (experimental)",
     traits: [CellsTrait],
   },
   {

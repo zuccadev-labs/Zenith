@@ -1,5 +1,5 @@
 ---
-description: "Celdas (Durable Objects): actores con SQLite propio para el estado de una sola cosa; proveedores local y celld."
+description: "Celdas (Durable Objects): actores con SQLite propio para el estado de una sola cosa; proveedores local y workerd."
 tipo: guia
 ---
 
@@ -10,19 +10,19 @@ limitador o la ejecución de un flujo. Es un pequeño actor con su propia base d
 nombre.
 
 Una **celda** atiende un evento a la vez (un actor de un solo hilo), así que no tienes que pensar en bloqueos. Tiene
-la API de los Durable Objects de Cloudflare, la misma que implementa [celld](https://celld.dev), de modo que una
-clase escrita para Zenith corre igual en los tres.
+la API de los Durable Objects de Cloudflare, la misma que implementa [workerd](https://github.com/cloudflare/workerd),
+de modo que una clase escrita para Zenith corre igual en los tres.
 
-|                                   | Proveedor `local` (por defecto)            | Proveedor `celld` (experimental)                              |
+|                                   | Proveedor `local` (por defecto)            | Proveedor `workerd` (experimental)                            |
 | --------------------------------- | ------------------------------------------ | ------------------------------------------------------------- |
-| Dónde corre                       | En el proceso de Zenith                    | En una flota celld (uno o más nodos)                          |
-| Estado                            | Un archivo SQLite por celda en `cells.dir` | El bucket de la flota (S3, GCS o Azure)                       |
-| Escritor único                    | Por proceso (no compartir `dir`)           | Por flota, con época de _fencing_ y _failover_                |
+| Dónde corre                       | En el proceso de Zenith                    | En uno o más procesos de workerd                              |
+| Estado                            | Un archivo SQLite por celda en `cells.dir` | Disco del nodo; con varios, un bucket (S3, GCS o Azure)       |
+| Escritor único                    | Por proceso (no compartir `dir`)           | Por clúster, con arriendo y _failover_                        |
 | Capacidades de Zenith en la celda | Sí, por `env` (IA, herramientas…)          | Solo `env` y `vars` (los _service bindings_ están pendientes) |
 
 ## Escribir una celda
 
-Una clase normal con constructor `(ctx, env)` es la forma más portable: corre igual en Zenith, en celld y en
+Una clase normal con constructor `(ctx, env)` es la forma más portable: corre igual en Zenith, en workerd y en
 Cloudflare. El ejemplo solo usa `ctx`.
 
 ```ts
@@ -93,7 +93,7 @@ Una celda recibe un evento a la vez:
 
 - Las llamadas a `storage` son síncronas por dentro, así que un `get` seguido de un `put` no se entrelaza con otro
   evento.
-- Un evento que espera otra cosa (`fetch`, un temporizador, otra celda) deja entrar al siguiente, como en celld y
+- Un evento que espera otra cosa (`fetch`, un temporizador, otra celda) deja entrar al siguiente, como en workerd y
   Cloudflare.
 - Para que un leer-modificar-escribir abarque una espera, se usa `blockConcurrencyWhile`, o una cola en memoria si
   dura más de 30 s, como hacen las sesiones de agentes.
@@ -119,7 +119,7 @@ export default {
 
 | Campo                    | Por defecto                                          | Qué hace                                                                                                            |
 | ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `provider`               | `local`                                              | `local` o `celld` (este necesita `celld.experimental: true`)                                                        |
+| `provider`               | `local`                                              | `local` o `workerd` (este necesita `workerd.experimental: true`)                                                    |
 | `dir`                    | `ZENITH_CELLS_DIR` o `.zenith/cells`, más `/<appId>` | Carpeta de las bases SQLite (`local`)                                                                               |
 | `maxResidentCells`       | 1000                                                 | Celdas en memoria. Al llegar al tope hiberna la inactiva usada hace más tiempo; si no hay ninguna, la llamada falla |
 | `maxStorageBytesPerCell` | 256 MiB                                              | Tamaño máximo de la base de una celda. Una escritura que lo pasa falla                                              |
@@ -130,13 +130,13 @@ export default {
 | `vars`                   |                                                      | Variables que recibe cada celda en `env`                                                                            |
 | `kv`                     |                                                      | Espacios `KVNamespace` (`local`), cada uno sobre una celda                                                          |
 | `queues`                 |                                                      | Productores `Queue` (`local`), sobre la cola de trabajos                                                            |
-| `celld.url`              |                                                      | URL del listener de Workers (o del ingress) de la flota. `https`, o `http` solo hacia localhost                     |
-| `celld.timeoutMs`        | 30 000                                               | Tope de cada llamada a celld. Si lo pasa, la ruta responde 504 `timeout`                                            |
-| `celld.tokenEnv`         | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                    |
-| `celld.token`            |                                                      | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código                                      |
-| `celld.experimental`     |                                                      | Tiene que ser `true`                                                                                                |
+| `workerd.url`            |                                                      | URL del listener de workerd, o del proxy que tenga delante. `https`, o `http` solo hacia localhost                  |
+| `workerd.timeoutMs`      | 30 000                                               | Tope de cada llamada a workerd. Si lo pasa, la ruta responde 504 `timeout`                                          |
+| `workerd.tokenEnv`       | `ZENITH_CELLS_TOKEN`                                 | Variable de entorno con el token                                                                                    |
+| `workerd.token`          |                                                      | El token en la configuración. Mejor `tokenEnv`, para que no quede en el código                                      |
+| `workerd.experimental`   |                                                      | Tiene que ser `true`                                                                                                |
 
-`celld.url` tiene que ser `https` porque cada llamada lleva el token; con `http` solo se aceptan `localhost` y las
+`workerd.url` tiene que ser `https` porque cada llamada lleva el token; con `http` solo se aceptan `localhost` y las
 direcciones de loopback, y cualquier otra URL detiene el arranque.
 
 Los consumidores de cola se registran desde Cloud Code con `Zen.Cells.consume("EMAILS", async (batch, env) => { … })`.
@@ -198,57 +198,105 @@ contactos y los deals de todos a través del modelo. Un agente para usuarios nec
 siendo solo master. Las API keys no entran en estas rutas: una key representa un servicio, no al usuario dueño de
 la sesión.
 
-## Proveedor celld (experimental)
+## Proveedor workerd (experimental)
 
-1. **Instalar celld** fuera del sistema y verificar su procedencia:
+[workerd](https://github.com/cloudflare/workerd) es el runtime de Cloudflare Workers, con licencia Apache-2.0. Con este
+proveedor las celdas corren en uno o más procesos de workerd y Zenith las llama por HTTP. Sustituye a `celld`, cuyo
+repositorio se archivó el 2026-12-10 para unirse a workerd ([ADR-025](../investigations/adr/25-cells-on-workerd.md)).
+
+1. **Instalar workerd.** Zenith no lo descarga nunca. La versión probada es la de `WORKERD_VERSION`:
 
    ```bash
-   gh release download v0.6.3 --repo denoland/celld -p 'celld-x86_64-unknown-linux-gnu.gz'
-   gh attestation verify celld-x86_64-unknown-linux-gnu.gz --repo denoland/celld
-   gunzip celld-x86_64-unknown-linux-gnu.gz && chmod +x celld-x86_64-unknown-linux-gnu
+   mkdir workerd && cd workerd && npm init -y
+   npm install --ignore-scripts --save-exact workerd@1.20261217.1
+   npm audit signatures # firmas y procedencia de los paquetes
+   export WORKERD_BIN=$PWD/node_modules/@cloudflare/workerd-linux-64/bin/workerd
    ```
 
-   `celld deploy` y `celld dev` necesitan `esbuild` en el `PATH`.
+   Usa el ejecutable del paquete de tu plataforma, no `node_modules/.bin/workerd`: con `--ignore-scripts` ese es un
+   script de Node que lanza otro proceso, y las señales de parada no le llegan. `startWorkerd` lo rechaza.
 
 2. **Generar el proyecto.** Cada clase va en un módulo autocontenido:
 
    ```ts
-   import { celldDeploy, generateCelldProject } from "@zuccadev-labs/zenith";
-   await generateCelldProject({
+   import { generateWorkerdProject } from "@zuccadev-labs/zenith";
+   await generateWorkerdProject({
      name: "miapp",
-     outDir: "./celld",
+     outDir: "./cells-workerd",
      classes: [{ className: "Room", binding: "ROOMS", module: "./cells/room.js" }],
    });
    ```
 
-   Escribe estos archivos:
-   - `wrangler.json`, con los bindings y la migración `new_sqlite_classes`;
-   - `zenith-entry.js`, que envuelve cada clase como subclase de `DurableObject`, porque celld y Cloudflare solo
-     aceptan RPC en esas;
-   - `zenith-router.js`;
-   - una copia de cada módulo.
+   Escribe `wrangler.json`, `zenith-entry.js` (envuelve cada clase como subclase de `DurableObject`, porque workerd
+   solo acepta RPC en esas), `zenith-router.js` y una copia de cada módulo. No cambies `name` ni el nombre de una
+   clase con datos: forman parte del id, y las celdas aparecerían vacías.
 
-3. **Desplegar:** `celldDeploy({ projectDir: "./celld", bucket: "s3://…" })` ejecuta `celld deploy`. Los nodos se
-   arrancan con `celld --bucket …` (ver la documentación de celld). `ZENITH_CELLS_TOKEN` debe llegar a los nodos
-   como variable del Worker. No va en `vars`, porque `vars` se guarda en el bucket.
+   Los módulos `.js` y `.mjs` corren tal cual. Los de TypeScript, y los que importan otros (`bundle: true`), necesitan
+   `esbuild`, que instalas tú: workerd lo busca en `WORKERD_ESBUILD`, en `node_modules` y en el `PATH`.
+
+3. **Arrancar workerd** con tu supervisor (systemd, Kubernetes…):
+
+   ```bash
+   # ZENITH_CELLS_TOKEN llega en el entorno, desde tu gestor de secretos (openssl rand -hex 32)
+   "$WORKERD_BIN" serve ./cells-workerd -s http=127.0.0.1:8787 --data-dir /var/lib/zenith-cells
+   ```
+
+   Sin `ZENITH_CELLS_TOKEN` workerd no arranca. El token no se escribe en el proyecto ni va en los argumentos. Una
+   parada con `SIGTERM` espera a las conexiones abiertas, y un WebSocket sin cerrar puede retenerla sin límite: el
+   supervisor tiene que matar el proceso pasado un plazo.
 
 4. **Usarlo desde Zenith:**
 
    ```ts
    cells: {
-     provider: "celld",
-     celld: { url: "https://cells.interno:8080", tokenEnv: "ZENITH_CELLS_TOKEN", experimental: true },
+     provider: "workerd",
+     workerd: { url: "http://127.0.0.1:8787", tokenEnv: "ZENITH_CELLS_TOKEN", experimental: true },
    }
    ```
 
-   `Zen.Cells.get("ROOMS", "sala-1").post(…)` viaja por HTTP al _router_, que exige el token.
+   `Zen.Cells.get("ROOMS", "sala-1").post(…)` viaja por HTTP al _router_, que exige el token. Este listener no tiene
+   TLS: si workerd está en otra máquina, pon delante un proxy con `https`.
 
-Para desarrollo, `startCelldDev({ projectDir, port, token })` arranca `celld dev` con el token en `.dev.vars`
-(modo 0600).
+Para desarrollo, `startWorkerd({ projectDir, port, token })` arranca un nodo en `127.0.0.1`. Comprueba la versión del
+ejecutable (`anyVersion: true` lo evita) y solo le pasa `PATH`, `HOME`, `TMPDIR`, las variables `WORKERD_*` y las que
+le des en `env`, no el resto del entorno de Zenith.
+
+### Varios nodos
+
+El clúster es experimental **en el propio workerd**. Los nodos comparten un bucket (`s3://`, `gs://` o `az://`) y cada
+celda la atiende uno solo; cualquiera de ellos reenvía la llamada a su dueño. Cada nodo arranca el mismo proyecto:
+
+```bash
+# En el entorno, desde tu gestor de secretos: ZENITH_CELLS_TOKEN, WORKERD_CLUSTER_KEY (openssl rand -hex 32, la misma
+# en todos), AWS_ACCESS_KEY_ID y AWS_SECRET_ACCESS_KEY
+export WORKERD_CLUSTER_BUCKET=s3://mi-bucket/celdas AWS_ENDPOINT_URL=https://s3.example.com AWS_REGION=auto
+"$WORKERD_BIN" serve --experimental ./cells-workerd -s http=127.0.0.1:8787 \
+  --cluster-addr 10.0.0.1:7000 --data-dir /var/lib/zenith-cells
+```
+
+- **Topología:** un workerd junto a cada réplica de Zenith, en su loopback, evita el proxy con `https`: Zenith llama
+  al suyo y el clúster encuentra la celda.
+- **Red:** el tráfico entre nodos (`--cluster-addr`) va autenticado con la clave, pero sin cifrar. Solo en una red
+  privada o dentro de WireGuard. `GET /ready` en esa dirección responde 200 cuando el nodo sirve.
+- **Confianza:** la clave del clúster o escribir en el bucket dan control total sobre todas las celdas.
+- **Si un nodo muere** de golpe, sus celdas no responden hasta que caduca su arriendo: medí entre 18 y 20 s. Mientras
+  tanto las llamadas fallan con 502 `remote`. Con `SIGTERM` el nodo cede sus celdas, y medí 0,2 s.
+- **Un nodo que pierde su arriendo** (una pausa larga, el bucket inalcanzable) termina con código 1: el supervisor
+  tiene que volver a arrancarlo.
+- **Una llamada que falla con `remote` o `timeout`** pudo llegar a ejecutarse. Zenith no la repite: repítela tú si el
+  método es idempotente.
+
+### Pasar de celld
+
+`cells.provider: "celld"` detiene el arranque con un error que dice qué usar. No lo ignoro con un aviso, como a las
+piezas retiradas, porque volver a `local` abriría celdas vacías, unas distintas en cada réplica. Un bloque
+`cells.celld` que sobra, con otro proveedor, solo avisa. Cambia `generateCelldProject` por `generateWorkerdProject`,
+`CelldCellsClient` por `WorkerdCellsClient` y `startCelldDev` por `startWorkerd`; `celldDeploy` desaparece, porque cada
+nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no se traslada.
 
 ## Diferencias
 
-**Del proveedor `local` respecto a celld y Cloudflare:**
+**Del proveedor `local` respecto a workerd y Cloudflare:**
 
 - **Durabilidad:** es la del disco local (WAL con `synchronous=FULL`). No hay bucket ni réplicas. `sync()` vuelve
   enseguida.
@@ -263,17 +311,33 @@ Para desarrollo, `startCelldDev({ projectDir, port, token })` arranca `celld dev
   se aplican.
 - **Queue:** lotes de un mensaje, y `attempts` siempre vale 1.
 
-**Del proveedor `celld`:**
+**Del proveedor `workerd`:**
 
 - El RPC viaja como JSON: sin `Map`, `Date` ni binarios.
 - `newUniqueId()` es `newUniqueIdAsync()`.
-- El id hexadecimal de un nombre lo calcula celld (`resolveId`).
+- El id hexadecimal de un nombre lo calcula workerd (`resolveId`).
 - KV y Queue no están cableados.
-- Si celld no responde, la ruta contesta 502 `remote`; si tarda más que `celld.timeoutMs`, 504 `timeout`. Un
-  token que celld rechaza también es 502: es un fallo de la configuración del servidor, no de quien llama.
+- **Escrituras:** cada una espera al disco, y las de una misma celda van en fila. Con un disco saturado, 50 a la vez
+  llegaron a pasar de los 30 s de `workerd.timeoutMs`.
+- **WebSockets:** `Zen.Cells` no los abre (501 `unsupported`). Una celda puede aceptarlos con `WebSocketPair`, que el
+  proveedor `local` no tiene, si el cliente se conecta directamente al _router_ con el token. Ese token abre todas las
+  celdas, así que nunca llega a un navegador.
+- Si workerd no responde, o no alcanza la celda, la ruta contesta 502 `remote`; si tarda más que `workerd.timeoutMs`,
+  504 `timeout`. Un token que workerd rechaza también es 502: es un fallo de la configuración del servidor, no de
+  quien llama.
+- **Aislamiento:** workerd avisa de que no es un _sandbox_ reforzado. Las celdas siguen siendo código de confianza.
+
+## Lo que no he comprobado
+
+- El clúster contra un bucket real (S3, R2, GCS, Azure o RustFS). Lo probé con dos nodos en una máquina y un servidor
+  S3 mínimo, en memoria, escrito para la prueba.
+- Nodos en máquinas distintas, cortes de red entre ellos, más de dos nodos y Kubernetes.
+- El empaquetado con `esbuild` (TypeScript o módulos con imports).
+- macOS, Windows y ARM: solo lo he corrido en Linux x86-64.
 
 ## Relacionado
 
 - [ADR-019](../investigations/adr/19-cells.md): por qué celdas y por qué con la API de Durable Objects.
+- [ADR-025](../investigations/adr/25-cells-on-workerd.md): por qué workerd en lugar de celld.
 - [Pruebas](../development/02-pruebas.md): cómo se prueban las celdas.
 - Código: `zenith-backend/src/traits/cells/`.

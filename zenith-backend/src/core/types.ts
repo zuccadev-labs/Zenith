@@ -183,7 +183,7 @@ export interface ZenithConfig {
   readonly enginePush?: import("../traits/push/engine-push.trait.ts").EnginePushConfig;
 
   /**
-   * Cells (ADR-019): provider (`local` by default, `celld` experimental), directory, limits, KV and
+   * Cells (ADR-019): provider (`local` by default, `workerd` experimental), directory, limits, KV and
    * Queue bindings. Without it, the local provider in `ZENITH_CELLS_DIR` (or `.zenith/cells`).
    */
   readonly cells?: import("../traits/cells/api.ts").CellsConfig;

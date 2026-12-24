@@ -19,8 +19,9 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
   texto y un enlace de vista previa para quien no tiene cuenta.
 - **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
-- **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
-  y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.
+- **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
+  `workerd`, experimental y sin probar contra un bucket real
+  ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
 - **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
   reiniciar.
@@ -92,12 +93,14 @@ Decisiones y pasos del mantenedor, no del código:
 
 Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto es lo siguiente:
 
-- **celld en producción:** `celld deploy` contra un bucket real, una flota de dos o más nodos, el _failover_ y el
-  TLS del _ingress_. Hasta entonces se activa con `cells.celld.experimental: true`.
-- **Service bindings de vuelta a Zenith:** en celld una celda no ve la IA, `db` ni las herramientas de Zenith;
+- **workerd en producción:** el clúster contra un bucket real, nodos en máquinas distintas, cortes de red, Kubernetes y
+  el proxy con TLS. Con dos nodos en una máquina y un S3 de prueba el _failover_ funciona
+  ([ADR-025](../investigations/adr/25-cells-on-workerd.md#verificación)). Hasta entonces se activa con
+  `cells.workerd.experimental: true`.
+- **Service bindings de vuelta a Zenith:** en workerd una celda no ve la IA, `db` ni las herramientas de Zenith;
   `AgentSessionCell` necesita un `AGENT_RUNTIME` que llame a Zenith por HTTP.
 - **Bindings que faltan:** R2 sobre `storage`, Workflows y Cron sobre alarmas, D1, WebSockets hibernables y facets;
-  en celld, KV y Queue.
+  en workerd, KV, Queue y abrir WebSockets desde `Zen.Cells`.
 - **Pasar a celdas** `realtime` (salas), `ratelimit`, `workflow` y `ZenithAgentOrchestrator`.
 - **Cuotas y métricas por celda:** CPU y peticiones por celda, y contadores en `observability`.
 

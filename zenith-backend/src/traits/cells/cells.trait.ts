@@ -1,11 +1,11 @@
 /**
  * Cells: Zenith's standard unit of stateful work (ADR-019). A cell is a single-threaded actor with
  * its own SQLite database, addressed by name or id, with the Cloudflare Durable Objects API (which
- * celld implements too): `DurableObjectNamespace`/`Id`/`Stub`, `ctx.storage` (key-value, `sql.exec`,
+ * workerd implements too): `DurableObjectNamespace`/`Id`/`Stub`, `ctx.storage` (key-value, `sql.exec`,
  * transactions, alarms), `blockConcurrencyWhile`, plus KV and Queue bindings.
  *
  * - **Providers:** `local` (default; this process, one SQLite file per cell, hibernation, alarms,
- *   limits) and `celld` (experimental; cells deployed to a celld fleet and reached over HTTP).
+ *   limits) and `workerd` (experimental; cells served by workerd and reached over HTTP).
  * - **Configured** after composition with `config.cells` (mod.ts). Until then the local provider uses
  *   `ZENITH_CELLS_DIR` (or `.zenith/cells`) and touches the disk only when a cell runs.
  * - **Cloud Code:** `Zen.Cells.define(className, Class, { binding })`, `Zen.Cells.get(binding, name)`.
@@ -142,7 +142,7 @@ export function cellsRoutes(cells: CellsApi): unknown[] {
 }
 
 /**
- * The `cells` feature: the capability, its admin routes and the local/celld providers.
+ * The `cells` feature: the capability, its admin routes and the local/workerd providers.
  *
  * @barrits-trait ZenithCells
  * @barrits-summary ZenithCells
@@ -161,7 +161,7 @@ export const CellsTrait: AnyTraitDescriptor = createTraitDescriptor({
   state: ["cellsConfig"],
   runtimes: ["deno"],
   summary:
-    "Cells (Durable Objects): single-threaded actors with their own SQLite, alarms and hibernation; Cloudflare-compatible bindings; local provider and experimental celld provider.",
+    "Cells (Durable Objects): single-threaded actors with their own SQLite, alarms and hibernation; Cloudflare-compatible bindings; local provider and experimental workerd provider.",
   create: (deps: Record<string, any>) => {
     const cells = createCellsApi({}, {
       jobs: () => deps.traits?.["queue"] as JobQueueLike | undefined,

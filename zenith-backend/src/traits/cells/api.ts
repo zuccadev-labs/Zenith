@@ -2,11 +2,10 @@
  * @module @zenith/traits/cells/api
  *
  * The `cells` capability: one object that registers cell classes and hands out their namespaces, on
- * the provider `config.cells.provider` selects (`local` by default; `celld` is experimental). Class
+ * the provider `config.cells.provider` selects (`local` by default; `workerd` is experimental). Class
  * registrations are kept, so `configure()` can switch the provider after composition (mod.ts does it
  * with the app's config) and they are applied again.
  */
-import { CelldCellsClient } from "./celld.ts";
 import { KV_CELL_CLASS, type KVNamespace, kvNamespace, ZenithKVCell } from "./kv.ts";
 import { type CellClassOptions, type CellsStats, LocalCellsProvider } from "./local.ts";
 import {
@@ -26,11 +25,12 @@ import {
   unregisterCellsApp,
 } from "./registry.ts";
 import { type CellClass, type CellEnv, CellError, type DurableObjectNamespace } from "./types.ts";
+import { WorkerdCellsClient } from "./workerd.ts";
 
 /** `config.cells`. */
 export interface CellsConfig {
-  /** `local` (default) or `celld` (experimental: needs `celld.experimental: true`). */
-  readonly provider?: "local" | "celld";
+  /** `local` (default) or `workerd` (experimental: needs `workerd.experimental: true`). */
+  readonly provider?: "local" | "workerd";
   /** Directory of the local provider (default `ZENITH_CELLS_DIR`, else `.zenith/cells`, plus the app id). */
   readonly dir?: string;
   /** Most cells in memory (local; default 1000). */
@@ -51,17 +51,17 @@ export interface CellsConfig {
   readonly kv?: readonly string[];
   /** Queue producer bindings to create (local), over the `queue` capability. */
   readonly queues?: readonly string[];
-  /** The celld deployment (provider `celld`). */
-  readonly celld?: {
-    /** Worker listener (or ingress) URL of the fleet: `https`, or plain `http` only to localhost/loopback. */
+  /** The workerd deployment (provider `workerd`; see `generateWorkerdProject`). */
+  readonly workerd?: {
+    /** URL of the Worker listener, or of the proxy in front of it: `https`, or plain `http` only to localhost/loopback. */
     readonly url: string;
     /** Bearer token (prefer `tokenEnv`). */
     readonly token?: string;
     /** Environment variable that holds the token (default `ZENITH_CELLS_TOKEN`). */
     readonly tokenEnv?: string;
-    /** Upper bound of one call to celld in ms (default 30 000); past it the route answers 504. */
+    /** Upper bound of one call to workerd in ms (default 30 000); past it the route answers 504. */
     readonly timeoutMs?: number;
-    /** Must be `true`: the celld provider is experimental (ADR-019). */
+    /** Must be `true`: the workerd provider is experimental (ADR-025). */
     readonly experimental: boolean;
   };
 }
@@ -71,7 +71,7 @@ export interface CellsApi extends CellsHandle {
   /** Applies `config.cells` (closes the previous provider; class registrations stay). */
   configure(config: CellsConfig & { appId?: string }): void;
   /** The active provider kind. */
-  readonly provider: "local" | "celld";
+  readonly provider: "local" | "workerd";
   /** Starts the provider now (the local one arms the pending alarms). Otherwise it starts on first use. */
   start(): void;
   /** Registers a cell class and returns its namespace (lazy: nothing starts until it is used). */
@@ -91,7 +91,7 @@ export interface CellsApi extends CellsHandle {
   /** Registers the consumer of a queue (needs the `queue` capability). */
   consume<Body = unknown>(queue: string, consumer: QueueConsumer<Body>): void;
   /** Counters of the provider. */
-  stats(): CellsStats | { provider: "celld"; url: string; classes: string[] };
+  stats(): CellsStats | { provider: "workerd"; url: string; classes: string[] };
   /** The local provider, when it is the active one (admin, tests). */
   local(): LocalCellsProvider | null;
   /** Closes the provider. */
@@ -102,6 +102,28 @@ export interface CellsApi extends CellsHandle {
 export interface CellsDeps {
   /** The job queue for Queue bindings, when the `queue` capability is there. */
   jobs?: () => JobQueueLike | undefined;
+}
+
+/**
+ * Refuses a provider this version does not have. `celld` stops the boot instead of being ignored like a
+ * retired piece: falling back to `local` would open empty cells, one set per replica.
+ */
+function checkProvider(config: CellsConfig): void {
+  const provider: string = config.provider ?? "local";
+  if (provider === "celld") {
+    throw new CellError(
+      "unsupported",
+      'cells.provider "celld" was removed: celld was archived and merged into workerd. Use "workerd" ' +
+        "(cells.workerd, ADR-025) and generate the project again; the state in the celld bucket is not " +
+        "carried over",
+    );
+  }
+  if (provider !== "local" && provider !== "workerd") {
+    throw new CellError("bad_request", `cells.provider "${provider}" is not "local" or "workerd"`);
+  }
+  if ("celld" in config) {
+    console.warn('[cells] "cells.celld" was removed (ADR-025: use cells.workerd); ignored.');
+  }
 }
 
 const defaultDir = (appId: string) =>
@@ -116,7 +138,7 @@ export function createCellsApi(
   let appId = initial.appId ?? "zenith";
   const defs = new Map<string, { cls: CellClass; options: CellClassOptions }>();
   let local: LocalCellsProvider | null = null;
-  let remote: CelldCellsClient | null = null;
+  let remote: WorkerdCellsClient | null = null;
   const queues = new Map<string, Queue>();
 
   const jobs = () => {
@@ -152,23 +174,24 @@ export function createCellsApi(
     return p;
   };
 
-  const celld = (): CelldCellsClient => {
+  const workerd = (): WorkerdCellsClient => {
     if (remote) return remote;
-    const c = config.celld;
+    const c = config.workerd;
     if (!c?.experimental) {
       throw new CellError(
         "unsupported",
-        "the celld provider is experimental: set cells.celld.experimental = true (ADR-019)",
+        "the workerd provider is experimental: set cells.workerd.experimental = true (ADR-025)",
       );
     }
     const token = c.token ?? Deno.env.get(c.tokenEnv ?? "ZENITH_CELLS_TOKEN");
-    if (!token) throw new CellError("bad_request", "cells.celld needs a token (tokenEnv)");
-    remote = new CelldCellsClient({ url: c.url, token, timeoutMs: c.timeoutMs });
+    if (!token) throw new CellError("bad_request", "cells.workerd needs a token (tokenEnv)");
+    remote = new WorkerdCellsClient({ url: c.url, token, timeoutMs: c.timeoutMs });
     return remote;
   };
 
   const api: CellsApi = {
     configure(c) {
+      checkProvider(c);
       const old = local;
       local = null;
       remote = null;
@@ -179,7 +202,7 @@ export function createCellsApi(
       if (c.appId) appId = c.appId;
       registerCellsApp(appId, api);
       wireDeclaredConsumers(true);
-      if (kind() === "celld") celld(); // fail at boot, not at the first call
+      if (kind() === "workerd") workerd(); // fail at boot, not at the first call
     },
     get provider() {
       return kind();
@@ -199,27 +222,27 @@ export function createCellsApi(
       } as DurableObjectNamespace<T>;
     },
     start() {
-      if (kind() === "celld") celld();
+      if (kind() === "workerd") workerd();
       else localProvider();
     },
     namespace(binding) {
-      if (kind() === "celld") return celld().namespace(binding);
+      if (kind() === "workerd") return workerd().namespace(binding);
       return localProvider().namespace(binding);
     },
     env(className) {
-      if (kind() === "celld") {
+      if (kind() === "workerd") {
         const env: CellEnv = { ...(config.vars ?? {}) };
         for (const [name, d] of defs) {
           const b = d.options.binding ?? name;
-          env[b] = celld().namespace(b);
+          env[b] = workerd().namespace(b);
         }
         return env;
       }
       return localProvider().env(className);
     },
     kv(binding) {
-      if (kind() === "celld") {
-        throw new CellError("unsupported", "KV bindings over celld are not wired yet (ADR-019)");
+      if (kind() === "workerd") {
+        throw new CellError("unsupported", "KV bindings over workerd are not wired yet (ADR-025)");
       }
       const v = localProvider().env()[binding];
       if (!v) throw new CellError("not_found", `no KV binding "${binding}" (cells.kv)`);
@@ -237,8 +260,8 @@ export function createCellsApi(
       registerQueueConsumer(jobs(), queue, consumer as QueueConsumer, () => api.env());
     },
     stats() {
-      if (kind() === "celld") {
-        return { provider: "celld", url: config.celld!.url, classes: [...defs.keys()] };
+      if (kind() === "workerd") {
+        return { provider: "workerd", url: config.workerd!.url, classes: [...defs.keys()] };
       }
       return localProvider().stats();
     },

@@ -2,7 +2,7 @@
  * @module @zenith/traits/cells/storage
  *
  * The storage of one cell on the `local` provider: one SQLite file per cell (`node:sqlite`, no extra
- * dependency), as celld and Cloudflare keep one SQLite database per object.
+ * dependency), as workerd and Cloudflare keep one SQLite database per object.
  *
  * - **Key-value API:** table `_cf_KV` (the name Cloudflare uses), values serialized with V8's
  *   structured serialization (`node:v8`), so `Map`, `Date`, typed arrays… round-trip.
@@ -12,7 +12,7 @@
  * - **Limits:** `PRAGMA max_page_count` caps the file: a write that would exceed it fails atomically
  *   with `CellError("storage_limit")`.
  * - **Durability:** WAL with `synchronous=FULL`: a write is on disk when the call returns, so the
- *   output gate of Cloudflare/celld has nothing to wait for here.
+ *   output gate of Cloudflare/workerd has nothing to wait for here.
  */
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { deserialize, serialize } from "node:v8";
