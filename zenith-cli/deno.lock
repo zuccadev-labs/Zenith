@@ -899,14 +899,11 @@
           "npm:@grpc/grpc-js@^1.14.7",
           "npm:@grpc/proto-loader@~0.8.1",
           "npm:@node-rs/argon2@^2.2.2",
-          "npm:bs58@6",
           "npm:cassandra-driver@^4.10.0",
           "npm:graphql@^17.1.0",
           "npm:mongodb@^7.10.1",
           "npm:openai@^7.80.0",
-          "npm:standardwebhooks@1.4.2",
-          "npm:tweetnacl@^1.0.3",
-          "npm:viem@^2.58.14"
+          "npm:standardwebhooks@1.4.2"
         ]
       }
     }
