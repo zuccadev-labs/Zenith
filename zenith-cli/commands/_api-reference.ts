@@ -41,9 +41,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "saas",
   "ecommerce",
   "gdpr",
-  "edge",
   "events",
-  "web3",
   "ai",
   "e2ee_media",
   "vectordb",
@@ -228,7 +226,6 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Salas SFrame",
     "Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.",
   ],
-  ["Edge", "WebAssembly", "Desplegar módulos WASM e invocar sus funciones."],
   ["Events", "Eventos", "Emitir eventos de dominio y reproducir el registro de eventos."],
   [
     "IOT",
@@ -262,7 +259,6 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Escribir y consultar puntos, y la API de datasource de Grafana.",
   ],
   ["Vectordb", "Base vectorial", "Colecciones vectoriales: crearlas, insertar vectores y buscar."],
-  ["Web3", "Web3", "Sign-In With Ethereum, verificación de firmas y saldo de una dirección."],
   ["Workflow", "Workflows", "Definir workflows y lanzarlos a mano."],
   [
     "Config",

@@ -14,7 +14,8 @@ la de las piezas, el 2026-12-24.
 
 La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
 y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Después salió `marketplace`, que solo
-apuntaba instalaciones: el market del ecosistema es syncbin. Esto es lo que sigue faltando:
+apuntaba instalaciones: el market del ecosistema es syncbin, y con ella `edge` (WebAssembly sin límite de
+memoria dentro del servidor) y `web3` (comprobaba firmas de wallet sin abrir sesión). Esto es lo que sigue faltando:
 
 - **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
   texto y un enlace de vista previa para quien no tiene cuenta.
@@ -24,10 +25,6 @@ apuntaba instalaciones: el market del ecosistema es syncbin. Esto es lo que sigu
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
-- **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
-  reiniciar.
-- **`web3`** no abre una sesión de Zenith: comprueba la firma y devuelve el usuario. engine-auth no tiene inicio de
-  sesión con wallet. Guardar en IPFS tampoco está hecho.
 - **`automation`:** las reglas corren en el proceso que recibe el evento, sin reintentos. Con varias réplicas, un cambio
   en una regla tarda hasta 5 segundos en llegar a las demás.
 
@@ -168,10 +165,9 @@ aplica al añadir o actualizar una dependencia.
 
 ### Dependencias que no están en su última versión
 
-El 2026-11-09 todo estaba en su última versión estable o LTS, con tres excepciones, forzadas por compatibilidad:
+El 2026-11-09 todo estaba en su última versión estable o LTS, con dos excepciones, forzadas por compatibilidad:
 
 - **TypeScript 6.0.3 en el ejemplo de Vite:** typescript-eslint 8.74 solo admite `<6.1`. El SDK ya usa TypeScript 7.
-- **`@solana/web3.js` 1.99:** la 3.x existe, pero el wallet-adapter exige `^1.99`.
 - **Proxmox en Pulumi:** se usa `VmLegacy`, el recurso estable de la v8; `Vm` está marcado como experimental.
 
 ## Archivo: lo resuelto

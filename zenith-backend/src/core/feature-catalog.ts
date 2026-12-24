@@ -63,6 +63,14 @@ const RETIRED: Readonly<Record<string, readonly [version: string, reason: string
     "0.7.0",
     "it only wrote down installs and loaded no code; plugins load at boot from pluginsPath",
   ],
+  edge: [
+    "0.7.0",
+    "its WebAssembly ran inside the server, with no memory limit, and was lost on restart; use cells",
+  ],
+  web3: [
+    "0.7.0",
+    "it checked wallet signatures but opened no session; check them in your Cloud Code with viem",
+  ],
 };
 
 const retired = (key: string) => `was removed in ${RETIRED[key][0]} (${RETIRED[key][1]}); ignored.`;

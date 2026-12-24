@@ -4,7 +4,7 @@ import { Zen } from "@zuccadev-labs/zenith";
  * 01 — User Authentication
  *
  * Ejemplos de autenticación: signup, login, verificación de email,
- * reseteo de contraseña, auth custom (Web3 / API keys).
+ * reseteo de contraseña, auth custom (API keys).
  *
  * API usada:
  *   Zen.Cloud.define()       — funciones cloud
@@ -111,31 +111,6 @@ Zen.Cloud.define("auth:reset-password", async (req) => {
   await Zen.DB.update("_PasswordResetToken", resetTokens[0].objectId, { used: true });
 
   return { message: "Contraseña actualizada exitosamente" };
-});
-
-// ─── Auth Web3 — verificar firma (integración con web3.ts) ────────
-Zen.Cloud.define("auth:web3-login", async (req) => {
-  const { wallet, message, signature, chain } = req.params;
-  if (!wallet || !message || !signature) {
-    throw new Error("wallet, message y signature son requeridos");
-  }
-
-  // Buscar o crear usuario vinculado a la wallet
-  let users = await Zen.DB.find("_User", { where: { "metadata.wallet": wallet } });
-  if (users.length === 0) {
-    const newUser = await Zen.DB.insert("_User", {
-      username: `wallet_${wallet.slice(0, 8)}`,
-      metadata: { wallet, chain: chain || "ethereum" },
-      emailVerified: false,
-    });
-    users = [newUser];
-  }
-
-  return {
-    objectId: users[0].objectId,
-    wallet,
-    verified: true,
-  };
 });
 
 // ─── Verificar si un usuario tiene un rol específico ───────────────

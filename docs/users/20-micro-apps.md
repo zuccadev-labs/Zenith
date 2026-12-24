@@ -662,8 +662,8 @@ Un usuario con sesión que tiene el permiso de cada ruta llama a `/admin/…` co
 | `GET`, `POST`, `PUT /admin/apps`, `/admin/apps/releases[/<id>]`     | [Catálogo de apps](./21-catalogo-y-equipos.md#desde-el-panel-de-administración)                                  |
 | `GET /admin/devices`, `POST /admin/devices/<id>/update`             | [Equipos](./21-catalogo-y-equipos.md#desde-el-panel-de-administración) de todos los usuarios                     |
 
-Cada ruta acepta lo mismo que su original de master ([Clientes](../referencia/55-clientes.md),
-[Licencias](../referencia/56-licencias.md), [Consumo](../referencia/57-consumo.md)). Una API key no entra, aunque
+Cada ruta acepta lo mismo que su original de master ([Clientes](../referencia/54-clientes.md),
+[Licencias](../referencia/55-licencias.md), [Consumo](../referencia/56-consumo.md)). Una API key no entra, aunque
 tenga scope `*`, y cada llamada queda en el log con `event.dataset: zenith.admin`. Esquemas, API keys, Cloud Code y
 configuración siguen siendo solo de la master key.
 
@@ -788,6 +788,6 @@ export default defineConfig({
 
 - [Piezas](./10-piezas.md), [Seguridad](./05-seguridad.md) y [Cloud Code](./07-cloud-code.md).
 - [Facturación con Stripe](./14-facturacion.md), si además cobras con Stripe.
-- Rutas: [Clientes](../referencia/55-clientes.md), [Licencias](../referencia/56-licencias.md),
-  [Consumo](../referencia/57-consumo.md) y [MCP](../referencia/58-mcp.md).
+- Rutas: [Clientes](../referencia/54-clientes.md), [Licencias](../referencia/55-licencias.md),
+  [Consumo](../referencia/56-consumo.md) y [MCP](../referencia/57-mcp.md).
 - Por qué es así: [ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md).

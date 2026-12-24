@@ -195,7 +195,7 @@ otherwise the client's own credentials (`{ apiKey }` or `Zenith.useDeviceKey()` 
 session gets 119.
 
 `Zenith.AI.prompt` and `Zenith.Web3.call` call Cloud Code functions of your app (`ai_prompt`, `web3_call`); Zenith has
-none built in (its `ai` and `web3` pieces are master-only). Without them they throw `ZenithCloudFunctionMissingError`.
+none built in (its `ai` piece is master-only). Without them they throw `ZenithCloudFunctionMissingError`.
 
 A query that filters, sorts or `select`s a field the CLP (`protectedFields`) hides from you throws
 `ZenithProtectedFieldError` (code 119, with `field` and `className`).

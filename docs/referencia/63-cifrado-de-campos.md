@@ -3,7 +3,7 @@ title: "Cifrado de campos (API)"
 sidebar_label: "Cifrado de campos"
 description: "Estado, migración de un campo a cifrado, rotación y reenvoltura de las claves de datos. Solo la master key."
 tipo: referencia
-sidebar_position: 65
+sidebar_position: 63
 generado: zen generate docs
 ---
 

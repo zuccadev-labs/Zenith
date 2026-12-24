@@ -184,7 +184,7 @@ Algunas rutas no aceptan una sesión de usuario, y el SDK no lo esconde:
   `{ apiKey }` o `Zenith.useDeviceKey()` con una key con `keys:manage`. Con una sesión normal el servidor responde 119.
 
 `Zenith.AI.prompt` y `Zenith.Web3.call` llaman a funciones de Cloud Code de tu app (`ai_prompt`, `web3_call`). Zenith
-no las trae, porque sus piezas `ai` y `web3` son solo master. Si tu app no las define, lanzan
+no las trae: su pieza `ai` es solo master. Si tu app no las define, lanzan
 `ZenithCloudFunctionMissingError`.
 
 Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`protectedFields`) te oculta lanza

@@ -9,7 +9,6 @@ import Chat from './pages/Chat';
 import AuthPage from './pages/AuthPage';
 import MediaRoom from './pages/MediaRoom';
 import APIKeysPage from './pages/APIKeysPage';
-import Web3Login from './pages/Web3Login';
 import CloudForms from './pages/CloudForms';
 import TriggersDemo from './pages/TriggersDemo';
 
@@ -102,15 +101,6 @@ function Navigation() {
               >
                 Login
               </Button>
-              <Button
-                variant="outlined"
-                component={Link}
-                to="/web3"
-                size="small"
-                sx={{ borderRadius: 2, borderColor: '#8b5cf6', color: '#a5b4fc' }}
-              >
-                Web3 Login
-              </Button>
             </>
           )}
         </Box>
@@ -139,7 +129,6 @@ function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/auth" element={<AuthPage />} />
-              <Route path="/web3" element={<Web3Login />} />
               <Route path="/chat" element={<Chat />} />
               <Route path="/cloudforms" element={<CloudForms />} />
               <Route path="/triggers" element={<TriggersDemo />} />

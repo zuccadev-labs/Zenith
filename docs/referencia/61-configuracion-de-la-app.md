@@ -3,7 +3,7 @@ title: "Configuración de la app (API)"
 sidebar_label: "Configuración de la app"
 description: "Los parámetros de la app (Parse Config), los que solo ve la master key, y la versión y funciones del servidor."
 tipo: referencia
-sidebar_position: 63
+sidebar_position: 61
 generado: zen generate docs
 ---
 

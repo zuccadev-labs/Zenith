@@ -3,7 +3,7 @@ title: "IoT (API)"
 sidebar_label: "IoT"
 description: "Dispositivos, tokens MQTT, autenticación y autorización para EMQX, y telemetría."
 tipo: referencia
-sidebar_position: 53
+sidebar_position: 52
 generado: zen generate docs
 ---
 

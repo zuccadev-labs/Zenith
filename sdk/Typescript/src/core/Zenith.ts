@@ -15,7 +15,7 @@ async function appFunction(name: string, params: Record<string, unknown>, what: 
     if (e instanceof ZenithCloudFunctionMissingError) {
       throw new ZenithCloudFunctionMissingError(
         `${what} calls the Cloud Code function "${name}", which this app does not define. ` +
-          `Define it with Zen.Cloud.define("${name}", …) (the server's ai and web3 pieces are master-only).`,
+          `Define it with Zen.Cloud.define("${name}", …) (the server has none built in).`,
         name,
       );
     }
@@ -42,8 +42,7 @@ class ZenithAIWrapper {
 
 /**
  * @class ZenithWeb3Wrapper
- * Calls the app's own Cloud Code function `web3_call` (`{contract, method, args}`). Zenith has none built in: its
- * `web3` piece (`/web3/*`) is master-only, so a client goes through a function the app defines.
+ * Calls the app's own Cloud Code function `web3_call` (`{contract, method, args}`). Zenith has none built in.
  */
 class ZenithWeb3Wrapper {
   /**
