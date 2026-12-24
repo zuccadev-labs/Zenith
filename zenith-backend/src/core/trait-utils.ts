@@ -125,8 +125,8 @@ export interface PageOpts {
 
 export function parsePage(q: Record<string, any>): PageOpts {
   return {
-    limit: Math.min(parseInt(q.limit ?? "100", 10), 1000),
-    skip: parseInt(q.skip ?? "0", 10),
+    limit: Math.max(Math.min(parseInt(q.limit ?? "100", 10), 1000), 0),
+    skip: Math.max(parseInt(q.skip ?? "0", 10), 0),
     order: q.order,
     count: q.count === "1",
   };

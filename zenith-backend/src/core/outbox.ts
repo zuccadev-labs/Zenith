@@ -4,7 +4,8 @@
  * Trabajo pendiente en la base de datos que varias instancias se reparten sin duplicarlo. Lo usan la
  * cola de trabajos (`queue/job.queue.trait.ts`) y la entrega de webhooks (`webhooks/webhook.delivery.ts`).
  *
- * Cada registro tiene `status: "pending"`, `attempts`, `nextAttemptAt` y `leaseUntil`. Una instancia lo
+ * Cada registro tiene `status: "pending"`, `attempts`, `nextAttemptAt` y `leaseUntil`; uno pendiente sin
+ * `nextAttemptAt` no se reclama nunca. Una instancia lo
  * **reclama** con `updateIf`, poniendo como condición los valores que leyó de `attempts`, `status` y
  * `leaseUntil`, y fija una concesión (`leaseUntil` = ahora + `leaseMs`). Si otra instancia lo tomó antes,
  * la condición ya no se cumple y lo omite. Si la instancia que lo tenía se cae sin terminar, al vencer la
@@ -53,7 +54,8 @@ const PAGE = 200;
 
 /**
  * Las filas de `cls` que cumplen `where`, en el orden de `order`, leídas por páginas: quien las recorre para cuando
- * tiene bastantes, sin traer el resto.
+ * tiene bastantes, sin traer el resto. La base salta las anteriores en cada página: para recorrer una clase entera, pide
+ * páginas grandes.
  */
 export async function* scan<T>(
   db: any,

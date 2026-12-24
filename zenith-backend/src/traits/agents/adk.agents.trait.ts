@@ -138,7 +138,7 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async ({ q }: any) => {
           const term = String(q ?? "").toLowerCase();
           const found: unknown[] = [];
-          for await (const c of scan(db, "Contact", {}, "objectId", 1000)) {
+          for await (const c of scan(db, "Contact", {}, "objectId", 10_000)) {
             if (JSON.stringify(c).toLowerCase().includes(term)) found.push(c);
             if (found.length === 5) break;
           }
@@ -151,7 +151,7 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         parameters: {},
         handler: async () => {
           const stages: Record<string, any> = {};
-          for await (const d of scan<Record<string, any>>(db, "Deal", {}, "objectId", 1000)) {
+          for await (const d of scan<Record<string, any>>(db, "Deal", {}, "objectId", 10_000)) {
             if (!stages[d.stage]) stages[d.stage] = { count: 0, total: 0 };
             stages[d.stage].count++;
             stages[d.stage].total += d.amount ?? 0;

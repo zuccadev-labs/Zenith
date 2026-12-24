@@ -692,7 +692,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         ensureIndexes(db, "automation", [["AutomationLog", {
           ruleId: 1,
           createdAt: -1,
-          objectId: 1,
+          _id: 1,
         }]]),
 
       async list(q: Record<string, any>) {

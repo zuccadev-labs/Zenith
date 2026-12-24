@@ -143,7 +143,7 @@ export const SegmentationTrait = createTraitDescriptor({
       const mine = (r: any) => r.userId === userId || (r.user && r.user.objectId === userId);
       const read = async (where: Record<string, unknown>) => {
         const out: Record<string, any>[] = [];
-        for await (const r of scan<Record<string, any>>(db, className, where, "objectId", 1000)) {
+        for await (const r of scan<Record<string, any>>(db, className, where, "objectId", 10_000)) {
           if (mine(r)) out.push(r);
         }
         return out;
@@ -204,7 +204,7 @@ export const SegmentationTrait = createTraitDescriptor({
         if (holders === null || holders.size) {
           // Page by page: only the ids of those who match stay in memory, not every user.
           const where = holders === null ? {} : { objectId: { $in: [...holders] } };
-          for await (const u of scan<Record<string, any>>(db, "_User", where, "objectId", 1000)) {
+          for await (const u of scan<Record<string, any>>(db, "_User", where, "objectId", 10_000)) {
             if (rules.every((r) => r.field === ROLE_FIELD || fieldRuleMatches(u, r))) {
               matched.push(u.objectId);
             }

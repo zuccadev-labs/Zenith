@@ -429,7 +429,7 @@ export const ERPTrait: AnyTraitDescriptor = createTraitDescriptor({
         await cloud?.runBeforeFind?.("Product", { query, user: ctx.user, master: ctx.master });
         const where = query.where ?? {};
         const limit = Math.min(parseInt(query.limit ?? "100", 10), 1000);
-        const skip = parseInt(query.skip ?? "0", 10);
+        const skip = Math.max(parseInt(query.skip ?? "0", 10) || 0, 0);
         const results = limit > 0
           ? await db.find("Product", where, { limit, skip, order: query.order || undefined })
           : [];
