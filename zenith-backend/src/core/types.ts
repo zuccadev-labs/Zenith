@@ -105,6 +105,8 @@ export interface ZenithConfig {
   readonly files?: import("../traits/storage/upload-policy.ts").FileUploadConfig;
   /** The customer's CDN in front of public files (features.cdn): its URL, how long it keeps them, how to purge it. */
   readonly cdn?: import("../traits/cdn/cdn.trait.ts").CdnConfig;
+  /** Sign-In with Ethereum (features.web3): the domains and chains a signed message may name. */
+  readonly web3?: import("../traits/web3/web3.trait.ts").Web3Config;
   /** Parse-compatible switch for anonymous users. Reserved; the engine does not read it yet. */
   readonly enableAnonymousUsers?: boolean;
   /** Zero-trust mode switch. Reserved; the engine does not read it yet. */
@@ -341,7 +343,7 @@ export interface ZenithConfig {
     // Fase 20: El Titán Distribuido
     readonly edge?: boolean; // Activa EdgeTrait (WebAssembly Sandboxing)
     readonly events?: boolean; // Activa EventStreamingTrait (Kafka / CQRS)
-    readonly web3?: boolean; // Activa Web3Trait (Logins Crypto e IPFS)
+    readonly web3?: boolean; // Web3Trait: wallet signatures (EIP-4361) and balances
 
     // Fase 21: Military-Grade E2EE Media & Signaling
     readonly e2ee_media?: boolean; // Activa E2EEKeysTrait y SFrameSignalingTrait

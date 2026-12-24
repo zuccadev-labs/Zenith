@@ -11,17 +11,21 @@
  *        send_webhook(url, payload)
  *        send_email(channelId, to: contact.email, template: "hot_lead")
  *        add_tag(tagId)
- *        wait(hours: 2)
+ *        wait(seconds: 10)                      // 30 s at most
  *        run_sequence([...actions])
  *
  * Patrón: cada Action es un handler pluggable (patrón adaptador).
  *         Proyectos registran acciones custom via registerAction().
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
-import { safeFetch } from "../../security/outbound-http.ts";
+import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
+import { productionMode } from "../../core/pipeline.ts";
+import { safeFetch, webhookOutboundPolicy } from "../../security/outbound-http.ts";
 import {
   errRes,
+  jsonObject,
   jsonRes,
   NO_CONTENT,
   now,
@@ -115,7 +119,7 @@ export interface AutomationRule {
   trigger: {
     /**
      * Event name to match: an exact name (`"Contact.created"`), a prefix wildcard (`"Deal.*"`),
-     * `"*"` for every event, or a cron expression (`"cron:0 9 * * 1"`).
+     * or `"*"` for every event. Rules do not run on a schedule: use a Cloud Code job for that.
      */
     event: string;
     /** Only fire for records of this class. */
@@ -164,11 +168,35 @@ export interface AutomationLog {
   createdAt: string;
 }
 
-/** Registro de acciones custom pluggables */
-const ACTION_REGISTRY = new Map<
-  string,
-  (params: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown>
->();
+type ActionHandler = (params: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown>;
+/** The actions of one app: each engine has its own, since the built-in ones write to its database. */
+type ActionRegistry = Map<string, ActionHandler>;
+
+/** Longest `wait`: the rule waits in this process, so a long one would be lost with it. */
+const MAX_WAIT_MS = 30_000;
+const waitMs = (p: Record<string, unknown>) =>
+  (Number(p?.hours ?? 0) * 3600 + Number(p?.minutes ?? 0) * 60 + Number(p?.seconds ?? 0)) * 1000;
+
+/**
+ * The class of the record an event carries, when the event says it: `Deal.updated` (the CRUD) and `CRM.dealUpdated`
+ * are about a `Deal`. The records themselves have no class name.
+ */
+export function classOfEvent(event: string): string | undefined {
+  const crud = /^(\w+)\.(created|updated|deleted)$/.exec(event);
+  if (crud) return crud[1];
+  const crm = /^CRM\.([a-z])([a-z]*)(Created|Updated|Deleted)$/.exec(event);
+  return crm ? crm[1].toUpperCase() + crm[2] : undefined;
+}
+
+/** The record an action works on: the one it names, or the one that fired the rule. Never a guess. */
+function targetOf(className: unknown, id: unknown, ctx: { record?: Record<string, unknown> }) {
+  const cls = className ?? ctx.record?.className;
+  const objectId = id ?? ctx.record?.objectId;
+  if (typeof cls !== "string" || !cls || typeof objectId !== "string" || !objectId) {
+    throw new Error("the action needs a class and an objectId: the event does not give them.");
+  }
+  return { cls, objectId };
+}
 
 interface ActionCtx {
   db: any;
@@ -233,8 +261,13 @@ function evalGroup(group: AutoConditionGroup, record: Record<string, unknown>): 
 
 // ── Acciones built-in ─────────────────────────────────────────────────────────
 
-function registerBuiltinActions(db: any, events: any, deps: Record<string, any>) {
-  ACTION_REGISTRY.set(
+function registerBuiltinActions(
+  ACTIONS: ActionRegistry,
+  db: any,
+  events: any,
+  deps: Record<string, any>,
+) {
+  ACTIONS.set(
     "create_task",
     async ({ title, targetClassName, targetId, assignTo, priority, dueInDays }: any, ctx) => {
       const dueAt = dueInDays
@@ -255,13 +288,12 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     },
   );
 
-  ACTION_REGISTRY.set("update_record", async ({ className, recordId, fields }: any, ctx) => {
-    const id = recordId ?? ctx.record?.objectId;
-    const cls = className ?? ctx.record?.className ?? "Contact";
-    return db.update(cls, { objectId: id }, { ...(fields as object), updatedAt: now() });
+  ACTIONS.set("update_record", async ({ className, recordId, fields }: any, ctx) => {
+    const { cls, objectId } = targetOf(className, recordId, ctx);
+    return db.update(cls, { objectId }, { ...(fields as object), updatedAt: now() });
   });
 
-  ACTION_REGISTRY.set(
+  ACTIONS.set(
     "send_notification",
     async ({ userId, title, body, type, link }: any, _ctx) => {
       const notificationsApi = deps.traits["notifications"];
@@ -287,7 +319,7 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     },
   );
 
-  ACTION_REGISTRY.set("send_email", async ({ channelId, to, subject, body, html }: any, _ctx) => {
+  ACTIONS.set("send_email", async ({ channelId, to, subject, body, html }: any, _ctx) => {
     const emailApi = deps.traits["emailSync"];
     if (emailApi) {
       return emailApi.sendEmail(channelId, Array.isArray(to) ? to : [to], subject, body, html);
@@ -299,22 +331,20 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
   // Same outbound client as the webhooks module: https only, no private or metadata destinations,
   // no redirects, 15 s timeout (security/outbound-http.ts). Signed webhooks with retries: subscribe an
   // endpoint in /zen/webhooks instead.
-  ACTION_REGISTRY.set("send_webhook", async ({ url, payload, method }: any, ctx) => {
+  ACTIONS.set("send_webhook", async ({ url, payload, method }: any, ctx) => {
     const body = JSON.stringify({ ...payload, triggerEvent: ctx.triggerEvent, timestamp: now() });
-    try {
-      const res = await safeFetch(String(url), {
-        method: method === "PUT" || method === "PATCH" ? method : "POST",
-        headers: { "content-type": "application/json" },
-        body,
-      });
-      await res.body?.cancel();
-      return { sent: res.ok, status: res.status };
-    } catch (e) {
-      return { sent: false, error: (e as Error).message };
-    }
+    // A webhook that was not delivered is a failed action: the rule's log says so.
+    const res = await safeFetch(String(url), {
+      method: method === "PUT" || method === "PATCH" ? method : "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    }, webhookOutboundPolicy(productionMode()));
+    await res.body?.cancel();
+    if (!res.ok) throw new Error(`the webhook answered HTTP ${res.status}`);
+    return { sent: true, status: res.status };
   });
 
-  ACTION_REGISTRY.set("run_agent", async ({ agentId, inputTemplate }: any, ctx) => {
+  ACTIONS.set("run_agent", async ({ agentId, inputTemplate }: any, ctx) => {
     const agentsApi = deps.traits["adkAgents"];
     if (!agentsApi) return { skipped: "ADK agents not configured" };
     const input = inputTemplate
@@ -323,9 +353,8 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     return agentsApi.run(agentId, input, ctx);
   });
 
-  ACTION_REGISTRY.set("add_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
-    const cls = targetClassName ?? ctx.record?.className ?? "Contact";
-    const id = targetId ?? ctx.record?.objectId;
+  ACTIONS.set("add_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
+    const { cls, objectId: id } = targetOf(targetClassName, targetId, ctx);
     return db.create("TagAssignment", {
       tag: ptr("Tag", tagId),
       targetClassName: cls,
@@ -335,9 +364,8 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     }).catch(() => ({ skipped: "tag already assigned" }));
   });
 
-  ACTION_REGISTRY.set("remove_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
-    const cls = targetClassName ?? ctx.record?.className ?? "Contact";
-    const id = targetId ?? ctx.record?.objectId;
+  ACTIONS.set("remove_tag", async ({ tagId, targetClassName, targetId }: any, ctx) => {
+    const { cls, objectId: id } = targetOf(targetClassName, targetId, ctx);
     const existing = await db.find("TagAssignment", {
       "tag.objectId": tagId,
       targetClassName: cls,
@@ -347,13 +375,12 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     return { removed: existing.length > 0 };
   });
 
-  ACTION_REGISTRY.set("assign_record", async ({ className, recordId, userId }: any, ctx) => {
-    const cls = className ?? ctx.record?.className ?? "Contact";
-    const id = recordId ?? ctx.record?.objectId;
-    return db.update(cls, { objectId: id }, { assignedTo: ptr("_User", userId), updatedAt: now() });
+  ACTIONS.set("assign_record", async ({ className, recordId, userId }: any, ctx) => {
+    const { cls, objectId } = targetOf(className, recordId, ctx);
+    return db.update(cls, { objectId }, { assignedTo: ptr("_User", userId), updatedAt: now() });
   });
 
-  ACTION_REGISTRY.set(
+  ACTIONS.set(
     "create_note",
     async ({ title, body, targetClassName, targetId }: any, ctx) => {
       return db.create("Note", {
@@ -373,21 +400,26 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
     },
   );
 
-  ACTION_REGISTRY.set("wait", async ({ hours, minutes, seconds }: any) => {
-    const ms = (Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0)) *
-      1000;
-    if (ms > 0 && ms <= 30000) await new Promise((r) => setTimeout(r, ms)); // max 30s en sync, largas → queue
+  ACTIONS.set("wait", async (params) => {
+    const ms = waitMs(params);
+    if (!(ms >= 0 && ms <= MAX_WAIT_MS)) throw new Error("wait: 30 seconds at most.");
+    await new Promise((r) => setTimeout(r, ms));
     return { waited: ms };
   });
 
-  ACTION_REGISTRY.set("run_sequence", async ({ actions }: any, ctx) => {
+  ACTIONS.set("run_sequence", async ({ actions }: any, ctx) => {
+    const failed: string[] = [];
     const results = [];
     for (const action of actions ?? []) {
-      const handler = ACTION_REGISTRY.get(action.type);
-      if (handler) {
-        results.push(await handler(action.params ?? {}, ctx).catch((e) => ({ error: e.message })));
+      try {
+        const handler = ACTIONS.get(action.type);
+        if (!handler) throw new Error("not registered");
+        results.push(await handler(action.params ?? {}, ctx));
+      } catch (e) {
+        failed.push(`${action.type}: ${(e as Error).message}`);
       }
     }
+    if (failed.length) throw new Error(failed.join("; "));
     return { results };
   });
 }
@@ -404,7 +436,7 @@ function registerBuiltinActions(db: any, events: any, deps: Record<string, any>)
  * @barrits-summary ZenithAutomation
  * @barrits-provides automation_routes, automation
  * @barrits-consumes db
- * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications
+ * @barrits-tags uses:adkAgents, uses:events, uses:emailSync, uses:notifications, uses:runtime-features
  * @barrits-stability stable
  * @barrits-runtime deno
  */
@@ -413,7 +445,13 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
   provides: ["automation_routes", "automation"],
   consumes: ["db"],
   // Optional: without them, send_notification writes the Notification and send_email emits Email.send.
-  tags: ["uses:adkAgents", "uses:events", "uses:emailSync", "uses:notifications"],
+  tags: [
+    "uses:adkAgents",
+    "uses:events",
+    "uses:emailSync",
+    "uses:notifications",
+    "uses:runtime-features",
+  ],
   state: [],
   runtimes: ["deno"],
   summary:
@@ -423,7 +461,14 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = deps.traits["db"];
     const events = deps.traits["events"];
 
-    registerBuiltinActions(db, events, deps);
+    const features = deps.traits["runtime-features"];
+    const enabled = () => !features?.isEnabled || features.isEnabled("automation");
+
+    const ACTIONS: ActionRegistry = new Map();
+    registerBuiltinActions(ACTIONS, db, events, deps);
+
+    /** The rules whose actions are running, for the events those actions cause. */
+    const running = new AsyncLocalStorage<ReadonlySet<string>>();
 
     // ── Motor de ejecución ────────────────────────────────────────────────────
 
@@ -434,15 +479,20 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
     ): Promise<AutomationLog> {
       const start = Date.now();
       let actionsRun = 0, lastError: string | undefined;
-      let status: "success" | "error" | "partial" = "success";
 
-      const ctx: ActionCtx = { db, events, deps, record, triggerEvent };
+      const className = record?.className ?? classOfEvent(triggerEvent);
+      const ctx: ActionCtx = {
+        db,
+        events,
+        deps,
+        record: className ? { ...record, className } : record,
+        triggerEvent,
+      };
 
       for (const action of rule.actions) {
-        const handler = ACTION_REGISTRY.get(action.type);
+        const handler = ACTIONS.get(action.type);
         if (!handler) {
           lastError = `Acción '${action.type}' no registrada.`;
-          status = "partial";
           continue;
         }
         try {
@@ -450,9 +500,13 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
           actionsRun++;
         } catch (e: any) {
           lastError = e.message;
-          status = actionsRun > 0 ? "partial" : "error";
         }
       }
+      const status = actionsRun === rule.actions.length
+        ? "success"
+        : actionsRun > 0
+        ? "partial"
+        : "error";
 
       const log: Omit<AutomationLog, "objectId"> = {
         ruleId: rule.objectId,
@@ -492,14 +546,17 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         const matches = pattern === "*"
           ? true
           : pattern.endsWith(".*")
-          ? eventName.startsWith(pattern.slice(0, -2))
+          ? eventName.startsWith(pattern.slice(0, -1))
           : pattern === eventName;
         if (!matches) continue;
 
         // Filtro de clase
-        if (
-          rule.trigger.className && data?.className && data.className !== rule.trigger.className
-        ) continue;
+        const className = data?.className ?? classOfEvent(eventName);
+        if (rule.trigger.className && className && className !== rule.trigger.className) continue;
+
+        // A rule whose own actions cause its event does not run again: it would never end.
+        const chain = running.getStore() ?? new Set<string>();
+        if (chain.has(rule.objectId)) continue;
 
         // Evaluar condiciones
         if (rule.trigger.conditions) {
@@ -508,21 +565,83 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
 
         // Ejecutar en background (no bloquea el request)
-        executeRule(rule, data, eventName).catch(() => {});
+        running.run(
+          new Set([...chain, rule.objectId]),
+          () => void executeRule(rule, data, eventName).catch(() => {}),
+        );
       }
     }
 
-    // Monkey-patch del bus de eventos para interceptar todos los eventos
-    if (events?.emit) {
-      const _originalEmit = events.emit.bind(events);
-      events.emit = (eventName: string, data: unknown) => {
-        _originalEmit(eventName, data);
-        // Programar dispatch en el siguiente tick para no bloquear
-        if (typeof data === "object" && data !== null) {
-          Promise.resolve().then(() => dispatchEvent(eventName, data as Record<string, unknown>))
-            .catch(() => {});
+    // Every event of the bus. The rules run after the emitter goes on: it does not wait for them.
+    events?.on?.("*", (e: { event?: string; payload?: unknown }) => {
+      if (!e?.event || !enabled() || typeof e.payload !== "object" || e.payload === null) return;
+      const { event, payload } = e;
+      void Promise.resolve().then(() => dispatchEvent(event, payload as Record<string, unknown>))
+        .catch(() => {});
+    });
+
+    const RULE_FIELDS: FieldRules = {
+      name: { type: "string", max: 200 },
+      description: { type: "string", max: 2000 },
+      isActive: { type: "boolean" },
+      trigger: { type: "json" },
+      actions: { type: "json" },
+    };
+    const OPS = new Set<string>(
+      ["eq", "neq", "gt", "gte", "lt", "lte", "in", "notIn", "contains", "is", "isNot"],
+    );
+    const invalid = (why: string) => ZenithErrors.validationFailed(why);
+
+    function checkConditions(c: any): void {
+      if (!c || typeof c !== "object" || Array.isArray(c)) {
+        throw invalid("trigger.conditions: groups with and/or, or {field, op, value}.");
+      }
+      if ("field" in c) {
+        // An unknown operator used to match everything.
+        if (typeof c.field !== "string" || !OPS.has(c.op)) {
+          throw invalid(`trigger.conditions: op is one of ${[...OPS].join(", ")}.`);
         }
-      };
+        return;
+      }
+      for (const group of [c.and, c.or]) {
+        if (group === undefined) continue;
+        if (!Array.isArray(group)) throw invalid("trigger.conditions: and/or take an array.");
+        group.forEach(checkConditions);
+      }
+    }
+
+    function checkActions(actions: unknown): void {
+      if (!Array.isArray(actions) || !actions.length) {
+        throw invalid("actions: at least one {type, params}.");
+      }
+      for (const a of actions) {
+        if (!ACTIONS.has(a?.type)) throw invalid(`actions: ${a?.type} is not a registered action.`);
+        if (a.params !== undefined) bodyObject(a.params);
+        if (a.type === "wait" && !(waitMs(a.params) >= 0 && waitMs(a.params) <= MAX_WAIT_MS)) {
+          throw invalid("wait: 30 seconds at most.");
+        }
+        if (a.type === "run_sequence") checkActions(a.params?.actions);
+      }
+    }
+
+    /** The fields a client may write of a rule, checked: a rule that could not run is refused, not stored. */
+    function ruleFields(data: unknown): Record<string, any> {
+      const rule = pickFields(data, RULE_FIELDS);
+      if (rule.trigger !== undefined) {
+        const { event, className, conditions } = bodyObject(rule.trigger);
+        if (typeof event !== "string" || !event) throw invalid("trigger.event: an event name.");
+        if (event.startsWith("cron:")) {
+          throw invalid("trigger.event: rules do not run on a schedule; use a Cloud Code job.");
+        }
+        if (className !== undefined && typeof className !== "string") {
+          throw invalid("trigger.className: a class name.");
+        }
+        // checkConditions accepts what evalGroup reads at the top: a group.
+        if (conditions !== undefined) checkConditions(conditions);
+        if (conditions && "field" in conditions) rule.trigger.conditions = { and: [conditions] };
+      }
+      if (rule.actions !== undefined) checkActions(rule.actions);
+      return rule;
     }
 
     const api = {
@@ -530,10 +649,10 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         type: string,
         handler: (params: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown>,
       ) => {
-        ACTION_REGISTRY.set(type, handler);
+        ACTIONS.set(type, handler);
         return { registered: true, type };
       },
-      listActions: () => ({ actions: Array.from(ACTION_REGISTRY.keys()) }),
+      listActions: () => ({ actions: Array.from(ACTIONS.keys()) }),
 
       async list(q: Record<string, any>) {
         const { limit, skip } = parsePage(q);
@@ -554,8 +673,9 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         return r;
       },
 
-      async create(data: Record<string, any>, ctx: any) {
-        if (!data.name || !data.trigger?.event || !data.actions?.length) {
+      async create(body: Record<string, any>, ctx: any) {
+        const data = ruleFields(body);
+        if (!data.name || !data.trigger || !data.actions) {
           throw ZenithErrors.validationFailed("name, trigger.event y actions[] son obligatorios.");
         }
         return db.create("AutomationRule", {
@@ -569,7 +689,8 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
       },
 
-      async update(objectId: string, data: Record<string, any>) {
+      async update(objectId: string, body: Record<string, any>) {
+        const data = ruleFields(body);
         if (!await db.read("AutomationRule", objectId)) {
           throw ZenithErrors.notFound("AutomationRule", objectId);
         }
@@ -641,7 +762,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: { summary: "Crea una regla IF-THEN", tags: ["Automation"] },
         handler: async (r: Request, c: any) => {
           try {
-            return jsonRes(await api.create(await r.json(), c), 201);
+            return jsonRes(await api.create(await jsonObject(r), c), 201);
           } catch (e) {
             return errRes(e);
           }
@@ -654,7 +775,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId", r.url)!;
-            return jsonRes(await api.update(p.objectId, await r.json()));
+            return jsonRes(await api.update(p.objectId, await jsonObject(r)));
           } catch (e) {
             return errRes(e);
           }
@@ -676,11 +797,16 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       {
         method: "POST" as const,
         path: "/zen/automation/rules/:objectId/test",
-        _openapi: { summary: "Prueba una regla con datos de muestra", tags: ["Automation"] },
+        _openapi: {
+          summary: "Prueba una regla con datos de muestra",
+          description:
+            "El cuerpo hace de registro. No evalúa las condiciones y ejecuta de verdad las acciones: escribe, avisa y llama a webhooks.",
+          tags: ["Automation"],
+        },
         handler: async (r: Request, _c: any) => {
           try {
             const p = pathParams("/zen/automation/rules/:objectId/test", r.url)!;
-            return jsonRes(await api.testRule(p.objectId, await r.json()));
+            return jsonRes(await api.testRule(p.objectId, await jsonObject(r)));
           } catch (e) {
             return errRes(e);
           }

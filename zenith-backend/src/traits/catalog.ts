@@ -272,7 +272,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "web3",
     group: "integrations",
     default: false,
-    summary: "Login con wallet e IPFS",
+    summary: "Firmas de wallet: Sign-In with Ethereum (EIP-4361) y saldos; no abre sesiones",
     traits: [Web3Trait, IPFSStorageTrait],
   },
 
@@ -593,7 +593,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     id: "marketplace",
     group: "platform",
     default: true,
-    summary: "Marketplace de plugins",
+    summary: "Registro de plugins instalados; no descarga ni carga código",
     traits: [PluginMarketplaceTrait],
   },
   {

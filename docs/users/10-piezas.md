@@ -93,7 +93,7 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `segmentation`        | security      | no                                                    | `gdpr`              | Segmentación, derecho al olvido y portabilidad                                                        |
 | `edge`                | platform      | no                                                    |                     | Ejecución de módulos WebAssembly dentro del servidor                                                  |
 | `eventStreaming`      | integrations  | no                                                    | `events`            | Registro de eventos (`_Event`) y reproducción                                                         |
-| `web3`                | integrations  | no                                                    |                     | Login con wallet e IPFS                                                                               |
+| `web3`                | integrations  | no                                                    |                     | Firmas de wallet: Sign-In with Ethereum (EIP-4361) y saldos; no abre sesiones ([Web3](#web3))         |
 | `http`                | transport     | núcleo, nodo `http`                                   |                     | Servidor HTTP                                                                                         |
 | `realtime`            | transport     | sí, nodo `http`                                       |                     | LiveQuery por WebSocket. Requiere `http`                                                              |
 | `graphql`             | transport     | sí, nodo `graphql`                                    |                     | API GraphQL                                                                                           |
@@ -137,7 +137,7 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 | `blogForum`           | business      | sí                                                    |                     | Blog y foro                                                                                           |
 | `cms`                 | business      | no                                                    |                     | Contenido: tipos, borradores, versiones, programación, idiomas y API pública: ver [CMS](./26-cms.md)  |
 | `agents.adk`          | ai            | sí                                                    | `agents`            | Agentes de negocio (Google ADK)                                                                       |
-| `marketplace`         | platform      | sí                                                    |                     | Marketplace de plugins                                                                                |
+| `marketplace`         | platform      | sí                                                    |                     | Registro de plugins instalados y su configuración; no descarga ni carga código                        |
 | `notifications`       | collaboration | sí                                                    |                     | Notificaciones en la app (SSE)                                                                        |
 | `favoritesTags`       | collaboration | sí                                                    |                     | Favoritos y etiquetas                                                                                 |
 | `webhooks`            | integrations  | sí                                                    |                     | Webhooks salientes (Standard Webhooks): ver [Webhooks](./09-webhooks-y-hooks.md)                      |
@@ -149,6 +149,26 @@ depende de que `topology` (los procesos que forman el despliegue) incluya ese no
 
 Zenith no trae integración con Neo4j: `features.graph` no es una pieza y el arranque la avisa como clave
 desconocida.
+
+## Web3
+
+La pieza `web3` comprueba firmas de wallet desde tu propio backend; todas sus rutas son de la master key. Para un
+inicio de sesión hace falta decir qué dominios y cadenas valen:
+
+```ts title="zen.config.ts"
+features: { web3: true },
+web3: { domains: ["app.example.com"], chainIds: [1] },
+```
+
+1. Tu backend pide un nonce con `POST /web3/siwe/nonce`. Vale una vez, durante 10 minutos.
+2. La wallet firma un mensaje [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361) con ese nonce, un dominio y una
+   cadena de la lista.
+3. Tu backend manda `{message, signature}` a `POST /web3/siwe`. Responde `{userId, address, authenticated}`, o 401 si
+   algo no vale o el nonce ya se usó. Sin `web3.domains` rechaza todo con un 400.
+
+No abre una sesión de Zenith: devuelve el `_User` de esa dirección, y lo crea si no existe. `POST /web3/verify` solo
+dice de quién es una firma, y una firma se puede repetir: no lo uses para iniciar sesión. Guardar archivos en IPFS no
+está hecho.
 
 ## gRPC entre nodos
 

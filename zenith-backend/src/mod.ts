@@ -332,6 +332,7 @@ export type {
   CdnPurgeProvider,
   CdnPurgeRequest,
 } from "./traits/cdn/providers.ts";
+export type { Web3Config } from "./traits/web3/web3.trait.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -1021,6 +1022,9 @@ export async function createZenithApp(
     }
 
     if (config.features?.web3) {
+      (engineCaps["web3"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+        config.web3 ?? {},
+      );
       const ipfsPlugin = createIPFSAdapter("https://ipfs.io");
       optionalCall(engine, "injectIPFSPlugin", ipfsPlugin);
     }

@@ -24,7 +24,11 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
 - **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
   reiniciar.
-- **Pruebas propias** para `marketplace`, `automation` y `web3`, que tienen pocas o ninguna.
+- **`web3`** no abre una sesión de Zenith: comprueba la firma y devuelve el usuario. engine-auth no tiene inicio de
+  sesión con wallet. Guardar en IPFS tampoco está hecho.
+- **`marketplace`** solo apunta qué plugins están instalados: no los descarga, carga ni detiene.
+- **`automation`** suma `runCount` y `errorCount` sin atomicidad, así que ejecuciones simultáneas pueden contar de
+  menos. Sus reglas corren en el proceso que recibe el evento, sin reintentos.
 
 ## Lo que espera a engine-auth
 
