@@ -96,7 +96,7 @@ export const NotificationsTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithNotifications", NOTIFICATION_SCHEMA, {
-      Notification: ["userId,-createdAt", "userId,isRead"],
+      Notification: ["userId,-createdAt,objectId", "userId,isRead"],
     });
 
     // Escuchar eventos del sistema y convertirlos en notificaciones

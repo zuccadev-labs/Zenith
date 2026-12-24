@@ -351,8 +351,8 @@ export const EmailSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithEmailSync", EMAIL_SCHEMA, {
-      MessageThread: ["channelId,-lastMessageAt", "channelId,subject", "targetId"],
-      EmailMessage: ["threadId,sentAt", "channelId"],
+      MessageThread: ["channelId,-lastMessageAt,objectId", "channelId,subject", "targetId"],
+      EmailMessage: ["threadId,sentAt,objectId", "channelId"],
     });
     // Channels, threads and messages written before the routes were open to users get the ACL of their owner.
     deps.traits["migrations"]?.register?.(emailOwnerAclMigration);

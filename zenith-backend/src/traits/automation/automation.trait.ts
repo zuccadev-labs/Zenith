@@ -689,7 +689,11 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       /** A rule's log, newest first. */
       startBackground: () =>
-        ensureIndexes(db, "automation", [["AutomationLog", { ruleId: 1, createdAt: -1 }]]),
+        ensureIndexes(db, "automation", [["AutomationLog", {
+          ruleId: 1,
+          createdAt: -1,
+          objectId: 1,
+        }]]),
 
       async list(q: Record<string, any>) {
         const where = q.isActive !== undefined ? { isActive: q.isActive === "true" } : {};

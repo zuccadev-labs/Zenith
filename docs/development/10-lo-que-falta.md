@@ -28,8 +28,8 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 - **`web3`** no abre una sesión de Zenith: comprueba la firma y devuelve el usuario. engine-auth no tiene inicio de
   sesión con wallet. Guardar en IPFS tampoco está hecho.
 - **`marketplace`** solo apunta qué plugins están instalados: no los descarga, carga ni detiene.
-- **`automation`** suma `runCount` y `errorCount` sin atomicidad, así que ejecuciones simultáneas pueden contar de
-  menos. Sus reglas corren en el proceso que recibe el evento, sin reintentos.
+- **`automation`:** las reglas corren en el proceso que recibe el evento, sin reintentos. Con varias réplicas, un cambio
+  en una regla tarda hasta 5 segundos en llegar a las demás.
 
 ## Lo que espera a engine-auth
 

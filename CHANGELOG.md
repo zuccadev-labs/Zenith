@@ -6,6 +6,50 @@
 
 ---
 
+## [0.6.0] — 2026-12-24
+
+Also `zen` 0.7.0 (new projects depend on the engine `^0.6.0`).
+
+### Added
+
+- **`workerd` cells provider** (experimental, `cells.workerd.experimental:
+  true`): cells on several nodes with Cloudflare's open runtime.
+  `generateWorkerdProject`, `startWorkerd`, `WorkerdCellsClient` and
+  `WORKERD_VERSION`. Zenith never downloads workerd: set `WORKERD_BIN`. Cells
+  in JavaScript need no esbuild. Not yet run on a real bucket or on separate
+  machines.
+- Indexes for what the engine's pieces ask the database: roles, memberships,
+  installations, notifications, CRM, e-mail, calendar, tags, views, blog,
+  forum, jobs and webhooks. They are created in the background after the boot.
+
+### Changed
+
+- The job and webhook queues let the database pick what is due. A turn of the
+  worker with 200,000 waiting jobs takes 0.6 ms where it took 1.5 s and 900 MB.
+- Lists of notifications, automations, e-mail, blog, forum, devices and
+  products read their page, not everything. `/push` asks for all its channels
+  in one query.
+- Exporting or erasing a user's data reads only that user's rows.
+- An update answers from the same database command that writes it.
+- Active automation rules are read every 5 seconds at most, not on each event.
+  A change made through the API applies at once on the replica that serves it.
+- An unknown `cells.provider` stops the boot; it used to fall back to `local`.
+  A cell that cannot be reached is a 502 `remote`.
+
+### Fixed
+
+- ERP: two simultaneous requests could fulfil the same order twice, or sell
+  more than the stock.
+- Two simultaneous `enqueue` calls with the same `idempotencyKey` made two jobs.
+- Automation: `runCount` and `errorCount` lost executions that ended together.
+
+### Removed
+
+- **Breaking:** the `celld` cells provider, whose project was archived, with
+  `generateCelldProject`, `celldWranglerConfig`, `celldDeploy`,
+  `startCelldDev` and `CelldCellsClient`. `cells.provider: "celld"` stops the
+  boot. The state in a celld bucket is not carried over.
+
 ## [0.5.1] — 2026-12-24
 
 Also `zen` 0.6.1.

@@ -47,7 +47,7 @@ Deno.test({
 
       const page = await database.collection("Notification").find({ userId: "u7" })
         .sort({ createdAt: -1, _id: 1 }).limit(10).explain("executionStats");
-      assert(page.executionStats.totalDocsExamined <= 200, "only the user's own are read");
+      assert(page.executionStats.totalDocsExamined <= 10, "only the page is read");
       for (
         const [cls, where] of [
           ["WorkspaceMember", { "user.objectId": "u1", status: "active" }],
@@ -60,8 +60,8 @@ Deno.test({
         assert(plan.includes("IXSCAN") && !plan.includes("COLLSCAN"), `${cls} is indexed`);
       }
       assertEquals(
-        (await schema.resolve("Notification")).indexes.userId_createdAt,
-        { userId: 1, createdAt: -1 },
+        (await schema.resolve("Notification")).indexes.userId_createdAt_objectId,
+        { userId: 1, createdAt: -1, _id: 1 },
       );
     } finally {
       await database.dropDatabase();

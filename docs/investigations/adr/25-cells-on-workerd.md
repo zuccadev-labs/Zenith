@@ -1,7 +1,7 @@
 ---
 description: "Las celdas distribuidas pasan de celld, archivado, a workerd: mismo proyecto y mismo cliente, otro binario."
 tipo: adr
-estado: propuesta
+estado: aceptada
 fecha: 2026-12-24
 ---
 
