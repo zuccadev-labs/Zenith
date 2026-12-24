@@ -1,7 +1,7 @@
 /**
  * @module @zenith/cluster/mtls
  *
- * mTLS (Mutual TLS) certificate management for gRPC inter-node federation.
+ * mTLS (Mutual TLS) certificate management for gRPC between nodes.
  *
  * Production setup:
  *   1. Operator provisions a private CA (Vault PKI, cert-manager, etc.)

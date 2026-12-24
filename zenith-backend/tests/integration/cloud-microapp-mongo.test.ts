@@ -76,7 +76,12 @@ async function compose(mdb: Any) {
   ZenAppRegistry.set(APP, { db: adapter, crud: traits.crud });
   const router = await silent(() => Promise.resolve(buildDynamicRouter({ traits })));
   const dispatch = router.dispatch();
-  const ctxStep = extractContext({ apiKeyManager: keys, audit: false, appId: APP });
+  const ctxStep = extractContext({
+    configMasterKey: "",
+    apiKeyManager: keys,
+    audit: false,
+    appId: APP,
+  });
   const call = async (
     method: string,
     path: string,

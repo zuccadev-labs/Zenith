@@ -1,10 +1,11 @@
 /**
- * Compliance engine: immutable audit trail (append-only, signed), PII registry with field-level encryption, GDPR/SOC2/HIPAA support, data retention policies, breach notification hooks.
+ * Audit trail stored in `_AuditLog` with a signature per entry, and a registry of the fields that hold personal data, with masking and encryption.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey } from "../../core/crypto.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 
-/** An entry of the append-only audit trail, persisted in `_AuditLog`. */
+/** An entry of the audit trail, persisted in `_AuditLog`. */
 export interface AuditEntry {
   /** Unique id generated when the entry is recorded. */
   objectId: string;
@@ -52,13 +53,38 @@ export type DataClassification =
   | "pii"
   | "phi";
 
+/** What `queryAudit` and `GET /compliance/audit` filter by. */
+export interface AuditFilter {
+  /** Entries of this actor. */
+  actor?: string;
+  /** Entries about this kind of resource. */
+  resource?: string;
+  /** Entries recorded at or after this time (any date `Date` reads). */
+  from?: string;
+  /** Entries recorded at or before this time. */
+  to?: string;
+  /** How many entries, at most 1000. */
+  limit?: number;
+}
+
+const MAX_AUDIT_PAGE = 1000;
+
+/** Entries carry `toISOString()` times, compared as text: the filter has to be written the same way. */
+function isoTime(value: string, name: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new ZenithError(ZenithErrorCode.INVALID_QUERY, `"${name}" is not a valid date.`, 400);
+  }
+  return date.toISOString();
+}
+
 /**
  * @barrits-trait ZenithCompliance
  * @barrits-summary ZenithCompliance
  * @barrits-provides compliance-routes, compliance, auditLogger, piiRegistry
  * @barrits-consumes db
  * @barrits-tags uses:vault, uses:field-encryption
- * @barrits-state auditLog, piiFields
+ * @barrits-state piiFields
  * @barrits-stability experimental
  * @barrits-runtime deno
  */
@@ -67,16 +93,15 @@ export const ComplianceTrait = createTraitDescriptor({
   provides: ["compliance-routes", "compliance", "auditLogger", "piiRegistry"],
   consumes: ["db"],
   tags: ["uses:vault", "uses:field-encryption"],
-  state: ["auditLog", "piiFields"],
+  state: ["piiFields"],
   runtimes: ["deno"],
   summary:
-    "Compliance engine: immutable audit trail (append-only, signed), PII registry with field-level encryption, GDPR/SOC2/HIPAA support, data retention policies, breach notification hooks.",
+    "Audit trail stored in `_AuditLog` with a signature per entry, and a registry of the fields that hold personal data, with masking and encryption.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
     const vault = deps.traits["vault"];
 
     const traitApi: any = {
-      auditLog: [] as AuditEntry[],
       piiFields: new Map<string, PII_Field[]>(),
 
       recordAudit: async (entry: Omit<AuditEntry, "objectId" | "timestamp">) => {
@@ -91,23 +116,30 @@ export const ComplianceTrait = createTraitDescriptor({
           signingKey("AUDIT_SIGNING_KEY"),
           JSON.stringify(fullEntry),
         );
-        traitApi.auditLog.push(fullEntry);
-        await db.create("_AuditLog", fullEntry).catch(() => {});
+        // A failed write rejects: an action must not go on believing it left a trace.
+        await db.create("_AuditLog", fullEntry);
         return fullEntry;
       },
 
-      queryAudit: async (
-        filter: { actor?: string; resource?: string; from?: string; to?: string; limit?: number } =
-          {},
-      ) => {
-        let entries: AuditEntry[] = traitApi.auditLog;
-        if (filter.actor) entries = entries.filter((e: AuditEntry) => e.actor === filter.actor);
-        if (filter.resource) {
-          entries = entries.filter((e: AuditEntry) => e.resource === filter.resource);
+      /**
+       * The stored entries that match, newest first: 100 unless `limit` says otherwise, at most 1000. ScyllaDB does
+       * not sort: there, when more entries match than fit, which ones come back is not defined, so narrow the dates.
+       */
+      queryAudit: (filter: AuditFilter = {}): Promise<AuditEntry[]> => {
+        const where: Record<string, unknown> = {};
+        if (filter.actor) where.actor = filter.actor;
+        if (filter.resource) where.resource = filter.resource;
+        if (filter.from || filter.to) {
+          where.timestamp = {
+            ...(filter.from ? { $gte: isoTime(filter.from, "from") } : {}),
+            ...(filter.to ? { $lte: isoTime(filter.to, "to") } : {}),
+          };
         }
-        if (filter.from) entries = entries.filter((e: AuditEntry) => e.timestamp >= filter.from!);
-        if (filter.to) entries = entries.filter((e: AuditEntry) => e.timestamp <= filter.to!);
-        return entries.slice(0, filter.limit || 100);
+        const limit = Math.trunc(Number(filter.limit ?? 100));
+        return db.find("_AuditLog", where, {
+          order: "-timestamp",
+          limit: limit >= 1 ? Math.min(limit, MAX_AUDIT_PAGE) : 100,
+        });
       },
 
       registerPII: (
@@ -180,7 +212,14 @@ export const ComplianceTrait = createTraitDescriptor({
       {
         method: "GET" as const,
         path: "/compliance/audit",
-        _openapi: { summary: "Consulta el registro de auditoría" },
+        _openapi: {
+          summary: "Consulta el registro de auditoría, de lo más reciente a lo más antiguo",
+          parameters: ["actor", "resource", "from", "to", "limit"].map((name) => ({
+            name,
+            in: "query",
+            schema: { type: name === "limit" ? "integer" : "string" },
+          })),
+        },
         handler: async (req: Request) => {
           const url = new URL(req.url);
           const filter: any = {};
@@ -188,7 +227,14 @@ export const ComplianceTrait = createTraitDescriptor({
           if (url.searchParams.get("resource")) filter.resource = url.searchParams.get("resource");
           if (url.searchParams.get("from")) filter.from = url.searchParams.get("from");
           if (url.searchParams.get("to")) filter.to = url.searchParams.get("to");
-          const entries = await traitApi.queryAudit(filter);
+          if (url.searchParams.get("limit")) filter.limit = Number(url.searchParams.get("limit"));
+          let entries: AuditEntry[];
+          try {
+            entries = await traitApi.queryAudit(filter);
+          } catch (e) {
+            if (e instanceof ZenithError) return e.toResponse();
+            throw e;
+          }
           return new Response(JSON.stringify({ entries }), {
             status: 200,
             headers: { "content-type": "application/json" },

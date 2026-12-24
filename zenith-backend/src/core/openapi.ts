@@ -423,7 +423,7 @@ function routeSpec(method: string, path: string): RouteSpec {
     return {
       summary: "Delete Object",
       description:
-        "Deletes an object. Runs `beforeDelete`/`afterDelete` triggers. Broadcasts to LiveQuery and Federation.",
+        "Deletes an object. Runs `beforeDelete`/`afterDelete` triggers. Broadcasts to LiveQuery.",
       tags: ["REST CRUD"],
       responses: { "200": { description: "Deleted" } },
     };

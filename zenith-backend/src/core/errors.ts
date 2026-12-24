@@ -210,13 +210,6 @@ export const ZenithErrors = {
       429,
     ),
 
-  streamNotFound: (streamId: string) =>
-    new ZenithError(
-      ZenithErrorCode.STREAM_NOT_FOUND,
-      `Stream '${streamId}' not found or has ended.`,
-      404,
-    ),
-
   ldapConnectionFailed: (host: string) =>
     new ZenithError(
       ZenithErrorCode.LDAP_CONNECTION_FAILED,

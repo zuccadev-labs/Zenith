@@ -6,6 +6,34 @@
 
 ---
 
+## [Unreleased]
+
+### Removed
+
+Three pieces that did not do what they announced. A project that turns one on
+still boots, with a warning.
+
+- `federation`: it logged each change and sent nothing to any server. Its
+  routes, `Zen.Federation` and `ZENITH_REGION` go with it. Use the replication
+  of your database.
+- `zeromq`: it needed a native library that was never shipped. `zmqPort` and
+  `clusterSecret` are deprecated and have no effect.
+- The HLS routes of `mediaStream` (`/streams/*`): the manifest pointed to made-up
+  segments. Media rooms (`/media/:roomId`) are unchanged.
+
+### Changed
+
+- `edge` is described as what it is: WebAssembly modules run inside the server
+  process, not on nodes near the user.
+
+### Fixed
+
+- **Audit trail (`compliance`):** `queryAudit` and `GET /compliance/audit` read
+  the stored entries instead of the memory of one process, which was empty after
+  a restart and different on each replica. They answer the newest first, with a
+  `limit` of at most 1000, and a bad date answers 400.
+- `recordAudit` rejects when the entry cannot be stored. It used to hide it.
+
 ## [0.4.0] — 2026-12-24
 
 Also `zen` 0.5.0 (new projects depend on the engine `^0.4.0`) and

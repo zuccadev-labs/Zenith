@@ -20,7 +20,6 @@ const ALL_FEATURES = {
   edge: true,
   events: true,
   web3: true,
-  federation: true,
   graph: true,
   e2ee_media: true,
   vectordb: true,
@@ -40,7 +39,7 @@ for (
     "only http": { topology: ["http"], features: {} },
     "default topology": { features: {} },
     "every topology and feature": {
-      topology: ["http", "runner", "ai", "graphql", "zeromq", "grpc"],
+      topology: ["http", "runner", "ai", "graphql", "grpc"],
       features: ALL_FEATURES,
     },
     "scylla database": { databaseURI: "scylla://127.0.0.1:9042", features: {} },

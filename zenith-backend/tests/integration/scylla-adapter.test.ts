@@ -97,7 +97,7 @@ Deno.test({
           title: "moved",
           createdAt: "2000-01-01T00:00:00.000Z",
           updatedAt: "2000-01-01T00:00:00.000Z",
-        });
+        } as any);
         const moved = await db.read("Event", created.objectId);
         assertEquals(moved!.title, "moved");
         assertEquals(moved!.createdAt, created.createdAt);

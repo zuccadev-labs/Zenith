@@ -124,12 +124,6 @@ export const FEATURE_FLAGS: Record<
     allowedPlans: ["enterprise"],
     description: "Enable Web3 + IPFS storage",
   },
-  federation_multi_region: {
-    enabled: true,
-    rolloutPercentage: 100,
-    allowedPlans: ["enterprise"],
-    description: "Enable multi-region federation (CRDT)",
-  },
   e2ee_media: {
     enabled: true,
     rolloutPercentage: 100,

@@ -44,7 +44,6 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "edge",
   "events",
   "web3",
-  "federation",
   "ai",
   "e2ee_media",
   "vectordb",
@@ -143,11 +142,6 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.",
   ],
   ["Media", "Salas de medios", "Señalización de salas de medios por WebSocket."],
-  [
-    "Mediastream",
-    "Streaming HLS",
-    "Iniciar y detener streams en directo y obtener su manifiesto HLS.",
-  ],
   ["Meta", "Especificación", "La especificación OpenAPI del servidor y su vista Swagger."],
   [
     "Observability",
@@ -226,9 +220,8 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Salas SFrame",
     "Salas con cifrado SFrame: crearlas, unirse y rotar sus claves.",
   ],
-  ["Edge", "Edge (WASM)", "Desplegar módulos WASM e invocar sus funciones."],
+  ["Edge", "WebAssembly", "Desplegar módulos WASM e invocar sus funciones."],
   ["Events", "Eventos", "Emitir eventos de dominio y reproducir el registro de eventos."],
-  ["Federation", "Federación", "Los pares conocidos y las rondas de gossip entre servidores."],
   [
     "IOT",
     "IoT",

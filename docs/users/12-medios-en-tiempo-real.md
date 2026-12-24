@@ -1,5 +1,5 @@
 ---
-description: "Videollamadas con la sala WebRTC del SDK de cliente y su señalización en Zenith, streams HLS, salas SFrame y el directorio de claves públicas E2EE."
+description: "Videollamadas con la sala WebRTC del SDK de cliente y su señalización en Zenith, salas SFrame y el directorio de claves públicas E2EE."
 tipo: guia
 ---
 
@@ -10,15 +10,17 @@ WebSocket en `/media/:roomId`; el audio y el vídeo van directamente de un naveg
 
 ## Qué hay
 
-| Pieza                                                    | Qué te da                                                                            | Quién puede usarlo                                       |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| `mediaStream` (encendida por defecto)                    | La sala (`GET /media/:roomId`) y los streams HLS (`/streams/:channelId/…`)           | La sala, usuarios con sesión; los streams, la master key |
-| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | El directorio de claves públicas (`/e2ee/keys`) y las salas SFrame (`/sframe/rooms`) | Las claves, usuarios con sesión; SFrame, la master key   |
-| SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia`                                      | Tu app                                                   |
-| Cloud Code                                               | `beforeWatch`, `beforePublish` y `onStreamEvent`                                     | Tu servidor                                              |
+| Pieza                                                    | Qué te da                                                                            | Quién puede usarlo                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `mediaStream` (encendida por defecto)                    | La sala (`GET /media/:roomId`)                                                       | Usuarios con sesión                                    |
+| `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | El directorio de claves públicas (`/e2ee/keys`) y las salas SFrame (`/sframe/rooms`) | Las claves, usuarios con sesión; SFrame, la master key |
+| SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia`                                      | Tu app                                                 |
+| Cloud Code                                               | `beforeWatch`, `beforePublish` y `onStreamEvent`                                     | Tu servidor                                            |
 
-Las rutas de streams son `POST /streams/:channelId/start`, `POST /streams/:channelId/stop` y
-`GET /streams/:channelId/manifest.m3u8`. Las de SFrame (un cifrado de extremo a extremo de las tramas de vídeo) son
+Zenith no emite vídeo a un público grande: no recibe el vídeo ni lo reparte por HLS. Para eso usa un servicio de
+streaming y guarda en Zenith la dirección de la emisión.
+
+Las rutas de SFrame (un cifrado de extremo a extremo de las tramas de vídeo) son
 `POST /sframe/rooms`, `POST /sframe/rooms/:roomId/join` y `POST /sframe/rooms/:roomId/rotate`.
 
 ## Entrar en una sala

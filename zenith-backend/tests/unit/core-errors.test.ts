@@ -112,13 +112,6 @@ Deno.test("ZenithErrors.rateLimited - 429 status", () => {
 
 // ─── ZenithErrors factory: domain-specific ───────────────────────────────────
 
-Deno.test("ZenithErrors.streamNotFound - 404", () => {
-  const err = ZenithErrors.streamNotFound("stream-xyz");
-  assertEquals(err.code, ZenithErrorCode.STREAM_NOT_FOUND);
-  assertEquals(err.httpStatus, 404);
-  assertStringIncludes(err.message, "stream-xyz");
-});
-
 Deno.test("ZenithErrors.ldapConnectionFailed - 503", () => {
   const err = ZenithErrors.ldapConnectionFailed("ldap.corp.local");
   assertEquals(err.code, ZenithErrorCode.LDAP_CONNECTION_FAILED);
