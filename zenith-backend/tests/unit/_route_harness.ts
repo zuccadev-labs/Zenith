@@ -74,6 +74,7 @@ export function memDb() {
       const skip = opts.skip ?? 0;
       return structuredClone(all.slice(skip, opts.limit ? skip + opts.limit : undefined));
     },
+    count: async (c: string, where: Doc = {}) => t(c).filter((r) => match(r, where)).length,
     findOne: async (c: string, where: Doc = {}) =>
       structuredClone(t(c).find((r) => match(r, where)) ?? null),
     read: async (c: string, id: string) =>

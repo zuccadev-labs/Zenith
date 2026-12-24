@@ -371,7 +371,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       await cloud?.runAfterFind?.(cls, { results, ...hookCtx(ctx) });
       const resp: Record<string, any> = { results };
       if (query.count === "1" || query.count === 1) {
-        resp.count = (await db.find(cls, filtered)).length;
+        resp.count = await db.count(cls, filtered);
       }
       return resp;
     };

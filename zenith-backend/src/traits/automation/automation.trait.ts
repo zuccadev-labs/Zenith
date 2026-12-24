@@ -25,6 +25,7 @@ import { productionMode } from "../../core/pipeline.ts";
 import { safeFetch, webhookOutboundPolicy } from "../../security/outbound-http.ts";
 import {
   errRes,
+  findPage,
   jsonObject,
   jsonRes,
   NO_CONTENT,
@@ -33,7 +34,6 @@ import {
   pathParams,
   ptr,
   queryParams,
-  sortResults,
 } from "../../core/trait-utils.ts";
 
 // ── Tipos del motor ───────────────────────────────────────────────────────────
@@ -687,16 +687,8 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       listActions: () => ({ actions: Array.from(ACTIONS.keys()) }),
 
       async list(q: Record<string, any>) {
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("AutomationRule", {});
-        let res = all;
-        if (q.isActive !== undefined) {
-          res = res.filter((r: any) => r.isActive === (q.isActive === "true"));
-        }
-        return {
-          results: sortResults(res, "-createdAt").slice(skip, skip + limit),
-          total: res.length,
-        };
+        const where = q.isActive !== undefined ? { isActive: q.isActive === "true" } : {};
+        return await findPage(db, "AutomationRule", where, "-createdAt", parsePage(q));
       },
 
       async get(objectId: string) {
@@ -755,12 +747,7 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
 
       async logs(ruleId: string, q: Record<string, any>) {
-        const { limit, skip } = parsePage(q);
-        const all = await db.find("AutomationLog", { ruleId });
-        return {
-          results: sortResults(all, "-createdAt").slice(skip, skip + limit),
-          total: all.length,
-        };
+        return await findPage(db, "AutomationLog", { ruleId }, "-createdAt", parsePage(q));
       },
     };
 

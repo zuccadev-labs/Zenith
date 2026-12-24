@@ -15,15 +15,17 @@ export function fakeDb() {
         : o === "$lte"
         ? x !== undefined && x !== null && (x as any) <= w
         : o === "$in"
-        ? (w as unknown[]).some((y) => eq(x, y))
+        ? (w as unknown[]).some((y) => Array.isArray(x) ? x.includes(y) : eq(x, y))
         : false
     );
   const isOp = (v: unknown) =>
     !!v && typeof v === "object" && !Array.isArray(v) &&
     Object.keys(v).some((k) => k.startsWith("$"));
-  const match = (r: Record<string, any>, where: Record<string, unknown>) =>
+  const match = (r: Record<string, any>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([k, v]) =>
-      isOp(v)
+      k === "$and"
+        ? (v as Record<string, unknown>[]).every((w) => match(r, w))
+        : isOp(v)
         ? op(r[k], v as Record<string, any>)
         : Array.isArray(r[k]) && !Array.isArray(v)
         ? r[k].includes(v)

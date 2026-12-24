@@ -19,6 +19,7 @@
  *   - segment_analyzer  : Segmenta usuarios por comportamiento (VectorDB RAG)
  *   - support_agent     : Responde tickets usando base de conocimiento del foro
  */
+import { scan } from "../../core/outbox.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, now, pathParams, ptr } from "../../core/trait-utils.ts";
@@ -134,19 +135,23 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
         name: "search_contacts",
         description: "Busca contactos CRM por nombre, email o empresa.",
         parameters: { q: { type: "string", description: "Término de búsqueda", required: true } },
-        handler: async ({ q }: any) =>
-          db.find("Contact", {}).then((r: any[]) =>
-            r.filter((c) => JSON.stringify(c).toLowerCase().includes(q.toLowerCase())).slice(0, 5)
-          ),
+        handler: async ({ q }: any) => {
+          const term = String(q ?? "").toLowerCase();
+          const found: unknown[] = [];
+          for await (const c of scan(db, "Contact", {}, "objectId", 1000)) {
+            if (JSON.stringify(c).toLowerCase().includes(term)) found.push(c);
+            if (found.length === 5) break;
+          }
+          return found;
+        },
       },
       {
         name: "get_deal_pipeline",
         description: "Obtiene el resumen del pipeline de deals por stage.",
         parameters: {},
         handler: async () => {
-          const deals = await db.find("Deal", {});
           const stages: Record<string, any> = {};
-          for (const d of deals) {
+          for await (const d of scan<Record<string, any>>(db, "Deal", {}, "objectId", 1000)) {
             if (!stages[d.stage]) stages[d.stage] = { count: 0, total: 0 };
             stages[d.stage].count++;
             stages[d.stage].total += d.amount ?? 0;
@@ -217,9 +222,8 @@ export const ADKAgentsTrait: AnyTraitDescriptor = createTraitDescriptor({
               results: [],
             }));
           }
-          const contacts = await db.find("Contact", {});
           return {
-            results: contacts.slice(0, 10),
+            results: await db.find("Contact", {}, { limit: 10 }),
             note: "VectorDB no configurado, retornando sample.",
           };
         },

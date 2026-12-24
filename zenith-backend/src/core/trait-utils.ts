@@ -132,6 +132,26 @@ export function parsePage(q: Record<string, any>): PageOpts {
   };
 }
 
+/**
+ * One page of `cls` and how many rows match, both answered by the database: only the page is read. `objectId` breaks
+ * ties, so the pages of one list never repeat or lose a row.
+ */
+export async function findPage(
+  db: any,
+  cls: string,
+  where: Record<string, unknown>,
+  order: string,
+  { limit, skip }: { limit: number; skip: number },
+): Promise<{ results: any[]; total: number }> {
+  const n = Number.isFinite(limit) ? limit : 100;
+  const from = Number.isFinite(skip) && skip > 0 ? skip : 0;
+  const [results, total] = await Promise.all([
+    n > 0 ? db.find(cls, where, { order: `${order},objectId`, limit: n, skip: from }) : [],
+    db.count(cls, where),
+  ]);
+  return { results, total };
+}
+
 // ─── Filter Engine Avanzado ───────────────────────────────────────────────────
 // Operadores soportados: eq, neq, gt, gte, lt, lte, in, notIn, like, ilike,
 //                        is (null check), startsWith, endsWith

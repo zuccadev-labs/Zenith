@@ -110,9 +110,9 @@ export const PushTrait: AnyTraitDescriptor = createTraitDescriptor({
         }
       };
       if (data.channels?.length) {
-        for (const ch of data.channels) {
-          add(await db.find("_Installation", { ...(where ?? {}), channels: ch }));
-        }
+        // One query for all the channels: an installation in several comes once.
+        const inChannels = { channels: { $in: [...new Set(data.channels)] } };
+        add(await db.find("_Installation", where ? { $and: [where, inChannels] } : inChannels));
       } else if (where) {
         add(await db.find("_Installation", where));
       }

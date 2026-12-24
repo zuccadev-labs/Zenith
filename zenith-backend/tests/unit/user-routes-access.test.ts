@@ -29,6 +29,7 @@ function memDb() {
     rows,
     find: async (c: string, where: Doc = {}) =>
       structuredClone(t(c).filter((r) => match(r, where))),
+    count: async (c: string, where: Doc = {}) => t(c).filter((r) => match(r, where)).length,
     read: async (c: string, id: string) =>
       structuredClone(t(c).find((r) => r.objectId === id) ?? null),
     create: async (c: string, data: Doc) => {
