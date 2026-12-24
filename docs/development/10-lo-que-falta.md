@@ -15,8 +15,8 @@ la de las piezas, el 2026-12-24.
 La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
 y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto es lo que sigue faltando:
 
-- **CMS:** hay blog, foro, vistas y campos personalizados. Faltan tipos de contenido propios con borradores,
-  publicación programada e idiomas.
+- **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
+  texto y un enlace de vista previa para quien no tiene cuenta. Borrar un cliente no borra su contenido.
 - **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
 - **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
   y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.

@@ -114,6 +114,7 @@ export const BASE_ROLES: ReadonlyArray<
       "users:*",
       "devices:*",
       "apps:*",
+      "cms:*",
       "roles:read",
       "roles:manage",
     ],

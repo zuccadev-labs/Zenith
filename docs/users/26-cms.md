@@ -174,8 +174,8 @@ motivo queda en `scheduleError`.
 | `cms:types`   | Definir los tipos                                         |
 
 Van en los roles de `_Role` ([Seguridad](./05-seguridad.md#roles-y-permisos)). De los roles base, `superadmin` los
-tiene todos y `viewer` (`*:read`) ve también los borradores. `admin` no los trae: añádele `cms:*`, o crea un rol para
-tus editores, con la master key o como `superadmin`. Las API keys no llegan a las rutas de editores.
+tiene todos, `admin` trae `cms:*` y `viewer` (`*:read`) ve también los borradores. Un `admin` creado antes de la 0.5.0
+no cambia solo: añádele `cms:*` con la master key o como `superadmin`. Las API keys no llegan a las rutas de editores.
 
 ### Con clientes (`multiTenant`)
 
