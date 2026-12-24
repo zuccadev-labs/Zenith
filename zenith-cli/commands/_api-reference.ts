@@ -208,7 +208,6 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
     "Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.",
   ],
   ["Automation", "Automatizaciones", "Reglas IF-THEN, sus acciones, sus pruebas y su historial."],
-  ["Plugins", "Plugins", "Catálogo, instalación, configuración y estado de los plugins."],
   [
     "Agents",
     "Agentes ADK",

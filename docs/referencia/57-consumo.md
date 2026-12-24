@@ -3,7 +3,7 @@ title: "Consumo (API)"
 sidebar_label: "Consumo"
 description: "El consumo de un mes por cliente, micro-app, credencial y operación, y el CSV para facturar."
 tipo: referencia
-sidebar_position: 58
+sidebar_position: 57
 generado: zen generate docs
 ---
 

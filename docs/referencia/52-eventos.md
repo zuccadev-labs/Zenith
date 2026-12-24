@@ -3,7 +3,7 @@ title: "Eventos (API)"
 sidebar_label: "Eventos"
 description: "Emitir eventos de dominio y reproducir el registro de eventos."
 tipo: referencia
-sidebar_position: 53
+sidebar_position: 52
 generado: zen generate docs
 ---
 

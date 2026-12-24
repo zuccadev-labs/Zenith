@@ -3,7 +3,7 @@ title: "WebAssembly (API)"
 sidebar_label: "WebAssembly"
 description: "Desplegar módulos WASM e invocar sus funciones."
 tipo: referencia
-sidebar_position: 52
+sidebar_position: 51
 generado: zen generate docs
 ---
 

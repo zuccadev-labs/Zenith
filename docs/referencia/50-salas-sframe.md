@@ -3,7 +3,7 @@ title: "Salas SFrame (API)"
 sidebar_label: "Salas SFrame"
 description: "Salas con cifrado SFrame: crearlas, unirse y rotar sus claves."
 tipo: referencia
-sidebar_position: 51
+sidebar_position: 50
 generado: zen generate docs
 ---
 

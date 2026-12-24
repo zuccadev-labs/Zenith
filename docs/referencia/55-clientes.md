@@ -3,7 +3,7 @@ title: "Clientes (API)"
 sidebar_label: "Clientes"
 description: "Los clientes de un Zenith compartido, sus miembros, su OAuth y las API keys que administran ellos mismos."
 tipo: referencia
-sidebar_position: 56
+sidebar_position: 55
 generado: zen generate docs
 ---
 

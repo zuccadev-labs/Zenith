@@ -13,7 +13,8 @@ la de las piezas, el 2026-12-24.
 ## Prioridad alta
 
 La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
-y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto es lo que sigue faltando:
+y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Después salió `marketplace`, que solo
+apuntaba instalaciones: el market del ecosistema es syncbin. Esto es lo que sigue faltando:
 
 - **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
   texto y un enlace de vista previa para quien no tiene cuenta.
@@ -27,7 +28,6 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
   reiniciar.
 - **`web3`** no abre una sesión de Zenith: comprueba la firma y devuelve el usuario. engine-auth no tiene inicio de
   sesión con wallet. Guardar en IPFS tampoco está hecho.
-- **`marketplace`** solo apunta qué plugins están instalados: no los descarga, carga ni detiene.
 - **`automation`:** las reglas corren en el proceso que recibe el evento, sin reintentos. Con varias réplicas, un cambio
   en una regla tarda hasta 5 segundos en llegar a las demás.
 

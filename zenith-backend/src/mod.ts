@@ -293,11 +293,9 @@ export type {
   ZenCmsOptions,
   ZenCmsQuery,
 } from "./core/cloud-cms.ts";
-export { PluginMarketplaceTrait } from "./traits/marketplace/marketplace.trait.ts";
 export { FIELD_TYPES } from "./traits/metadata/metadata.trait.ts";
 export type { FieldType, MetaField, MetaObject } from "./traits/metadata/metadata.trait.ts";
 export type { ADKAgentDef, ADKSession, ADKTool } from "./traits/agents/adk.agents.trait.ts";
-export type { InstalledPlugin, PluginManifest } from "./traits/marketplace/marketplace.trait.ts";
 export { NotificationsTrait } from "./traits/notifications/notifications.trait.ts";
 export { FavoritesTagsTrait } from "./traits/favtags/favtags.trait.ts";
 export { WebhookManagerTrait } from "./traits/webhooks/webhook.manager.trait.ts";

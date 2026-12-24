@@ -3,7 +3,7 @@ title: "Facturación con Stripe (API)"
 sidebar_label: "Facturación con Stripe"
 description: "Clientes, suscripciones y el webhook de Stripe."
 tipo: referencia
-sidebar_position: 47
+sidebar_position: 46
 generado: zen generate docs
 ---
 

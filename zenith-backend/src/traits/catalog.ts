@@ -79,7 +79,6 @@ import { MetadataTrait } from "./metadata/metadata.trait.ts";
 import { BlogForumTrait } from "./blogforum/blogforum.trait.ts";
 import { CmsTrait } from "./cms/cms.trait.ts";
 import { ADKAgentsTrait } from "./agents/adk.agents.trait.ts";
-import { PluginMarketplaceTrait } from "./marketplace/marketplace.trait.ts";
 import { NotificationsTrait } from "./notifications/notifications.trait.ts";
 import { FavoritesTagsTrait } from "./favtags/favtags.trait.ts";
 import { WebhookManagerTrait } from "./webhooks/webhook.manager.trait.ts";
@@ -588,13 +587,6 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary: "Agentes de negocio (Google ADK)",
     traits: [ADKAgentsTrait],
-  },
-  {
-    id: "marketplace",
-    group: "platform",
-    default: true,
-    summary: "Registro de plugins instalados; no descarga ni carga código",
-    traits: [PluginMarketplaceTrait],
   },
   {
     id: "notifications",
