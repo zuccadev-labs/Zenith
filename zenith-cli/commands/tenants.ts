@@ -123,7 +123,7 @@ export async function run(argv: string[]): Promise<void> {
           `Se borraría el cliente ${id}: sus keys, miembros e invitaciones, y con fieldEncryption sus claves de ` +
             "datos (sus campos sensibles se leerían como null y el id no podría volver a usarse)." +
             (args["erase-data"]
-              ? " También todos sus objetos de las clases tenantScoped y su contenido del CMS."
+              ? " También todos sus objetos de las clases tenantScoped, sus archivos y su contenido del CMS."
               : " Sus objetos quedarían en la base; --erase-data los borra también."),
         );
         throw new Error("Es irreversible: repite el comando con --yes para hacerlo.");

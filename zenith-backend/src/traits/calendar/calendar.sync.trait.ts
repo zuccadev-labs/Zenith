@@ -39,6 +39,7 @@ import {
 import {
   defineTraitClasses,
   errRes,
+  findPage,
   jsonRes,
   now,
   parsePage,
@@ -47,6 +48,8 @@ import {
   queryParams,
   sortResults,
 } from "../../core/trait-utils.ts";
+
+const DAY_MS = 86_400_000;
 
 // ── Tipos públicos ─────────────────────────────────────────────────────────────
 
@@ -292,8 +295,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // The classes this trait keeps its data in: in /schemas, closed through /classes.
     defineTraitClasses(deps, "ZenithCalendarSync", CALENDAR_SCHEMA, {
-      CalendarEvent: ["channelId,startAt", "channelId,externalId", "targetId"],
-      CalendarSlot: ["channelId,isBooked"],
+      CalendarEvent: ["channelId,startAt", "channelId,endAt", "channelId,externalId", "targetId"],
+      CalendarSlot: ["channelId,isBooked,startAt"],
     });
     // Channels, events and slots written before the routes were open to users get the ACL of their owner.
     deps.traits["migrations"]?.register?.(calendarOwnerAclMigration);
@@ -307,22 +310,35 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
     async function matchAttendeesToCRM(
       attendeeEmails: string[],
       owner: Access | null,
-    ): Promise<Array<{ email: string; className: string; objectId: string }>> {
+    ): Promise<Map<string, { className: string; objectId: string }>> {
       const scope = (where: Record<string, any>) => owner ? readQuery(where, owner) : where;
-      const results: Array<{ email: string; className: string; objectId: string }> = [];
-      for (const email of attendeeEmails) {
-        const contacts = await db.find("Contact", scope({ email })).catch(() => []);
-        if (contacts[0]) {
-          results.push({ email, className: "Contact", objectId: contacts[0].objectId });
-          continue;
+      const found = new Map<string, { className: string; objectId: string }>();
+      const emails = [...new Set(attendeeEmails)];
+      for (let i = 0; i < emails.length; i += 500) {
+        // A contact wins over a lead with the same address.
+        for (const className of ["Contact", "Lead"]) {
+          const email = { $in: emails.slice(i, i + 500).filter((e) => !found.has(e)) };
+          if (!email.$in.length) continue;
+          for (const row of await db.find(className, scope({ email })).catch(() => [])) {
+            if (!found.has(row.email)) {
+              found.set(row.email, { className, objectId: row.objectId });
+            }
+          }
         }
-        const leads = await db.find("Lead", scope({ email })).catch(() => []);
-        if (leads[0]) results.push({ email, className: "Lead", objectId: leads[0].objectId });
       }
-      return results;
+      return found;
     }
 
     // ── Detección de conflictos ──────────────────────────────────────────────
+
+    /**
+     * Rows whose `field` is on the right side of `at`, give or take a day: what the database can decide from an
+     * index whatever way the date was written (UTC, with an offset, or a Date). The caller compares exactly.
+     */
+    const near = (field: string, op: "$gte" | "$lte", at: Date) => {
+      const edge = new Date(at.getTime() + (op === "$lte" ? DAY_MS : -DAY_MS));
+      return { $or: [{ [field]: { [op]: edge.toISOString() } }, { [field]: { [op]: edge } }] };
+    };
 
     async function detectConflicts(
       channelId: string,
@@ -330,13 +346,20 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       endAt: string,
       excludeId?: string,
     ) {
-      const existing = await db.find("CalendarEvent", { channelId, status: "confirmed" });
+      const [from, to] = [new Date(startAt), new Date(endAt)];
+      const [nStart, nEnd] = [from.getTime(), to.getTime()];
+      if (Number.isNaN(nStart) || Number.isNaN(nEnd)) {
+        throw ZenithErrors.validationFailed("startAt and endAt must be dates.");
+      }
+      const existing = await db.find("CalendarEvent", {
+        channelId,
+        status: "confirmed",
+        $and: [near("startAt", "$lte", to), near("endAt", "$gte", from)],
+      });
       return existing.filter((e: any) => {
         if (excludeId && e.objectId === excludeId) return false;
         const eStart = new Date(e.startAt).getTime();
         const eEnd = new Date(e.endAt).getTime();
-        const nStart = new Date(startAt).getTime();
-        const nEnd = new Date(endAt).getTime();
         return !(nEnd <= eStart || nStart >= eEnd); // solapamiento
       });
     }
@@ -403,17 +426,20 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       const owner = await ownerAccess(channel);
       let created = 0, updated = 0;
-      for (const ev of remote) {
-        if (!ev.externalId || !ev.startAt || !ev.endAt) continue;
-
-        // Match attendees → CRM records the channel's owner may read
-        const crmMatches = await matchAttendeesToCRM(
-          (ev.attendees ?? []).map((a: any) => a.email).filter(Boolean),
-          owner,
-        );
-        const primaryTarget = crmMatches[0];
-
-        const existing = await db.find("CalendarEvent", { channelId, externalId: ev.externalId });
+      const valid = remote.filter((ev: any) => ev.externalId && ev.startAt && ev.endAt);
+      const emailsOf = (ev: any): string[] =>
+        (ev.attendees ?? []).map((a: any) => a.email).filter(Boolean);
+      // Match attendees → CRM records the channel's owner may read
+      const crm = await matchAttendeesToCRM(valid.flatMap(emailsOf), owner);
+      const known = new Map<string, string>();
+      for (let i = 0; i < valid.length; i += 500) {
+        const externalId = { $in: valid.slice(i, i + 500).map((ev: any) => ev.externalId) };
+        for (const row of await db.find("CalendarEvent", { channelId, externalId })) {
+          if (!known.has(row.externalId)) known.set(row.externalId, row.objectId);
+        }
+      }
+      for (const ev of valid as any[]) {
+        const primaryTarget = emailsOf(ev).map((email) => crm.get(email)).find(Boolean);
         const payload = {
           channelId,
           externalId: ev.externalId,
@@ -434,11 +460,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           updatedAt: now(),
         };
 
-        if (existing[0]) {
-          await db.update("CalendarEvent", { objectId: existing[0].objectId }, payload);
+        const objectId = known.get(ev.externalId);
+        if (objectId) {
+          await db.update("CalendarEvent", { objectId }, payload);
           updated++;
         } else {
-          await db.create("CalendarEvent", { ...payload, createdAt: now() });
+          const row = await db.create("CalendarEvent", { ...payload, createdAt: now() });
+          known.set(ev.externalId, row.objectId);
           created++;
           if (events) events.emit("Calendar.eventCreated", payload);
         }
@@ -554,11 +582,24 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
           if (typeof q[k] === "string" && q[k]) where[k] = q[k];
         }
         const { limit, skip } = parsePage(q);
-        const all = await db.find("CalendarEvent", readQuery(where, a));
-        // Filtrar por rango de fechas si se especifica
-        let filtered = all;
-        if (q.from) filtered = filtered.filter((e: any) => new Date(e.endAt) >= new Date(q.from));
-        if (q.to) filtered = filtered.filter((e: any) => new Date(e.startAt) <= new Date(q.to));
+        if (!q.from && !q.to) {
+          return await findPage(db, "CalendarEvent", readQuery(where, a), "startAt", {
+            limit,
+            skip,
+          });
+        }
+        const from = q.from ? new Date(q.from) : null;
+        const to = q.to ? new Date(q.to) : null;
+        if ([from, to].some((d) => d && Number.isNaN(d.getTime()))) {
+          throw ZenithErrors.validationFailed("from and to must be dates.");
+        }
+        where.$and = [
+          ...(from ? [near("endAt", "$gte", from)] : []),
+          ...(to ? [near("startAt", "$lte", to)] : []),
+        ];
+        const filtered = (await db.find("CalendarEvent", readQuery(where, a))).filter((e: any) =>
+          (!from || new Date(e.endAt) >= from) && (!to || new Date(e.startAt) <= to)
+        );
         return {
           results: sortResults(filtered, "startAt").slice(skip, skip + limit),
           total: filtered.length,
@@ -639,8 +680,13 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
       // ── Booking Slots ──────────────────────────────────────────────────────
       async listSlots(channelId: string, ctx: any = { master: true }) {
         await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx), "r");
-        const slots = await db.find("CalendarSlot", { channelId, isBooked: false });
-        const future = slots.filter((s: any) => new Date(s.startAt) > new Date());
+        const at = new Date();
+        const slots = await db.find("CalendarSlot", {
+          channelId,
+          isBooked: false,
+          ...near("startAt", "$gte", at),
+        });
+        const future = slots.filter((s: any) => new Date(s.startAt) > at);
         return { results: sortResults(future, "startAt") };
       },
 
@@ -714,8 +760,10 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         ctx: any = { master: true },
       ): Promise<Response> {
         const a = await accessOf(db, ctx);
-        const evArr = await db.find("CalendarEvent", readQuery({ targetClassName, targetId }, a));
-        const confirmed = evArr.filter((e: any) => e.status !== "cancelled");
+        const confirmed = await db.find(
+          "CalendarEvent",
+          readQuery({ targetClassName, targetId, status: { $ne: "cancelled" } }, a),
+        );
         const ics = generateICS(confirmed, `${targetClassName} — ${targetId}`);
         return new Response(ics, {
           headers: {
@@ -729,8 +777,8 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       async icsForChannel(channelId: string, ctx: any = { master: true }): Promise<Response> {
         const channel = await recordFor(db, "CalendarChannel", channelId, await accessOf(db, ctx));
-        const evArr = await db.find("CalendarEvent", { channelId });
-        const ics = generateICS(evArr.filter((e: any) => e.status !== "cancelled"), channel.name);
+        const live = await db.find("CalendarEvent", { channelId, status: { $ne: "cancelled" } });
+        const ics = generateICS(live, channel.name);
         return new Response(ics, {
           headers: {
             "content-type": "text/calendar; charset=utf-8",

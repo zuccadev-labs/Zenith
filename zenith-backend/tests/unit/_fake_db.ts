@@ -1,7 +1,7 @@
 /**
  * In-memory db with the calls of the common `db` layer that the outbox, the queue, webhooks and hooks
  * use: find/findOne/read/create/update/updateIf/upsert/delete/count, with top-level filters: equality (a missing field
- * equals null, as in MongoDB), `$gte`, `$lte`, `$ne` and `$in`; `find` takes `order`, `skip` and `limit`. Shared by the unit tests.
+ * equals null, as in MongoDB), `$gt`, `$gte`, `$lte`, `$ne` and `$in`; `find` takes `order`, `skip` and `limit`. Shared by the unit tests.
  */
 export function fakeDb() {
   const rows: Record<string, Record<string, any>[]> = {};
@@ -14,6 +14,8 @@ export function fakeDb() {
         ? x !== undefined && x !== null && (x as any) >= w
         : o === "$lte"
         ? x !== undefined && x !== null && (x as any) <= w
+        : o === "$gt"
+        ? x !== undefined && x !== null && (x as any) > w
         : o === "$ne"
         ? !eq(x, w)
         : o === "$in"

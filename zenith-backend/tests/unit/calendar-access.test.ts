@@ -273,3 +273,38 @@ Deno.test("calendar: events a sync wrote with line breaks are escaped on output"
   assertEquals(ics.split("\r\n").filter((l) => l === "BEGIN:VEVENT").length, 1, ics);
   assertEquals(/\r\n(SUMMARY:INJECTED|X-EVIL)/.test(ics), false, ics);
 });
+
+Deno.test("calendar: ranges and conflicts compare instants, however the date was written", async () => {
+  const { call, api, db } = setup();
+  const ch = await channelOf(call, "u1");
+  const add = (title: string, startAt: unknown, endAt: unknown, status = "confirmed") =>
+    db.create("CalendarEvent", {
+      channelId: ch.objectId,
+      title,
+      startAt,
+      endAt,
+      status,
+      ACL: db.rows.CalendarChannel[0].ACL,
+    });
+  // The same hour three ways: UTC, fourteen hours ahead (already the next day there) and a Date.
+  await add("utc", "2026-12-24T10:00:00.000Z", "2026-12-24T11:00:00.000Z");
+  await add("ahead", "2026-12-25T00:00:00+14:00", "2026-12-25T01:00:00+14:00");
+  await add("date", new Date("2026-12-24T10:00:00Z"), new Date("2026-12-24T11:00:00Z"));
+  await add("long", "2026-12-01T00:00:00.000Z", "2026-12-31T00:00:00.000Z");
+  await add("after", "2026-12-24T11:00:00.000Z", "2026-12-24T12:00:00.000Z");
+  await add("old", "2020-01-01T10:00:00.000Z", "2020-01-01T11:00:00.000Z");
+  await add("off", "2026-12-24T10:00:00.000Z", "2026-12-24T11:00:00.000Z", "cancelled");
+  const titles = (rows: any[]) => rows.map((e) => e.title).sort();
+  const clash = await api.checkConflicts(
+    ch.objectId,
+    "2026-12-24T10:30:00Z",
+    "2026-12-24T11:00:00Z",
+  );
+  assertEquals(titles(clash.conflicts), ["ahead", "date", "long", "utc"]);
+  const range = "from=2026-12-24T10:15:00Z&to=2026-12-24T10:45:00Z&status=confirmed";
+  const list = await call(user("u1"), "GET", `/zen/calendar/events?${range}`);
+  assertEquals([titles(list.body.results), list.body.total], [["ahead", "date", "long", "utc"], 4]);
+  const page = await call(user("u1"), "GET", "/zen/calendar/events?limit=2&skip=1");
+  assertEquals([page.body.results.length, page.body.total], [2, 7]);
+  assertEquals((await call(user("u1"), "GET", "/zen/calendar/events?from=never")).status, 400);
+});

@@ -43,8 +43,21 @@
   During a rolling update, a replica that is still on 0.7 cannot read the new
   messages: update them all at once if you can.
 
+- **`metering`:** the month total a quota is checked against is read again once
+  a minute, so a customer spread over several replicas no longer gets the quota
+  of each one. The CSV is sent as it is read, a day at a time.
+- **`calendar`:** conflicts, date ranges, slots and pages are found by the
+  database instead of reading every event of the channel (615 ms to 12 ms for
+  conflicts in a channel with 30,000 events). A sync looks up its events and
+  attendees in groups, not one by one. `from` and `to` that are not dates answer
+  400.
+
 ### Fixed
 
+- **`metering`:** usage, quotas and the CSV read at most 100,000 counters of a
+  month and left out the rest, so a large month was billed short. All of them
+  count now; the database adds them up. If you invoiced from a month with more
+  than 100,000 lines in its CSV, ask for it again.
 - **`billing`:** Stripe does not promise the order of its events. An older
   `customer.subscription.*` event that arrived late overwrote the newer state,
   so a cancelled subscription could count as active again. Older events no
