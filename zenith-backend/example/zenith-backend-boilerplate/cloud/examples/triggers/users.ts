@@ -15,21 +15,24 @@ Zen.Cloud.afterSave("_User", async (request) => {
   if (!original) {
     const db = Zen.DB.getAdapter();
 
-    console.log(`[Zenith Cloud] Ejecutando afterSave para nuevo usuario: ${user.objectId || user._id}`);
+    console.log(
+      `[Zenith Cloud] Ejecutando afterSave para nuevo usuario: ${user.objectId || user._id}`,
+    );
 
     // Insertar un formulario de bienvenida automáticamente
     // usando la API completa de Parse-Server con Punteros correctos
     try {
       await db.insert("FormEntry", {
         title: "¡Bienvenido a Zenith Enterprise!",
-        description: "Este es un formulario generado automáticamente por el Trigger afterSave del backend al detectar tu primer registro.",
+        description:
+          "Este es un formulario generado automáticamente por el Trigger afterSave del backend al detectar tu primer registro.",
         owner: { __type: "Pointer", className: "_User", objectId: user.objectId || user._id },
         // Implementación estricta de seguridad ACL: Solo el dueño puede leer/escribir
         _rperm: [user.objectId || user._id],
         _wperm: [user.objectId || user._id],
         status: "welcome_generated",
         createdAt: new Date(),
-        updatedAt: new Date()
+        updatedAt: new Date(),
       });
     } catch (err) {
       console.error("[Zenith Cloud] Error en afterSave _User:", err);

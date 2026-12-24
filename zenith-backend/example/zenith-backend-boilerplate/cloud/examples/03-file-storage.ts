@@ -23,8 +23,7 @@ Zen.Cloud.beforeSaveFile(async (req) => {
   const size = req.fileSize || req.contentLength || 0;
 
   // Extensiones permitidas
-  const allowedExtensions =
-    Deno.env.get("ZENITH_ALLOWED_FILE_EXTENSIONS")?.split(",") ||
+  const allowedExtensions = Deno.env.get("ZENITH_ALLOWED_FILE_EXTENSIONS")?.split(",") ||
     [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".pdf", ".mp4", ".mov", ".mp3", ".wav"];
 
   const ext = name.substring(name.lastIndexOf(".")).toLowerCase();

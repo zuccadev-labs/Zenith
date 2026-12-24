@@ -15,29 +15,34 @@ Tipos de contenido, borradores, publicación, versiones y la lectura pública de
 Pieza opcional: estas rutas se montan con `features.cms: true` en `zen.config.ts`.
 :::
 
-| Operación                                                                                | Ruta                                                          | Acceso  |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
-| [Lista el contenido publicado de un cliente](#get-t-tenantid-cms-content-type)           | `GET /t/{tenantId}/cms/content/{type}`                        | Pública |
-| [Lee una entrada publicada de un cliente](#get-t-tenantid-cms-content-type-slug)         | `GET /t/{tenantId}/cms/content/{type}/{slug}`                 | Pública |
-| [Lista el contenido publicado de un tipo](#get-zen-cms-content-type)                     | `GET /zen/cms/content/{type}`                                 | Pública |
-| [Lee una entrada publicada por slug u objectId](#get-zen-cms-content-type-slug)          | `GET /zen/cms/content/{type}/{slug}`                          | Pública |
-| [Lista las entradas con su borrador](#get-zen-cms-entries)                               | `GET /zen/cms/entries`                                        | Usuario |
-| [Crea una entrada en borrador](#post-zen-cms-entries)                                    | `POST /zen/cms/entries`                                       | Usuario |
-| [Lee una entrada con su borrador](#get-zen-cms-entries-objectid)                         | `GET /zen/cms/entries/{objectId}`                             | Usuario |
-| [Cambia el borrador de una entrada](#put-zen-cms-entries-objectid)                       | `PUT /zen/cms/entries/{objectId}`                             | Usuario |
-| [Borra una entrada y sus versiones](#delete-zen-cms-entries-objectid)                    | `DELETE /zen/cms/entries/{objectId}`                          | Usuario |
-| [Vista previa del borrador](#get-zen-cms-entries-objectid-preview)                       | `GET /zen/cms/entries/{objectId}/preview`                     | Usuario |
-| [Publica el borrador de una entrada](#post-zen-cms-entries-objectid-publish)             | `POST /zen/cms/entries/{objectId}/publish`                    | Usuario |
-| [Programa la publicación o la retirada](#post-zen-cms-entries-objectid-schedule)         | `POST /zen/cms/entries/{objectId}/schedule`                   | Usuario |
-| [Retira una entrada publicada](#post-zen-cms-entries-objectid-unpublish)                 | `POST /zen/cms/entries/{objectId}/unpublish`                  | Usuario |
-| [Lista las versiones publicadas de una entrada](#get-zen-cms-entries-objectid-versions)  | `GET /zen/cms/entries/{objectId}/versions`                    | Usuario |
-| [Lee una versión de una entrada](#get-zen-cms-entries-objectid-versions-version)         | `GET /zen/cms/entries/{objectId}/versions/{version}`          | Usuario |
-| [Copia una versión al borrador](#post-zen-cms-entries-objectid-versions-version-restore) | `POST /zen/cms/entries/{objectId}/versions/{version}/restore` | Usuario |
-| [Lista los tipos de contenido](#get-zen-cms-types)                                       | `GET /zen/cms/types`                                          | Usuario |
-| [Crea un tipo de contenido](#post-zen-cms-types)                                         | `POST /zen/cms/types`                                         | Usuario |
-| [Lee un tipo de contenido](#get-zen-cms-types-type)                                      | `GET /zen/cms/types/{type}`                                   | Usuario |
-| [Sustituye la definición de un tipo de contenido](#put-zen-cms-types-type)               | `PUT /zen/cms/types/{type}`                                   | Usuario |
-| [Borra un tipo de contenido sin entradas](#delete-zen-cms-types-type)                    | `DELETE /zen/cms/types/{type}`                                | Usuario |
+| Operación                                                                                                | Ruta                                                          | Acceso  |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------- |
+| [Lista el contenido publicado de un cliente](#get-t-tenantid-cms-content-type)                           | `GET /t/{tenantId}/cms/content/{type}`                        | Pública |
+| [Lee una entrada publicada de un cliente](#get-t-tenantid-cms-content-type-slug)                         | `GET /t/{tenantId}/cms/content/{type}/{slug}`                 | Pública |
+| [Lista el contenido publicado de un tipo](#get-zen-cms-content-type)                                     | `GET /zen/cms/content/{type}`                                 | Pública |
+| [Lee una entrada publicada por slug u objectId](#get-zen-cms-content-type-slug)                          | `GET /zen/cms/content/{type}/{slug}`                          | Pública |
+| [Lista las entradas con su borrador](#get-zen-cms-entries)                                               | `GET /zen/cms/entries`                                        | Usuario |
+| [Crea una entrada en borrador](#post-zen-cms-entries)                                                    | `POST /zen/cms/entries`                                       | Usuario |
+| [Lee una entrada con su borrador](#get-zen-cms-entries-objectid)                                         | `GET /zen/cms/entries/{objectId}`                             | Usuario |
+| [Cambia el borrador de una entrada](#put-zen-cms-entries-objectid)                                       | `PUT /zen/cms/entries/{objectId}`                             | Usuario |
+| [Borra una entrada y sus versiones](#delete-zen-cms-entries-objectid)                                    | `DELETE /zen/cms/entries/{objectId}`                          | Usuario |
+| [Vista previa del borrador](#get-zen-cms-entries-objectid-preview)                                       | `GET /zen/cms/entries/{objectId}/preview`                     | Usuario |
+| [Crea un enlace de vista previa para quien no tiene cuenta](#post-zen-cms-entries-objectid-preview-link) | `POST /zen/cms/entries/{objectId}/preview-link`               | Usuario |
+| [Anula los enlaces de vista previa de una entrada](#delete-zen-cms-entries-objectid-preview-link)        | `DELETE /zen/cms/entries/{objectId}/preview-link`             | Usuario |
+| [Publica el borrador de una entrada](#post-zen-cms-entries-objectid-publish)                             | `POST /zen/cms/entries/{objectId}/publish`                    | Usuario |
+| [Programa la publicación o la retirada](#post-zen-cms-entries-objectid-schedule)                         | `POST /zen/cms/entries/{objectId}/schedule`                   | Usuario |
+| [Retira una entrada publicada](#post-zen-cms-entries-objectid-unpublish)                                 | `POST /zen/cms/entries/{objectId}/unpublish`                  | Usuario |
+| [Lista las versiones publicadas de una entrada](#get-zen-cms-entries-objectid-versions)                  | `GET /zen/cms/entries/{objectId}/versions`                    | Usuario |
+| [Lee una versión de una entrada](#get-zen-cms-entries-objectid-versions-version)                         | `GET /zen/cms/entries/{objectId}/versions/{version}`          | Usuario |
+| [Copia una versión al borrador](#post-zen-cms-entries-objectid-versions-version-restore)                 | `POST /zen/cms/entries/{objectId}/versions/{version}/restore` | Usuario |
+| [Lo que puede hacer quien llama en el CMS](#get-zen-cms-me)                                              | `GET /zen/cms/me`                                             | Usuario |
+| [Panel de edición](#get-zen-cms-panel)                                                                   | `GET /zen/cms/panel`                                          | Pública |
+| [Abre un enlace de vista previa](#get-zen-cms-preview-token)                                             | `GET /zen/cms/preview/{token}`                                | Pública |
+| [Lista los tipos de contenido](#get-zen-cms-types)                                                       | `GET /zen/cms/types`                                          | Usuario |
+| [Crea un tipo de contenido](#post-zen-cms-types)                                                         | `POST /zen/cms/types`                                         | Usuario |
+| [Lee un tipo de contenido](#get-zen-cms-types-type)                                                      | `GET /zen/cms/types/{type}`                                   | Usuario |
+| [Sustituye la definición de un tipo de contenido](#put-zen-cms-types-type)                               | `PUT /zen/cms/types/{type}`                                   | Usuario |
+| [Borra un tipo de contenido sin entradas](#delete-zen-cms-types-type)                                    | `DELETE /zen/cms/types/{type}`                                | Usuario |
 
 ## Lista el contenido publicado de un cliente {#get-t-tenantid-cms-content-type}
 
@@ -56,6 +61,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 | `locale`   | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
 | `include`  | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
 | `where`    | consulta | `string` | No        | Filtro JSON sobre campos públicos.                                    |
+| `q`        | consulta | `string` | No        | Palabras que debe tener la entrada, o su principio (8 como mucho).    |
 | `order`    | consulta | `string` | No        | Hasta 3 campos, con - para descendente; por defecto -publishedAt.     |
 | `limit`    | consulta | `string` | No        | De 1 a 100; por defecto 20.                                           |
 | `skip`     | consulta | `string` | No        | De 0 a 10 000.                                                        |
@@ -115,6 +121,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 | `locale`  | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
 | `include` | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
 | `where`   | consulta | `string` | No        | Filtro JSON sobre campos públicos.                                    |
+| `q`       | consulta | `string` | No        | Palabras que debe tener la entrada, o su principio (8 como mucho).    |
 | `order`   | consulta | `string` | No        | Hasta 3 campos, con - para descendente; por defecto -publishedAt.     |
 | `limit`   | consulta | `string` | No        | De 1 a 100; por defecto 20.                                           |
 | `skip`    | consulta | `string` | No        | De 0 a 10 000.                                                        |
@@ -167,13 +174,14 @@ Permiso cms:read. Solo las del cliente de la petición.
 
 **Parámetros**
 
-| Nombre   | En       | Tipo     | Requerido | Descripción                      |
-| -------- | -------- | -------- | --------- | -------------------------------- |
-| `type`   | consulta | `string` | No        | Solo las de este tipo.           |
-| `status` | consulta | `string` | No        | draft, published o scheduled.    |
-| `limit`  | consulta | `string` | No        | De 1 a 100; por defecto 20.      |
-| `skip`   | consulta | `string` | No        | De 0 a 10 000.                   |
-| `count`  | consulta | `string` | No        | 1 para recibir también el total. |
+| Nombre   | En       | Tipo     | Requerido | Descripción                                                 |
+| -------- | -------- | -------- | --------- | ----------------------------------------------------------- |
+| `type`   | consulta | `string` | No        | Solo las de este tipo.                                      |
+| `status` | consulta | `string` | No        | draft, published o scheduled.                               |
+| `q`      | consulta | `string` | No        | Palabras del borrador, o su principio, en cualquier idioma. |
+| `limit`  | consulta | `string` | No        | De 1 a 100; por defecto 20.                                 |
+| `skip`   | consulta | `string` | No        | De 0 a 10 000.                                              |
+| `count`  | consulta | `string` | No        | 1 para recibir también el total.                            |
 
 **Respuestas**
 
@@ -307,6 +315,58 @@ Permiso cms:read. Con la forma de la API pública, más los campos private y las
 
 ```bash
 curl "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/preview" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Crea un enlace de vista previa para quien no tiene cuenta {#post-zen-cms-entries-objectid-preview-link}
+
+`POST /zen/cms/entries/{objectId}/preview-link`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Cuerpo opcional: `{ expiresIn? }` en segundos, de 60 a 30 días (7 días por defecto). El enlace enseña el borrador tal como esté al abrirlo, sin los campos private.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+La especificación no describe el cuerpo.
+
+**Respuestas**
+
+- `201`: creado.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/preview-link" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Anula los enlaces de vista previa de una entrada {#delete-zen-cms-entries-objectid-preview-link}
+
+`DELETE /zen/cms/entries/{objectId}/preview-link`
+
+**Acceso:** usuario con sesión.
+
+Permiso cms:edit. Todos los creados hasta ahora dejan de abrir.
+
+**Parámetros**
+
+| Nombre     | En   | Tipo     | Requerido | Descripción            |
+| ---------- | ---- | -------- | --------- | ---------------------- |
+| `objectId` | ruta | `string` | Sí        | Ejemplo: `xWMyZ4YYGX`. |
+
+**Respuestas**
+
+- `204`: sin contenido.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl -X DELETE "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/preview-link" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
 ```
@@ -469,6 +529,69 @@ La especificación no describe el cuerpo.
 curl -X POST "http://localhost:1409/zen/cms/entries/xWMyZ4YYGX/versions/<version>/restore" \
   -H "X-Parse-Application-Id: miapp" \
   -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Lo que puede hacer quien llama en el CMS {#get-zen-cms-me}
+
+`GET /zen/cms/me`
+
+**Acceso:** usuario con sesión.
+
+read, edit, publish y types en el cliente de la petición, y places: el proyecto y los clientes donde puede leer borradores.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/me" \
+  -H "X-Parse-Application-Id: miapp" \
+  -H "X-Parse-Session-Token: $SESSION_TOKEN"
+```
+
+## Panel de edición {#get-zen-cms-panel}
+
+`GET /zen/cms/panel`
+
+**Acceso:** pública, sin credenciales.
+
+Una página: pide la sesión y usa estas mismas rutas. Sin cms.panel: true en la configuración, 404.
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/panel" \
+  -H "X-Parse-Application-Id: miapp"
+```
+
+## Abre un enlace de vista previa {#get-zen-cms-preview-token}
+
+`GET /zen/cms/preview/{token}`
+
+**Acceso:** pública, sin credenciales.
+
+El borrador con la forma de la API pública, sin campos private. Caducado, anulado o falso, 404.
+
+**Parámetros**
+
+| Nombre    | En       | Tipo     | Requerido | Descripción                                                           |
+| --------- | -------- | -------- | --------- | --------------------------------------------------------------------- |
+| `token`   | ruta     | `string` | Sí        |                                                                       |
+| `locale`  | consulta | `string` | No        | Idioma; si el tipo no lo tiene, su idioma base o el de por defecto.   |
+| `include` | consulta | `string` | No        | Referencias que se traen enteras, separadas por comas (5 como mucho). |
+
+**Respuestas**
+
+- `200`: correcto.
+- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+
+```bash
+curl "http://localhost:1409/zen/cms/preview/<token>" \
+  -H "X-Parse-Application-Id: miapp"
 ```
 
 ## Lista los tipos de contenido {#get-zen-cms-types}

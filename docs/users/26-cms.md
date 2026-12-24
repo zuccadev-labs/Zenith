@@ -1,5 +1,5 @@
 ---
-description: "Un CMS sin interfaz: tipos de contenido con campos validados, borradores y versión publicada, historial, publicación programada, idiomas, referencias y una API pública de lectura."
+description: "Un CMS con panel de edición y API: tipos de contenido con campos validados, borradores y versión publicada, historial, publicación programada, idiomas, referencias, búsqueda por palabras, enlaces de vista previa y una API pública de lectura."
 tipo: guia
 ---
 
@@ -9,7 +9,8 @@ Con la pieza `cms`. Defines un tipo de contenido (un artículo, una página, los
 escriben entradas en borrador y tu web lee por una API pública solo lo publicado. Cambiar el borrador de algo ya
 publicado no toca lo que ve el público hasta que se publica otra vez.
 
-Es un CMS sin interfaz: Zenith da la API, no un panel para editores. Viene apagada y necesita MongoDB.
+Tus editores pueden usar [el panel que trae](#el-panel-de-edición) o el que hagas tú con la API. Viene apagada y
+necesita MongoDB.
 
 ```ts
 createZenithApp({
@@ -116,11 +117,53 @@ retira al momento también de lo publicado.
   `draft`, `published` o `modified` (publicada, con cambios en el borrador).
 - `GET …/versions` lista las versiones publicadas. Se guardan las 50 últimas (`cms.maxVersions`, hasta 500).
 - `POST …/versions/:version/restore` copia una al borrador. No publica: eso es otra llamada.
-- `GET …/preview` devuelve el borrador con la forma de la API pública, para quien tenga `cms:read`. No hay enlaces de
-  vista previa para gente sin cuenta.
+- `GET …/preview` devuelve el borrador con la forma de la API pública, para quien tenga `cms:read`. Para quien no
+  tiene cuenta, crea un [enlace](#enseñar-un-borrador-a-quien-no-tiene-cuenta).
 
 El slug es único por tipo, idioma y cliente, también frente a borradores: si ya está cogido, la respuesta es 409 con
 el código 137.
+
+## El panel de edición
+
+```ts
+createZenithApp({
+  // …
+  features: { cms: true },
+  cms: { panel: true },
+});
+```
+
+Ábrelo en `/zen/cms/panel` (con varias apps en un servidor, `/zen/cms/panel?appId=myApp`) y entra con una cuenta que
+tenga `cms:read`. Cada uno ve los botones de lo que puede hacer.
+
+- **Hace:** buscar y editar entradas en todos los idiomas, subir archivos, publicar, retirar, programar, volver a una
+  versión y crear enlaces de vista previa. Con clientes, se elige de cuál es el contenido.
+- **No hace:** definir tipos (con la API o desde tu código) ni entrar con una passkey o con un proveedor. Con segundo
+  factor pide el código de la app de autenticación o uno de recuperación.
+- **Texto enriquecido:** guarda el JSON de Tiptap (ProseMirror), con párrafos, dos niveles de título, listas, citas,
+  negrita, cursiva y enlaces. Lo que escribió otro editor, o tiene algo más, se edita como JSON para no perder nada.
+- **Archivos:** el de un campo público de un tipo `public` queda abierto a cualquiera al subirlo.
+- **Dos personas a la vez:** si otra guardó antes, no se pisa nada: avisa y ofrece cargar lo último.
+
+Usa las mismas rutas que cualquier cliente, así que no abre nada que la API no abra ya. No carga nada de fuera y su
+política de contenido solo deja correr su propio script. La sesión dura lo que la pestaña.
+
+## Enseñar un borrador a quien no tiene cuenta
+
+```bash
+curl -X POST http://localhost:1409/zen/cms/entries/ID/preview-link \
+  -H "X-Parse-Application-Id: myApp" -H "X-Parse-Session-Token: r:…" \
+  -d '{"expiresIn": 86400}'
+```
+
+Responde `{ token, expiresAt, url }`. Quien tenga el enlace ve el borrador tal como esté al abrirlo, sin los campos
+`private`, y las referencias solo si están publicadas. Vale 7 días si no dices otra cosa, y 30 como mucho.
+
+`url` abre el JSON de `GET /zen/cms/preview/:token`, que admite `locale` e `include`. Para enseñarlo con el aspecto de
+tu web, di qué página lo pinta: `cms: { previewUrl: "https://www.example.com/vista-previa?token={token}" }`. Esa página
+pide el JSON con el token.
+
+`DELETE …/preview-link` anula todos los enlaces de esa entrada. Uno anulado, caducado o falso responde 404.
 
 ## Programar
 
@@ -150,6 +193,7 @@ motivo queda en `scheduleError`.
 | Parámetro       | Valor                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------ |
 | `locale`        | Un idioma del tipo. `en-GB` cae en `en`, y uno desconocido, en el de por defecto                 |
+| `q`             | Palabras que debe tener la entrada, 8 como mucho ([Buscar](#buscar-por-palabras))                |
 | `include`       | Hasta 5 referencias que se traen enteras, un solo nivel                                          |
 | `where`         | JSON con igualdad, `$ne`, `$in`, `$nin`, `$gt`, `$gte`, `$lt`, `$lte`, `$exists`, `$or` y `$and` |
 | `order`         | Hasta 3 campos, `-` para descendente. Por defecto `-publishedAt`                                 |
@@ -157,12 +201,24 @@ motivo queda en `scheduleError`.
 | `count=1`       | Añade el total                                                                                   |
 
 - Un campo sin traducir sale en el idioma por defecto, y se filtra por ese valor.
-- No se filtra por `Text`, `RichText`, `JSON`, `File` ni campos `private`. No hay expresiones regulares ni búsqueda de
-  texto.
+- No se filtra por `Text`, `RichText`, `JSON`, `File` ni campos `private`, ni con expresiones regulares.
 - Una referencia a una entrada sin publicar sale `null`, o falta de la lista.
 - El texto enriquecido es JSON: Zenith no genera HTML. Escápalo al pintarlo, porque lo escribió un usuario.
 - Un archivo de un campo público tiene que poder leerlo cualquiera (`"*"` en su ACL) para publicar la entrada. Su URL
   firmada caduca (una hora por defecto): no guardes la respuesta en una caché más tiempo que eso.
+
+### Buscar por palabras
+
+`GET /zen/cms/content/post?q=cancion oto` encuentra «Canción de otoño»: todas las palabras, enteras o su principio, en
+cualquier orden y sin mirar acentos ni mayúsculas. Busca en los campos `String`, `Text`, `RichText`, `Array`, `Email` y
+`URL` que no son `private`, en el idioma pedido. Se combina con `where` y `order`.
+
+- No ordena por parecido: salen por fecha de publicación, o por el `order` que pidas.
+- No corrige erratas ni junta «canción» con «canciones». Para eso está la [búsqueda](./10-piezas.md) con un motor
+  propio.
+- De cada entrada se guardan las 5000 primeras palabras distintas por idioma.
+- `GET /zen/cms/entries?q=` busca en los borradores, en todos los idiomas y también en los campos `private`.
+- Lo escrito antes de la 0.8.0 se prepara solo al arrancar; hasta que acaba, esas entradas no salen al buscar.
 
 ## Quién puede qué
 
@@ -237,7 +293,7 @@ una petición usa el cliente de esa petición y no puede nombrar otro; un job s�
 
 - 200 tipos, 100 campos por tipo, 12 idiomas, 100 referencias por campo y 256 KiB por entrada con todos sus idiomas.
 - Un usuario con sesión que no es miembro de un cliente recibe 403 en `/t/:tenantId/…`: lee esas rutas sin sesión.
-- Al borrar un cliente, su contenido se queda en la base.
+- Al borrar un cliente, su contenido se queda en la base salvo que lo borres con `--erase-data`.
 - Las entradas no son una clase de Parse: no se leen por `/classes`, GraphQL, la búsqueda ni LiveQuery, salvo con la
   master key en las tres primeras. Por eso no se usan los objetos personalizados de `metadata`, que sí lo son.
 - Añadir un idioma o un campo a un tipo recorre todas sus entradas dentro de la petición.
@@ -247,6 +303,7 @@ una petición usa el cliente de esa petición y no puede nombrar otro; un job s�
 - El rendimiento con muchas entradas: los campos que filtras no llevan índice propio en MongoDB, solo el tipo, el
   cliente y la fecha de publicación.
 - Los tipos con miles de entradas al cambiar su definición.
+- El panel con un lector de pantalla, y en Firefox y Safari: lo he probado en Chrome, en escritorio y a 390 px.
 - Un proceso que muere a mitad de una publicación: las pruebas lo imitan dejando el evento pendiente en la base.
 
 ## Relacionado

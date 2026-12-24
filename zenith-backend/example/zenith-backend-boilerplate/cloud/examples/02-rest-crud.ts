@@ -156,10 +156,16 @@ Zen.Cloud.define("crud:batch", async (req) => {
 
   const results: unknown[] = [];
 
-  for (const op of operations as Array<{ method: string; objectId?: string; data?: Record<string, unknown> }>) {
+  for (
+    const op of operations as Array<
+      { method: string; objectId?: string; data?: Record<string, unknown> }
+    >
+  ) {
     switch (op.method) {
       case "create":
-        results.push(await Zen.DB.insert(className as string, { ...op.data, _createdBy: req.user?.objectId }));
+        results.push(
+          await Zen.DB.insert(className as string, { ...op.data, _createdBy: req.user?.objectId }),
+        );
         break;
       case "update":
         if (op.objectId) {

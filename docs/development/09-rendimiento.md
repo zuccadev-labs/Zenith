@@ -5,19 +5,19 @@ tipo: guia
 
 # ¿Qué se ha medido del rendimiento?
 
-Un proceso de Zenith atiende unas **540 peticiones por segundo** en el equipo de la prueba, sin errores. A 100 por
-segundo responde en 9 ms (mediana) y 28 ms (percentil 95). Por encima del tope no falla: responde más despacio.
+Un proceso de Zenith atiende unas **590 peticiones por segundo** en el equipo de la prueba, sin errores. A 400 por
+segundo responde en 3 ms (mediana) y 11 ms (percentil 95). Por encima del tope no falla: responde más despacio.
 
 | Peticiones por segundo pedidas | Mediana | Percentil 95 | Errores |
 | ------------------------------ | ------- | ------------ | ------- |
-| 100                            | 9 ms    | 28 ms        | 0       |
-| 400                            | 69 ms   | 201 ms       | 0       |
-| 800 (por encima del tope)      | 823 ms  | 2,1 s        | 0       |
+| 100                            | 3 ms    | 10 ms        | 0       |
+| 400                            | 3 ms    | 11 ms        | 0       |
+| 800 (por encima del tope)      | 33 ms   | 2,3 s        | 0       |
 
-Medido el 2026-12-24 con la 0.5.1 y las piezas por defecto, un proceso de Deno 2.9.9 y MongoDB 8 en el mismo equipo
-(8 núcleos, 22 GB). El equipo estaba ocupado con otros trabajos (carga media de 14), así que en uno libre saldrá algo
-más. La mezcla es de un 40 % de lecturas de un objeto, un 30 % de consultas, un 20 % de altas y un 10 % de cambios.
+Medido el 2026-12-24 con la 0.8.0 y las piezas por defecto, un proceso de Deno y MongoDB en el mismo equipo (8
+núcleos, 22 GB), con una carga media de 7 a 10 por otros trabajos. La mezcla es de un 40 % de lecturas de un objeto, un 30 % de consultas, un 20 % de altas y un 10 % de cambios.
 
+La 0.5.1 dio unas 540, con el equipo más ocupado (carga media de 14), así que parte de la mejora puede ser del equipo.
 Con la 0.5.0 el tope eran unas 310: el 40 % de la CPU se iba en buscar la ruta de cada petición entre todas las
 montadas. La 0.5.1 las busca con un índice.
 
@@ -38,7 +38,18 @@ MongoDB 8, antes y después:
 La cola da una vuelta por segundo en cada réplica, y esa lectura gastaba además 900 MB de memoria. Los espacios de
 trabajo se consultan en cada petición de CRM, correo y calendario.
 
-No he repetido la prueba de peticiones por segundo con la 0.6.0.
+## Lo que cambió en la 0.8.0
+
+El calendario y el consumo por cliente leían los datos para sumarlos o compararlos en Zenith. Ahora lo hace MongoDB:
+
+| Operación                                       | 0.7.0   | 0.8.0  |
+| ----------------------------------------------- | ------- | ------ |
+| Consumo de un mes con 120 000 contadores        | 2236 ms | 665 ms |
+| Conflictos de un evento, en un canal con 30 000 | 615 ms  | 12 ms  |
+| Eventos de un día, en ese canal                 | 397 ms  | 10 ms  |
+| Página de eventos, en ese canal                 | 422 ms  | 78 ms  |
+
+La 0.7.0, además, sumaba mal ese mes: leía solo los 100 000 primeros contadores.
 
 ## Repetir la medida
 

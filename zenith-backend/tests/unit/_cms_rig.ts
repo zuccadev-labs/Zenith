@@ -108,7 +108,7 @@ export async function rig(db: any = cmsDb(), config: Doc = {}) {
     const text = await res.text();
     return { status: res.status, text, body: text ? JSON.parse(text) : null };
   };
-  return { db, traits, call, heard, cms: traits.cms };
+  return { db, traits, call, dispatch, heard, cms: traits.cms };
 }
 
 export const as = (id: string, ...roles: string[]) => ({ auth: { userId: id, roles } });

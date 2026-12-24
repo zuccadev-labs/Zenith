@@ -22,7 +22,7 @@ function defineSecureCRUD(className: string, resourceName: string) {
       _rperm: [ownerId], // Solo el dueño puede leer
       _wperm: [ownerId], // Solo el dueño puede modificar
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
     });
     return result;
   });
@@ -35,7 +35,7 @@ function defineSecureCRUD(className: string, resourceName: string) {
     const db = Zen.DB.getAdapter();
     // Enforce ownership securely at the Cloud level
     const results = await db.find(className, {
-      where: { "owner.objectId": user.objectId || user._id }
+      where: { "owner.objectId": user.objectId || user._id },
     });
     return results;
   });
@@ -53,7 +53,10 @@ function defineSecureCRUD(className: string, resourceName: string) {
       throw new Error("Record not found or access denied.");
     }
 
-    const result = await db.update(className, { _id: objectId }, { ...updates, updatedAt: new Date() });
+    const result = await db.update(className, { _id: objectId }, {
+      ...updates,
+      updatedAt: new Date(),
+    });
     return result;
   });
 
