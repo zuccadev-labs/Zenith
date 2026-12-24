@@ -15,6 +15,11 @@ export interface Crud {
   findOne(collection: string, query: { where?: Where }): Promise<Doc | null>;
   insert(collection: string, data: Doc): Promise<Doc>;
   update(collection: string, objectId: string, data: Doc): Promise<Doc>;
+  /**
+   * `update` that answers the whole object as stored, in one round trip (`null` when there is none). An adapter that
+   * wraps another one must wrap this too, or leave it out: never pass it through.
+   */
+  updateAndRead?(collection: string, objectId: string, data: Doc): Promise<Doc | null>;
   updateIf?(
     collection: string,
     objectId: string,
@@ -104,6 +109,10 @@ export function createDb(crud: () => Crud) {
     insert: (cls: string, data: Doc) => c().insert(cls, data),
     update: async (cls: string, filter: Where | string, data: Doc) => {
       const targets = typeof filter === "string" ? [filter] : await ids(cls, filter);
+      const x = c();
+      if (targets.length === 1 && x.updateAndRead) {
+        return await x.updateAndRead(cls, targets[0], data);
+      }
       for (const id of targets) await c().update(cls, id, data);
       return targets.length ? await c().findOne(cls, { where: { objectId: targets[0] } }) : null;
     },

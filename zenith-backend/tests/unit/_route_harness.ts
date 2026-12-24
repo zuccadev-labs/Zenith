@@ -93,7 +93,9 @@ export function memDb() {
       if (r) {
         for (const [k, v] of Object.entries(structuredClone(data))) {
           if (v && typeof v === "object" && (v as Doc).__op === "Delete") delete r[k];
-          else r[k] = v;
+          else if (v && typeof v === "object" && (v as Doc).__op === "Increment") {
+            r[k] = (r[k] ?? 0) + (v as Doc).amount;
+          } else r[k] = v;
         }
       }
       return structuredClone(r ?? null);
