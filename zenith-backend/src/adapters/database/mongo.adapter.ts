@@ -24,7 +24,7 @@ import {
   toStored,
   toStoredDoc,
 } from "./mongo-values.ts";
-import { type RelationWrite, relationWrite } from "./parse-values.ts";
+import { orderFields, type RelationWrite, relationWrite } from "./parse-values.ts";
 
 /** What the MongoDB adapter adds to DatabaseAdapter: counts, indexes, class drops, aggregates, migration 002. */
 export interface MongoExtras {
@@ -181,12 +181,9 @@ export function createMongoAdapter(
 
   const sortOf = (order?: string) => {
     if (!order) return undefined;
-    const sortObj: Record<string, 1 | -1> = {};
-    for (const f of order.split(",")) {
-      const name = f.replace(/^-/, "");
-      sortObj[name === "objectId" ? "_id" : name] = f.startsWith("-") ? -1 : 1;
-    }
-    return sortObj;
+    return Object.fromEntries(
+      orderFields(order).map(([name, dir]) => [name === "objectId" ? "_id" : name, dir]),
+    ) as Record<string, 1 | -1>;
   };
 
   /** Runs `fn`; a `$nearSphere` without its `2dsphere` index creates the index and runs once more (Parse Server). */

@@ -179,6 +179,13 @@ const page3 = await new ZenithQuery("Todo").ascending("createdAt").skip(40).limi
 Un `limit` que no es un entero no negativo responde 400 con el código 117. Para recorrer muchos objetos,
 `query.each(callback)` pide páginas de 100 hasta acabar.
 
+:::note[Con ScyllaDB]
+
+ScyllaDB no ordena ni salta objetos: Zenith lee todos los que cumplen `where` y los ordena él, igual que MongoDB. Una
+consulta con `order` o `skip` que leería más de 10 000 objetos responde 102: añade condiciones que la estrechen.
+
+:::
+
 ## Elegir los campos
 
 `keys` (en el SDK, `select`) devuelve solo los campos que pides, más `objectId`, `createdAt` y `updatedAt`:

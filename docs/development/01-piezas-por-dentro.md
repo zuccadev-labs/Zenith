@@ -124,8 +124,13 @@ cliente conectado a ese keyspace. Lo que hay que saber:
   `$polygon` o `$centerSphere`. Sin índice geográfico, la base filtra por la franja de latitudes que la condición
   permite (las tuplas se comparan por la latitud primero) y Zenith comprueba la condición exacta con la distancia
   sobre la esfera (6371 km de radio) y ordena por distancia. Una consulta que leería más de 10 000 filas
-  (`MAX_GEO_SCAN`) responde 102. Diferencias con MongoDB: `$box` es un rango de latitudes y longitudes y `$polygon`
+  (`MAX_SCAN`) responde 102. Diferencias con MongoDB: `$box` es un rango de latitudes y longitudes y `$polygon`
   se comprueba sobre el plano de las coordenadas, no con arcos sobre la esfera.
+- **`order` y `skip`:** CQL solo ordena por columnas de agrupación y no sabe saltar filas. El adaptador lee todos los
+  objetos que cumplen el filtro, los ordena como MongoDB (`compareByOrder`: sin valor primero, fechas por su hora,
+  mayúsculas antes que minúsculas) y corta la página; los empates van por `objectId`. Si tendría que leer más de
+  10 000 filas (`MAX_SCAN`) responde 102 en vez de devolver una página de una parte. Sin `order` ni `skip` no hay
+  tope: la base aplica el `limit`.
 - **`updateIf`** usa transacciones ligeras: `UPDATE … WHERE id = ? IF <condiciones>`, y solo se da por hecho si
   Scylla responde `[applied] = true`. CQL no sabe sumar a una columna normal, así que un `Increment` lee el valor,
   añade `IF columna = <lo leído>` y, si solo falló eso porque otra escritura se adelantó, vuelve a leer y lo
@@ -137,12 +142,16 @@ cliente conectado a ese keyspace. Lo que hay que saber:
 Lo he probado con un cliente de Cassandra simulado que comprueba cada sentencia CQL
 (`tests/unit/scylla-adapter.test.ts`) y contra un nodo de ScyllaDB en Docker (`tests/integration/scylla-adapter.test.ts`,
 con `ZENITH_TEST_SCYLLA=host:puerto`): fechas, GeoPoints y las cinco consultas geográficas, relaciones escritas como
-las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo` y `updateIf` con `Increment`.
+las escribe el CRUD y con `AddRelation`/`RemoveRelation`, `$relatedTo` y `updateIf` con `Increment`. El orden lo
+compara con el de un MongoDB real `tests/integration/scylla-order-parity-mongo.test.ts`, con las filas servidas por el
+cliente simulado.
 
 ### Lo que no he comprobado
 
 - Un clúster de ScyllaDB: solo un nodo, y en la CI no hay ScyllaDB. Tampoco cómo se comportan las transacciones
   ligeras de `updateIf` con mucha contención entre réplicas.
+- `order`, `skip` y la lectura de resultados de más de una página (5000 filas) contra un nodo real: solo con el
+  cliente simulado.
 - El CRUD entero sobre ScyllaDB: sus filtros de ACL usan `$or` y la búsqueda de roles campos con punto
   (`users.objectId`), que el adaptador no traduce a CQL; la prueba contra el nodo llama al adaptador como lo llama
   el CRUD, no por `/classes`.

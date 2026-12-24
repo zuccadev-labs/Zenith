@@ -232,3 +232,102 @@ export function relationWrite(key: string, val: unknown): RelationWrite | null {
   }
   return change;
 }
+
+/** The fields of a Parse `order` (`"-score,name"`), in order, with 1 (ascending) or -1 (a leading `-`). */
+export function orderFields(order?: string): Array<[string, 1 | -1]> {
+  const fields = new Map<string, 1 | -1>();
+  for (const f of order ? order.split(",") : []) {
+    fields.set(f.replace(/^-/, ""), f.startsWith("-") ? -1 : 1);
+  }
+  return [...fields];
+}
+
+/** What an empty array sorts by: below null, as in MongoDB. */
+const EMPTY = Symbol("empty array");
+
+/** MongoDB's order between types: empty array, null or missing, number, string, object, array, boolean, date. */
+function typeRank(v: unknown): number {
+  if (v === EMPTY) return 0;
+  if (v === undefined || v === null) return 1;
+  if (typeof v === "number" || typeof v === "bigint") return 2;
+  if (typeof v === "string") return 3;
+  if (Array.isArray(v)) return 5;
+  if (typeof v === "boolean") return 7;
+  if (v instanceof Date) return 8;
+  return 4;
+}
+
+/** Strings by code point, as MongoDB compares their UTF-8 bytes (`<` compares UTF-16 units). */
+function compareStrings(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    let [x, y] = [a.charCodeAt(i), b.charCodeAt(i)];
+    if (x === y) continue;
+    // Surrogates (code points past U+FFFF) go after the units U+E000 to U+FFFF.
+    if (x >= 0xd800 && y >= 0xd800) {
+      x += x >= 0xe000 ? -0x800 : 0x2000;
+      y += y >= 0xe000 ? -0x800 : 0x2000;
+    }
+    return x - y;
+  }
+  return a.length - b.length;
+}
+
+/** Two values in MongoDB's (BSON) comparison order. */
+function compareValues(a: unknown, b: unknown): number {
+  const rank = typeRank(a);
+  const other = typeRank(b);
+  if (rank !== other) return rank - other;
+  switch (rank) {
+    case 0:
+    case 1:
+      return 0;
+    case 2: {
+      const [x, y] = [a as number, b as number];
+      if (x < y) return -1;
+      if (x > y) return 1;
+      return Number(Number.isNaN(y)) - Number(Number.isNaN(x)); // NaN is below every number
+    }
+    case 3:
+      return compareStrings(a as string, b as string);
+    case 7:
+      return Number(a) - Number(b);
+    case 8:
+      return (a as Date).getTime() - (b as Date).getTime();
+  }
+  // Objects and nested arrays: field by field (type, name, value), then the shorter one first.
+  const [x, y] = [Object.entries(a as Doc), Object.entries(b as Doc)];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = typeRank(x[i][1]) - typeRank(y[i][1]) || compareStrings(x[i][0], y[i][0]) ||
+      compareValues(x[i][1], y[i][1]);
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
+/** The values a field (`a`, `a.b`) sorts by: an array sorts by its elements. */
+function sortValues(v: unknown, path: string[]): unknown[] {
+  if (!path.length) return !Array.isArray(v) ? [v] : v.length ? v : [EMPTY];
+  if (Array.isArray(v) && v.length) {
+    return v.flatMap((x) => isPlain(x) ? sortValues(x, path) : [undefined]);
+  }
+  return isPlain(v) ? sortValues(v[path[0]], path.slice(1)) : [undefined];
+}
+
+/**
+ * Compares two objects by the fields of an `order` (orderFields) as MongoDB sorts them: a missing or null field goes
+ * before any value (after it with `-`), values of different types by type, dates by time, strings by code point (case
+ * matters), and an array by its lowest element (its highest with `-`; an empty one below null).
+ */
+export function compareByOrder(fields: Array<[string, 1 | -1]>): (a: Doc, b: Doc) => number {
+  const keys = fields.map(([name, dir]) => ({ path: name.split("."), dir }));
+  const keyOf = (o: Doc, { path, dir }: { path: string[]; dir: 1 | -1 }) =>
+    sortValues(o, path).reduce((best, v) => compareValues(v, best) * dir < 0 ? v : best);
+  return (a, b) => {
+    for (const k of keys) {
+      const d = compareValues(keyOf(a, k), keyOf(b, k));
+      if (d) return d * k.dir;
+    }
+    return 0;
+  };
+}

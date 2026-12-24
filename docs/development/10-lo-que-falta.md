@@ -22,8 +22,6 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 - **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
 - **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
   y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.
-- **Orden en ScyllaDB:** el adaptador no aplica `order`. Una consulta ordenada con límite puede devolver otros
-  objetos sin avisar.
 - **`edge`:** ejecuta los módulos WebAssembly en el proceso del servidor, no limita su memoria y los pierde al
   reiniciar.
 - **Pruebas propias** para `marketplace`, `automation` y `web3`, que tienen pocas o ninguna.

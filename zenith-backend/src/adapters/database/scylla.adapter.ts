@@ -13,8 +13,11 @@
  *   columns. The adapter creates it, with an index on each column, the first time it is used.
  *
  * Geo queries (`$nearSphere`, `$within`, `$geoWithin`) have no index here: the database narrows the rows to the band
- * of latitudes the condition allows, and the adapter checks the exact condition and sorts by distance. A geo query
- * that would read more than {@link MAX_GEO_SCAN} rows is refused with 102.
+ * of latitudes the condition allows, and the adapter checks the exact condition and sorts by distance.
+ *
+ * `order` and `skip`: CQL sorts only by clustering columns and has no offset, so the adapter reads every match, sorts
+ * as MongoDB does (compareByOrder) and cuts the page. A geo, ordered or skipped query that would read more than
+ * {@link MAX_SCAN} rows is refused with 102: it never answers a page of a part of the matches.
  */
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { DatabaseAdapter, ZenithObject, ZenithQuery } from "../../core/types.ts";
@@ -22,6 +25,7 @@ import { ZenithErrors } from "../../core/errors.ts";
 import cassandra from "cassandra-driver";
 import type { Client } from "cassandra-driver";
 import {
+  compareByOrder,
   type GeoCondition,
   geoCondition,
   GeoQueryError,
@@ -30,6 +34,7 @@ import {
   isoDate,
   isParseDate,
   isPlain,
+  orderFields,
   type RelationWrite,
   relationWrite,
   TIMESTAMPS,
@@ -68,8 +73,8 @@ export function scyllaTable(collection: string): string {
 /** Zenith's `objectId` is the table's `id` primary key column. */
 const column = (key: string) => (key === "objectId" ? "id" : quoted(key));
 
-/** Rows a geo query may read before its exact check: past this, it is refused (102) and has to be narrowed. */
-export const MAX_GEO_SCAN = 10_000;
+/** Rows a geo, ordered or skipped query may read: past this, it is refused (102) and has to be narrowed. */
+export const MAX_SCAN = 10_000;
 
 /** A value as CQL takes it: dates as `Date` (a `timestamp` column), GeoPoints as `(latitude, longitude)` tuples. */
 function toCql(key: string, v: unknown): unknown {
@@ -202,6 +207,16 @@ function toObject(row: Record<string, unknown>): ZenithObject {
   return out as ZenithObject;
 }
 
+/** The refusal (102) of a query that would have to read more than MAX_SCAN rows to answer right. */
+const tooMany = (what: "geo" | "order" | "skip") =>
+  ZenithErrors.invalidQuery(
+    what === "geo"
+      ? `The geo query reads more than ${MAX_SCAN} objects; add a maximum distance or other conditions.`
+      : `ScyllaDB has no ${
+        what === "order" ? "order" : "skip"
+      } of its own: this query would read more than ${MAX_SCAN} objects; add conditions that narrow it.`,
+  );
+
 /** The geo conditions of a `where`, taken out of it: the database runs the rest. */
 function splitGeo(where: Record<string, unknown>) {
   const rest: Record<string, unknown> = {};
@@ -242,11 +257,20 @@ const CAS_ATTEMPTS = 5;
  * @returns DatabaseAdapter — standard CRUD interface consumed by the Zenith pipeline
  */
 export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
-  const run = async (cql: string, params: unknown[]) =>
-    (await client.execute(cql, params as never[], { prepare: true })).rows as unknown as Record<
-      string,
-      unknown
-    >[];
+  /** Runs a statement. The driver answers one page (5000 rows by default) per call: every page is read. */
+  const run = async (cql: string, params: unknown[]) => {
+    const rows: Record<string, unknown>[] = [];
+    let pageState: string | undefined;
+    do {
+      const page = await client.execute(cql, params as never[], {
+        prepare: true,
+        ...(pageState ? { pageState } : {}),
+      });
+      for (const row of page.rows) rows.push(row as unknown as Record<string, unknown>);
+      pageState = page.pageState || undefined;
+    } while (pageState);
+    return rows;
+  };
 
   /** Join tables this adapter has created (or found), by collection. */
   const joins = new Map<string, Promise<void>>();
@@ -314,35 +338,49 @@ export function createScyllaAdapter(client: CqlClient): DatabaseAdapter {
       clause.push(`${column(key)} >= ?`, `${column(key)} <= ?`);
       params.push(new Tuple(g.lat[0], -180), new Tuple(g.lat[1], 180));
     }
-    const n = limit ?? query.limit;
-    const cqlLimit = geo.length ? MAX_GEO_SCAN + 1 : n;
+    const wanted = limit ?? query.limit;
+    const n = wanted ? Math.max(1, Math.floor(wanted)) : 0;
+    const skip = Math.max(0, Math.floor(query.skip ?? 0));
+    const order = orderFields(query.order);
+    // One object at most: nothing to sort. Without `order`, the rows come in the table's own (token) order, which
+    // does not change between pages, so skip + limit rows are enough.
+    const sorts = order.length > 0 && !onlyKey;
+    const scans = geo.length > 0 || sorts;
+    if (!scans && skip > 0 && skip + n > MAX_SCAN) throw tooMany("skip");
+    const cqlLimit = scans || (skip > 0 && !n) ? MAX_SCAN + 1 : skip + n;
     const cql = `SELECT * FROM ${table}${clause.length ? ` WHERE ${clause.join(" AND ")}` : ""}${
-      cqlLimit ? ` LIMIT ${Math.max(1, Math.floor(cqlLimit))}` : ""
+      cqlLimit ? ` LIMIT ${cqlLimit}` : ""
     }${clause.length && !onlyKey ? " ALLOW FILTERING" : ""}`;
-    const rows = (await run(cql, params)).map(toObject);
-    if (!geo.length) return rows;
-    if (rows.length > MAX_GEO_SCAN) {
-      throw ZenithErrors.invalidQuery(
-        `The geo query reads more than ${MAX_GEO_SCAN} objects; add a maximum distance or other conditions.`,
+    let rows = (await run(cql, params)).map(toObject);
+    if ((scans || skip > 0) && rows.length > MAX_SCAN) {
+      throw tooMany(geo.length ? "geo" : sorts ? "order" : "skip");
+    }
+    if (geo.length) {
+      const at = (row: ZenithObject, key: string): [number, number] | null => {
+        const p = row[key];
+        return isGeoPoint(p) ? [p.longitude, p.latitude] : null;
+      };
+      rows = rows.filter((row) =>
+        geo.every(([key, g]) => {
+          const p = at(row, key);
+          return p !== null && g.test(p);
+        })
       );
+      const near = geo.find(([, g]) => g.distance);
+      if (near && !sorts) {
+        const [key, g] = near;
+        const d = new Map(rows.map((row) => [row, g.distance!(at(row, key)!)]));
+        rows.sort((a, b) => d.get(a)! - d.get(b)!);
+      }
     }
-    const at = (row: ZenithObject, key: string): [number, number] | null => {
-      const p = row[key];
-      return isGeoPoint(p) ? [p.longitude, p.latitude] : null;
-    };
-    const matches = rows.filter((row) =>
-      geo.every(([key, g]) => {
-        const p = at(row, key);
-        return p !== null && g.test(p);
-      })
-    );
-    const near = geo.find(([, g]) => g.distance);
-    if (near) {
-      const [key, g] = near;
-      const d = new Map(matches.map((row) => [row, g.distance!(at(row, key)!)]));
-      matches.sort((a, b) => d.get(a)! - d.get(b)!);
+    if (sorts) {
+      // Ties go by objectId, so the pages of one query never repeat or lose an object.
+      const by = compareByOrder(
+        order.some(([f]) => f === "objectId") ? order : [...order, ["objectId", 1]],
+      );
+      rows.sort(by);
     }
-    return n ? matches.slice(0, Math.max(1, Math.floor(n))) : matches;
+    return n ? rows.slice(skip, skip + n) : skip ? rows.slice(skip) : rows;
   };
 
   return {
