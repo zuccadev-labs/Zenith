@@ -3,7 +3,7 @@ title: "Segmentos y RGPD (API)"
 sidebar_label: "Segmentos y RGPD"
 description: "Segmentos de usuarios, exportación de los datos de un usuario y derecho al olvido."
 tipo: referencia
-sidebar_position: 48
+sidebar_position: 47
 generado: zen generate docs
 ---
 

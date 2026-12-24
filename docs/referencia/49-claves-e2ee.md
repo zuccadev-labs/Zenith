@@ -3,7 +3,7 @@ title: "Claves E2EE (API)"
 sidebar_label: "Claves E2EE"
 description: "Claves públicas por dispositivo para el cifrado de extremo a extremo."
 tipo: referencia
-sidebar_position: 50
+sidebar_position: 49
 generado: zen generate docs
 ---
 

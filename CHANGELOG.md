@@ -6,6 +6,18 @@
 
 ---
 
+## [Unreleased]
+
+### Removed
+
+- **`marketplace`** and its routes `/zen/plugins/*` (master only): it wrote down
+  which plugins were "installed" and never downloaded, loaded or stopped any.
+  Plugins still load at boot from `pluginsPath` or the compiled binary. The
+  exports `PluginMarketplaceTrait`, `PluginManifest` and `InstalledPlugin` and
+  the `pluginRegistry` capability go with it. A project that turns it on still
+  boots, with a warning. The `_InstalledPlugin` collection, if there is one, is
+  left as it is.
+
 ## [0.6.0] — 2026-12-24
 
 Also `zen` 0.7.0 (new projects depend on the engine `^0.6.0`).

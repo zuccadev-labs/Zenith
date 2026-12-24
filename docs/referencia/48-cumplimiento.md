@@ -3,7 +3,7 @@ title: "Cumplimiento (API)"
 sidebar_label: "Cumplimiento"
 description: "Registro de auditoría y campos con datos personales."
 tipo: referencia
-sidebar_position: 49
+sidebar_position: 48
 generado: zen generate docs
 ---
 
