@@ -166,6 +166,7 @@ La carga con k6 y la prueba del chart en un clúster con kind están en
 
 ```bash
 docker build -t zenith-backend:local zenith-backend/
+tools/image-smoke.sh zenith-backend:local   # la arranca como el chart; el CI hace lo mismo
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
   --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 zenith-backend:local
 docker run -d --rm --name zenith-it-scylla -p 127.0.0.1:29042:9042 --memory 3g scylladb/scylla:2026.4.0 \

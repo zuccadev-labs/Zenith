@@ -300,6 +300,11 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: docker build -t "zenith-backend:$SHA" zenith-backend/
+      - name: Boot it as the Helm chart does
+        env:
+          SHA: ${{ github.sha }}
+          MONGO_IMAGE: mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+        run: tools/image-smoke.sh "zenith-backend:$SHA"
       - name: Trivy (CRITICAL/HIGH with a fix available)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

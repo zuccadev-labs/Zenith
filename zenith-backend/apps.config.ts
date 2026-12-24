@@ -86,7 +86,8 @@ export const apps: ZenithAppDefinition[] = [
 
       // App 1: B2C E-Commerce & SaaS
       features: {
-        saas: true,
+        // Billing needs Stripe's keys and in production the engine does not boot without them: on only when there is one.
+        saas: Boolean(Deno.env.get("STRIPE_API_KEY") || Deno.env.get("STRIPE_WEBHOOK_SECRET")),
         ecommerce: true,
         ai: true,
         gdpr: true,

@@ -20,7 +20,8 @@ Also `zen` 0.6.1.
   the customer's CMS content. Without it, the answer says what stays
   (`remaining`).
 - `shutdownOnSignal`: an orderly stop for a server of your own.
-- `tools/kind-test/run.sh`: the Helm chart on kind, under traffic.
+- `tools/kind-test/run.sh`: the Helm chart on kind, under traffic. The CI now
+  boots the image it builds (`tools/image-smoke.sh`).
 
 ### Changed
 
@@ -30,7 +31,10 @@ Also `zen` 0.6.1.
 ### Fixed
 
 - The Docker image did not boot with a read-only filesystem, as the Helm chart
-  runs it: the cells piece created its folder outside `/data`.
+  runs it: the cells piece created its folder outside `/data`. Nor without a
+  Stripe account: its example app turned billing on always.
+  Nor on a new database: its first migration called a function that no longer
+  exists, to create a sample `Post` class. That migration is gone.
 - A project compiled with `zen` ended at once on SIGTERM, cutting requests and
   jobs in progress; the engine's own server cut requests. Both now finish them
   first, for at most 10 seconds.
