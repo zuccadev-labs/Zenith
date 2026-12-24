@@ -11,6 +11,12 @@ const sha = async (text: string) =>
     ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
   ));
 
+const between = (text: string, open: string, close: string) => {
+  const parts = text.split(open);
+  assertEquals(parts.length, 2, `one ${open}`);
+  return parts[1].slice(0, parts[1].indexOf(close));
+};
+
 Deno.test("cms panel - off by default, a page of its own when on", async () => {
   const get = async (r: Awaited<ReturnType<typeof rig>>) =>
     await r.dispatch(new Request("http://x/zen/cms/panel"), { appId: "a" } as never);
@@ -21,8 +27,8 @@ Deno.test("cms panel - off by default, a page of its own when on", async () => {
   assertEquals(on.status, 200);
   const html = await on.text();
   // What runs is exactly what the policy names, and nothing comes from outside.
-  const [, style] = html.match(/<style>([\s\S]*?)<\/style>/)!;
-  const [, script] = html.match(/<script>([\s\S]*?)<\/script>/)!;
+  const style = between(html, "<style>", "</style>");
+  const script = between(html, "<script>", "</script>");
   assertEquals([script, style], [PANEL_CLIENT, PANEL_STYLE]);
   const csp = on.headers.get("content-security-policy")!;
   assert(csp.includes(`script-src 'sha256-${await sha(script)}';`));
@@ -36,7 +42,7 @@ Deno.test("cms panel - off by default, a page of its own when on", async () => {
 
 Deno.test("cms panel - the app id cannot break out of the page, and the script writes no HTML", async () => {
   const html = await (await panelPage(`"><script>alert(1)</script>`)).text();
-  assertEquals(html.match(/<script>/g)?.length, 1);
+  assertEquals(html.toLowerCase().split("<script").length - 1, 1);
   assert(
     !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(
       PANEL_CLIENT,
