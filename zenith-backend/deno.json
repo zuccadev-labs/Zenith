@@ -1,6 +1,6 @@
 {
   "name": "@zuccadev-labs/zenith",
-  "version": "0.3.24",
+  "version": "0.4.0",
   "description": "Zenith - The Deterministic BaaS for the AI Era",
   "license": "MIT",
   "exports": {

@@ -16,7 +16,7 @@
  */
 import { assert, assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { MongoClient } from "mongodb";
-import { openFeature } from "@zuccadev-labs/syncbin-ffi";
+import { openPinnedFeature } from "../../src/core/native-feature.ts";
 import { createMongoAdapter } from "../../src/adapters/database/mongo.adapter.ts";
 import { createDb } from "../../src/traits/db/db.trait.ts";
 import { SchemaManagementTrait } from "../../src/traits/schema/schema.trait.ts";
@@ -192,7 +192,7 @@ async function run(kind: "local" | "hashicorp") {
       () => provider.blind(`app/${acme}`, "VChart.ssn", "s:A-1"),
       TenantKeyDestroyedError,
     );
-    const keywrap = openFeature("vault_keywrap", { dir: LIB_DIR });
+    const keywrap = openPinnedFeature("vault_keywrap", { dir: LIB_DIR });
     try {
       const call = (op: string, args: Doc) =>
         keywrap.callAsync(op, { tenant: `app/${acme}`, keyring, ...args }).catch((e) =>
@@ -273,7 +273,7 @@ Deno.test({
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
-    const probe = openFeature("vault_keywrap", { dir: LIB_DIR });
+    const probe = openPinnedFeature("vault_keywrap", { dir: LIB_DIR });
     const info = probe.info();
     probe.close();
     const hasCheck = info.operations.some((o) => o.name === "keyring.check");

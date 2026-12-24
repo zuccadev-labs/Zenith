@@ -6,7 +6,28 @@
 
 ---
 
-## Unreleased
+## [0.4.0] — 2026-12-24
+
+Also `zen` 0.5.0 (new projects depend on the engine `^0.4.0`) and
+`@zuccadev-labs/zenith-client` 0.6.0.
+
+### Upgrading
+
+- The default port is 1409. Set `ZENITH_PORT=1337` to keep the old one.
+- `protectedFields` in a class's CLP are now applied. A client that filters,
+  sorts or selects by one gets a 119.
+- Restricting a class that was still on the default CLP replaces that default:
+  operations the change does not mention are no longer public.
+- In production a webhook secret needs `WEBHOOK_SECRETS_KEY`,
+  `ZENITH_WEBHOOKS_ALLOW_PRIVATE` is ignored (list internal receivers in
+  `ZENITH_WEBHOOKS_ALLOW_HOSTS`), and the per-request log is off unless
+  `ZENITH_REQUEST_LOG` turns it on.
+- The `beta` channel of the apps catalogue needs the `apps.betaRole` role.
+- `zen` refuses to send credentials over plain http to another host without
+  `--allow-insecure-http`.
+- `zenith-client` refuses a master key in a browser, `ZenithProvider` has no
+  `masterKey` prop, and module clients throw a `ZenithError` where they returned
+  the error body.
 
 ### Security
 
@@ -95,6 +116,16 @@
   these sessions outright (209), so a micro-app's boards fell back to
   polling. ACL, CLP and protected fields still apply to every event; media
   rooms still refuse scoped sessions.
+
+### Fixed
+
+- **Crash on exit:** the process could die with SIGSEGV while stopping, after native calls of field encryption or of
+  the token verifier: Deno unloaded syncbin's libraries while the threads that had used them were still finishing.
+  They now stay mapped until the process ends.
+- **Cache client:** a command issued while the RESP client was still connecting waits for `AUTH` and `SELECT`. It
+  could run before them, on database 0 instead of the configured one.
+- **Types:** the settings of `SurrealStore` are exported as `SurrealStoreConfig` (they shared the name `SurrealConfig`
+  with the database adapter), and `InternalTokenReplayCache` is exported as a class, so it can be created.
 
 ### Changed
 
@@ -287,7 +318,7 @@
 - SDK: `RESTController.send()` (query, JSON or raw body, text or `Response`
   answers) and a per-call `apiKey` request option.
 
-### Added
+### Added in `zenith-client` 0.5.6
 
 - SDK (`@zuccadev-labs/zenith-client` 0.5.6): the current user's cache, as in
   Parse.
@@ -307,7 +338,7 @@
     with `/users/me` and `/sessions/me` and signs out everywhere when it
     expires.
 
-### Changed
+### Changed in `zenith-client` 0.5.6
 
 - SDK: `ZenithUser.fetchCurrent()` returns `null` only when the server ended the
   session (209). Offline or on a 5xx it throws and keeps the session; before,

@@ -10,11 +10,15 @@
  *   is fixed by configuration and cannot be changed per call.
  */
 
-export interface SurrealConfig {
+/** Connection settings of {@link SurrealStore}. */
+export interface SurrealStoreConfig {
   /** Base URL of the server (`http://surrealdb:8000`). */
   url: string;
+  /** The namespace every query runs in. */
   namespace: string;
+  /** User of the namespace. */
   user: string;
+  /** Password of that user. */
   pass: string;
   /** Per-request timeout, ms (15 s by default). */
   timeoutMs?: number;
@@ -74,7 +78,10 @@ export class SurrealStore {
    * @param fetchFn The `fetch` to use (for tests).
    * @throws {Error} When `url` is not http(s) or `namespace` is missing.
    */
-  constructor(private readonly cfg: SurrealConfig, private readonly fetchFn: typeof fetch = fetch) {
+  constructor(
+    private readonly cfg: SurrealStoreConfig,
+    private readonly fetchFn: typeof fetch = fetch,
+  ) {
     if (!/^https?:\/\//.test(cfg.url)) throw new Error("surrealdb: url must be http(s)://");
     if (!cfg.namespace) throw new Error("surrealdb: namespace is required");
   }

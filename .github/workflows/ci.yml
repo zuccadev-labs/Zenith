@@ -221,7 +221,8 @@ jobs:
             tests/integration/boot.test.ts tests/integration/classes.test.ts tests/integration/pieces-e2e.test.ts \
             tests/integration/realtime-e2e.test.ts tests/integration/admin-apps-devices.test.ts \
             tests/integration/business-owned-records.test.ts tests/integration/business-user-access.test.ts \
-            tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts
+            tests/integration/engine-auth-identities.test.ts tests/integration/device-cookie-e2e.test.ts \
+            tests/integration/native-feature-exit.test.ts
 
   cli:
     name: cli

@@ -48,7 +48,8 @@
  *
  * If syncbin renames an operation or a field, this file is the only one that changes.
  */
-import { type Feature, findInstalled, openFeature } from "@zuccadev-labs/syncbin-ffi";
+import { type Feature, findInstalled } from "@zuccadev-labs/syncbin-ffi";
+import { openPinnedFeature } from "../../core/native-feature.ts";
 import { sha256Hex, toHex } from "../../core/crypto.ts";
 
 /** A data key for one tenant, as the keyring issues it: the raw key (only in memory) and its wrapped form. */
@@ -400,9 +401,9 @@ async function loadFeature(id: string, opts: KeyWrapLoadOptions): Promise<Featur
     if (digest !== found.sha256) {
       throw new Error(`${found.path}: sha256 does not match the one its manifest pins; not loaded`);
     }
-    feature = openFeature(id, { path: found.path });
+    feature = openPinnedFeature(id, { path: found.path });
   } else {
-    feature = openFeature(id, opts.libDir ? { dir: opts.libDir } : {});
+    feature = openPinnedFeature(id, opts.libDir ? { dir: opts.libDir } : {});
   }
   const offered = new Set(feature.info().operations.map((o) => o.name));
   const missing = REQUIRED_OPERATIONS[id].filter((op) => !offered.has(op));

@@ -62,8 +62,9 @@ Deno.test("cells KV: values, types, metadata, pages and expiry, in one cell", as
     assertEquals(await kv.get("other"), null);
     await kv.put("gone", "x", { expiration: Math.floor(Date.now() / 1000) - 1 });
     assertEquals(await kv.get("gone"), null);
-    await kv.put("soon", "x", { expirationTtl: 1 });
+    await kv.put("soon", "x", { expirationTtl: 60 });
     assertEquals(await kv.get("soon"), "x");
+    await kv.put("soon", "x", { expirationTtl: 1 });
     // The namespace is a cell; its alarm sweeps the expired entries.
     const local = z.engine.cells.local();
     assertEquals(local.list("ZenithKV").map((c: any) => c.name), ["kv:CACHE"]);
