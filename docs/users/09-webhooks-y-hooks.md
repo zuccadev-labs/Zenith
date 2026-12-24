@@ -108,7 +108,7 @@ reparten las entregas sin duplicarlas.
 
 | Variable                          | Para qué                                                                                                                      |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `WEBHOOK_SECRETS_KEY`             | Cifra los secretos de los endpoints en la base; igual en todas las réplicas                                                   |
+| `WEBHOOK_SECRETS_KEY`             | Cifra en la base los secretos de los endpoints y los eventos por entregar; igual en todas las réplicas                        |
 | `ZENITH_WEBHOOKS_ALLOW_HOSTS`     | Destinos internos de webhooks y hooks, separados por comas, con las reglas de `ZENITH_EGRESS_ALLOW_HOSTS`; vale en producción |
 | `ZENITH_WEBHOOKS_ALLOW_PRIVATE=1` | Solo para desarrollo: permite `http` y cualquier destino privado como `localhost`; en producción se ignora con un aviso       |
 | `ZENITH_WEBHOOKS_VERIFY=0`        | Los endpoints nuevos empiezan activos, sin pasar la verificación                                                              |

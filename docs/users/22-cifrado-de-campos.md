@@ -251,14 +251,15 @@ Se comprueba al suscribirse: una suscripción hecha con `any` sigue viva tras pa
 
 El cifrado está en el adaptador de la base de datos, así que todo lo que pasa por él lo cumple:
 
-| Camino                                             | Qué ve                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `/classes`, `/batch`, GraphQL, `include`           | El valor en claro, con el ACL y el CLP de siempre                                          |
-| Triggers (`beforeSave`, `afterSave`, `afterFind`…) | El valor en claro                                                                          |
-| `Zen.DB` y las piezas del motor                    | El valor en claro                                                                          |
-| LiveQuery                                          | El valor en claro; los eventos que viajan entre réplicas en `_LiveQueryEvent` van cifrados |
-| Exportaciones (CSV, portabilidad del RGPD)         | El valor en claro, para quien puede exportarlo                                             |
-| La base de datos, sus copias y `_LiveQueryEvent`   | Solo valores cifrados y claves envueltas                                                   |
+| Camino                                             | Qué ve                                                                                                                |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `/classes`, `/batch`, GraphQL, `include`           | El valor en claro, con el ACL y el CLP de siempre                                                                     |
+| Triggers (`beforeSave`, `afterSave`, `afterFind`…) | El valor en claro                                                                                                     |
+| `Zen.DB` y las piezas del motor                    | El valor en claro                                                                                                     |
+| LiveQuery                                          | El valor en claro; los eventos que viajan entre réplicas en `_LiveQueryEvent` van cifrados                            |
+| Webhooks y automatizaciones                        | El valor en claro para quien lo recibe; el evento espera cifrado en la base (los webhooks, con `WEBHOOK_SECRETS_KEY`) |
+| Exportaciones (CSV, portabilidad del RGPD)         | El valor en claro, para quien puede exportarlo                                                                        |
+| La base de datos, sus copias y `_LiveQueryEvent`   | Solo valores cifrados y claves envueltas                                                                              |
 
 ## Cifrar un campo que ya tiene datos
 

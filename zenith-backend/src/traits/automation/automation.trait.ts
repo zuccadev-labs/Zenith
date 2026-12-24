@@ -21,6 +21,9 @@ import { ensureIndexes } from "../../core/gates.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
+import { zenithContext } from "../../core/context.ts";
+import { claimDue } from "../../core/outbox.ts";
+import { backoffMs } from "../queue/job.queue.trait.ts";
 import { bodyObject, type FieldRules, pickFields } from "../../core/fields.ts";
 import { productionMode } from "../../core/pipeline.ts";
 import { safeFetch, webhookOutboundPolicy } from "../../security/outbound-http.ts";
@@ -165,6 +168,10 @@ export interface AutomationLog {
   durationMs: number;
   /** Last error message raised by an action. */
   error?: string;
+  /** How many times the run has been tried. A retry only repeats the actions that failed. */
+  attempts?: number;
+  /** ISO timestamp of the next retry, while there is one. */
+  nextAttemptAt?: string | null;
   /** ISO timestamp of the run. */
   createdAt: string;
 }
@@ -177,6 +184,42 @@ type ActionRegistry = Map<string, ActionHandler>;
 const MAX_WAIT_MS = 30_000;
 /** How long a replica goes on with the rules it read before it sees a change made by another one. */
 const RULES_TTL_MS = 5_000;
+
+/** The runs that have not finished: the row is deleted with the run, and AutomationLog keeps the history. */
+export const RUN_CLASS = "_AutomationRun";
+/** Attempts before a failed action is given up: about half a minute of retries. */
+const MAX_ATTEMPTS = 5;
+/** How long a run belongs to the replica running it. It is renewed while it runs. */
+const LEASE_MS = 60_000;
+/** How often a replica looks for retries, and for runs that another one left halfway. */
+const POLL_MS = 1_000;
+const CONCURRENCY = 5;
+
+/** A run of a rule, as stored while it is not finished. */
+interface AutomationRun {
+  objectId: string;
+  ruleId: string;
+  triggerEvent: string;
+  /** The event's payload; sensitive fields are sealed when the class has them. */
+  record: Record<string, unknown>;
+  /** The rule's actions when the event happened: a change made since does not shift them. */
+  actions: AutoAction[];
+  /** The steps already done, by position (`"1"`, or `"1.0"` inside a sequence): a retry does not repeat them. */
+  done: string[];
+  /** The rules whose actions led here, this one included: none of them runs again because of it. */
+  chain: string[];
+  /** The app and the customer of the request that emitted the event: a retry has no request, and keeps these. */
+  context?: { appId: string; tenantId?: string } | null;
+  /** The run's entry in AutomationLog, from its first attempt. */
+  logId?: string;
+  durationMs: number;
+  status: "pending";
+  attempts: number;
+  nextAttemptAt: string;
+  leaseUntil: string | null;
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
 const waitMs = (p: Record<string, unknown>) =>
   (Number(p?.hours ?? 0) * 3600 + Number(p?.minutes ?? 0) * 60 + Number(p?.seconds ?? 0)) * 1000;
 
@@ -207,6 +250,8 @@ interface ActionCtx {
   deps: Record<string, any>;
   record?: Record<string, unknown>;
   triggerEvent: string;
+  /** The same in every attempt of this step, and in no other: for what must not happen twice. */
+  idempotencyKey?: string;
 }
 
 // ── Evaluador de condiciones ──────────────────────────────────────────────────
@@ -339,7 +384,10 @@ function registerBuiltinActions(
     // A webhook that was not delivered is a failed action: the rule's log says so.
     const res = await safeFetch(String(url), {
       method: method === "PUT" || method === "PATCH" ? method : "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(ctx.idempotencyKey ? { "idempotency-key": ctx.idempotencyKey } : {}),
+      },
       body,
     }, webhookOutboundPolicy(productionMode()));
     await res.body?.cancel();
@@ -410,20 +458,9 @@ function registerBuiltinActions(
     return { waited: ms };
   });
 
-  ACTIONS.set("run_sequence", async ({ actions }: any, ctx) => {
-    const failed: string[] = [];
-    const results = [];
-    for (const action of actions ?? []) {
-      try {
-        const handler = ACTIONS.get(action.type);
-        if (!handler) throw new Error("not registered");
-        results.push(await handler(action.params ?? {}, ctx));
-      } catch (e) {
-        failed.push(`${action.type}: ${(e as Error).message}`);
-      }
-    }
-    if (failed.length) throw new Error(failed.join("; "));
-    return { results };
+  // Its actions are steps of the run (runStep), so that a retry does not repeat the ones that worked.
+  ACTIONS.set("run_sequence", () => {
+    throw new Error("run_sequence runs inside a rule.");
   });
 }
 
@@ -475,14 +512,50 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
     // ── Motor de ejecución ────────────────────────────────────────────────────
 
-    async function executeRule(
-      rule: AutomationRule,
+    /** What a step needs to know and to say while its run goes on. */
+    interface Progress {
+      done: Set<string>;
+      ctx: ActionCtx;
+      runId?: string;
+      /** Called after each step: false when the run no longer belongs to this replica. */
+      saved: () => Promise<boolean>;
+    }
+    class LostRun extends Error {}
+
+    /** Runs one action, or the ones of a sequence that are still to do. Throws what failed. */
+    async function runStep(action: AutoAction, path: string, p: Progress): Promise<void> {
+      if (p.done.has(path)) return;
+      if (action.type === "run_sequence") {
+        const failed: string[] = [];
+        const inner = (action.params?.actions ?? []) as AutoAction[];
+        for (const [i, a] of inner.entries()) {
+          try {
+            await runStep(a, `${path}.${i}`, p);
+          } catch (e) {
+            if (e instanceof LostRun) throw e;
+            failed.push(`${a.type}: ${(e as Error).message}`);
+          }
+        }
+        if (failed.length) throw new Error(failed.join("; "));
+      } else {
+        const handler = ACTIONS.get(action.type);
+        if (!handler) throw new Error(`Acción '${action.type}' no registrada.`);
+        await handler((action.params ?? {}) as Record<string, unknown>, {
+          ...p.ctx,
+          ...(p.runId ? { idempotencyKey: `${p.runId}:${path}` } : {}),
+        });
+      }
+      p.done.add(path);
+      if (!await p.saved()) throw new LostRun("another replica has this run");
+    }
+
+    /** One attempt at a rule's actions, in order: a failed one does not stop the rest. */
+    async function attempt(
+      actions: AutoAction[],
       record: Record<string, unknown>,
       triggerEvent: string,
-    ): Promise<AutomationLog> {
-      const start = Date.now();
-      let actionsRun = 0, lastError: string | undefined;
-
+      progress: Omit<Progress, "ctx">,
+    ) {
       const className = record?.className ?? classOfEvent(triggerEvent);
       const ctx: ActionCtx = {
         db,
@@ -491,26 +564,41 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         record: className ? { ...record, className } : record,
         triggerEvent,
       };
-
-      for (const action of rule.actions) {
-        const handler = ACTIONS.get(action.type);
-        if (!handler) {
-          lastError = `Acción '${action.type}' no registrada.`;
-          continue;
-        }
+      let error: string | undefined;
+      for (const [i, action] of actions.entries()) {
         try {
-          await handler(action.params as Record<string, unknown>, ctx);
-          actionsRun++;
-        } catch (e: any) {
-          lastError = e.message;
+          await runStep(action, String(i), { ...progress, ctx });
+        } catch (e) {
+          if (e instanceof LostRun) throw e;
+          error = (e as Error).message;
         }
       }
-      const status = actionsRun === rule.actions.length
+      const actionsRun = actions.filter((_, i) => progress.done.has(String(i))).length;
+      const status: AutomationLog["status"] = actionsRun === actions.length
         ? "success"
         : actionsRun > 0
         ? "partial"
         : "error";
+      return { actionsRun, status, error };
+    }
 
+    const countRun = (ruleId: string, data: Record<string, unknown>) =>
+      db.update("AutomationRule", { objectId: ruleId }, { ...data, updatedAt: now() })
+        .catch(() => {});
+    // Added by the database: rules run at the same time, and each one counts.
+    const plusOne = { __op: "Increment", amount: 1 };
+
+    /** A rule run once, now, with nothing stored to go on later: `POST …/test`. */
+    async function runOnce(
+      rule: AutomationRule,
+      record: Record<string, unknown>,
+      triggerEvent: string,
+    ): Promise<AutomationLog> {
+      const start = Date.now();
+      const { actionsRun, status, error } = await attempt(rule.actions, record, triggerEvent, {
+        done: new Set(),
+        saved: () => Promise.resolve(true),
+      });
       const log: Omit<AutomationLog, "objectId"> = {
         ruleId: rule.objectId,
         triggerEvent,
@@ -518,26 +606,180 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
         status,
         actionsRun,
         durationMs: Date.now() - start,
-        error: lastError,
+        error,
         createdAt: now(),
       };
-
-      const createdLog = await db.create("AutomationLog", log).catch(() => ({
-        ...log,
-        objectId: "none",
-      }));
-
-      await db.update("AutomationRule", { objectId: rule.objectId }, {
-        // Added by the database: rules run at the same time, and each one counts.
-        runCount: { __op: "Increment", amount: 1 },
+      const created = await db.create("AutomationLog", log)
+        .catch(() => ({ ...log, objectId: "none" }));
+      await countRun(rule.objectId, {
+        runCount: plusOne,
         lastRunAt: now(),
-        ...(status === "error" ? { errorCount: { __op: "Increment", amount: 1 } } : {}),
-        lastError: lastError ?? null,
-        updatedAt: now(),
-      }).catch(() => {});
-
-      return createdLog as AutomationLog;
+        ...(status === "error" ? { errorCount: plusOne } : {}),
+        lastError: error ?? null,
+      });
+      return created as AutomationLog;
     }
+
+    // ── Ejecuciones que sobreviven a un reinicio ──────────────────────────────
+
+    /** The payload as it may be stored: a class with sensitive fields keeps them sealed (fieldEncryption). */
+    const sealing = async (
+      how: "sealEvent" | "openEvent",
+      triggerEvent: string,
+      record: Record<string, unknown>,
+    ): Promise<Record<string, unknown>> => {
+      const crypto = deps.traits["field-encryption"];
+      const className = record.className ?? classOfEvent(triggerEvent);
+      if (!crypto?.[how] || typeof className !== "string") return record;
+      return (await crypto[how]({ className, object: record })).object;
+    };
+
+    /** The runs in progress in this process, for an orderly stop. */
+    const active = new Set<Promise<void>>();
+    let stopping = false;
+
+    const finish = (run: AutomationRun) => db.delete(RUN_CLASS, { objectId: run.objectId });
+
+    /** One attempt at a stored run that this replica holds (`run.leaseUntil` is its claim). */
+    async function advance(run: AutomationRun): Promise<void> {
+      let lease = run.leaseUntil;
+      /** Writes to the run only while it is still ours. */
+      const write = async (data: Record<string, unknown>, until: string | null) => {
+        const won = await db.updateIf(RUN_CLASS, run.objectId, { leaseUntil: lease }, {
+          ...data,
+          leaseUntil: until,
+        });
+        if (won) lease = until;
+        return !!won;
+      };
+      // One write at a time: two that expect the same lease would take the second for a lost run.
+      let queue: Promise<unknown> = Promise.resolve();
+      const renew = (data: Record<string, unknown> = {}): Promise<boolean> => {
+        const next = queue.then(() => write(data, iso(Date.now() + LEASE_MS)));
+        queue = next.catch(() => {});
+        return next;
+      };
+
+      // Counted before running: an action that brings the process down does not come back for ever.
+      const attempts = (run.attempts ?? 0) + 1;
+      if (!await renew({ attempts })) return;
+      // A retry of a rule that was turned off or deleted meanwhile is not wanted any more.
+      if (attempts > 1) {
+        const rule = await db.read("AutomationRule", run.ruleId);
+        if (!rule?.isActive) {
+          if (run.logId) {
+            await db.update("AutomationLog", { objectId: run.logId }, { nextAttemptAt: null });
+          }
+          await finish(run);
+          return;
+        }
+      }
+      const start = Date.now();
+      const done = new Set(run.done);
+      const heartbeat = setInterval(() => void renew().catch(() => {}), LEASE_MS / 3);
+      let result;
+      try {
+        result = await running.run(new Set(run.chain), async () =>
+          await attempt(
+            run.actions,
+            await sealing("openEvent", run.triggerEvent, run.record),
+            run.triggerEvent,
+            { done, runId: run.objectId, saved: () => renew({ done: [...done] }) },
+          ));
+      } catch (e) {
+        if (e instanceof LostRun) return;
+        throw e;
+      } finally {
+        clearInterval(heartbeat);
+        await queue;
+      }
+
+      const { actionsRun, status, error } = result;
+      const again = status !== "success" && attempts < MAX_ATTEMPTS;
+      const nextAttemptAt = again ? iso(Date.now() + backoffMs(attempts)) : null;
+      const durationMs = (run.durationMs ?? 0) + Date.now() - start;
+      const outcome = {
+        status,
+        actionsRun,
+        durationMs,
+        error: error ?? null,
+        attempts,
+        nextAttemptAt,
+      };
+      let logId = run.logId;
+      if (logId) await db.update("AutomationLog", { objectId: logId }, outcome);
+      else {
+        logId = (await db.create("AutomationLog", {
+          ruleId: run.ruleId,
+          triggerEvent: run.triggerEvent,
+          recordId: run.record?.objectId,
+          ...outcome,
+          createdAt: now(),
+        })).objectId;
+      }
+      if (again) await write({ logId, durationMs, nextAttemptAt, done: [...done] }, null);
+      else await finish(run);
+      await countRun(run.ruleId, {
+        ...(run.logId ? {} : { runCount: plusOne }),
+        lastRunAt: now(),
+        ...(status === "error" && !again ? { errorCount: plusOne } : {}),
+        lastError: error ?? null,
+      });
+    }
+
+    const track = (run: AutomationRun, resumed = false) => {
+      const go = () => advance(run);
+      const work = (resumed && run.context ? zenithContext.run(run.context, go) : go()).catch((e) =>
+        // The database, most likely. The run stays, and is taken again when its lease ends.
+        console.warn(`[automation] run ${run.objectId}: ${(e as Error).message}`)
+      ).finally(() => active.delete(work));
+      active.add(work);
+      return work;
+    };
+
+    /** Stores a run of `rule` and starts it here at once; the row is what survives this process. */
+    async function start(
+      rule: AutomationRule,
+      record: Record<string, unknown>,
+      triggerEvent: string,
+      chain: string[],
+    ): Promise<void> {
+      const ctx = zenithContext.getStore();
+      const row = {
+        ruleId: rule.objectId,
+        triggerEvent,
+        record: await sealing("sealEvent", triggerEvent, record),
+        actions: rule.actions,
+        done: [],
+        chain,
+        context: ctx
+          ? { appId: ctx.appId, ...(ctx.tenantId ? { tenantId: ctx.tenantId } : {}) }
+          : null,
+        durationMs: 0,
+        status: "pending",
+        attempts: 0,
+        nextAttemptAt: now(),
+        // Told to stop: it is stored for the next process, or for another replica.
+        leaseUntil: stopping ? null : iso(Date.now() + LEASE_MS),
+      };
+      const run = await db.create(RUN_CLASS, row);
+      if (!stopping) void track({ ...run, leaseUntil: row.leaseUntil });
+    }
+
+    /** Takes the runs whose retry is due, and the ones another process left halfway. Returns how many. */
+    const processDue = async (): Promise<number> => {
+      const room = CONCURRENCY - active.size;
+      if (stopping || room <= 0 || !enabled()) return 0;
+      const runs = await claimDue<AutomationRun>(db, RUN_CLASS, {
+        now: Date.now(),
+        limit: room,
+        leaseMs: LEASE_MS,
+      });
+      await Promise.all(runs.map((run) => track(run, true)));
+      return runs.length;
+    };
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let polling = false;
 
     // ── Conectar al bus de eventos ────────────────────────────────────────────
 
@@ -596,10 +838,9 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
           if (!conditionsMatch) continue;
         }
 
-        // Ejecutar en background (no bloquea el request)
-        running.run(
-          new Set([...chain, rule.objectId]),
-          () => void executeRule(rule, data, eventName).catch(() => {}),
+        // In the background: the request does not wait. One rule that cannot be stored does not stop the others.
+        await start(rule, data, eventName, [...chain, rule.objectId]).catch((e) =>
+          console.warn(`[automation] rule ${rule.objectId}: ${(e as Error).message}`)
         );
       }
     }
@@ -687,13 +928,35 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
       },
       listActions: () => ({ actions: Array.from(ACTIONS.keys()) }),
 
-      /** A rule's log, newest first. */
-      startBackground: () =>
-        ensureIndexes(db, "automation", [["AutomationLog", {
-          ruleId: 1,
-          createdAt: -1,
-          _id: 1,
-        }]]),
+      /** Runs what is due now: retries, and runs another process left halfway. The background work does it. */
+      processDue,
+      startBackground() {
+        if (timer !== null) return;
+        stopping = false;
+        void ensureIndexes(db, "automation", [
+          ["AutomationLog", { ruleId: 1, createdAt: -1, _id: 1 }],
+          [RUN_CLASS, { status: 1, nextAttemptAt: 1 }],
+        ]);
+        timer = setInterval(async () => {
+          if (polling) return;
+          polling = true;
+          try {
+            await processDue();
+          } catch (e) {
+            console.warn(`[automation] ${(e as Error).message}`);
+          } finally {
+            polling = false;
+          }
+        }, POLL_MS);
+        Deno.unrefTimer(timer);
+      },
+      /** Takes no more runs and waits for the ones in progress; what does not finish in time is another's to go on. */
+      async stopBackground() {
+        stopping = true;
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+        await Promise.all(active);
+      },
 
       async list(q: Record<string, any>) {
         const where = q.isActive !== undefined ? { isActive: q.isActive === "true" } : {};
@@ -751,10 +1014,11 @@ export const AutomationTrait: AnyTraitDescriptor = createTraitDescriptor({
 
       async testRule(objectId: string, sampleData: Record<string, unknown>) {
         const rule = await api.get(objectId);
-        const log = await executeRule(rule as AutomationRule, sampleData, "__test__");
+        const log = await runOnce(rule as AutomationRule, sampleData, "__test__");
         return { log, message: `Rule tested: ${log.status}` };
       },
 
+      /** A rule's log, newest first. */
       async logs(ruleId: string, q: Record<string, any>) {
         return await findPage(db, "AutomationLog", { ruleId }, "-createdAt", parsePage(q));
       },

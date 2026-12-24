@@ -8,6 +8,27 @@
 
 ## [0.8.0] — Unreleased
 
+### Added
+
+- **`automation`: rules survive a restart and retry what failed.** A run is
+  stored (`_AutomationRun`) before its actions start and deleted when it ends.
+  A failed action is tried up to five times over about half a minute, alone: the
+  ones that worked are not repeated. A run left halfway by a process that died
+  goes on in another replica within a minute, keeping the app and the customer of
+  the request, not its user. `AutomationLog` has one entry per run, now with
+  `attempts` and `nextAttemptAt`. An action cut in the middle may run twice:
+  `send_webhook` sends an `Idempotency-Key` header, and custom actions get the
+  same value in `ctx.idempotencyKey`. Turning a rule off stops its retries.
+
+### Security
+
+- **`webhooks`:** the event of each delivery was stored in the clear in
+  `ZenithWebhookMessage`, sensitive fields (`fieldEncryption`) included. It is
+  now encrypted with `WEBHOOK_SECRETS_KEY`; the receiver gets the same as
+  before. Messages already stored stay as they are and are still delivered.
+  During a rolling update, a replica that is still on 0.7 cannot read the new
+  messages: update them all at once if you can.
+
 ### Fixed
 
 - **`billing`:** Stripe does not promise the order of its events. An older

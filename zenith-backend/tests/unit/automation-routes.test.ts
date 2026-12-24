@@ -3,6 +3,7 @@
  * class, order, failures, loops, and each app on its own database. The webhook goes to a real local server.
  */
 import { assert, assertEquals } from "@std/assert";
+import { zenithContext } from "../../src/core/context.ts";
 import { AutomationTrait, classOfEvent } from "../../src/traits/automation/automation.trait.ts";
 import { createEventBus } from "../../src/traits/events/event-bus.trait.ts";
 import { anon, keyOnly, master, memDb, routerFor, user } from "./_route_harness.ts";
@@ -11,9 +12,17 @@ function rig() {
   const db = memDb();
   const events = createEventBus(() => {});
   const on = { automation: true };
-  const caps = (AutomationTrait as any).create({
-    traits: { db, events, "runtime-features": { isEnabled: () => on.automation } },
-  });
+  /** The piece on this database and bus: a second one is another process. */
+  const boot = (bus: unknown = events, traits: Record<string, unknown> = {}) =>
+    (AutomationTrait as any).create({
+      traits: {
+        db,
+        events: bus,
+        "runtime-features": { isEnabled: () => on.automation },
+        ...traits,
+      },
+    });
+  const caps = boot();
   const routes = Object.entries(caps).find(([k]) => k.includes("routes"))![1] as any[];
   const call = routerFor(routes);
   const rule = (event: string, actions: unknown[], trigger = {}) =>
@@ -29,7 +38,7 @@ function rig() {
     await new Promise((r) => setTimeout(r, 20));
     return logs();
   };
-  return { db, events, on, routes, call, rule, logs, settle };
+  return { db, events, on, routes, call, rule, logs, settle, boot, api: caps.automation };
 }
 const task = (title = "t") => ({ type: "create_task", params: { title } });
 
@@ -254,4 +263,189 @@ Deno.test("automation: a failed read of the rules is not remembered", async () =
   db.find = find;
   await events.emit("Note.updated", { objectId: "b" });
   assertEquals((await settle(1)).length, 1);
+});
+
+/** Makes the stored runs due now, as if their wait (or the lease of a dead process) had ended. */
+const due = (db: ReturnType<typeof memDb>, fields: Record<string, unknown> = {}) => {
+  for (const r of db.rows._AutomationRun ?? []) {
+    Object.assign(r, { nextAttemptAt: "2020-01-01T00:00:00.000Z", ...fields });
+  }
+};
+
+Deno.test("automation: a failed action is retried alone, and the log ends as it ended", async () => {
+  const { api, call, db, events, rule, settle } = rig();
+  const seen: Record<string, string[]> = { ok: [], flaky: [] };
+  let down = true;
+  api.registerAction("ok", (_p: unknown, ctx: any) => {
+    seen.ok.push(ctx.idempotencyKey);
+  });
+  api.registerAction("flaky", (_p: unknown, ctx: any) => {
+    seen.flaky.push(ctx.idempotencyKey);
+    if (down) throw new Error("not now");
+  });
+  const inner = [{ type: "ok", params: {} }, { type: "flaky", params: {} }];
+  const { body } = await rule("Deal.updated", [
+    { type: "ok", params: {} },
+    { type: "run_sequence", params: { actions: inner } },
+  ]);
+  await events.emit("Deal.updated", { objectId: "d1", stage: "won" });
+  const [first] = await settle(1);
+  assertEquals([first.status, first.actionsRun, first.attempts], ["partial", 1, 1]);
+  assert(Date.parse(first.nextAttemptAt) > Date.now(), "the log says when it goes on");
+  assertEquals(await api.processDue(), 0, "and not before");
+
+  down = false;
+  due(db);
+  assertEquals(await api.processDue(), 1);
+  const [log, ...others] =
+    (await call(master, "GET", `/zen/automation/rules/${body.objectId}/logs`))
+      .body.results;
+  assertEquals(others, [], "one entry per run");
+  assertEquals([log.status, log.actionsRun, log.attempts, log.error, log.nextAttemptAt], [
+    "success",
+    2,
+    2,
+    null,
+    null,
+  ]);
+  assertEquals([seen.ok.length, seen.flaky.length], [2, 2], "what worked is not repeated");
+  assertEquals(new Set(seen.ok).size, 2, "each step has its key");
+  assertEquals(new Set(seen.flaky).size, 1, "and keeps it in every attempt");
+  assertEquals(db.rows._AutomationRun, [], "a finished run leaves no row");
+  assertEquals([db.rows.AutomationRule[0].runCount, db.rows.AutomationRule[0].errorCount], [1, 0]);
+});
+
+Deno.test("automation: an action that never works is given up, and counts as one error", async () => {
+  const { api, db, events, rule, settle } = rig();
+  await rule("Order.paid", [{ type: "update_record", params: { fields: {} } }]);
+  await events.emit("Order.paid", { total: 3 });
+  await settle(1);
+  for (let i = 0; i < 9; i++) {
+    due(db);
+    await api.processDue();
+  }
+  const [log] = db.rows.AutomationLog;
+  assertEquals([log.status, log.attempts, log.nextAttemptAt], ["error", 5, null]);
+  assertEquals([db.rows.AutomationRule[0].runCount, db.rows.AutomationRule[0].errorCount], [1, 1]);
+  assertEquals(db.rows._AutomationRun, []);
+});
+
+Deno.test("automation: a rule turned off is not retried", async () => {
+  const { api, call, db, events, rule, settle } = rig();
+  const { body } = await rule("Order.paid", [{ type: "update_record", params: { fields: {} } }]);
+  await events.emit("Order.paid", { total: 3 });
+  await settle(1);
+  await call(master, "POST", `/zen/automation/rules/${body.objectId}/toggle`);
+  due(db);
+  await api.processDue();
+  assertEquals([db.rows.AutomationLog[0].attempts, db.rows.AutomationLog[0].nextAttemptAt], [
+    1,
+    null,
+  ]);
+  assertEquals(db.rows._AutomationRun, []);
+});
+
+Deno.test("automation: what a dead process left halfway goes on in another, from where it was", async () => {
+  const { api, boot, db, events, rule } = rig();
+  await rule("Deal.updated", [task("first"), { type: "hang", params: {} }, task("last")])
+    .then((r) => assertEquals(r.status, 400, "an unknown action is refused"));
+  api.registerAction("hang", () => new Promise(() => {}));
+  await rule("Deal.updated", [task("first"), { type: "hang", params: {} }, task("last")]);
+  await events.emit("Deal.updated", { objectId: "d1" });
+  for (let i = 0; i < 100 && !db.rows._AutomationRun?.[0]?.done.length; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const other = boot(createEventBus(() => {})).automation;
+  other.registerAction("hang", () => {});
+  due(db);
+  assertEquals(await other.processDue(), 0, "while the first one holds it, nobody else runs it");
+  due(db, { leaseUntil: "2020-01-01T00:00:00.000Z" });
+  assertEquals(await other.processDue(), 1);
+  assertEquals(db.rows.Task.map((t) => [t.title, t.targetId]), [["first", "d1"], ["last", "d1"]]);
+  assertEquals(db.rows.AutomationLog.map((l) => [l.status, l.attempts]), [["success", 2]]);
+});
+
+Deno.test("automation: the event of a retried action does not start its rule again", async () => {
+  const { api, db, events, rule, settle } = rig();
+  let down = true;
+  api.registerAction("ping", async () => {
+    if (down) throw new Error("not now");
+    await events.emit("Ping.sent", { objectId: "p" });
+  });
+  await rule("Ping.sent", [{ type: "ping", params: {} }]);
+  await events.emit("Ping.sent", { objectId: "p" });
+  await settle(1);
+  down = false;
+  due(db);
+  await api.processDue();
+  assertEquals((await settle(2)).length, 1);
+});
+
+Deno.test("automation: a retry keeps the customer of the request that emitted the event", async () => {
+  const { api, db, events, rule, settle } = rig();
+  const seen: unknown[] = [];
+  api.registerAction("who", () => {
+    const { tenantId, auth } = zenithContext.getStore() ?? {};
+    seen.push([tenantId, auth?.userId]);
+    if (seen.length === 1) throw new Error("not now");
+  });
+  await rule("Deal.updated", [{ type: "who", params: {} }]);
+  await zenithContext.run(
+    { appId: "a", tenantId: "acme", auth: { userId: "ann", roles: [] } },
+    () => events.emit("Deal.updated", { objectId: "d1" }),
+  );
+  await settle(1);
+  due(db);
+  await api.processDue();
+  // The user's session is not kept: a retry has none.
+  assertEquals(seen, [["acme", "ann"], ["acme", undefined]]);
+});
+
+Deno.test("automation: a stop waits for the run in progress, and leaves the new ones to another process", async () => {
+  const { api, boot, db, events, rule, settle } = rig();
+  let open = () => {};
+  api.registerAction("slow", () => new Promise<void>((r) => open = r));
+  await rule("Deal.updated", [{ type: "slow", params: {} }]);
+  await rule("Note.created", [task("later")]);
+  await events.emit("Deal.updated", { objectId: "d1" });
+  while (!db.rows._AutomationRun?.length) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 5));
+  const stopped = api.stopBackground();
+  await events.emit("Note.created", { objectId: "n1" });
+  while (db.rows._AutomationRun.length < 2) await new Promise((r) => setTimeout(r, 5));
+  open();
+  await stopped;
+  assertEquals((await settle(1)).map((l) => l.status), ["success"]);
+  assertEquals(db.rows.Task, undefined);
+  assertEquals(await boot(createEventBus(() => {})).automation.processDue(), 1);
+  assertEquals(db.rows.Task.map((t) => t.title), ["later"]);
+});
+
+Deno.test("automation: a stored event keeps its sensitive fields sealed", async () => {
+  const { boot, db } = rig();
+  const flip = (from: string, to: string) => (e: any) => {
+    assertEquals(e.className, "Patient");
+    return Promise.resolve({ ...e, object: { ...e.object, ssn: e.object.ssn.replace(from, to) } });
+  };
+  const bus = createEventBus(() => {});
+  const api = boot(bus, {
+    "field-encryption": { sealEvent: flip("open", "sealed"), openEvent: flip("sealed", "open") },
+  }).automation;
+  let got: unknown;
+  let stored: unknown;
+  api.registerAction("look", (_p: unknown, ctx: any) => {
+    got = ctx.record.ssn;
+    stored = db.rows._AutomationRun[0].record.ssn;
+  });
+  await db.create("AutomationRule", {
+    name: "r",
+    isActive: true,
+    trigger: { event: "Patient.created" },
+    actions: [{ type: "look", params: {} }],
+  });
+  await bus.emit("Patient.created", { objectId: "p1", ssn: "open-123" });
+  for (let i = 0; i < 100 && !db.rows.AutomationLog?.length; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assertEquals([got, stored], ["open-123", "sealed-123"]);
 });

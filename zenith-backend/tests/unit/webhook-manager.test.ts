@@ -141,6 +141,45 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "webhooks: the stored event is encrypted, and one stored before in the clear still goes out",
+  ...sanitize,
+  fn: async () => {
+    const rx = receiver();
+    const db = fakeDb();
+    const { api, bus, settle } = boot({ secretsKey: "k".repeat(32), db });
+    try {
+      const ep = await api.create({ name: "h", url: rx.url, events: ["*"] });
+      await bus.emit("Patient.created", { objectId: "p1", ssn: "123-45" });
+      await settle();
+      assert(!JSON.stringify(db.rows).includes("123-45"), "nowhere in the database");
+      const [row] = db.rows[MESSAGE_CLASS];
+      await db.create(MESSAGE_CLASS, {
+        ...row,
+        objectId: undefined,
+        messageId: "msg_old",
+        body: JSON.stringify({ type: "Old.sent", timestamp: "", data: {} }),
+      });
+      assertEquals(await api.deliverDue(), 2);
+      const sent = rx.received.map((r) =>
+        new Webhook(ep.secret).verify(r.body, r.headers) as { type: string; data: any }
+      );
+      assertEquals(sent.map((p) => p.type).sort(), ["Old.sent", "Patient.created"]);
+      assertEquals(sent.find((p) => p.type === "Patient.created")!.data.ssn, "123-45");
+      // Without the key the message waits: what is sent is never the encrypted text.
+      await bus.emit("Patient.created", { objectId: "p2", ssn: "678-90" });
+      await settle();
+      const keyless = boot({ db });
+      await keyless.api.deliverDue();
+      assertEquals(rx.received.length, 2);
+      assertEquals(db.rows[MESSAGE_CLASS].at(-1)!.status, "pending");
+    } finally {
+      await rx.stop();
+    }
+  },
+});
+
+Deno.test({
   name: "webhooks: failures retry on schedule, 429 honours retry-after, 410 disables the endpoint",
   ...sanitize,
   fn: async () => {
