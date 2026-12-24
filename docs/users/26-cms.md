@@ -300,8 +300,9 @@ una petición usa el cliente de esa petición y no puede nombrar otro; un job s�
 
 ## Lo que no he comprobado
 
-- El rendimiento con muchas entradas: los campos que filtras no llevan índice propio en MongoDB, solo el tipo, el
-  cliente y la fecha de publicación.
+- El rendimiento de `where` y `order` con muchas entradas: los campos que filtras no llevan índice propio en MongoDB,
+  solo el tipo, el cliente y la fecha de publicación. El listado normal y la búsqueda sí los usan: con 6000 entradas
+  largas, menos de 15 ms.
 - Los tipos con miles de entradas al cambiar su definición.
 - El panel con un lector de pantalla, y en Firefox y Safari: lo he probado en Chrome, en escritorio y a 390 px.
 - Un proceso que muere a mitad de una publicación: las pruebas lo imitan dejando el evento pendiente en la base.

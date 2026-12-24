@@ -96,6 +96,10 @@ test(
     assertEquals(typeof one.body.publishedAt, "string");
 
     assertEquals(await list("q=NOT%C3%81%203"), [3], "by words, without accents");
+    assertEquals(await list("q=nota%20nota"), [3, 2, 1]);
+    assertEquals(await list("q=nota%20zzz"), []);
+    const edited = await b.call(WRITER, "GET", "/zen/cms/entries?q=nota%202");
+    assertEquals(edited.body.results.map((e: any) => e.fields.views), [2]);
     assertEquals(await list(`q=nota&order=views&${w({ views: { $gt: 1 } })}`), [2, 3]);
     await a.call(WRITER, "PUT", `/zen/cms/entries/${one.body.objectId}`, { fields: { views: 77 } });
     assertEquals(await list("order=views"), [1, 2, 3]);

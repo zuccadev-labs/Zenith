@@ -146,6 +146,8 @@ const isDuplicate = (e: unknown) =>
   (e as { code?: number })?.code === 11000 ||
   /\bE11000\b/.test(String((e as Error)?.message ?? ""));
 const parse = (body: string): CmsContent => JSON.parse(body);
+/** With at most this many entries for one word of a search, the rest is checked on them alone. */
+const FEW = 500;
 const ANYONE: Caller = { master: false, user: null, anonymous: true };
 
 const typeView = (t: Doc) => ({
@@ -246,7 +248,15 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (typeof db.createIndex !== "function") return;
         await db.createIndex(CMS_TYPE_CLASS, { name: 1 }, { unique: true });
         await db.createIndex(CMS_ENTRY_CLASS, { keys: 1 }, { unique: true });
-        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, live: 1, publishedAt: -1 });
+        // The two lists in their usual order, `objectId` included: a page is read from the index, not sorted.
+        await db.createIndex(CMS_ENTRY_CLASS, {
+          tenantId: 1,
+          type: 1,
+          live: 1,
+          publishedAt: -1,
+          _id: 1,
+        });
+        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, updatedAt: -1, _id: 1 });
         await db.createIndex(CMS_ENTRY_CLASS, { type: 1 });
         await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, "pub.words": 1 });
         await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, words: 1 });
@@ -818,6 +828,23 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       return type;
     };
 
+    /**
+     * The entries to look among when one of several words is in few of them. MongoDB reads the index for one word
+     * only, and it may choose the one that is everywhere.
+     */
+    const amongFew = async (where: Doc, words: Doc[]): Promise<Doc> => {
+      if (words.length < 2 || !db.supports?.("aggregate")) return {};
+      const found: Doc[][] = await Promise.all(words.map((w) =>
+        db.aggregate(CMS_ENTRY_CLASS, [
+          { $match: { ...where, ...w } },
+          { $limit: FEW + 1 },
+          { $project: { _id: 1 } },
+        ])
+      ));
+      const few = found.reduce((a, b) => (b.length < a.length ? b : a));
+      return few.length <= FEW ? { objectId: { $in: few.map((x) => x._id ?? x.objectId) } } : {};
+    };
+
     const listPublished = async (
       name: unknown,
       scope: Scope,
@@ -840,14 +867,12 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return new Set(rows.map((r) => r.objectId as string));
       };
       const asked = await publicFilter(type, locale, parseWhere(q.get("where")), visible);
-      const and = [
-        ...(Object.keys(asked).length ? [asked] : []),
-        ...searchFilter(q.get("q"), "pub.words", locale),
-      ];
+      const words = searchFilter(q.get("q"), "pub.words", locale);
+      const and = [...(Object.keys(asked).length ? [asked] : []), ...words];
+      const all = { type: type.name, tenantId: scope, live: true };
       const where: Doc = {
-        type: type.name,
-        tenantId: scope,
-        live: true,
+        ...all,
+        ...await amongFew(all, words),
         ...(and.length ? { $and: and } : {}),
       };
       const rows: Doc[] = await db.find(CMS_ENTRY_CLASS, where, {
@@ -1471,6 +1496,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
             const words = searchFilter(q.get("q"), "words");
             const where = {
               tenantId: scopeOf(ctx),
+              ...await amongFew({ tenantId: scopeOf(ctx) }, words),
               ...(q.get("type") ? { type: (await typeOf(q.get("type"))).name } : {}),
               ...(status ? byStatus[status] : {}),
               ...(words.length ? { $and: words } : {}),
