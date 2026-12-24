@@ -1,0 +1,89 @@
+---
+description: "Reglas que reaccionan a lo que pasa en tu app: eventos, condiciones, acciones, reintentos y qué ocurre si el servidor se reinicia a mitad."
+tipo: guia
+---
+
+# ¿Cómo automatizo algo cuando cambian mis datos?
+
+Con una regla: **si** pasa esto, y se cumple aquello, **haz** esto otro. La pieza `automation` viene encendida y sus
+rutas son solo para la master key, porque una regla actúa con el acceso del servidor.
+
+## Crear una regla
+
+Cuando un trato pasa a ganado, crea una tarea y avisa a otro sistema:
+
+```bash
+curl -X POST http://localhost:1409/zen/automation/rules \
+  -H "X-Parse-Application-Id: miapp" -H "X-Parse-Master-Key: $MASTER" \
+  -d '{
+    "name": "Trato ganado",
+    "trigger": {
+      "event": "Deal.updated",
+      "conditions": { "and": [{ "field": "stage", "op": "eq", "value": "won" }] }
+    },
+    "actions": [
+      { "type": "create_task", "params": { "title": "Llamar al cliente", "dueInDays": 1 } },
+      { "type": "send_webhook", "params": { "url": "https://erp.example.com/hook", "payload": { "origen": "crm" } } }
+    ]
+  }'
+```
+
+- **`event`** es un nombre exacto (`Deal.updated`), un prefijo (`Deal.*`) o `*`. Cada objeto que se crea, cambia o
+  borra emite `<Clase>.created`, `.updated` o `.deleted`; las piezas emiten además los suyos, como `CRM.dealUpdated`.
+- **`conditions`** se combinan con `and` y `or`. Operadores: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`,
+  `contains`, `is` e `isNot`.
+- **`actions`** se ejecutan en orden. Si una falla, las siguientes se ejecutan igual.
+
+Para ejecutar algo a una hora, usa un [job de Cloud Code](./07-cloud-code.md): las reglas no llevan horario.
+
+## Acciones
+
+`create_task`, `update_record`, `send_notification`, `send_email`, `send_webhook`, `run_agent`, `add_tag`,
+`remove_tag`, `assign_record`, `create_note`, `wait` (30 segundos como mucho) y `run_sequence`, que agrupa otras.
+`GET /zen/automation/actions` da la lista de tu servidor. Para añadir la tuya:
+
+```ts
+engine.automation.registerAction("cobrar", async (params, ctx) => {
+  await cobrar(ctx.record.objectId, { idempotencyKey: ctx.idempotencyKey });
+});
+```
+
+## Si algo falla
+
+- **Se reintenta solo lo que falló**, hasta cinco intentos en alrededor de medio minuto. Lo que ya funcionó no se
+  repite.
+- **Un reinicio no pierde la regla.** La ejecución se guarda antes de empezar. Si el proceso muere a mitad, otra réplica,
+  o el mismo servidor al volver, la sigue por donde iba en un minuto más o menos.
+- **Una acción cortada justo a mitad puede ejecutarse dos veces.** Para no duplicar un cobro, `send_webhook` manda la
+  cabecera `Idempotency-Key` y tus acciones reciben el mismo valor en `ctx.idempotencyKey`: es igual en todos los
+  intentos de esa acción.
+- **El reintento conserva la app y el cliente** de la petición, pero no la sesión del usuario que la hizo.
+- **Apagar o borrar la regla** detiene sus reintentos.
+
+Una regla no se dispara a sí misma: el evento que causan sus propias acciones no vuelve a ejecutarla.
+
+## Ver qué ha pasado
+
+`GET /zen/automation/rules/<id>/logs` da una entrada por ejecución:
+
+| Campo           | Qué dice                                                                   |
+| --------------- | -------------------------------------------------------------------------- |
+| `status`        | `success`, `partial` (falló alguna acción) o `error` (no funcionó ninguna) |
+| `attempts`      | Cuántos intentos lleva                                                     |
+| `nextAttemptAt` | Cuándo será el siguiente; `null` si ha terminado                           |
+| `error`         | El último error                                                            |
+
+`POST /zen/automation/rules/<id>/test` la ejecuta una vez con los datos que mandes. No mira las condiciones, no
+reintenta y **hace de verdad** lo que dice la regla.
+
+## Límites
+
+- Los datos del evento se guardan en la base hasta que la ejecución termina. Los campos sensibles quedan
+  [cifrados](./22-cifrado-de-campos.md) si el evento es de una clase que los tiene.
+- Si la base no responde en el momento del evento, la ejecución no se puede guardar y se pierde, con un aviso en el log.
+
+## Relacionado
+
+- [Webhooks](./09-webhooks-y-hooks.md): entregas firmadas y con tres días de reintentos.
+- [Piezas](./10-piezas.md): `automation`.
+- Código: `zenith-backend/src/traits/automation/`.

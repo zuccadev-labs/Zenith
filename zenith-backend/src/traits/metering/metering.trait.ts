@@ -11,7 +11,7 @@
  *   with atomic increments, so replicas add to the same documents; nothing waits on the database during a request.
  * - **Quotas:** `setQuotaPolicy` (the licenses piece installs one) gives `requestsPerMonth`, `requestsPerMinute`
  *   and `requestsPerSecond` per customer and micro-app. Over any, 429 with code 155 and `Retry-After`. The month
- *   total is read once and then kept in memory; the minute and second counts live in the ratelimit store (shared by
+ *   total is kept in memory and read again once a minute, so what other replicas counted arrives late by that much; the minute and second counts live in the ratelimit store (shared by
  *   replicas when it is MongoDB); the second count, without one, in this process.
  * - **Safety cap:** whatever the license (unlimited ones too), a customer makes at most
  *   `ZENITH_TENANT_SAFETY_RPS` requests per second on each replica (default {@link DEFAULT_TENANT_SAFETY_RPS}),
@@ -87,6 +87,12 @@ export function tenantSafetyRpsFromEnv(): number {
 }
 
 const NONE = "-";
+/** Counters read at a time. */
+const PAGE = 5_000;
+/** Counters written at a time. */
+const WRITES = 20;
+/** How long a month total is trusted before reading again what the other replicas counted. */
+const MONTH_REFRESH_MS = 60_000;
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7);
 
@@ -154,7 +160,7 @@ export const MeteringTrait = createTraitDescriptor({
     };
     let buffer = new Map<string, Counter>();
     /** Billable requests of a customer's micro-app this month, as last read plus what this process added. */
-    const monthTotals = new Map<string, number>();
+    const monthTotals = new Map<string, { total: number; at: number; reading: boolean }>();
     let policy: MeteringQuotaPolicy | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
     let flushing: Promise<unknown> = Promise.resolve();
@@ -166,27 +172,119 @@ export const MeteringTrait = createTraitDescriptor({
     const monthKey = (appId: string, tenantId: string, microApp: string, month: string) =>
       `${appId}\0${tenantId}\0${microApp}\0${month}`;
 
+    type Sums = { ok: number; error: number; denied: number };
+    /** The counters matching `where`, a page at a time and in the order of their id: never all of them in memory. */
+    const pages = async function* (where: Record<string, unknown>) {
+      for (let after = "";;) {
+        const rows = await db.find(
+          USAGE_DAY_CLASS,
+          after ? { ...where, objectId: { $gt: after } } : where,
+          { limit: PAGE, order: "objectId" },
+        );
+        yield rows;
+        if (rows.length < PAGE) return;
+        after = rows[rows.length - 1].objectId;
+      }
+    };
+    /** The counters matching `where` added up by each of `fields`; the database adds them when it can. */
+    const sumBy = async (
+      where: Record<string, unknown>,
+      fields: readonly string[],
+    ): Promise<Array<Record<string, Sums>>> => {
+      if (typeof db.supports === "function" && db.supports("aggregate")) {
+        return await Promise.all(fields.map(async (field) => {
+          const rows = await db.aggregate(USAGE_DAY_CLASS, [
+            { $match: where },
+            {
+              $group: {
+                objectId: `$${field}`,
+                ok: { $sum: "$ok" },
+                error: { $sum: "$error" },
+                denied: { $sum: "$denied" },
+              },
+            },
+            { $sort: { objectId: 1 } },
+          ]);
+          // deno-lint-ignore no-explicit-any
+          return Object.fromEntries(rows.map((r: any) => [
+            String(r.objectId),
+            { ok: r.ok ?? 0, error: r.error ?? 0, denied: r.denied ?? 0 },
+          ]));
+        }));
+      }
+      const out: Array<Record<string, Sums>> = fields.map(() => ({}));
+      for await (const rows of pages(where)) {
+        for (const r of rows) {
+          fields.forEach((field, i) => {
+            const o = out[i][String(r[field])] ??= { ok: 0, error: 0, denied: 0 };
+            o.ok += r.ok ?? 0;
+            o.error += r.error ?? 0;
+            o.denied += r.denied ?? 0;
+          });
+        }
+      }
+      return out.map((o) =>
+        Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1))
+      );
+    };
+    /** The billable part of a breakdown by subject: the operator's requests are never billed. */
+    const billable = (bySubject: Record<string, Sums>) =>
+      Object.entries(bySubject).reduce(
+        (n, [subject, o]) => isOperatorSubject(subject) ? n : n + o.ok + o.error,
+        0,
+      );
+
+    const readMonth = (
+      appId: string,
+      tenantId: string,
+      microApp: string,
+      month: string,
+    ): Promise<number> => {
+      // In turn with the flushes: a counter being written is neither in the buffer nor in the rows yet.
+      const run = flushing.then(() => readMonthNow(appId, tenantId, microApp, month));
+      flushing = run.catch(() => {});
+      return run;
+    };
+    const readMonthNow = async (
+      appId: string,
+      tenantId: string,
+      microApp: string,
+      month: string,
+    ): Promise<number> => {
+      const [bySubject] = await sumBy({ appId, tenantId, microApp, month }, ["subject"]);
+      let total = billable(bySubject);
+      // What this process has counted and not written yet is not in the rows.
+      for (const c of buffer.values()) {
+        if (
+          c.appId === appId && c.tenantId === tenantId && c.microApp === microApp &&
+          c.day.startsWith(month) && !isOperatorSubject(c.subject)
+        ) total += c.ok + c.error;
+      }
+      return total;
+    };
     const monthTotal = async (appId: string, tenantId: string, microApp: string) => {
       const month = monthOf(cfg.now());
       const key = monthKey(appId, tenantId, microApp, month);
-      if (!monthTotals.has(key)) {
-        const rows = await db.find(USAGE_DAY_CLASS, { appId, tenantId, microApp, month }, {
-          limit: 100_000,
-        });
-        let total = 0;
-        for (const r of rows) {
-          if (!isOperatorSubject(String(r.subject ?? ""))) total += (r.ok ?? 0) + (r.error ?? 0);
-        }
-        // What this process counted before the read is in the buffer, not yet in the rows.
-        for (const c of buffer.values()) {
-          if (
-            c.appId === appId && c.tenantId === tenantId && c.microApp === microApp &&
-            c.day.startsWith(month) && !isOperatorSubject(c.subject)
-          ) total += c.ok + c.error;
-        }
-        monthTotals.set(key, total);
+      const known = monthTotals.get(key);
+      if (!known) {
+        const total = await readMonth(appId, tenantId, microApp, month);
+        monthTotals.set(key, { total, at: cfg.now(), reading: false });
+        return total;
       }
-      return monthTotals.get(key)!;
+      // Other replicas count too: read again now and then, without making the request wait.
+      if (!known.reading && cfg.now() - known.at >= MONTH_REFRESH_MS) {
+        known.reading = true;
+        void readMonth(appId, tenantId, microApp, month).then(
+          (total) => {
+            known.total = total;
+          },
+          (e) => console.warn(`[metering] month total not refreshed: ${(e as Error).message}`),
+        ).finally(() => {
+          known.at = cfg.now();
+          known.reading = false;
+        });
+      }
+      return known.total;
     };
 
     const record = (c: Omit<Counter, "ok" | "error" | "denied">, result: GateResult) => {
@@ -196,7 +294,8 @@ export const MeteringTrait = createTraitDescriptor({
       buffer.set(key, row);
       if (result !== "denied" && !isOperatorSubject(c.subject)) {
         const mk = monthKey(c.appId, c.tenantId, c.microApp, c.day.slice(0, 7));
-        if (monthTotals.has(mk)) monthTotals.set(mk, monthTotals.get(mk)! + 1);
+        const known = monthTotals.get(mk);
+        if (known) known.total++;
       }
     };
 
@@ -221,7 +320,8 @@ export const MeteringTrait = createTraitDescriptor({
         const pending = buffer;
         buffer = new Map();
         let written = 0;
-        for (const [key, c] of pending) {
+        const counters = [...pending];
+        const one = async ([key, c]: [string, Counter]) => {
           try {
             await write(c);
             written++;
@@ -234,6 +334,9 @@ export const MeteringTrait = createTraitDescriptor({
             } else buffer.set(key, c);
             console.warn(`[metering] flush failed: ${(e as Error).message}`);
           }
+        };
+        for (let i = 0; i < counters.length; i += WRITES) {
+          await Promise.all(counters.slice(i, i + WRITES).map(one));
         }
         // Months that ended are not needed for quotas.
         const month = monthOf(cfg.now());
@@ -381,77 +484,64 @@ export const MeteringTrait = createTraitDescriptor({
       await flush();
       const where: Record<string, unknown> = { appId, month };
       if (tenantId) where.tenantId = tenantId;
-      const rows = await db.find(USAGE_DAY_CLASS, where, { limit: 100_000, order: "day" });
-      const totals = { ok: 0, error: 0, denied: 0, billable: 0, operator: 0 };
-      const by = (field: string) => {
-        const out: Record<string, { ok: number; error: number; denied: number }> = {};
-        for (const r of rows) {
-          const k = String(r[field]);
-          const o = out[k] ??= { ok: 0, error: 0, denied: 0 };
-          o.ok += r.ok ?? 0;
-          o.error += r.error ?? 0;
-          o.denied += r.denied ?? 0;
-        }
-        return out;
-      };
-      for (const r of rows) {
-        totals.ok += r.ok ?? 0;
-        totals.error += r.error ?? 0;
-        totals.denied += r.denied ?? 0;
-        // The operator's requests are counted and shown (bySubject, operator) but never billed.
-        if (isOperatorSubject(String(r.subject ?? ""))) {
-          totals.operator += (r.ok ?? 0) + (r.error ?? 0);
-        }
+      const [byMicroApp, bySubject, byOperation, byDay, byTenant] = await sumBy(where, [
+        "microApp",
+        "subject",
+        "operation",
+        "day",
+        ...(tenantId ? [] : ["tenantId"]),
+      ]);
+      const totals = { ok: 0, error: 0, denied: 0, billable: 0 };
+      for (const o of Object.values(byDay)) {
+        totals.ok += o.ok;
+        totals.error += o.error;
+        totals.denied += o.denied;
       }
-      totals.billable = totals.ok + totals.error - totals.operator;
-      const { operator, ...plain } = totals;
+      // The operator's requests are counted and shown (bySubject, operator) but never billed.
+      totals.billable = billable(bySubject);
+      const operator = totals.ok + totals.error - totals.billable;
       return {
         month,
         ...(tenantId ? { tenantId } : {}),
         // `operator` only when there is any: the shape of a month without the operator is unchanged.
-        totals: operator ? totals : plain,
-        byTenant: tenantId ? undefined : by("tenantId"),
-        byMicroApp: by("microApp"),
-        bySubject: by("subject"),
-        byOperation: by("operation"),
-        byDay: by("day"),
+        totals: operator ? { ...totals, operator } : totals,
+        byTenant,
+        byMicroApp,
+        bySubject,
+        byOperation,
+        byDay,
       };
     };
 
-    const csv = async (appId: string, month: string) => {
+    /** The month as CSV, in pieces: a day at a time and each day by pages, so a large month does not fill the memory. */
+    const csvParts = async function* (appId: string, month: string): AsyncGenerator<string> {
       await flush();
-      const rows = await db.find(USAGE_DAY_CLASS, { appId, month }, {
-        limit: 100_000,
-        order: "day",
-      });
-      const head = [
-        "day",
-        "tenantId",
-        "microApp",
-        "subject",
-        "operation",
-        "ok",
-        "error",
-        "denied",
-        "billable",
-      ];
-      const lines = [head.join(",")];
-      for (const r of rows) {
-        lines.push(
-          [
-            r.day,
-            r.tenantId,
-            r.microApp,
-            r.subject,
-            r.operation,
-            r.ok ?? 0,
-            r.error ?? 0,
-            r.denied ?? 0,
-            isOperatorSubject(String(r.subject ?? "")) ? 0 : (r.ok ?? 0) + (r.error ?? 0),
-          ].map(csvCell).join(","),
-        );
+      yield "day,tenantId,microApp,subject,operation,ok,error,denied,billable\n";
+      for (let d = 1; d <= 31; d++) {
+        const day = `${month}-${String(d).padStart(2, "0")}`;
+        for await (const rows of pages({ appId, day })) {
+          let out = "";
+          for (const r of rows) {
+            out += [
+              r.day,
+              r.tenantId,
+              r.microApp,
+              r.subject,
+              r.operation,
+              r.ok ?? 0,
+              r.error ?? 0,
+              r.denied ?? 0,
+              isOperatorSubject(String(r.subject ?? "")) ? 0 : (r.ok ?? 0) + (r.error ?? 0),
+            ].map(csvCell).join(",") + "\n";
+          }
+          if (out) yield out;
+        }
       }
-      return lines.join("\n") + "\n";
+    };
+    const csv = async (appId: string, month: string) => {
+      let out = "";
+      for await (const part of csvParts(appId, month)) out += part;
+      return out;
     };
 
     const monthParam = (req: Request): string | null => {
@@ -515,7 +605,20 @@ export const MeteringTrait = createTraitDescriptor({
         handler: async (req: Request, ctx: any) => {
           const month = monthParam(req);
           if (!month) return json({ code: 142, error: "month: YYYY-MM." }, 400);
-          return new Response(await csv(ctx.appId, month), {
+          const parts = csvParts(ctx.appId, month);
+          // The first read happens before answering: if the database is away, this is an error and not a cut file.
+          const first = await parts.next();
+          const text = new TextEncoder();
+          const body = new ReadableStream<Uint8Array>({
+            start: (c) => c.enqueue(text.encode(first.value ?? "")),
+            pull: async (c) => {
+              const { value, done } = await parts.next();
+              if (done) c.close();
+              else c.enqueue(text.encode(value));
+            },
+            cancel: async () => void await parts.return(undefined),
+          });
+          return new Response(body, {
             headers: {
               "content-type": "text/csv; charset=utf-8",
               "content-disposition": `attachment; filename="usage-${month}.csv"`,
@@ -553,6 +656,7 @@ export const MeteringTrait = createTraitDescriptor({
         void ensureIndexes(db, "metering", [
           [USAGE_DAY_CLASS, { appId: 1, month: 1, tenantId: 1 }],
           [USAGE_DAY_CLASS, { appId: 1, tenantId: 1, microApp: 1, month: 1 }],
+          [USAGE_DAY_CLASS, { appId: 1, day: 1, _id: 1 }],
         ]);
         if (timer === undefined) {
           const t = setInterval(() => void flush(), cfg.flushIntervalMs);

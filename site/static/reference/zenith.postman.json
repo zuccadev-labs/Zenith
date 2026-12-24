@@ -6049,6 +6049,66 @@
           "response": []
         },
         {
+          "name": "Crea un enlace de vista previa para quien no tiene cuenta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/preview-link",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "preview-link"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Anula los enlaces de vista previa de una entrada",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/entries/:objectId/preview-link",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "entries",
+                ":objectId",
+                "preview-link"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Publica el borrador de una entrada",
           "request": {
             "method": "POST",
@@ -6226,6 +6286,83 @@
                 "versions",
                 ":version",
                 "restore"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lo que puede hacer quien llama en el CMS",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel de edición",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/panel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "panel"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Abre un enlace de vista previa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/zen/cms/preview/:token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "zen",
+                "cms",
+                "preview",
+                ":token"
               ]
             }
           },

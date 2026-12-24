@@ -30,7 +30,7 @@ zen tenants — clientes del servidor (pieza multiTenant)
   member --id <id> --user <userId>   Añade un usuario al cliente (--role, o --remove para quitarlo)
   delete --id <id> --yes             Borra el cliente: revoca sus keys, quita sus miembros e invitaciones y, con
                                      fieldEncryption, destruye antes sus claves de datos. Irreversible
-                                     --erase-data borra también sus objetos y su contenido del CMS
+                                     --erase-data borra también sus objetos, sus archivos y su contenido del CMS
 `;
 
 const list = (v: string | undefined) => v?.split(",").map((s) => s.trim()).filter(Boolean);
@@ -123,7 +123,7 @@ export async function run(argv: string[]): Promise<void> {
           `Se borraría el cliente ${id}: sus keys, miembros e invitaciones, y con fieldEncryption sus claves de ` +
             "datos (sus campos sensibles se leerían como null y el id no podría volver a usarse)." +
             (args["erase-data"]
-              ? " También todos sus objetos de las clases tenantScoped y su contenido del CMS."
+              ? " También todos sus objetos de las clases tenantScoped, sus archivos y su contenido del CMS."
               : " Sus objetos quedarían en la base; --erase-data los borra también."),
         );
         throw new Error("Es irreversible: repite el comando con --yes para hacerlo.");

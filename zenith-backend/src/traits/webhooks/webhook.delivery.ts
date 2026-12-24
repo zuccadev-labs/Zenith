@@ -80,6 +80,8 @@ export interface DeliveryDeps {
   readonly db: any;
   /** Secretos activos del endpoint, en claro (el actual primero). */
   readonly secretsOf: (endpoint: any) => Promise<string[]>;
+  /** The exact bytes to send: a message is stored sealed when WEBHOOK_SECRETS_KEY is set. */
+  readonly bodyOf: (message: any) => Promise<string>;
   readonly policy: OutboundPolicy;
   readonly emit?: (event: string, payload: unknown) => void;
   readonly now?: () => number;
@@ -116,15 +118,16 @@ export async function attemptDelivery(
   let outcome: Outcome;
   try {
     const secrets = await deps.secretsOf(endpoint);
+    const body = await deps.bodyOf(message);
     const headers = {
       "content-type": "application/json",
       "user-agent": "Zenith-Webhooks/1.0",
       ...(endpoint.headers ?? {}),
-      ...(await webhookHeaders(secrets, message.messageId, message.body, started)),
+      ...(await webhookHeaders(secrets, message.messageId, body, started)),
     };
     const res = await fetcher(
       endpoint.url,
-      { method: "POST", headers, body: message.body },
+      { method: "POST", headers, body },
       deps.policy,
     );
     status = res.status;

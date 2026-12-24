@@ -329,8 +329,8 @@ nodo sirve el proyecto de su disco. El estado que haya en el bucket de celld no 
 
 ## Lo que no he comprobado
 
-- El clúster contra un bucket real (S3, R2, GCS, Azure o RustFS). Lo probé con dos nodos en una máquina y un servidor
-  S3 mínimo, en memoria, escrito para la prueba.
+- El clúster contra S3, R2, GCS o Azure. Con RustFS 1.1.0 sí: el 2026-12-24, con dos nodos en una máquina, maté al
+  dueño de una celda y el otro la retomó en 18 s con todas las escrituras confirmadas.
 - Nodos en máquinas distintas, cortes de red entre ellos, más de dos nodos y Kubernetes.
 - El empaquetado con `esbuild` (TypeScript o módulos con imports).
 - macOS, Windows y ARM: solo lo he corrido en Linux x86-64.

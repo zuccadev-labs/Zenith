@@ -489,6 +489,7 @@ export const CollaborationTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(type ? { contentType: type } : {}),
           acl: me ? { [me]: { r: true, w: true } } : {},
           metadata: { owner: me, originalName: (file.name || "").slice(0, 256) },
+          tenantId: ctx?.tenantId,
         });
         const attachment = await db.create("Attachment", {
           name: (file.name || name).slice(0, 256),

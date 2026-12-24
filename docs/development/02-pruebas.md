@@ -274,8 +274,8 @@ Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
 
 - **Terraform contra AWS:** el CI pasa `fmt` y `validate` sin credenciales; nunca he ejecutado `terraform plan` ni
   `apply` en una cuenta, tampoco tras pasar al proveedor AWS 6 y a los módulos nuevos (`eks` 21, `iam` 6).
-- **El chart en un clúster gestionado** (EKS u otro) con varias réplicas: lo he desplegado en kind, no en un clúster
-  de producción.
-- **Stripe real y ScyllaDB en clúster:** Stripe se prueba con un cliente simulado; ScyllaDB, contra un nodo y no en
-  la CI ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos),
+- **El chart con tráfico de producción:** el 2026-12-24 corrió en un clúster gestionado de DigitalOcean con dos réplicas,
+  en un solo nodo, con MongoDB y Valkey gestionados. Reiniciar el despliegue y matar un pod mientras llegaban 127
+  peticiones no perdió ninguna. No se ha probado en EKS, con varios nodos ni con carga alta.
+- **ScyllaDB en clúster:** se prueba contra un nodo y no en la CI ([ScyllaDB como base de datos](./01-piezas-por-dentro.md#scylladb-como-base-de-datos),
   [Lo que falta](./10-lo-que-falta.md#probar-contra-servicios-reales)).

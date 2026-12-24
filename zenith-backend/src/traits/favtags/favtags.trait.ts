@@ -376,9 +376,14 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
           targetClassName: ref.className,
           targetId: ref.objectId,
         });
+        const ids = [...new Set(assignments.map((a: any) => a.tag?.objectId).filter(Boolean))];
+        if (!ids.length) return { results: [] };
+        const tags = new Map(
+          (await db.find("Tag", { objectId: { $in: ids } })).map((t: any) => [t.objectId, t]),
+        );
         const results = [];
-        for (const a of assignments) {
-          const tag = await db.read("Tag", a.tag?.objectId).catch(() => null);
+        for (const id of ids) {
+          const tag = tags.get(id);
           if (tag && (await tagRights(tag, ctx)).read) results.push(tag);
         }
         return { results };
@@ -392,11 +397,15 @@ export const FavoritesTagsTrait: AnyTraitDescriptor = createTraitDescriptor({
         });
         if (ctx?.master) return { results: assignments };
         const caller = callerOf(ctx);
-        const results = [];
-        for (const a of assignments) {
-          if (await canReadRecord({ db, schema }, a.targetClassName, a.targetId, caller)) {
-            results.push(a);
-          }
+        const results: any[] = [];
+        for (let i = 0; i < assignments.length; i += 25) {
+          const some = assignments.slice(i, i + 25);
+          const read = await Promise.all(
+            some.map((a: any) =>
+              canReadRecord({ db, schema }, a.targetClassName, a.targetId, caller)
+            ),
+          );
+          results.push(...some.filter((_: any, j: number) => read[j]));
         }
         return { results };
       },

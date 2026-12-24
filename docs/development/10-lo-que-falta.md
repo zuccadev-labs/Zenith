@@ -13,20 +13,19 @@ la de las piezas, el 2026-12-24.
 ## Prioridad alta
 
 La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el código. Tres piezas no hacían nada útil
-y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Después salió `marketplace`, que solo
-apuntaba instalaciones: el market del ecosistema es syncbin, y con ella `edge` (WebAssembly sin límite de
-memoria dentro del servidor) y `web3` (comprobaba firmas de wallet sin abrir sesión). Esto es lo que sigue faltando:
+y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En la 0.7.0 salieron otras tres:
+`marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
+de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
-- **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
-  texto y un enlace de vista previa para quien no tiene cuenta.
-- **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
+- **CMS:** desde la 0.8.0 tiene panel, búsqueda por palabras y enlaces de vista previa
+  ([CMS](../users/26-cms.md)). El panel no define tipos de contenido ni deja entrar con passkey.
+- **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
 - **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
-- **`automation`:** las reglas corren en el proceso que recibe el evento, sin reintentos. Con varias réplicas, un cambio
-  en una regla tarda hasta 5 segundos en llegar a las demás.
+- **`automation`:** con varias réplicas, un cambio en una regla tarda hasta 5 segundos en llegar a las demás.
 
 ## Lo que espera a engine-auth
 
@@ -48,8 +47,6 @@ engine-auth vive en otro repositorio (zutool). Hasta que lo tenga:
 
 El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 
-- **Stripe:** el cliente (`stripe.adapter.ts`), los webhooks y el envío de uso a los medidores, contra la API real
-  en modo de prueba. Hoy se prueban con un `fetch` simulado y vectores de firma calculados.
 - **ScyllaDB:** `updateIf` con transacciones ligeras (sesiones de engine-auth y checkout de la tienda), contra un
   clúster con contención entre réplicas. Hoy, con un cliente simulado que comprueba el CQL y contra un nodo
   (`tests/integration/scylla-adapter.test.ts`, que no corre en la CI).
@@ -58,7 +55,7 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 - **Terraform:** `fmt` y `validate` pasan en el CI con el proveedor AWS 6.74, los módulos `eks` 21, `vpc` 6, `alb` 10,
   `s3-bucket` 5, `acm` 6 e `iam` 6 y Kubernetes 1.37; nunca se ha hecho `plan` contra una cuenta de AWS, ni antes ni
   después de esa migración. El módulo de DigitalOcean (`modules/zenith-do`, entorno `envs/do-test`) también pasa
-  `validate`, pero todavía no lo he aplicado contra una cuenta.
+  `validate`, y el 2026-12-24 lo apliqué y lo destruí en una cuenta real.
 - **IoT:** la autenticación de EMQX por HTTP está probada con EMQX 6.3 y clientes mosquitto, no con un ESP32 en el
   laboratorio. El límite de fallos por dispositivo cuenta en la memoria de cada réplica.
 - **Micro-apps ([ADR-022](../investigations/adr/22-micro-apps-on-one-zenith.md)):**
@@ -77,11 +74,6 @@ El código está y tiene pruebas, pero falta pasarlo por el servicio de verdad:
 
 Decisiones y pasos del mantenedor, no del código:
 
-- **Orden:** publicar el motor antes que el CLI. `zen compile` y `zen plugin sign` usan exportaciones nuevas de
-  `/plugin-signing`, y el CLI publicado fija el motor `^0.2.0`.
-- **Imagen en GHCR:** el job `ghcr` de `release.yml` la sube con la siguiente etiqueta `zenith-v*`. El paquete se
-  crea privado: hay que hacerlo público una vez en los ajustes del paquete (el mantenedor; el token de los agentes no
-  puede leer los paquetes de la organización).
 - **«Claude» entre los contribuidores de GitHub:** viene de 46 commits antiguos que solo siguen alcanzables por las
   referencias de las PR #1–#4 de Dependabot. Solo el soporte de GitHub puede borrar `refs/pull/*` y recalcular los
   contribuidores: el mantenedor tiene que enviarles la petición.
@@ -90,8 +82,8 @@ Decisiones y pasos del mantenedor, no del código:
 
 Funciones nuevas, no fallos. El proveedor local funciona y está probado; esto es lo siguiente:
 
-- **workerd en producción:** el clúster contra un bucket real, nodos en máquinas distintas, cortes de red, Kubernetes y
-  el proxy con TLS. Con dos nodos en una máquina y un S3 de prueba el _failover_ funciona
+- **workerd en producción:** el clúster contra S3 o R2, nodos en máquinas distintas, cortes de red, Kubernetes y
+  el proxy con TLS. Con dos nodos en una máquina y RustFS 1.1.0 el _failover_ funciona
   ([ADR-025](../investigations/adr/25-cells-on-workerd.md#verificación)). Hasta entonces se activa con
   `cells.workerd.experimental: true`.
 - **Service bindings de vuelta a Zenith:** en workerd una celda no ve la IA, `db` ni las herramientas de Zenith;

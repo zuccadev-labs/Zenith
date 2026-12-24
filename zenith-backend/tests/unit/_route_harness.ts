@@ -28,6 +28,8 @@ export function memDb() {
           return !(v as unknown[]).some((y) => eq(x, y));
         case "$ne":
           return !eq(x, v);
+        case "$regex":
+          return [x].flat().some((y) => typeof y === "string" && new RegExp(v as string).test(y));
         case "$exists":
           return (x !== undefined) === v;
         case "$gt":

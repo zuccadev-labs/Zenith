@@ -79,7 +79,7 @@ const WEBHOOK_SCHEMA = {
     messageId: { type: "String", required: true }, // webhook-id: estable entre reintentos
     endpointId: { type: "String", required: true },
     type: { type: "String", required: true },
-    body: { type: "String", required: true }, // los bytes exactos que se firman
+    body: { type: "String", required: true }, // los bytes exactos que se firman, cifrados con WEBHOOK_SECRETS_KEY
     status: { type: "String", defaultValue: "pending" }, // pending | succeeded | failed
     attempts: { type: "Number", defaultValue: 0 },
     nextAttemptAt: { type: "Date" },
@@ -318,13 +318,18 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
           data: sanitizePayload(data ?? null),
         });
         const tooLarge = new TextEncoder().encode(body).length > MAX_BODY_BYTES;
+        const messageId = newMessageId();
+        const stored = tooLarge
+          ? JSON.stringify({ type, timestamp: new Date(at).toISOString(), data: null })
+          : body;
         return await db.create(MESSAGE_CLASS, {
-          messageId: newMessageId(),
+          messageId,
           endpointId: endpoint.objectId,
           type,
-          body: tooLarge
-            ? JSON.stringify({ type, timestamp: new Date(at).toISOString(), data: null })
-            : body,
+          // The event may carry sensitive fields (fieldEncryption), in the clear for the receiver: not in the database.
+          body: secretsKey
+            ? await seal(secretsKey, stored, `webhook-message:${messageId}`)
+            : stored,
           status: tooLarge ? "failed" : "pending",
           attempts: 0,
           leaseUntil: null,
@@ -346,6 +351,13 @@ export function createWebhookManagerTrait(options: WebhookManagerOptions = {}): 
       const deliveryDeps: DeliveryDeps = {
         db,
         secretsOf,
+        bodyOf: async (m) => {
+          if (!isSealed(m.body)) return m.body; // stored before 0.8.0, or without a key
+          if (!secretsKey) {
+            throw new Error("A webhook message is encrypted but WEBHOOK_SECRETS_KEY is not set.");
+          }
+          return await unseal(secretsKey, m.body, `webhook-message:${m.messageId}`);
+        },
         policy,
         emit: (event, payload) => {
           void events?.emit?.(event, payload);

@@ -74,6 +74,8 @@ export interface ZenCmsOptions {
 export interface ZenCmsQuery extends ZenCmsOptions {
   /** Conditions on public fields. */
   where?: Record<string, unknown>;
+  /** Words the entry must have, or how they begin. */
+  q?: string;
   /** Up to three fields, `-` for descending. */
   order?: string;
   /** 1 to 100; 20 by default. */

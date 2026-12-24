@@ -163,6 +163,19 @@ URL que no caduca, en tu CDN.
 Para que un usuario borre sus propios archivos, escribe una función de Cloud Code con `requireUser: true` que
 compruebe el ACL del archivo y lo borre con la master key. No hay cuotas por usuario: el límite es por archivo.
 
+## Archivos de un cliente
+
+Con la pieza `multiTenant` ([Micro-apps](./20-micro-apps.md)), un archivo guarda el cliente de la petición que lo subió,
+en `tenantId`. Desde entonces:
+
+- Solo llegan a él las peticiones de ese cliente y la master key. Ana es miembro de `acme` y de `zeta`: el archivo que
+  subió para `acme` no tiene `url` cuando lee sus datos como `zeta`, ni sin `Zen-Tenant-Id`, aunque su ACL la nombre.
+- Un archivo público (`"*": { "read": true }`) lo lee cualquiera, también fuera del cliente.
+- `zen tenants delete --id acme --yes --erase-data` borra también sus archivos.
+
+Un archivo subido sin cliente, o antes de la 0.8.0, no lleva `tenantId` y solo depende de su ACL. Una URL firmada ya
+entregada vale hasta que caduca, la pida quien la pida.
+
 ## Dónde se guardan
 
 El contenido va al disco, a `ZENITH_FILES_DIR` (por defecto `./.zenith-storage`), con un nombre aleatorio. El

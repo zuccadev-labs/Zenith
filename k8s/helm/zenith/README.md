@@ -70,7 +70,7 @@ See `values.yaml` for the full list of options. Common overrides:
 | `replicaCount`       | number of pods                       | `2`                    |
 | `image.tag`          | image tag                            | `""` (`appVersion`)  |
 | `image.digest`       | `sha256:…` pin, appended to the tag   | `""`                   |
-| `zenith.appId`       | Zenith app id                        | `zenith-production`    |
+| `zenith.port`        | server port | `1409` |
 | `ingress.hosts[0].host` | public hostname                  | `api.zenith.example.com` |
 | `autoscaling.maxReplicas` | HPA max                         | `50`                   |
 | `resources.limits.cpu` | CPU limit                          | `2000m`                 |

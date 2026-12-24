@@ -6,6 +6,83 @@
 
 ---
 
+## [0.8.0] — 2026-12-24
+
+### Added
+
+- **`automation`: rules survive a restart and retry what failed.** A run is
+  stored (`_AutomationRun`) before its actions start and deleted when it ends.
+  A failed action is tried up to five times over about half a minute, alone: the
+  ones that worked are not repeated. A run left halfway by a process that died
+  goes on in another replica within a minute, keeping the app and the customer of
+  the request, not its user. `AutomationLog` has one entry per run, now with
+  `attempts` and `nextAttemptAt`. An action cut in the middle may run twice:
+  `send_webhook` sends an `Idempotency-Key` header, and custom actions get the
+  same value in `ctx.idempotencyKey`. Turning a rule off stops its retries.
+
+- **Files belong to a customer.** With `multiTenant`, `_File` keeps the
+  `tenantId` of the request that uploaded it. Deleting a customer with
+  `--erase-data` deletes its files too, contents included, and `remaining`
+  counts them when it does not. Files uploaded before 0.8.0 have no customer.
+
+- **`cms`: an editing panel** (`cms: { panel: true }`, `/zen/cms/panel`). Search,
+  edit in every language, upload files, publish, schedule, go back to a version.
+  It signs in through `/login` (with a second factor too) and uses the same
+  routes as any client. Rich text is written as Tiptap JSON; what another editor
+  wrote is edited as JSON, so nothing is lost. New route `GET /zen/cms/me`.
+- **`cms`: text search** (`q`) in the public list, the editors' list and
+  `Zen.Cms.list`: every word, or how it begins, without accents or capitals. It
+  uses an index; entries from before are prepared in the background at boot.
+- **`cms`: preview links.** `POST /zen/cms/entries/:objectId/preview-link` gives a
+  link that shows the draft without an account, 7 days by default and 30 at
+  most; `DELETE` cancels an entry's links. `cms.previewUrl` points it at a page
+  of your website.
+
+### Changed
+
+- **`multiTenant`:** a file uploaded for a customer is reached only by requests
+  of that customer (and the master key). A request of another customer, or
+  without one, gets no URL for it even if its ACL names the user. Public files
+  stay public, and files without a customer work as before.
+- `_File` has indexes on `name` and `tenantId`, created at boot. Reading an
+  object with files scanned the whole class.
+
+- **`metering`:** the month total a quota is checked against is read again once
+  a minute, so a customer spread over several replicas no longer gets the quota
+  of each one. The CSV is sent as it is read, a day at a time.
+- **`calendar`:** conflicts, date ranges, slots and pages are found by the
+  database instead of reading every event of the channel (615 ms to 12 ms for
+  conflicts in a channel with 30,000 events). A sync looks up its events and
+  attendees in groups, not one by one. `from` and `to` that are not dates answer
+  400.
+
+### Security
+
+- **`webhooks`:** the event of each delivery was stored in the clear in
+  `ZenithWebhookMessage`, sensitive fields (`fieldEncryption`) included. It is
+  now encrypted with `WEBHOOK_SECRETS_KEY`; the receiver gets the same as
+  before. Messages already stored stay as they are and are still delivered.
+  During a rolling update, a replica that is still on 0.7 cannot read the new
+  messages: update them all at once if you can.
+
+### Fixed
+
+- **`metering`:** usage, quotas and the CSV read at most 100,000 counters of a
+  month and left out the rest, so a large month was billed short. All of them
+  count now; the database adds them up. If you invoiced from a month with more
+  than 100,000 lines in its CSV, ask for it again.
+- **`billing`:** Stripe does not promise the order of its events. An older
+  `customer.subscription.*` event that arrived late overwrote the newer state,
+  so a cancelled subscription could count as active again. Older events no
+  longer change the mirror, and a cancelled subscription stays cancelled.
+- **Helm chart:** `zenith.appId`, `zenith.features` and the database, MQTT and
+  model addresses under `zenith` went to a ConfigMap that nothing read, so
+  setting them did nothing. They are gone; the image's `apps.config.ts` and its
+  environment variables decide. `secret.create` made a Secret the pods did not
+  read: they do now, and it holds only `secret.extraKeys`.
+
+---
+
 ## [0.7.0] — 2026-12-24
 
 Also `zen` 0.8.0 (new projects depend on the engine `^0.7.0`). Three pieces that

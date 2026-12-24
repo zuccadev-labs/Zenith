@@ -5,7 +5,9 @@
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { hmacSha256Hex, signingKey, timingSafeEqualString } from "../../core/crypto.ts";
 import { callerFields, denied } from "../../core/router.ts";
-import { aclAllows, normalizeAcl } from "../rest/crud.guard.ts";
+import { aclAllows, type Caller, normalizeAcl } from "../rest/crud.guard.ts";
+import { callerOf } from "../rest/crud.trait.ts";
+import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
 import { ZenithError } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
 import { PRIVATE_NO_STORE, serveFile } from "./serve-file.ts";
@@ -109,6 +111,20 @@ type Doc = Record<string, any>;
  * not public here: what goes to a shared cache has to be public on purpose.
  */
 export const isPublicFile = (file: Doc | null | undefined): boolean => file?.ACL?.["*"]?.r === true;
+
+/**
+ * Whether `caller` may read or write this `_File`: its ACL, and the customer it was uploaded for (`tenantId`, set by
+ * the server). Only requests of that customer and the master key reach it, even when the ACL names a user who is
+ * also a member of another customer. A public file (`*` read) is public for everyone.
+ */
+export function fileAllows(file: Doc, perm: "r" | "w", caller: Caller): boolean {
+  if (!aclAllows(file.ACL, perm, caller)) return false;
+  return caller.master || !file.tenantId || file.tenantId === caller.requestTenant ||
+    (perm === "r" && isPublicFile(file));
+}
+
+/** The caller of a route of this piece, with its request's customer. */
+const routeCaller = (ctx: any): Caller => callerOf({ ...ctx, ...callerFields(ctx ?? {}) });
 
 /** What the `cdn` piece plugs into file storage. */
 export interface PublicFileUrls {
@@ -234,7 +250,7 @@ export const FileStorageTrait = createTraitDescriptor({
        */
       signFileFields: async (
         objects: unknown[],
-        caller: { master: boolean; user: { objectId: string; roles: string[] } | null },
+        caller: Caller,
         opts: { base?: string; appId?: string } = {},
       ): Promise<void> => {
         const refs = fileRefs(objects);
@@ -250,7 +266,7 @@ export const FileStorageTrait = createTraitDescriptor({
         const base = opts.base ?? publicBase ?? "";
         for (const ref of refs) {
           const record = byName.get(ref.name);
-          if (record && aclAllows(record.ACL, "r", caller)) {
+          if (record && fileAllows(record, "r", caller)) {
             ref.url = (isPublicFile(record) ? publicUrls?.url(record) : undefined) ??
               `${base}${await signedPath(record, expires)}${appQuery(opts.appId)}`;
           } else {
@@ -292,7 +308,13 @@ export const FileStorageTrait = createTraitDescriptor({
       upload: async (
         filename: string,
         data: Uint8Array,
-        options: { contentType?: string; acl?: any; metadata?: Record<string, any> } = {},
+        options: {
+          contentType?: string;
+          acl?: any;
+          metadata?: Record<string, any>;
+          /** The customer the file belongs to: the request's, as the tenant gate left it. */
+          tenantId?: string;
+        } = {},
       ) => {
         const contentType = options.contentType || traitApi.detectContentType(filename, data);
         // The content gets its own key: the database assigns the record's objectId.
@@ -305,6 +327,9 @@ export const FileStorageTrait = createTraitDescriptor({
           size: data.length,
           storageKey,
           metadata: options.metadata || {},
+          ...(typeof options.tenantId === "string" && TENANT_ID_PATTERN.test(options.tenantId)
+            ? { tenantId: options.tenantId }
+            : {}),
           createdAt: new Date().toISOString(),
         };
         const aclPolicy = options.acl || { "*": { r: true, w: false } };
@@ -353,6 +378,30 @@ export const FileStorageTrait = createTraitDescriptor({
         await Deno.remove(contentPath(file)).catch(() => {});
         if (cloud?.runFileTrigger) await cloud.runFileTrigger("afterDelete", { file, user: null });
         return true;
+      },
+
+      /**
+       * Deletes every file of a customer, content first: if one fails it throws and that file's record stays, so
+       * repeating it finishes the work. No triggers run. Answers how many it deleted.
+       */
+      eraseTenant: async (tenantId: string): Promise<number> => {
+        let n = 0;
+        for (;;) {
+          const rows: Doc[] = await db.find("_File", { tenantId }, { limit: 500 });
+          if (!rows.length) return n;
+          for (let i = 0; i < rows.length; i += 20) {
+            await Promise.all(
+              rows.slice(i, i + 20).map(async (file) => {
+                if (isPublicFile(file)) await publicUrls?.retire(file);
+                await Deno.remove(contentPath(file as { objectId: string })).catch((e) => {
+                  if (!(e instanceof Deno.errors.NotFound)) throw e;
+                });
+                await db.delete("_File", { objectId: file.objectId });
+              }),
+            );
+          }
+          n += rows.length;
+        }
       },
 
       /**
@@ -456,6 +505,7 @@ export const FileStorageTrait = createTraitDescriptor({
               ...(policy.publicRead ? { "*": { r: true } } : {}),
               ...(owner ? { [owner]: { r: true, w: true } } : {}),
             },
+            tenantId: ctx?.tenantId,
             metadata: {
               owner,
               originalName: raw.slice(0, 256),
@@ -556,10 +606,10 @@ export const FileStorageTrait = createTraitDescriptor({
           }
           // Without the master key, only a file the caller may read; a file they cannot read answers like
           // a missing one, so the route does not reveal which names exist.
-          const caller = callerFields(ctx ?? {});
+          const caller = routeCaller(ctx);
           if (!caller.master) {
             const [record] = filename ? await db.find("_File", { name: filename }) : [];
-            if (!record || !aclAllows(record.ACL, "r", { ...caller, user: caller.user ?? null })) {
+            if (!record || !fileAllows(record, "r", caller)) {
               return new Response(JSON.stringify({ code: 101, error: "file not found" }), {
                 status: 404,
                 headers: { "content-type": "application/json" },
@@ -626,14 +676,13 @@ export const FileStorageTrait = createTraitDescriptor({
           } catch {
             filename = "";
           }
-          const fields = callerFields(ctx ?? {});
-          const caller = { ...fields, user: fields.user ?? null };
+          const caller = routeCaller(ctx);
           const [record] = filename ? await db.find("_File", { name: filename }) : [];
           // A file the caller cannot read answers like a missing one; readable but not writable is a 403.
-          if (!record || !aclAllows(record.ACL, "r", caller)) {
+          if (!record || !fileAllows(record, "r", caller)) {
             return json(404, { code: 101, error: "file not found" });
           }
-          if (!aclAllows(record.ACL, "w", caller)) {
+          if (!fileAllows(record, "w", caller)) {
             return json(403, { code: 119, error: "The file's ACL does not let you change it." });
           }
           let acl;

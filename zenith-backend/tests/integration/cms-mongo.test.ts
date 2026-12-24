@@ -65,6 +65,7 @@ test(
       geo: { type: "Point", coordinates: [1, 2] },
       $k: { "a.b": 1 },
     };
+    const start = past();
     for (const n of [1, 2, 3]) {
       await a.make("note", {
         title: { es: `Nota ${n}` },
@@ -86,7 +87,7 @@ test(
     assertEquals(await list(`order=day&${w({ at: { $lt: "2026-01-02T08:00:00Z" } })}`), [1]);
     assertEquals(await list(w({ tags: "x" })), [2]);
     assertEquals(
-      await list(`order=views&${w({ publishedAt: { $gt: past() } })}`).then((x) => x.length),
+      await list(`order=views&${w({ publishedAt: { $gt: start } })}`).then((x) => x.length),
       3,
     );
     const one = await b.call(ANON, "GET", "/zen/cms/content/note/nota-1");
@@ -94,6 +95,12 @@ test(
     assertEquals(one.body.fields.at, "2026-01-01T08:00:00.000Z");
     assertEquals(typeof one.body.publishedAt, "string");
 
+    assertEquals(await list("q=NOT%C3%81%203"), [3], "by words, without accents");
+    assertEquals(await list("q=nota%20nota"), [3, 2, 1]);
+    assertEquals(await list("q=nota%20zzz"), []);
+    const edited = await b.call(WRITER, "GET", "/zen/cms/entries?q=nota%202");
+    assertEquals(edited.body.results.map((e: any) => e.fields.views), [2]);
+    assertEquals(await list(`q=nota&order=views&${w({ views: { $gt: 1 } })}`), [2, 3]);
     await a.call(WRITER, "PUT", `/zen/cms/entries/${one.body.objectId}`, { fields: { views: 77 } });
     assertEquals(await list("order=views"), [1, 2, 3]);
     assertEquals(await list(w({ views: 77 })), []);

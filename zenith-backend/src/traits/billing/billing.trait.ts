@@ -29,6 +29,8 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 const SUBSCRIPTIONS = "_BillingSubscription";
 /** Provider statuses that entitle the user (Stripe: `active` and `trialing`). */
 export const ENTITLING_STATUSES = ["active", "trialing"];
+/** Provider statuses a subscription never leaves. */
+const FINAL_STATUSES = ["canceled", "incomplete_expired"];
 
 /** A provider subscription object (Stripe's shape), reduced to what `_BillingSubscription` keeps. */
 export function subscriptionRecord(sub: Record<string, any>): {
@@ -104,16 +106,42 @@ export const BillingTrait = createTraitDescriptor({
       return adapter;
     };
 
-    /** Stores (or updates) the mirror of one provider subscription. */
-    const saveSubscription = async (rec: NonNullable<ReturnType<typeof subscriptionRecord>>) => {
+    /**
+     * Stores (or updates) the mirror of one provider subscription. `at` is when the provider says it was like that (the
+     * event's `created`; 0 for our own creation). Stripe does not promise the order of its events: an older one does not
+     * overwrite a newer one, and a finished subscription stays finished, since Stripe never reopens it.
+     */
+    const saveSubscription = async (
+      rec: NonNullable<ReturnType<typeof subscriptionRecord>>,
+      at: number,
+    ) => {
       const customer = await db.findOne("_BillingCustomer", { stripeCustomerId: rec.customerId });
       const userId = customer?.userId ?? rec.metadataUserId;
       const { metadataUserId: _m, ...fields } = rec;
-      await db.upsert(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId }, {
+      const data = {
         ...fields,
         ...(userId ? { userId: String(userId) } : {}),
+        eventCreated: at,
         syncedAt: new Date().toISOString(),
-      });
+      };
+      for (let i = 0; i < 5; i++) {
+        const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId });
+        if (!seen) {
+          await db.upsert(SUBSCRIPTIONS, { subscriptionId: rec.subscriptionId }, data);
+          return;
+        }
+        if (at < Number(seen.eventCreated ?? 0)) return;
+        if (FINAL_STATUSES.includes(seen.status) && !FINAL_STATUSES.includes(rec.status)) return;
+        // Two events at once: the one that finds the mirror changed looks again.
+        const won = await db.updateIf(SUBSCRIPTIONS, seen.objectId, {
+          status: seen.status,
+          eventCreated: seen.eventCreated ?? null,
+        }, data);
+        if (won) return;
+      }
+      throw new Error(
+        `The mirror of ${rec.subscriptionId} keeps changing; the provider will retry.`,
+      );
     };
 
     const traitApi = {
@@ -164,7 +192,7 @@ export const BillingTrait = createTraitDescriptor({
           priceIds: [priceId],
           currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
           metadataUserId: null,
-        });
+        }, 0);
         return sub;
       },
 
@@ -223,7 +251,7 @@ export const BillingTrait = createTraitDescriptor({
         // The subscription mirror first, so the handlers already see the new status.
         if (event.type.startsWith("customer.subscription.")) {
           const rec = subscriptionRecord(event.data?.object ?? {});
-          if (rec) await saveSubscription(rec);
+          if (rec) await saveSubscription(rec, Number(event.created ?? 0));
         }
         for (const h of [...(handlers.get(event.type) ?? []), ...(handlers.get("*") ?? [])]) {
           await h(event);

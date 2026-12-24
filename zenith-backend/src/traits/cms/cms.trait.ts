@@ -30,9 +30,11 @@ import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts
 import { errRes, jsonRes, NO_CONTENT } from "../../core/trait-utils.ts";
 import { can, registerPermissions } from "../../security/permissions.ts";
 import { TENANT_ID_PATTERN } from "../../security/tenant-acl.ts";
+import { MEMBER_CLASS } from "../tenant/tenant.trait.ts";
 import { createScheduler } from "../cloud/scheduler.ts";
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 import { aclAllows, type Caller } from "../rest/crud.guard.ts";
+import { fileAllows } from "../storage/storage.trait.ts";
 import { callerOf } from "../rest/crud.trait.ts";
 import {
   type CmsContent,
@@ -54,7 +56,10 @@ import {
   typeChangeRefusal,
   withSlugs,
 } from "./content-model.ts";
+import { panelPage } from "./panel.ts";
 import { pageOf, parseWhere, publicFilter, publicOrder } from "./content-query.ts";
+import { draftWords, publicWords, searchFilter } from "./content-search.ts";
+import { newPreviewKey, previewToken, readPreviewToken } from "./preview-link.ts";
 
 registerPermissions([
   { name: "cms:read", description: "Ver borradores, versiones y la vista previa del contenido" },
@@ -94,6 +99,13 @@ export interface CmsConfig {
   readonly tenantRoles?: Record<string, string[]>;
   /** Published versions kept per entry (1 to 500, 50 by default). */
   readonly maxVersions?: number;
+  /**
+   * The page of your website that shows drafts, with `{token}` where the link's token goes
+   * (`https://www.example.com/preview?token={token}`). Without it, preview links open the API's JSON.
+   */
+  readonly previewUrl?: string;
+  /** Serves the editing panel at `/zen/cms/panel`. Off by default. */
+  readonly panel?: boolean;
 }
 
 /** What the event bus gets when an entry is published or taken down. */
@@ -134,6 +146,8 @@ const isDuplicate = (e: unknown) =>
   (e as { code?: number })?.code === 11000 ||
   /\bE11000\b/.test(String((e as Error)?.message ?? ""));
 const parse = (body: string): CmsContent => JSON.parse(body);
+/** With at most this many entries for one word of a search, the rest is checked on them alone. */
+const FEW = 500;
 const ANYONE: Caller = { master: false, user: null, anonymous: true };
 
 const typeView = (t: Doc) => ({
@@ -213,6 +227,8 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const db = caps["db"];
     let tenantRoles: Record<string, string[]> = {};
     let maxVersions = DEFAULT_MAX_VERSIONS;
+    let previewUrl: string | undefined;
+    let panel = false;
 
     // ── Database ───────────────────────────────────────────────────────────────
     let indexes: Promise<void> | undefined;
@@ -232,8 +248,18 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (typeof db.createIndex !== "function") return;
         await db.createIndex(CMS_TYPE_CLASS, { name: 1 }, { unique: true });
         await db.createIndex(CMS_ENTRY_CLASS, { keys: 1 }, { unique: true });
-        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, live: 1, publishedAt: -1 });
+        // The two lists in their usual order, `objectId` included: a page is read from the index, not sorted.
+        await db.createIndex(CMS_ENTRY_CLASS, {
+          tenantId: 1,
+          type: 1,
+          live: 1,
+          publishedAt: -1,
+          _id: 1,
+        });
+        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, updatedAt: -1, _id: 1 });
         await db.createIndex(CMS_ENTRY_CLASS, { type: 1 });
+        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, type: 1, "pub.words": 1 });
+        await db.createIndex(CMS_ENTRY_CLASS, { tenantId: 1, words: 1 });
         for (const f of ["publishAt", "unpublishAt", "pendingAt"]) {
           await db.createIndex(CMS_ENTRY_CLASS, { [f]: 1 }, { sparse: true });
         }
@@ -300,6 +326,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       try {
         won = await db.updateIf(CMS_ENTRY_CLASS, e.objectId, { rev: e.rev }, {
           ...set,
+          ...(set.draft ? { words: draftWords(type, parse(set.draft)) } : {}),
           keys,
           rev: e.rev + 1,
         });
@@ -379,7 +406,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       const added = [...new Set(files(next))].filter((n) => !old.has(n));
       if (added.length) {
         const rows: Doc[] = await db.find("_File", { name: { $in: added } });
-        const seen = new Set(rows.filter((r) => aclAllows(r.ACL, "r", caller)).map((r) => r.name));
+        const seen = new Set(rows.filter((r) => fileAllows(r, "r", caller)).map((r) => r.name));
         const missing = added.find((n) => !seen.has(n));
         if (missing) throw bad(`File ${missing} does not exist, or you cannot read it.`);
       }
@@ -459,6 +486,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           rev: 1,
           draftRev: 1,
           draft: JSON.stringify(content),
+          words: draftWords(type, content),
           live: false,
           lastVersion: 0,
           keys,
@@ -512,6 +540,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           body: JSON.stringify(content),
           draftRev,
           index: indexOf(type, content),
+          words: publicWords(type, content),
           paths,
           by,
         },
@@ -663,8 +692,11 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     interface View {
       locale: string | null | undefined;
       include: string[];
-      /** `draft`: the preview, with the drafts it points to. Editors only. */
-      mode: "public" | "draft";
+      /**
+       * `draft`: the preview, with the drafts it points to. Editors only. `shared`: the draft for whoever has its link,
+       * without private fields; what it points to shows only as published.
+       */
+      mode: "public" | "draft" | "shared";
       /** Whether types that are not public are served (Cloud Code, preview). */
       anyType: boolean;
       base?: string;
@@ -672,7 +704,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       caller: Caller;
     }
     const contentIn = (e: Doc, mode: View["mode"]): CmsContent =>
-      parse(mode === "draft" ? e.draft : e.pub.body);
+      parse(mode === "public" ? e.pub.body : e.draft);
 
     /**
      * Entries of one type as a reader gets them. In `public` mode `rows` must be live and only `pub` is read. A
@@ -688,6 +720,10 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       const refs = type.fields.filter((f) =>
         (f.type === "Pointer" || f.type === "Relation") && (editor || !f.private)
       );
+      // What a shared draft points to is seen as anybody sees it.
+      const over: View = view.mode === "shared"
+        ? { ...view, mode: "public", anyType: false, caller: ANYONE }
+        : view;
       const targets = new Map<string, Map<string, Doc>>();
       for (const f of refs) {
         const ids = new Set<string>();
@@ -702,7 +738,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           throw ZenithErrors.invalidQuery(`More than ${MAX_REFERENCES} references: ask for less.`);
         }
         const target = await db.findOne(CMS_TYPE_CLASS, { name: f.targetClass });
-        if (!target || (!view.anyType && !target.public)) continue;
+        if (!target || (!over.anyType && !target.public)) continue;
         const found: Doc[] = await db.find(CMS_ENTRY_CLASS, {
           objectId: { $in: [...ids] },
           type: f.targetClass,
@@ -710,11 +746,11 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...(editor ? {} : { live: true }),
         });
         const full = view.include.includes(f.name)
-          ? new Map((await render(target, found, scope, { ...view, include: [] }))
+          ? new Map((await render(target, found, scope, { ...over, include: [] }))
             .map((x) => [x.objectId as string, x]))
           : null;
         for (const t of found) {
-          const slug = pathsOf(target, contentIn(t, view.mode))[localeFor(target, view.locale)];
+          const slug = pathsOf(target, contentIn(t, over.mode))[localeFor(target, view.locale)];
           known.set(
             t.objectId,
             full?.get(t.objectId) ??
@@ -742,7 +778,9 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           locale,
           ...(type.slug ? { slug: slug ?? null } : {}),
           fields,
-          ...(editor ? {} : { publishedAt: e.publishedAt, firstPublishedAt: e.firstPublishedAt }),
+          ...(view.mode === "public"
+            ? { publishedAt: e.publishedAt, firstPublishedAt: e.firstPublishedAt }
+            : {}),
         };
       });
       if (files.length) {
@@ -790,6 +828,23 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       return type;
     };
 
+    /**
+     * The entries to look among when one of several words is in few of them. MongoDB reads the index for one word
+     * only, and it may choose the one that is everywhere.
+     */
+    const amongFew = async (where: Doc, words: Doc[]): Promise<Doc> => {
+      if (words.length < 2 || !db.supports?.("aggregate")) return {};
+      const found: Doc[][] = await Promise.all(words.map((w) =>
+        db.aggregate(CMS_ENTRY_CLASS, [
+          { $match: { ...where, ...w } },
+          { $limit: FEW + 1 },
+          { $project: { _id: 1 } },
+        ])
+      ));
+      const few = found.reduce((a, b) => (b.length < a.length ? b : a));
+      return few.length <= FEW ? { objectId: { $in: few.map((x) => x._id ?? x.objectId) } } : {};
+    };
+
     const listPublished = async (
       name: unknown,
       scope: Scope,
@@ -812,11 +867,13 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         return new Set(rows.map((r) => r.objectId as string));
       };
       const asked = await publicFilter(type, locale, parseWhere(q.get("where")), visible);
+      const words = searchFilter(q.get("q"), "pub.words", locale);
+      const and = [...(Object.keys(asked).length ? [asked] : []), ...words];
+      const all = { type: type.name, tenantId: scope, live: true };
       const where: Doc = {
-        type: type.name,
-        tenantId: scope,
-        live: true,
-        ...(Object.keys(asked).length ? { $and: [asked] } : {}),
+        ...all,
+        ...await amongFew(all, words),
+        ...(and.length ? { $and: and } : {}),
       };
       const rows: Doc[] = await db.find(CMS_ENTRY_CLASS, where, {
         ...page,
@@ -868,6 +925,58 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
       return one;
     };
 
+    // ── Preview links ──────────────────────────────────────────────────────────
+    /** A token that opens this entry's draft without an account until it expires or the entry's links are cancelled. */
+    const previewLink = async (id: unknown, scope: Scope, expiresIn: unknown) => {
+      const seconds = expiresIn ?? 7 * 86_400;
+      if (
+        !Number.isInteger(seconds) || (seconds as number) < 60 || (seconds as number) > 30 * 86_400
+      ) {
+        throw bad("expiresIn: whole seconds, from 60 to 2592000 (30 days).");
+      }
+      let e = await entryOf(id, scope);
+      if (!e.previewKey) {
+        // `rev` stays: making a link is not editing. If two editors ask at once, both use the first key.
+        await db.updateIf(CMS_ENTRY_CLASS, e.objectId, { previewKey: null }, {
+          previewKey: newPreviewKey(),
+        });
+        e = await entryOf(id, scope);
+        if (!e.previewKey) throw conflict();
+      }
+      const expires = Math.floor(Date.now() / 1000) + (seconds as number);
+      return {
+        token: await previewToken(e.previewKey, e.objectId, expires),
+        expiresAt: new Date(expires * 1000).toISOString(),
+      };
+    };
+    const sharedDraft = async (token: unknown, q: URLSearchParams, v: Doc) => {
+      const read = readPreviewToken(token);
+      const e = read && ENTRY_ID.test(read.id) ? await db.read(CMS_ENTRY_CLASS, read.id) : null;
+      // One answer whatever is wrong with it.
+      if (!read || !e || !(await read.signedWith(e.previewKey))) throw notFound("Preview");
+      if (e.tenantId) {
+        const t = await caps["tenant"]?.getTenant?.(e.tenantId);
+        if (!t || t.status === "suspended") throw notFound("Preview");
+      }
+      const type = await typeOf(e.type);
+      const content = withSlugs(type, parse(e.draft));
+      const [one] = await render(
+        type,
+        [{ ...e, draft: JSON.stringify(content) }],
+        e.tenantId ?? null,
+        {
+          locale: q.get("locale"),
+          include: includesOf(type, q.get("include")),
+          mode: "shared",
+          anyType: true,
+          ...v,
+          // Its files are part of what the link shows, public or not yet.
+          caller: { master: true, user: null },
+        },
+      );
+      return one;
+    };
+
     // ── Types ──────────────────────────────────────────────────────────────────
     const createType = async (body: unknown) => {
       const t = parseType(body);
@@ -887,10 +996,11 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     };
 
     /** Rebuilds what published entries of `type` are found by, after its fields or languages changed. */
-    const reindex = async (type: CmsType) => {
+    const reindex = async (type: CmsType, only: Doc = {}) => {
       let last: string | undefined;
       for (;;) {
         const rows: Doc[] = await db.find(CMS_ENTRY_CLASS, {
+          ...only,
           type: type.name,
           ...(last ? { objectId: { $gt: last } } : {}),
         }, { order: "objectId", limit: 100 });
@@ -907,8 +1017,16 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
             // `rev` stays: an editor with the entry open does not lose its place.
             const won = await db.updateIf(CMS_ENTRY_CLASS, e.objectId, { rev: e.rev }, {
               keys: keysOf(type, e.tenantId ?? null, e.keys[0], contents),
+              words: draftWords(type, parse(e.draft)),
               ...(body
-                ? { pub: { ...e.pub, index: indexOf(type, body), paths: pathsOf(type, body) } }
+                ? {
+                  pub: {
+                    ...e.pub,
+                    index: indexOf(type, body),
+                    words: publicWords(type, body),
+                    paths: pathsOf(type, body),
+                  },
+                }
                 : {}),
             });
             if (won) break;
@@ -916,6 +1034,15 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           }
         }
         if (rows.length < 100) return;
+      }
+    };
+
+    /** Gives the entries written before there was a search (0.8.0) their words. Safe on several instances. */
+    const addMissingWords = async () => {
+      const without = { words: { $exists: false } };
+      if (!(await db.findOne(CMS_ENTRY_CLASS, without))) return;
+      for (const t of await db.find(CMS_TYPE_CLASS, {}, { limit: MAX_TYPES })) {
+        await reindex(t, without);
       }
     };
 
@@ -1089,6 +1216,22 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         throw ZenithErrors.forbidden(`This needs the permission ${wanted}.`);
       }
     };
+    /** The customers this member may read drafts of (100 at most), for the panel's selector. */
+    const customersOf = async (userId: string, own: readonly string[]) => {
+      if (!caps["tenant"]) return [];
+      const rows: Doc[] = await db.find(MEMBER_CLASS, { userId }, { limit: 100 });
+      const ids = rows.filter((m) =>
+        can(
+          [...own, ...(Object.hasOwn(tenantRoles, m.role) ? tenantRoles[m.role] : [])],
+          "cms:read",
+        )
+      ).map((m) => m.tenantId);
+      if (!ids.length) return [];
+      const found: Doc[] = await db.find("_Tenant", { tenantId: { $in: ids } }, { limit: 100 });
+      return found.filter((x) => x.status !== "suspended")
+        .map((x) => ({ tenantId: x.tenantId as string, name: (x.name ?? null) as string | null }))
+        .sort((a, b) => (a.name ?? a.tenantId).localeCompare(b.name ?? b.tenantId));
+    };
     const actor = (ctx: Doc): string => ctx?.actor ?? (ctx?.master ? "master" : "unknown");
 
     /** The scope of a public read: the request's customer, the one its path names, or the project. */
@@ -1188,6 +1331,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           ...readParams,
           ...(one ? [] : [
             queryParam("where", "Filtro JSON sobre campos públicos."),
+            queryParam("q", "Palabras que debe tener la entrada, o su principio (8 como mucho)."),
             queryParam(
               "order",
               "Hasta 3 campos, con - para descendente; por defecto -publishedAt.",
@@ -1232,6 +1376,57 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         "Lee una entrada publicada de un cliente",
         true,
       ),
+      {
+        method: "GET" as const,
+        path: "/zen/cms/panel",
+        access: "public" as const,
+        // A browser opens it, and it sends no app header; with several apps on one server, `?appId=` says which.
+        appIdOptional: true,
+        _openapi: {
+          tag: "CMS",
+          summary: "Panel de edición",
+          description:
+            "Una página: pide la sesión y usa estas mismas rutas. Sin cms.panel: true en la configuración, 404.",
+        },
+        handler: (_req: Request, ctx: Doc) =>
+          panel ? panelPage(String(ctx?.appId ?? "")) : errRes(notFound("Page")),
+      },
+      {
+        method: "GET" as const,
+        path: "/zen/cms/me",
+        access: "user" as const,
+        _openapi: {
+          tag: "CMS",
+          summary: "Lo que puede hacer quien llama en el CMS",
+          description:
+            "read, edit, publish y types en el cliente de la petición, y places: el proyecto y los clientes donde puede leer borradores.",
+        },
+        handler: async (_req: Request, ctx: Doc) => {
+          try {
+            const user = ctx?.user;
+            if (!user?.objectId || ctx.apiKey) {
+              throw ZenithErrors.forbidden("This needs a session.");
+            }
+            const mine = await held(ctx);
+            const account = await db.findOne("_User", { objectId: user.objectId });
+            const own = await permissionsFor(caps, user.roles ?? []);
+            return jsonRes({
+              userId: user.objectId,
+              username: account?.username ?? null,
+              read: can(mine, "cms:read"),
+              edit: can(mine, "cms:edit"),
+              publish: can(mine, "cms:publish"),
+              types: can(mine, "cms:types"),
+              places: [
+                ...(can(own, "cms:read") ? [{ tenantId: null, name: null }] : []),
+                ...await customersOf(user.objectId, own),
+              ],
+            });
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
       editor(
         "GET",
         "/zen/cms/types",
@@ -1298,10 +1493,13 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
             if (status && !Object.hasOwn(byStatus, status)) {
               throw bad("status: draft, published or scheduled.");
             }
+            const words = searchFilter(q.get("q"), "words");
             const where = {
               tenantId: scopeOf(ctx),
+              ...await amongFew({ tenantId: scopeOf(ctx) }, words),
               ...(q.get("type") ? { type: (await typeOf(q.get("type"))).name } : {}),
               ...(status ? byStatus[status] : {}),
+              ...(words.length ? { $and: words } : {}),
             };
             const rows: Doc[] = await db.find(CMS_ENTRY_CLASS, where, {
               ...pageOf(q),
@@ -1320,6 +1518,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
           parameters: [
             queryParam("type", "Solo las de este tipo."),
             queryParam("status", "draft, published o scheduled."),
+            queryParam("q", "Palabras del borrador, o su principio, en cualquier idioma."),
             queryParam("limit", "De 1 a 100; por defecto 20."),
             queryParam("skip", "De 0 a 10 000."),
             queryParam("count", "1 para recibir también el total."),
@@ -1467,6 +1666,73 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
       editor(
+        "POST",
+        `${E}/preview-link`,
+        "cms:edit",
+        "Crea un enlace de vista previa para quien no tiene cuenta",
+        "Cuerpo opcional: { expiresIn? } en segundos, de 60 a 30 días (7 días por defecto). El enlace enseña el borrador tal como esté al abrirlo, sin los campos private.",
+        async (req, ctx) => {
+          const text = await req.text();
+          const body = text
+            ? only(await bodyOf(new Request("http://x", { method: "POST", body: text })), [
+              "expiresIn",
+            ])
+            : {};
+          const link = await previewLink(ctx.params.objectId, scopeOf(ctx), body.expiresIn);
+          const own = `${caps["storage"]?.urlBase?.(req) ?? ""}/zen/cms/preview/${link.token}` +
+            (ctx?.appId ? `?appId=${encodeURIComponent(ctx.appId)}` : "");
+          return new Response(
+            JSON.stringify({ ...link, url: previewUrl?.replaceAll("{token}", link.token) ?? own }),
+            {
+              status: 201,
+              headers: { "content-type": "application/json", "cache-control": "no-store" },
+            },
+          );
+        },
+      ),
+      editor(
+        "DELETE",
+        `${E}/preview-link`,
+        "cms:edit",
+        "Anula los enlaces de vista previa de una entrada",
+        "Todos los creados hasta ahora dejan de abrir.",
+        async (_req, ctx) => {
+          const e = await entryOf(ctx.params.objectId, scopeOf(ctx));
+          await db.update(CMS_ENTRY_CLASS, { objectId: e.objectId }, { previewKey: null });
+          return NO_CONTENT.clone();
+        },
+      ),
+      {
+        method: "GET" as const,
+        path: "/zen/cms/preview/:token",
+        access: "public" as const,
+        _openapi: {
+          tag: "CMS",
+          summary: "Abre un enlace de vista previa",
+          description:
+            "El borrador con la forma de la API pública, sin campos private. Caducado, anulado o falso, 404.",
+          parameters: readParams,
+        },
+        handler: async (req: Request, ctx: Doc) => {
+          try {
+            const one = await sharedDraft(ctx?.params?.token, new URL(req.url).searchParams, {
+              base: caps["storage"]?.urlBase?.(req),
+              appId: ctx?.appId,
+            });
+            return new Response(JSON.stringify(one), {
+              headers: {
+                "content-type": "application/json",
+                "cache-control": "private, no-store",
+                "referrer-policy": "no-referrer",
+                "x-robots-tag": "noindex, nofollow",
+              },
+            });
+          } catch (e) {
+            return errRes(e);
+          }
+        },
+      },
+      editor(
         "GET",
         `${E}/versions`,
         "cms:read",
@@ -1530,7 +1796,7 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
     const SERVER: Caller = { master: true, user: null };
     const asQuery = (o: Doc = {}): URLSearchParams => {
       const q = new URLSearchParams();
-      for (const k of ["locale", "order", "limit", "skip"]) {
+      for (const k of ["locale", "order", "limit", "skip", "q"]) {
         if (o[k] !== undefined) q.set(k, String(o[k]));
       }
       if (o.where !== undefined) q.set("where", JSON.stringify(o.where));
@@ -1556,8 +1822,16 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         if (!Number.isInteger(max) || max < 1 || max > 500) {
           throw new Error("cms.maxVersions: 1 to 500.");
         }
+        if (c.previewUrl !== undefined) {
+          const url = String(c.previewUrl);
+          if (!/^https?:\/\//.test(url) || !url.includes("{token}") || !URL.canParse(url)) {
+            throw new Error("cms.previewUrl: an http(s) URL with {token} in it.");
+          }
+        }
         tenantRoles = roles;
         maxVersions = max;
+        previewUrl = c.previewUrl;
+        panel = c.panel === true;
       },
       runDue,
       /** One turn of the scheduler, as the timer runs it: whether this instance did the work. */
@@ -1572,7 +1846,11 @@ export const CmsTrait: AnyTraitDescriptor = createTraitDescriptor({
         }, TICK_MS);
         Deno.unrefTimer(timer);
         await ready();
+        void addMissingWords().catch((e) =>
+          console.warn(`[cms] words for the search: ${(e as Error).message}`)
+        );
       },
+      addMissingWords,
       stopBackground: async () => {
         if (timer !== null) clearInterval(timer);
         timer = null;

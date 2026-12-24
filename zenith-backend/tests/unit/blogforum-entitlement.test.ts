@@ -102,9 +102,10 @@ Deno.test("billing: subscriptions are mirrored on create and on webhook events; 
   assertEquals(await api.hasActiveSubscription("u1", { priceIds: ["price_b"] }), false);
   assertEquals(await api.hasActiveSubscription("u2"), false);
 
-  const event = (id: string, status: string) =>
+  const event = (id: string, status: string, created?: number) =>
     JSON.stringify({
       id,
+      created,
       type: "customer.subscription.updated",
       data: {
         object: {
@@ -115,7 +116,7 @@ Deno.test("billing: subscriptions are mirrored on create and on webhook events; 
         },
       },
     });
-  assertEquals((await api.handleWebhook(event("evt_1", "canceled"), "sig")).status, 200);
+  assertEquals((await api.handleWebhook(event("evt_1", "past_due"), "sig")).status, 200);
   assertEquals(await api.hasActiveSubscription("u1"), false);
   await api.handleWebhook(event("evt_2", "trialing"), "sig");
   assertEquals(await api.hasActiveSubscription("u1"), true);
@@ -125,6 +126,20 @@ Deno.test("billing: subscriptions are mirrored on create and on webhook events; 
     false,
     "a period that ended does not entitle",
   );
+
+  // Stripe does not promise the order. An older event that arrives late changes nothing.
+  const active = () => api.hasActiveSubscription("u1");
+  await api.handleWebhook(event("evt_3", "active", 200), "sig");
+  await api.handleWebhook(event("evt_4", "past_due", 100), "sig");
+  assertEquals(await active(), true, "the older event does not win");
+  // In the same second there is no telling which is newer, but a cancelled subscription never comes back.
+  await api.handleWebhook(event("evt_5", "canceled", 200), "sig");
+  await api.handleWebhook(event("evt_6", "active", 200), "sig");
+  assertEquals(await active(), false);
+  // Our own answer to the creation, saved after the webhook, does not undo it either.
+  await api.createSubscription("cus_1", "price_a");
+  assertEquals(await active(), false);
+  assertEquals(db.rows._BillingEvent.length, 6, "all of them are acknowledged");
   assertEquals(subscriptionRecord({ id: "s" }), null);
 });
 
