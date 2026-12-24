@@ -6,7 +6,11 @@
 
 ---
 
-## [Unreleased]
+## [0.7.0] — 2026-12-24
+
+Also `zen` 0.8.0 (new projects depend on the engine `^0.7.0`). Three pieces that
+did not do what they announced leave the engine. A project that turns one on
+still boots, with a warning that says what to use instead.
 
 ### Removed
 
@@ -17,6 +21,14 @@
   the `pluginRegistry` capability go with it. A project that turns it on still
   boots, with a warning. The `_InstalledPlugin` collection, if there is one, is
   left as it is.
+- **`edge`** (`/edge/*`, optional): it ran WebAssembly inside the server
+  process, with no memory limit, and lost the modules on restart. Use cells.
+- **`web3`** (`/web3/*`, optional), its `web3` configuration, the `Web3Config`
+  type and the IPFS adapter, which only built gateway URLs: it checked wallet
+  signatures and opened no session. To check one, call `viem` from your Cloud
+  Code. Its `_Web3Nonce` collection, if there is one, is left as it is.
+- The wallet examples of the boilerplate: one of them did not check the
+  signature, so do not use it as a base for a login.
 
 ## [0.6.0] — 2026-12-24
 

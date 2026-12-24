@@ -3,7 +3,7 @@ title: "Administración (API)"
 sidebar_label: "Administración"
 description: "Clientes, licencias, consumo y usuarios para quien tiene el rol de administrador (pieza admin), sin la master key."
 tipo: referencia
-sidebar_position: 64
+sidebar_position: 62
 generado: zen generate docs
 ---
 

@@ -3,7 +3,7 @@ title: "MCP (API)"
 sidebar_label: "MCP"
 description: "El servidor MCP: funciones de Cloud Code como herramientas para agentes, y los metadatos OAuth de cada cliente."
 tipo: referencia
-sidebar_position: 58
+sidebar_position: 57
 generado: zen generate docs
 ---
 

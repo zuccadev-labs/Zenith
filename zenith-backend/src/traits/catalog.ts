@@ -21,7 +21,6 @@ import { EventBusTrait } from "./events/event-bus.trait.ts";
 import { DatabaseMongoTrait } from "../adapters/database/mongo.adapter.ts";
 import { DatabaseScyllaTrait } from "../adapters/database/scylla.adapter.ts";
 import { StorageRustfsTrait } from "../adapters/storage/rustfs.adapter.ts";
-import { IPFSStorageTrait } from "../adapters/storage/ipfs.adapter.ts";
 import { OpenSearchTrait } from "../adapters/database/opensearch.adapter.ts";
 import { CryptoTrait } from "./auth/crypto.trait.ts";
 import { UserManagementTrait } from "./auth/user.trait.ts";
@@ -43,9 +42,7 @@ import { gRPCTrait } from "./cluster/grpc.trait.ts";
 import { MTlsTrait } from "./cluster/mtls.trait.ts";
 import { BillingTrait } from "./billing/billing.trait.ts";
 import { SegmentationTrait } from "./users/segmentation.trait.ts";
-import { EdgeTrait } from "./edge/edge.trait.ts";
 import { EventStreamingTrait } from "./events/events.trait.ts";
-import { Web3Trait } from "./web3/web3.trait.ts";
 import { E2EEKeysTrait } from "./media/e2ee-keys.trait.ts";
 import { SFrameSignalingTrait } from "./media/sframe-signaling.trait.ts";
 import { VectorDBTrait } from "./vectordb/vectordb.trait.ts";
@@ -253,26 +250,12 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     traits: [SegmentationTrait],
   },
   {
-    id: "edge",
-    group: "platform",
-    default: false,
-    summary: "Ejecución de módulos WebAssembly dentro del servidor",
-    traits: [EdgeTrait],
-  },
-  {
     id: "eventStreaming",
     feature: "events",
     group: "integrations",
     default: false,
     summary: "Registro de eventos (_Event) y reproducción",
     traits: [EventStreamingTrait],
-  },
-  {
-    id: "web3",
-    group: "integrations",
-    default: false,
-    summary: "Firmas de wallet: Sign-In with Ethereum (EIP-4361) y saldos; no abre sesiones",
-    traits: [Web3Trait, IPFSStorageTrait],
   },
 
   // ── Transporte (según topology) ─────────────────────────────────────────────

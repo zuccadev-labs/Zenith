@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
 import { ThemeProvider, createTheme, CssBaseline } from '@mui/material'
 import { ZenithProvider } from '@zuccadev-labs/zenith-client/react'
-import { Web3Provider } from './providers/Web3Provider.tsx'
 
 // ─── Dev-only: suppress known browser-extension console noise ────────────────
 //
@@ -86,9 +85,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         appId={import.meta.env.VITE_ZENITH_APP_ID || "myAppId1"} 
         serverURL={`${window.location.origin}/parse`}
       >
-        <Web3Provider>
-          <App />
-        </Web3Provider>
+        <App />
       </ZenithProvider>
     </ThemeProvider>
   </React.StrictMode>,

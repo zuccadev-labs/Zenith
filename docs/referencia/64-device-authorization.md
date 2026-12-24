@@ -3,7 +3,7 @@ title: "Device Authorization (API)"
 sidebar_label: "Device Authorization"
 description: "Rutas de Device Authorization."
 tipo: referencia
-sidebar_position: 66
+sidebar_position: 64
 generado: zen generate docs
 ---
 

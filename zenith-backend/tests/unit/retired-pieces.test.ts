@@ -1,5 +1,5 @@
 /**
- * The pieces taken out in 0.4.1 (federation, ZeroMQ, HLS streams) and 0.7.0 (marketplace): a project that still asks for them boots and is
+ * The pieces taken out in 0.4.1 (federation, ZeroMQ, HLS streams) and 0.7.0 (marketplace, edge, web3): a project that still asks for them boots and is
  * told so, and their routes are gone.
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
@@ -25,12 +25,15 @@ Deno.test("retired pieces: asking for one warns with its reason and boots withou
   for (const w of warnings) assertStringIncludes(w, "was removed in 0.4.1");
 });
 
-Deno.test("retired pieces: marketplace says the version it left in and where plugins load from", () => {
-  const { ids, warnings } = select({ features: { marketplace: true } });
-  assert(!ids.includes("marketplace"));
-  assertEquals(warnings.length, 1);
-  assertStringIncludes(warnings[0], "was removed in 0.7.0");
-  assertStringIncludes(warnings[0], "pluginsPath");
+Deno.test("retired pieces: those of 0.7.0 say the version they left in and what to use instead", () => {
+  const use = { marketplace: "pluginsPath", edge: "cells", web3: "viem" };
+  for (const [key, instead] of Object.entries(use)) {
+    const { ids, warnings } = select({ features: { [key]: true } });
+    assert(!ids.includes(key));
+    assertEquals(warnings.length, 1);
+    assertStringIncludes(warnings[0], "was removed in 0.7.0");
+    assertStringIncludes(warnings[0], instead);
+  }
 });
 
 Deno.test("retired pieces: a project that had them off, or never named them, hears nothing", () => {

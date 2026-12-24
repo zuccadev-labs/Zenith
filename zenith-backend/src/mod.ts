@@ -69,7 +69,6 @@ import {
 import { type MTlsService, prepareMTls } from "./traits/cluster/mtls.trait.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import { createKafkaAdapter } from "./adapters/events/kafka.adapter.ts";
-import { createIPFSAdapter } from "./adapters/storage/ipfs.adapter.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
 import { parseValuesAsBsonMigration } from "./migrations/002_parse_values_as_bson.ts";
@@ -331,7 +330,6 @@ export type {
   CdnPurgeProvider,
   CdnPurgeRequest,
 } from "./traits/cdn/providers.ts";
-export type { Web3Config } from "./traits/web3/web3.trait.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -448,11 +446,11 @@ function liveQueryFanoutKind(config: ZenithConfig): "local" | "mongo" {
  * Composes and bootstraps a complete Zenith Engine instance for the given application configuration.
  *
  * Orchestrates the full startup sequence:
- *   1. Selects active traits based on topology and feature flags (database, billing, AI, edge, etc.)
+ *   1. Selects active traits based on topology and feature flags (database, billing, AI, etc.)
  *   2. Composes traits with `composeZenith` (barrits, ordered by consumed capabilities)
  *   3. Generates OpenAPI v3.1 spec with live cloud code function discovery
  *   4. Initializes database adapters (MongoDB, ScyllaDB) and storage (RustFS/S3)
- *   5. Conditionally connects optional adapters (Kafka, IPFS, Stripe)
+ *   5. Conditionally connects optional adapters (Kafka, Stripe)
  *   6. Loads JWT signing keys from Vault or MongoDB (with auto-generation)
  *   7. Verifies and loads plugins from the plugins directory with integrity checking
  *   8. Loads cloud code from the cloudCodePath
@@ -1018,14 +1016,6 @@ export async function createZenithApp(
       const kafkaPlugin = createKafkaAdapter(config.appId);
       optionalCall(engine, "injectEventPlugin", kafkaPlugin);
       await kafkaPlugin.connect(["localhost:9092"]);
-    }
-
-    if (config.features?.web3) {
-      (engineCaps["web3"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
-        config.web3 ?? {},
-      );
-      const ipfsPlugin = createIPFSAdapter("https://ipfs.io");
-      optionalCall(engine, "injectIPFSPlugin", ipfsPlugin);
     }
 
     if (config.features?.saas) {

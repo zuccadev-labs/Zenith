@@ -3,7 +3,7 @@ title: "Series temporales (API)"
 sidebar_label: "Series temporales"
 description: "Escribir y consultar puntos, y la API de datasource de Grafana."
 tipo: referencia
-sidebar_position: 59
+sidebar_position: 58
 generado: zen generate docs
 ---
 

@@ -106,23 +106,11 @@ export const FEATURE_FLAGS: Record<
     allowedPlans: ["pro", "enterprise"],
     description: "Enable GDPR/LGPD segmentation layer",
   },
-  edge_wasm: {
-    enabled: true,
-    rolloutPercentage: 100,
-    allowedPlans: ["pro", "enterprise"],
-    description: "Enable WASM edge computing",
-  },
   event_streaming: {
     enabled: true,
     rolloutPercentage: 100,
     allowedPlans: ["pro", "enterprise"],
     description: "Enable Kafka event streaming",
-  },
-  web3_ipfs: {
-    enabled: true,
-    rolloutPercentage: 100,
-    allowedPlans: ["enterprise"],
-    description: "Enable Web3 + IPFS storage",
   },
   e2ee_media: {
     enabled: true,

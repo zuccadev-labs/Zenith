@@ -3,7 +3,7 @@ title: "Licencias (API)"
 sidebar_label: "Licencias"
 description: "Las micro-apps declaradas, las licencias de cada cliente y las que ve un cliente."
 tipo: referencia
-sidebar_position: 56
+sidebar_position: 55
 generado: zen generate docs
 ---
 

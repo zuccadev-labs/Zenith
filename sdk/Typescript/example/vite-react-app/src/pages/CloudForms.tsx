@@ -128,7 +128,7 @@ export default function CloudForms() {
   if (!user) {
     return (
       <Box sx={{ p: 4, display: 'flex', justifyContent: 'center' }}>
-        <Alert severity="warning">Por favor, inicia sesión (Auth o Web3) para usar Cloud Forms.</Alert>
+        <Alert severity="warning">Por favor, inicia sesión para usar Cloud Forms.</Alert>
       </Box>
     );
   }
