@@ -227,6 +227,12 @@ export interface ZenithConfig {
      * `ZENITH_RATE_LIMIT_STORE` overrides both.
      */
     readonly store?: "memory" | "mongo";
+    /**
+     * Requests a minute from one address, without an API key: 100 by default. Raise it when many people share an
+     * address (an office, a mobile network). Sign-in and sign-up keep their own limit of 10, which no setting lifts.
+     * `ZENITH_RATE_LIMIT_PER_MINUTE` overrides it.
+     */
+    readonly requestsPerMinute?: number;
   };
 
   /** Media LiveQuery (Zenith only): classes streamed as media rooms, optionally recorded. */

@@ -16,7 +16,7 @@ La revisión del 2026-12-24 comparó lo que Zenith anuncia con lo que hace el c�
 y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto es lo que sigue faltando:
 
 - **CMS:** tiene API, permisos y versiones ([CMS](../users/26-cms.md)). Faltan un panel para editar, la búsqueda por
-  texto y un enlace de vista previa para quien no tiene cuenta. Borrar un cliente no borra su contenido.
+  texto y un enlace de vista previa para quien no tiene cuenta.
 - **CDN:** la pieza `cdn` no se ha probado contra ningún servicio real, solo contra un servidor local
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental

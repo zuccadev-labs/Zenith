@@ -19,7 +19,7 @@ import type { ZenithConfig } from "./types.ts";
 import { ApiKeyManager } from "../security/api-keys/manager.ts";
 import { apiKeyRoutes, apiKeyStoreFor } from "../security/api-keys/routes.ts";
 import { PerKeyRateLimiter } from "../security/api-keys/middleware.ts";
-import type { RateLimitStore } from "../security/rate-limit-store.ts";
+import { type RateLimitStore, requestsPerMinute } from "../security/rate-limit-store.ts";
 import { bootstrapApiKey } from "../security/api-keys/bootstrap.ts";
 import { InternalTokenReplayCache, signInternalToken } from "../security/internal-token.ts";
 
@@ -191,7 +191,7 @@ export const ServerTrait = createTraitDescriptor({
             return router.appIdOptional(req.method, url.pathname);
           }),
           resolveAuthentication(caps["authentication"]),
-          applyRateLimit(caps["ratelimit"]),
+          applyRateLimit(caps["ratelimit"], requestsPerMinute(config.rateLimit?.requestsPerMinute)),
         ];
 
         // 3. Crear el Request Handler con Telemetría Global

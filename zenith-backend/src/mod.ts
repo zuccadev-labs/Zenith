@@ -42,7 +42,9 @@ import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
-import { startBackground, stopBackground } from "./core/lifecycle.ts";
+import { shutdownOnSignal, startBackground } from "./core/lifecycle.ts";
+export { shutdownOnSignal } from "./core/lifecycle.ts";
+export type { Drainable } from "./core/lifecycle.ts";
 import type { DatabaseLayer } from "./core/database-layer.ts";
 import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
 import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
@@ -1367,25 +1369,10 @@ if (import.meta.main) {
     }
   }
 
-  // SIGTERM/SIGINT: stop every app's background work (queue, webhooks, the last flush to Loki and
-  // remote_write), then exit. Without it the process died mid-delivery.
-  let stopping = false;
-  const shutdown = async (signal: string) => {
-    if (stopping) return;
-    stopping = true;
-    console.log(`[Zenith] ${signal}: stopping background work…`);
-    await Promise.all(
-      engines.map((e) => stopBackground(e as unknown as Record<string, unknown>)),
-    );
-    Deno.exit(0);
-  };
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    try {
-      Deno.addSignalListener(signal, () => void shutdown(signal));
-    } catch {
-      // Not every platform has every signal (Windows has no SIGTERM listener).
-    }
-  }
+  // SIGTERM/SIGINT: finish the requests in progress, stop every app's background work (queue, webhooks, the last
+  // flush to Loki and remote_write), then exit.
+  let server: Deno.HttpServer | undefined;
+  shutdownOnSignal(() => server, engines as unknown as Record<string, unknown>[]);
 
   // Prometheus scrape listener (observability/metrics-server.ts): its own port, metrics only, every app.
   const metricsPort = Number(Deno.env.get("ZENITH_METRICS_PORT") ?? 0);
@@ -1401,7 +1388,7 @@ if (import.meta.main) {
     const port = apps.length > 0 ? apps[0].config.port : 23614;
 
     const logRequests = requestLogEnabled();
-    Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
+    server = Deno.serve({ port }, async (req: Request, info: Deno.ServeHandlerInfo) => {
       const url = new URL(req.url);
       // Process health for Kubernetes probes and load balancers: no Application ID, no mount path. The server only
       // listens once every app is composed, so answering means it is up. Before, /health outside a mount was 404

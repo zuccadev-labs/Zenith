@@ -28,6 +28,7 @@
  *   invitations and `_Tenant` row deleted. Rows of tenant-scoped classes stay: their sensitive fields read as null.
  *   A shredded customer's id cannot be used again.
  */
+import { definedSchemaNames, isTenantScoped } from "../../core/cloud-schema.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { ZenithPrincipal } from "../../core/types.ts";
@@ -269,6 +270,37 @@ export const TenantTrait = createTraitDescriptor({
     "Customers of a shared Zenith: who each request belongs to (API key, membership or the customer's OAuth), suspension, and customers' own API keys.",
   create: (deps: Record<string, any>) => {
     const db = deps.traits["db"];
+
+    /** The classes whose objects belong to a customer: those Cloud Code declared `tenantScoped`. */
+    const scopedClasses = () => definedSchemaNames().filter(isTenantScoped);
+    /** Deletes a customer's objects, adding to `erased` as it goes. No triggers run: the owner is leaving. */
+    const eraseObjects = async (tenantId: string, erased: Record<string, number>) => {
+      // Not declared (`uses:cms`): the cms piece uses this one, and that would be a cycle. Read when it is needed.
+      const cms = await deps.traits["cms"]?.eraseTenant?.(tenantId);
+      if (cms) erased["_CmsEntry"] = (erased["_CmsEntry"] ?? 0) + cms;
+      for (const cls of scopedClasses()) {
+        for (;;) {
+          const rows: Array<{ objectId: string }> = await db.find(cls, { tenantId }, {
+            limit: 1000,
+            keys: ["objectId"],
+          });
+          if (!rows.length) break;
+          // Fifty at a time: one by one, a customer with many objects would take minutes.
+          for (let i = 0; i < rows.length; i += 50) {
+            await Promise.all(rows.slice(i, i + 50).map((r) => db.delete(cls, r.objectId)));
+          }
+          erased[cls] = (erased[cls] ?? 0) + rows.length;
+        }
+      }
+    };
+    const countObjects = async (tenantId: string): Promise<Record<string, number>> => {
+      const out: Record<string, number> = {};
+      for (const cls of [...scopedClasses(), ...(deps.traits["cms"] ? ["_CmsEntry"] : [])]) {
+        const n = await db.count(cls, { tenantId });
+        if (n) out[cls] = n;
+      }
+      return out;
+    };
     const cache = new Map<string, { tenant: Tenant | null; at: number }>();
     const keyPolicies: KeyPolicy[] = [];
     let keyLimit: (tenantId: string) => Promise<number | undefined> = () =>
@@ -1089,12 +1121,16 @@ export const TenantTrait = createTraitDescriptor({
       /**
        * Deletes a customer: shreds its data keys first when the fieldEncryption piece is on (a failure stops the
        * deletion), revokes its API keys, and deletes its members (their LiveQuery sockets close), invitations and
-       * `_Tenant` row. Rows of tenant-scoped classes are not deleted. Audited (`tenant.delete`).
+       * `_Tenant` row. Audited (`tenant.delete`).
+       *
+       * With `eraseData` it first suspends the customer (so nothing new is written) and deletes its objects in the
+       * tenant-scoped classes and its CMS content; if that fails it stops there, suspended, and can be repeated.
+       * Without it those objects stay: `remaining` says how many and in which classes.
        */
       deleteTenant: async (
         appId: string,
         tenantId: string,
-        by: { actor?: string; clientIp?: string } = {},
+        by: { actor?: string; clientIp?: string; eraseData?: boolean } = {},
       ) => {
         const entry = (outcome: "success" | "failure", extra: Record<string, unknown>) =>
           console.log(JSON.stringify({
@@ -1112,6 +1148,17 @@ export const TenantTrait = createTraitDescriptor({
           }));
         if (!(await getTenant(tenantId))) {
           throw Object.assign(new Error("Tenant not found."), { code: 101, status: 404 });
+        }
+        const erased: Record<string, number> = {};
+        if (by.eraseData) {
+          await db.update(TENANT_CLASS, { tenantId }, { status: "suspended" });
+          cache.delete(tenantId);
+          try {
+            await eraseObjects(tenantId, erased);
+          } catch (e) {
+            entry("failure", { reason: "erase_failed", "zenith.objects_erased": erased });
+            throw e;
+          }
         }
         let shred: { deleted: number; keyring: string; keyringImmediate?: false } | null = null;
         const fe = deps.traits["field-encryption"];
@@ -1156,9 +1203,13 @@ export const TenantTrait = createTraitDescriptor({
           if (!rows.length) break;
           for (const r of rows) if (r.objectId) await db.delete(INVITATION_CLASS, r.objectId);
         }
+        // Again: another replica may have let a write through until it saw the customer suspended.
+        if (by.eraseData) await eraseObjects(tenantId, erased);
+        const remaining = by.eraseData ? {} : await countObjects(tenantId);
         await db.delete(TENANT_CLASS, { tenantId });
         cache.delete(tenantId);
         entry("success", {
+          ...(by.eraseData ? { "zenith.objects_erased": erased } : {}),
           "zenith.keys_revoked": keysRevoked,
           "zenith.members_removed": members,
           ...(shred
@@ -1169,7 +1220,7 @@ export const TenantTrait = createTraitDescriptor({
             }
             : {}),
         });
-        return { tenantId, deleted: true, keysRevoked, members, shred };
+        return { tenantId, deleted: true, keysRevoked, members, shred, erased, remaining };
       },
       listTenants: async () =>
         (await db.find(TENANT_CLASS, {}, { limit: 1000, order: "tenantId" })).map(strip),
@@ -1568,13 +1619,24 @@ export const TenantTrait = createTraitDescriptor({
           tag: "Tenant",
           summary: "Borra un cliente",
           description:
-            "Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Las filas de sus clases tenantScoped quedan, con los campos sensibles a null.",
-          parameters: [tidParam],
+            "Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Con eraseData=true borra también sus objetos de las clases tenantScoped y su contenido del CMS; sin él quedan, con los campos sensibles a null, y remaining dice cuántos.",
+          parameters: [tidParam, {
+            name: "eraseData",
+            in: "query",
+            required: false,
+            description: "true para borrar también sus datos.",
+            schema: { type: "boolean" },
+          }],
         },
-        handler: async (_req: Request, ctx: any) => {
+        handler: async (req: Request, ctx: any) => {
+          const erase = new URL(req.url).searchParams.get("eraseData");
+          if (erase !== null && erase !== "true" && erase !== "false") {
+            return refuse(400, 142, "eraseData: true or false.");
+          }
           try {
             return json(
               await traitApi.deleteTenant(ctx.appId, ctx.params.tenantId, {
+                eraseData: erase === "true",
                 ...(typeof ctx.actor === "string" ? { actor: ctx.actor } : {}),
                 ...(typeof ctx.clientIp === "string" ? { clientIp: ctx.clientIp } : {}),
               }),

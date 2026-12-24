@@ -29,7 +29,7 @@ import {
   type MasterAuditRequest,
   MasterRefusalLimiter,
 } from "../security/master-audit.ts";
-import type { RateLimitStore } from "../security/rate-limit-store.ts";
+import { DEFAULT_REQUESTS_PER_MINUTE, type RateLimitStore } from "../security/rate-limit-store.ts";
 
 // ─── Tipos del Pipeline ────────────────────────────────────────────────────────
 
@@ -734,9 +734,11 @@ async function isCdn(req: Request): Promise<boolean> {
   return !!secret && !!given && await timingSafeEqualString(given, secret);
 }
 
-export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): PipelineStep {
-  // Defaults: 100 req/min global, 10 req/min para auth endpoints
-  const GLOBAL_MAX = 100;
+export function applyRateLimit(
+  rateLimiter: IpRateLimiter | undefined,
+  perMinute: number = DEFAULT_REQUESTS_PER_MINUTE,
+): PipelineStep {
+  // Sign-in and sign-up: fixed, against brute force.
   const AUTH_MAX = 10;
   const WINDOW_MS = 60_000; // 1 minuto
 
@@ -762,7 +764,7 @@ export function applyRateLimit(rateLimiter: IpRateLimiter | undefined): Pipeline
     if (url.pathname.startsWith("/iot/mqtt/") && await isMqttBroker(req)) return ctx;
     // A CDN asks for every visitor's files from a few addresses: with its secret, public files are not limited.
     if (url.pathname.startsWith(CDN_FILES_PATH) && await isCdn(req)) return ctx;
-    const limit = isSensitive ? AUTH_MAX : GLOBAL_MAX;
+    const limit = isSensitive ? AUTH_MAX : perMinute;
     const bucket = `${isSensitive ? "auth" : "api"}:${identifier}`;
 
     const r = await rateLimiter.limit(bucket, limit, WINDOW_MS);

@@ -27,10 +27,10 @@ import { setDevRunner } from "./commands/deploy.ts";
 import { setAllowInsecureHttp } from "./commands/_utils.ts";
 
 /** Version of this CLI. Keep in step with zenith-cli/deno.json (a test checks it). */
-export const VERSION = "0.6.0";
+export const VERSION = "0.6.1";
 
 /** The engine release new projects depend on. Keep in step with zenith-backend/deno.json (a test checks it). */
-export const ENGINE_VERSION = "0.5.0";
+export const ENGINE_VERSION = "0.5.1";
 /** JSR specifier of the engine written into new projects' import map. */
 export const ENGINE_JSR = `jsr:@zuccadev-labs/zenith@^${ENGINE_VERSION}`;
 
@@ -279,11 +279,11 @@ export async function writeEntry(
   await Deno.writeTextFile(
     entry,
     `// Generado por zen. No editar.
-import { createZenithApp } from "@zuccadev-labs/zenith";
+import * as zenith from "@zuccadev-labs/zenith";
 import config from "../zen.config.ts";
 import { migrations, plugins } from "./manifest.ts";
 
-const { engine, handler } = await createZenithApp(
+const { engine, handler } = await zenith.createZenithApp(
   (plugins ? { ...config, linkedPlugins: plugins } : config) as any,
 );
 if (!handler) throw new Error("Zenith started without HTTP routes.");
@@ -293,7 +293,7 @@ const port = (config as any).port ?? 1409;
 // The interface: ZENITH_HOSTNAME, else zen.config.ts \`hostname\`, else every interface (0.0.0.0).
 const hostname: string | undefined = Deno.env.get("ZENITH_HOSTNAME") || (config as any).hostname || undefined;
 const ready = (engine as any).observability?.ready as (() => Promise<{ status?: string }>) | undefined;
-Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (req, info) => {
+const server = Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (req, info) => {
   // Probes for Kubernetes and load balancers, without the Application-Id every other route needs (zen deploy's
   // manifest cannot know it: it lives in a Secret). They say only whether the process and its database answer.
   const path = new URL(req.url).pathname;
@@ -306,6 +306,8 @@ Deno.serve({ port, ...(hostname ? { hostname } : {}) }, async (req, info) => {
   (req as unknown as { __socketAddr: Deno.NetAddr }).__socketAddr = info.remoteAddr as Deno.NetAddr;
   return handler(req);
 });
+// SIGTERM or SIGINT: finish the requests in progress and stop the background work (engine 0.5.1 or later).
+(zenith as any).shutdownOnSignal?.(() => server, [engine]);
 console.log(\`🌐 Zenith en http://\${hostname ?? "localhost"}:\${port}\`);
 `,
   );

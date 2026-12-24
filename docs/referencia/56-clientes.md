@@ -374,13 +374,14 @@ La master key solo se acepta desde localhost.
 
 **Acceso:** master key.
 
-Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Las filas de sus clases tenantScoped quedan, con los campos sensibles a null.
+Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (RGPD art. 17); después revoca sus keys y borra sus miembros, invitaciones y su registro. Con eraseData=true borra también sus objetos de las clases tenantScoped y su contenido del CMS; sin él quedan, con los campos sensibles a null, y remaining dice cuántos.
 
 **Parámetros**
 
-| Nombre     | En   | Tipo     | Requerido |
-| ---------- | ---- | -------- | --------- |
-| `tenantId` | ruta | `string` | Sí        |
+| Nombre      | En       | Tipo      | Requerido | Descripción                         |
+| ----------- | -------- | --------- | --------- | ----------------------------------- |
+| `tenantId`  | ruta     | `string`  | Sí        |                                     |
+| `eraseData` | consulta | `boolean` | No        | true para borrar también sus datos. |
 
 **Respuestas**
 

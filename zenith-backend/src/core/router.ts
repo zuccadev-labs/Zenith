@@ -59,6 +59,8 @@ export type { RouteAccess, RouteScope };
 export interface RouteDefinition {
   method: HttpMethod | "*";
   pattern: URLPattern;
+  /** The template's segments when it only has literals and whole `:param` segments; null for any other pattern. */
+  segments: string[] | null;
   handler: RouteHandler;
   access: RouteAccess;
   /** What an API key needs here (see RouteScope). */
@@ -207,6 +209,13 @@ export function denied(
   );
 }
 
+/** The segments of a template made only of literals and whole `:param` segments, or null. */
+function plainSegments(path: string): string[] | null {
+  if (!path.startsWith("/")) return null;
+  const segments = path.split("/").slice(1);
+  return segments.every((s) => /^(:[A-Za-z_]\w*|[\w.~-]*)$/.test(s)) ? segments : null;
+}
+
 // ─── Builder del Router ────────────────────────────────────────────────────────
 
 export class ZenithRouter {
@@ -226,6 +235,8 @@ export class ZenithRouter {
   ) {}
 
   private gateList?: RequestGate[];
+  /** Routes by number of segments and first segment, in mounting order; rebuilt after a route is added. */
+  private index?: { byStart: Map<string, RouteDefinition[]>; firsts: Set<string> };
 
   on(
     method: HttpMethod | "*",
@@ -252,8 +263,10 @@ export class ZenithRouter {
         );
       }
     }
+    this.index = undefined;
     this.routes.push({
       method,
+      segments: plainSegments(path),
       pattern: new URLPattern({ pathname: path }),
       handler,
       access,
@@ -312,11 +325,43 @@ export class ZenithRouter {
     return pathname;
   }
 
+  /**
+   * The routes that may serve `path`, in mounting order. It only leaves out routes that cannot match (another number
+   * of segments, or another literal): URLPattern still decides. Trying every pattern took 40 % of the CPU of a read.
+   */
+  private candidates(path: string): { routes: readonly RouteDefinition[]; asked: string[] | null } {
+    // Anything URLPattern could normalize before comparing goes through the whole list.
+    if (!/^\/[\w.~%!$&'()*+,;=:@/-]*$/.test(path) || /(^|\/)(\.|%2e){1,2}(\/|$)/i.test(path)) {
+      return { routes: this.routes, asked: null };
+    }
+    const asked = path.split("/").slice(1);
+    const index = this.index ??= {
+      byStart: new Map(),
+      firsts: new Set(this.routes.flatMap((r) => r.segments ? [r.segments[0]] : [])),
+    };
+    // Unknown first segments share one entry, so what a scanner tries does not fill the memory.
+    const first = index.firsts.has(asked[0]) ? asked[0] : "";
+    // The longest template has fewer segments than this; longer paths share one entry too.
+    const count = Math.min(asked.length, 32);
+    const key = `${count}/${first}`;
+    let routes = index.byStart.get(key);
+    if (!routes) {
+      routes = this.routes.filter(({ segments }) =>
+        !segments || segments.length >= 32 ||
+        (segments.length === asked.length && (segments[0] === first || segments[0].startsWith(":")))
+      );
+      index.byStart.set(key, routes);
+    }
+    return { routes, asked };
+  }
+
   /** The first enabled route for this method and pathname, with its match. */
   private resolve(method: string, pathname: string) {
     const path = ZenithRouter.aliased(method, pathname);
-    for (const route of this.routes) {
+    const { routes, asked } = this.candidates(path);
+    for (const route of routes) {
       if (route.method !== "*" && route.method !== method) continue;
+      if (asked && route.segments?.some((s, i) => !s.startsWith(":") && s !== asked[i])) continue;
       const match = route.pattern.exec({ pathname: path });
       // A feature turned off at runtime: its routes do not exist until it is turned on again.
       if (match && route.feature && !this.isEnabled(route.feature)) continue;

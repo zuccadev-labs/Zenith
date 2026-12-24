@@ -638,15 +638,15 @@ activa, el inicio de sesión en dos pasos y la política, en
 
 ## Límites de peticiones
 
-| Límite                                            | Cuánto                   | Al pasarlo      |
-| ------------------------------------------------- | ------------------------ | --------------- |
-| Por IP, en `/login`, `/login/mfa` y `POST /users` | 10 por minuto            | 429, código 155 |
-| Por IP, en el resto de rutas, sin API key         | 100 por minuto           | 429, código 155 |
-| Por API key                                       | El de su tipo, o `--rpm` | 429, código 155 |
-| Por IP, API keys que no valen                     | 20 por minuto            | 429, código 155 |
-| Cuerpo de una petición                            | 1 MiB (`maxBodyBytes`)   | 413, código 116 |
-| Flujos de `/zen/notifications/stream`             | 5 por usuario            | 429, código 155 |
-| Por IP, en `/account/handoff/redeem`              | 10 por minuto            | 429, código 155 |
+| Límite                                            | Cuánto                                         | Al pasarlo      |
+| ------------------------------------------------- | ---------------------------------------------- | --------------- |
+| Por IP, en `/login`, `/login/mfa` y `POST /users` | 10 por minuto                                  | 429, código 155 |
+| Por IP, en el resto de rutas, sin API key         | 100 por minuto (`rateLimit.requestsPerMinute`) | 429, código 155 |
+| Por API key                                       | El de su tipo, o `--rpm`                       | 429, código 155 |
+| Por IP, API keys que no valen                     | 20 por minuto                                  | 429, código 155 |
+| Cuerpo de una petición                            | 1 MiB (`maxBodyBytes`)                         | 413, código 116 |
+| Flujos de `/zen/notifications/stream`             | 5 por usuario                                  | 429, código 155 |
+| Por IP, en `/account/handoff/redeem`              | 10 por minuto                                  | 429, código 155 |
 
 Los límites por IP de las rutas de cuenta (`/requestPasswordReset`, `/verificationEmailRequest`,
 `/account/resetPassword`, `/account/verifyEmail`, `/account/email`) y del canje de un traspaso
