@@ -54,6 +54,7 @@ import {
   type ZenNotificationsAPI,
 } from "./cloud-events.ts";
 import { createZenCells, type ZenCellsAPI } from "../traits/cells/registry.ts";
+import { createZenCms, type ZenCmsAPI } from "./cloud-cms.ts";
 import { invalidateRoleCaches, roleResolverFor } from "../security/roles.ts";
 import type { RouteAccess, RouteScope } from "./route-collection.ts";
 import { type GateContext, type GateResult, outcomeOfCode } from "./gates.ts";
@@ -2736,6 +2737,15 @@ export const ZenNotifications: ZenNotificationsAPI = createZenNotifications({
   engine: () => ZENITH_ENGINE.current as never,
 });
 
+/**
+ * `Zen.Cms`: published content and its drafts from Cloud Code (cms piece), as the server and in the request's
+ * customer.
+ *
+ * @example
+ * const { results } = await Zen.Cms.list("post", { locale: "es", limit: 5 });
+ */
+export const ZenCms: ZenCmsAPI = createZenCms({ engine: () => ZENITH_ENGINE.current });
+
 // ─── Licences and usage (Zen.Apps.license, Zen.Metering) ────
 
 /** A piece of the engine for Cloud Code, or a clear error naming the feature that turns it on. */
@@ -3559,6 +3569,8 @@ export const Zen = {
   Events: ZenEvents,
   /** Notifications stored and delivered at once (notifications piece). */
   Notifications: ZenNotifications,
+  /** Content types' entries: published reads, drafts, publishing (cms piece). */
+  Cms: ZenCms,
   GeoPoint: ZenGeoPoint,
   Logger: ZenLogger,
   API: ZenAPI,

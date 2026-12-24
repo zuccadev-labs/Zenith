@@ -284,6 +284,9 @@ export interface ZenithConfig {
   /** Computers and update orders (features.devices): `_Role` names that act on every user's computers. */
   readonly devices?: { readonly managers?: string[] };
 
+  /** Content (features.cms): what a member's role in a customer may do there, and the versions kept per entry. */
+  readonly cms?: import("../traits/cms/cms.trait.ts").CmsConfig;
+
   /** MCP server (features.mcp, ADR-022): origins a browser may call from, and what `initialize` says. */
   readonly mcp?: {
     readonly allowedOrigins?: string[];

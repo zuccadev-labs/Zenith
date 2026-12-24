@@ -64,6 +64,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "authFunctions",
   "apps",
   "devices",
+  "cms",
 ];
 
 /** Optional pieces that cannot start without others (the catalogue's `requires`): turned on with them. */
@@ -189,6 +190,11 @@ const TAGS: ReadonlyArray<readonly [tag: string, title: string, description: str
   ],
   ["Metadata", "Objetos personalizados", "Objetos y campos personalizados, sin escribir código."],
   ["Blog", "Blog", "Posts, votos y acceso premium."],
+  [
+    "CMS",
+    "CMS",
+    "Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.",
+  ],
   ["Forum", "Foro", "Categorías, miembros, hilos y respuestas."],
   ["Favorites", "Favoritos", "Los favoritos del usuario y su orden."],
   ["Tags", "Etiquetas", "Etiquetas personales o de un workspace y su asignación a registros."],

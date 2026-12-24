@@ -15,6 +15,7 @@ import type { ZenithConfig } from "../../src/core/types.ts";
 
 const ALL_FEATURES = {
   saas: true,
+  cms: true,
   ai: true,
   ecommerce: true,
   gdpr: true,

@@ -280,6 +280,16 @@ export {
   type SyncKvStorage,
   type ZenCellsAPI,
 } from "./traits/cells/mod.ts";
+export { CmsTrait } from "./traits/cms/cms.trait.ts";
+export type { CmsConfig, CmsEntryEvent } from "./traits/cms/cms.trait.ts";
+export type {
+  ZenCmsAPI,
+  ZenCmsContent,
+  ZenCmsDraft,
+  ZenCmsEntry,
+  ZenCmsOptions,
+  ZenCmsQuery,
+} from "./core/cloud-cms.ts";
 export { PluginMarketplaceTrait } from "./traits/marketplace/marketplace.trait.ts";
 export { FIELD_TYPES } from "./traits/metadata/metadata.trait.ts";
 export type { FieldType, MetaField, MetaObject } from "./traits/metadata/metadata.trait.ts";
@@ -1050,6 +1060,9 @@ export async function createZenithApp(
     );
     (engineCaps["devices"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.devices ?? {},
+    );
+    (engineCaps["cms"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
+      config.cms ?? {},
     );
     const stores = engineCaps["external-stores"] as
       | { configure?: (s: unknown) => Promise<string[]> }

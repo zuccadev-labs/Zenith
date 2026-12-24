@@ -77,6 +77,7 @@ import { SearchTrait } from "./search/search.trait.ts";
 import { TimelineTrait } from "./timeline/timeline.trait.ts";
 import { MetadataTrait } from "./metadata/metadata.trait.ts";
 import { BlogForumTrait } from "./blogforum/blogforum.trait.ts";
+import { CmsTrait } from "./cms/cms.trait.ts";
 import { ADKAgentsTrait } from "./agents/adk.agents.trait.ts";
 import { PluginMarketplaceTrait } from "./marketplace/marketplace.trait.ts";
 import { NotificationsTrait } from "./notifications/notifications.trait.ts";
@@ -562,6 +563,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     default: true,
     summary: "Blog y foro",
     traits: [BlogForumTrait],
+  },
+  {
+    id: "cms",
+    group: "business",
+    default: false,
+    summary: "CMS: tipos de contenido, borradores, versiones, programación, idiomas y API pública",
+    traits: [CmsTrait],
   },
   {
     id: "agents.adk",
