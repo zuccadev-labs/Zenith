@@ -74,6 +74,19 @@ Reglas:
   versión exacta la fija `deno.lock`. Los dos están exentos de `minimumDependencyAge`, así que una versión nueva
   entra sin esperar las 24 h. Mejorar un motor no obliga a tocar las demás piezas.
 
+## Ponerse entre el motor y la base de datos
+
+Una pieza que decide dónde se guarda cada clase da la capacidad `database-layer` (`core/database-layer.ts`): el
+arranque le pasa el adaptador de la base principal y usa el que devuelve. Queda debajo de `database-crud`, y por tanto
+debajo de `db`, del CRUD, de `Zen.DB`, del esquema, de las migraciones y del cifrado de campos: nada se la salta. Lo
+único que va directo a la base principal son colecciones del propio motor (`_Installation` al crear su índice,
+`_GlobalConfig`, las API keys, el límite de peticiones y el fan-out de LiveQuery).
+
+Hoy la da una pieza, `classDatabases` (`traits/databases/`): `routed-adapter.ts` reparte cada llamada según la clase, y
+la colección de una relación (`_Join:<campo>:<Clase>`) va con su clase. `closeConnections()` cierra lo que la capa
+abrió, después de parar el trabajo en segundo plano (`core/lifecycle.ts`). Cómo se usa está en
+[Varias bases de datos](../users/25-varias-bases-de-datos.md).
+
 ## Sesiones de engine-auth
 
 Cómo guarda Zenith una sesión de Parse respaldada por engine-auth (la guía de uso está en

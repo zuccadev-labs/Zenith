@@ -59,6 +59,7 @@ export const OPTIONAL_FEATURES: readonly string[] = [
   "licenses",
   "mcp",
   "externalStores",
+  "classDatabases",
   "admin",
   "authFunctions",
   "apps",

@@ -86,6 +86,8 @@ En esa base van tus clases, la colección `_GlobalConfig` con las claves de firm
 nombre que MongoDB no acepta (con `.`, `/`, `$` o espacios) detiene el arranque. Sin `databaseURI`, el motor se
 conecta a `mongodb://localhost:27614`.
 
+Para guardar unas clases en otra base, mira [Varias bases de datos](./25-varias-bases-de-datos.md).
+
 :::caution
 
 ScyllaDB (`scylla://host:9042/<keyspace>` o `cassandra://`) también funciona como base de datos. Está probado contra

@@ -259,6 +259,7 @@ Las páginas de uso no nombran pruebas; estas son las que fijan lo que cuentan:
 | Órdenes del ERP en `ErpOrder`            | `tests/unit/erp-migrations.test.ts`; `tests/integration/billing-metering-mongo.test.ts`                                                                                                                                                            |
 | Registros de negocio con ACL             | `tests/unit/owned-records-migration.test.ts`; `tests/integration/business-owned-records.test.ts`                                                                                                                                                   |
 | LiveQuery entre réplicas                 | `tests/integration/realtime-e2e.test.ts`                                                                                                                                                                                                           |
+| Varias bases de datos                    | `tests/unit/class-databases.test.ts`; `tests/integration/class-databases-mongo.test.ts`, tres bases de MongoDB                                                                                                                                     |
 | ScyllaDB                                 | `tests/unit/scylla-adapter.test.ts`, con un cliente de Cassandra simulado; `tests/integration/scylla-adapter.test.ts`, contra un nodo (`ZENITH_TEST_SCYLLA`); `tests/integration/scylla-order-parity-mongo.test.ts`, su orden contra el de MongoDB |
 
 ## Lo que no he comprobado

@@ -59,6 +59,7 @@ import { MeteringTrait } from "./metering/metering.trait.ts";
 import { LicensesTrait } from "./licenses/licenses.trait.ts";
 import { McpTrait } from "./mcp/mcp.trait.ts";
 import { ExternalStoresTrait } from "./stores/external-stores.trait.ts";
+import { ClassDatabasesTrait } from "./databases/databases.trait.ts";
 import { ComplianceTrait } from "./compliance/compliance.trait.ts";
 import { FieldEncryptionTrait } from "./fieldencryption/field-encryption.trait.ts";
 import { CacheTrait } from "./cache/cache.trait.ts";
@@ -446,6 +447,13 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     summary:
       "Almacenes externos de las micro-apps (SurrealDB) con credenciales de mínimo privilegio",
     traits: [ExternalStoresTrait],
+  },
+  {
+    id: "classDatabases",
+    group: "data",
+    default: false,
+    summary: "Bases de datos MongoDB adicionales, con las clases que viven en cada una",
+    traits: [ClassDatabasesTrait],
   },
   {
     id: "compliance",

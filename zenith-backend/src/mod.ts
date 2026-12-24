@@ -42,11 +42,13 @@ import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
 import { runtimeFeaturesTrait } from "./core/runtime-features.ts";
 import { startBackground, stopBackground } from "./core/lifecycle.ts";
+import type { DatabaseLayer } from "./core/database-layer.ts";
+import { assertDatabasesPiece } from "./traits/databases/databases.trait.ts";
 import { embedderFromConfig } from "./traits/vectordb/vectordb.trait.ts";
 import { generateOpenApiSchema } from "./core/openapi.ts";
 import { loadPlugins } from "./security/plugin-signing/loader.ts";
 import { createMongoAdapter } from "./adapters/database/mongo.adapter.ts";
-import { mongoDatabaseName } from "./core/mongo-uri.ts";
+import { mongoDatabaseName, mongoTarget } from "./core/mongo-uri.ts";
 import { createScyllaAdapter } from "./adapters/database/scylla.adapter.ts";
 import { createRustFSAdapter } from "./adapters/storage/rustfs.adapter.ts";
 import { MongoClient } from "mongodb";
@@ -481,6 +483,7 @@ export async function createZenithApp(
 ): Promise<{ engine: EngineAPI; handler: ((req: Request) => Promise<Response>) | null }> {
   console.log(`🚀 Bootstrapping Zenith Engine for App: ${config.appId}...`);
   assertSingleEngineCopy();
+  let databaseLayer: DatabaseLayer | undefined;
 
   try {
     const activeTraits = selectTraits(config);
@@ -600,12 +603,24 @@ export async function createZenithApp(
       );
     };
 
+    // A piece between the main database and everything above it (core/database-layer.ts): classDatabases.
+    databaseLayer = (engine as unknown as Record<string, unknown>)["database-layer"] as
+      | DatabaseLayer
+      | undefined;
+    assertDatabasesPiece(config, !!databaseLayer);
+
     const mongoUri = config.databaseURI || "mongodb://localhost:27614";
     const mongoClient = new MongoClient(mongoUri);
     await mongoClient.connect();
     // The database named in the URI path wins; without one, the appId names it.
     const appDb = mongoClient.db(mongoDatabaseName(mongoUri, config.appId));
     const mongoPlugin = createMongoAdapter(appDb);
+    // Under field encryption, so the fields of a class in another database are sealed too.
+    const database = databaseLayer
+      ? await databaseLayer.wrapDatabase(mongoPlugin, config.databases, {
+        target: mongoTarget(mongoClient, appDb.databaseName),
+      })
+      : mongoPlugin;
     // One _Installation per device id: two first registrations racing would otherwise create twins.
     await appDb.collection("_Installation").createIndex(
       { installationId: 1 },
@@ -637,7 +652,7 @@ export async function createZenithApp(
       injectDatabase("injectScyllaPlugin", createScyllaAdapter(scyllaClient));
     }
 
-    injectDatabase("injectMongoPlugin", mongoPlugin);
+    injectDatabase("injectMongoPlugin", database);
 
     // Zen.DB (Cloud Code) resolves this app's adapter, CRUD (its writes run through /classes's pipeline) and
     // LiveQuery here.
@@ -1223,6 +1238,7 @@ export async function createZenithApp(
       | { ensureCodeIndexes?: () => Promise<string[]> }
       | undefined;
     if (schemaCap?.ensureCodeIndexes) await schemaCap.ensureCodeIndexes();
+    await databaseLayer?.checkClasses?.();
     // Sensitive fields declared without the piece, or malformed, stop the boot; populated ones declared in code
     // start their migration (traits/fieldencryption/boot.ts).
     await fieldEncryptionBootChecks(engine as unknown as Record<string, unknown>);
@@ -1234,6 +1250,7 @@ export async function createZenithApp(
     return { engine, handler };
   } catch (error) {
     console.error(`❌ Failed to compose Zenith Engine for ${config.appId}:`, error);
+    await databaseLayer?.closeConnections();
     throw error;
   }
 }

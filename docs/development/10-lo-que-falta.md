@@ -17,8 +17,6 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. Esto
 
 - **CMS:** hay blog, foro, vistas y campos personalizados. Faltan tipos de contenido propios con borradores,
   publicación programada e idiomas.
-- **Una base de datos por clase:** cada app tiene una base principal, y almacenes aparte para caché, vectores, series
-  y búsqueda. No se puede mandar una clase a otra base.
 - **CDN:** no hay integración con ninguna (URLs, cabeceras de caché por archivo ni purga).
 - **Celdas en varias réplicas:** funcionan en un solo proceso. Lo distribuido dependía de `celld`, que era experimental
   y cuyo repositorio se archivó el 2026-12-10 para unirse a workerd.

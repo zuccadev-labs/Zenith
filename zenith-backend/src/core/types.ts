@@ -257,6 +257,11 @@ export interface ZenithConfig {
   /** Database connection URI (`mongodb://`, `scylla://`, `surreal://`, etc.). */
   readonly databaseURI?: string;
   /**
+   * Extra MongoDB databases, by name, with the classes that live in each (features.classDatabases); every other class
+   * stays in `databaseURI`. Without `uri`, `ZENITH_DATABASE_<NAME>_URI`.
+   */
+  readonly databases?: Record<string, { readonly uri?: string; readonly classes: string[] }>;
+  /**
    * Redis or LuxDB for the cache piece (`redis://[user:pass@]host:port[/db]`, `rediss://` for TLS). Without
    * it the cache is in memory, per process. Unreachable at boot: production stops, development warns.
    */

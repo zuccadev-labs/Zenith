@@ -34,3 +34,14 @@ export function mongoDatabaseName(uri: string | undefined, fallback: string): st
   }
   return name;
 }
+
+/**
+ * What tells one database of MongoDB from another: its hosts, sorted, and its name. Two names of one server
+ * (`localhost` and `127.0.0.1`) give different targets. `client` is a connected `MongoClient`.
+ */
+export function mongoTarget(
+  client: { readonly options: { readonly hosts: readonly unknown[] } },
+  database: string,
+): string {
+  return `${client.options.hosts.map(String).sort().join(",")}/${database}`;
+}
