@@ -73,7 +73,12 @@ export function honoursReadOnly(app: DashboardApp): Promise<boolean> {
   return asked;
 }
 
+/** The credential, and with master access who is behind it: Zenith keeps the name in `createdBy` and its audit log. */
 export function credentialHeaders(app: DashboardApp, c: Credential): Record<string, string> {
+  return { ...accessHeaders(app, c), ...(c.kind === "master" ? { "Zen-Operator": encodeURIComponent(c.user) } : {}) };
+}
+
+function accessHeaders(app: DashboardApp, c: Credential): Record<string, string> {
   if (c.kind === "session") return { "X-Parse-Session-Token": c.token };
   if (c.kind === "none") return {};
   // Zenith takes any master key only from its own machine.

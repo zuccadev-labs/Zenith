@@ -520,6 +520,10 @@ zen api-keys rotate --id <keyId> --grace 24h
 zen api-keys revoke --id <keyId> --reason "filtrada"
 ```
 
+Con la master key, la cabecera `Zen-Operator` (codificada como en una URL) dice qué persona la usa: la key queda con
+`createdBy: "master:<nombre>"` y el registro de auditoría lo repite. Es solo un nombre: ningún permiso depende de él. El
+[panel de desarrollo](./42-panel-de-desarrollo.md) la envía siempre.
+
 La key completa se muestra una sola vez, al crearla. Una API key sin `keys:manage`, aunque tenga scope `*`, no puede
 crear, rotar ni revocar otra ([ADR-015](../investigations/adr/15-api-key-access-policy.md)).
 
