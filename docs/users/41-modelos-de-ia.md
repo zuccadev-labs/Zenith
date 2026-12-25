@@ -148,6 +148,6 @@ MongoDB ([Seguridad](./05-seguridad.md)).
 
 ## Relacionado
 
-- [Agentes](./42-agentes.md), [Vectores](./29-vectores.md) y [Cloud Code](./07-cloud-code.md).
+- [Agentes](./45-agentes.md), [Vectores](./29-vectores.md) y [Cloud Code](./07-cloud-code.md).
 - [Piezas](./10-piezas.md): `ai`.
 - Código: `zenith-backend/src/traits/ai/` y `zenith-backend/src/adapters/ai/`.

@@ -193,7 +193,7 @@ Zen.Agents.registerAgent({
 
 `userAccess` está apagado por defecto, y los agentes que trae Zenith (`crm_assistant` y los demás) no lo llevan: sus
 prompts están escritos para el equipo, no para un cliente. Un agente para usuarios necesita herramientas que actúen con
-sus permisos ([Agentes](./42-agentes.md)). `POST /zen/agents/:agentId/run`, `GET /zen/agents` y `GET /zen/agents/:agentId` siguen
+sus permisos ([Agentes](./45-agentes.md)). `POST /zen/agents/:agentId/run`, `GET /zen/agents` y `GET /zen/agents/:agentId` siguen
 siendo solo master. Las API keys no entran en estas rutas: una key representa un servicio, no al usuario dueño de
 la sesión.
 

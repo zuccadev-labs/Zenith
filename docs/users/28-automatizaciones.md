@@ -51,7 +51,7 @@ engine.automation.registerAction("cobrar", async (params, ctx) => {
 
 ### Ejecutar un agente
 
-`run_agent` pasa el registro a un [agente](./42-agentes.md). Ese texto lo puede haber escrito cualquiera, también un
+`run_agent` pasa el registro a un [agente](./45-agentes.md). Ese texto lo puede haber escrito cualquiera, también un
 formulario sin sesión, y un modelo puede hacer caso de lo que dice. Por eso el agente **actúa como quien escribió el
 registro**: con sus permisos y su [límite de llamadas al modelo](./41-modelos-de-ia.md#límites-por-usuario). Si no había
 un usuario (un formulario anónimo, una API key, la master key), solo lee lo que es público.
