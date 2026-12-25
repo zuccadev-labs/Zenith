@@ -119,6 +119,7 @@ const RESERVED = [
   "_Migration",
   "_ZenithFeature",
   "_InboundDelivery",
+  "_SmsUsage",
   "_IdempotencyRequest",
   "_RateLimit",
   "_AuthPurgeSync",

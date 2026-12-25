@@ -88,6 +88,8 @@
 import { composeZenith } from "./core/compose.ts";
 import { DEFAULT_DATABASE_URI, DEFAULT_PORT } from "./core/defaults.ts";
 import { serveMetrics } from "./observability/metrics-server.ts";
+import type { SmsProviderDeps } from "./traits/sms/providers.ts";
+import { webhookOutboundPolicy } from "./security/outbound-http.ts";
 import type { CdnProviderDeps } from "./traits/cdn/providers.ts";
 import { selectFeatures, traitsOf } from "./core/feature-catalog.ts";
 import { FEATURE_CATALOG } from "./traits/catalog.ts";
@@ -448,6 +450,15 @@ export type {
   CaptchaProvider,
   CaptchaProviderName,
 } from "./traits/captcha/providers.ts";
+export { SmsTrait } from "./traits/sms/sms.trait.ts";
+export type { SmsApi, SmsConfig, SmsDraft } from "./traits/sms/sms.trait.ts";
+export { SmsProviderError } from "./traits/sms/providers.ts";
+export type {
+  HttpSmsConfig,
+  SmsMessage,
+  SmsProvider,
+  TwilioConfig,
+} from "./traits/sms/providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -1189,6 +1200,16 @@ export async function createZenithApp(
       { configure?: (c: unknown, o: { production: boolean }) => void }
     >)["captcha"];
     captcha?.configure?.(config.captcha, { production: isProductionMode() });
+
+    // SMS (features.sms): without open countries, or without the provider's credential, the boot stops here.
+    const sms = (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, d: SmsProviderDeps & { appId: string }) => void }
+    >)["sms"];
+    sms?.configure?.(config.sms, {
+      appId: config.appId,
+      policy: webhookOutboundPolicy(isProductionMode()),
+    });
 
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
