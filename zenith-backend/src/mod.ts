@@ -134,6 +134,8 @@ import {
 } from "./traits/auth/account-client.ts";
 import { createSesAdapter } from "./adapters/email/ses.adapter.ts";
 import type { EmailAdapter } from "./adapters/email/types.ts";
+import type { GrpcConfig } from "./traits/cluster/grpc.trait.ts";
+import type { GrpcService } from "./core/engine-api.ts";
 import type { CloudFunctionService, EngineAPI } from "./core/engine-api.ts";
 import {
   _cloudCodeRegistry,
@@ -409,6 +411,7 @@ export type {
   TimeSeriesPoint,
   TimeSeriesQuery,
 } from "./adapters/timeseries/scylla.timeseries.adapter.ts";
+export type { GrpcConfig };
 export type { EventsConfig } from "./traits/events/events.trait.ts";
 export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
 export type {
@@ -1398,6 +1401,10 @@ export async function createZenithApp(
       if (info?.remoteAddr) peer.__socketAddr ??= info.remoteAddr;
       return route(req);
     });
+
+    // Last: a call can arrive as soon as it listens.
+    const grpc = engineCaps["grpc"] as GrpcService | undefined;
+    await grpc?.listen({ ...config.grpc, appId: config.appId, handler });
 
     return { engine, handler };
   } catch (error) {

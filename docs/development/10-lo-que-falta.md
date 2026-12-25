@@ -23,7 +23,6 @@ de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir se
   | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
   | `agents`     | Si el modelo falla o no hay, el agente devuelve como respuesta lo que escribió la persona. Las herramientas no llegan al modelo |
   | `ai`         | Ninguna opción registra un proveedor, así que `/ai/*` no tiene con quién hablar                                                 |
-  | `grpc`       | No escucha en ningún puerto                                                                                                     |
 
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
@@ -182,6 +181,12 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
   `_Event`, y con `events.kafka` un cliente de verdad (`@platformatic/kafka`) manda cada evento y lee los topics que
   digas ([Registro de eventos y Kafka](../users/39-eventos-y-kafka.md)). `kafkajs` no tiene versiones desde
   2023, así que no lo usé.
+
+### gRPC (2026-12-25)
+
+- **`grpc`** cargaba los certificados y no abría ningún puerto; tampoco había código detrás de `zenith.proto`. Ahora
+  escucha en `grpc.port`, y `Call` pasa por el mismo manejador que HTTP, así que no hay una segunda copia de las reglas
+  de acceso ([gRPC](../users/40-grpc.md)). Quité del resumen la reflexión, que nunca existió.
 
 ### Las piezas que no hacían lo que anunciaban (2026-12-25)
 

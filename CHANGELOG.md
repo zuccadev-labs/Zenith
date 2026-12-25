@@ -94,6 +94,10 @@
 - **`POST /events/emit` fails when the event cannot be stored,** instead of answering `emitted: true`. Fields named
   like a credential (`token`, `password`, `client_secret`…) are kept in `_Event`, and sent, as `[redacted]`. Logs now
   redact `accessKey` and `authData` too. `events.retentionDays` deletes old ones.
+- **`grpc` in the topology opens a gRPC server,** on `grpc.port` (50051 by default). Before, the certificates were
+  loaded and nothing listened. `zenith.ZenithFederation/Call` runs any route that answers JSON, with the access rules of
+  HTTP, and `Ping` says the node is alive. Production requires mTLS; without it, development listens only on
+  `127.0.0.1`. **A node that already had `grpc` in its topology now opens that port,** and does not start if it is taken.
 
 ### Security
 

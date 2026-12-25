@@ -149,7 +149,7 @@ desconocida.
 
 ## gRPC entre nodos
 
-La pieza `grpc` comunica los nodos de un despliegue con mTLS (TLS con certificado en los dos extremos) y con pines
+La pieza `grpc` sirve las rutas de la app [por gRPC](./40-grpc.md) a otros nodos y servicios, con mTLS (TLS con certificado en los dos extremos) y con pines
 SPKI (la huella de la clave pública de cada nodo de confianza). Solo se activa si `topology` incluye `grpc`, y lee
 sus certificados al arrancar; las variables están en [Producción](./13-produccion.md#variables-de-entorno).
 

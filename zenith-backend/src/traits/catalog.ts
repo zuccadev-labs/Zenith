@@ -305,7 +305,7 @@ export const FEATURE_CATALOG: readonly FeatureEntry[] = [
     group: "transport",
     default: true,
     when: on("grpc"),
-    summary: "Transporte gRPC entre nodos, con mTLS y pines SPKI (ADR-002)",
+    summary: "Las rutas de la app por gRPC, con mTLS y pines SPKI (ADR-002)",
     traits: [MTlsTrait, gRPCTrait],
   },
   {
