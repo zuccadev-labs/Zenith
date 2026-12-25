@@ -68,6 +68,7 @@ Deno.test({
       assert(res.ok, `${method} ${path}: ${res.status} ${JSON.stringify(json)}`);
       return json;
     };
+    const mongo = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
     const watched: unknown[] = [];
     Zen.Cloud.beforeWatch((request) => {
       watched.push([request.user?.objectId, request.tenantId]);
@@ -115,6 +116,9 @@ Deno.test({
       await b.rooms.check();
       assert(await wsBob.silent(500), "nobody leaves while everything stands");
 
+      const found = await mongo.db(appId).collection("_Session").find({ tokenHash: "x" }).explain();
+      assert(JSON.stringify(found).includes("tokenHash_1"), "a session is found by an index");
+
       await call("DELETE", `/tenants/acme/members/${bob.objectId}`);
       await b.rooms.check();
       assertEquals((await wsBob.closed).code, 4003);
@@ -135,9 +139,8 @@ Deno.test({
       await ea.stop();
       await a.srv.server.shutdown();
       await b.srv.server.shutdown();
-      const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
-      await client.db(appId).dropDatabase().catch(() => {});
-      await client.close();
+      await mongo.db(appId).dropDatabase().catch(() => {});
+      await mongo.close();
     }
   },
 });
