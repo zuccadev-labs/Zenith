@@ -10,6 +10,12 @@
 
 ### Added
 
+- **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
+  of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
+  content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
+- **CMS: a library of files** (`/zen/cms/media`) that the editors of a project, or of a customer, share: a file whoever
+  can write it puts there can be used by the others in their entries, with a title, search and paging. One in use is not
+  deleted. The entries and versions of the project also carry the names of who wrote and published them (`names`).
 - **The operator's CRM and ERP by permission.** With the `admin` piece on, `/admin/crm/*` (`crm:read`, `crm:manage`)
   and `/admin/erp/*` (`erp:read`, `erp:manage`) open the records of every owner to the operator's team, without the
   master key: contacts, companies, leads, deals and activities; products, stock, suppliers, orders and invoices.

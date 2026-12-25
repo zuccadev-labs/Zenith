@@ -56,7 +56,7 @@ const { handler } = await createZenithApp({
   // Without them the engine does not let anyone change their password: it has to tell them by mail.
   email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
   accountLinks: { resetPassword: `${origin}/r?t={token}`, verifyEmail: `${origin}/v?t={token}` },
-  cms: { tenantRoles: { admin: ["cms:read", "cms:edit"] } },
+  cms: { panel: true, tenantRoles: { admin: ["cms:read", "cms:edit"] } },
   engineAuth: {
     issuer: ea.url,
     accountSocket: ea.socket,
@@ -98,6 +98,7 @@ const PEOPLE: Record<string, string | null> = {
   sofia: "superadmin",
   andres: "admin",
   berta: "billing",
+  // He also writes, and does not publish.
   samuel: "support",
   vera: "viewer",
   // Must sign in with a second factor and has none yet.
@@ -112,6 +113,7 @@ const PEOPLE: Record<string, string | null> = {
 
 async function seed() {
   await call("POST", "/roles", { name: "must-have-code", ACL: {}, permissions: ["users:read"] });
+  await call("POST", "/roles", { name: "writer", ACL: {}, permissions: ["cms:read", "cms:edit"] });
   const ids: Record<string, string> = {};
   let carla = "", sofia = "";
   for (const [username, role] of Object.entries(PEOPLE)) {
@@ -131,6 +133,11 @@ async function seed() {
     });
   }
   await business(sofia, ids);
+  await content(sofia);
+  const { results: [writer] } = await call("GET", `/roles?where=${encodeURIComponent('{"name":"writer"}')}`);
+  await call("PUT", `/roles/${writer.objectId}`, {
+    users: { __op: "AddRelation", objects: [{ __type: "Pointer", className: "_User", objectId: ids.samuel }] },
+  });
   await call("POST", "/tenants", { tenantId: "acme", name: "Aceros del Norte" });
   await call("POST", "/tenants", { tenantId: "globex", name: "Lumen Works" });
   await call("POST", "/tenants", { tenantId: "ribera", name: "Taller Ribera" });
@@ -140,6 +147,17 @@ async function seed() {
   await call("POST", "/licenses", { tenantId: "globex", app: "store", plan: "solo" });
   // A customer at work: carla, in her company.
   for (let i = 0; i < 3; i++) await call("GET", "/zen/notifications", undefined, carla, "acme");
+  // What her company writes is hers: the project's own team does not see it from here.
+  await call(
+    "POST",
+    "/zen/cms/entries",
+    {
+      type: "article",
+      fields: { title: { en: "Plans of Aceros" }, body: { en: paragraph("For Aceros only.") } },
+    },
+    carla,
+    "acme",
+  );
   await call("POST", "/logout", {}, carla);
   for (
     const [title, body] of [["Order 1042 is ready", "Pick it up from Monday."], [
@@ -295,6 +313,91 @@ async function business(token: string, ids: Record<string, string>) {
     startDate: "2021-03-01T12:00:00.000Z",
   });
   await call("POST", "/zen/tasks", { title: "Call Aceros del Norte", status: "todo" }, token);
+}
+
+const paragraph = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
+/** What the company publishes: two types and a few entries, in both languages. */
+async function content(token: string) {
+  const type = (body: unknown) => call("POST", "/zen/cms/types", body, token);
+  const entry = async (type: string, fields: unknown, publish = true): Promise<string> => {
+    const { objectId, rev } = await call("POST", "/zen/cms/entries", { type, fields }, token);
+    if (publish) await call("POST", `/zen/cms/entries/${objectId}/publish`, { rev }, token);
+    return objectId;
+  };
+  await type({
+    name: "author",
+    label: "Author",
+    fields: [
+      { name: "name", type: "String", label: "Name", required: true },
+      { name: "bio", type: "Text", label: "About them" },
+    ],
+    public: true,
+    slug: false,
+  });
+  await type({
+    name: "article",
+    label: "Article",
+    description: "News and advice for customers",
+    locales: ["en", "es"],
+    defaultLocale: "en",
+    public: true,
+    slug: true,
+    slugFrom: "title",
+    fields: [
+      { name: "title", type: "String", label: "Title", required: true, localized: true, maxLength: 120 },
+      {
+        name: "summary",
+        type: "Text",
+        label: "Summary",
+        localized: true,
+        description: "Two lines for the list of news.",
+      },
+      { name: "body", type: "RichText", label: "Text", required: true, localized: true },
+      { name: "cover", type: "File", label: "Cover" },
+      {
+        name: "topic",
+        type: "Select",
+        label: "Topic",
+        options: [{ value: "advice", label: "Advice" }, { value: "news", label: "News" }],
+      },
+      { name: "author", type: "Pointer", label: "Author", targetClass: "author" },
+      { name: "tags", type: "Array", label: "Keywords" },
+      { name: "notes", type: "Text", label: "Notes for the team", private: true },
+      { name: "extra", type: "JSON", label: "Extra data" },
+    ],
+  });
+  const rosa = await entry("author", { name: "Rosa Pla", bio: "Lighting designer." });
+  await entry("author", { name: "Iván Costa" });
+  await entry("article", {
+    title: { en: "How to light a workshop", es: "Cómo iluminar un taller" },
+    summary: { en: "Where the light should come from, and how much of it." },
+    body: { en: paragraph("Start with the bench."), es: paragraph("Empieza por el banco.") },
+    topic: "advice",
+    author: rosa,
+    tags: ["workshop", "light"],
+    extra: { source: "import" },
+  });
+  // Written by another tool, with a block this dashboard does not have.
+  await entry("article", {
+    title: { en: "Opening hours at Christmas" },
+    body: {
+      en: {
+        type: "doc",
+        content: [...paragraph("We close on the 25th.").content, { type: "callout", attrs: { tone: "warm" } }],
+      },
+    },
+    topic: "news",
+  }, false);
+  for (let i = 1; i <= 26; i++) {
+    await entry("article", {
+      title: { en: `Catalogue note ${String(i).padStart(2, "0")}` },
+      body: { en: paragraph("…") },
+    }, false);
+  }
 }
 
 let closing = false;

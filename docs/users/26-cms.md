@@ -9,7 +9,8 @@ Con la pieza `cms`. Defines un tipo de contenido (un artículo, una página, los
 escriben entradas en borrador y tu web lee por una API pública solo lo publicado. Cambiar el borrador de algo ya
 publicado no toca lo que ve el público hasta que se publica otra vez.
 
-Tus editores pueden usar [el panel que trae](#el-panel-de-edición) o el que hagas tú con la API. Viene apagada y
+Tus editores pueden usar el [panel del negocio](./62-contenidos.md), [el que trae el motor](#el-panel-de-edición) o el
+que hagas tú con la API. Viene apagada y
 necesita MongoDB.
 
 ```ts
@@ -114,7 +115,8 @@ retira al momento también de lo publicado.
 - `PUT /zen/cms/entries/:objectId` cambia solo los campos que nombras; `null` borra uno. Manda el `rev` que leíste y
   recibirás un 409 si alguien la cambió antes; sin `rev`, gana el último.
 - `POST …/publish` publica el borrador y `POST …/unpublish` lo retira sin perder nada. `status` dice cómo está:
-  `draft`, `published` o `modified` (publicada, con cambios en el borrador).
+  `draft`, `published` o `modified` (publicada, con cambios en el borrador). En el contenido del proyecto, `names` trae
+  el nombre de quien la escribió y la publicó.
 - `GET …/versions` lista las versiones publicadas. Se guardan las 50 últimas (`cms.maxVersions`, hasta 500).
 - `POST …/versions/:version/restore` copia una al borrador. No publica: eso es otra llamada.
 - `GET …/preview` devuelve el borrador con la forma de la API pública, para quien tenga `cms:read`. Para quien no
@@ -145,7 +147,8 @@ tenga `cms:read`. Cada uno ve los botones de lo que puede hacer.
   código de la app de autenticación o uno de recuperación. No deja entrar con un proveedor (Google, GitHub…).
 - **Texto enriquecido:** guarda el JSON de Tiptap (ProseMirror), con párrafos, dos niveles de título, listas, citas,
   negrita, cursiva y enlaces. Lo que escribió otro editor, o tiene algo más, se edita como JSON para no perder nada.
-- **Archivos:** el de un campo público de un tipo `public` queda abierto a cualquiera al subirlo.
+- **Archivos:** el que subes entra en la [biblioteca](#la-biblioteca-de-archivos), y el de un campo público de un tipo
+  `public` queda abierto a cualquiera.
 - **Dos personas a la vez:** si otra guardó antes, no se pisa nada: avisa y ofrece cargar lo último.
 
 Usa las mismas rutas que cualquier cliente, así que no abre nada que la API no abra ya. No carga nada de fuera y su
@@ -167,6 +170,29 @@ tu web, di qué página lo pinta: `cms: { previewUrl: "https://www.example.com/v
 pide el JSON con el token.
 
 `DELETE …/preview-link` anula todos los enlaces de esa entrada. Uno anulado, caducado o falso responde 404.
+
+## La biblioteca de archivos
+
+Los archivos que comparten los editores. Uno entra cuando quien puede escribirlo lo pone, normalmente quien lo acaba de
+subir; desde entonces lo ven y lo usan en sus entradas los demás editores, aunque su ACL no se lo permitiera.
+
+```bash
+curl -X POST http://localhost:1409/files/foto.png \
+  -H "X-Parse-Application-Id: myApp" -H "X-Parse-Session-Token: r:…" --data-binary @foto.png
+curl -X POST http://localhost:1409/zen/cms/media \
+  -H "X-Parse-Application-Id: myApp" -H "X-Parse-Session-Token: r:…" \
+  -H "Content-Type: application/json" -d '{"name": "NOMBRE_DEVUELTO", "title": "El taller", "public": true}'
+```
+
+| Ruta                          | Permiso    | Qué hace                                                                                                  |
+| ----------------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /zen/cms/media`          | `cms:read` | Los archivos, el más nuevo primero: `q`, `kind` (`image`, `video`, `audio`, `document`), `names` y página |
+| `POST /zen/cms/media`         | `cms:edit` | Pone uno en la biblioteca; con `public: true` lo abre a cualquiera                                        |
+| `PUT /zen/cms/media/:name`    | `cms:edit` | Cambia su título, o lo abre. No lo vuelve a cerrar                                                        |
+| `DELETE /zen/cms/media/:name` | `cms:edit` | Lo borra. 409 si está en el borrador, en lo publicado o en lo programado de alguna entrada                |
+
+La biblioteca es de sus editores: con `cms:edit` se cambia o se borra también lo que subió otro. Cada cliente tiene la
+suya. La `url` de cada archivo va firmada y caduca.
 
 ## Programar
 

@@ -18,6 +18,8 @@ export function Ask({ title, hint, action, danger, run, onClose, children }: {
   const task = useTask(run);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // In React it also reaches the form this window was opened from, which would send itself.
+    e.stopPropagation();
     const form = e.currentTarget as HTMLFormElement;
     await task.start();
     form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();

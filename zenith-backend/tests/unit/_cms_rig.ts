@@ -31,7 +31,12 @@ export function cmsDb() {
 }
 
 /** A file open to everyone and one of ana's; `signFileFields` signs what the caller's ACL allows, as storage does. */
-const storage = {
+const storageOf = (db: Doc) => ({
+  delete: async (name: string) => {
+    const [f] = await db.find("_File", { name });
+    if (f) await db.delete("_File", f.objectId);
+    return !!f;
+  },
   urlBase: () => "http://files",
   signFileFields: async (objects: Doc[], caller: Doc) => {
     for (const f of objects) {
@@ -40,7 +45,7 @@ const storage = {
       } else delete f.url;
     }
   },
-};
+});
 
 export async function rig(db: any = cmsDb(), config: Doc = {}) {
   const events = createEventBus();
@@ -49,7 +54,7 @@ export async function rig(db: any = cmsDb(), config: Doc = {}) {
   const traits: Doc = {
     db,
     events,
-    storage,
+    storage: storageOf(db),
     cloud: cloudStub(),
     // The worst case: somebody declared the stored classes and opened them to everyone.
     schema: schemaOf({

@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 579 rutas con todas las piezas: 344 se montan con las piezas por defecto y 235 son de piezas opcionales, marcadas en su página.
+Documenta 583 rutas con todas las piezas: 344 se montan con las piezas por defecto y 239 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 218 son master, 280 son de usuario y 81 son públicas.
+De ellas, 218 son master, 284 son de usuario y 81 son públicas.
 
 ## Errores
 
@@ -76,7 +76,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Línea de tiempo](./32-linea-de-tiempo.md)                 | 1     | La actividad de un registro: notas, tareas, comentarios, adjuntos y actividades.                                   |
 | [Objetos personalizados](./33-objetos-personalizados.md)   | 9     | Objetos y campos personalizados, sin escribir código.                                                              |
 | [Blog](./34-blog.md)                                       | 9     | Posts, votos y acceso premium.                                                                                     |
-| [CMS](./35-cms.md)                                         | 26    | Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.                         |
+| [CMS](./35-cms.md)                                         | 30    | Tipos de contenido, borradores, publicación, versiones y la lectura pública del contenido.                         |
 | [Foro](./36-foro.md)                                       | 15    | Categorías, miembros, hilos y respuestas.                                                                          |
 | [Favoritos](./37-favoritos.md)                             | 3     | Los favoritos del usuario y su orden.                                                                              |
 | [Etiquetas](./38-etiquetas.md)                             | 8     | Etiquetas personales o de un workspace y su asignación a registros.                                                |
@@ -120,7 +120,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `agents`          | 4     | [Orquestador de agentes](./44-orquestador-de-agentes.md)                 |
 | `ai`              | 3     | [IA](./45-ia.md)                                                         |
 | `cdn`             | 3     | [CDN](./20-cdn.md)                                                       |
-| `cms`             | 26    | [CMS](./35-cms.md)                                                       |
+| `cms`             | 30    | [CMS](./35-cms.md)                                                       |
 | `compliance`      | 2     | [Cumplimiento](./48-cumplimiento.md)                                     |
 | `e2ee_media`      | 6     | [Claves E2EE](./49-claves-e2ee.md), [Salas SFrame](./50-salas-sframe.md) |
 | `events`          | 2     | [Eventos](./51-eventos.md)                                               |
