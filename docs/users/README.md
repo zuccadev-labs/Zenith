@@ -83,6 +83,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Automatizaciones](./28-automatizaciones.md)                   | ¿Cómo automatizo algo cuando cambian mis datos?                      |
 | [Scripts y comandos](./35-scripts-y-comandos.md)               | ¿Cómo ejecuto un script o un comando en el servidor?                 |
 | [Vectores](./29-vectores.md)                                   | ¿Cómo busco por significado y no por palabras?                       |
+| [Workflows](./30-workflows.md)                                 | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

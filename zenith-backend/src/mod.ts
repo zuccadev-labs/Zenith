@@ -1167,6 +1167,9 @@ export async function createZenithApp(
     (engineCaps["cloud"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
       appId: config.appId,
     });
+    (engineCaps["workflow"] as { configure?: (o: unknown) => void } | undefined)?.configure?.({
+      appId: config.appId,
+    });
     (engineCaps["mcp"] as { configure?: (o: unknown) => void } | undefined)?.configure?.(
       config.mcp ?? {},
     );

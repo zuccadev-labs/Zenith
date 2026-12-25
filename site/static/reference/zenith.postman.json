@@ -7587,6 +7587,55 @@
       "name": "Workflow",
       "item": [
         {
+          "name": "Dispara un workflow por HTTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflow-hooks/:path",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflow-hooks",
+                ":path"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista los workflows",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Define un workflow",
           "request": {
             "method": "POST",
@@ -7607,6 +7656,87 @@
               ],
               "path": [
                 "workflows"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee un workflow",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia un workflow",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Borra un workflow",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name"
               ]
             }
           },
@@ -7635,6 +7765,121 @@
                 "workflows",
                 ":name",
                 "execute"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Historial de un workflow",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name/executions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name",
+                "executions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lee una ejecución",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name/executions/:executionId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name",
+                "executions",
+                ":executionId"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reintenta una ejecución fallida",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name/executions/:executionId/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name",
+                "executions",
+                ":executionId",
+                "retry"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia el token de un disparador http",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Master-Key",
+                "value": "{{masterKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflows/:name/rotate-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflows",
+                ":name",
+                "rotate-token"
               ]
             }
           },
