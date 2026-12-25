@@ -25,6 +25,7 @@
  * - **Catalogue and computers.** With the apps and devices pieces on, `/admin/apps…` (`apps:read`/`apps:publish`)
  *   and `/admin/devices…` (`devices:read`/`devices:manage`) run those pieces' own Cloud Code functions with master
  *   rights and the caller as the user; a piece that is off answers 404.
+ * - **Customers and subscriptions.** Erasing a customer and the billing piece's subscriptions (admin-customers.ts).
  * - **CRM and ERP.** `/admin/crm…` (`crm:read`/`crm:manage`) and `/admin/erp…` (`erp:read`/`erp:manage`, and
  *   `employees:read`/`employees:manage` for payroll) are the operator's own business (admin-business.ts).
  * - **Audit.** Every call is a JSON line (`event.dataset: zenith.admin`) with the user, the route and the outcome.
@@ -53,6 +54,7 @@ import {
 import { permissionsFor } from "../rbac/rbac.trait.ts";
 import { RUNTIME_FEATURES_CAPABILITY, type RuntimeFeatures } from "../../core/runtime-features.ts";
 import { businessRoutes } from "./admin-business.ts";
+import { customerRoutes } from "./admin-customers.ts";
 import { grantsUnlimited } from "../licenses/licenses.trait.ts";
 
 export interface AdminConfig {
@@ -113,6 +115,34 @@ export const ADMIN_ROUTES: Array<
       capability: "tenant-routes",
       method: "DELETE",
       path: "/tenants/:tenantId/members/:userId",
+    },
+  },
+  {
+    method: "PUT",
+    path: "/admin/tenants/:tenantId/members/:userId",
+    summary: "Cambia el rol de un usuario en un cliente",
+    target: { capability: "tenant-routes", method: "PUT", path: "/t/:tenantId/members/:userId" },
+  },
+  {
+    method: "GET",
+    path: "/admin/tenants/:tenantId/invitations",
+    summary: "Lista las invitaciones pendientes de un cliente",
+    target: { capability: "tenant-routes", method: "GET", path: "/t/:tenantId/invitations" },
+  },
+  {
+    method: "POST",
+    path: "/admin/tenants/:tenantId/invitations",
+    summary: "Invita a alguien a un cliente por su email",
+    target: { capability: "tenant-routes", method: "POST", path: "/t/:tenantId/members" },
+  },
+  {
+    method: "DELETE",
+    path: "/admin/tenants/:tenantId/invitations/:invitationId",
+    summary: "Revoca una invitación de un cliente",
+    target: {
+      capability: "tenant-routes",
+      method: "DELETE",
+      path: "/t/:tenantId/invitations/:invitationId",
     },
   },
   {
@@ -256,6 +286,7 @@ export const AdminTrait = createTraitDescriptor({
     "uses:devices",
     "uses:crm",
     "uses:erp",
+    "uses:billing",
   ],
   summary:
     "Administración de clientes, licencias, consumo, usuarios y roles con permisos (RBAC, ADR-023)",
@@ -917,6 +948,7 @@ export const AdminTrait = createTraitDescriptor({
       ),
     ];
 
+    const customers = customerRoutes({ traits: () => deps.traits ?? {}, piece, guarded });
     const business = businessRoutes({ traits: () => deps.traits ?? {}, piece, membersOf, guarded });
 
     const channel = oneOf(["stable", "beta"]);
@@ -1110,6 +1142,7 @@ export const AdminTrait = createTraitDescriptor({
         ...roleRoutes,
         ...appRoutes,
         ...deviceRoutes,
+        ...customers,
         ...business,
       ],
     };

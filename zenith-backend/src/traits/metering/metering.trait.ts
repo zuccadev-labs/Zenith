@@ -90,6 +90,8 @@ export function tenantSafetyRpsFromEnv(): number {
 }
 
 const NONE = "-";
+/** What a month can be broken down by. */
+const BREAKDOWNS: readonly string[] = ["tenantId", "microApp", "subject", "operation", "day"];
 /** Counters read at a time. */
 const PAGE = 5_000;
 /** Counters written at a time. */
@@ -492,8 +494,16 @@ export const MeteringTrait = createTraitDescriptor({
       },
     };
 
-    /** The usage of a month (`YYYY-MM`), optionally of one customer: totals and breakdowns. */
-    const usage = async (appId: string, month: string, tenantId?: string) => {
+    /**
+     * The usage of a month (`YYYY-MM`), optionally of one customer: totals and breakdowns, all of them or the ones in
+     * `by`. A month has a line per person in `bySubject`: a panel that does not show it leaves it out.
+     */
+    const usage = async (
+      appId: string,
+      month: string,
+      tenantId?: string,
+      by: readonly string[] = BREAKDOWNS,
+    ) => {
       await flush();
       const where: Record<string, unknown> = { appId, month };
       if (tenantId) where.tenantId = tenantId;
@@ -514,28 +524,36 @@ export const MeteringTrait = createTraitDescriptor({
       totals.billable = billable(bySubject);
       const operator = totals.ok + totals.error - totals.billable;
       const units = await sumUnits(where);
+      const names = by.includes("tenantId") && deps.traits["tenantManager"]?.names;
       return {
         month,
         ...(tenantId ? { tenantId } : {}),
         // `operator` only when there is any: the shape of a month without the operator is unchanged.
         totals: operator ? { ...totals, operator } : totals,
-        byTenant,
-        byMicroApp,
-        bySubject,
-        byOperation,
-        byDay,
+        ...(by.includes("tenantId") ? { byTenant } : {}),
+        ...(names && byTenant
+          ? { names: await names(Object.keys(byTenant).filter((id) => id !== NONE)) }
+          : {}),
+        ...(by.includes("microApp") ? { byMicroApp } : {}),
+        ...(by.includes("subject") ? { bySubject } : {}),
+        ...(by.includes("operation") ? { byOperation } : {}),
+        ...(by.includes("day") ? { byDay } : {}),
         // Only when something was measured: a month of requests keeps its shape.
         ...(Object.keys(units).length ? { units } : {}),
       };
     };
 
     /** The month as CSV, in pieces: a day at a time and each day by pages, so a large month does not fill the memory. */
-    const csvParts = async function* (appId: string, month: string): AsyncGenerator<string> {
+    const csvParts = async function* (
+      appId: string,
+      month: string,
+      tenantId?: string,
+    ): AsyncGenerator<string> {
       await flush();
       yield "day,tenantId,microApp,subject,operation,ok,error,denied,billable,units\n";
       for (let d = 1; d <= 31; d++) {
         const day = `${month}-${String(d).padStart(2, "0")}`;
-        for await (const rows of pages({ appId, day })) {
+        for await (const rows of pages({ appId, day, ...(tenantId ? { tenantId } : {}) })) {
           let out = "";
           for (const r of rows) {
             out += [
@@ -555,9 +573,9 @@ export const MeteringTrait = createTraitDescriptor({
         }
       }
     };
-    const csv = async (appId: string, month: string) => {
+    const csv = async (appId: string, month: string, tenantId?: string) => {
       let out = "";
-      for await (const part of csvParts(appId, month)) out += part;
+      for await (const part of csvParts(appId, month, tenantId)) out += part;
       return out;
     };
 
@@ -588,6 +606,14 @@ export const MeteringTrait = createTraitDescriptor({
           parameters: [
             { name: "month", in: "query", schema: { type: "string", example: "2026-12" } },
             { name: "tenantId", in: "query", schema: { type: "string" } },
+            {
+              name: "by",
+              in: "query",
+              schema: {
+                type: "string",
+                description: "Solo estos desgloses: tenantId, microApp, subject, operation, day",
+              },
+            },
           ],
         },
         // deno-lint-ignore no-explicit-any
@@ -604,7 +630,12 @@ export const MeteringTrait = createTraitDescriptor({
             }
             tenantId = ctx.apiKey.tenantId;
           }
-          return json(await usage(ctx.appId, month, tenantId));
+          const by = new URL(req.url).searchParams.get("by")?.split(",") ?? BREAKDOWNS;
+          const wrong = by.find((name) => !BREAKDOWNS.includes(name));
+          if (wrong !== undefined) {
+            return json({ code: 142, error: `by: ${BREAKDOWNS.join(", ")}.` }, 400);
+          }
+          return json(await usage(ctx.appId, month, tenantId, by));
         },
       },
       {
@@ -618,13 +649,14 @@ export const MeteringTrait = createTraitDescriptor({
             name: "month",
             in: "query",
             schema: { type: "string", example: "2026-12" },
-          }],
+          }, { name: "tenantId", in: "query", schema: { type: "string" } }],
         },
         // deno-lint-ignore no-explicit-any
         handler: async (req: Request, ctx: any) => {
           const month = monthParam(req);
           if (!month) return json({ code: 142, error: "month: YYYY-MM." }, 400);
-          const parts = csvParts(ctx.appId, month);
+          const tenantId = new URL(req.url).searchParams.get("tenantId") ?? undefined;
+          const parts = csvParts(ctx.appId, month, tenantId);
           // The first read happens before answering: if the database is away, this is an error and not a cut file.
           const first = await parts.next();
           const text = new TextEncoder();
@@ -640,7 +672,9 @@ export const MeteringTrait = createTraitDescriptor({
           return new Response(body, {
             headers: {
               "content-type": "text/csv; charset=utf-8",
-              "content-disposition": `attachment; filename="usage-${month}.csv"`,
+              "content-disposition": `attachment; filename="usage-${
+                tenantId ? `${tenantId.replace(/[^\w-]/g, "")}-` : ""
+              }${month}.csv"`,
             },
           });
         },
@@ -655,11 +689,12 @@ export const MeteringTrait = createTraitDescriptor({
         tenantId: "string",
         totals: object({ ...totals, operator: "integer Peticiones del operador, si las hay" }),
         byTenant: mapOf(counts, "Por cliente; no sale si se pide uno"),
+        names: mapOf({ type: "string" }, "El nombre de cada cliente"),
         byMicroApp: mapOf(counts, "Por micro-app"),
         bySubject: mapOf(counts, "Por usuario, API key…"),
         byOperation: mapOf(counts, "Por operación"),
         byDay: mapOf(counts, "Por día"),
-      }, { required: ["totals", "byMicroApp", "bySubject", "byOperation", "byDay"] }),
+      }, { required: ["totals"] }),
       "GET /metering/usage.csv": content("text/csv"),
     });
 

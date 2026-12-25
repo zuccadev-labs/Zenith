@@ -80,10 +80,16 @@ registerPermissions([
   { name: "tenants:read", description: "Ver clientes y sus miembros" },
   {
     name: "tenants:manage",
-    description: "Crear, cambiar y suspender clientes; añadir y quitar miembros",
+    description: "Crear, cambiar, suspender y borrar clientes; añadir, invitar y quitar miembros",
   },
-  { name: "licenses:read", description: "Ver licencias y el catálogo de micro-apps" },
-  { name: "licenses:manage", description: "Dar, cambiar, suspender y revocar licencias" },
+  {
+    name: "licenses:read",
+    description: "Ver licencias, suscripciones y el catálogo de micro-apps",
+  },
+  {
+    name: "licenses:manage",
+    description: "Dar, cambiar, suspender y revocar licencias; suscribir y cancelar",
+  },
   {
     name: "plans:manage",
     description:

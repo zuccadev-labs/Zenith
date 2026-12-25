@@ -16,7 +16,7 @@
  * Webhooks are verified with Stripe's scheme ({@link verifyStripeSignature}).
  */
 import { hmacSha256Hex, randomHex, timingSafeEqual } from "../../core/crypto.ts";
-import type { BillingAdapter, BillingInvoice } from "./types.ts";
+import type { BillingAdapter, BillingInvoice, BillingPrice } from "./types.ts";
 
 /** The Stripe API version this client is written against. */
 export const STRIPE_API_VERSION = "2025-09-30.clover";
@@ -196,6 +196,12 @@ export function createStripeClient(opts: StripeClientOptions) {
         params: { customer: string; items: { price: string }[]; trial_period_days?: number },
         options?: { idempotencyKey?: string },
       ) => request("POST", "/v1/subscriptions", params as unknown as FormObject, options),
+      update: (id: string, params: { cancel_at_period_end: boolean }) =>
+        request("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, params),
+    },
+    prices: {
+      list: (params: { active: boolean; type: "recurring"; limit: number; expand: string[] }) =>
+        request<StripeList<StripeObject>>("GET", "/v1/prices", params),
     },
     paymentIntents: {
       create: (params: FormObject, options?: { idempotencyKey?: string }) =>
@@ -320,6 +326,33 @@ export function createStripeAdapter(
         status: String(sub.status),
         currentPeriodEnd: typeof end === "number" ? new Date(end * 1000) : null,
       };
+    },
+
+    cancelSubscription: async (subscriptionId) => {
+      const sub = await client.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+      const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end;
+      return {
+        status: String(sub.status),
+        currentPeriodEnd: typeof end === "number" ? new Date(end * 1000) : null,
+      };
+    },
+
+    listPrices: async (): Promise<BillingPrice[]> => {
+      const list = await client.prices.list({
+        active: true,
+        type: "recurring",
+        limit: 100,
+        expand: ["data.product"],
+      });
+      return list.data.filter((p) => p.product?.active !== false).map((p) => ({
+        id: String(p.id),
+        name: String(p.nickname || p.product?.name || ""),
+        amount: typeof p.unit_amount === "number" ? p.unit_amount : null,
+        currency: String(p.currency).toUpperCase(),
+        interval: p.recurring?.interval ?? "month",
+        intervalCount: Number(p.recurring?.interval_count ?? 1),
+        metered: p.recurring?.usage_type === "metered",
+      }));
     },
 
     charge: async (customerId, amount, currency, description) => {

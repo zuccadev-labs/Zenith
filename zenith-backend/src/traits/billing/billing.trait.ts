@@ -10,6 +10,8 @@
 import { describeAnswers, describeBodies, free, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { BillingAdapter } from "../../adapters/billing/types.ts";
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { clientPaging } from "../rest/crud.guard.ts";
 import { createStripeAdapter, StripeError } from "../../adapters/billing/stripe.adapter.ts";
 import { createMeter } from "./metering.ts";
 
@@ -40,6 +42,8 @@ export function subscriptionRecord(sub: Record<string, any>): {
   status: string;
   priceIds: string[];
   currentPeriodEnd: string | null;
+  /** It ends with the period already paid, and is not charged again. */
+  cancelAtPeriodEnd: boolean;
   metadataUserId: string | null;
 } | null {
   if (typeof sub?.id !== "string") return null;
@@ -54,6 +58,8 @@ export function subscriptionRecord(sub: Record<string, any>): {
     status: String(sub.status ?? "unknown"),
     priceIds: items.map((i) => i?.price?.id).filter((x) => typeof x === "string"),
     currentPeriodEnd: typeof end === "number" ? new Date(end * 1000).toISOString() : null,
+    // A cancellation asked for in Stripe's portal may come as a date (`cancel_at`) instead.
+    cancelAtPeriodEnd: sub.cancel_at_period_end === true || typeof sub.cancel_at === "number",
     metadataUserId: typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null,
   };
 }
@@ -102,6 +108,13 @@ export const BillingTrait = createTraitDescriptor({
     // (metering.ts). The piece is only composed with `features.saas`, so neither runs without it.
     const meter = createMeter(db, () => adapter);
 
+    /** The adapter, or the refusal a person can read. */
+    const ready = (): BillingAdapter => {
+      if (!adapter) {
+        throw new ZenithError(109, "Billing is not configured (STRIPE_API_KEY).", 503);
+      }
+      return adapter;
+    };
     const need = (): BillingAdapter => {
       if (!adapter) throw new Error("billing not initialized");
       return adapter;
@@ -192,6 +205,7 @@ export const BillingTrait = createTraitDescriptor({
           status: sub.status,
           priceIds: [priceId],
           currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
+          cancelAtPeriodEnd: false,
           metadataUserId: null,
         }, 0);
         return sub;
@@ -226,6 +240,106 @@ export const BillingTrait = createTraitDescriptor({
       ) => need().reportUsage(customerId, eventName, quantity, options),
 
       listInvoices: (customerId: string) => need().listInvoices(customerId),
+
+      /** What the operator's team does in `/admin/billing` (traits/admin/admin-billing.ts). */
+      team: {
+        configured: () => adapter !== null,
+        /** A page of the mirror, what ends first above, with the people's names. */
+        subscriptions: async (query: Record<string, string>) => {
+          const { limit, skip } = clientPaging(query.limit ?? 100, query.skip);
+          const where: Record<string, unknown> = {
+            ...(query.status ? { status: query.status } : {}),
+            ...(query.userId ? { userId: query.userId } : {}),
+          };
+          const rows: any[] = limit
+            ? await db.find(SUBSCRIPTIONS, where, { limit, skip, order: "-syncedAt" })
+            : [];
+          const ids = [...new Set(rows.map((r) => r.userId).filter(Boolean))];
+          const people: any[] = ids.length
+            ? await db.find("_User", { objectId: { $in: ids } }, { limit: ids.length })
+            : [];
+          return {
+            results: rows.map((r) => ({
+              subscriptionId: r.subscriptionId,
+              userId: r.userId ?? null,
+              status: r.status,
+              priceIds: r.priceIds ?? [],
+              currentPeriodEnd: r.currentPeriodEnd ?? null,
+              cancelAtPeriodEnd: r.cancelAtPeriodEnd === true,
+            })),
+            names: Object.fromEntries(
+              people.map((p) => [p.objectId, p.username ?? p.email ?? ""]),
+            ),
+            configured: adapter !== null,
+            ...(query.count === "1" ? { count: await db.count(SUBSCRIPTIONS, where) } : {}),
+          };
+        },
+        prices: async () => {
+          const a = ready();
+          return a.listPrices ? await a.listPrices() : [];
+        },
+        /** Subscribes a person, who becomes a customer of the provider the first time. */
+        subscribe: async (userId: string, priceId: string, trialDays?: number) => {
+          ready();
+          const user = await db.read("_User", userId).catch(() => null);
+          if (!user) {
+            throw new ZenithError(ZenithErrorCode.OBJECT_NOT_FOUND, "User not found.", 404);
+          }
+          const now: any[] = await db.find(SUBSCRIPTIONS, { userId }, { limit: 1000 });
+          if (
+            now.some((s) => !FINAL_STATUSES.includes(s.status) && s.priceIds?.includes(priceId))
+          ) {
+            throw new ZenithError(
+              ZenithErrorCode.DUPLICATE_VALUE,
+              "This person already has a subscription to that price.",
+              409,
+            );
+          }
+          const known = await db.findOne("_BillingCustomer", { userId });
+          const customerId = known?.stripeCustomerId ??
+            (await traitApi.createCustomer(userId, user.email, user.username)).customerId;
+          return await traitApi.createSubscription(customerId, priceId, { trialDays });
+        },
+        /** Ends a subscription of this app, when the period already paid is over. */
+        cancel: async (subscriptionId: string) => {
+          const a = ready();
+          const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId });
+          if (!seen) {
+            throw new ZenithError(
+              ZenithErrorCode.OBJECT_NOT_FOUND,
+              "Subscription not found.",
+              404,
+            );
+          }
+          if (!a.cancelSubscription) {
+            throw new ZenithError(
+              ZenithErrorCode.OPERATION_FORBIDDEN,
+              "This payments provider does not cancel from here.",
+              501,
+            );
+          }
+          const { status, currentPeriodEnd } = await a.cancelSubscription(subscriptionId);
+          await db.update(SUBSCRIPTIONS, seen.objectId, { cancelAtPeriodEnd: true });
+          return {
+            subscriptionId,
+            status,
+            currentPeriodEnd: currentPeriodEnd?.toISOString() ?? null,
+          };
+        },
+        /** The last invoices of whoever has the subscription. */
+        invoices: async (subscriptionId: string) => {
+          const a = ready();
+          const seen = await db.findOne(SUBSCRIPTIONS, { subscriptionId });
+          if (!seen) {
+            throw new ZenithError(
+              ZenithErrorCode.OBJECT_NOT_FOUND,
+              "Subscription not found.",
+              404,
+            );
+          }
+          return await a.listInvoices(seen.customerId, { limit: 24 });
+        },
+      },
 
       /**
        * Handles a webhook delivery. The signature is checked on the raw body before anything else.
