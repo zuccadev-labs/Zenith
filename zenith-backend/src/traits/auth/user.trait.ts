@@ -44,6 +44,7 @@ import {
   socialProviderList,
 } from "./account-identities.ts";
 import { ZenithError } from "../../core/errors.ts";
+import { object } from "../../core/openapi-body.ts";
 
 export type { EngineAuthConfig } from "./engine-auth.ts";
 
@@ -381,6 +382,16 @@ export const UserManagementTrait = createTraitDescriptor({
           description:
             'Responde {roles, segments}: los nombres de _Role del usuario, también los heredados, y los segmentos que lo contienen (pieza segmentation; sin ella, []). Lo mismo llega en GET /users/me con la cabecera "Zen-Include: roles".',
           tags: ["User Management"],
+          answers: {
+            "200": {
+              description: "OK",
+              content: {
+                "application/json": {
+                  schema: object({ roles: "string[]!", segments: "string[]!" }),
+                },
+              },
+            },
+          },
         },
         handler: async (_req: Request, ctx: any) => {
           const userId = ctx?.auth?.userId;

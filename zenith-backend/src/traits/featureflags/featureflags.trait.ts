@@ -14,7 +14,14 @@
  *
  * Every replica keeps the flags for 5 s, as the Parse Config; the one that changes them sees it at once.
  */
-import { describeBodies, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  object,
+  results,
+  ruled,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { sha256 } from "../../core/crypto.ts";
 import { ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
@@ -589,6 +596,33 @@ export const FeatureFlagsTrait = createTraitDescriptor({
     describeBodies(flag_routes, {
       "POST /zen/flags": ruled(RULES, [], { name: "string!", targeting: ruled(TARGETING) }),
       "PUT /zen/flags/:name": ruled(RULES, [], { targeting: ruled(TARGETING) }),
+    });
+
+    const flag = object({
+      objectId: "string!",
+      name: "string!",
+      description: "string",
+      enabled: "boolean!",
+      rolloutPercentage: "number",
+      targeting: ruled(TARGETING),
+      clientVisible: "boolean",
+      createdAt: "date",
+      updatedAt: "date",
+    });
+    describeAnswers(flag_routes, {
+      "GET /flags": object({
+        flags: { type: "object", additionalProperties: { type: "boolean" } },
+      }, { required: ["flags"] }),
+      "GET /zen/flags": results(flag),
+      "POST /zen/flags": { 201: flag },
+      "GET /zen/flags/:name": flag,
+      "PUT /zen/flags/:name": flag,
+      "DELETE /zen/flags/:name": empty,
+      "GET /zen/flags/:name/evaluate": object({
+        name: "string!",
+        enabled: "boolean!",
+        reason: "string!",
+      }),
     });
 
     return {

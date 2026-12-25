@@ -27,7 +27,7 @@ Vistas guardadas con sus filtros, su orden y sus campos.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].objectType`, `results[].type`, `results[].icon`, `results[].isDefault`, `results[].isShared`, `results[].owner`, `results[].workspaceId`, `results[].kanbanFieldName`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -77,7 +77,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `objectType`, `type`, `icon`, `isDefault`, `isShared`, `owner`, `workspaceId`, `kanbanFieldName`, `position`, `createdAt`, `updatedAt`, `ACL`, `filters`, `filters[].objectId`, `filters[].view`, `filters[].fieldName`, `filters[].operator`, `filters[].value`, `filters[].displayValue`, `filters[].isActive`, `filters[].position`, `filters[].createdAt`, `filters[].updatedAt`, `filters[].ACL`, `sorts`, `sorts[].objectId`, `sorts[].view`, `sorts[].fieldName`, `sorts[].direction`, `sorts[].position`, `sorts[].createdAt`, `sorts[].updatedAt`, `sorts[].ACL`, `fields`, `fields[].objectId`, `fields[].view`, `fields[].fieldName`, `fields[].isVisible`, `fields[].width`, `fields[].position`, `fields[].createdAt`, `fields[].updatedAt`, `fields[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -102,7 +102,7 @@ curl -X POST "http://localhost:1409/zen/views" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `objectType`, `type`, `icon`, `isDefault`, `isShared`, `owner`, `workspaceId`, `kanbanFieldName`, `position`, `createdAt`, `updatedAt`, `ACL`, `filters`, `filters[].objectId`, `filters[].view`, `filters[].fieldName`, `filters[].operator`, `filters[].value`, `filters[].displayValue`, `filters[].isActive`, `filters[].position`, `filters[].createdAt`, `filters[].updatedAt`, `filters[].ACL`, `sorts`, `sorts[].objectId`, `sorts[].view`, `sorts[].fieldName`, `sorts[].direction`, `sorts[].position`, `sorts[].createdAt`, `sorts[].updatedAt`, `sorts[].ACL`, `fields`, `fields[].objectId`, `fields[].view`, `fields[].fieldName`, `fields[].isVisible`, `fields[].width`, `fields[].position`, `fields[].createdAt`, `fields[].updatedAt`, `fields[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -160,7 +160,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `objectType`, `type`, `icon`, `isDefault`, `isShared`, `owner`, `workspaceId`, `kanbanFieldName`, `position`, `createdAt`, `updatedAt`, `ACL`, `filters`, `filters[].objectId`, `filters[].view`, `filters[].fieldName`, `filters[].operator`, `filters[].value`, `filters[].displayValue`, `filters[].isActive`, `filters[].position`, `filters[].createdAt`, `filters[].updatedAt`, `filters[].ACL`, `sorts`, `sorts[].objectId`, `sorts[].view`, `sorts[].fieldName`, `sorts[].direction`, `sorts[].position`, `sorts[].createdAt`, `sorts[].updatedAt`, `sorts[].ACL`, `fields`, `fields[].objectId`, `fields[].view`, `fields[].fieldName`, `fields[].isVisible`, `fields[].width`, `fields[].position`, `fields[].createdAt`, `fields[].updatedAt`, `fields[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

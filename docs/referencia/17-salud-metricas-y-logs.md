@@ -31,7 +31,7 @@ Sonda de vida (liveness)
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -47,7 +47,7 @@ curl "http://localhost:1409/health" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -70,7 +70,7 @@ Sonda de disponibilidad (readiness)
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -99,7 +99,7 @@ Un array de `{ level, message, timestamp }`. level es el nivel mínimo. search e
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -120,7 +120,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -149,7 +149,7 @@ Lo que escriben el motor y Cloud Code. En memoria y de este proceso, o de todas 
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -182,7 +182,7 @@ Primero las entradas guardadas que cumplen el filtro y luego cada entrada nueva.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

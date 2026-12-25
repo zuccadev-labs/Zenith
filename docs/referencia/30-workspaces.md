@@ -41,7 +41,7 @@ Miembros e invitaciones de un workspace.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `email`, `role`, `workspaceId`, `tokenHash`, `invitedBy`, `expiresAt`, `acceptedAt`, `status`, `createdAt`, `updatedAt`, `ACL`, `inviteUrl`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -66,7 +66,7 @@ curl -X POST "http://localhost:1409/zen/workspace/<workspaceId>/invitations" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].workspaceId`, `results[].role`, `results[].status`, `results[].invitedBy`, `results[].joinedAt`, `results[].avatarUrl`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -90,7 +90,7 @@ curl "http://localhost:1409/zen/workspace/<workspaceId>/members" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -115,7 +115,7 @@ curl -X POST "http://localhost:1409/zen/workspace/invitations/accept" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -146,7 +146,7 @@ curl "http://localhost:1409/zen/workspace/members/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `user`, `workspaceId`, `role`, `status`, `invitedBy`, `joinedAt`, `avatarUrl`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

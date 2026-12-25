@@ -31,7 +31,7 @@ Con la sesión de Parse. Las claves de dispositivo no revocadas del usuario, de 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].keyId`, `results[].name`, `results[].platform`, `results[].tenantId`, `results[].app`, `results[].scopes`, `results[].projects`, `results[].environments`, `results[].createdAt`, `results[].lastUsedAt`, `results[].expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -56,7 +56,7 @@ Con la sesión de Parse. Efecto inmediato. Una clave que no es tuya, o desconoci
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -86,7 +86,7 @@ Con la sesión de Parse de un inicio reciente (engineAuth.reauthWindowSeconds; s
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `approved`, `app`, `tenantId`, `scopes`, `expiresInDays`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -117,7 +117,7 @@ Sin sesión. `{app, name, platform}`: la micro-app (una de engineAuth.deviceAuth
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -143,7 +143,7 @@ Con la sesión de Parse. `{user_code}`: la siguiente consulta del dispositivo re
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `denied`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -173,7 +173,7 @@ Sin sesión. `{device_code}` en JSON o en formulario, con grant_type urn:ietf:pa
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `apiKey`, `keyId`, `tenantId`, `app`, `expiresAt`, `scopes`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -193,7 +193,7 @@ Con la sesión de Parse y ?user_code= (mayúsculas o minúsculas, con o sin guio
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `app`, `name`, `platform`, `requestedFrom`, `createdAt`, `expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

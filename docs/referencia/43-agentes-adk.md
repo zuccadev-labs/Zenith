@@ -28,7 +28,7 @@ Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -55,7 +55,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -89,7 +89,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -120,7 +120,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -144,7 +144,7 @@ curl -X POST "http://localhost:1409/zen/agents/<agentId>/sessions" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ Uno a la vez por sesión, con su historial.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

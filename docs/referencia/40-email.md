@@ -33,7 +33,7 @@ Canales IMAP/SMTP, hilos, mensajes y envío.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].provider`, `results[].status`, `results[].syncInterval`, `results[].lastSyncAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -69,7 +69,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `provider`, `status`, `syncInterval`, `lastSyncAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -112,7 +112,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `email`, `provider`, `status`, `syncInterval`, `lastSyncAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -162,7 +162,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `synced`, `threads`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -192,7 +192,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `threadId`, `channelId`, `from`, `to`, `subject`, `bodyText`, `messageId`, `direction`, `sentAt`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -211,7 +211,7 @@ curl -X POST "http://localhost:1409/zen/email/send" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].subject`, `results[].targetClassName`, `results[].targetId`, `results[].channelId`, `results[].participants`, `results[].messageCount`, `results[].status`, `results[].isRead`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -234,7 +234,7 @@ curl "http://localhost:1409/zen/email/threads" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -263,7 +263,7 @@ curl "http://localhost:1409/zen/email/threads/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -290,7 +290,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `subject`, `targetClassName`, `targetId`, `channelId`, `participants`, `messageCount`, `status`, `isRead`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -313,7 +313,7 @@ curl -X POST "http://localhost:1409/zen/email/threads/xWMyZ4YYGX/close" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].threadId`, `results[].channelId`, `results[].from`, `results[].to`, `results[].subject`, `results[].bodyText`, `results[].messageId`, `results[].direction`, `results[].sentAt`, `results[].isRead`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

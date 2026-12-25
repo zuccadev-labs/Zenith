@@ -21,6 +21,7 @@ import {
   TooLargeError,
   uploadPolicy,
 } from "./upload-policy.ts";
+import { content, describeAnswers, object } from "../../core/openapi-body.ts";
 
 export type { FileUploadConfig } from "./upload-policy.ts";
 
@@ -722,6 +723,16 @@ export const FileStorageTrait = createTraitDescriptor({
         },
       },
     ];
+
+    const binary = content("application/octet-stream", { type: "string", format: "binary" });
+    describeAnswers(storage_routes, {
+      "POST /files/:filename": { 201: object({ name: "string!", url: "string!" }) },
+      "GET /files/:filename": binary,
+      "GET /files/:objectId/:filename": binary,
+      "GET /zen/files/:filename/url": object({ url: "string!", expiresIn: "integer! Segundos" }),
+      "PUT /zen/files/:filename/acl": object({ name: "string!", ACL: "object!" }),
+      "DELETE /files/:filename": null,
+    });
 
     return {
       "storage-routes": storage_routes,

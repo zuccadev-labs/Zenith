@@ -32,7 +32,7 @@ Los guardados (source: api) y los que declara Cloud Code (source: code, de solo 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].jobName`, `results[].description`, `results[].params`, `results[].startAfter`, `results[].repeatMinutes`, `results[].daysOfWeek`, `results[].timeOfDay`, `results[].cron`, `results[].timezone`, `results[].source`, `results[].schedule`, `results[].enabled`, `results[].nextRunAt`, `results[].lastRunAt`, `results[].lastError`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,7 +71,7 @@ Cuerpo: `{ job_schedule: { jobName, description?, params?, startAfter?, repeatMi
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -118,7 +118,7 @@ Cuerpo: `{ job_schedule: { jobName, description?, params?, startAfter?, repeatMi
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -149,7 +149,7 @@ La ejecución en curso, si la hay, acaba. Un horario de Cloud Code responde 119.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -180,7 +180,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `jobStatusId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -203,7 +203,7 @@ Como en Parse Server: `{ in_use, jobs }`.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `in_use`, `jobs`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -226,7 +226,7 @@ De la más nueva a la más antigua. Filtros: jobName, status (running, succeeded
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].jobName`, `results[].status`, `results[].source`, `results[].message`, `results[].params`, `results[].schedule`, `results[].scheduleId`, `results[].startedAt`, `results[].finishedAt`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -255,7 +255,7 @@ Su \_JobStatus: status, params (sin secretos), message, startedAt y finishedAt.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `jobName`, `status`, `source`, `message`, `params`, `schedule`, `scheduleId`, `startedAt`, `finishedAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

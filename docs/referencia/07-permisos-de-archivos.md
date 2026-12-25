@@ -38,7 +38,7 @@ Cuerpo `{"ACL": {...}}`, con la forma de Parse. Comparte el archivo quien puede 
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `name`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -65,7 +65,7 @@ curl -X PUT "http://localhost:1409/zen/files/<filename>/acl" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `url`, `expiresIn`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

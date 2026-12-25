@@ -39,7 +39,7 @@ Productos, stock, pedidos, facturas y empleados.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].role`, `results[].department`, `results[].salary`, `results[].currency`, `results[].startDate`, `results[].status`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -73,7 +73,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `role`, `department`, `salary`, `currency`, `startDate`, `status`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -104,7 +104,7 @@ Retorna stock global y desglose por almacén, incluyendo alerta de stock bajo.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `productId`, `productName`, `globalStock`, `minStockQty`, `isLowStock`, `warehouseBreakdown`, `warehouseBreakdown[].objectId`, `warehouseBreakdown[].product`, `warehouseBreakdown[].warehouse`, `warehouseBreakdown[].quantity`, `warehouseBreakdown[].createdAt`, `warehouseBreakdown[].updatedAt`, `warehouseBreakdown[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -125,7 +125,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].number`, `results[].customer`, `results[].lines`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].status`, `results[].dueDate`, `results[].paidAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -158,7 +158,7 @@ El número se autogenera si no se provee. Los totales se calculan automáticamen
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -187,7 +187,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -224,7 +224,7 @@ curl "http://localhost:1409/zen/erp/invoices/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `number`, `customer`, `lines`, `subtotal`, `tax`, `total`, `status`, `dueDate`, `paidAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -247,7 +247,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -271,7 +271,7 @@ curl "http://localhost:1409/zen/erp/orders" \
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -300,7 +300,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -337,7 +337,7 @@ curl "http://localhost:1409/zen/erp/orders/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -370,7 +370,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `success`, `message`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -391,7 +391,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].sku`, `results[].name`, `results[].description`, `results[].salePrice`, `results[].costPrice`, `results[].stockQty`, `results[].minStockQty`, `results[].category`, `results[].barcode`, `results[].unit`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -421,7 +421,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -450,7 +450,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -492,7 +492,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

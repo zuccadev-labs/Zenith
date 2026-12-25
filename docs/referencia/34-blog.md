@@ -31,7 +31,7 @@ Posts, votos y acceso premium.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].slug`, `results[].excerpt`, `results[].body`, `results[].bodyText`, `results[].coverImage`, `results[].tags`, `results[].author`, `results[].status`, `results[].isPremium`, `results[].readingTime`, `results[].viewCount`, `results[].likeCount`, `results[].voteCount`, `results[].seoTitle`, `results[].seoDesc`, `results[].canonicalUrl`, `results[].publishedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -67,7 +67,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `slug`, `excerpt`, `body`, `bodyText`, `coverImage`, `tags`, `author`, `status`, `isPremium`, `readingTime`, `viewCount`, `likeCount`, `voteCount`, `seoTitle`, `seoDesc`, `canonicalUrl`, `publishedAt`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -111,7 +111,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `slug`, `excerpt`, `body`, `bodyText`, `coverImage`, `tags`, `author`, `status`, `isPremium`, `readingTime`, `viewCount`, `likeCount`, `voteCount`, `seoTitle`, `seoDesc`, `canonicalUrl`, `publishedAt`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -159,7 +159,7 @@ curl -X DELETE "http://localhost:1409/zen/blog/posts/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `title`, `slug`, `excerpt`, `body`, `bodyText`, `coverImage`, `tags`, `author`, `status`, `isPremium`, `readingTime`, `viewCount`, `likeCount`, `voteCount`, `seoTitle`, `seoDesc`, `canonicalUrl`, `publishedAt`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ curl "http://localhost:1409/zen/blog/posts/<slug>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].grantedBy`, `results[].note`, `results[].expiresAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -214,7 +214,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `user`, `grantedBy`, `note`, `expiresAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -243,7 +243,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `success`, `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -274,7 +274,7 @@ Vota un contenido (post del blog, hilo del foro o respuesta)
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `voteCount`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

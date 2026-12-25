@@ -1,7 +1,7 @@
 /**
  * Schema migration runner with up/down support, transaction wrapping, and tracking of applied migrations per Zenith app instance.
  */
-import { describeBodies, object } from "../../core/openapi-body.ts";
+import { describeAnswers, describeBodies, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 
 /** A schema migration the migrations piece runs once per app and tracks. */
@@ -265,6 +265,31 @@ export const MigrationTrait = createTraitDescriptor({
       "POST /zen/migrations/run": null,
       "POST /zen/migrations/rollback": object({
         steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+      }),
+    });
+
+    describeAnswers(migration_routes, {
+      "GET /zen/migrations/status": object({
+        total: "integer!",
+        pending: "integer!",
+        migrations: listOf(object({
+          name: "string!",
+          status: oneOf(["applied", "pending"]),
+          registered: "boolean!",
+          appliedAt: "date",
+        })),
+      }),
+      "POST /zen/migrations/run": object({
+        applied: "integer!",
+        migrations: listOf(object({
+          name: "string!",
+          status: oneOf(["applied", "skipped"]),
+          durationMs: "number",
+        })),
+      }),
+      "POST /zen/migrations/rollback": object({
+        reverted: "integer!",
+        migrations: listOf(object({ name: "string!", status: oneOf(["reverted", "skipped"]) })),
       }),
     });
 

@@ -102,9 +102,11 @@ con lo que hay detrás en el código:
 
 ## Respuestas sin describir en la OpenAPI
 
-196 operaciones responden con un objeto que la especificación no describe: un cliente generado recibe un
-`object` sin campos. Los cuerpos de las que escriben sí están todos, con una prueba que lo exige
-([El cuerpo de cada ruta](03-openapi.md#el-cuerpo-de-cada-ruta)).
+De las 495 operaciones, 158 no describen lo que responden: la especificación lo dice con `2XX` sin esquema. Son las de
+estas piezas: `cache`, cifrado y claves (`crypto`, `field-encryption`, `e2ee`, `sframe`), `billing`, `metering`, salud y
+logs, cola, células, `runner` y `shell`, cumplimiento y RGPD, eventos, metadatos, segmentos, series temporales, IoT, CDN,
+MCP, GraphQL, vectores, IA y agentes, automatización, flujos, búsqueda, CSV y las propias de `admin`. Las demás sí, con
+una prueba que lo exige ([Lo que responde cada ruta](03-openapi.md#lo-que-responde-cada-ruta)).
 
 ## Lo que la guía de uso no ha comprobado
 
@@ -168,6 +170,13 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 
 `zen generate sdk` da los tipos de la API, no los de tus clases. `zen types` escribe estos últimos y el SDK los usa
 ([Tipos de tu app](../users/49-tipos-de-tu-app.md)).
+
+### Las respuestas en la OpenAPI (2026-12-25)
+
+Ninguna ruta decía qué responde: el generador ponía una por método (`201` con un objeto para todo POST, `204` para todo
+DELETE), y en muchas no era verdad. Ahora 337 operaciones describen su respuesta y las 158 que faltan dicen que no se
+sabe. Comprobé las descripciones con 1066 respuestas reales de 209 operaciones, grabadas mientras corrían las pruebas; las
+demás salen de leer el código.
 
 ### Los cuerpos en la OpenAPI (2026-12-25)
 

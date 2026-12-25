@@ -59,8 +59,31 @@ describeBodies(thing_routes, {
 - **`_openapi.sameAs`:** `"POST /tenants"` en una ruta que ejecuta otra, como las de `/admin`: hereda su cuerpo.
 
 `describeBodies` falla al arrancar si nombra una ruta que no existe, y `tests/unit/openapi-body.test.ts` falla si una
-ruta que escribe no dice qué lee, con todas las piezas del catálogo encendidas. Las respuestas todavía no tienen esa
-garantía ([Lo que falta](10-lo-que-falta.md)).
+ruta que escribe no dice qué lee, con todas las piezas del catálogo encendidas.
+
+## Lo que responde cada ruta
+
+`describeAnswers`, en el mismo archivo, dice lo que responde una ruta cuando funciona:
+
+```ts
+const thing = stored(THING_SCHEMAS.Thing); // the fields the class declares
+describeAnswers(thing_routes, {
+  "GET /zen/things": results(thing), // 200: { results: [...] }
+  "POST /zen/things": { 201: thing },
+  "DELETE /zen/things/:objectId": null, // 204
+  "GET /zen/things/:objectId/file": content("text/csv"),
+});
+```
+
+- **Solo un esquema:** es el del 200. Con otro estado, o con varios, `{ 201: …, 202: … }`.
+- **`stored(campos)`:** un objeto de una clase del motor: sus campos, que pueden faltar o ser `null`, y `objectId`,
+  `createdAt`, `updatedAt` y `ACL`.
+- **`empty`:** `{}`, como responde Parse a un borrado.
+- **`?`:** un campo que puede ser `null`: `"string?"`.
+
+Los errores los pone el generador, iguales en todas. Una ruta sin entrada responde `2XX` sin esquema: el documento dice
+que no se sabe, no se lo inventa. La misma prueba falla si una ruta nueva no dice qué responde; las piezas que aún no lo
+dicen están en su lista `UNANSWERED`, de la que solo se quitan líneas ([Lo que falta](10-lo-que-falta.md)).
 
 ## Dónde se genera
 

@@ -32,7 +32,7 @@ Lista los hooks de función (Parse Server)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Lista de `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -62,7 +62,7 @@ Crea un hook de función: `{ functionName, url }`
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -91,7 +91,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -127,7 +127,7 @@ Actualiza un hook de función: cambia su url, o lo borra con `{ __op: "Delete" }
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `functionName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -152,7 +152,7 @@ Lista los hooks de trigger (Parse Server)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Lista de `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -183,7 +183,7 @@ Crea un hook de trigger: `{ className, triggerName, url }`
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -213,7 +213,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -250,7 +250,7 @@ Actualiza un hook de trigger: cambia su url, o lo borra con `{ __op: "Delete" }`
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `className`, `triggerName`, `url`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

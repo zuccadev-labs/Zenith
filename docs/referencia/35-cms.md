@@ -69,7 +69,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].locale`, `results[].slug`, `results[].fields`, `results[].publishedAt`, `results[].firstPublishedAt`, `locale`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -97,7 +97,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `locale`, `slug`, `fields`, `publishedAt`, `firstPublishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -129,7 +129,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].locale`, `results[].slug`, `results[].fields`, `results[].publishedAt`, `results[].firstPublishedAt`, `locale`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -156,7 +156,7 @@ Solo entradas publicadas de un tipo con public: true; lo demás responde 404. Un
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `locale`, `slug`, `fields`, `publishedAt`, `firstPublishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -185,7 +185,7 @@ Permiso cms:read. Solo las del cliente de la petición.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].tenantId`, `results[].rev`, `results[].status`, `results[].fields`, `results[].slug`, `results[].publishedVersion`, `results[].publishedAt`, `results[].publishAt`, `results[].unpublishAt`, `results[].scheduleError`, `results[].createdBy`, `results[].updatedBy`, `results[].createdAt`, `results[].updatedAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -212,7 +212,7 @@ Permiso cms:edit. Cuerpo: `{ type, fields, slug? }`.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -239,7 +239,7 @@ Permiso cms:read.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -272,7 +272,7 @@ Permiso cms:edit. Lo publicado no cambia. Cuerpo: `{ fields?, slug?, rev? }`; co
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -326,7 +326,7 @@ Permiso cms:read. Con la forma de la API pública, más los campos private y las
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `locale`, `slug`, `fields`, `publishedAt`, `firstPublishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -357,7 +357,7 @@ Permiso cms:edit. Cuerpo opcional: `{ expiresIn? }` en segundos, de 60 a 30 día
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `token`, `url`, `expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -415,7 +415,7 @@ Permiso cms:publish. Cuerpo opcional: `{ rev }`.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -450,7 +450,7 @@ Permiso cms:publish. Cuerpo: `{ publishAt?, unpublishAt?, rev? }`; null quita la
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -483,7 +483,7 @@ Permiso cms:publish. El borrador y las versiones se quedan. Cuerpo opcional: `{ 
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -510,7 +510,7 @@ Permiso cms:read. De la más nueva a la más antigua; limit y skip.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].version`, `results[].publishedAt`, `results[].publishedBy`, `results[].live`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -536,7 +536,7 @@ Permiso cms:read.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `version`, `publishedAt`, `publishedBy`, `fields`, `slug`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -568,7 +568,7 @@ Permiso cms:edit. Sustituye el borrador; no publica nada. Cuerpo opcional: `{ re
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `type`, `tenantId`, `rev`, `status`, `fields`, `slug`, `publishedVersion`, `publishedAt`, `publishAt`, `unpublishAt`, `scheduleError`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -589,7 +589,7 @@ read, edit, publish y types en el cliente de la petición, y places: el proyecto
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `userId`, `username`, `read`, `edit`, `publish`, `types`, `places`, `places[].tenantId`, `places[].name`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -608,7 +608,7 @@ Una página: pide la sesión y usa estas mismas rutas. Sin cms.panel: true en la
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. `text/html`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -634,7 +634,7 @@ El borrador con la forma de la API pública, sin campos private. Caducado, anula
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `type`, `locale`, `slug`, `fields`, `publishedAt`, `firstPublishedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -652,7 +652,7 @@ Permiso cms:read.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].label`, `results[].description`, `results[].fields`, `results[].fields[].name`, `results[].fields[].type`, `results[].locales`, `results[].defaultLocale`, `results[].public`, `results[].singleton`, `results[].slug`, `results[].slugFrom`, `results[].rev`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -699,7 +699,7 @@ Permiso cms:types. name, fields, locales, defaultLocale, public, singleton, slug
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `name`, `label`, `description`, `fields`, `fields[].name`, `fields[].type`, `locales`, `defaultLocale`, `public`, `singleton`, `slug`, `slugFrom`, `rev`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -726,7 +726,7 @@ Permiso cms:read.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `name`, `label`, `description`, `fields`, `fields[].name`, `fields[].type`, `locales`, `defaultLocale`, `public`, `singleton`, `slug`, `slugFrom`, `rev`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -779,7 +779,7 @@ Permiso cms:types. Con entradas, no cambian el tipo de un campo, localized, sing
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `name`, `label`, `description`, `fields`, `fields[].name`, `fields[].type`, `locales`, `defaultLocale`, `public`, `singleton`, `slug`, `slugFrom`, `rev`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

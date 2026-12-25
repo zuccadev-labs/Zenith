@@ -16,7 +16,16 @@
  *   - iCal feed público por Contact/Deal
  *   - Detección de conflictos
  */
-import { describeBodies, object, ruled } from "../../core/openapi-body.ts";
+import {
+  content,
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { checkEventFields, generateICS, validEmail } from "./ics.ts";
@@ -945,6 +954,36 @@ export const CalendarSyncTrait: AnyTraitDescriptor = createTraitDescriptor({
         email: "string! Quien reserva",
         name: "string",
       }),
+    });
+
+    const channel = stored(CALENDAR_SCHEMA.CalendarChannel);
+    const event = stored(CALENDAR_SCHEMA.CalendarEvent);
+    const slot = stored(CALENDAR_SCHEMA.CalendarSlot);
+    describeAnswers(calendar_routes, {
+      "GET /zen/calendar/channels": results(channel),
+      "POST /zen/calendar/channels": { 201: channel },
+      "DELETE /zen/calendar/channels/:objectId": null,
+      "POST /zen/calendar/channels/:objectId/sync": object({
+        synced: "integer!",
+        created: "integer!",
+        updated: "integer!",
+      }),
+      "GET /zen/calendar/events": results(event, { total: "integer!" }),
+      "GET /zen/calendar/events/:objectId": event,
+      "POST /zen/calendar/events": {
+        201: stored(CALENDAR_SCHEMA.CalendarEvent, { conflictsDetected: "boolean!" }),
+      },
+      "PUT /zen/calendar/events/:objectId": event,
+      "DELETE /zen/calendar/events/:objectId": object({ success: "boolean!" }),
+      "POST /zen/calendar/conflicts": object({
+        hasConflicts: "boolean!",
+        conflicts: listOf(event),
+      }),
+      "GET /zen/calendar/channels/:channelId/slots": results(slot),
+      "POST /zen/calendar/channels/:channelId/slots": { 201: slot },
+      "POST /zen/calendar/slots/:objectId/book": object({ slot, event }),
+      "GET /zen/calendar/ics/record/:targetClassName/:targetId": content("text/calendar"),
+      "GET /zen/calendar/ics/channel/:channelId": content("text/calendar"),
     });
 
     return { calendar_routes, calendarSync: api };

@@ -40,7 +40,7 @@ Restablecer la contraseña y verificar el email. Todavía responden 501.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `email`, `emailVerified`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -68,7 +68,7 @@ Con la sesión de Parse y `{codeChallenge}` (S256 del codeVerifier de la web que
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `code`, `expiresIn`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -95,7 +95,7 @@ curl -X POST "http://localhost:1409/account/handoff" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -122,7 +122,7 @@ curl -X POST "http://localhost:1409/account/handoff/redeem" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -150,7 +150,7 @@ curl -X POST "http://localhost:1409/account/password" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ curl -X POST "http://localhost:1409/account/resetPassword" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `username`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -203,7 +203,7 @@ curl -X POST "http://localhost:1409/account/username" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -229,7 +229,7 @@ Responde `{}` exista o no la cuenta. Sin las cuentas configuradas (engineAuth.ac
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -255,7 +255,7 @@ Responde `{}` exista o no la cuenta.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

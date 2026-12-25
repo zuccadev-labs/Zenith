@@ -31,7 +31,7 @@ Rutas de Flags.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `flags`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -49,7 +49,7 @@ curl "http://localhost:1409/flags" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].enabled`, `results[].rolloutPercentage`, `results[].targeting`, `results[].targeting.users`, `results[].targeting.roles`, `results[].targeting.segments`, `results[].targeting.beta`, `results[].clientVisible`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -89,7 +89,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -120,7 +120,7 @@ Con sus reglas.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -165,7 +165,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `enabled`, `rolloutPercentage`, `targeting`, `targeting.users`, `targeting.roles`, `targeting.segments`, `targeting.beta`, `clientVisible`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -196,7 +196,7 @@ Uno que no existe está apagado para todos.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -225,7 +225,7 @@ Con ?userId= o ?installationId=. Responde `{ name, enabled, reason }`: off, ever
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `name`, `enabled`, `reason`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

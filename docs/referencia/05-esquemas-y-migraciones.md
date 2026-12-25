@@ -31,7 +31,7 @@ Clases, campos y CLP de cada clase; aplicar y revertir migraciones.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].className`, `results[].fields`, `results[].classLevelPermissions`, `results[].clp`, `results[].indexes`, `results[].definedBy`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -58,7 +58,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -96,7 +96,7 @@ Campos, classLevelPermissions e índices. Responde 103 si la clase ya tiene esqu
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -136,7 +136,7 @@ Añade campos (o los quita con `{"__op": "Delete"}`), classLevelPermissions e í
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `className`, `fields`, `classLevelPermissions`, `clp`, `indexes`, `definedBy`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -167,7 +167,7 @@ Borra su esquema y su colección. Responde 255 si tiene objetos.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -196,7 +196,7 @@ Los de verdad, también los que crea el motor o alguien a mano. `declared` dice 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].name`, `results[].fields`, `results[].unique`, `results[].sparse`, `results[].expireAfterSeconds`, `results[].declared`, `missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -225,7 +225,7 @@ Cuerpo: `{ steps }`, 1 por defecto.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `reverted`, `migrations`, `migrations[].name`, `migrations[].status`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -252,7 +252,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `applied`, `migrations`, `migrations[].name`, `migrations[].status`, `migrations[].durationMs`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -273,7 +273,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `total`, `pending`, `migrations`, `migrations[].name`, `migrations[].status`, `migrations[].registered`, `migrations[].appliedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

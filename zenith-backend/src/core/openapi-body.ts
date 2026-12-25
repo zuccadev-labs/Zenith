@@ -1,18 +1,19 @@
 /**
  * @module @zenith/core/openapi-body
  *
- * The request bodies of the routes, for the OpenAPI document. {@linkcode describeBodies} is called next to the
- * routes it describes, with one entry per route that reads a body and `null` for one that reads none; a unit test
- * fails when a POST, PUT or PATCH route has neither. A route that checks its body with `pickFields` (fields.ts)
- * takes its schema from the same rules with {@linkcode ruled}, so the document and the check cannot differ.
+ * The request bodies and the answers of the routes, for the OpenAPI document. {@linkcode describeBodies} and
+ * {@linkcode describeAnswers} are called next to the routes they describe. A route that reads a body has an entry in
+ * the first, and one that reads none has `null`; a unit test fails when a POST, PUT or PATCH route has neither. A
+ * route that checks its body with `pickFields` (fields.ts) takes its schema from the same rules with
+ * {@linkcode ruled}, so the document and the check cannot differ.
  */
 import type { FieldRule, FieldRules } from "./fields.ts";
 import type { OpenApiSchema, RouteOpenApiMeta } from "./openapi-generator.ts";
 
 /**
- * A field: a type name with `!` when it is required and a description after a space (`"string! El correo"`), or a
- * JSON Schema. Types: `string`, `integer`, `number`, `boolean`, `object`, `array`, `date`, `any`, and a list of
- * them (`string[]`).
+ * A field: a type name with `?` when it may be null, `!` when it is required and a description after a space
+ * (`"string?! El correo"`), or a JSON Schema. Types: `string`, `integer`, `number`, `boolean`, `object`, `array`,
+ * `date`, `any`, and a list of them (`string[]`).
  */
 export type BodyField = string | OpenApiSchema;
 type Fields = Record<string, BodyField>;
@@ -30,15 +31,13 @@ const TYPES: Record<string, OpenApiSchema> = {
 
 function fieldOf(field: BodyField): { schema: OpenApiSchema; required: boolean } {
   if (typeof field !== "string") return { schema: field, required: false };
-  const m = /^([a-z]+)(\[\])?(!)?(?: (.+))?$/s.exec(field);
+  const m = /^([a-z]+)(\[\])?(\?)?(!)?(?: (.+))?$/s.exec(field);
   if (!m || !Object.hasOwn(TYPES, m[1])) throw new Error(`openapi-body: ${field}: not a field.`);
   const one = { ...TYPES[m[1]] };
+  const schema: OpenApiSchema = m[2] ? { type: "array", items: one } : one;
   return {
-    schema: {
-      ...(m[2] ? { type: "array" as const, items: one } : one),
-      ...(m[4] ? { description: m[4] } : {}),
-    },
-    required: !!m[3],
+    schema: { ...nullable(schema, !!m[3]), ...(m[5] ? { description: m[5] } : {}) },
+    required: !!m[4],
   };
 }
 
@@ -137,6 +136,34 @@ export function classFields(
   );
 }
 
+/**
+ * An object of an engine class as a route answers it: the fields the class declares, that may be absent or null, and
+ * the ones every object has. It may carry more, as any object of a class.
+ */
+export function stored(
+  fields: Record<string, string | { type: string; targetClass?: string }>,
+  more: Fields = {},
+): OpenApiSchema {
+  const kinds: Record<string, string> = { Pointer: "object", Relation: "object", File: "object" };
+  return object({
+    objectId: "string!",
+    ...Object.fromEntries(
+      Object.entries(fields).map(([k, f]) => {
+        const { type, targetClass } = typeof f === "string" ? { type: f, targetClass: "" } : f;
+        return [
+          k,
+          `${kinds[type] ?? type.toLowerCase()}?` +
+          (targetClass ? ` Un puntero a ${targetClass}` : ""),
+        ];
+      }),
+    ),
+    createdAt: "date",
+    updatedAt: "date",
+    ACL: "object",
+    ...more,
+  }, { additionalProperties: true });
+}
+
 /** A file sent as `multipart/form-data`, in `file`. */
 export const fileForm = () => ({
   required: true,
@@ -177,6 +204,63 @@ export function describeBodies<R extends { method: string; path: string }>(
     route._openapi = {
       ...route._openapi,
       requestBody: body === null || "content" in body ? body : jsonBody(body),
+    };
+  }
+  return routes;
+}
+
+/** An answer by media type, for what is not JSON. */
+export const content = (type: string, schema: OpenApiSchema = { type: "string" }) => ({
+  content: { [type]: { schema } },
+});
+
+/** `{}`, as Parse answers when there is nothing to say. */
+export const empty: OpenApiSchema = object({}, { description: "Vacío" });
+
+/** `{ results: [...] }`, as every list answers. */
+export const results = (item: OpenApiSchema, more: Fields = {}): OpenApiSchema =>
+  object({ results: listOf(item), ...more }, { required: ["results"] });
+
+type Answer = OpenApiSchema | { content: Record<string, { schema: OpenApiSchema }> } | null;
+
+/**
+ * What a route answers when it works: the schema of its 200, or each status with its own (`{ 201: thing }`); `null`
+ * is an answer without content. Its errors are the engine's, the same in every route.
+ */
+export type RouteAnswer = Answer | { [status: number]: Answer };
+
+const ANSWER_NAMES: Record<string, string> = {
+  "200": "OK",
+  "201": "Created",
+  "202": "Accepted",
+  "204": "No Content",
+};
+
+/** Gives each route its answers, by `"METHOD /path"`, as {@linkcode describeBodies} does with the bodies. */
+export function describeAnswers<R extends { method: string; path: string }>(
+  routes: R[],
+  answers: Record<string, RouteAnswer>,
+): R[] {
+  for (const [key, answer] of Object.entries(answers)) {
+    const route = routes.find((r) => `${r.method} ${r.path}` === key) as Route | undefined;
+    if (!route) throw new Error(`openapi-body: no route ${key}.`);
+    const byStatus = answer === null
+      ? { 204: null }
+      : Object.keys(answer).every((k) => /^\d{3}$/.test(k))
+      ? answer as Record<string, Answer>
+      : { 200: answer as Answer };
+    route._openapi = {
+      ...route._openapi,
+      answers: Object.fromEntries(
+        Object.entries(byStatus).map(([status, a]) => [status, {
+          description: ANSWER_NAMES[status] ?? "OK",
+          ...(a === null
+            ? {}
+            : "content" in a
+            ? { content: a.content as Record<string, { schema: OpenApiSchema }> }
+            : { content: { "application/json": { schema: a as OpenApiSchema } } }),
+        }]),
+      ),
     };
   }
   return routes;

@@ -25,7 +25,14 @@
  *   process's copy at once. With an external cache (`REDIS_URI`), a write also bumps a generation there that every
  *   replica checks every 2 s, so the others follow within that.
  */
-import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
+import type { OpenApiSchema } from "../../core/openapi-generator.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
 import type { KeyPolicy } from "../tenant/tenant.trait.ts";
@@ -970,6 +977,49 @@ export const LicensesTrait = createTraitDescriptor({
         ...license,
       }),
       "PUT /licenses/:id": object({ plan: "string", ...license }),
+    });
+
+    const granted = object({
+      objectId: "string!",
+      tenantId: "string!",
+      app: "string!",
+      plan: "string!",
+      ...license,
+      createdAt: "date",
+    });
+    const ownLimits: OpenApiSchema = { ...limits, type: ["object", "null"] };
+    const plan = {
+      app: "string!",
+      plan: "string!",
+      declared: ownLimits,
+      override: ownLimits,
+      limits,
+      affected: "integer! Licencias activas con este plan",
+    };
+    const changed = object({ ...plan, before: ownLimits });
+    describeAnswers(routes, {
+      "GET /licenses/apps": results(object({
+        id: "string!",
+        functions: "any",
+        limitsSchema: "object",
+        plans: "object Los límites que valen en cada plan",
+        declaredPlans: "object Los que declara la aplicación",
+        overrides: "object Los cambiados con PUT /plans/:app/:plan",
+      }, { additionalProperties: true })),
+      "GET /plans/:app/:plan": object(plan),
+      "PUT /plans/:app/:plan": changed,
+      "DELETE /plans/:app/:plan": changed,
+      "GET /licenses": results(granted),
+      "POST /licenses": { 201: granted },
+      "PUT /licenses/:id": granted,
+      "GET /t/:tenantId/licenses": results(object({
+        app: "string!",
+        plan: "string!",
+        status: "string!",
+        limits,
+        unlimited: "boolean",
+        expiresAt: "date",
+      })),
     });
 
     return { licenses: api, "licenses-gate": gate, "licenses-routes": routes };

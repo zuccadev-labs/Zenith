@@ -28,7 +28,7 @@ Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por S
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].userId`, `results[].type`, `results[].title`, `results[].body`, `results[].link`, `results[].targetClassName`, `results[].targetId`, `results[].source`, `results[].tenantId`, `results[].isRead`, `results[].readAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `unreadCount`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -61,7 +61,7 @@ Para administradores y agentes.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `userId`, `type`, `title`, `body`, `link`, `targetClassName`, `targetId`, `source`, `tenantId`, `isRead`, `readAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -115,7 +115,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `userId`, `type`, `title`, `body`, `link`, `targetClassName`, `targetId`, `source`, `tenantId`, `isRead`, `readAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -134,7 +134,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `markedRead`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -153,7 +153,7 @@ Notificaciones en tiempo real (SSE)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. `text/event-stream`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

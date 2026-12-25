@@ -28,7 +28,7 @@ Solo sus hashes. Con la master key, todas; con una key con keys:manage, ella mis
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].prefix`, `results[].env`, `results[].appId`, `results[].scopes`, `results[].name`, `results[].createdAt`, `results[].createdBy`, `results[].lastUsedAt`, `results[].expiresAt`, `results[].revokedAt`, `results[].revokedBy`, `results[].revokedReason`, `results[].rotatedFrom`, `results[].rotationExpiresAt`, `results[].allowedIps`, `results[].rateLimit`, `results[].rateLimit.requestsPerMinute`, `results[].metadata`, `results[].tenantId`, `results[].kind`, `results[].ownerId`, `results[].device`, `results[].device.name`, `results[].device.platform`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -61,7 +61,7 @@ La clave en claro se devuelve una sola vez. Los scopes \* y keys:manage piden al
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `key`, `record`, `record.id`, `record.prefix`, `record.env`, `record.appId`, `record.scopes`, `record.name`, `record.createdAt`, `record.createdBy`, `record.lastUsedAt`, `record.expiresAt`, `record.revokedAt`, `record.revokedBy`, `record.revokedReason`, `record.rotatedFrom`, `record.rotationExpiresAt`, `record.allowedIps`, `record.rateLimit`, `record.rateLimit.requestsPerMinute`, `record.metadata`, `record.tenantId`, `record.kind`, `record.ownerId`, `record.device`, `record.device.name`, `record.device.platform`, `record.app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -94,7 +94,7 @@ Revoca también las keys que ella creó con keys:manage. Una key con keys:manage
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `id`, `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -127,7 +127,7 @@ Una key con keys:manage rota solo las que creó, nunca a sí misma, y la nueva n
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `key`, `record`, `record.id`, `record.prefix`, `record.env`, `record.appId`, `record.scopes`, `record.name`, `record.createdAt`, `record.createdBy`, `record.lastUsedAt`, `record.expiresAt`, `record.revokedAt`, `record.revokedBy`, `record.revokedReason`, `record.rotatedFrom`, `record.rotationExpiresAt`, `record.allowedIps`, `record.rateLimit`, `record.rateLimit.requestsPerMinute`, `record.metadata`, `record.tenantId`, `record.kind`, `record.ownerId`, `record.device`, `record.device.name`, `record.device.platform`, `record.app`, `previous`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

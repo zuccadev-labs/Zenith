@@ -37,7 +37,7 @@ Categorías, miembros, hilos y respuestas.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].slug`, `results[].description`, `results[].icon`, `results[].position`, `results[].postCount`, `results[].isPrivate`, `results[].workspaceId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -68,7 +68,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `slug`, `description`, `icon`, `position`, `postCount`, `isPrivate`, `workspaceId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -113,7 +113,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `slug`, `description`, `icon`, `position`, `postCount`, `isPrivate`, `workspaceId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -144,7 +144,7 @@ Lista los miembros de una categoría (moderadores)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].category`, `results[].user`, `results[].addedBy`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -175,7 +175,7 @@ Añade un miembro a una categoría (moderadores)
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `category`, `user`, `addedBy`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -203,7 +203,7 @@ Quita un miembro de una categoría (moderadores)
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -235,7 +235,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `body`, `bodyText`, `thread`, `author`, `voteCount`, `isAccepted`, `editedAt`, `parent`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -287,7 +287,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -304,7 +304,7 @@ curl -X POST "http://localhost:1409/zen/forum/replies/<replyId>/accept" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].bodyText`, `results[].category`, `results[].author`, `results[].status`, `results[].tags`, `results[].viewCount`, `results[].replyCount`, `results[].voteCount`, `results[].solvedReply`, `results[].lastReplyAt`, `results[].isPinned`, `results[].isPremium`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -336,7 +336,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -361,7 +361,7 @@ curl -X POST "http://localhost:1409/zen/forum/threads" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`, `replies`, `replies[].objectId`, `replies[].body`, `replies[].bodyText`, `replies[].thread`, `replies[].author`, `replies[].voteCount`, `replies[].isAccepted`, `replies[].editedAt`, `replies[].parent`, `replies[].createdAt`, `replies[].updatedAt`, `replies[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -400,7 +400,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `bodyText`, `category`, `author`, `status`, `tags`, `viewCount`, `replyCount`, `voteCount`, `solvedReply`, `lastReplyAt`, `isPinned`, `isPremium`, `createdAt`, `updatedAt`, `ACL`, `locked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -458,7 +458,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `body`, `bodyText`, `thread`, `author`, `voteCount`, `isAccepted`, `editedAt`, `parent`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

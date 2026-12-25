@@ -576,7 +576,24 @@ const RESPONSE_TEXT: Record<string, string> = {
   OK: "correcto",
   Created: "creado",
   "No Content": "sin contenido",
+  Accepted: "aceptado",
 };
+
+/** What an answer carries: the fields of its JSON, or its media type. */
+function answerText(status: string, answer: OpenApiDoc): string {
+  if (status === "2XX") return " La especificación no describe lo que devuelve.";
+  const [type, media] = Object.entries((answer.content ?? {}) as Record<string, OpenApiDoc>)[0] ??
+    [];
+  if (!type) return "";
+  if (type !== "application/json") return ` ${code(type)}.`;
+  const schema = media?.schema ?? {};
+  const one = schema.type === "array" ? schema.items ?? {} : schema;
+  const names = (one.oneOf ?? [one]).map((s: OpenApiDoc) =>
+    bodyFields(s).map(([name]) => code(name)).join(", ")
+  ).filter(Boolean).join(" o ");
+  const says = schema.description ? ` ${text(String(schema.description)).replace(/\.$/, "")}.` : "";
+  return says + (names ? ` ${schema.type === "array" ? "Lista de" : "Campos:"} ${names}.` : "");
+}
 
 /** Example value of a body field for curl. */
 function sample(name: string, schema: OpenApiDoc | undefined): unknown {
@@ -740,7 +757,9 @@ function operationSection(
   out.push("**Respuestas**", "");
   for (const [c, r] of rest) {
     const d = String(r.description ?? "");
-    out.push(`- \`${c}\`: ${text(RESPONSE_TEXT[d] ?? d)}.`.replace(/\.\.$/, "."));
+    out.push(
+      `- \`${c}\`: ${text(RESPONSE_TEXT[d] ?? d)}.${answerText(c, r)}`.replace(/\.\.$/, "."),
+    );
   }
   if (errors.length) {
     const codes = errors.map(([c]) => `\`${c}\``).join(", ");

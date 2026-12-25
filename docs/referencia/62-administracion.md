@@ -64,7 +64,7 @@ Con el permiso apps:read (RBAC). Ejecuta las funciones de la pieza apps con la s
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -95,7 +95,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -131,7 +131,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -172,7 +172,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -207,7 +207,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -236,7 +236,7 @@ Con el permiso apps:publish (RBAC). Ejecuta las funciones de la pieza apps con l
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -255,7 +255,7 @@ Con el permiso devices:read (RBAC). Ejecuta la pieza devices sobre los equipos d
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -289,7 +289,7 @@ Con el permiso devices:manage (RBAC). Ejecuta la pieza devices sobre los equipos
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -310,7 +310,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tenantId`, `results[].app`, `results[].plan`, `results[].limits`, `results[].unlimited`, `results[].status`, `results[].startsAt`, `results[].expiresAt`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -342,7 +342,7 @@ Con el permiso licenses:manage (RBAC); ejecuta POST /licenses.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -380,7 +380,7 @@ Con el permiso licenses:manage (RBAC); ejecuta PUT /licenses/:id.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `tenantId`, `app`, `plan`, `limits`, `unlimited`, `status`, `startsAt`, `expiresAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -401,7 +401,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /licenses/apps.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].functions`, `results[].limitsSchema`, `results[].plans`, `results[].declaredPlans`, `results[].overrides`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -422,7 +422,7 @@ Para cualquier sesión de usuario (nunca una API key); superadmin → ["\*"].
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -450,7 +450,7 @@ Con el permiso licenses:read (RBAC); ejecuta GET /plans/:app/:plan.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -482,7 +482,7 @@ Con el permiso plans:manage (RBAC); ejecuta PUT /plans/:app/:plan.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -510,7 +510,7 @@ Con el permiso plans:manage (RBAC); ejecuta DELETE /plans/:app/:plan.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `app`, `plan`, `declared`, `override`, `limits`, `affected`, `before`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -529,7 +529,7 @@ Con el permiso roles:read (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -556,7 +556,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -590,7 +590,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `200`: Updated.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -617,7 +617,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -648,7 +648,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `201`: creado.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -676,7 +676,7 @@ Con el permiso roles:manage (RBAC). superadmin nunca.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -695,7 +695,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -730,7 +730,7 @@ Con el permiso tenants:manage (RBAC); ejecuta POST /tenants.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -757,7 +757,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -797,7 +797,7 @@ Con el permiso tenants:manage (RBAC); ejecuta PUT /tenants/:tenantId.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -824,7 +824,7 @@ Con el permiso tenants:read (RBAC); ejecuta GET /tenants/:tenantId/members.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -856,7 +856,7 @@ Con el permiso tenants:manage (RBAC); ejecuta POST /tenants/:tenantId/members.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -884,7 +884,7 @@ Con el permiso tenants:manage (RBAC); ejecuta DELETE /tenants/:tenantId/members/
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -903,7 +903,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -922,7 +922,7 @@ Con el permiso usage:read (RBAC); ejecuta GET /metering/usage.csv.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -941,7 +941,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -966,7 +966,7 @@ Con el permiso users:read (RBAC); ejecuta GET /classes/:className/:objectId.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -991,7 +991,7 @@ Con el permiso users:read (RBAC); ejecuta GET /account/users/:objectId/sessions.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1017,7 +1017,7 @@ Con el permiso users:manage (RBAC); ejecuta DELETE /account/users/:objectId/sess
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1044,7 +1044,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

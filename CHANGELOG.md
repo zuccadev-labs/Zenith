@@ -114,6 +114,9 @@
   read; now each one describes its fields, taken from the rules that check it where there are such rules, or says it
   reads none (`x-zenith-no-body`). A test refuses a new route that does neither. The reference shows inner fields and
   curl examples with what each route requires.
+- **OpenAPI: what the routes answer.** No route said it, and the document gave each method an invented answer. Now 337 of
+  the 495 operations describe theirs, with the status they really use; the other 158 say `2XX` with no schema. A test
+  refuses a new route that does not say what it answers.
 
 ### Changed
 

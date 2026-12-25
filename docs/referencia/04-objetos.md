@@ -45,7 +45,7 @@ Pipeline de agregación o valores distintos de un campo. Solo con la master key.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -77,7 +77,7 @@ No es una transacción: cada operación se aplica por su cuenta.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Uno por operación, en su orden. Lista de `success` o `error`, `error.code`, `error.error`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -116,7 +116,8 @@ Si ya existe, la actualiza.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -140,7 +141,7 @@ curl -X POST "http://localhost:1409/classes/_Installation" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -181,7 +182,7 @@ curl "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. El dispositivo. Campos: `objectId`, `installationId`, `deviceType`, `deviceToken`, `pushType`, `channels`, `appVersion`, `badge`, `user`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -212,7 +213,7 @@ curl -X PUT "http://localhost:1409/classes/_Installation/<objectId>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -238,7 +239,7 @@ Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -264,7 +265,7 @@ curl -X POST "http://localhost:1409/classes/<className>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -291,7 +292,7 @@ Los campos del objeto; ACL pone sus permisos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. El objeto, con los campos de su clase. Campos: `objectId`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -316,7 +317,7 @@ curl -X PUT "http://localhost:1409/classes/<className>/<objectId>" \
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -343,7 +344,7 @@ Un solo campo, con lo que se le suma.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El campo, con su valor nuevo.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -369,7 +370,7 @@ La clase, su esquema y sus índices se quedan. No corren triggers. Solo con la m
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

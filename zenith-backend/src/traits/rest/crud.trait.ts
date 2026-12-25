@@ -21,7 +21,16 @@
  *
  * Reads return the files they point to with fresh signed URLs (storage.trait.ts, signFileFields).
  */
-import { describeBodies, free, jsonBody, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  free,
+  jsonBody,
+  listOf,
+  object,
+  oneOf,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { wireJson } from "../../core/trait-utils.ts";
@@ -2023,6 +2032,55 @@ export const RestCrudTrait = createTraitDescriptor({
           }, { required: ["method"] }),
         },
       }, { required: ["requests"] }),
+    });
+
+    const record = free("El objeto, con los campos de su clase", {
+      objectId: "string!",
+      createdAt: "date",
+      updatedAt: "date",
+      ACL: "object",
+    });
+    const device = free("El dispositivo", {
+      objectId: "string!",
+      installationId: "string",
+      deviceType: "string",
+      deviceToken: "string",
+      pushType: "string",
+      channels: "string[]",
+      appVersion: "string",
+      badge: "integer",
+      user: "object Un puntero a _User",
+      createdAt: "date",
+      updatedAt: "date",
+      ACL: "object",
+    });
+    describeAnswers(crud_routes, {
+      [`POST /classes/${INSTALLATION}`]: { 201: device, 200: device },
+      [`GET /classes/${INSTALLATION}/:objectId`]: device,
+      [`PUT /classes/${INSTALLATION}/:objectId`]: device,
+      "GET /classes/:className": object({
+        results: listOf(record, "Con count=1 y limit=0 no hay ninguno"),
+        count: "integer Con count=1",
+      }),
+      "GET /classes/:className/:objectId": record,
+      "POST /classes/:className": { 201: record },
+      "PUT /classes/:className/:objectId": record,
+      "DELETE /classes/:className/:objectId": empty,
+      "POST /classes/:className/:objectId/Increment": {
+        type: "object",
+        additionalProperties: { type: "number" },
+        description: "El campo, con su valor nuevo",
+      },
+      "GET /aggregate/:className": object({ results: "array! Lo que devuelve la última etapa" }),
+      "DELETE /purge/:className": empty,
+      "POST /batch": listOf({
+        oneOf: [
+          object({ success: "object! Lo que habría respondido la operación" }),
+          object({ error: object({ code: "integer!", error: "string!" }) }, {
+            required: ["error"],
+          }),
+        ],
+      }, "Uno por operación, en su orden"),
     });
 
     // The generic routes (/classes, /batch) are public like Parse's: a request with only the app id reaches the CRUD

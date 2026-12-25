@@ -30,7 +30,7 @@ Los parámetros solo de master no salen sin la master key.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `params`, `masterKeyOnly`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -55,7 +55,7 @@ Cada parámetro se pone o se borra con `{"__op": "Delete"}`; los demás se queda
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `result`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -80,7 +80,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `report`, `report.version`, `report.state`, `report.groups`, `report.groups[].name`, `report.groups[].state`, `report.groups[].checks`, `report.groups[].checks[].title`, `report.groups[].checks[].state`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -103,7 +103,7 @@ Además, en `zenith`: las piezas, los ajustes y los límites en vigor.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `parseServerVersion`, `server`, `features`, `zenith`, `zenith.version`, `zenith.deno`, `zenith.readOnly`, `zenith.production`, `zenith.allowClientClassCreation`, `zenith.masterKeyOverHttp`, `zenith.liveQueryClasses`, `zenith.users`, `zenith.limits`, `zenith.pieces`, `zenith.pieces[].id`, `zenith.pieces[].group`, `zenith.pieces[].summary`, `zenith.pieces[].required`, `zenith.pieces[].loaded`, `zenith.pieces[].enabled`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

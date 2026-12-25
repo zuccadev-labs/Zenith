@@ -11,7 +11,14 @@
  * Parse Server only stores schedules and leaves running them to another process; the engine runs these itself
  * (traits/cloud/scheduler.ts).
  */
-import { describeBodies, object, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  listOf,
+  object,
+  ruled,
+} from "../../core/openapi-body.ts";
 import {
   type CloudSchedule,
   cronTiming,
@@ -439,6 +446,53 @@ export function jobScheduleRoutes(deps: JobSchedulesDeps) {
     }),
     "PUT /cloud_code/jobs/:objectId": object({ job_schedule: schedule }),
     "POST /cloud_code/jobs/:objectId/run": null,
+  });
+
+  const stored = object({
+    objectId: "string!",
+    jobName: "string!",
+    description: "string",
+    params: "string Los parámetros, como texto JSON",
+    startAfter: "date",
+    repeatMinutes: "integer",
+    daysOfWeek: "integer[]",
+    timeOfDay: "string",
+    cron: "string",
+    timezone: "string",
+    source: "string",
+    schedule: "string",
+    enabled: "boolean",
+    nextRunAt: "date?",
+    lastRunAt: "date?",
+    lastError: "string?",
+    createdAt: "date",
+    updatedAt: "date",
+  });
+  const run = object({
+    objectId: "string!",
+    jobName: "string!",
+    status: "string!",
+    source: "string",
+    message: "string?",
+    params: "object",
+    schedule: "string",
+    scheduleId: "string",
+    startedAt: "date",
+    finishedAt: "date",
+    createdAt: "date",
+  }, { additionalProperties: true });
+  describeAnswers(routes, {
+    "GET /cloud_code/jobs": object({ results: listOf(stored) }, { required: ["results"] }),
+    "POST /cloud_code/jobs": { 201: object({ objectId: "string!", createdAt: "date!" }) },
+    "PUT /cloud_code/jobs/:objectId": object({ updatedAt: "date!" }),
+    "DELETE /cloud_code/jobs/:objectId": empty,
+    "POST /cloud_code/jobs/:objectId/run": object({ jobStatusId: "string!" }),
+    "GET /cloud_code/jobs/data": object({
+      in_use: "string[]! Los que tienen un horario",
+      jobs: "string[]!",
+    }),
+    "GET /cloud_code/jobs/status": object({ results: listOf(run), count: "integer" }),
+    "GET /cloud_code/jobs/status/:objectId": run,
   });
   return routes;
 }

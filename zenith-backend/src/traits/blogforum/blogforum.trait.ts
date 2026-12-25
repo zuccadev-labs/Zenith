@@ -22,7 +22,16 @@
  * - Votes go to posts, threads and replies the caller can read, one per user and target.
  * - API keys are not accepted: a key is a service, not an author.
  */
-import { describeBodies, object, oneOf, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  listOf,
+  object,
+  oneOf,
+  results,
+  ruled,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -1135,6 +1144,47 @@ export const BlogForumTrait: AnyTraitDescriptor = createTraitDescriptor({
         targetId: "string",
         value: { type: "integer", enum: [1, -1] },
       }, { required: ["targetClassName", "targetId", "value"] }),
+    });
+
+    const locked = { locked: "boolean Es premium y quien llama no lo tiene: sin el texto" };
+    const post = stored(CONTENT_SCHEMAS.BlogPost, locked);
+    const category = stored(CONTENT_SCHEMAS.ForumCategory);
+    const member = stored(CONTENT_SCHEMAS.ForumCategoryMember);
+    const grant = stored(CONTENT_SCHEMAS.PremiumGrant);
+    const thread = stored(CONTENT_SCHEMAS.ForumThread, locked);
+    const reply = stored(CONTENT_SCHEMAS.ForumReply);
+    const success = object({ success: "boolean!" });
+    describeAnswers(blogforum_routes, {
+      "GET /zen/blog/posts": results(post),
+      "GET /zen/blog/posts/:slug": post,
+      "POST /zen/blog/posts": { 201: post },
+      "PUT /zen/blog/posts/:objectId": post,
+      "DELETE /zen/blog/posts/:objectId": null,
+      "GET /zen/blog/premium/grants": results(grant),
+      "PUT /zen/blog/premium/grants/:userId": grant,
+      "DELETE /zen/blog/premium/grants/:userId": object({
+        success: "boolean!",
+        revoked: "integer!",
+      }),
+      "GET /zen/forum/categories": results(category),
+      "POST /zen/forum/categories": { 201: category },
+      "PUT /zen/forum/categories/:objectId": category,
+      "GET /zen/forum/categories/:objectId/members": results(member),
+      "POST /zen/forum/categories/:objectId/members": { 201: member },
+      "DELETE /zen/forum/categories/:objectId/members/:userId": success,
+      "GET /zen/forum/threads": results(thread),
+      "POST /zen/forum/threads": { 201: thread },
+      "GET /zen/forum/threads/:objectId": stored(CONTENT_SCHEMAS.ForumThread, {
+        ...locked,
+        replies: listOf(reply),
+      }),
+      "PUT /zen/forum/threads/:objectId": thread,
+      "DELETE /zen/forum/threads/:objectId": null,
+      "POST /zen/forum/threads/:threadId/replies": { 201: reply },
+      "PUT /zen/forum/replies/:objectId": reply,
+      "DELETE /zen/forum/replies/:objectId": null,
+      "POST /zen/forum/replies/:replyId/accept": success,
+      "POST /zen/content/vote": object({ voteCount: "integer!" }),
     });
 
     return { blogforum_routes, blog, forum };

@@ -54,7 +54,7 @@ Como en Parse: channels y/o where sobre \_Installation (o audience_id), data, pu
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `result`, `pushStatusId`, `status`, `targets`, `sent`, `delivered`, `failed`, `via`, `deliveryLog`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -79,7 +79,7 @@ Como en Parse: `{ results: [{ objectId, name, query, timesUsed, lastUsed? }] }`,
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].query`, `results[].timesUsed`, `results[].lastUsed`, `results[].lastUsed.__type`, `results[].lastUsed.iso`, `results[].createdAt`, `results[].updatedAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -109,7 +109,7 @@ Cuerpo: `{ name, query }`, con query como objeto o como texto JSON: una consulta
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -140,7 +140,7 @@ Con su query como objeto.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `name`, `query`, `timesUsed`, `lastUsed`, `lastUsed.__type`, `lastUsed.iso`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ name y query, los que lleguen. Responde `{ updatedAt }`.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -207,7 +207,7 @@ Los envíos programados que la usan ya tienen su consulta.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -230,7 +230,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].status`, `results[].pushTime`, `results[].source`, `results[].query`, `results[].payload`, `results[].count`, `results[].numSent`, `results[].numFailed`, `results[].sentPerType`, `results[].failedPerType`, `results[].errors`, `results[].errorMessage`, `results[].createdAt`, `results[].updatedAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -259,7 +259,7 @@ Su \_PushStatus: a cuántos llegó, cuántos fallaron y por qué.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `status`, `pushTime`, `source`, `query`, `payload`, `count`, `numSent`, `numFailed`, `sentPerType`, `failedPerType`, `errors`, `errorMessage`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -288,7 +288,7 @@ Solo si no ha empezado; si no, 409 (115).
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

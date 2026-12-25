@@ -54,7 +54,7 @@ Con una key del cliente con scope tenant:admin. invitationId, email, role, expir
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].invitationId`, `results[].email`, `results[].role`, `results[].expiresAt`, `results[].invitedBy`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -79,7 +79,7 @@ Con una key del cliente con scope tenant:admin.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -103,7 +103,7 @@ Con una key del cliente con scope tenant:admin. Incluye las claves de dispositiv
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].prefix`, `results[].env`, `results[].appId`, `results[].scopes`, `results[].name`, `results[].createdAt`, `results[].createdBy`, `results[].lastUsedAt`, `results[].expiresAt`, `results[].revokedAt`, `results[].revokedBy`, `results[].revokedReason`, `results[].rotatedFrom`, `results[].rotationExpiresAt`, `results[].allowedIps`, `results[].rateLimit`, `results[].rateLimit.requestsPerMinute`, `results[].metadata`, `results[].tenantId`, `results[].kind`, `results[].ownerId`, `results[].device`, `results[].device.name`, `results[].device.platform`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -136,7 +136,7 @@ name, scopes (dentro de los de quien la crea, nunca \*), metadata y expiresIn. L
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `key`, `record`, `record.id`, `record.prefix`, `record.env`, `record.appId`, `record.scopes`, `record.name`, `record.createdAt`, `record.createdBy`, `record.lastUsedAt`, `record.expiresAt`, `record.revokedAt`, `record.revokedBy`, `record.revokedReason`, `record.rotatedFrom`, `record.rotationExpiresAt`, `record.allowedIps`, `record.rateLimit`, `record.rateLimit.requestsPerMinute`, `record.metadata`, `record.tenantId`, `record.kind`, `record.ownerId`, `record.device`, `record.device.name`, `record.device.platform`, `record.app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -163,7 +163,7 @@ Efecto inmediato; también una clave de dispositivo de un miembro. La última ke
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -187,7 +187,7 @@ Con una key del cliente con scope tenant:admin. userId y role; username y email 
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -219,7 +219,8 @@ Con una key del cliente con scope tenant:admin: email y role (member por defecto
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `userId`, `role`.
+- `202`: aceptado. Campos: `invitationId`, `role`, `expiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -252,7 +253,7 @@ Con una key del cliente con scope tenant:admin. role. El último miembro con un 
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `userId`, `role`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -279,7 +280,7 @@ Con una key del cliente con scope tenant:admin. Cierra sus conexiones de LiveQue
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -295,7 +296,7 @@ curl -X DELETE "http://localhost:1409/t/<tenantId>/members/<userId>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].tenantId`, `results[].name`, `results[].status`, `results[].oauth`, `results[].oauth.issuer`, `results[].oauth.audience`, `results[].oauth.scopes`, `results[].oauth.claims`, `results[].oauth.claims.teams`, `results[].oauth.claims.roles`, `results[].metadata`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -334,7 +335,7 @@ tenantId, name, y opcionalmente status, oauth y metadata (ADR-022).
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -363,7 +364,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -407,7 +408,7 @@ name, status (active o suspended), oauth y metadata.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `tenantId`, `name`, `status`, `oauth`, `oauth.issuer`, `oauth.audience`, `oauth.scopes`, `oauth.claims`, `oauth.claims.teams`, `oauth.claims.roles`, `metadata`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -439,7 +440,7 @@ Irreversible. Con la pieza fieldEncryption destruye antes sus claves de datos (R
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `tenantId`, `deleted`, `keysRevoked`, `members`, `shred`, `erased`, `remaining`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -468,7 +469,7 @@ userId, role y, si el usuario existe, username y email (missing: true si ya no e
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].userId`, `results[].role`, `results[].accepted`, `results[].createdAt`, `results[].username`, `results[].email`, `results[].missing`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -504,7 +505,7 @@ userId y role.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -534,7 +535,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -557,7 +558,7 @@ Las invitaciones pendientes al email del usuario, solo si lo tiene verificado (e
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].invitationId`, `results[].tenantId`, `results[].tenantName`, `results[].role`, `results[].expiresAt`, `emailVerified`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -584,7 +585,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `tenantId`, `tenantName`, `role`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -609,7 +610,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `tenantId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -9,7 +9,14 @@
  * Este trait tenía otro (`/zen/apikeys`, clase ZenithApiKey): las keys se guardaban con SHA-256 sin
  * sal y ningún middleware las aceptaba.
  */
-import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  object,
+  oneOf,
+  results,
+  stored,
+} from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import {
@@ -417,6 +424,18 @@ export const WorkspaceTrait: AnyTraitDescriptor = createTraitDescriptor({
         token: "string!",
         userId: "string Con la master key, quien entra",
       }),
+    });
+
+    const member = stored(WORKSPACE_SCHEMAS.WorkspaceMember);
+    describeAnswers(workspace_routes, {
+      "GET /zen/workspace/:workspaceId/members": results(member),
+      "GET /zen/workspace/members/:objectId": member,
+      "PUT /zen/workspace/members/:objectId": member,
+      "DELETE /zen/workspace/members/:objectId": null,
+      "POST /zen/workspace/:workspaceId/invitations": {
+        201: stored(WORKSPACE_SCHEMAS.WorkspaceInvitation, { inviteUrl: "string" }),
+      },
+      "POST /zen/workspace/invitations/accept": member,
     });
 
     return { workspace_routes, workspace: api };

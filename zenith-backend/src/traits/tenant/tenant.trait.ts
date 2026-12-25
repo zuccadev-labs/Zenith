@@ -28,7 +28,13 @@
  *   invitations and `_Tenant` row deleted. Rows of tenant-scoped classes stay: their sensitive fields read as null.
  *   A shredded customer's id cannot be used again.
  */
-import { describeBodies, object, oneOf } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  object,
+  oneOf,
+  results,
+} from "../../core/openapi-body.ts";
 import { definedSchemaNames, isTenantScoped } from "../../core/cloud-schema.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ensureIndexes, type GateContext, type RequestGate } from "../../core/gates.ts";
@@ -37,6 +43,7 @@ import { claimList, OidcVerifier } from "../../security/oidc-jwt.ts";
 import { grantsKeyManagement, hasScope, unknownScope } from "../../security/api-keys/scopes.ts";
 import { SUPERADMIN } from "../../security/permissions.ts";
 import type { ApiKeyManager } from "../../security/api-keys/manager.ts";
+import { apiKeyRecord } from "../../security/api-keys/routes.ts";
 import type { ApiKeyScope } from "../../security/api-keys/types.ts";
 import { MICRO_APPS, type MicroApp, ownerRoles } from "../../core/micro-apps.ts";
 import { errRes } from "../../core/trait-utils.ts";
@@ -1831,6 +1838,83 @@ export const TenantTrait = createTraitDescriptor({
       }),
       "POST /zen/tenant-invitations/:invitationId/accept": null,
       "POST /zen/tenant-invitations/:invitationId/decline": null,
+    });
+
+    const customer = object({
+      tenantId: "string!",
+      name: "string!",
+      status: oneOf(["active", "suspended"]),
+      oauth,
+      metadata: "object",
+      createdAt: "date",
+    });
+    const members = results(object({
+      userId: "string!",
+      role: "string!",
+      accepted: "boolean",
+      createdAt: "date",
+      username: "string?",
+      email: "string?",
+      missing: "boolean La cuenta ya no existe",
+    }));
+    const joined = object({ userId: "string!", role: "string!" });
+    const ok = object({ ok: "boolean!" });
+    describeAnswers(tenant_routes, {
+      "POST /tenants": { 201: customer },
+      "GET /tenants": results(customer),
+      "GET /tenants/:tenantId": customer,
+      "PUT /tenants/:tenantId": customer,
+      "DELETE /tenants/:tenantId": object({
+        tenantId: "string!",
+        deleted: "boolean!",
+        keysRevoked: "integer!",
+        members: "integer!",
+        shred: { type: ["object", "null"], description: "Lo que borró el cifrado de campos" },
+        erased: "object Objetos borrados de cada clase",
+        remaining: "object Los que quedan por borrar, de cada clase",
+      }),
+      "GET /tenants/:tenantId/members": members,
+      "POST /tenants/:tenantId/members": { 201: ok },
+      "DELETE /tenants/:tenantId/members/:userId": ok,
+      "GET /t/:tenantId/keys": results(apiKeyRecord),
+      "POST /t/:tenantId/keys": {
+        201: object({ key: "string! Solo se devuelve esta vez", record: apiKeyRecord }, {
+          required: ["record"],
+        }),
+      },
+      "DELETE /t/:tenantId/keys/:keyId": ok,
+      "GET /t/:tenantId/members": members,
+      "POST /t/:tenantId/members": {
+        201: joined,
+        202: object({ invitationId: "string!", role: "string!", expiresAt: "date!" }),
+      },
+      "PUT /t/:tenantId/members/:userId": joined,
+      "DELETE /t/:tenantId/members/:userId": ok,
+      "GET /t/:tenantId/invitations": results(object({
+        invitationId: "string!",
+        email: "string!",
+        role: "string!",
+        expiresAt: "date!",
+        invitedBy: "string?",
+        createdAt: "date",
+      })),
+      "DELETE /t/:tenantId/invitations/:invitationId": ok,
+      "GET /zen/tenant-invitations": results(
+        object({
+          invitationId: "string!",
+          tenantId: "string!",
+          tenantName: "string?",
+          role: "string!",
+          expiresAt: "date!",
+        }),
+        { emailVerified: "boolean" },
+      ),
+      "POST /zen/tenant-invitations/:invitationId/accept": object({
+        tenantId: "string!",
+        tenantName: "string?",
+        role: "string!",
+      }),
+      "POST /zen/tenant-invitations/:invitationId/decline": object({ tenantId: "string!" }),
     });
 
     return {

@@ -25,7 +25,7 @@ Los favoritos del usuario y su orden.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].user`, `results[].targetClassName`, `results[].targetId`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -48,7 +48,7 @@ curl "http://localhost:1409/zen/favorites" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `success`, `reordered`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -76,7 +76,7 @@ Alterna de forma idempotente.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `added`, `favorite`, `favorite.objectId`, `favorite.user`, `favorite.targetClassName`, `favorite.targetId`, `favorite.position`, `favorite.createdAt`, `favorite.updatedAt`, `favorite.ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

@@ -45,7 +45,7 @@ Sube un adjunto (multipart/form-data)
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `mimeType`, `size`, `url`, `fileId`, `fileName`, `targetClassName`, `targetId`, `author`, `createdAt`, `updatedAt`, `ACL`, `downloadUrl`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -92,7 +92,7 @@ curl -X DELETE "http://localhost:1409/zen/attachments/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].mimeType`, `results[].size`, `results[].url`, `results[].fileId`, `results[].fileName`, `results[].targetClassName`, `results[].targetId`, `results[].author`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `results[].downloadUrl`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -122,7 +122,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `body`, `author`, `targetClassName`, `targetId`, `mentions`, `editedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -158,7 +158,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `body`, `author`, `targetClassName`, `targetId`, `mentions`, `editedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -207,7 +207,7 @@ curl -X DELETE "http://localhost:1409/zen/comments/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].body`, `results[].author`, `results[].targetClassName`, `results[].targetId`, `results[].mentions`, `results[].editedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -237,7 +237,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `body`, `bodyText`, `targetClassName`, `targetId`, `author`, `isPinned`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -273,7 +273,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `bodyText`, `targetClassName`, `targetId`, `author`, `isPinned`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -322,7 +322,7 @@ curl -X DELETE "http://localhost:1409/zen/notes/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].bodyText`, `results[].targetClassName`, `results[].targetId`, `results[].author`, `results[].isPinned`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -339,7 +339,7 @@ curl "http://localhost:1409/zen/notes/<targetClassName>/<targetId>" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].title`, `results[].body`, `results[].status`, `results[].priority`, `results[].dueAt`, `results[].completedAt`, `results[].assignee`, `results[].author`, `results[].targetClassName`, `results[].targetId`, `results[].position`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -372,7 +372,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `title`, `body`, `status`, `priority`, `dueAt`, `completedAt`, `assignee`, `author`, `targetClassName`, `targetId`, `position`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -411,7 +411,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `title`, `body`, `status`, `priority`, `dueAt`, `completedAt`, `assignee`, `author`, `targetClassName`, `targetId`, `position`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

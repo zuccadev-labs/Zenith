@@ -55,7 +55,7 @@ Registro, inicio y cierre de sesión, la sesión y el usuario actuales.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `available`, `totp`, `pending`, `recoveryLeft`, `sessionMfa`, `required`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -81,7 +81,7 @@ curl "http://localhost:1409/account/mfa" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `disabled`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -109,7 +109,7 @@ curl -X POST "http://localhost:1409/account/mfa/disable" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `recoveryCodes`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -136,7 +136,7 @@ curl -X POST "http://localhost:1409/account/mfa/recovery" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `recoveryCodes`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -161,7 +161,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `secret`, `otpauthUri`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -180,7 +180,7 @@ Responde `{results: [{id, credentialId, name, transports, aaguid, backupEligible
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].id`, `results[].credentialId`, `results[].name`, `results[].transports`, `results[].aaguid`, `results[].backupEligible`, `results[].backupState`, `results[].createdAt`, `results[].lastUsedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -211,7 +211,7 @@ curl "http://localhost:1409/account/passkeys" \
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -238,7 +238,7 @@ id es el de la passkey o su credentialId. La única forma de entrar en la cuenta
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `ok`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -259,7 +259,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ceremony`, `options`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -286,7 +286,7 @@ curl -X POST "http://localhost:1409/account/passkeys/register/options" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `passkey`, `passkey.id`, `passkey.credentialId`, `passkey.name`, `passkey.transports`, `passkey.aaguid`, `passkey.backupEligible`, `passkey.backupState`, `passkey.createdAt`, `passkey.lastUsedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -307,7 +307,7 @@ Responde `{results: [{sid, current, clientId, provider, amr, parentSid, createdA
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -332,7 +332,7 @@ Cierra en engine-auth la sesión sid de la cuenta y las traspasadas desde ella, 
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -353,7 +353,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -372,7 +372,7 @@ Responde `{results: [{provider, id, email, linked, createdAt}]}`: las identidade
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].provider`, `results[].id`, `results[].email`, `results[].linked`, `results[].createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -397,7 +397,7 @@ curl "http://localhost:1409/account/socials" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `available`, `username`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -425,7 +425,7 @@ Como GET /account/sessions para el usuario objectId, sin marcar ninguna como act
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].sid`, `results[].current`, `results[].clientId`, `results[].provider`, `results[].amr`, `results[].parentSid`, `results[].createdAt`, `results[].lastSeenAt`, `results[].expiresAt`, `results[].expiresAt.__type`, `results[].expiresAt.iso`, `results[].objectId`, `results[].installationId`, `results[].app`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -457,7 +457,7 @@ Cierra en engine-auth la sesión sid del usuario objectId y las traspasadas desd
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -490,7 +490,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `revoked`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -513,7 +513,7 @@ Las credenciales van con POST /login.
 
 **Respuestas**
 
-- `200`: correcto.
+- `2XX`: correcto. La especificación no describe lo que devuelve.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -539,7 +539,7 @@ Con username o email y password.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -570,7 +570,7 @@ curl -X POST "http://localhost:1409/login" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -596,7 +596,7 @@ curl -X POST "http://localhost:1409/login/mfa" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ceremony`, `options`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -623,7 +623,7 @@ curl -X POST "http://localhost:1409/login/mfa/webauthn/options" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -645,7 +645,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `ceremony`, `options`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -665,7 +665,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -685,7 +685,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -705,7 +705,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `sessionToken`, `accessExpiresAt`, `sessionExpiresAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -723,7 +723,7 @@ Sesión actual (Parse Server)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `sessionToken`, `user`, `createdWith`, `createdWith.action`, `createdWith.authProvider`, `restricted`, `mfa`, `mfaSetupRequired`, `expiresAt`, `expiresAt.__type`, `expiresAt.iso`, `installationId`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -752,7 +752,8 @@ Los campos del perfil.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
+- `201`: creado. El usuario, con los campos de su perfil, y su sesión. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -770,7 +771,7 @@ curl -X POST "http://localhost:1409/users" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. El usuario, con los campos de su perfil. Campos: `objectId`, `username`, `email`, `emailVerified`, `createdAt`, `updatedAt`, `sessionToken`, `sessionApp`, `mfaSetupRequired`, `roles`, `segments`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -788,7 +789,7 @@ Responde `{roles, segments}`: los nombres de \_Role del usuario, también los he
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `roles`, `segments`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

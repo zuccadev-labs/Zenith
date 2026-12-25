@@ -52,8 +52,8 @@ están en la [guía de agentes](./README.md#reglas).
    u `order` sin comprobar y no devuelve un secreto con otro nombre; si dudas, `false`.
 5. Para un registro de otra clase, usa `canReadRecord` (`traits/rest/record-access.ts`) en lugar de leerlo sin
    comprobar el CLP y el ACL.
-6. Si es POST, PUT o PATCH, describe su cuerpo en el `describeBodies` del trait, o `null` si no lee ninguno
-   ([El cuerpo de cada ruta](../development/03-openapi.md#el-cuerpo-de-cada-ruta)).
+6. Si es POST, PUT o PATCH, describe su cuerpo en el `describeBodies` del trait, o `null` si no lee ninguno. Lo que
+   responde, siempre, en su `describeAnswers` ([La especificación OpenAPI](../development/03-openapi.md#el-cuerpo-de-cada-ruta)).
 7. Prueba la ruta por el router real con `routerFor`, `memDb`, `user`, `master`, `anon` y `keyOnly` de
    `tests/unit/_route_harness.ts`.
 

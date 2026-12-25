@@ -30,7 +30,7 @@ Etiquetas personales o de un workspace y su asignación a registros.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].color`, `results[].icon`, `results[].description`, `results[].scope`, `results[].owner`, `results[].workspaceId`, `results[].createdBy`, `results[].legacyScope`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -61,7 +61,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `color`, `icon`, `description`, `scope`, `owner`, `workspaceId`, `createdBy`, `legacyScope`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -99,7 +99,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `name`, `color`, `icon`, `description`, `scope`, `owner`, `workspaceId`, `createdBy`, `legacyScope`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -126,7 +126,7 @@ Borra una etiqueta y sus asignaciones. Su dueño o el administrador del workspac
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `success`, `removedAssignments`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -158,7 +158,7 @@ Asigna una etiqueta a un registro. Un registro que quien llama puede leer
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `tag`, `targetClassName`, `targetId`, `assignedBy`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -185,7 +185,7 @@ Registros con una etiqueta. Los que quien llama puede leer
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].tag`, `results[].targetClassName`, `results[].targetId`, `results[].assignedBy`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -217,7 +217,7 @@ Quita una etiqueta de un registro. Un registro que quien llama puede leer
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -245,7 +245,7 @@ Etiquetas de un registro. Las que quien llama puede leer, en un registro que pue
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].color`, `results[].icon`, `results[].description`, `results[].scope`, `results[].owner`, `results[].workspaceId`, `results[].createdBy`, `results[].legacyScope`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

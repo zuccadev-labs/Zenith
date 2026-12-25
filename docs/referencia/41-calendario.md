@@ -37,7 +37,7 @@ Canales de calendario, eventos, huecos y reservas, conflictos y feeds iCal.
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].email`, `results[].provider`, `results[].status`, `results[].timezone`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,7 +71,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `name`, `email`, `provider`, `status`, `timezone`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -96,7 +96,7 @@ curl -X POST "http://localhost:1409/zen/calendar/channels" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].channelId`, `results[].startAt`, `results[].endAt`, `results[].duration`, `results[].isBooked`, `results[].title`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -131,7 +131,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `channelId`, `startAt`, `endAt`, `duration`, `isBooked`, `title`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -181,7 +181,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `synced`, `created`, `updated`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -206,7 +206,7 @@ curl -X POST "http://localhost:1409/zen/calendar/channels/xWMyZ4YYGX/sync" \
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `hasConflicts`, `conflicts`, `conflicts[].objectId`, `conflicts[].channelId`, `conflicts[].externalId`, `conflicts[].title`, `conflicts[].startAt`, `conflicts[].endAt`, `conflicts[].status`, `conflicts[].isAllDay`, `conflicts[].createdAt`, `conflicts[].updatedAt`, `conflicts[].ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -227,7 +227,7 @@ Lista los eventos (filtros: from, to, targetId, status)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].channelId`, `results[].externalId`, `results[].title`, `results[].startAt`, `results[].endAt`, `results[].status`, `results[].isAllDay`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `total`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -265,7 +265,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado.
+- `201`: creado. Campos: `objectId`, `channelId`, `externalId`, `title`, `startAt`, `endAt`, `status`, `isAllDay`, `createdAt`, `updatedAt`, `ACL`, `conflictsDetected`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -290,7 +290,7 @@ curl -X POST "http://localhost:1409/zen/calendar/events" \
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. Campos: `objectId`, `channelId`, `externalId`, `title`, `startAt`, `endAt`, `status`, `isAllDay`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -333,7 +333,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: Updated.
+- `200`: correcto. Campos: `objectId`, `channelId`, `externalId`, `title`, `startAt`, `endAt`, `status`, `isAllDay`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -358,7 +358,7 @@ curl -X PUT "http://localhost:1409/zen/calendar/events/xWMyZ4YYGX" \
 
 **Respuestas**
 
-- `204`: sin contenido.
+- `200`: correcto. Campos: `success`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -383,7 +383,7 @@ Feed iCal de un canal (.ics)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. `text/calendar`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -409,7 +409,7 @@ Feed iCal de un registro del CRM (.ics)
 
 **Respuestas**
 
-- `200`: correcto.
+- `200`: correcto. `text/calendar`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -439,7 +439,7 @@ curl "http://localhost:1409/zen/calendar/ics/record/<targetClassName>/<targetId>
 
 **Respuestas**
 
-- `201`: creado.
+- `200`: correcto. Campos: `slot`, `slot.objectId`, `slot.channelId`, `slot.startAt`, `slot.endAt`, `slot.duration`, `slot.isBooked`, `slot.title`, `slot.createdAt`, `slot.updatedAt`, `slot.ACL`, `event`, `event.objectId`, `event.channelId`, `event.externalId`, `event.title`, `event.startAt`, `event.endAt`, `event.status`, `event.isAllDay`, `event.createdAt`, `event.updatedAt`, `event.ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

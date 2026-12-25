@@ -125,7 +125,7 @@ Deno.test("openapi-generator: respects _openapi metadata on routes", () => {
   assertEquals(op.responses["402"].description, "Payment Required");
 });
 
-Deno.test("openapi-generator: default responses per method", () => {
+Deno.test("openapi-generator: a route that does not say what it answers gets no invented schema", () => {
   const state: ZenithState = {
     t_routes: [
       { method: "GET", path: "/x", handler: () => null },
@@ -135,10 +135,12 @@ Deno.test("openapi-generator: default responses per method", () => {
     ],
   };
   const spec = generateOpenApiFromState(state);
-  assertExists(spec.paths["/x"].get?.responses["200"]);
-  assertExists(spec.paths["/x"].post?.responses["201"]);
-  assertExists(spec.paths["/x"].put?.responses["200"]);
-  assertExists(spec.paths["/x"].delete?.responses["204"]);
+  for (const method of ["get", "post", "put", "delete"]) {
+    const responses = spec.paths["/x"][method].responses;
+    assertEquals(responses["2XX"], { description: "OK" });
+    assertExists(responses["400"]);
+    assertEquals(Object.keys(responses).filter((c) => /^2\d\d$/.test(c)), []);
+  }
 });
 
 Deno.test("openapi-generator: security follows the route's access, like the router", () => {
@@ -339,9 +341,7 @@ Deno.test("openapi-generator: handles realistic multi-trait state", () => {
   assertEquals(webhook.summary, "Webhook entrante");
   assertEquals(webhook.tags, ["Webhooks"]);
 
-  // El user_routes debe tener método POST con default response 201
-  const userCreate = spec.paths["/users"].post;
-  assertEquals(userCreate.responses["201"].description, "Created");
+  assertExists(spec.paths["/users"].post);
 
   // Tags únicos
   const tagNames = spec.tags.map((t) => t.name).sort();

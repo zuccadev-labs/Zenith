@@ -181,6 +181,9 @@ export interface RouteOpenApiMeta {
   requestBody?: OpenApiOperation["requestBody"] | null;
   /** `"METHOD /path"` of the route this one runs: its body and its answers are described there. */
   sameAs?: string;
+  /** The answers when it works, by status (openapi-body.ts); the generator adds the errors. */
+  answers?: OpenApiOperation["responses"];
+  /** Every answer, errors too, instead of `answers`. */
   responses?: OpenApiOperation["responses"];
   parameters?: OpenApiParameter[];
   security?: OpenApiOperation["security"];
@@ -501,64 +504,39 @@ function providerToTag(provider: string): string {
     .join(" ");
 }
 
-/** Default response cuando el trait no especifica. */
-function defaultResponses(method: string): OpenApiOperation["responses"] {
-  const methodLower = method.toLowerCase();
-  const base = {
-    "400": {
-      description: "Bad Request - parámetros inválidos",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-    "401": {
-      description: "Unauthorized - falta API key, JWT o session token",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-    "403": {
-      description: "Forbidden - ACL/CLP denied",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-    "404": {
-      description: "Not Found - el recurso no existe",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-    "429": {
-      description: "Too Many Requests - rate limit exceeded",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-    "500": {
-      description: "Internal Server Error",
-      content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
-    },
-  };
-  if (methodLower === "get") {
-    return {
-      "200": { description: "OK", content: { "application/json": { schema: { type: "object" } } } },
-      ...base,
-    };
-  }
-  if (methodLower === "post") {
-    return {
-      "201": {
-        description: "Created",
-        content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithObject" } } },
-      },
-      ...base,
-    };
-  }
-  if (methodLower === "put" || methodLower === "patch") {
-    return {
-      "200": {
-        description: "Updated",
-        content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithObject" } } },
-      },
-      ...base,
-    };
-  }
-  if (methodLower === "delete") {
-    return { "204": { description: "No Content" }, ...base };
-  }
-  return base;
-}
+/**
+ * The answer of a route that does not declare its own (`describeAnswers`): it works with some 2XX, and nothing is known
+ * of what comes back. A schema by method was here before, and it was wrong for most routes.
+ */
+const UNDESCRIBED: OpenApiOperation["responses"] = { "2XX": { description: "OK" } };
+
+/** The errors any route may answer. */
+const ERROR_RESPONSES: OpenApiOperation["responses"] = {
+  "400": {
+    description: "Bad Request - parámetros inválidos",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+  "401": {
+    description: "Unauthorized - falta API key, JWT o session token",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+  "403": {
+    description: "Forbidden - ACL/CLP denied",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+  "404": {
+    description: "Not Found - el recurso no existe",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+  "429": {
+    description: "Too Many Requests - rate limit exceeded",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+  "500": {
+    description: "Internal Server Error",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ZenithError" } } },
+  },
+};
 
 /**
  * Security of a route from its `access`, as the pipeline enforces it (ADR-013). Unset is "master",
@@ -686,7 +664,7 @@ function withZenithDefaults(
 ): RouteEntry {
   const method = route.method.toLowerCase();
   if (!HTTP_METHODS.has(method)) return route;
-  const { sameAs, requestBody: own, ...meta } = route._openapi ?? {};
+  const { sameAs, requestBody: own, answers, ...meta } = route._openapi ?? {};
   const target = sameAs ? described?.get(sameAs) : undefined;
   const requestBody = own === undefined ? target?.requestBody : own;
   const params = new Map<string, OpenApiParameter>();
@@ -698,7 +676,10 @@ function withZenithDefaults(
     _openapi: {
       ...meta,
       ...(requestBody ? { requestBody } : {}),
-      responses: meta.responses ?? target?.responses ?? defaultResponses(method),
+      responses: meta.responses ?? target?.responses ?? {
+        ...(answers ?? target?.answers ?? UNDESCRIBED),
+        ...ERROR_RESPONSES,
+      },
       ...(params.size > 0 ? { parameters: [...params.values()] } : {}),
     },
   };
