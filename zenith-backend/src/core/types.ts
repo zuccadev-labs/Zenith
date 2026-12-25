@@ -330,16 +330,8 @@ export interface ZenithConfig {
    */
   readonly vectordb?: import("../traits/vectordb/vectordb.trait.ts").VectorDBConfig;
 
-  /** Multi-provider AI configuration: default provider and model plus per-provider credentials. */
-  readonly aiConfig?: {
-    readonly defaultProvider: "openai" | "anthropic" | "gemini" | "ollama" | "custom";
-    readonly defaultModel: string;
-    readonly ollamaUrl?: string; // Default: http://localhost:11434
-    readonly openAIApiKey?: string;
-    readonly anthropicApiKey?: string;
-    readonly geminiApiKey?: string;
-    readonly customOpenAIEndpoint?: string; // Para LM Studio, vLLM, etc.
-  };
+  /** The ai piece: model providers, by name, and the limit per user. Their keys come from the environment. */
+  readonly aiConfig?: import("../traits/ai/providers.ts").AiConfig;
 
   /**
    * Feature flags (attack surface reduction): turn business layers on or off so pure

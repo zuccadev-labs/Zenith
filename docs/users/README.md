@@ -86,6 +86,7 @@ de cliente completo es el de TypeScript. Para dispositivos IoT hay una bibliotec
 | [Workflows](./30-workflows.md)                                 | ¿Cómo encadeno pasos y los lanzo a una hora o desde fuera?           |
 | [Interruptores de función](./31-interruptores-de-funcion.md)   | ¿Cómo enciendo una función solo para algunos?                        |
 | [Canales y presencia](./36-canales-y-presencia.md)             | ¿Cómo mando mensajes entre clientes y sé quién está conectado?       |
+| [Modelos de IA](./41-modelos-de-ia.md)                         | ¿Cómo uso un modelo de IA en mi app?                                 |
 
 La referencia completa de cada ruta está en [Referencia de la API](../referencia/README.md). Lo que falta o falla,
 con su prioridad, está en [Lo que falta](../development/10-lo-que-falta.md). Los documentos que describían un

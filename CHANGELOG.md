@@ -29,6 +29,11 @@
 - **Channels and presence over the LiveQuery socket:** messages between connected clients, and who is there, the same on
   every replica. Closed until `Zen.Channels.define(pattern, { join, broadcast, presence })` says who may use them; the
   server sends with `Zen.Channels.broadcast` or `POST /zen/channels/broadcast`. In the SDK, `LiveQueryClient.channel()`.
+- **`Zen.AI`** (`ai` piece): `chat`, `stream`, `run` (runs the tools the model asks for), `rag` and `embed` from Cloud
+  Code, with Claude, OpenAI, Gemini or any server with OpenAI's API. Providers are named in `aiConfig.providers`, with
+  their keys in the environment; a missing key stops the boot. `GET /ai/providers` lists them, and `/ai/chat` streams
+  with `stream: true`.
+- **A limit of model calls per user** (`aiConfig.limits`): 20 per minute by default, and per day if you set it.
 
 ### Changed
 
@@ -37,6 +42,8 @@
 - **`workflow`: a failed step stops the run,** which is retried from that step up to `retry.maxAttempts` (5); before, the
   rest ran as if nothing had happened. A non-2xx answer is a failure. `defineWorkflow`, `enable` and `disable` are
   asynchronous now, and Cloud Code functions run with the server's access, as jobs do.
+- **`/ai/chat` answers the same shape for every provider:** `text`, `toolCalls`, `stopReason`, `usage`, `model` and
+  `message`. Before, it returned whatever each provider sent.
 
 ### Fixed
 
@@ -56,6 +63,8 @@
 - **Erasing a customer (`eraseData`) also deletes its vectors.**
 - **`workflow` reads cron expressions:** `*/5 * * * *` ran every 5 seconds and any other every minute. Definitions and
   runs are stored, so a restart loses nothing and each time runs once across replicas; `send-webhook` was ignored.
+- **The `ai` piece can be configured.** `aiConfig` was never read, so no provider was ever registered; system messages
+  were dropped for Claude and the context of `/ai/rag` was always empty. Without a provider, 501 (code 502).
 
 ### Security
 
