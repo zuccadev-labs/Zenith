@@ -148,6 +148,10 @@ Otra réplica puede tardar hasta 30 segundos más en ver que un cliente está su
 `onSignalData({ type: "closed", code, reason })`. Si la base de datos o engine-auth no contestan, nadie sale: se mira otra vez
 a los 10 segundos.
 
+Medido en un PC, con un solo Zenith, engine-auth y MongoDB: con 1.000 personas en 80 salas, mirar a todas tarda entre 4 y 5
+segundos y son 4 consultas a MongoDB por persona, unas 400 por segundo. A engine-auth solo se le pregunta al renovar un token. Con
+más de unas 2.000 personas por réplica la ronda tarda más que el intervalo, y la siguiente espera a que acabe.
+
 Una [sesión por cookie](./04-usuarios-y-sesiones.md) sigue aunque su token cambie. Quien entró con un token de acceso de
 engine-auth, que no tiene sesión en Zenith, sale cuando caduca; el SDK manda el nuevo cuando se lo das, y tu cliente puede hacerlo
 con `{type: "session", sessionToken}`.

@@ -1789,7 +1789,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].type`, `results[].status`, `results[].customer`, `results[].supplier`, `results[].number`, `results[].series`, `results[].seq`, `results[].account`, `results[].vendor`, `results[].warehouse`, `results[].currency`, `results[].notes`, `results[].items`, `results[].subtotal`, `results[].tax`, `results[].total`, `results[].expectedAt`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1813,6 +1813,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 | `customerId`        | `string \| null`             | No        |
 | `accountId`         | `string \| null`             | No        |
 | `vendorId`          | `string \| null`             | No        |
+| `warehouseId`       | `string \| null`             | No        |
 | `currency`          | `string`                     | No        |
 | `notes`             | `string \| null`             | No        |
 | `expectedAt`        | `string \| null (date-time)` | No        |
@@ -1827,7 +1828,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1854,7 +1855,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1884,6 +1885,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 | `customerId`        | `string \| null`             | No        |
 | `accountId`         | `string \| null`             | No        |
 | `vendorId`          | `string \| null`             | No        |
+| `warehouseId`       | `string \| null`             | No        |
 | `currency`          | `string`                     | No        |
 | `notes`             | `string \| null`             | No        |
 | `expectedAt`        | `string \| null (date-time)` | No        |
@@ -1897,7 +1899,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1928,7 +1930,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1959,7 +1961,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `type`, `status`, `customer`, `supplier`, `number`, `series`, `seq`, `account`, `vendor`, `warehouse`, `currency`, `notes`, `items`, `subtotal`, `tax`, `total`, `expectedAt`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -1980,7 +1982,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].sku`, `results[].name`, `results[].description`, `results[].salePrice`, `results[].costPrice`, `results[].stockQty`, `results[].minStockQty`, `results[].category`, `results[].barcode`, `results[].unit`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].sku`, `results[].name`, `results[].description`, `results[].salePrice`, `results[].costPrice`, `results[].stockQty`, `results[].stockElsewhere`, `results[].lastMovement`, `results[].minStockQty`, `results[].category`, `results[].barcode`, `results[].unit`, `results[].createdAt`, `results[].updatedAt`, `results[].ACL`, `count`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2016,7 +2018,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `201`: creado. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- `201`: creado. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `stockElsewhere`, `lastMovement`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2043,7 +2045,7 @@ Con el permiso erp:read (RBAC). Ejecuta la pieza erp y deja un registro en ERP_A
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`, `names`.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `stockElsewhere`, `lastMovement`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`, `names`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2084,7 +2086,7 @@ No admite otros campos.
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `stockElsewhere`, `lastMovement`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -2143,7 +2145,7 @@ Con el permiso erp:manage (RBAC). Ejecuta la pieza erp y deja un registro en ERP
 
 **Respuestas**
 
-- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
+- `200`: correcto. Campos: `objectId`, `sku`, `name`, `description`, `salePrice`, `costPrice`, `stockQty`, `stockElsewhere`, `lastMovement`, `minStockQty`, `category`, `barcode`, `unit`, `createdAt`, `updatedAt`, `ACL`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

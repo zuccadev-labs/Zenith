@@ -848,6 +848,20 @@ export async function createZenithApp(
         (e as Error).message,
       )
     );
+    // Every request with a session finds it by the hash of its token; signing out everywhere, by its user.
+    const sessions = appDb.collection("_Session");
+    await Promise.all([
+      sessions.createIndex({ tokenHash: 1 }),
+      sessions.createIndex({ sub: 1 }),
+      ...["cookieHash", "cookiePrevHash", "parentSession"].map((field) =>
+        sessions.createIndex({ [field]: 1 }, { sparse: true })
+      ),
+    ]).catch((e: unknown) =>
+      console.warn(
+        "[ZenithBoot] _Session has no indexes; every request with a session will be slow:",
+        (e as Error).message,
+      )
+    );
 
     // ScyllaDB only when this app uses it (database or auth/time-series store): an unconfigured
     // Scylla used to block every boot.

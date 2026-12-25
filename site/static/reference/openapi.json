@@ -15745,6 +15745,13 @@
                             ],
                             "description": "Un puntero a Supplier"
                           },
+                          "warehouse": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Warehouse"
+                          },
                           "currency": {
                             "type": [
                               "string",
@@ -15931,6 +15938,13 @@
                     ],
                     "maxLength": 64
                   },
+                  "warehouseId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 64
+                  },
                   "currency": {
                     "type": "string",
                     "maxLength": 8
@@ -16068,6 +16082,13 @@
                         "null"
                       ],
                       "description": "Un puntero a Supplier"
+                    },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
                     },
                     "currency": {
                       "type": [
@@ -16293,6 +16314,13 @@
                       ],
                       "description": "Un puntero a Supplier"
                     },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
+                    },
                     "currency": {
                       "type": [
                         "string",
@@ -16479,6 +16507,13 @@
                     ],
                     "maxLength": 64
                   },
+                  "warehouseId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 64
+                  },
                   "currency": {
                     "type": "string",
                     "maxLength": 8
@@ -16606,6 +16641,13 @@
                         "null"
                       ],
                       "description": "Un puntero a Supplier"
+                    },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
                     },
                     "currency": {
                       "type": [
@@ -16830,6 +16872,13 @@
                         "null"
                       ],
                       "description": "Un puntero a Supplier"
+                    },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
                     },
                     "currency": {
                       "type": [
@@ -17079,6 +17128,13 @@
                       ],
                       "description": "Un puntero a Supplier"
                     },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
+                    },
                     "currency": {
                       "type": [
                         "string",
@@ -17272,6 +17328,18 @@
                           "stockQty": {
                             "type": [
                               "number",
+                              "null"
+                            ]
+                          },
+                          "stockElsewhere": {
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "lastMovement": {
+                            "type": [
+                              "string",
                               "null"
                             ]
                           },
@@ -17533,6 +17601,18 @@
                         "null"
                       ]
                     },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "minStockQty": {
                       "type": [
                         "number",
@@ -17712,6 +17792,18 @@
                     "stockQty": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -17962,6 +18054,18 @@
                     "stockQty": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -18275,6 +18379,18 @@
                     "stockQty": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -79556,6 +79672,228 @@
         ]
       }
     },
+    "/zen/erp/inventory/movements": {
+      "get": {
+        "operationId": "get_zen_erp_inventory_movements",
+        "summary": "Movimientos del stock",
+        "description": "Cada entrada, salida, ajuste y traspaso, el más reciente primero: qué, cuánto, de dónde a dónde, quién (sin user, la master key), cuándo y por qué.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "product": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Product"
+                          },
+                          "productName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "qty": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "change": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "from": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Warehouse"
+                          },
+                          "to": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Warehouse"
+                          },
+                          "order": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a ErpOrder"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "user": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a _User"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ACL": {
+                            "type": "object"
+                          }
+                        },
+                        "additionalProperties": true,
+                        "required": [
+                          "objectId"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
     "/zen/erp/inventory/{productId}/stock": {
       "get": {
         "operationId": "get_zen_erp_inventory_By_productId_stock",
@@ -79603,47 +79941,37 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "objectId": {
-                            "type": "string"
-                          },
                           "product": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
+                            "type": "object",
                             "description": "Un puntero a Product"
                           },
                           "warehouse": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
+                            "type": "object",
                             "description": "Un puntero a Warehouse"
                           },
-                          "quantity": {
+                          "warehouseName": {
                             "type": [
-                              "number",
+                              "string",
                               "null"
                             ]
                           },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time"
+                          "status": {
+                            "type": "string"
                           },
-                          "updatedAt": {
-                            "type": "string",
-                            "format": "date-time"
+                          "isDefault": {
+                            "type": "boolean"
                           },
-                          "ACL": {
-                            "type": "object"
+                          "quantity": {
+                            "type": "number"
                           }
                         },
-                        "additionalProperties": true,
                         "required": [
-                          "objectId"
+                          "product",
+                          "warehouse",
+                          "quantity"
                         ]
                       },
-                      "description": "Lo que hay en cada almacén"
+                      "description": "Lo que hay en cada almacén, el principal primero; vacía sin almacenes"
                     }
                   },
                   "required": [
@@ -80917,6 +81245,13 @@
                             ],
                             "description": "Un puntero a Supplier"
                           },
+                          "warehouse": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a Warehouse"
+                          },
                           "currency": {
                             "type": [
                               "string",
@@ -81086,6 +81421,10 @@
                   },
                   "items": {
                     "type": "array"
+                  },
+                  "warehouse": {
+                    "type": "object",
+                    "description": "Un puntero a Warehouse: de dónde sale o a cuál entra"
                   }
                 }
               }
@@ -81160,6 +81499,13 @@
                         "null"
                       ],
                       "description": "Un puntero a Supplier"
+                    },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
                     },
                     "currency": {
                       "type": [
@@ -81380,6 +81726,13 @@
                       ],
                       "description": "Un puntero a Supplier"
                     },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
+                    },
                     "currency": {
                       "type": [
                         "string",
@@ -81568,6 +81921,10 @@
                     "type": "object",
                     "description": "Un puntero a Supplier"
                   },
+                  "warehouse": {
+                    "type": "object",
+                    "description": "Un puntero a Warehouse"
+                  },
                   "currency": {
                     "type": "string"
                   },
@@ -81664,6 +82021,13 @@
                         "null"
                       ],
                       "description": "Un puntero a Supplier"
+                    },
+                    "warehouse": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a Warehouse"
                     },
                     "currency": {
                       "type": [
@@ -81801,7 +82165,7 @@
       "post": {
         "operationId": "post_zen_erp_orders_By_orderId_fulfill",
         "summary": "Completa un pedido",
-        "description": "Una venta deduce inventario; una compra lo suma. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
+        "description": "Una venta deduce inventario; una compra lo suma, en el almacén del pedido (warehouse) o, sin él, en el principal. Valida stock suficiente ANTES de modificar (integridad transaccional). Requiere estado 'approved'.",
         "tags": [
           "ERP"
         ],
@@ -81962,6 +82326,18 @@
                           "stockQty": {
                             "type": [
                               "number",
+                              "null"
+                            ]
+                          },
+                          "stockElsewhere": {
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "lastMovement": {
+                            "type": [
+                              "string",
                               "null"
                             ]
                           },
@@ -82168,6 +82544,18 @@
                         "null"
                       ]
                     },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "minStockQty": {
                       "type": [
                         "number",
@@ -82342,6 +82730,18 @@
                     "stockQty": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -82561,6 +82961,18 @@
                         "null"
                       ]
                     },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "minStockQty": {
                       "type": [
                         "number",
@@ -82692,6 +83104,1244 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/erp/products/{objectId}/stock": {
+      "post": {
+        "operationId": "post_zen_erp_products_By_objectId_stock",
+        "summary": "Ajusta el stock de un producto a mano",
+        "description": "Suma o quita unidades (un recuento, una pérdida, una devolución) en un almacén; sin warehouseId, en el principal. Nunca deja menos de cero: responde 409. Queda como movimiento, con su motivo.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "change": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "warehouseId": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "change",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "sku": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "salePrice": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "costPrice": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "stockQty": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "stockElsewhere": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "lastMovement": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "minStockQty": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "barcode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/erp/products/{objectId}/transfer": {
+      "post": {
+        "operationId": "post_zen_erp_products_By_objectId_transfer",
+        "summary": "Pasa unidades de un almacén a otro",
+        "description": "En una sola escritura: o pasan todas o ninguna, y el total no cambia. Si no hay bastantes responde 409. El de destino tiene que estar activo.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fromWarehouseId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "toWarehouseId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "qty": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000000000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "fromWarehouseId",
+                  "toWarehouseId",
+                  "qty",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "productId": {
+                      "type": "string"
+                    },
+                    "stockQty": {
+                      "type": "number",
+                      "description": "El total, que no cambia"
+                    },
+                    "warehouses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "product": {
+                            "type": "object",
+                            "description": "Un puntero a Product"
+                          },
+                          "warehouse": {
+                            "type": "object",
+                            "description": "Un puntero a Warehouse"
+                          },
+                          "warehouseName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "isDefault": {
+                            "type": "boolean"
+                          },
+                          "quantity": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "product",
+                          "warehouse",
+                          "quantity"
+                        ]
+                      },
+                      "description": "Lo que hay en cada almacén, el principal primero; vacía sin almacenes"
+                    }
+                  },
+                  "required": [
+                    "productId",
+                    "stockQty"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/erp/warehouses": {
+      "get": {
+        "operationId": "get_zen_erp_warehouses",
+        "summary": "Lista los almacenes",
+        "description": "Vacía mientras no crees el primero.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "code": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "address": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "manager": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Un puntero a _User"
+                          },
+                          "status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "isDefault": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ACL": {
+                            "type": "object"
+                          }
+                        },
+                        "additionalProperties": true,
+                        "required": [
+                          "objectId"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_zen_erp_warehouses",
+        "summary": "Crea un almacén",
+        "description": "Con el primero nace también el principal (objectId main), que se queda con todo el stock que ya había.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "inactive"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "manager": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a _User"
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "isDefault": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/erp/warehouses/{objectId}": {
+      "get": {
+        "operationId": "get_zen_erp_warehouses_By_objectId",
+        "summary": "Lee un almacén",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "manager": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a _User"
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "isDefault": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_zen_erp_warehouses_By_objectId",
+        "summary": "Cambia un almacén",
+        "description": "Uno inactive no recibe unidades ni vende las que tiene; se vacía con traspasos. El principal siempre está activo.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "inactive"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "manager": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Un puntero a _User"
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "isDefault": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "ACL": {
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "objectId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - parámetros inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - falta API key, JWT o session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - ACL/CLP denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - el recurso no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests - rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZenithError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "masterKey": []
+          }
+        ]
+      }
+    },
+    "/zen/erp/warehouses/{objectId}/stock": {
+      "get": {
+        "operationId": "get_zen_erp_warehouses_By_objectId_stock",
+        "summary": "Lo que hay en un almacén",
+        "description": "Los productos con unidades en él. Acepta where, order, limit, skip y count, sobre los campos del producto. Necesita MongoDB.",
+        "tags": [
+          "ERP",
+          "Inventory"
+        ],
+        "parameters": [
+          {
+            "name": "objectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "xWMyZ4YYGX"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "productId": {
+                            "type": "string"
+                          },
+                          "sku": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "description": "En este almacén"
+                          },
+                          "total": {
+                            "type": "number",
+                            "description": "En todos"
+                          }
+                        },
+                        "required": [
+                          "productId",
+                          "quantity",
+                          "total"
+                        ]
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Con count=1"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request - parámetros inválidos",

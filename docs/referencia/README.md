@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 606 rutas con todas las piezas: 344 se montan con las piezas por defecto y 262 son de piezas opcionales, marcadas en su página.
+Documenta 614 rutas con todas las piezas: 352 se montan con las piezas por defecto y 262 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 222 son master, 298 son de usuario y 86 son públicas.
+De ellas, 230 son master, 298 son de usuario y 86 son públicas.
 
 ## Errores
 
@@ -69,7 +69,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [Ejecución de scripts](./25-ejecucion-de-scripts.md)       | 2     | Ejecutar un script en un sandbox y ver las ejecuciones activas.                                                    |
 | [Shell](./26-shell.md)                                     | 2     | Ejecutar comandos de una lista permitida y consultar el historial.                                                 |
 | [CRM](./27-crm.md)                                         | 28    | Contactos, leads, deals y el resumen del pipeline.                                                                 |
-| [ERP](./28-erp.md)                                         | 17    | Productos, stock, pedidos, facturas y empleados.                                                                   |
+| [ERP](./28-erp.md)                                         | 25    | Productos, stock, pedidos, facturas y empleados.                                                                   |
 | [Colaboración](./29-colaboracion.md)                       | 15    | Notas, tareas, comentarios y adjuntos vinculados a cualquier registro.                                             |
 | [Workspaces](./30-workspaces.md)                           | 6     | Miembros e invitaciones de un workspace.                                                                           |
 | [Vistas](./31-vistas.md)                                   | 5     | Vistas guardadas con sus filtros, su orden y sus campos.                                                           |

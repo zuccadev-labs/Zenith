@@ -196,11 +196,11 @@ Deno.test("Zen.Crypto.claimDelivery: scoped to the request's app, micro-app and 
 Deno.test("withinTolerance: signed timestamps in seconds, milliseconds or ISO", () => {
   const now = Date.now();
   assert(withinTolerance(Math.floor(now / 1000)));
-  assert(withinTolerance(String(Math.floor(now / 1000) - 299)));
+  assert(withinTolerance(String(Math.floor(now / 1000) - 299), 300, now));
   assert(withinTolerance(now - 1000));
   assert(withinTolerance(new Date(now).toISOString()));
-  assertEquals(withinTolerance(Math.floor(now / 1000) - 301), false);
-  assertEquals(withinTolerance(Math.floor(now / 1000) + 301), false);
+  assertEquals(withinTolerance(Math.floor(now / 1000) - 301, 300, now), false);
+  assertEquals(withinTolerance(Math.floor(now / 1000) + 301, 300, now), false);
   assertEquals(withinTolerance("yesterday"), false);
   assertEquals(withinTolerance(null), false);
   assertEquals(Zen.Crypto.withinTolerance(Math.floor(now / 1000) - 50, 30), false);
