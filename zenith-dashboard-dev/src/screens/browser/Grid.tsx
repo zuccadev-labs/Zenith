@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { type MouseEvent, useCallback, useMemo, useState } from "react";
+import { type MouseEvent, type SyntheticEvent, useCallback, useMemo, useState } from "react";
 import {
   Button,
   ContextMenu,
@@ -23,12 +23,15 @@ import {
   type Column,
   columnsAtom,
   dialogAtom,
+  inspectedAtom,
+  scriptsAtom,
   rowsAtom,
   schemaAtom,
   selectionAtom,
   viewAtom,
   zenithAtom,
 } from "../../state";
+import { zen } from "../../i18n/zenith";
 import { useSetView, useSlug } from "../../ui/navigation";
 import { useNarrow } from "../../ui/use-narrow";
 import { cell, type CellContext, isInline, typeLabel } from "./Cell";
@@ -56,6 +59,8 @@ export function Grid() {
   const schema = useAtomValue(schemaAtom)!;
   const zenith = useAtomValue(zenithAtom)!;
   const canWrite = useAtomValue(canWriteAtom);
+  const z = zen.useText();
+  const scripts = useAtomValue(scriptsAtom);
   const app = useAtomValue(appAtom)!;
   const rows = useAtomValue(rowsAtom);
   const patchRow = useSetAtom(rowsAtom);
@@ -155,6 +160,11 @@ export function Grid() {
     setTarget(row ? { row, name: name && fields[name] ? name : undefined } : null);
   };
 
+  const inspect = (e: SyntheticEvent) => {
+    const id = (e.target as Element).closest("tr")?.getAttribute("data-row-key");
+    if (id) store.set(inspectedAtom, (now) => (now?.objectId === id && now.className === className ? now : { className, objectId: id }));
+  };
+
   /** zuix's grid opens a cell's editor with the keyboard only: a double click presses F2 on it. */
   const editCell = (e: MouseEvent) => {
     const td = (e.target as Element).closest<HTMLElement>("td[data-editable]");
@@ -220,6 +230,19 @@ export function Grid() {
         onSelect: () => open({ kind: "sessions", userId: row.objectId, name: String(row.username ?? row.objectId) }),
       });
     }
+    if (scripts.length) {
+      items.push(
+        { type: "separator" },
+        { type: "label", label: z("scripts") },
+        ...scripts.map((script): MenuEntry => ({
+          id: `script:${script.title}`,
+          label: script.title,
+          icon: "bolt",
+          onSelect: () => open({ kind: "script", script, className, ids: [row.objectId] }),
+        })),
+        { type: "separator" },
+      );
+    }
     if (canWrite) {
       items.push(
         { id: "clone", label: t("cloneRow"), icon: "document-duplicate", onSelect: () => open({ kind: "object", className, mode: "clone", row }) },
@@ -244,6 +267,8 @@ export function Grid() {
         className="browser__grid"
         onContextMenuCapture={aim}
         onDoubleClick={editCell}
+        onFocusCapture={inspect}
+        onClickCapture={inspect}
         data-busy={rows.status === "loading" ? "" : undefined}
       >
         <DataTable

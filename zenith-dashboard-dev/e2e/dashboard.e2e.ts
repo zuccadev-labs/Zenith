@@ -693,6 +693,80 @@ describe("Zenith's own sections", () => {
   });
 });
 
+describe("views, scripts and the assistant", () => {
+  const go = async (path: string) => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+  };
+
+  it("counts a class by a field, and keeps the view in this browser", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Suppliers per country");
+    const choose = async (label: string, option: string) => {
+      await dialog().getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await choose("Class", "Supplier");
+    await choose("For each", "country");
+    await dialog().getByRole("button", { name: "Save" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "PT" });
+    await row.getByText("1", { exact: true }).waitFor();
+    await shot("view-table");
+    await page.getByRole("button", { name: "Edit" }).click();
+    await dialog().getByText("Bars", { exact: true }).click();
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByRole("figure").first().waitFor();
+    // The bars grow into place.
+    await page.waitForTimeout(1200);
+    await shot("view-bars");
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Suppliers per country" }).waitFor();
+  });
+
+  it("does not draw what belongs to Zenith", async () => {
+    await go("views");
+    await page.getByRole("button", { name: "New view" }).click();
+    await dialog().getByLabel("Name").fill("Tokens");
+    await dialog().getByText("Aggregation pipeline", { exact: true }).click();
+    await dialog().getByLabel("Pipeline").fill('[{"$lookup": {"from": "_Session", "as": "s"}}]');
+    await dialog().getByRole("button", { name: "Save" }).click();
+    await page.getByText("Sessions can only be read as rows").waitFor();
+    problems = problems.filter((p) => !/403/.test(p));
+  });
+
+  it("runs a script on a row, and shows what Cloud Code says about it without unsafe links", async () => {
+    await go("browser/Product?order=createdAt");
+    await cell(0, "name").click();
+    await page.getByRole("button", { name: "Information" }).click();
+    const info = page.getByRole("complementary", { name: "Information" });
+    await info.getByRole("heading", { name: "Product card" }).waitFor();
+    await info.getByText("no link").waitFor();
+    expect(await info.getByRole("link").count()).toBe(0);
+    await shot("info-panel");
+    await cell(0, "name").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Restock" }).click();
+    await dialog().getByRole("button", { name: "Run" }).click();
+    await dialog().getByText('"restocked": "Desk lamp 100"').waitFor();
+  });
+
+  it.runIf(inject("withAssistant"))("asks the model with the names of the classes, and none of their rows", async () => {
+    await go("assistant");
+    await page.getByLabel("Your question").fill("How do I list suppliers?");
+    await page.getByRole("button", { name: "Ask" }).click();
+    const said = page.locator(".talk__text").last();
+    await said.getByText("I was told").waitFor();
+    const told = await said.innerText();
+    expect(told).toContain("Supplier(");
+    expect(told).toContain("Product(");
+    expect(told).toContain("How do I list suppliers?");
+    for (const secret of ["Aceros del Norte", "Desk lamp", "welcome", masterKey]) expect(told).not.toContain(secret);
+    await shot("assistant");
+  });
+});
+
 describe.each([
   [1440, 900, "light"],
   [1440, 900, "dark"],
@@ -721,7 +795,7 @@ describe.each([
     await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).waitFor();
     await fits();
     await shot(name("object"));
-    for (const path of ["cloud/schedules", "logs", "config", "console", "security", "health", "pieces", "keys", "automation", "engine/migrations", "customers"]) {
+    for (const path of ["cloud/schedules", "logs", "config", "console", "security", "health", "pieces", "keys", "automation", "engine/migrations", "customers", "views"]) {
       await page.goto(`${url}/apps/Shop/${path}`);
       await page.getByRole("heading", { level: 1 }).waitFor();
       await page.waitForTimeout(600);

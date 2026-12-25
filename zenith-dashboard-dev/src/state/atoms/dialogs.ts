@@ -1,6 +1,8 @@
 import { atom } from "jotai";
 import type { ParseObject } from "@core/parse/types";
 import type { ApiKey, Endpoint, License, Rule, Tenant } from "./zenith";
+import type { Script } from "./scripts";
+import type { SavedView } from "./views";
 import type { Audience, ConfigParam, Hook, Schedule } from "./tools";
 
 /** The dialog on screen. Only one at a time, and whatever opens it says what it is about. */
@@ -47,6 +49,9 @@ export type Dialog =
   | { kind: "tenant" }
   | { kind: "members"; tenant: Tenant }
   | { kind: "deleteTenant"; tenant: Tenant }
-  | { kind: "license"; license?: License };
+  | { kind: "license"; license?: License }
+  | { kind: "script"; script: Script; className: string; ids: readonly string[] }
+  /** `view` is where the form starts; with `saved`, it replaces the one of that name. */
+  | { kind: "view"; view?: Partial<SavedView>; saved?: string };
 
 export const dialogAtom = atom<Dialog | null>(null);
