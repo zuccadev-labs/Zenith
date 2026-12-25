@@ -773,7 +773,15 @@ ol.plain-list {
   overflow-wrap: anywhere;
 }
 .log-line {
-  display: block;
-  min-inline-size: 18rem;
   white-space: pre-wrap;
+}
+.log-entry {
+  display: grid;
+  gap: var(--z-space-1);
+}
+.log-entry__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--z-space-2);
 }

@@ -65,12 +65,19 @@ export default function LogPage() {
             />
           }
           columns={[
-            { key: "when", header: t("when"), pinned: "start", render: (l) => <time className="figure" dateTime={l.timestamp}>{moment.format(new Date(l.timestamp))}</time> },
-            { key: "level", header: t("status"), render: (l) => <Badge tone={TONES[l.level]}>{t(`t_${l.level}`)}</Badge> },
             {
+              // One column: on a phone, what it says would be out of sight.
               key: "message",
               header: t("message"),
-              render: (l) => <span className="log-line" translate="no">{l.service ? `${l.service}: ` : ""}{l.message}</span>,
+              render: (l) => (
+                <span className="log-entry">
+                  <span className="log-entry__head">
+                    <Badge tone={TONES[l.level]}>{t(`t_${l.level}`)}</Badge>
+                    <time className="figure quiet" dateTime={l.timestamp}>{moment.format(new Date(l.timestamp))}</time>
+                  </span>
+                  <span className="log-line" translate="no">{l.service ? `${l.service}: ` : ""}{l.message}</span>
+                </span>
+              ),
             },
           ]}
         />
