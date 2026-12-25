@@ -58,7 +58,7 @@ const WRITES = new Set(["insert", "update", "updateIf", "increment", "delete"]);
 /** How long a repeat is recognised: far longer than a cell keeps trying. */
 const ONCE_SECONDS = 600;
 
-const STATUS: Record<string, number> = {
+export const CELL_STATUS: Record<string, number> = {
   not_found: 404,
   bad_id: 400,
   bad_request: 400,
@@ -72,7 +72,7 @@ const STATUS: Record<string, number> = {
 };
 
 /** The HTTP status of a failure of the cells runtime. */
-export const cellStatus = (code: unknown): number => STATUS[String(code)] ?? 500;
+export const cellStatus = (code: unknown): number => CELL_STATUS[String(code)] ?? 500;
 
 /** An error of an operation, as the cell gets it in both runtimes. */
 export function opError(e: unknown): Required<CellErrorInfo> {

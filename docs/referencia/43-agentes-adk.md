@@ -28,7 +28,7 @@ Agentes de IA disponibles, sus ejecuciones y sus sesiones de conversación.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `agents`, `agents[].id`, `agents[].name`, `agents[].description`, `agents[].systemPrompt`, `agents[].model`, `agents[].provider`, `agents[].temperature`, `agents[].maxTokens`, `agents[].timeoutMs`, `agents[].maxRunTokens`, `agents[].isBuiltin`, `agents[].userAccess`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -55,7 +55,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `id`, `name`, `description`, `systemPrompt`, `model`, `provider`, `temperature`, `maxTokens`, `timeoutMs`, `maxRunTokens`, `isBuiltin`, `userAccess`, `tools`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -89,7 +89,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `agentId`, `sessionId`, `finalAnswer`, `iterations`, `iterations[].thought`, `iterations[].action`, `iterations[].action.tool`, `iterations[].action.input`, `iterations[].observation`, `durationMs`, `turn`, `backend`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -120,7 +120,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `objectId`, `agentId`, `createdAt`, `updatedAt`, `ACL`, `messages`, `messages[].role`, `messages[].content`, `messages[].timestamp`, `userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -144,7 +144,7 @@ curl -X POST "http://localhost:1409/zen/agents/<agentId>/sessions" \
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `sessionId`, `agentId`, `history`, `history[].role`, `history[].content`, `history[].timestamp`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -176,7 +176,7 @@ Uno a la vez por sesión, con su historial.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `agentId`, `sessionId`, `finalAnswer`, `iterations`, `iterations[].thought`, `iterations[].action`, `iterations[].action.tool`, `iterations[].action.input`, `iterations[].observation`, `durationMs`, `turn`, `backend`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

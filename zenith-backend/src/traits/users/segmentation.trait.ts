@@ -2,6 +2,7 @@
 /**
  * GDPR/LGPD-compliant user segmentation: dynamic segments based on rules, consent-aware exports, data subject access request (DSAR) fulfillment, right-to-be-forgotten.
  */
+import { describeAnswers, listOf, mapOf, object } from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
 import { scan } from "../../core/outbox.ts";
@@ -385,6 +386,31 @@ export const SegmentationTrait = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(segmentation_routes, {
+      "POST /segments": {
+        201: object({
+          name: "string!",
+          rules: listOf(object({ field: "string!", op: "string!", value: "any" })),
+          description: "string!",
+          refreshInterval: "integer! Segundos que vale una evaluación",
+          createdAt: "date!",
+        }, { required: ["rules"] }),
+      },
+      "GET /segments/:name/evaluate": object({
+        name: "string!",
+        count: "integer!",
+        userIds: "string[]!",
+      }),
+      "GET /gdpr/export/:userId": object({
+        user: "object! Su _User, sin credenciales",
+        relatedObjects: mapOf(
+          listOf({ type: "object" }),
+          "Sus objetos, por clase",
+        ),
+      }, { required: ["relatedObjects"] }),
+      "DELETE /gdpr/user/:userId": object({ deletedFrom: "string[]! Las clases con algo suyo" }),
+    });
 
     return {
       "segmentation-routes": segmentation_routes,

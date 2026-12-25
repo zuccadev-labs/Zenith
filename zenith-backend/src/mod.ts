@@ -127,6 +127,7 @@ import { type ChannelHub, PRESENCE_LEASE_MS } from "./traits/realtime/channels.t
 import { mongoPresence } from "./traits/realtime/channel-presence.ts";
 import { connectCache } from "./traits/cache/cache.trait.ts";
 import type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+import type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
 import type { EventsConfig } from "./traits/events/events.trait.ts";
 import { createStripeAdapter, resolveStripeConfig } from "./adapters/billing/stripe.adapter.ts";
 import { parseMeterEvents } from "./traits/billing/metering.ts";
@@ -304,6 +305,8 @@ export type {
   CloudHttpResponse,
   CloudLiveQueryEventRequest,
   CloudMediaPublishRequest,
+  CloudMediaWatchHandler,
+  CloudMediaWatchRequest,
   CloudStreamEventRequest,
   CloudValidator,
   ZenCloudRequest,
@@ -459,6 +462,21 @@ export type {
   SmsProvider,
   TwilioConfig,
 } from "./traits/sms/providers.ts";
+export { MediaSfuTrait } from "./traits/media/sfu.trait.ts";
+export type {
+  MediaApi,
+  MediaParticipant,
+  MediaRoomRef,
+  SfuConfig,
+} from "./traits/media/sfu.trait.ts";
+export { SfuError } from "./traits/media/sfu-providers.ts";
+export type {
+  LiveKitEndpoint,
+  SfuEvent,
+  SfuGrant,
+  SfuKind,
+  SfuProvider,
+} from "./traits/media/sfu-providers.ts";
 export { CacheTrait } from "./traits/cache/cache.trait.ts";
 export { PushTrait } from "./traits/push/push.trait.ts";
 export { JobQueueTrait } from "./traits/queue/job.queue.trait.ts";
@@ -472,6 +490,7 @@ export type {
 export type { GrpcConfig };
 export type { EventsConfig } from "./traits/events/events.trait.ts";
 export type { TimeSeriesConfig } from "./traits/timeseries/timeseries.trait.ts";
+export type { NotificationsConfig } from "./traits/notifications/notifications.trait.ts";
 export type {
   IoTAlert,
   IoTAlertRule,
@@ -1219,6 +1238,16 @@ export async function createZenithApp(
       policy: webhookOutboundPolicy(isProductionMode()),
     });
 
+    // The media server (features.mediaSfu): a bad address or a missing secret stops the boot here.
+    await (engine as unknown as Record<
+      string,
+      { configure?: (c: unknown, d: unknown) => Promise<void> }
+    >)["media-sfu"]?.configure?.(config.sfu, {
+      appId: config.appId,
+      production: isProductionMode(),
+      policy: webhookOutboundPolicy(isProductionMode()),
+    });
+
     const s3Uri = (config as unknown as Record<string, unknown>).mediaStorageURI as string ||
       "http://localhost:8614";
     // RustFS credentials. Without them, development keeps the local lab's admin/admin; production never
@@ -1354,6 +1383,9 @@ export async function createZenithApp(
       | { configure?: (c: TimeSeriesConfig, d: { mongo: typeof appDb }) => Promise<void> }
       | undefined;
     await timeseries?.configure?.(config.timeseries ?? {}, { mongo: appDb });
+    (engineCaps["notifications"] as
+      | { configure?: (c: NotificationsConfig) => void }
+      | undefined)?.configure?.(config.notifications ?? {});
     (engineCaps["vectordb"] as
       | { configure?: (o: unknown, app: { appId: string }) => void }
       | undefined)?.configure?.(config.vectordb, { appId: config.appId });

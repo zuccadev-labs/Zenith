@@ -46,7 +46,7 @@ Un paso de la migración: marca el campo sensible y cifra una página de valores
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `done`, `next`, `read`, `written`, `waitMs`, `left`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -71,7 +71,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `total`, `rewrapped`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -100,7 +100,7 @@ Los valores nuevos se cifran con ella; los viejos pasan con /field-encryption/re
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `kid`, `tenant`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -133,7 +133,7 @@ Irreversible: borra cada generación de `_TenantKey` del tenant, deja una lápid
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `tenant`, `tenantId`, `deleted`, `already`, `keyring`, `keyringKid`, `keyringImmediate`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -166,7 +166,7 @@ Una página por llamada; se repite hasta `done`.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `done`, `next`, `read`, `written`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -191,7 +191,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `liveQueryOnSensitive`, `source`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -220,7 +220,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `liveQueryOnSensitive`, `source`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -245,7 +245,7 @@ Clases con campos sensibles, campos en migración y claves de datos por tenant (
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `provider`, `keyring`, `classes`, `classes[].className`, `classes[].fields`, `classes[].fields[].name`, `classes[].fields[].searchable`, `classes[].fields[].encrypting`, `keys`, `keys[].kid`, `keys[].tenant`, `keys[].generation`, `keys[].alg`, `keys[].kek`, `keys[].createdAt`, `shredded`, `shredded[].tenant`, `shredded[].shreddedAt`, `settings`, `settings.liveQueryOnSensitive`, `settings.source`, `settings.updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

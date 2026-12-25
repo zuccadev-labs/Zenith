@@ -45,7 +45,7 @@ Documentación interactiva con Swagger UI.
 
 **Respuestas**
 
-- `200`: HTML Swagger UI.
+- `200`: HTML Swagger UI. `text/html`.
 
 ```bash
 curl "http://localhost:1409/swagger" \

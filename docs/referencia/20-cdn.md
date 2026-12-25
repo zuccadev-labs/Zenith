@@ -39,7 +39,9 @@ Solo archivos cuyo ACL deja leer a cualquiera; los demás responden 404. Admite 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. `*/*`.
+- `206`: una parte, la que pide `Range`. `*/*`.
+- `304`: no ha cambiado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -65,7 +67,8 @@ Solo archivos cuyo ACL deja leer a cualquiera; los demás responden 404. Admite 
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto.
+- `304`: no ha cambiado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -90,7 +93,7 @@ Cuerpo `{urls?, tags?}`. Responde 202 con los trabajos encolados; su resultado s
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `202`: aceptado. Campos: `jobs`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

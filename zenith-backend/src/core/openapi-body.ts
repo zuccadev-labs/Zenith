@@ -74,6 +74,13 @@ export const listOf = (items: OpenApiSchema, description?: string): OpenApiSchem
 export const free = (description: string, fields: Fields = {}): OpenApiSchema =>
   object(fields, { additionalProperties: true, description });
 
+/** An object whose keys are names or ids, and every value one of these. */
+export const mapOf = (value: OpenApiSchema, description: string): OpenApiSchema => ({
+  type: "object",
+  additionalProperties: value,
+  description,
+});
+
 const nullable = (s: OpenApiSchema, yes?: boolean): OpenApiSchema =>
   yes ? { ...s, type: [s.type as "string", "null"] } : s;
 
@@ -223,9 +230,13 @@ export const results = (item: OpenApiSchema, more: Fields = {}): OpenApiSchema =
 
 type Answer = OpenApiSchema | { content: Record<string, { schema: OpenApiSchema }> } | null;
 
+/** A date in Parse's form: `{"__type": "Date", "iso": …}`. */
+export const parseDate: OpenApiSchema = object({ __type: "string!", iso: "date!" });
+
 /**
  * What a route answers when it works: the schema of its 200, or each status with its own (`{ 201: thing }`); `null`
- * is an answer without content. Its errors are the engine's, the same in every route.
+ * is an answer without content. Its errors are the engine's, the same in every route; one whose body is the route's
+ * own (a readiness report with 503) is declared here with its status.
  */
 export type RouteAnswer = Answer | { [status: number]: Answer };
 
@@ -234,7 +245,16 @@ const ANSWER_NAMES: Record<string, string> = {
   "201": "Created",
   "202": "Accepted",
   "204": "No Content",
+  "206": "Partial Content",
+  "304": "Not Modified",
+  "403": "Forbidden",
+  "405": "Method Not Allowed",
+  "500": "Internal Server Error",
+  "503": "Service Unavailable",
 };
+
+/** The error of a route that never works: it is there to say why not. */
+export const refused: OpenApiSchema = { $ref: "#/components/schemas/ZenithError" };
 
 /** Gives each route its answers, by `"METHOD /path"`, as {@linkcode describeBodies} does with the bodies. */
 export function describeAnswers<R extends { method: string; path: string }>(

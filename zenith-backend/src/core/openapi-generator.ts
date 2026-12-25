@@ -249,6 +249,11 @@ const BUILTIN_SCHEMAS: Record<string, OpenApiSchema> = {
     properties: {
       code: { type: "integer", example: 101, description: "Parse error code" },
       error: { type: "string", example: "Invalid username/password." },
+      reason: {
+        type: "string",
+        description:
+          "Una palabra que no cambia, para traducir el error; la traen siempre los de /account",
+      },
     },
     required: ["code", "error"],
   },
@@ -677,8 +682,9 @@ function withZenithDefaults(
       ...meta,
       ...(requestBody ? { requestBody } : {}),
       responses: meta.responses ?? target?.responses ?? {
-        ...(answers ?? target?.answers ?? UNDESCRIBED),
         ...ERROR_RESPONSES,
+        // Last: a route may answer an error status with a body of its own.
+        ...(answers ?? target?.answers ?? UNDESCRIBED),
       },
       ...(params.size > 0 ? { parameters: [...params.values()] } : {}),
     },

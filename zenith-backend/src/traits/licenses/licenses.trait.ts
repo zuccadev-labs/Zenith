@@ -961,8 +961,10 @@ export const LicensesTrait = createTraitDescriptor({
 
     const limits = {
       type: "object" as const,
-      additionalProperties: { type: ["number" as const, "null" as const] },
-      description: "Cada límite con su número; null lo quita",
+      additionalProperties: {
+        type: ["number" as const, "string" as const, "boolean" as const, "null" as const],
+      },
+      description: "Cada límite con su número (null lo quita) y los ajustes propios de la app",
     };
     const when = {
       type: ["string" as const, "null" as const],

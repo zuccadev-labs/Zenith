@@ -26,8 +26,9 @@ Solo consultas.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- `200`: correcto. Campos: `data`, `errors`, `errors[].message`, `errors[].locations`, `errors[].path`, `errors[].extensions`, `extensions`.
+- `400`: correcto. Campos: `data`, `errors`, `errors[].message`, `errors[].locations`, `errors[].path`, `errors[].extensions`, `extensions`.
+- Errores: `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl "http://localhost:1409/graphql" \
@@ -53,8 +54,9 @@ Con los permisos de quien llama. Sin sesión solo acepta una mutación de alta o
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- `200`: correcto. Campos: `data`, `errors`, `errors[].message`, `errors[].locations`, `errors[].path`, `errors[].extensions`, `extensions`.
+- `400`: correcto. Campos: `data`, `errors`, `errors[].message`, `errors[].locations`, `errors[].path`, `errors[].extensions`, `extensions`.
+- Errores: `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/graphql" \

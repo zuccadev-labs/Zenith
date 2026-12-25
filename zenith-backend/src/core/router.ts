@@ -10,6 +10,7 @@
 import type { ZenithPrincipal, ZenithRequestContext } from "./types.ts";
 import { type RouteHandler, SIGN_UP_CLASS_PATH } from "./pipeline.ts";
 import { zenithContext } from "./context.ts";
+import { deviceOf } from "./device.ts";
 import { openTenantGrant } from "../security/secrets/tenant-transit.ts";
 import {
   classify,
@@ -558,6 +559,7 @@ export class ZenithRouter {
               appId: ctx.appId,
               // An inbound route dropped the caller's session: Cloud Code it reaches runs as nobody.
               auth: route.inbound ? undefined : ctx.auth,
+              device: deviceOf(req.headers.get("user-agent"), ctx.clientVersion),
               // The customer and principal after the gates, so Zen.Cloud.run keeps them. Never a master
               // principal: Cloud Code does not inherit the master key.
               ...(typeof enrichedCtx.tenantId === "string"

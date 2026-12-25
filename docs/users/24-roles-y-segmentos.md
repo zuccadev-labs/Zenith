@@ -120,7 +120,7 @@ les sirve `stable`. Está contado en [Catálogo y equipos](./21-catalogo-y-equip
 
 ## Lo que no he comprobado
 
-- Las lecturas de roles contra MongoDB y ScyllaDB reales: las pruebas usan bases en memoria que imitan cómo MongoDB
+- Las lecturas de roles contra un MongoDB real: las pruebas usan bases en memoria que imitan cómo MongoDB
   busca `users.objectId` dentro de una lista de punteros.
 - Un envío por rol a miles de usuarios: la consulta de instalaciones lleva todos sus ids en un `$in`.
 - El cliente de engine-auth que llama a `/users/me` con `Zen-Include: roles` tras el inicio de sesión: vive fuera de

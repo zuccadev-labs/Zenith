@@ -9,7 +9,7 @@ generado: zen generate docs
 # Referencia de la API
 
 Cada ruta que monta el motor, agrupada por etiqueta. Sale de la especificación OpenAPI con `zen generate docs`; no se edita a mano.
-Documenta 583 rutas con todas las piezas: 344 se montan con las piezas por defecto y 239 son de piezas opcionales, marcadas en su página.
+Documenta 592 rutas con todas las piezas: 344 se montan con las piezas por defecto y 248 son de piezas opcionales, marcadas en su página.
 
 ## Cómo se llama
 
@@ -23,7 +23,7 @@ Base URL: `http://localhost:1409`. Con `zen dev` las rutas cuelgan de la raíz; 
 | `X-Parse-Master-Key` (o `Zen-Master-Key`)                 | Rutas master. Solo se acepta desde localhost; fuera se rechaza       |
 | `Content-Type: application/json`                          | Peticiones con cuerpo JSON                                           |
 
-De ellas, 218 son master, 284 son de usuario y 81 son públicas.
+De ellas, 222 son master, 284 son de usuario y 86 son públicas.
 
 ## Errores
 
@@ -56,7 +56,7 @@ Un servidor en marcha sirve su propia especificación en `/openapi.json` y la mu
 | [GraphQL](./12-graphql.md)                                 | 2     | El esquema GraphQL de Parse Server con tus clases, y operaciones genéricas, con los permisos de quien llama.       |
 | [Búsqueda](./13-busqueda.md)                               | 4     | Búsqueda de texto entre clases y sugerencias, sobre lo que quien llama puede leer.                                 |
 | [Notificaciones](./14-notificaciones.md)                   | 6     | Notificaciones del usuario: listarlas, marcarlas como leídas y recibirlas por SSE.                                 |
-| [Salas de medios](./15-salas-de-medios.md)                 | 1     | Señalización de salas de medios por WebSocket.                                                                     |
+| [Salas de medios](./15-salas-de-medios.md)                 | 10    | Señalización de salas de medios por WebSocket.                                                                     |
 | [Especificación](./16-especificacion.md)                   | 2     | La especificación OpenAPI del servidor y su vista Swagger.                                                         |
 | [Salud, métricas y logs](./17-salud-metricas-y-logs.md)    | 7     | Sondas de salud y disponibilidad, versión, métricas de Prometheus y el log del motor.                              |
 | [Piezas en caliente](./18-piezas-en-caliente.md)           | 2     | Las piezas cargadas y su estado; encenderlas o apagarlas sin reiniciar.                                            |
@@ -129,6 +129,7 @@ Sus rutas no se montan con las piezas por defecto. Se encienden en `zen.config.t
 | `iot`             | 12    | [IoT](./52-iot.md)                                                       |
 | `licenses`        | 8     | [Licencias](./55-licencias.md)                                           |
 | `mcp`             | 5     | [MCP](./57-mcp.md)                                                       |
+| `mediaSfu`        | 9     | [Salas de medios](./15-salas-de-medios.md)                               |
 | `metering`        | 2     | [Consumo](./56-consumo.md)                                               |
 | `multiTenant`     | 20    | [Clientes](./54-clientes.md)                                             |
 | `push`            | 9     | [Push](./53-push.md)                                                     |

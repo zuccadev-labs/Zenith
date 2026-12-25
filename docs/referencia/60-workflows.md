@@ -49,7 +49,7 @@ La entrada del workflow.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `202`: aceptado. Campos: `executionId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -69,7 +69,7 @@ curl -X POST "http://localhost:1409/workflow-hooks/<path>" \
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].name`, `results[].description`, `results[].trigger`, `results[].trigger.type`, `results[].trigger.eventName`, `results[].trigger.schedule`, `results[].trigger.timezone`, `results[].trigger.path`, `results[].actions`, `results[].actions[].type`, `results[].actions[].config`, `results[].actions[].config.function`, `results[].actions[].config.params`, `results[].actions[].config.url`, `results[].actions[].config.method`, `results[].actions[].config.headers`, `results[].actions[].config.body`, `results[].actions[].config.payload`, `results[].actions[].config.className`, `results[].actions[].config.data`, `results[].actions[].when`, `results[].actions[].continueOnError`, `results[].enabled`, `results[].retry`, `results[].retry.maxAttempts`, `results[].url`, `results[].nextRunAt`, `results[].createdAt`, `results[].updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -123,7 +123,7 @@ Cuerpo: `{ name, trigger, actions, description?, enabled?, retry?: { maxAttempts
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `201`: creado. Campos: `defined`, `objectId`, `name`, `description`, `trigger`, `trigger.type`, `trigger.eventName`, `trigger.schedule`, `trigger.timezone`, `trigger.path`, `actions`, `actions[].type`, `actions[].config`, `actions[].config.function`, `actions[].config.params`, `actions[].config.url`, `actions[].config.method`, `actions[].config.headers`, `actions[].config.body`, `actions[].config.payload`, `actions[].config.className`, `actions[].config.data`, `actions[].when`, `actions[].continueOnError`, `enabled`, `retry`, `retry.maxAttempts`, `url`, `nextRunAt`, `createdAt`, `updatedAt`, `token`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -154,7 +154,7 @@ Con nextRunAt, si tiene horario.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `trigger`, `trigger.type`, `trigger.eventName`, `trigger.schedule`, `trigger.timezone`, `trigger.path`, `actions`, `actions[].type`, `actions[].config`, `actions[].config.function`, `actions[].config.params`, `actions[].config.url`, `actions[].config.method`, `actions[].config.headers`, `actions[].config.body`, `actions[].config.payload`, `actions[].config.className`, `actions[].config.data`, `actions[].when`, `actions[].continueOnError`, `enabled`, `retry`, `retry.maxAttempts`, `url`, `nextRunAt`, `createdAt`, `updatedAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -213,7 +213,7 @@ Solo los campos que llegan; enabled: false lo apaga. Las ejecuciones en curso si
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `name`, `description`, `trigger`, `trigger.type`, `trigger.eventName`, `trigger.schedule`, `trigger.timezone`, `trigger.path`, `actions`, `actions[].type`, `actions[].config`, `actions[].config.function`, `actions[].config.params`, `actions[].config.url`, `actions[].config.method`, `actions[].config.headers`, `actions[].config.body`, `actions[].config.payload`, `actions[].config.className`, `actions[].config.data`, `actions[].when`, `actions[].continueOnError`, `enabled`, `retry`, `retry.maxAttempts`, `url`, `nextRunAt`, `createdAt`, `updatedAt`, `token`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -244,7 +244,7 @@ Su historial se queda hasta que caduca.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Vacío.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -277,7 +277,7 @@ La entrada del workflow.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `workflow`, `trigger`, `trigger.type`, `trigger.event`, `trigger.scheduledFor`, `input`, `status`, `results`, `results[].action`, `results[].skipped`, `results[].result`, `results[].status`, `results[].id`, `results[].error`, `attempts`, `maxAttempts`, `error`, `nextAttemptAt`, `startedAt`, `completedAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -308,7 +308,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `results`, `results[].objectId`, `results[].workflow`, `results[].trigger`, `results[].trigger.type`, `results[].trigger.event`, `results[].trigger.scheduledFor`, `results[].input`, `results[].status`, `results[].results`, `results[].results[].action`, `results[].results[].skipped`, `results[].results[].result`, `results[].results[].status`, `results[].results[].id`, `results[].results[].error`, `results[].attempts`, `results[].maxAttempts`, `results[].error`, `results[].nextAttemptAt`, `results[].startedAt`, `results[].completedAt`, `results[].createdAt`, `count`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -338,7 +338,7 @@ Con el resultado de cada paso.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `workflow`, `trigger`, `trigger.type`, `trigger.event`, `trigger.scheduledFor`, `input`, `status`, `results`, `results[].action`, `results[].skipped`, `results[].result`, `results[].status`, `results[].id`, `results[].error`, `attempts`, `maxAttempts`, `error`, `nextAttemptAt`, `startedAt`, `completedAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -370,7 +370,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `objectId`, `workflow`, `trigger`, `trigger.type`, `trigger.event`, `trigger.scheduledFor`, `input`, `status`, `results`, `results[].action`, `results[].skipped`, `results[].result`, `results[].status`, `results[].id`, `results[].error`, `attempts`, `maxAttempts`, `error`, `nextAttemptAt`, `startedAt`, `completedAt`, `createdAt`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -401,7 +401,7 @@ No lee cuerpo.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `token`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

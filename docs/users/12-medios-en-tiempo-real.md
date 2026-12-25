@@ -6,7 +6,8 @@ tipo: guia
 # Medios en tiempo real
 
 Con la sala WebRTC del SDK de cliente, varios usuarios con sesión se ven y se oyen. Zenith solo los presenta por un
-WebSocket en `/media/:roomId`; el audio y el vídeo van directamente de un navegador a otro.
+WebSocket en `/media/:roomId`; el audio y el vídeo van directamente de un navegador a otro. Así caben 16 personas. Para
+más, conecta un servidor de medios tuyo: [llamadas de más de 16 personas](#llamadas-de-más-de-16-personas).
 
 ## Qué hay
 
@@ -14,6 +15,7 @@ WebSocket en `/media/:roomId`; el audio y el vídeo van directamente de un naveg
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | `mediaStream` (encendida por defecto)                    | La sala (`GET /media/:roomId`)                                                       | Usuarios con sesión                                    |
 | `e2eeMedia` (apagada por defecto; `features.e2ee_media`) | El directorio de claves públicas (`/e2ee/keys`) y las salas SFrame (`/sframe/rooms`) | Las claves, usuarios con sesión; SFrame, la master key |
+| `mediaSfu` (apagada por defecto)                         | Las mismas salas, con más gente, por un LiveKit tuyo o de cada cliente               | Usuarios con sesión                                    |
 | SDK de cliente                                           | `ZenithMediaRoom` y, en React, `useZenithMedia`                                      | Tu app                                                 |
 | Cloud Code                                               | `beforeWatch`, `beforePublish` y `onStreamEvent`                                     | Tu servidor                                            |
 
@@ -141,6 +143,148 @@ Zen.Cloud.beforePublish(async (request) => {
 
 Si lanza, esa señal no se reenvía y el emisor recibe `{type: "error", code: 355}`; su socket sigue abierto.
 
+## Llamadas de más de 16 personas
+
+En una malla cada persona envía su vídeo una vez por cada una de las demás, y con mucha gente ninguna conexión
+aguanta. Un servidor de medios (SFU) lo recibe una vez y lo reenvía. Zenith no trae uno: se conecta a un
+[LiveKit](https://docs.livekit.io) que instalas o contratas
+([por qué LiveKit](../investigations/adr/26-large-calls-livekit.md)).
+
+La app no cambia: `ZenithMediaRoom` y `useZenithMedia` entran igual y reciben los mismos avisos. Quién entra lo sigue
+decidiendo Zenith, y solo entonces firma un token de un minuto para esa sala y esa persona.
+
+### Conectar LiveKit
+
+Tres cosas en la configuración de LiveKit: tu clave, que las salas solo las abra Zenith, y a dónde manda sus avisos.
+
+```yaml title="livekit.yaml"
+port: 7880
+rtc: { tcp_port: 7881, port_range_start: 50000, port_range_end: 60000, use_external_ip: true }
+room:
+  auto_create: false # sin esto, un token ya usado podría volver a abrir una sala cerrada
+keys:
+  miclave: "<secreto de 32 caracteres o más>"
+webhook:
+  api_key: miclave
+  urls: ["https://zenith.example.com/sfu/webhook?appId=miapp"]
+```
+
+Y en Zenith, la dirección en la configuración y el secreto en el entorno, en `ZENITH_SFU_SECRET`:
+
+```ts
+createZenithApp({
+  // …
+  features: { mediaSfu: true },
+  sfu: {
+    server: {
+      type: "livekit",
+      url: "wss://livekit.example.com", // a donde van los navegadores
+      apiUrl: "https://livekit.example.com", // a donde llama Zenith; sin ella, la misma
+      apiKey: "miclave",
+    },
+    maxParticipants: 100, // por sala; de 2 a 1000
+    recheckSeconds: 10, // cada cuánto se vuelve a mirar quién puede seguir; de 5 a 60
+  },
+});
+```
+
+Una dirección mal escrita o un secreto que falta detienen el arranque. Si `apiUrl` es interna, ábrela con
+[`ZENITH_WEBHOOKS_ALLOW_HOSTS`](./05-seguridad.md); si no, Zenith se niega a llamarla. En producción `url` tiene que ser
+`wss:`.
+
+En la app, instala `livekit-client` e importa su entrada una vez. La librería solo se descarga al entrar en una de
+estas salas, y quien no la usa no la lleva en su paquete:
+
+```ts title="SDK"
+import "@zuccadev-labs/zenith-client/livekit";
+```
+
+Con varios servidores de Zenith, activa también lo de [varias réplicas](#con-varias-réplicas): sin eso, quien entra por
+uno no figura en la lista de los que entran por otro, y el límite de la sala se cuenta por servidor.
+
+### Qué puede hacer cada uno
+
+`beforeWatch` recibe además `transport: "sfu"`, `tenantId` y `permissions`, que puedes cambiar:
+
+```ts title="cloud/main.ts"
+Zen.Cloud.beforeWatch(async (request) => {
+  if (!request.permissions) return; // una sala en malla
+  const role = await roleIn(request.roomId, request.user!.objectId);
+  if (!role) throw new Error("You are not invited to this room.");
+  request.permissions.publish = role === "audience" ? [] : ["audio", "video"]; // vacío: solo escucha
+  request.permissions.moderate = role === "host";
+});
+```
+
+`beforePublish` corre una vez, al entrar, con `type: "media"` y sin `sdp`. Si lanza, la persona entra y solo escucha.
+
+Quien modera lo hace desde el SDK; tu servidor, con `Zen.Media` o con las rutas `/zen/calls/:roomId`
+(master key):
+
+| SDK (`ZenithMediaRoom`)                 | Cloud Code                                                | Qué hace                                                            |
+| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `removeParticipant(id, segundos?)`      | `Zen.Media.remove({roomId, participantId, forSeconds?})`  | La saca y no la deja volver en 10 minutos, o lo que digas           |
+| `muteParticipant(id, {kinds?, muted?})` | `Zen.Media.mute({roomId, participantId, kinds?, muted?})` | Le quita el micrófono (o `kinds`); solo se lo devuelve quien modera |
+| `closeRoom()`                           | `Zen.Media.close({roomId})`                               | Salen todos; la sala se puede volver a abrir                        |
+|                                         | `Zen.Media.participants({roomId})`                        | Quién está y qué puede enviar                                       |
+
+Todo eso vale en LiveKit, no solo en Zenith, y en cualquier réplica. También sale de LiveKit quien cierra su sesión o
+deja de ser miembro del cliente, en `recheckSeconds` como mucho. Si LiveKit no contesta, Zenith lo reintenta hasta que
+la persona esté fuera.
+
+Con [sesiones por cookie](./04-usuarios-y-sesiones.md), el SDK manda a la sala cada token que renueva, y la llamada
+sigue. Si escribes tu cliente, manda `{type: "session", sessionToken}`.
+
+Con más gente, el SDK pide cada vídeo más pequeño. `setRemoteQuality(id, "high" | "medium" | "low" | "off")` elige el
+de una persona: grande el de quien habla, `off` el de quien no se ve en pantalla.
+
+### Las salas de cada cliente
+
+En un proyecto con clientes (`multiTenant`), el SDK manda el cliente activo al entrar (`Zenith.tenantId`, o la opción
+`tenantId`). Zenith comprueba que la persona es miembro y que el cliente está activo. La misma sala de dos clientes son
+dos salas, con nombres imposibles de adivinar en LiveKit. Las salas en malla no separan clientes: ahí, comprueba el
+cliente en `beforeWatch`.
+
+Un cliente puede traer su propio LiveKit, con una key suya con el scope `tenant:admin`:
+
+```bash
+curl -X PUT https://zenith.example.com/t/acme/media-server \
+  -H "X-Parse-Application-Id: miapp" -H "Authorization: Bearer $KEY_DE_ACME" -H "Content-Type: application/json" \
+  -d '{"url":"wss://livekit.acme.example","apiKey":"suclave","apiSecret":"…"}'
+```
+
+Zenith comprueba que contesta y que acepta la clave, y guarda el secreto cifrado con `ZENITH_SFU_SECRETS_KEY` (32
+caracteres o más, obligatoria para esto). Ninguna ruta lo devuelve. Los avisos de ese LiveKit van a
+`/t/acme/sfu/webhook?appId=miapp`. Desde entonces sus salas usan solo el suyo: si se cae, no pasan al del proyecto.
+
+### Cuando algo falla
+
+- **LiveKit no contesta:** `join()` falla con el código 100 y «The media server is not available». Nunca se pasa a la
+  malla.
+- **Se pidió cifrado de extremo a extremo** (`strict_sframe`): la entrada se rechaza con el código 355. LiveKit descifra
+  el transporte para reenviar, así que quien opere ese servidor puede ver y oír la llamada.
+- **La sala terminó para ti:** el SDK llama a `onSignalData` con `{type: "closed", code, reason}` y no vuelve solo. 4001
+  es una sesión que acabó; 4002, otra pestaña; 4003, te sacaron; 4006, se cerró la sala.
+
+### Cuánto ha durado
+
+Con la pieza `metering`, los avisos de LiveKit cuentan los segundos que cada persona estuvo conectada, una sola vez:
+operación `media:seconds`, en `units` de `GET /metering/usage` y en la última columna del CSV. No son peticiones, así
+que no entran en `billable`.
+
+### Lo que cuesta
+
+Una medida de **una sola máquina** (8 núcleos, con otros programas en marcha), el 2026-12-25: 18 personas en una sala,
+17 enviando voz y vídeo de 160×120 a 5 imágenes por segundo, durante 20 segundos.
+
+| Quién                               | CPU                  | Memoria     | Red                                       |
+| ----------------------------------- | -------------------- | ----------- | ----------------------------------------- |
+| LiveKit 1.14.1                      | medio núcleo         | unos 340 MB | unos 32 Mbit/s de salida entre los 18     |
+| Los dos servidores de Zenith juntos | menos de 0,1 núcleos | unos 200 MB | solo avisos: el audio y el vídeo no pasan |
+| Cada persona, en Chrome             | un cuarto de núcleo  | unos 150 MB | 1,8 Mbit/s de bajada; envía una sola vez  |
+
+Con vídeo de tamaño normal cada persona recibe mucho más. Para dimensionar LiveKit, mide con el tuyo.
+
 ## Enterarte de lo que pasa
 
 `onStreamEvent` recibe, después del hecho, cada `join`, `leave` y `publish` (una oferta o respuesta reenviada):
@@ -230,8 +374,9 @@ transformación SFrame del cliente.
 
 ## Límites
 
-- **Malla, no SFU.** Cada participante se conecta con todos los demás, así que una sala admite 16 como máximo. No
-  hay un servidor de medios que reenvíe.
+- **16 personas por sala en malla.** Para más hace falta [un servidor de medios](#llamadas-de-más-de-16-personas).
+- **Con servidor de medios, sin grabación.** LiveKit graba con otro servicio, Egress, que Zenith no maneja; si lo usas
+  por tu cuenta, Zenith no lo echa de la sala. `onStreamEvent` avisa de `join` y `leave`, no de `publish`.
 - **Sin servidor TURN propio.** Zenith da credenciales para el tuyo, pero no trae uno
   ([cuando los navegadores no se ven](#cuando-los-navegadores-no-se-ven)).
 - **Una réplica, salvo que lo actives.** Sin `liveQuery.fanout: "mongo"`, dos participantes solo se encuentran si están
@@ -245,6 +390,10 @@ transformación SFrame del cliente.
 He probado llamadas de cuatro personas entre Chrome 159 y Firefox 153, también con Chrome frenado seis veces, con cámara
 y micrófono simulados en una sola máquina. También con todo el tráfico
 obligado a pasar por coturn 4.19. No he probado Safari, redes distintas ni las salas SFrame.
+
+Las llamadas por LiveKit 1.14.1 las he probado con 18 personas en Chrome, con cámara y micrófono simulados, dos
+servidores de Zenith y todo en una máquina. No las he probado con redes distintas, con TURN tras un NAT real, en
+teléfonos, en Safari ni en Firefox, ni contra LiveKit Cloud o con varios nodos de LiveKit.
 
 :::
 

@@ -265,6 +265,10 @@ cookies (`Secure`, `SameSite=Strict`, no year-long expiry) and warns on the cons
   the answer carries a signed URL that opens with no headers for an hour. The uploader renews it
   (`GET /zen/files/:filename/url`) and shares the file by changing its ACL
   (`PUT /zen/files/:filename/acl`); the users it lets read renew their own URL.
+- **Calls of more than 16 people:** when the server has the `mediaSfu` piece, `npm i livekit-client` and
+  `import "@zuccadev-labs/zenith-client/livekit"` once. `ZenithMediaRoom` works the same; `setRemoteQuality()` picks how
+  good each video is, and who moderates has `removeParticipant()`, `muteParticipant()` and `closeRoom()`. The library
+  loads only when such a room is joined
 - **LiveQuery, channels and the media room:** open to signed-in users. `LiveQueryClient.subscribe()` gets the
   events of a query filtered by the class CLP and each object's ACL; `LiveQueryClient.channel("room:1")` sends
   messages to the other clients in a channel and lists who is there (`ZenithChannel`), if the server's rule for that

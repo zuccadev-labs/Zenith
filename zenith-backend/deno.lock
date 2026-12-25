@@ -23,6 +23,7 @@
     "npm:@platformatic/kafka@^2.24.0": "2.24.0",
     "npm:cassandra-driver@^4.10.0": "4.10.0",
     "npm:graphql@^17.1.0": "17.1.0",
+    "npm:mongodb@*": "7.10.1",
     "npm:mongodb@^7.10.1": "7.10.1",
     "npm:openai@^7.82.1": "7.82.1",
     "npm:pluralize@8.0.0": "8.0.0",

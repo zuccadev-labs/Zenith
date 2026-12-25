@@ -244,3 +244,68 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "csv import: typed by the fields of the class, whose records the pieces and their owner can use",
+  ignore: !MONGO,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const appId = `csvimp${Date.now()}`;
+    const masterKey = crypto.randomUUID();
+    const { MongoClient } = await import("mongodb");
+    const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+    try {
+      const { handler } = await createZenithApp(
+        {
+          appId,
+          masterKey,
+          serverURL: "http://localhost:1/parse",
+          port: 1,
+          databaseURI: `${MONGO}/${appId}?directConnection=true`,
+        } as Any,
+      );
+      const call = async (method: string, path: string, body?: string, type = "text/csv") => {
+        const req = new Request(`http://zenith.test${path}`, {
+          method,
+          headers: {
+            "X-Parse-Application-Id": appId,
+            "X-Parse-Master-Key": masterKey,
+            "content-type": type,
+          },
+          ...(body === undefined ? {} : { body }),
+        });
+        (req as Any).__socketAddr = { hostname: "127.0.0.1" };
+        const r = await handler!(req);
+        const text = await r.text();
+        return { status: r.status, text, body: text.startsWith("{") ? JSON.parse(text) : null };
+      };
+      const products = "sku,name,salePrice,stockQty\nS1,Silla,80.5,5\nS2,Mesa,barata,1\nS3,,10,1\n";
+      const made = (await call("POST", "/zen/csv/import/Product", products)).body;
+      assertEquals([made.inserted, made.skipped], [1, 2]);
+      assertEquals(made.errors.map((e: Any) => [e.row, e.field]), [[3, "salePrice"], [4, "name"]]);
+      const [chair] = (await call("GET", "/zen/erp/products")).body.results;
+      assertEquals([chair.salePrice, chair.stockQty, chair.unit], [80.5, 5, "unit"]);
+
+      await call(
+        "POST",
+        "/zen/csv/import/Contact",
+        'name,email,owner,tags\nMarta,m@example.com,u1,"[""vip""]"\n',
+      );
+      const [marta] = (await call("GET", "/zen/crm/contacts")).body.results;
+      assertEquals(marta.owner, { __type: "Pointer", className: "_User", objectId: "u1" });
+      assertEquals([marta.ACL, marta.tags], [{ u1: { read: true, write: true } }, ["vip"]]);
+
+      const odd = await call("POST", "/zen/csv/import/Product", "sku,name,price\nS1,Silla,80\n");
+      assertEquals([odd.status, odd.body.code], [400, 142], "a column the class has not");
+      // What it exports, it takes back.
+      const file = (await call("GET", "/zen/csv/export/Contact")).text;
+      const back = await call("POST", "/zen/csv/import/Contact?dryRun=true", file);
+      assertEquals([back.body.valid, back.body.errors], [1, []], file);
+    } finally {
+      await dropApp(client, appId);
+      await client.close();
+    }
+  },
+});

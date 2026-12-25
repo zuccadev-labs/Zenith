@@ -32,7 +32,9 @@ Subir, descargar y borrar archivos, y descargarlos con una URL firmada.
 
 **Respuestas**
 
-- `200`: correcto. `application/octet-stream`.
+- `200`: correcto. `*/*`.
+- `206`: una parte, la que pide `Range`. `*/*`.
+- `304`: no ha cambiado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
@@ -121,7 +123,9 @@ La URL lleva expires y sig. Responde 403 si la firma no es válida o ha caducado
 
 **Respuestas**
 
-- `200`: correcto. `application/octet-stream`.
+- `200`: correcto. `*/*`.
+- `206`: una parte, la que pide `Range`. `*/*`.
+- `304`: no ha cambiado.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

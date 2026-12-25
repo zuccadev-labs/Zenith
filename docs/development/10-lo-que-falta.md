@@ -17,12 +17,17 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
+- **Capacidades del motor desde un proyecto de `zen`:** registrar un `worker` de la cola o un adaptador de correo y de calendario pide un `main.ts` propio con `createZenithApp`; `zen dev` y `zen compile` no dan el `engine` al proyecto.
+- **Notificaciones con varias réplicas:** el aviso al momento (SSE) sale solo del proceso que lo crea; en las demás aparece al pedir la lista.
+- **Correo y calendario:** `emailSync` y `calendarSync` no traen ningún adaptador (IMAP, SMTP, Google, Outlook,
+  CalDAV): lo pone la app con `registerAdapter`. Sin él, sincronizar o enviar responde 501.
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real
   ([CDN](../users/27-cdn.md#lo-que-no-he-comprobado)).
 - **Celdas en varias réplicas:** el proveedor `local` funciona en un solo proceso. El de varias réplicas es ahora
   `workerd`, experimental y sin probar contra un bucket real
   ([Celdas](../users/11-celdas.md#lo-que-no-he-comprobado)).
-- **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. La guía decía que funcionaba.
+- **ScyllaDB como base principal:** existe el adaptador, pero el arranque exige MongoDB. Le faltan `$or`, `$ne`,
+  `$exists` y los campos con punto, que usan las ACL y los roles, y las piezas que crean índices únicos.
 
 ## Lo que espera a engine-auth
 
@@ -112,14 +117,6 @@ con lo que hay detrás en el código:
 - **Registro.** El email es obligatorio (lo exige engine-auth, [arriba](#lo-que-espera-a-engine-auth));
   no hay usuarios anónimos; `authData` va por los proveedores de engine-auth 0.2.3.
 
-## Respuestas sin describir en la OpenAPI
-
-De las 507 operaciones, 158 no describen lo que responden: la especificación lo dice con `2XX` sin esquema. Son las de
-estas piezas: `cache`, cifrado y claves (`crypto`, `field-encryption`, `e2ee`, `sframe`), `billing`, `metering`, salud y
-logs, cola, células, `runner` y `shell`, cumplimiento y RGPD, eventos, metadatos, segmentos, series temporales, IoT, CDN,
-MCP, GraphQL, vectores, IA y agentes, automatización, flujos, búsqueda, CSV y las propias de `admin`. Las demás sí, con
-una prueba que lo exige ([Lo que responde cada ruta](03-openapi.md#lo-que-responde-cada-ruta)).
-
 ## Lo que la guía de uso no ha comprobado
 
 Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está entero:
@@ -140,6 +137,8 @@ Las páginas de uso lo dicen en una línea cuando afecta al lector; aquí está 
   (sí con dos réplicas de la misma app contra MongoDB 9, en `tests/integration/realtime-e2e.test.ts`).
 - **Medios:** Safari, redes distintas y las salas SFrame con la pieza encendida. Las
   llamadas entre Chrome y Firefox en una máquina, sí ([Medios](../users/12-medios-en-tiempo-real.md#límites)).
+- **Llamadas grandes con LiveKit (`mediaSfu`):** redes distintas, TURN tras un NAT real, teléfonos, Safari, Firefox,
+  LiveKit Cloud y varios nodos de LiveKit. Faltan por hacer la grabación y el cifrado de extremo a extremo.
 - **`zen`:** `zen deploy --target docker` y `--target k8s` contra un registro y un clúster reales; la instalación con
   el nombre `zenith` desde JSR (`zenith-cli/mod.ts` es la entrada `.` y se presenta como `zenith`).
 - **Stripe y ScyllaDB:** ver [arriba](#probar-contra-servicios-reales).
@@ -192,9 +191,10 @@ Cada entrada conserva lo que encontré y cómo lo arreglé, con su fecha.
 ### Las respuestas en la OpenAPI (2026-12-25)
 
 Ninguna ruta decía qué responde: el generador ponía una por método (`201` con un objeto para todo POST, `204` para todo
-DELETE), y en muchas no era verdad. Ahora 349 operaciones describen su respuesta y las 158 que faltan dicen que no se
-sabe. Comprobé las descripciones con 1066 respuestas reales de 209 operaciones, grabadas mientras corrían las pruebas; las
-demás salen de leer el código.
+DELETE), y en muchas no era verdad. Ahora lo dicen las 507 operaciones, y una prueba falla si una nueva calla
+([Lo que responde cada ruta](03-openapi.md#lo-que-responde-cada-ruta)). Comparé las descripciones con 2846 respuestas
+reales de 381 operaciones, grabadas mientras corrían las pruebas, y corregí las que no coincidían; las demás salen de
+leer el código. Una prueba repite la comparación con más de cien rutas de un motor en marcha.
 
 ### Los cuerpos en la OpenAPI (2026-12-25)
 

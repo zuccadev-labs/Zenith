@@ -31,8 +31,9 @@ Ejecutar comandos de una lista permitida y consultar el historial.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
-- Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
+- `200`: correcto. Campos: `output`, `exitCode`, `durationMs`, `allowed`, `timedOut`, `truncated`.
+- `403`: Forbidden. Campos: `output`, `exitCode`, `durationMs`, `allowed`, `timedOut`, `truncated`.
+- Errores: `400`, `401`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash
 curl -X POST "http://localhost:1409/shell/exec" \
@@ -54,7 +55,7 @@ La master key solo se acepta desde localhost.
 
 **Respuestas**
 
-- `2XX`: correcto. La especificación no describe lo que devuelve.
+- `200`: correcto. Campos: `history`, `history[].command`, `history[].output`, `history[].exitCode`, `history[].timestamp`, `history[].userId`.
 - Errores: `400`, `401`, `403`, `404`, `429`, `500`, con el cuerpo `{ "code", "error" }` ([códigos de error](../users/18-errores.md)).
 
 ```bash

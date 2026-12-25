@@ -2,7 +2,14 @@
  * Agent orchestrator: agents defined through the API (a prompt, a model and the names of their tools), kept in the
  * database, and run until they answer. The tools are code: `registerTool`, on every server.
  */
-import { describeBodies, ruled } from "../../core/openapi-body.ts";
+import {
+  describeAnswers,
+  describeBodies,
+  empty,
+  listOf,
+  object,
+  ruled,
+} from "../../core/openapi-body.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
@@ -10,7 +17,7 @@ import { ensureIndexes } from "../../core/gates.ts";
 import { errRes, jsonObject, jsonRes, now, pathParams } from "../../core/trait-utils.ts";
 import type { AiApi } from "../ai/ai.trait.ts";
 import type { RunnableTool } from "../ai/tool-loop.ts";
-import { type AgentStep, runAgentTurn } from "./agent-run.ts";
+import { type AgentStep, runAgentTurn, STEPS } from "./agent-run.ts";
 
 /** Where the definitions live, one row per agent. */
 const AGENT_CLASS = "_AgentDefinition";
@@ -284,6 +291,21 @@ export const AgentOrchestratorTrait = createTraitDescriptor({
 
     describeBodies(agent_orchestrator_routes, {
       "POST /agents": ruled(FIELDS, ["name", "systemPrompt"]),
+    });
+
+    describeAnswers(agent_orchestrator_routes, {
+      "POST /agents": { 201: object({ registered: "boolean!", name: "string!" }) },
+      "POST /agents/:name/run": object({
+        agentName: "string!",
+        iterations: STEPS,
+        finalAnswer: "string!",
+        durationMs: "integer!",
+      }, { required: ["iterations"] }),
+      "GET /agents": object({
+        agents: "string[]! Sus nombres",
+        definitions: listOf(ruled(FIELDS, ["name"])),
+      }, { required: ["definitions"] }),
+      "DELETE /agents/:name": empty,
     });
 
     return {

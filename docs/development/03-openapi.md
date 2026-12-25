@@ -21,7 +21,7 @@ compartían la fuente; no era cierto, y el generador perdía entre el 26 % y el 
 
 Esa lista la usan tanto el router (`buildDynamicRouter`) como el generador
 (`generateOpenApiFromState`). La prueba `tests/unit/openapi-parity.test.ts` compara lo que monta el
-router con lo que documenta la spec: 344 rutas con las piezas por defecto y 583 rutas con todas las piezas.
+router con lo que documenta la spec: 344 rutas con las piezas por defecto y 592 rutas con todas las piezas.
 Falla si sobra o falta una ruta, o si la seguridad documentada no coincide con la exigida.
 
 ## Seguridad documentada = seguridad aplicada
@@ -79,11 +79,17 @@ describeAnswers(thing_routes, {
 - **`stored(campos)`:** un objeto de una clase del motor: sus campos, que pueden faltar o ser `null`, y `objectId`,
   `createdAt`, `updatedAt` y `ACL`.
 - **`empty`:** `{}`, como responde Parse a un borrado.
-- **`?`:** un campo que puede ser `null`: `"string?"`.
+- **`?`:** un campo que puede ser `null`: `"string?"`. Con `!`, el campo está siempre.
+- **`mapOf(valor)`:** un objeto cuyas claves pone el dato, todas con el mismo valor.
+- **`refused`:** el error de una ruta que está solo para decir que no: `{ 405: refused }`.
 
-Los errores los pone el generador, iguales en todas. Una ruta sin entrada responde `2XX` sin esquema: el documento dice
-que no se sabe, no se lo inventa. La misma prueba falla si una ruta nueva no dice qué responde; las piezas que aún no lo
-dicen están en su lista `UNANSWERED`, de la que solo se quitan líneas ([Lo que falta](10-lo-que-falta.md)).
+Los errores los pone el generador, iguales en todas; el que tenga otro cuerpo se declara con su estado. La misma prueba
+falla si una ruta no describe lo que responde cuando funciona. Las que no tienen cuerpo que describir (un WebSocket, una
+subida que contesta en cabeceras, una ruta que siempre rechaza) están en su lista `NO_ANSWER`, cada una con su razón.
+
+Que lo descrito sea verdad lo comprueba `tests/integration/openapi-answers-mongo.test.ts`: arranca un motor sobre
+MongoDB, llama a más de cien rutas y compara cada respuesta con el documento de ese mismo motor. Falla con un campo que
+falta, uno de otro tipo o uno que el documento no nombra. Si añades una ruta, llámala también ahí.
 
 ## Dónde se genera
 

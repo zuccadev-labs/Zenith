@@ -161,8 +161,13 @@ function setup(opts: { configured?: boolean } = {}) {
     router.on(r.method, r.path, r.handler as any, r.access ?? "master", (r as any).scope);
   }
   const dispatch = router.dispatch();
-  const call = async (ctx: ZenithRequestContext, method: string, path: string) => {
-    const res = await dispatch(new Request(`http://x${path}`, { method }), ctx);
+  const call = async (
+    ctx: ZenithRequestContext,
+    method: string,
+    path: string,
+    init: RequestInit = {},
+  ) => {
+    const res = await dispatch(new Request(`http://x${path}`, { method, ...init }), ctx);
     const text = await res.text();
     return { status: res.status, body: text ? JSON.parse(text) : null };
   };
@@ -294,6 +299,64 @@ Deno.test("sessions: the master key lists and ends any user's sessions", async (
   assertEquals(await f.verifySession(b2.token), null);
   const bad = await call(master, "GET", "/account/users/a%20b/sessions");
   assertEquals([bad.status, bad.body.code], [400, 142]);
+});
+
+Deno.test("sessions: each says the browser and system it was opened from, never the whole user agent", async () => {
+  const { call, db } = setup();
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0";
+  const signUp = (email: string, headers: Record<string, string>, clientVersion?: string) =>
+    call(
+      { appId: "a", clientIp: "203.0.113.1", ...(clientVersion ? { clientVersion } : {}) },
+      "POST",
+      "/users",
+      { headers, body: JSON.stringify({ email, password: "Str0ng!Pass" }) },
+    );
+  const web = await signUp("ana@example.com", { "user-agent": ua });
+  await signUp("ana@example.com", { "user-agent": "okhttp/4.12.0" }, "a4.3.0");
+  await signUp("ana@example.com", { "user-agent": "my-server/1.0" });
+  const ctx = {
+    appId: "a",
+    sessionToken: web.body.sessionToken,
+    auth: { userId: "uAna", roles: [] },
+  };
+  const list = await call(ctx, "GET", "/account/sessions");
+  assertEquals(list.body.results.map((s: Row) => s.device), [
+    { browser: "Firefox", system: "Windows" },
+    { system: "Android" },
+    undefined,
+  ]);
+  const stored = JSON.stringify(db.tables["_Session"]);
+  assert(!stored.includes("Gecko") && !stored.includes("203.0.113.1"));
+});
+
+Deno.test("account: every error says a reason that does not change; the sign-in routes answer as before", async () => {
+  const off = setup({ configured: false });
+  const ana = await off.signIn("ana@example.com");
+  const paths = userRoutes(() => off.f, () => null, () => null, () => null)
+    .filter((r) => r.path.startsWith("/account/"));
+  assert(paths.length > 20);
+  for (const r of paths) {
+    const path = r.path.replace(/:\w+/g, "x");
+    for (const ctx of [ana.ctx, { ...master, clientIp: "203.0.113.9" }]) {
+      const res = await off.call(ctx, r.method, path, {
+        ...(r.method === "GET" ? {} : { body: "{}" }),
+      });
+      if (res.status < 400 || (res.status === 403 && !res.body.reason)) continue; // the router's own refusal
+      assert(
+        typeof res.body.reason === "string",
+        `${r.method} ${path}: ${JSON.stringify(res.body)}`,
+      );
+      assertEquals(typeof res.body.code, "number");
+    }
+  }
+  const { call, signIn } = setup();
+  const who = await signIn("ana@example.com");
+  const gone = await call(who.ctx, "DELETE", "/account/sessions/eas_nope");
+  assertEquals([gone.body.code, gone.body.reason], [101, "session_not_found"]);
+  const login = await call({ appId: "a", clientIp: "203.0.113.1" }, "POST", "/login", {
+    body: "{}",
+  });
+  assertEquals(Object.keys(login.body), ["code", "error"]);
 });
 
 Deno.test("sessions: without the account socket every route answers 501; an old engine-auth too", async () => {

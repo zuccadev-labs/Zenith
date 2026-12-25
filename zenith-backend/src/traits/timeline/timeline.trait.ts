@@ -11,6 +11,7 @@
  * did what), so a user sees one only if it has an ACL that lets that user read it; one without an ACL is the
  * master key's.
  */
+import { describeAnswers, oneOf, results, stored } from "../../core/openapi-body.ts";
 import { type AnyTraitDescriptor, createTraitDescriptor } from "@zuccadev-labs/barrits";
 import { ZenithErrors } from "../../core/errors.ts";
 import { errRes, jsonRes, pathParams } from "../../core/trait-utils.ts";
@@ -148,6 +149,16 @@ export const TimelineTrait: AnyTraitDescriptor = createTraitDescriptor({
         },
       },
     ];
+
+    describeAnswers(timeline_routes, {
+      "GET /zen/timeline/:className/:objectId": results(
+        stored({}, {
+          _timelineType: oneOf(["Note", "Task", "Comment", "Attachment", "Activity"]),
+          _icon: "string!",
+        }),
+        { total: "integer!", hasMore: "boolean!" },
+      ),
+    });
 
     return { timeline_routes, timeline: api };
   },

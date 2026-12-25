@@ -4,6 +4,7 @@
  * They live in a MongoDB time-series collection of the app's database, or in ScyllaDB when `timeseries.uri` names one
  * (store.ts). Nothing is kept in the process: every replica reads the same points.
  */
+import { describeAnswers, listOf, object, oneOf } from "../../core/openapi-body.ts";
 import { checkReadOnlyFields } from "../../security/read-only.ts";
 import { createTraitDescriptor } from "@zuccadev-labs/barrits";
 import type { Db } from "mongodb";
@@ -280,8 +281,10 @@ export const TimeSeriesTrait = createTraitDescriptor({
       tags: TAGS,
     };
 
+    const range = { metric: "string!", from: "integer!", to: "integer!" };
+    const aggregator = oneOf(AGGREGATORS);
     return {
-      "timeseries-routes": [
+      "timeseries-routes": describeAnswers([
         {
           method: "POST" as const,
           path: "/timeseries/write",
@@ -397,7 +400,50 @@ export const TimeSeriesTrait = createTraitDescriptor({
             return jsonRes(out);
           }),
         },
-      ],
+      ], {
+        "POST /timeseries/write": {
+          201: {
+            oneOf: [
+              object({ written: "boolean!", metric: "string!", timestamp: "integer!" }),
+              object({ written: "boolean!", count: "integer! Con points" }),
+            ],
+          },
+        },
+        "POST /timeseries/query": {
+          oneOf: [
+            object({
+              ...range,
+              points: listOf(object({
+                timestamp: "integer!",
+                value: "number!",
+                tags: "object",
+              })),
+              truncated: "boolean Hay más puntos que limit",
+            }, { required: ["points"] }),
+            object({
+              ...range,
+              aggregator,
+              value: "number?! null si no hay puntos",
+              count: "integer!",
+            }, { required: ["aggregator"] }),
+            object({
+              ...range,
+              aggregator,
+              interval: "string!",
+              buckets: listOf(object({
+                timestamp: "integer! Cuándo empieza",
+                value: "number!",
+                count: "integer!",
+              })),
+            }, { required: ["aggregator", "buckets"] }),
+          ],
+        },
+        "GET /timeseries/metrics": object({ metrics: "string[]!" }),
+        "POST /timeseries/grafana": listOf(object({
+          target: "string!",
+          datapoints: listOf(listOf({ type: "number" }), "Pares [valor, milisegundos Unix]"),
+        }, { required: ["datapoints"] })),
+      }),
       "timeseries": api,
       "timeSeriesManager": api,
     };

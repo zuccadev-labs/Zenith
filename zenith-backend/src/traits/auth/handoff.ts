@@ -134,7 +134,8 @@ const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /** The one answer to any code that does not give a session: it does not say why. */
-const refused = () => new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400);
+const refused = () =>
+  new ParseError(P.OBJECT_NOT_FOUND, "Invalid or expired handoff code.", 400, "handoff_invalid");
 const limited = () =>
   new ParseError(P.REQUEST_LIMIT_EXCEEDED, "Too many requests; try again later.", 429);
 
@@ -215,6 +216,7 @@ export class SessionHandoff {
         P.OPERATION_FORBIDDEN,
         "This session cannot hand off (it has no engine-auth session); sign in again.",
         403,
+        "reauth_required",
       );
     }
     if (!this.#issueByUser.take(me.userId)) throw limited();

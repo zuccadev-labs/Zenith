@@ -256,6 +256,10 @@ Una consulta que filtra, ordena o recoge con `select` un campo que el CLP (`prot
   app; la respuesta trae una URL firmada que se abre sin cabeceras durante una hora. Quien lo subió la renueva
   (`GET /zen/files/:filename/url`) y lo comparte cambiando su ACL (`PUT /zen/files/:filename/acl`); los usuarios a
   los que da lectura renuevan su propia URL.
+- **Llamadas de más de 16 personas:** si el servidor tiene la pieza `mediaSfu`, `npm i livekit-client` e
+  `import "@zuccadev-labs/zenith-client/livekit"` una vez. `ZenithMediaRoom` funciona igual; `setRemoteQuality()` elige la
+  calidad de cada vídeo, y quien modera tiene `removeParticipant()`, `muteParticipant()` y `closeRoom()`. La librería
+  solo se carga al entrar en una de esas salas
 - **LiveQuery, los canales y la sala de medios:** abiertos a usuarios con sesión. `LiveQueryClient.subscribe()` recibe los
   eventos de una consulta filtrados por el CLP de la clase y el ACL de cada objeto; `LiveQueryClient.channel("sala:1")` manda
   mensajes a los demás clientes de un canal y dice quién está (`ZenithChannel`), si la regla del servidor para ese
