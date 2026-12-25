@@ -887,7 +887,7 @@ curl -X DELETE "http://localhost:1409/zen/crm/leads/<objectId>" \
 
 Resumen del pipeline (Kanban)
 
-Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Con deals=0, sin la lista de deals.
+Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Cada stage trae sus 100 deals más nuevos, y en count cuántos hay. Con deals=0, sin la lista de deals.
 
 **Parámetros**
 

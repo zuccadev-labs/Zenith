@@ -129,6 +129,7 @@ export function useRecordName() {
     if (book.id === "leads") return nameOf(row.contact, names) || t("noName");
     // Zenith writes this one in the language of the server.
     if (book.id === "activities" && row.type === "system" && row.contact) return t("contactCreated");
+    if (book.id === "invoices" && !row.number) return t("noNumber");
     return String(row[book.title] ?? "") || t("noName");
   }, [t]);
 }

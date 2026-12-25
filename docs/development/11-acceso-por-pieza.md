@@ -193,8 +193,14 @@ Tener el permiso no equivale a tener la master key. Cada ruta nombra los campos 
   bajar de cero, y dos cambios a la vez cuentan los dos.
 - **Pedidos.** `draft` → `approved` → `fulfilled`, o `cancelled`. Solo se edita un borrador. Cumplir una venta resta
   stock y cumplir una compra lo suma, una vez.
-- **Facturas.** `draft` → `sent` → `paid`, con `overdue` y `cancelled`. Solo se edita un borrador, y pagar registra
-  un `Payment` una sola vez.
+- **Facturas.** `draft` → `sent` → `paid`, con `overdue` y `cancelled`. Solo se edita un borrador. Un cobro es entero o
+  parcial y una devolución lleva motivo; cada uno es un `Payment`. La suma está en la factura y se escribe con la
+  condición de que nadie la haya cambiado desde que se leyó: dos cobros a la vez no pasan del total, ni una devolución de
+  lo cobrado. Con algo cobrado y sin devolver, no se cancela.
+- **Numeración.** `/admin/erp/series` lleva las series de facturas y pedidos. El número siguiente es el más alto de la
+  serie más uno, y va en la misma escritura que el documento; un índice único por serie y número hace que, de dos
+  réplicas, una repita con el siguiente. No hay un contador aparte: si el proceso muere entre sumar y escribir, un
+  contador deja un hueco. Solo en MongoDB.
 - **Rastro.** Toda llamada deja una línea `zenith.admin` en el log, y todo cambio del ERP, además, un registro
   `ERP_Audit` con quién lo hizo. Del salario queda que cambió, no la cifra.
 
@@ -202,7 +208,7 @@ Los listados llevan `names` (el nombre de cada registro al que apuntan) y, con `
 devuelve en `pieces` las piezas encendidas que tienen rutas: lo mismo que ya se sabe por el 404 de una apagada.
 
 Está probado en memoria (`tests/unit/admin-business.test.ts`) y contra MongoDB
-(`tests/integration/admin-business-mongo.test.ts`).
+(`tests/integration/admin-business-mongo.test.ts` y, con tres réplicas, `tests/integration/erp-invoicing-mongo.test.ts`).
 
 ## Las órdenes del ERP están en `ErpOrder`
 

@@ -2,10 +2,10 @@
 import { useAtomValue } from "jotai";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Alert, Button, ConfirmDialog, DateInput, Drawer, Field, Input, NativeSelect, NumberInput, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
-import { useFormat } from "../format";
+import { Alert, Button, ConfirmDialog, DateInput, Drawer, Field, Input, NativeSelect, Textarea, useToast } from "@zuccadev-labs/zuix/zui";
 import { texts } from "../i18n";
 import { permissionsAtom, sessionAtom, zenithAtom } from "../state";
+import { Figure } from "../ui/Figure";
 import { useTask } from "../ui/use-task";
 import { asksFor, type Book, BOOKS, type Field as FieldDef, routeOf } from "./definitions";
 import { LinesField } from "./Lines";
@@ -29,7 +29,6 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
 }) {
   const t = bookTexts.useText();
   const c = texts.useText();
-  const f = useFormat();
   const { toast } = useToast();
   const zenith = useAtomValue(zenithAtom)!;
   const session = useAtomValue(sessionAtom)!;
@@ -86,14 +85,11 @@ export function RecordForm({ book, row, start, names, onClose, onDone }: {
       case "money":
       case "number":
         return (
-          <NumberInput
+          <Figure
+            kind={x.kind === "money" ? "money" : x.name === "size" ? "whole" : "units"}
             name={x.name}
             value={value as number | null}
-            min={0}
-            locale={f.locale}
-            controls="none"
-            formatOptions={x.kind === "money" ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : undefined}
-            onValueChange={(n) => set(x.name, n)}
+            onChange={(n) => set(x.name, n)}
             {...mark}
           />
         );

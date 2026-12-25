@@ -10,6 +10,9 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       ["DELETE", "/admin/erp/suppliers/s1"],
       ["POST", "/admin/erp/invoices/i1/payment"],
       ["POST", "/admin/erp/products/p1/stock"],
+      ["POST", "/admin/erp/invoices/i1/refund"],
+      ["GET", "/admin/erp/invoices/i1/payments"],
+      ["PUT", "/admin/erp/series/s1"],
     ]
   ) assertEquals([method, path, may(method, path)], [method, path, true]);
   for (
@@ -17,6 +20,8 @@ Deno.test("only the routes of the screens go through, each with its method", () 
       // What Zenith keeps for good, and what no screen does.
       ["DELETE", "/admin/erp/invoices/i1"],
       ["DELETE", "/admin/erp/employees/e1"],
+      ["DELETE", "/admin/erp/series/s1"],
+      ["PUT", "/admin/erp/invoices/i1/payments"],
       ["POST", "/admin/crm/deals/d1"],
       ["GET", "/admin/erp/products/p1/stock"],
       ["PUT", "/admin/crm/people"],

@@ -3247,7 +3247,7 @@
           "response": []
         },
         {
-          "name": "Registra el cobro de una factura",
+          "name": "Registra un cobro de una factura: lo que se diga, o todo lo pendiente",
           "request": {
             "method": "POST",
             "header": [
@@ -3290,7 +3290,80 @@
           "response": []
         },
         {
-          "name": "Marca una factura como enviada, vencida o cancelada",
+          "name": "Lista los cobros y devoluciones de una factura",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/invoices/:objectId/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "invoices",
+                ":objectId",
+                "payments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Registra una devolución, hasta lo cobrado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/invoices/:objectId/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "invoices",
+                ":objectId",
+                "refund"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marca una factura como enviada (toma su número), vencida o cancelada",
           "request": {
             "method": "POST",
             "header": [
@@ -3752,6 +3825,117 @@
                 "products",
                 ":objectId",
                 "stock"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lista las series de números de pedidos y facturas, con su siguiente número",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crea una serie de números",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cambia una serie; su prefijo y su comienzo, solo antes de usarla",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Parse-Application-Id",
+                "value": "{{appId}}"
+              },
+              {
+                "key": "X-Parse-Session-Token",
+                "value": "{{sessionToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/erp/series/:objectId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "erp",
+                "series",
+                ":objectId"
               ]
             }
           },

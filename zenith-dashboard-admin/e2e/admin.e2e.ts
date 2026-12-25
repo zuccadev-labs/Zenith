@@ -470,13 +470,96 @@ describe("sales and operations", () => {
     await page.getByRole("button", { name: "Create its invoice" }).click();
     await dialog.getByText("€626.78").waitFor();
     await dialog.getByRole("button", { name: "Create" }).click();
+    // Its number comes when it is sent.
+    await page.getByRole("heading", { level: 1, name: "Invoice without a number" }).waitFor();
     await page.getByRole("button", { name: "Mark as sent" }).click();
+    await dialog.getByText("INV-00001").waitFor();
     await dialog.getByRole("button", { name: "Mark as sent" }).click();
+    await page.getByRole("heading", { level: 1, name: "INV-00001" }).waitFor();
+    // A part, too much, and the rest.
+    await page.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.getByText("€626.78 is pending.").waitFor();
+    await dialog.getByLabel("Amount").fill("700");
+    await dialog.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.getByText("It is more than there is.").waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid"))).toBe("true");
+    await dialog.getByLabel("Amount").fill("200.5");
+    await shot("payment-1440-light");
+    await dialog.getByRole("button", { name: "Record the payment" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByText("€426.28").first().waitFor();
+    // With something paid, the way out is to give it back.
+    expect(await page.getByRole("button", { name: "Cancel the invoice" }).count()).toBe(0);
     await page.getByRole("button", { name: "Record the payment" }).click();
     await dialog.getByRole("button", { name: "Record the payment" }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await dialog.waitFor({ state: "detached" });
     await page.getByText("Paid", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.getByRole("spinbutton", { name: "Amount" }).fill("26.78");
+    await dialog.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.getByText("Fill in this field.").waitFor();
+    await dialog.locator("input[name=reason]").fill("One shelf came scratched");
+    await shot("refund-1440-light");
+    await dialog.getByRole("button", { name: "Record a refund" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await rowOf("One shelf came scratched").getByText("-€26.78").waitFor();
+    expect(await page.getByRole("button", { name: "Record the payment" }).count()).toBe(0);
     await shot("invoice-1440-light");
+  });
+
+  it("an amount is kept with the decimals that were typed", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    await page.getByRole("button", { name: "New product" }).click();
+    const form = page.getByRole("dialog");
+    await form.locator("input[name=name]").fill("Cable, by the metre");
+    await form.locator("input[name=sku]").fill("C-001");
+    await form.getByLabel("Sale price").fill("12.34");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("heading", { level: 1, name: "Cable, by the metre" }).waitFor();
+    await page.getByText("12.34").first().waitFor();
+    const where = encodeURIComponent(JSON.stringify({ name: "Cable, by the metre" }));
+    expect(JSON.parse((await direct("GET", `/admin/erp/products?where=${where}`)).text).results[0].salePrice).toBe(12.34);
+  });
+
+  it("only what is running out is asked for to the database, and the numbers follow the project's series", async () => {
+    await open();
+    await enter("sofia");
+    await visit("products", "Products");
+    await page.getByRole("combobox", { name: "Show" }).selectOption({ label: "Low stock only" });
+    await rowOf("Pendant lamp Alba").waitFor({ state: "detached" });
+    await rowOf("Desk lamp Nido").waitFor();
+    expect(await page.getByRole("row").count()).toBe(2);
+
+    await page.getByRole("link", { name: "Numbering" }).click();
+    await page.getByRole("heading", { level: 1, name: "Numbering" }).waitFor();
+    await page.getByRole("button", { name: "New series: Invoices" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[name=name]").fill("Year 2027");
+    await dialog.locator("input[name=prefix]").fill("2027");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByText("cannot end in a number").waitFor();
+    await dialog.locator("input[name=prefix]").fill("2027-");
+    await dialog.getByLabel("First number").fill("41");
+    await dialog.locator("input[name=name]").click();
+    await dialog.getByText("The first one will be 2027-00041").waitFor();
+    await shot("series-form-1440-light");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Use Year 2027" }).click();
+    await page.getByRole("button", { name: "Use Year 2027" }).waitFor({ state: "detached" });
+    await shot("numbering-1440-light");
+
+    const account = JSON.parse((await direct("GET", "/admin/crm/accounts?limit=1")).text).results[0].objectId;
+    const made = JSON.parse(
+      (await direct("POST", "/admin/erp/invoices", { accountId: account, lines: [{ description: "Fitting", qty: 1, price: 80 }] })).text,
+    );
+    await page.goto(`${url}/apps/lumen/invoices/${made.objectId}`);
+    await page.getByRole("button", { name: "Mark as sent" }).click();
+    await shot("send-1440-light");
+    await dialog.getByText("2027-00041").waitFor();
+    await dialog.getByRole("button", { name: "Mark as sent" }).click();
+    await page.getByRole("heading", { level: 1, name: "2027-00041" }).waitFor();
   });
 
   it("a list goes out to a file and comes in from another, and a bad row does not stop the rest", async () => {
@@ -527,6 +610,10 @@ describe("sales and operations", () => {
         ["GET", "/admin/crm/people"],
         ["POST", "/admin/erp/products", { name: "x", sku: "x", salePrice: 1 }],
         ["GET", "/admin/erp/employees"],
+        ["POST", "/admin/erp/invoices/x/payment", { method: "cash", amount: 1 }],
+        ["POST", "/admin/erp/invoices/x/refund", { method: "cash", amount: 1, reason: "x" }],
+        ["POST", "/admin/erp/series", { kind: "invoice", name: "x", prefix: "x-" }],
+        ["PUT", "/admin/erp/series/x", { isDefault: true }],
       ] as const
     ) {
       expect([method, path, (await direct(method, path, body)).status]).toEqual([method, path, 403]);
@@ -537,7 +624,7 @@ describe("sales and operations", () => {
     await open();
     for (const who of ["nadia", "carla"]) {
       await enter(who);
-      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/employees"]) {
+      for (const path of ["crm/contacts", "crm/deals", "crm/pipeline/summary", "erp/products", "erp/orders", "erp/series", "erp/invoices/x/payments", "erp/employees"]) {
         for (const tenant of ["", "acme", "globex"]) {
           const answer = await direct("GET", `/admin/${path}`, undefined, tenant ? { "Zen-Tenant-Id": tenant } : {});
           expect([who, path, tenant, answer.status]).toEqual([who, path, tenant, 403]);
@@ -556,7 +643,7 @@ describe("sales and operations", () => {
       await page.locator("input[name=password]").fill(PASSWORD);
       await page.locator("button[type=submit]").click();
       await ledger().waitFor();
-      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "employees"]) {
+      for (const list of ["deals", "contacts", "accounts", "leads", "activities", "products", "suppliers", "orders", "invoices", "numbering", "employees"]) {
         await page.goto(`${url}/apps/lumen/${list}`);
         await page.locator(".screen h1").waitFor();
         await page.waitForLoadState("networkidle");

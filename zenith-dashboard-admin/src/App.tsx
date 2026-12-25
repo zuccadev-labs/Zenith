@@ -16,6 +16,7 @@ const Home = lazy(() => import("./screens/Home"));
 const Notifications = lazy(() => import("./screens/Notifications"));
 const Book = lazy(() => import("./books/BookPage"));
 const Record = lazy(() => import("./books/RecordPage"));
+const Numbering = lazy(() => import("./books/NumberingPage"));
 const Account = lazy(() => import("./screens/account/Account"));
 const SetUp = lazy(() => import("./screens/account/SetUp"));
 
@@ -63,6 +64,7 @@ function InApp() {
               <Route path=":id" element={<Record book={book} />} />
             </Route>
           ))}
+          <Route path="numbering" element={<Numbering />} />
           <Route path="account" element={<Account />} />
           <Route
             path="*"

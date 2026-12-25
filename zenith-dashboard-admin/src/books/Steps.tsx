@@ -1,56 +1,18 @@
 /** What can be done with a record besides changing its fields: each step says what it does before doing it. */
 import { useAtomValue } from "jotai";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { Alert, Button, Field, Input, Modal, NativeSelect, NumberInput, Radio, RadioGroup, useToast } from "@zuccadev-labs/zuix/zui";
+import { useState } from "react";
+import { Alert, Button, Field, Input, Radio, RadioGroup, useToast } from "@zuccadev-labs/zuix/zui";
 import { useFormat } from "../format";
 import { permissionsAtom, zenithAtom } from "../state";
+import { Figure } from "../ui/Figure";
 import { useLinks } from "../ui/links";
 import { useTask } from "../ui/use-task";
 import { type Book, BOOKS, routeOf } from "./definitions";
 import { mayManage, mayRead, nameOf, type Row } from "./state";
-import { useMoney } from "./show";
+import { Ask } from "./Ask";
+import { PaymentStep, RefundStep, SendStep } from "./Billing";
 import { bookTexts } from "./texts";
 import { RecordForm } from "./RecordForm";
-
-/** A question before a step, with what it needs to know. */
-function Ask({ title, hint, action, danger, run, onClose, children }: {
-  title: string;
-  hint: ReactNode;
-  action: string;
-  danger?: boolean;
-  /** Returns false when something is missing. */
-  run: () => Promise<unknown>;
-  onClose: () => void;
-  children?: ReactNode;
-}) {
-  const t = bookTexts.useText();
-  const id = useId();
-  const task = useTask(run);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    await task.start();
-  };
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => open || task.busy || onClose()}
-      size="sm"
-      title={title}
-      description={hint}
-      footer={
-        <div className="dash-row">
-          <Button type="submit" form={id} variant={danger ? "danger" : "primary"} loading={task.busy}>{action}</Button>
-          <Button variant="ghost" disabled={task.busy} onClick={onClose}>{t("goBack")}</Button>
-        </div>
-      }
-    >
-      <form id={id} className="dash-form" onSubmit={submit} noValidate>
-        {task.error ? <Alert tone="danger" role="alert">{task.error}</Alert> : null}
-        {children}
-      </form>
-    </Modal>
-  );
-}
 
 function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
   const t = bookTexts.useText();
@@ -87,7 +49,7 @@ function StockStep({ row, onClose, onDone }: { row: Row; onClose: () => void; on
         <Radio value="out">{t("stockOut")}</Radio>
       </RadioGroup>
       <Field label={t("units")} required error={tried && !units ? t("requiredField") : undefined}>
-        <NumberInput name="units" value={units} min={0} locale={f.locale} controls="none" onValueChange={setUnits} />
+        <Figure kind="units" name="units" value={units} onChange={setUnits} />
       </Field>
       <Field label={t("reason")} hint={t("reasonHint")} required error={tried && !reason.trim() ? t("requiredField") : undefined}>
         <Input name="reason" maxLength={300} value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
@@ -127,43 +89,6 @@ function ConvertStep({ row, onClose }: { row: Row; onClose: () => void }) {
   );
 }
 
-function PaymentStep({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
-  const t = bookTexts.useText();
-  const money = useMoney();
-  const { toast } = useToast();
-  const zenith = useAtomValue(zenithAtom)!;
-  const [method, setMethod] = useState("bank_transfer");
-  const [reference, setReference] = useState("");
-  return (
-    <Ask
-      title={t("recordPayment")}
-      hint={t("recordPaymentHint", { total: money(row.total, row.currency) })}
-      action={t("recordPayment")}
-      onClose={onClose}
-      run={async () => {
-        await zenith.call(`${routeOf(BOOKS.invoices, row.objectId)}/payment`, {
-          method: "POST",
-          body: { method, ...(reference.trim() ? { transactionId: reference.trim() } : {}) },
-        });
-        toast({ title: t("paid"), intent: "success" });
-        onDone();
-      }}
-    >
-      <Field label={t("method")}>
-        <NativeSelect
-          block
-          value={method}
-          onChange={(e) => setMethod(e.target.value)}
-          options={(["bank_transfer", "card", "cash", "crypto"] as const).map((m) => ({ value: m, label: t(`m_${m}`) }))}
-        />
-      </Field>
-      <Field label={t("paymentRef")}>
-        <Input name="reference" maxLength={200} value={reference} autoComplete="off" onChange={(e) => setReference(e.target.value)} />
-      </Field>
-    </Ask>
-  );
-}
-
 interface Step {
   id: string;
   label: string;
@@ -185,6 +110,7 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
   const permissions = useAtomValue(permissionsAtom);
   const [asking, setAsking] = useState<string | null>(null);
   const status = String(row.status ?? "");
+  const held = Number(row.paidAmount ?? 0) > Number(row.refundedAmount ?? 0);
   const steps: Step[] = [];
   const to = (id: string, status: string, label: string, done: string, more: Partial<Step> = {}): Step => ({
     id,
@@ -220,9 +146,10 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
     }
   }
   if (book.id === "invoices") {
-    if (status === "draft") steps.push(to("send", "sent", t("markSent"), t("markedSent"), { hint: t("markSentHint"), primary: true }));
+    if (status === "draft") steps.push({ ...to("send", "sent", t("markSent"), "", { primary: true }), hint: t("markSentHint") });
     if (status === "sent") steps.push(to("late", "overdue", t("markOverdue"), t("markedOverdue")));
-    if (["draft", "sent", "overdue"].includes(status)) {
+    // What was paid of it is given back first.
+    if (["draft", "sent", "overdue"].includes(status) && !held) {
       steps.push(to("cancel", "cancelled", t("cancelInvoice"), t("cancelledInvoice"), { hint: t("cancelInvoiceHint"), danger: true }));
     }
   }
@@ -267,7 +194,10 @@ export function Steps({ book, row, onDone }: { book: Book; row: Row; onDone: () 
           mayRead(permissions, BOOKS.accounts)
         ? <Button onClick={() => setAsking("invoice")}>{t("invoiceIt")}</Button>
         : null}
-      {asked ? <Ask title={asked.label} hint={asked.hint} action={asked.label} danger={asked.danger} run={() => take(asked)} onClose={close} /> : null}
+      {book.id === "invoices" && held ? <Button onClick={() => setAsking("refund")}>{t("recordRefund")}</Button> : null}
+      {asking === "send" ? <SendStep row={row} onClose={close} onDone={done} /> : null}
+      {asking === "refund" ? <RefundStep row={row} onClose={close} onDone={done} /> : null}
+      {asked && asked.id !== "send" ? <Ask title={asked.label} hint={asked.hint} action={asked.label} danger={asked.danger} run={() => take(asked)} onClose={close} /> : null}
       {asking === "convert" ? <ConvertStep row={row} onClose={close} /> : null}
       {asking === "stock" ? <StockStep row={row} onClose={close} onDone={done} /> : null}
       {asking === "pay" ? <PaymentStep row={row} onClose={close} onDone={done} /> : null}

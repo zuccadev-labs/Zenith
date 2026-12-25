@@ -326,6 +326,18 @@ const LEAD_STAGE_SCORE: Record<string, number> = {
 
 // ─── Trait Principal ──────────────────────────────────────────────────────────
 
+/** The order of the stages in the pipeline summary; one a project made up comes after. */
+const DEAL_STAGES = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
+/** Most deals of each stage that the pipeline summary brings. */
+const DEALS_PER_STAGE = 100;
+type Totals = Map<string, number>;
+interface DealSum {
+  stage: string;
+  currency?: string | null;
+  count: number;
+  amount: number;
+}
+
 /**
  * CRM trait: contacts, leads, deals, accounts, pipelines and campaigns, with lead qualification
  * and conversion, under `/zen/crm/*`. Documents go to the main database and activities to the
@@ -635,9 +647,33 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       return { deal, leadId, converted: true };
     };
 
+    /** How many deals there are and what they add up to, by stage and currency: the database adds them up. */
+    const dealSums = async (where: Record<string, any>): Promise<DealSum[]> => {
+      if (db.supports?.("aggregate")) {
+        const rows = await db.aggregate("Deal", [
+          { $match: where },
+          {
+            $group: {
+              objectId: { stage: "$stage", currency: "$currency" },
+              count: { $sum: 1 },
+              amount: { $sum: "$amount" },
+            },
+          },
+        ]);
+        return rows.map(({ objectId, count, amount }: any) => ({ ...objectId, count, amount }));
+      }
+      return (await db.find("Deal", where)).map((d: any) => ({
+        stage: d.stage,
+        currency: d.currency,
+        count: 1,
+        amount: d.amount ?? 0,
+      }));
+    };
+
     /**
      * Deals the caller may read, grouped by stage with their totals. `totals` keeps each currency apart;
-     * `totalAmount` and `grandTotal` add the amounts as they come, whatever their currency.
+     * `totalAmount` and `grandTotal` add the amounts as they come, whatever their currency. Each stage brings its
+     * newest DEALS_PER_STAGE deals; `count` says how many there are.
      */
     const pipelineSummary = async (pipelineId: unknown, ctx: any, withDeals = true) => {
       const a = await accessOf(db, ctx);
@@ -651,47 +687,50 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
       }
       const where: Record<string, any> = {};
       if (typeof pipelineId === "string" && pipelineId) where.pipeline = pipelineId;
-      const deals = await db.find("Deal", readQuery(where, a));
+      const seen = readQuery(where, a);
+      const stages = new Map<string, { count: number; totalAmount: number; totals: Totals }>();
+      const all: Totals = new Map();
+      let totalDeals = 0;
+      for (const { stage, currency: code, count, amount } of await dealSums(seen)) {
+        const currency = String(code ?? "USD");
+        const of = stages.get(stage) ?? { count: 0, totalAmount: 0, totals: new Map() };
+        stages.set(stage, of);
+        of.count += count;
+        of.totalAmount += amount;
+        totalDeals += count;
+        for (const m of [of.totals, all]) m.set(currency, (m.get(currency) ?? 0) + amount);
+      }
       const cents = (n: number) => parseFloat(n.toFixed(2));
-      const add = (to: Map<string, number>, deal: any) => {
-        const currency = String(deal.currency ?? "USD");
-        to.set(currency, (to.get(currency) ?? 0) + (deal.amount ?? 0));
-      };
-      const totalsOf = (m: Map<string, number>) =>
+      const totalsOf = (m: Totals) =>
         [...m].map(([currency, amount]) => ({ currency, amount: cents(amount) }))
           .sort((x, y) => x.currency.localeCompare(y.currency));
-      const summary = new Map<
-        string,
-        { count: number; totalAmount: number; totals: Map<string, number>; deals: any[] }
-      >();
-      const all = new Map<string, number>();
-      for (const deal of deals) {
-        const of = summary.get(deal.stage) ??
-          { count: 0, totalAmount: 0, totals: new Map<string, number>(), deals: [] as any[] };
-        summary.set(deal.stage, of);
-        of.count++;
-        of.totalAmount += deal.amount ?? 0;
-        add(of.totals, deal);
-        add(all, deal);
-        of.deals.push({
-          objectId: deal.objectId,
-          title: deal.title,
-          amount: deal.amount,
-          currency: deal.currency ?? "USD",
-        });
-      }
-      const stages = [...summary].map(([stage, data]) => ({
-        stage,
-        count: data.count,
-        totalAmount: cents(data.totalAmount),
-        totals: totalsOf(data.totals),
-        ...(withDeals ? { deals: data.deals } : {}),
-      }));
-      const grandTotal = stages.reduce((s, st) => s + st.totalAmount, 0);
+      const place = (stage: string) => (DEAL_STAGES.indexOf(stage) + 1) || DEAL_STAGES.length + 1;
+      const shown = await Promise.all(
+        [...stages].sort(([x], [y]) => place(x) - place(y) || String(x).localeCompare(String(y)))
+          .map(async ([stage, of]) => ({
+            stage,
+            count: of.count,
+            totalAmount: cents(of.totalAmount),
+            totals: totalsOf(of.totals),
+            ...(withDeals
+              ? {
+                deals: (await db.find("Deal", { $and: [seen, { stage: stage ?? null }] }, {
+                  order: "-createdAt",
+                  limit: DEALS_PER_STAGE,
+                })).map((deal: any) => ({
+                  objectId: deal.objectId,
+                  title: deal.title,
+                  amount: deal.amount,
+                  currency: deal.currency ?? "USD",
+                })),
+              }
+              : {}),
+          })),
+      );
       return {
-        stages,
-        totalDeals: deals.length,
-        grandTotal: cents(grandTotal),
+        stages: shown,
+        totalDeals,
+        grandTotal: cents([...stages.values()].reduce((n, of) => n + of.totalAmount, 0)),
         totals: totalsOf(all),
       };
     };
@@ -1048,7 +1087,7 @@ export const CRMTrait: AnyTraitDescriptor = createTraitDescriptor({
         _openapi: {
           summary: "Resumen del pipeline (Kanban)",
           description:
-            "Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Con deals=0, sin la lista de deals.",
+            "Deals que el usuario puede leer, agrupados por stage. totals separa cada moneda; totalAmount y grandTotal suman los importes tal cual. Cada stage trae sus 100 deals más nuevos, y en count cuántos hay. Con deals=0, sin la lista de deals.",
           tags: ["CRM"],
           parameters: [
             { name: "pipelineId", in: "query", schema: { type: "string" } },

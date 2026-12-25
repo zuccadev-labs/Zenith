@@ -20,6 +20,8 @@ const ROUTES: Record<string, string[]> = {
     // Sales and operations.
     ...CRM.flatMap((list) => [list, `${list}/*`]),
     ...ERP.flatMap((list) => [list, `${list}/*`]),
+    "/admin/erp/invoices/*/payments",
+    "/admin/erp/series",
     "/admin/crm/people",
     "/admin/crm/pipeline/summary",
     // Home.
@@ -36,10 +38,12 @@ const ROUTES: Record<string, string[]> = {
     "/admin/crm/leads/*/convert",
     "/admin/crm/leads/*/qualify",
     "/admin/erp/invoices/*/payment",
+    "/admin/erp/invoices/*/refund",
     "/admin/erp/invoices/*/status",
     "/admin/erp/orders/*/fulfill",
     "/admin/erp/orders/*/status",
     "/admin/erp/products/*/stock",
+    "/admin/erp/series",
     "/account/mfa/disable",
     "/account/mfa/recovery",
     "/account/mfa/totp/confirm",
@@ -52,6 +56,7 @@ const ROUTES: Record<string, string[]> = {
   ],
   PUT: [
     ...[...CRM, ...ERP].map((list) => `${list}/*`),
+    "/admin/erp/series/*",
     "/account/passkeys/*",
     "/zen/notifications/*/read",
   ],

@@ -3,7 +3,7 @@ import { ApiError } from "@core/api/client";
 import { csvOf, parseCsv } from "@core/parse/csv";
 import { dateOf, type When } from "../format";
 import { asksFor, type Book, type Field, routeOf } from "./definitions";
-import { nameOf, type Page, type Row, type View, whereOf } from "./state";
+import { alsoOf, nameOf, type Page, type Row, type View, whereOf } from "./state";
 import { type BookText, bookTexts, fieldLabel, valueLabel } from "./texts";
 import { bodyOf, dayInput, type Form } from "./values";
 
@@ -32,7 +32,7 @@ export async function downloadCsv(book: Book, view: View, ask: Asker, t: BookTex
   // By id: what is added meanwhile neither repeats nor hides a row.
   for (let last = "";;) {
     const page = await ask.zenith.call<Page>(routeOf(book), {
-      query: { where: JSON.stringify(last ? { $and: [where, { objectId: { $gt: last } }] } : where), order: "objectId", limit: ROWS },
+      query: { where: JSON.stringify(last ? { $and: [where, { objectId: { $gt: last } }] } : where), ...alsoOf(view), order: "objectId", limit: ROWS },
     });
     for (const row of page.results) table.push(fields.map((f) => cellOf(f, row, page, t)));
     if (page.results.length < ROWS) break;

@@ -342,14 +342,17 @@
 }
 .totals {
   display: grid;
+  grid-template-columns: auto minmax(9rem, auto);
   justify-content: end;
   gap: var(--z-space-1);
   margin: 0;
 }
 .totals > div {
   display: grid;
-  grid-template-columns: auto minmax(9rem, auto);
-  gap: var(--z-space-4);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: var(--z-space-4);
   text-align: end;
 }
 .totals dd {

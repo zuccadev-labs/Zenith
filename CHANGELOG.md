@@ -57,6 +57,13 @@
   companies and activities with their history; orders, invoices, products with their stock, suppliers and employees.
   Search, filters, order and pages are Zenith's; lists go out to CSV, and some come in from it. Each list shows only with
   its permission and its piece on.
+- **ERP: consecutive numbers.** On MongoDB, invoices and orders take the next number of their series (`ErpSeries`:
+  prefix, first number, digits), with no gaps or repeats on several replicas. `GET`/`POST /admin/erp/series` and
+  `PUT /admin/erp/series/:objectId` manage them. Existing numbers do not change; other databases keep the old ones.
+- **ERP: part payments and refunds.** `POST /admin/erp/invoices/:objectId/payment` takes an `amount`; new
+  `POST …/refund` and `GET …/payments`. Invoices answer `paidAmount`, `refundedAmount` and `pendingAmount`. Two payments
+  at once never go over the total, nor a refund over what was paid; each leaves its `Payment` and its `ERP_Audit`.
+- **`GET /admin/erp/products?low=1`:** only the products at or under their minimum, filtered by MongoDB.
 - **Parse Dashboard's scripts, filters, views and charts, whole, in the dashboard:** scripts per field with a
   `validator`, `selectedField`, `executionBatchSize` and forms (`ScriptResponse`); filters through a class that points to
   the open one or that it points to, `unique`, and the constraints and relative dates of a Parse Dashboard configuration;
@@ -93,6 +100,12 @@
   customer, which that customer no longer reads.
 - **Queue consumers of cells:** a `Zen.Cells.consume` handler runs as the server in the customer that sent the
   message (`message.tenantId`).
+- **ERP invoices on MongoDB have no number until they are sent.** It used to come with the draft, from the date. A
+  number the caller gives is kept.
+- **ERP `Payment` with the master key** counts towards the invoice: it is paid when its payments reach the total, and one
+  payment over what is pending does not count for more.
+- **CRM pipeline summary:** each stage brings its newest 100 deals; `count` and the totals are still of all of them. The
+  database adds them up, and also pages `/zen/tasks`, which used to be read whole.
 
 ### Security
 

@@ -8,6 +8,8 @@
 import { ZenithError, ZenithErrorCode, ZenithErrors } from "../../core/errors.ts";
 import { type FieldRules, pickFields } from "../../core/fields.ts";
 import { ERP_ORDER_CLASS } from "./erp-migrations.ts";
+import { asRead, type erpMoney, sumsOf, withSums } from "./erp-money.ts";
+import type { erpNumbers } from "./erp-numbers.ts";
 
 type Doc = Record<string, any>;
 
@@ -79,7 +81,6 @@ export const LINE_RULES: FieldRules = {
   price: MONEY,
   tax: { type: "number", min: 0, max: 100 },
 };
-export const PAYMENT_METHODS = ["bank_transfer", "card", "cash", "crypto"] as const;
 const MAX_LINES = 200;
 
 /** The steps an order takes by hand; `fulfilled` has its own, which moves the stock. */
@@ -87,7 +88,7 @@ export const ORDER_STEPS: Record<string, string[]> = {
   draft: ["approved", "cancelled"],
   approved: ["draft", "cancelled"],
 };
-/** The same for an invoice; `paid` has its own, which records the payment. */
+/** The same for an invoice; `paid` comes from its payments. */
 export const INVOICE_STEPS: Record<string, string[]> = {
   draft: ["sent", "cancelled"],
   sent: ["overdue", "cancelled"],
@@ -106,7 +107,12 @@ export interface ErpTeamDeps {
   db: any;
   cloud: any;
   events: any;
-  list: (cls: string, query: Doc) => Promise<Doc>;
+  numbers: ReturnType<typeof erpNumbers>;
+  money: ReturnType<typeof erpMoney>;
+  /** Sends a draft with its number, in one write. */
+  issue: (invoice: Doc, conditions: Doc, patch: Doc, seriesId?: string) => Promise<any>;
+  /** `extra` is a condition of the server, that a client could not send. */
+  list: (cls: string, query: Doc, extra?: Doc) => Promise<Doc>;
   create: (cls: string, doc: Doc) => Promise<any>;
   audit: (
     action: string,
@@ -124,7 +130,15 @@ const conflict = (message: string) =>
   new ZenithError(ZenithErrorCode.OPERATION_FORBIDDEN, message, 409);
 const now = () => new Date().toISOString();
 
-export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeamDeps) {
+/** As many as the least it should have, or fewer; one without a least is not watched. The database compares them. */
+const LOW_STOCK = {
+  minStockQty: { $gt: 0 },
+  $expr: { $lte: [{ $ifNull: ["$stockQty", 0] }, "$minStockQty"] },
+};
+
+export function erpTeam(
+  { db, cloud, events, numbers, money, issue, list, create, audit, api }: ErpTeamDeps,
+) {
   const read = async (cls: string, id: string): Promise<Doc> => {
     const doc = await db.read(cls, id);
     if (!doc) throw ZenithErrors.notFound(cls, id);
@@ -175,6 +189,9 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
     steps: Record<string, string[]>,
     ctx: any,
     action: string,
+    /** Writes the change, when it is more than the state; nothing if it is no longer as read. */
+    write = (doc: Doc, patch: Doc): Promise<unknown> =>
+      db.updateIf(cls, id, { status: doc.status }, patch),
   ) => {
     const doc = await read(cls, id);
     const from = String(doc.status);
@@ -183,15 +200,19 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
         `It is ${from}: it can go to ${steps[from]?.join(" or ") ?? "no other state"}.`,
       );
     }
-    if (!(await db.updateIf(cls, id, { status: from }, { status, updatedAt: now() }))) {
+    if (!(await write(doc, { status, updatedAt: now() }))) {
       throw conflict("Somebody changed it at the same time: read it again.");
     }
-    audit(action, id, cls, ctx.user, { status: from }, { status });
+    const after = await read(cls, id);
+    audit(action, id, cls, ctx.user, { status: from }, {
+      status,
+      ...(after.number !== doc.number ? { number: after.number } : {}),
+    });
     events?.emit?.(`ERP.${cls === "Invoice" ? "invoice" : "order"}Status`, {
       objectId: id,
       status,
     });
-    return await read(cls, id);
+    return after;
   };
 
   const onlyDraft = (doc: Doc) => {
@@ -264,7 +285,14 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
 
   return {
     products: {
-      list: (query: Doc) => list("Product", query),
+      /** With `low=1`, only those to buy again. */
+      list: ({ low, ...query }: Doc) => {
+        if (low !== "1") return list("Product", query);
+        if (!db.supports?.("aggregate")) {
+          throw ZenithErrors.invalidRequest("low needs MongoDB.");
+        }
+        return list("Product", query, LOW_STOCK);
+      },
       get: (id: string) => read("Product", id),
       create: async (body: unknown, ctx: any) => {
         const data = pickFields(body, { ...PRODUCT_RULES, stockQty: COUNT }, [
@@ -392,8 +420,11 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
     },
 
     invoices: {
-      list: (query: Doc) => list("Invoice", query),
-      get: (id: string) => read("Invoice", id),
+      list: async (query: Doc) => {
+        const page = await list("Invoice", query);
+        return { ...page, results: page.results.map(withSums) };
+      },
+      get: async (id: string) => withSums(await read("Invoice", id)),
       create: async (body: unknown, ctx: any) => {
         const { rest, rows: lines } = rows(body, "lines", LINE_RULES, [
           "description",
@@ -407,7 +438,6 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
         }
         const created = await api.createInvoice({ ...await link(data), lines }, ctx);
         audit("INVOICE_CREATED", created.objectId, "Invoice", ctx.user, null, {
-          number: created.number,
           total: created.total,
         });
         return created;
@@ -428,50 +458,66 @@ export function erpTeam({ db, cloud, events, list, create, audit, api }: ErpTeam
         }
         return await api.updateInvoice(id, patch, ctx);
       },
-      move: (id: string, body: unknown, ctx: any) =>
-        step("Invoice", id, (body as Doc)?.status, INVOICE_STEPS, ctx, "INVOICE_STATUS"),
-      /** Records that the whole invoice was paid, once. */
-      pay: async (id: string, body: unknown, ctx: any) => {
-        const { method, transactionId } = pickFields(body, {
-          method: { type: "enum", values: PAYMENT_METHODS },
-          transactionId: text(200),
-        }, ["method"]);
-        const invoice = await read("Invoice", id);
-        const from = String(invoice.status);
-        if (from !== "sent" && from !== "overdue") {
-          throw conflict(`It is ${from}: only an invoice that was sent can be paid.`);
-        }
-        const paidAt = now();
-        if (
-          !(await db.updateIf("Invoice", id, { status: from }, {
-            status: "paid",
-            paidAt,
-            updatedAt: paidAt,
-          }))
-        ) throw conflict("Somebody changed it at the same time: read it again.");
-        let payment;
-        try {
-          payment = await create("Payment", {
-            amount: invoice.total ?? 0,
-            method,
-            invoice: { __type: "Pointer", className: "Invoice", objectId: id },
-            status: "completed",
-            ...(transactionId ? { transactionId } : {}),
-            processedAt: paidAt,
-            ACL: {},
-          });
-        } catch (e) {
-          // Paid without a payment behind it would be a lie: it goes back to what it was.
-          await db.updateIf("Invoice", id, { status: "paid" }, { status: from, paidAt: null });
-          throw e;
-        }
-        audit("INVOICE_PAID", id, "Invoice", ctx.user, { status: from }, {
-          status: "paid",
-          paymentId: payment.objectId,
-          method,
+      /** Sent, overdue or cancelled. It takes its number when it is sent, from the series in use or `seriesId`. */
+      move: async (id: string, body: unknown, ctx: any) => {
+        const { status, seriesId } = pickFields(body, {
+          status: { type: "string", max: 20 },
+          seriesId: { type: "string", max: 64 },
+        }, ["status"]);
+        return withSums(
+          await step("Invoice", id, status, INVOICE_STEPS, ctx, "INVOICE_STATUS", (doc, patch) => {
+            // Nobody paid it meanwhile: what was paid is given back before it is cancelled.
+            const as = asRead(doc);
+            if (status === "cancelled" && sumsOf(doc).held > 0) {
+              throw conflict("Something of it is paid: give it back before you cancel it.");
+            }
+            return doc.status === "draft" && status === "sent"
+              ? issue(doc, as, patch, seriesId)
+              : db.updateIf("Invoice", id, as, patch);
+          }),
+        );
+      },
+      pay: money.pay,
+      refund: money.refund,
+      payments: async (id: string, query: Doc) => {
+        const page = await list(
+          "Payment",
+          { order: "-createdAt", ...query },
+          await money.where(id),
+        );
+        // Named by the invoice it counts, even if the process died before it said so.
+        return {
+          ...page,
+          results: page.results.map((p: Doc) =>
+            p.status === "recording" ? { ...p, status: "completed" } : p
+          ),
+        };
+      },
+    },
+
+    series: {
+      list: numbers.series.list,
+      create: async (body: Doc, ctx: any) => {
+        const made = await numbers.series.create(body);
+        audit("SERIES_CREATED", made.objectId, "ErpSeries", ctx.user, null, {
+          kind: made.kind,
+          prefix: made.prefix,
+          start: made.start,
         });
-        events?.emit?.("ERP.invoicePaid", { invoiceId: id, paymentId: payment.objectId });
-        return await read("Invoice", id);
+        return made;
+      },
+      update: async (id: string, body: Doc, ctx: any) => {
+        const { before, after } = await numbers.series.update(id, body);
+        const fields = Object.keys(body);
+        audit(
+          "SERIES_UPDATED",
+          id,
+          "ErpSeries",
+          ctx.user,
+          shown("ErpSeries", before, fields),
+          shown("ErpSeries", after, fields),
+        );
+        return after;
       },
     },
   };
