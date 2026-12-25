@@ -152,7 +152,11 @@ async function business(token: string, ids: Record<string, string>) {
     taxId: "B00000001",
     address: "Pol. Ind. Raos 14, Santander",
   });
-  const ribera = await add("crm/accounts", { name: "Taller Ribera", industry: "Joinery", email: "hola@tallerribera.test" });
+  const ribera = await add("crm/accounts", {
+    name: "Taller Ribera",
+    industry: "Joinery",
+    email: "hola@tallerribera.test",
+  });
   const delta = await add("crm/accounts", { name: "Hotel Delta", industry: "Hospitality", ownerId: ids.andres });
   const elena = await add("crm/contacts", {
     name: "Elena Ruiz",
@@ -162,7 +166,12 @@ async function business(token: string, ids: Record<string, string>) {
     accountId: norte,
     tags: ["purchasing", "trade fair"],
   });
-  const pablo = await add("crm/contacts", { name: "Pablo Sáez", email: "pablo@tallerribera.test", title: "Owner", accountId: ribera });
+  const pablo = await add("crm/contacts", {
+    name: "Pablo Sáez",
+    email: "pablo@tallerribera.test",
+    title: "Owner",
+    accountId: ribera,
+  });
   const marta = await add("crm/contacts", {
     name: "Marta Vidal",
     email: "marta@hoteldelta.test",
@@ -173,7 +182,12 @@ async function business(token: string, ids: Record<string, string>) {
   // Enough to need a second page.
   for (let i = 1; i <= 27; i++) {
     const n = String(i).padStart(2, "0");
-    await add("crm/contacts", { name: `Visitor ${n}`, email: `visitor${n}@fair.test`, source: "campaign", tags: ["trade fair"] });
+    await add("crm/contacts", {
+      name: `Visitor ${n}`,
+      email: `visitor${n}@fair.test`,
+      source: "campaign",
+      tags: ["trade fair"],
+    });
   }
   const hall = await add("crm/deals", {
     title: "Shelving for the new hall",
@@ -206,7 +220,13 @@ async function business(token: string, ids: Record<string, string>) {
     accountId: norte,
     contactId: elena,
   });
-  await add("crm/activities", { type: "call", subject: "Confirm the delivery date", dueAt: day(-1), dealId: hall, accountId: norte });
+  await add("crm/activities", {
+    type: "call",
+    subject: "Confirm the delivery date",
+    dueAt: day(-1),
+    dealId: hall,
+    accountId: norte,
+  });
   const lamp = await add("erp/products", {
     name: "Pendant lamp Alba",
     sku: "L-100",
@@ -216,16 +236,40 @@ async function business(token: string, ids: Record<string, string>) {
     minStockQty: 10,
     category: "Lamps",
   });
-  await add("erp/products", { name: "Desk lamp Nido", sku: "L-200", salePrice: 54, costPrice: 22, stockQty: 3, minStockQty: 8, category: "Lamps" });
-  await add("erp/products", { name: "Steel shelf 200", sku: "S-200", salePrice: 129.5, costPrice: 70, stockQty: 120, category: "Shelving" });
-  const maker = await add("erp/suppliers", { name: "Vidrios Levante", contactName: "Rosa Pla", email: "rosa@vidrioslevante.test" });
+  await add("erp/products", {
+    name: "Desk lamp Nido",
+    sku: "L-200",
+    salePrice: 54,
+    costPrice: 22,
+    stockQty: 3,
+    minStockQty: 8,
+    category: "Lamps",
+  });
+  await add("erp/products", {
+    name: "Steel shelf 200",
+    sku: "S-200",
+    salePrice: 129.5,
+    costPrice: 70,
+    stockQty: 120,
+    category: "Shelving",
+  });
+  const maker = await add("erp/suppliers", {
+    name: "Vidrios Levante",
+    contactName: "Rosa Pla",
+    email: "rosa@vidrioslevante.test",
+  });
   await add("erp/orders", {
     type: "sale",
     accountId: ribera,
     currency: "EUR",
     items: [{ productId: lamp, qty: 6, price: 89.9, tax: 21 }],
   });
-  await add("erp/orders", { type: "purchase", vendorId: maker, currency: "EUR", items: [{ productId: lamp, qty: 20, price: 41.25, tax: 21 }] });
+  await add("erp/orders", {
+    type: "purchase",
+    vendorId: maker,
+    currency: "EUR",
+    items: [{ productId: lamp, qty: 20, price: 41.25, tax: 21 }],
+  });
   await add("erp/employees", {
     name: "Iván Costa",
     email: "ivan@example.test",

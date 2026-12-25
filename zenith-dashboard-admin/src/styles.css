@@ -316,9 +316,6 @@
 .filters label {
   white-space: nowrap;
 }
-.filters select {
-  min-inline-size: 8.5rem;
-}
 .filters > :first-child {
   flex: 0 1 320px;
 }

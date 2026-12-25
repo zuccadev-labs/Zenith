@@ -393,6 +393,7 @@ describe("sales and operations", () => {
     await choose("Product", "Steel shelf 200");
     await dialog.getByLabel("Quantity").fill("4");
     await dialog.getByLabel("Tax %").fill("21");
+    await page.keyboard.press("Tab");
     await dialog.getByText("€626.78").waitFor();
     await shot("order-form-1440");
     await dialog.getByRole("button", { name: "Create" }).click();

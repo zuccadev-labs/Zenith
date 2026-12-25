@@ -51,6 +51,7 @@ function Filters({ book, onBoard }: { book: Book; onBoard: boolean }) {
   const select = (name: string, label: string, options: { value: string; label: string }[]) => (
     <Field key={name} label={label} layout="inline">
       <NativeSelect
+        block={false}
         value={view.filters[name] ?? ""}
         onChange={(e) => choose(name, e.target.value)}
         options={[{ value: "", label: t("any") }, ...options]}
