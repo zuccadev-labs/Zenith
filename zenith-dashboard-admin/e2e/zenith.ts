@@ -22,6 +22,9 @@ const ea = await EngineAuth.start({
   webauthn: { rpId: "localhost", rpName: "Zenith test", origins: [origin], passwordless: true, secondFactor: true },
 }, { socket: true });
 
+const nothing = () => Promise.resolve();
+const nowhere = { sendMail: nothing, sendPasswordResetEmail: nothing, sendVerificationEmail: nothing };
+
 const { handler } = await createZenithApp({
   appId,
   masterKey,
@@ -35,6 +38,9 @@ const { handler } = await createZenithApp({
     Deno.env.get("E2E_FEATURES") ??
       '{"admin":true,"multiTenant":true,"licenses":true,"metering":true,"compliance":true,"cms":true,"workflow":true,"segmentation":true,"featureFlags":true}',
   ),
+  // Without them the engine does not let anyone change their password: it has to tell them by mail.
+  email: { from: "Lumen <no-reply@example.test>", adapter: nowhere },
+  accountLinks: { resetPassword: `${origin}/r?t={token}`, verifyEmail: `${origin}/v?t={token}` },
   cms: { tenantRoles: { admin: ["cms:read", "cms:edit"] } },
   engineAuth: {
     issuer: ea.url,
@@ -56,12 +62,13 @@ const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }
 });
 const url = `http://127.0.0.1:${server.addr.port}`;
 
-const call = async (method: string, path: string, body?: unknown, token?: string) => {
+const call = async (method: string, path: string, body?: unknown, token?: string, tenant?: string) => {
   const res = await fetch(url + path, {
     method,
     headers: {
       "X-Parse-Application-Id": appId,
       "content-type": "application/json",
+      ...(tenant ? { "Zen-Tenant-Id": tenant } : {}),
       ...(token === undefined ? { "X-Parse-Master-Key": masterKey } : token ? { "X-Parse-Session-Token": token } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -91,6 +98,7 @@ const PEOPLE: Record<string, string | null> = {
 async function seed() {
   await call("POST", "/roles", { name: "must-have-code", ACL: {}, permissions: ["users:read"] });
   const ids: Record<string, string> = {};
+  let carla = "";
   for (const [username, role] of Object.entries(PEOPLE)) {
     const { objectId, sessionToken } = await call("POST", "/users", {
       username,
@@ -99,6 +107,7 @@ async function seed() {
     }, "");
     ids[username] = objectId;
     if (username === "sofia") await sales(sessionToken);
+    else if (username === "carla") carla = sessionToken;
     else await call("POST", "/logout", {}, sessionToken);
     if (!role) continue;
     const { results } = await call("GET", `/roles?where=${encodeURIComponent(JSON.stringify({ name: role }))}`);
@@ -113,15 +122,29 @@ async function seed() {
   await call("POST", "/tenants/acme/members", { userId: ids.carla, role: "admin" });
   await call("POST", "/licenses", { tenantId: "acme", app: "store", plan: "team" });
   await call("POST", "/licenses", { tenantId: "globex", app: "store", plan: "solo" });
-  for (const [title, message] of [["Order 1042 is ready", "Pick it up from Monday."], ["New price list", "Valid from January."]]) {
-    await call("POST", "/zen/notifications", { userId: ids.sofia, type: "info", title, message });
+  // A customer at work: carla, in her company.
+  for (let i = 0; i < 3; i++) await call("GET", "/zen/notifications", undefined, carla, "acme");
+  await call("POST", "/logout", {}, carla);
+  for (
+    const [title, body] of [["Order 1042 is ready", "Pick it up from Monday."], [
+      "New price list",
+      "Valid from January.",
+    ]]
+  ) {
+    await call("POST", "/zen/notifications", { userId: ids.sofia, type: "info", title, body });
   }
   return ids;
 }
 
 /** What sofia has in her CRM. */
 async function sales(token: string) {
-  for (const [title, stage, amount] of [["Shelving for the new hall", "proposal", 12400], ["Lamps, spring order", "negotiation", 3150.5]]) {
+  for (
+    const [title, stage, amount] of [["Shelving for the new hall", "proposal", 12400], [
+      "Lamps, spring order",
+      "negotiation",
+      3150.5,
+    ]]
+  ) {
     await call("POST", "/zen/crm/deals", { title, stage, amount, currency: "EUR" }, token);
   }
   await call("POST", "/zen/tasks", { title: "Call Aceros del Norte", status: "todo" }, token);

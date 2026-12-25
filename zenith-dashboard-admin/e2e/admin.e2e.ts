@@ -1,0 +1,431 @@
+/** The dashboard in a real browser, against a real Zenith whose people sign in through engine-auth. */
+import { createHmac } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
+
+const url = inject("url");
+const masterKey = inject("masterKey");
+const PASSWORD = inject("password");
+/** With E2E_SHOTS=<folder>, the screens are also saved there. */
+const SHOTS = process.env.E2E_SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let problems: string[] = [];
+let visitor = 0;
+
+beforeAll(async () => {
+  browser = await chromium.launch({ executablePath: process.env.E2E_CHROME ?? "/usr/bin/google-chrome" });
+});
+afterAll(() => browser?.close());
+
+async function open(options: Parameters<Browser["newContext"]>[0] = {}): Promise<void> {
+  context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "en-GB",
+    acceptDownloads: true,
+    // The proxy in front of the dashboard: HTTPS, and somebody else each time.
+    extraHTTPHeaders: { "x-forwarded-for": `203.0.113.${++visitor}`, "x-forwarded-proto": "https" },
+    ...options,
+  });
+  context.setDefaultTimeout(8000);
+  page = await context.newPage();
+  problems = [];
+  page.on("pageerror", (e) => problems.push(String(e)));
+  // A blocked style or script is how a policy that is too strict shows up. A failed request has its own check.
+  page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load") && problems.push(m.text()));
+  page.on("response", async (r) => {
+    if (r.status() >= 500) problems.push(`${r.status()} ${r.url()}`);
+    if (!r.url().startsWith(`${url}/api/`)) return;
+    const text = await r.text().catch(() => "");
+    if (text.includes(masterKey)) problems.push(`the master key is in ${r.url()}`);
+    if (/\br:[0-9a-f]{32}|sessionToken|mfaToken/.test(text)) problems.push(`a token is in ${r.url()}`);
+  });
+}
+
+const signInButton = () => page.getByRole("button", { name: "Sign in", exact: true });
+async function give(username: string, password = PASSWORD): Promise<void> {
+  await page.locator("input[name=username]").fill(username);
+  await page.locator("input[name=password]").fill(password);
+  await signInButton().click();
+}
+const home = () => page.getByRole("heading", { level: 1, name: "Lumen today" }).waitFor();
+async function enter(username: string): Promise<void> {
+  await page.goto(`${url}/apps/lumen/`);
+  await give(username);
+  await home();
+}
+const signOut = async (username: string) => {
+  await page.getByRole("button", { name: username }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await signInButton().waitFor();
+};
+const shot = async (name: string) => {
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled" });
+};
+const ledger = () => page.locator(".ledger");
+/** Calls the dashboard's server from the page, with its cookie and its token, as someone with the console open would. */
+const direct = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+  page.evaluate(async ([m, p, b, h]) => {
+    const { csrf } = await (await fetch("/api/apps/lumen/session")).json();
+    const res = await fetch(`/api/apps/lumen/z${p}`, {
+      method: m as string,
+      headers: { "x-dashboard-csrf": csrf, "content-type": "application/json", ...(h as Record<string, string>) },
+      body: b === undefined ? undefined : JSON.stringify(b),
+    });
+    return { status: res.status, text: await res.text() };
+  }, [method, path, body, headers] as const);
+
+/** The code an authenticator app shows for a secret; `ahead` is how many steps later. */
+function totp(secret: string, ahead = 0): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret.replace(/\s/g, "")].map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + ahead));
+  const mac = createHmac("sha1", key).update(step).digest();
+  const at = mac.at(-1)! & 15;
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** From the secret on screen to the saved recovery codes. */
+async function turnOn(): Promise<{ secret: string; codes: string[] }> {
+  await page.getByRole("button", { name: "Set it up" }).click();
+  const secret = (await page.locator(".secret").innerText()).replace(/\s/g, "");
+  await page.locator("input[name=otp]").fill(totp(secret));
+  await page.getByRole("button", { name: "Turn it on" }).click();
+  await page.locator(".codes li").first().waitFor();
+  return { secret, codes: await page.locator(".codes li").allInnerTexts() };
+}
+
+afterEach(async ({ task }) => {
+  if (SHOTS && task.result?.state === "fail") {
+    await page.screenshot({ path: join(SHOTS, `failed-${task.name.replace(/\W+/g, "-").slice(0, 60)}.png`) });
+  }
+  await context?.close();
+  expect(problems).toEqual([]);
+});
+
+describe("signing in", () => {
+  it("with the account of the app: a wrong password, the right one, a reload and the way out", async () => {
+    await open();
+    await page.goto(`${url}/`);
+    await page.getByRole("link", { name: "Lumen", exact: true }).click();
+    await signInButton().waitFor();
+    await shot("login");
+    await give("sofia", "nope");
+    await page.getByRole("alert").getByText("not right").waitFor();
+    await give("sofia");
+    await home();
+    expect(await page.evaluate(() => document.cookie)).toBe("");
+    await page.reload();
+    await home();
+    const [cookie] = await context.cookies();
+    expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: "Strict" });
+    await signOut("sofia");
+    // The cookie kept from before opens nothing: the session is closed, not only forgotten.
+    await context.addCookies([cookie!]);
+    await page.goto(`${url}/apps/lumen/`);
+    await signInButton().waitFor();
+  });
+
+  it("each app has its own session", async () => {
+    await open();
+    await enter("vera");
+    await page.goto(`${url}/apps/test/`);
+    await page.getByRole("heading", { name: "Sign in to Lumen test" }).waitFor();
+  });
+
+  it("a session closed in Zenith leaves the dashboard at the next request", async () => {
+    await open();
+    await enter("vera");
+    const master = {
+      "X-Parse-Application-Id": inject("appId"),
+      "X-Parse-Master-Key": masterKey,
+      "content-type": "application/json",
+    };
+    const where = encodeURIComponent(JSON.stringify({ username: "vera" }));
+    const { results } = await (await fetch(`${inject("zenith")}/classes/_User?where=${where}`, { headers: master })).json();
+    const closed = await fetch(`${inject("zenith")}/account/users/${results[0].objectId}/sessions/revoke`, {
+      method: "POST",
+      headers: master,
+      body: "{}",
+    });
+    expect(closed.status).toBe(200);
+    expect((await direct("GET", "/zen/notifications")).status).toBe(401);
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await page.getByText("Your session has ended").waitFor();
+  });
+});
+
+describe("what each person sees", () => {
+  it("everything there is, for full access", async () => {
+    await open();
+    await enter("sofia");
+    await ledger().getByText("3 customers, 1 suspended").waitFor();
+    await ledger().getByText("2 active licences").waitFor();
+    await ledger().getByText(/^\d+ people with an account$/).waitFor();
+    await ledger().getByText(/requests from customers in/).waitFor();
+    await page.getByRole("list", { name: "Your open tasks" }).getByText("Call Aceros del Norte").waitFor();
+    await page.getByText("Negotiation").waitFor();
+    await page.getByText("Order 1042 is ready").waitFor();
+    await shot("home-1440-light");
+  });
+
+  it("only what billing may read", async () => {
+    await open();
+    await enter("berta");
+    await ledger().getByText("2 active licences").waitFor();
+    expect(await ledger().innerText()).not.toMatch(/with an account/);
+  });
+
+  it("nothing but the account, for someone without a role", async () => {
+    await open();
+    await enter("nadia");
+    await page.getByText("You do not have access to any area yet").waitFor();
+    await shot("no-role");
+    await page.getByRole("button", { name: "nadia" }).click();
+    await page.getByRole("menuitem", { name: "My account" }).click();
+    await page.getByText("nadia@example.test").waitFor();
+  });
+});
+
+describe("Zenith decides, not the interface", () => {
+  it("someone without the permission is refused by calling the server directly", async () => {
+    await open();
+    await enter("nadia");
+    for (const path of ["/admin/tenants", "/admin/licenses", "/admin/usage", "/admin/users"]) {
+      expect([path, (await direct("GET", path)).status]).toEqual([path, 403]);
+    }
+    await signOut("nadia");
+    await enter("samuel");
+    expect((await direct("GET", "/admin/tenants")).status).toBe(200);
+    expect((await direct("GET", "/admin/licenses")).status).toBe(403);
+    await signOut("samuel");
+    await enter("berta");
+    expect((await direct("GET", "/admin/users")).status).toBe(403);
+  });
+
+  it("a customer's own administrator sees no customer through here, theirs or another", async () => {
+    await open();
+    await enter("carla");
+    for (const tenant of ["", "acme", "globex"]) {
+      const answer = await direct("GET", "/admin/tenants", undefined, tenant ? { "Zen-Tenant-Id": tenant } : {});
+      expect(answer.status).toBe(403);
+      expect(answer.text).not.toMatch(/Lumen Works|Aceros/);
+    }
+  });
+
+  it("nobody reaches the rest of the engine, and another person's notifications are not theirs", async () => {
+    await open();
+    await enter("sofia");
+    const { results } = JSON.parse((await direct("GET", "/zen/notifications")).text);
+    for (const [method, path] of [["GET", "/classes/_User"], ["GET", "/tenants"], ["POST", "/logout"], ["GET", "/zen/logs"]]) {
+      expect([path, (await direct(method!, path!)).status]).toEqual([path, 403]);
+    }
+    await signOut("sofia");
+    await enter("vera");
+    expect((await direct("PUT", `/zen/notifications/${results[0].objectId}/read`)).status).toBe(404);
+    expect((await direct("DELETE", `/zen/notifications/${results[0].objectId}`)).status).toBe(404);
+  });
+
+  it("every request goes with the person's session and nothing else", async () => {
+    const seen = async () => await (await fetch(`${inject("witness")}/__seen`)).json() as { path: string; credentials: string[] }[];
+    await seen();
+    await open();
+    await enter("sofia");
+    await ledger().getByText("3 customers").waitFor();
+    const requests = await seen();
+    expect(requests.length).toBeGreaterThan(5);
+    for (const { path, credentials } of requests) {
+      expect([path, credentials]).toEqual([path, path.startsWith("/login") ? [] : ["x-parse-session-token"]]);
+    }
+  });
+});
+
+describe("notifications", () => {
+  it("are read, filtered and deleted after asking", async () => {
+    await open();
+    await enter("sofia");
+    await page.getByRole("link", { name: /^Notifications/ }).click();
+    await page.getByRole("heading", { level: 1, name: "Notifications" }).waitFor();
+    await page.getByText("New price list").waitFor();
+    await shot("notifications");
+    await page.getByRole("button", { name: "Mark as read: New price list" }).click();
+    await page.getByRole("radio", { name: "Unread" }).click();
+    await page.getByText("New price list").waitFor({ state: "detached" });
+    await page.getByText("Order 1042 is ready").waitFor();
+    await page.getByRole("button", { name: "Mark all as read" }).click();
+    await page.getByText("You are up to date").waitFor();
+    await page.getByRole("radio", { name: "All" }).click();
+    await page.getByRole("button", { name: "Delete New price list" }).click();
+    const ask = page.getByRole("alertdialog");
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await page.getByText("New price list").waitFor();
+    await page.getByRole("button", { name: "Delete New price list" }).click();
+    await ask.getByRole("button", { name: "Delete" }).click();
+    await page.getByText("New price list").first().waitFor({ state: "detached" });
+    expect(JSON.parse((await direct("GET", "/zen/notifications")).text)).toMatchObject({ total: 2, unreadCount: 0 });
+  });
+});
+
+describe("my account", () => {
+  const account = async () => {
+    await page.goto(`${url}/apps/lumen/account`);
+    await page.getByRole("heading", { level: 1, name: "My account" }).waitFor();
+  };
+
+  it("a role that needs a second factor sets it up before anything else, and then enters with it", async () => {
+    await open();
+    await page.goto(`${url}/apps/lumen/`);
+    await give("mario");
+    await page.getByRole("heading", { name: "Protect your account first" }).waitFor();
+    await shot("second-factor-required");
+    expect((await direct("GET", "/admin/users")).status).toBe(403);
+    const { secret, codes } = await turnOn();
+    await shot("recovery-codes");
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    await page.getByRole("button", { name: "sign in again" }).click();
+    await give("mario");
+    await page.getByRole("heading", { name: "One more step" }).waitFor();
+    await shot("second-factor");
+    await page.locator("input[name=otp]").fill("000000");
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await page.getByRole("alert").waitFor();
+    // A code works once: the one that turned it on is spent.
+    await page.locator("input[name=otp]").fill(totp(secret, 1));
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await home();
+    await signOut("mario");
+    await give("mario");
+    await page.getByRole("button", { name: "Use a recovery code" }).click();
+    await page.locator("input[name=recovery]").fill(codes[0]!);
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await home();
+  });
+
+  it("the second factor is turned on and off by its owner", async () => {
+    await open();
+    await enter("tomas");
+    await account();
+    await page.getByRole("button", { name: "Turn on" }).click();
+    const { secret } = await turnOn();
+    await page.getByRole("button", { name: "I have saved them" }).click();
+    await page.getByText("10 recovery codes left").waitFor();
+    await page.getByRole("button", { name: "Turn off" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[name=otp]").fill(totp(secret, 1));
+    await dialog.getByRole("button", { name: "Turn off" }).click();
+    await page.getByRole("button", { name: "Turn on" }).waitFor();
+  });
+
+  it("a passkey is added, opens the account without a password, and is deleted", async () => {
+    await open();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    });
+    await enter("pilar");
+    await account();
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await page.getByText("Added on").waitFor();
+    await shot("account-1440");
+    await signOut("pilar");
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await page.getByRole("heading", { level: 1, name: "My account" }).waitFor();
+    await page.getByText("Signed in with a passkey").first().waitFor();
+    await page.getByRole("button", { name: /^Delete / }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await page.getByText("You have none yet.").waitFor();
+  });
+
+  it("the password changes, and the other sessions close", async () => {
+    await open();
+    await enter("pilar");
+    const other = context;
+    const elsewhere = page;
+    await open();
+    await enter("pilar");
+    await account();
+    await page.getByLabel("Current password").fill("not this one");
+    await page.getByLabel("New password").fill("otra frase larga y nueva");
+    await page.getByRole("button", { name: "Change password" }).click();
+    await page.getByRole("alert").waitFor();
+    await shot("wrong-current-password");
+    await page.getByLabel("Current password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Change password" }).click();
+    await page.getByText("Password changed").waitFor();
+    await elsewhere.goto(`${url}/apps/lumen/`);
+    await elsewhere.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    await other.close();
+    await signOut("pilar");
+    await give("pilar", "otra frase larga y nueva");
+    await page.getByRole("heading", { level: 1, name: "My account" }).waitFor();
+  });
+
+  it("another open session is closed after asking", async () => {
+    await open();
+    await enter("samuel");
+    const other = context;
+    const elsewhere = page;
+    await open();
+    await enter("samuel");
+    await account();
+    await page.getByText("This session").waitFor();
+    await page.getByRole("button", { name: "Close all the others" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
+    await page.getByText("The other sessions are closed").waitFor();
+    await elsewhere.goto(`${url}/apps/lumen/`);
+    await elsewhere.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    await other.close();
+  });
+});
+
+describe("on every screen size, language and theme", () => {
+  for (const [width, scheme, locale] of [[390, "light", "es-ES"], [390, "dark", "en-GB"], [1440, "dark", "es-ES"]] as const) {
+    it(`${width} px, ${scheme}, ${locale}: nothing is cut and the menu works`, async () => {
+      const es = locale === "es-ES", name = `${width}-${scheme}`;
+      await open({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: scheme, locale });
+      await page.goto(`${url}/apps/lumen/`);
+      await shot(`login-${name}`);
+      await page.locator("input[name=username]").fill("sofia");
+      await page.locator("input[name=password]").fill(PASSWORD);
+      await page.locator("button[type=submit]").click();
+      await ledger().getByText(es ? "3 clientes, 1 suspendido" : "3 customers, 1 suspended").waitFor();
+      await page.getByText("Aceros del Norte").first().waitFor();
+      await shot(`home-${name}`);
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".screen")].every((s) => s.scrollWidth <= s.clientWidth));
+      expect(await fits()).toBe(true);
+      if (width === 390) {
+        await page.getByRole("button", { name: es ? "Abrir el menú" : "Open menu" }).click();
+        await shot(`menu-${name}`);
+      }
+      await page.getByRole("link", { name: es ? /^Avisos/ : /^Notifications/ }).click();
+      await page.getByRole("heading", { level: 1, name: es ? "Avisos" : "Notifications" }).waitFor();
+      await page.goto(`${url}/apps/lumen/account`);
+      await page.getByText("sofia@example.test").waitFor();
+      await page.waitForLoadState("networkidle");
+      await shot(`account-${name}`);
+      expect(await fits()).toBe(true);
+      expect(await page.locator("html").getAttribute("lang")).toBe(es ? "es" : "en");
+    });
+  }
+
+  it("works with the keyboard alone, and the way to the content comes first", async () => {
+    await open();
+    await page.goto(`${url}/apps/lumen/`);
+    await page.locator("input[name=username]").waitFor();
+    await page.keyboard.type("sofia");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press("Enter");
+    await home();
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Skip to content");
+  });
+});
