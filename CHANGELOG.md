@@ -35,6 +35,8 @@
 - **Notifications in the user's language.** "New task assigned to you" and the mentions are in the `locale` of the user's
   profile, the one of their last device, or the project's (`notifications.language`, `es` by default). Texts in Spanish
   and English.
+- **Guides for the pieces that only had a reference page** (`docs/users/65` to `70`): CRM and ERP, team work, custom objects
+  and CSV, mail and calendar, blog and forum, and queue, cache, circuit breaker and audit log. Every example has been run.
 - **Guide for React Native and Expo** (`docs/users/56-react-native.md`).
 - **Client SDK, offline** (`@zuccadev-labs/zenith-client/offline`): `pin`, `unpin` and `query` on the device;
   `saveEventually` and `destroyEventually`, a queue that survives a reload and goes out in order, once, from one tab at

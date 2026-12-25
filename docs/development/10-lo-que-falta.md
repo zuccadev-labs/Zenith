@@ -17,6 +17,8 @@ y salieron del motor en la 0.4.1: `federation`, `zeromq` y los streams HLS. En l
 `marketplace` solo apuntaba instalaciones (el market del ecosistema es syncbin), `edge` corría WebAssembly sin límite
 de memoria dentro del servidor y `web3` comprobaba firmas de wallet sin abrir sesión. Esto es lo que sigue faltando:
 
+- **Capacidades del motor desde un proyecto de `zen`:** registrar un `worker` de la cola o un adaptador de correo y de calendario pide un `main.ts` propio con `createZenithApp`; `zen dev` y `zen compile` no dan el `engine` al proyecto.
+- **Notificaciones con varias réplicas:** el aviso al momento (SSE) sale solo del proceso que lo crea; en las demás aparece al pedir la lista.
 - **Correo y calendario:** `emailSync` y `calendarSync` no traen ningún adaptador (IMAP, SMTP, Google, Outlook,
   CalDAV): lo pone la app con `registerAdapter`. Sin él, sincronizar o enviar responde 501.
 - **CDN:** de los proveedores de la pieza `cdn`, solo Cloudflare se ha probado contra el servicio real

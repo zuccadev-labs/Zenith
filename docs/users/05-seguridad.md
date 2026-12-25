@@ -513,8 +513,7 @@ servidor ([ADR-013](../investigations/adr/13-composition-and-access.md)).
 
 Zenith usa la IP del cliente para los límites y para las listas de las API keys. No la guarda con la sesión del
 usuario ni la enseña en [su lista de sesiones](./04-usuarios-y-sesiones.md#ver-y-cerrar-las-propias-sesiones). Donde
-queda escrita es en la auditoría: los rechazos de una API key, el traspaso de sesiones y las peticiones que registra la
-pieza `compliance`.
+queda escrita es en la auditoría: los rechazos de una API key y el traspaso de sesiones.
 
 ## API keys
 
