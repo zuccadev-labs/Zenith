@@ -69,6 +69,7 @@ export async function countAll(
 export interface ServerInfo {
   parseServerVersion?: string;
   features?: Record<string, Record<string, unknown> | undefined>;
+  zenith?: { production?: boolean; allowClientClassCreation?: boolean; masterKeyOverHttp?: boolean };
 }
 
 /** What this Zenith says it can do: a control for something it lacks is not shown. */

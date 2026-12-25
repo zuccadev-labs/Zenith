@@ -29,7 +29,7 @@ import {
   viewAtom,
   zenithAtom,
 } from "../../state";
-import { classPath, useLinks, useSetView, useSlug } from "../../ui/navigation";
+import { useSetView, useSlug } from "../../ui/navigation";
 import { useNarrow } from "../../ui/use-narrow";
 import { cell, type CellContext, isInline, typeLabel } from "./Cell";
 
@@ -63,7 +63,6 @@ export function Grid() {
   const [selection, select] = useAtom(selectionAtom);
   const view = useAtomValue(viewAtom);
   const setView = useSetView();
-  const links = useLinks();
   const open = useSetAtom(dialogAtom);
   const { className, fields } = schema;
   const preference = app.columnPreference[className];
@@ -214,8 +213,12 @@ export function Grid() {
       { id: "json", label: t("copyJson"), icon: "document-duplicate", onSelect: () => void copy(JSON.stringify(row, null, 2)) },
     );
     if (className === "_User") {
-      const session = classPath(slug, "_Session", { filters: [{ field: "user", constraint: "eq", compareTo: row.objectId }] });
-      items.push({ id: "sessions", label: t("viewSessions"), icon: "clock", onSelect: () => links.go(session) });
+      items.push({
+        id: "sessions",
+        label: t("seeSessions"),
+        icon: "computer-desktop",
+        onSelect: () => open({ kind: "sessions", userId: row.objectId, name: String(row.username ?? row.objectId) }),
+      });
     }
     if (canWrite) {
       items.push(

@@ -7,7 +7,7 @@
  *
  * Prints `ready <json>` with its address, and drops its database when it ends.
  */
-import { createZenithApp } from "../../zenith-backend/src/mod.ts";
+import { createZenithApp, Zen } from "../../zenith-backend/src/mod.ts";
 import { AUD, BIN, EngineAuth, LIB_DIR } from "../../zenith-backend/tests/integration/_engine_auth_lab.ts";
 
 const MONGO = Deno.env.get("ZENITH_TEST_MONGO") ?? "mongodb://127.0.0.1:27017";
@@ -17,7 +17,7 @@ const masterKey = crypto.randomUUID() + crypto.randomUUID();
 const readOnlyMasterKey = crypto.randomUUID();
 const databaseURI = `${MONGO}/${appId}?directConnection=true`;
 
-const ea = BIN && LIB_DIR ? await EngineAuth.start() : null;
+const ea = BIN && LIB_DIR ? await EngineAuth.start({}, { socket: true }) : null;
 // deno-lint-ignore no-explicit-any
 const { handler } = await createZenithApp({
   appId,
@@ -31,6 +31,7 @@ const { handler } = await createZenithApp({
     ? {
       engineAuth: {
         issuer: ea.url,
+        accountSocket: ea.socket,
         clientId: "zenith",
         audience: AUD,
         libDir: LIB_DIR,
@@ -39,6 +40,14 @@ const { handler } = await createZenithApp({
     }
     : {}),
 } as any);
+
+Zen.Cloud.define("greet", (req) => {
+  console.log(`greeting ${req.params.name}`);
+  return { text: `Hello, ${req.params.name ?? "world"}` };
+});
+Zen.Cloud.job("cleanup", (req) => {
+  req.message("Nothing to clean");
+});
 
 const server = Deno.serve({ hostname: "127.0.0.1", port, onListen: () => {} }, (req, info) => {
   // deno-lint-ignore no-explicit-any
@@ -130,13 +139,31 @@ async function seed() {
   }
 }
 
+const mongo = async () => {
+  const { MongoClient } = await import("../../zenith-backend/node_modules/mongodb/lib/index.js").catch(() => import("mongodb"));
+  return await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+};
+/** The app's signing key, for a dashboard that mints its own tokens instead of holding the master key. */
+async function signingKey(): Promise<string> {
+  const client = await mongo();
+  const keys = await client.db(appId).collection("_GlobalConfig").findOne({ _id: "jwt_keys" });
+  await client.close();
+  return keys.privateKey;
+}
+
+/** Whether this engine-auth can list and close sessions: 0.1.13 or later. */
+async function sessions(): Promise<boolean> {
+  if (!ea) return false;
+  const { results } = await call("GET", "/classes/_User?limit=1");
+  return await call("GET", `/account/users/${results[0].objectId}/sessions`).then(() => true, () => false);
+}
+
 let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
   await server.shutdown().catch(() => {});
-  const { MongoClient } = await import("../../zenith-backend/node_modules/mongodb/lib/index.js").catch(() => import("mongodb"));
-  const client = await new MongoClient(`${MONGO}/?directConnection=true`).connect();
+  const client = await mongo();
   await client.db(appId).dropDatabase();
   await client.close();
   // deno-lint-ignore no-explicit-any
@@ -147,7 +174,7 @@ for (const s of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(s, close)
 
 try {
   await seed();
-  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, users: !!ea })}`);
+  console.log(`ready ${JSON.stringify({ url, appId, masterKey, readOnlyMasterKey, signingKey: await signingKey(), users: !!ea, sessions: await sessions() })}`);
 } catch (e) {
   console.error(e);
   await close();

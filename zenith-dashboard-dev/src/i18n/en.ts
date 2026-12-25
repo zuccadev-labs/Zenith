@@ -121,7 +121,7 @@ export const en = {
   copyJson: "Copy as JSON",
   copied: "Copied",
   copyFailed: "The browser did not let the dashboard copy",
-  viewSessions: "See sessions",
+  seeSessions: "See sessions",
   cloneRow: "Clone row",
   deleteRow: "Delete row",
   viewRelation: "View relation",

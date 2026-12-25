@@ -123,7 +123,7 @@ export const es: { [K in keyof typeof en]: string } = {
   copyJson: "Copiar como JSON",
   copied: "Copiado",
   copyFailed: "El navegador no ha dejado copiar al panel",
-  viewSessions: "Ver sesiones",
+  seeSessions: "Ver sesiones",
   cloneRow: "Clonar fila",
   deleteRow: "Borrar fila",
   viewRelation: "Ver relación",

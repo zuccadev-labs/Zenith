@@ -59,7 +59,10 @@ const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
 };
 
-afterEach(async () => {
+afterEach(async ({ task }) => {
+  if (SHOTS && task.result?.state === "fail") {
+    await page.screenshot({ path: join(SHOTS, `failed-${task.name.replace(/\W+/g, "-").slice(0, 60)}.png`) });
+  }
   await context?.close();
   expect(problems).toEqual([]);
 });
@@ -261,6 +264,7 @@ describe("less than full access", () => {
     await page.getByRole("button", { name: "Read only" }).waitFor();
     expect(await page.getByRole("button", { name: "Add row" }).count()).toBe(0);
     expect(await page.getByRole("button", { name: "New class" }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Logs" }).count()).toBe(0);
     const status = await page.evaluate(async () => {
       const { csrf } = await (await fetch("/api/session")).json();
       const answer = await fetch("/api/apps/Shop/z/classes/Supplier", {
@@ -314,6 +318,172 @@ describe("less than full access", () => {
   });
 });
 
+describe("the other sections", () => {
+  const section = async (name: string, path: string) => {
+    await page.goto(`${url}/apps/Shop/${path}`);
+    await page.getByRole("heading", { level: 1, name }).waitFor();
+  };
+  const dialog = () => page.getByRole("dialog");
+  const choose = async (label: string, option: string) => {
+    await dialog().getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+
+  it("runs a function and shows what Cloud Code wrote in the log", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud");
+    await page.getByRole("button", { name: "Run greet" }).click();
+    await dialog().getByLabel("Parameters").fill('{"name":"Ada"}');
+    await dialog().getByRole("button", { name: "Run", exact: true }).click();
+    await dialog().getByText("Hello, Ada").waitFor();
+    await section("Logs", "logs");
+    await page.getByRole("log").or(page.locator(".logs")).first().waitFor();
+  });
+
+  it("schedules a job, runs it, pauses it and deletes it", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/schedules");
+    await page.getByRole("button", { name: "New schedule" }).click();
+    await dialog().getByLabel("Expression").fill("0 3 * * *");
+    await dialog().getByRole("button", { name: "Create schedule" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "cleanup" });
+    await row.getByText("0 3 * * *").waitFor();
+    const act = async (name: string) => {
+      await row.getByRole("button", { name: "Actions for cleanup" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await act("Run now");
+    await page.getByText("cleanup is running").waitFor();
+    await act("Pause");
+    await row.getByText("Paused").waitFor();
+    await act("Delete");
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("Nothing scheduled").waitFor();
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.locator("tbody tr").filter({ hasText: "Succeeded" }).getByText("Nothing to clean").waitFor();
+  });
+
+  it("creates, changes and deletes a hook", async () => {
+    await open();
+    await enter();
+    await section("Cloud Code", "cloud/hooks");
+    await page.getByRole("button", { name: "New hook" }).click();
+    await choose("It answers", "A class trigger");
+    await choose("Class", "Tag");
+    await dialog().getByLabel("URL").fill("https://example.com/before-save");
+    await dialog().getByRole("button", { name: "Create hook" }).click();
+    const row = page.locator("tbody tr").filter({ hasText: "Tag.beforeSave" });
+    await row.getByText("https://example.com/before-save").waitFor();
+    await row.getByRole("button", { name: "Actions for Tag.beforeSave" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog().getByRole("button", { name: "Delete" }).click();
+    await page.getByText("No hooks").waitFor();
+  });
+
+  it("changes a Config parameter and goes back to its earlier value", async () => {
+    await open();
+    await enter();
+    await section("Config", "config");
+    const edit = async () => {
+      await page.getByRole("button", { name: "Edit welcome" }).click();
+      return dialog();
+    };
+    await (await edit()).getByLabel("Value").fill("Hi there");
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("cell", { name: "Hi there" }).waitFor();
+    await (await edit()).getByRole("button", { name: "Use this value" }).click();
+    await dialog().getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("cell", { name: "Hello" }).waitFor();
+  });
+
+  it("answers REST, GraphQL and JavaScript with Parse's SDK", async () => {
+    await open();
+    await enter();
+    await section("Console", "console");
+    await page.getByLabel("Path").fill('/classes/Tag?where={"label":"sale"}');
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByText('"label": "sale"').waitFor();
+    await page.getByRole("tab", { name: "GraphQL" }).click();
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByText('"queryType"').last().waitFor();
+    await page.getByRole("tab", { name: "JavaScript" }).click();
+    await page.getByLabel("Code").fill('new Parse.Query("Tag").equalTo("label", "sale").count()');
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.locator('.lines [data-level="result"]').getByText("1", { exact: true }).waitFor();
+    await page.getByLabel("Code").fill(
+      'const t = new Parse.Object("Tag"); t.set("label", "from sdk"); await t.save(); await t.destroy(); return t.id ? "saved" : "no";',
+    );
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByText("saved", { exact: true }).waitFor();
+  });
+
+  it("keeps what runs in the JavaScript console away from the page and the network", async () => {
+    await open();
+    await enter();
+    await section("Console", "console/js");
+    const run = async (code: string) => {
+      await page.getByLabel("Code").fill(code);
+      await page.getByRole("button", { name: "Run" }).click();
+      const last = page.locator(".lines li").last();
+      await page.locator('.lines li:last-child:not([data-level="debug"])').waitFor();
+      const text = await last.textContent();
+      await page.getByRole("button", { name: "Clear" }).click();
+      return text;
+    };
+    expect(await run('fetch("/api/session").then(() => "reached", () => "blocked")')).toBe("blocked");
+    expect(await run("(() => { try { return parent.document.title } catch { return 'blocked' } })()")).toBe("blocked");
+    expect(await run("(() => { try { return localStorage.length } catch { return 'blocked' } })()")).toBe("blocked");
+    expect(await run('rest("GET", "https://example.com/")')).toContain("Invalid path");
+    // The policy says so in the console of the browser, and that is what this test wants.
+    problems = problems.filter((p) => !/Content Security Policy|Refused|violates/.test(p));
+  });
+
+  it("points at the classes anyone can write in, and at nothing the engine guards", async () => {
+    await open();
+    await enter();
+    await section("Security", "security");
+    await page.getByRole("heading", { name: "Anyone can write in Product" }).waitFor();
+    expect(await page.getByRole("heading", { name: /in _User/ }).count()).toBe(0);
+  });
+
+  it("works the same with tokens signed per request instead of the master key", async () => {
+    await open();
+    await enter();
+    await page.goto(`${url}/apps/test/browser/Tag`);
+    await page.getByText("5 rows").waitFor();
+    await page.goto(`${url}/apps/test/config`);
+    await page.getByText("welcome").first().waitFor();
+  });
+
+  it.runIf(inject("withSessions"))("lists a user's sessions and closes them", async () => {
+    await open();
+    await enter();
+    await browse("_User");
+    const row = page.locator(".browser__grid tbody tr[data-row-key]").filter({ hasText: "luis" });
+    await row.locator("td").nth(2).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "See sessions" }).click();
+    await dialog().getByRole("button", { name: "Close", exact: true }).first().waitFor();
+    await dialog().getByRole("button", { name: "Close them all" }).click();
+    await dialog().getByText("No open sessions").waitFor();
+  });
+
+  it("offers a read-only account nothing that writes", async () => {
+    await open();
+    await enter("viewer");
+    for (const [name, path] of [["Cloud Code", "cloud"], ["Cloud Code", "cloud/hooks"], ["Config", "config"], ["Console", "console"]]) {
+      await section(name!, path!);
+      await page.waitForTimeout(400);
+      for (const action of [/^Run greet/, /^New /, /^Edit/, /^Delete/]) {
+        expect(await page.getByRole("button", { name: action }).count()).toBe(0);
+      }
+    }
+    expect(await page.getByRole("tab", { name: "GraphQL" }).count()).toBe(0);
+  });
+});
+
 describe.each([
   [1440, 900, "light"],
   [1440, 900, "dark"],
@@ -342,5 +512,12 @@ describe.each([
     await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).waitFor();
     await fits();
     await shot(name("object"));
+    for (const path of ["cloud/schedules", "logs", "config", "console", "security"]) {
+      await page.goto(`${url}/apps/Shop/${path}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.waitForTimeout(600);
+      await fits();
+      await shot(name(path.split("/")[0]!));
+    }
   });
 });

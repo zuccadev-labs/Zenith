@@ -38,6 +38,13 @@ const BASE: Record<string, Field> = {
   updatedAt: { type: "Date" },
   ACL: { type: "ACL" },
 };
+/** The classes with `_` that Parse defines. Any other is state of the engine: it has no rows for anyone to browse. */
+const PARSE_CLASSES = new Set(
+  "_User _Role _Session _Installation _Product _Audience _JobStatus _JobSchedule _PushStatus".split(" "),
+);
+const isBrowsable = (name: string): boolean =>
+  (!name.startsWith("_") || PARSE_CLASSES.has(name)) && name !== "api_keys";
+
 const SYSTEM: Record<string, Record<string, Field>> = {
   _User: {
     username: { type: "String" },
@@ -82,7 +89,8 @@ export class Zenith {
 
   /** Every class, with the system ones. Read with the operator's access also while browsing as a user. */
   async schemas(signal?: AbortSignal): Promise<{ schemas: Schema[]; assumed: ReadonlySet<string> }> {
-    const { results } = await request<{ results: Schema[] }>(`${this.path}/z/schemas`, { signal });
+    const answer = await request<{ results: Schema[] }>(`${this.path}/z/schemas`, { signal });
+    const results = answer.results.filter((s) => isBrowsable(s.className));
     const known = new Set(results.map((s) => s.className));
     const missing = Object.keys(SYSTEM).filter((name) => !known.has(name));
     const assumed = await Promise.all(missing.map(async (className): Promise<Schema> => {

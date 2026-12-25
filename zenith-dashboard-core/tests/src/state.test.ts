@@ -86,6 +86,16 @@ describe("client", () => {
     expect(asked[1]).toEqual(["/schemas", null]);
     vi.unstubAllGlobals();
   });
+  it("lists the app's classes and Parse's, and none where the engine keeps its state", async () => {
+    const names = ["Todo", "_User", "_PushStatus", "_SCHEMA", "_TenantKey", "_Migration", "_NewInTheEngine", "api_keys"];
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(answer({ results: url.endsWith("/schemas") ? names.map((className) => ({ className, fields: {} })) : [] })));
+    const { schemas } = await new Zenith("app").schemas();
+    expect(schemas.map((s) => s.className).toSorted()).toEqual(
+      ["Todo", "_Installation", "_PushStatus", "_Role", "_Session", "_User"],
+    );
+    vi.unstubAllGlobals();
+  });
 });
 
 it("tells people about an error in their language, and passes Zenith's words on", () => {

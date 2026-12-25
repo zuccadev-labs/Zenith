@@ -5,3 +5,6 @@ export * from "./atoms/browser";
 export * from "./atoms/columns";
 export * from "./atoms/saved-filters";
 export * from "./atoms/dialogs";
+export * from "./atoms/tools";
+export * from "./atoms/security";
+export * from "./atoms/config-history";

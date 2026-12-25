@@ -10,6 +10,12 @@ import { AppLink } from "./ui/AppLink";
 
 const Apps = lazy(() => import("./screens/Apps"));
 const Browser = lazy(() => import("./screens/browser/Browser"));
+const Cloud = lazy(() => import("./screens/tools/Cloud"));
+const Logs = lazy(() => import("./screens/tools/Logs"));
+const Config = lazy(() => import("./screens/tools/Config"));
+const Console = lazy(() => import("./screens/tools/Console"));
+const Push = lazy(() => import("./screens/tools/Push"));
+const Security = lazy(() => import("./screens/tools/Security"));
 
 function LocationSync() {
   const { pathname, search } = useLocation();
@@ -42,6 +48,12 @@ function InApp() {
       <Suspense fallback={loading}>
         <Routes>
           <Route path="browser/:className?" element={<Browser />} />
+          <Route path="cloud/:tab?" element={<Cloud />} />
+          <Route path="logs" element={<Logs />} />
+          <Route path="config" element={<Config />} />
+          <Route path="console/:tab?" element={<Console />} />
+          <Route path="push/:tab?" element={<Push />} />
+          <Route path="security" element={<Security />} />
           <Route path="" element={<Navigate to="browser" replace />} />
           <Route path="*" element={<NotFound title={t("pageNotFound")} nested />} />
         </Routes>
