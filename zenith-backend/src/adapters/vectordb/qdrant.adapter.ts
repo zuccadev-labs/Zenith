@@ -1,15 +1,9 @@
 /**
- * @module @zenith/adapters/vectordb/qdrant
- *
- * Adaptador Qdrant para Zenith VectorDB Trait.
- * Qdrant es un vector DB de alto rendimiento escrito en Rust.
- *
- * Usa la API HTTP REST de Qdrant (sin SDK) para máxima portabilidad.
- * Docs: https://qdrant.tech/documentation/interfaces/rest-api/
- *
- * Infra lab: http://localhost:56333
- * API Key: QDRANT__SERVICE__API_KEY del .env
+ * The vector store interface of the vectordb piece, and its Qdrant adapter over Qdrant's REST API
+ * (https://api.qdrant.tech), without its SDK.
  */
+import { ZenithError, ZenithErrorCode } from "../../core/errors.ts";
+import { uuidOf, vectorConditions } from "./filter.ts";
 
 /** Connection settings of a Qdrant server. */
 export interface QdrantConfig {
@@ -17,6 +11,8 @@ export interface QdrantConfig {
   url: string;
   /** API key sent as the `api-key` header, when the server requires one. */
   apiKey?: string;
+  /** Per-request timeout, ms (15 s by default). */
+  timeoutMs?: number;
 }
 
 /** A vector stored in a collection, with its id and optional metadata payload. */
@@ -56,6 +52,11 @@ export interface VectorSearchOptions {
   withVector?: boolean;
   /** Hits scoring below this value are dropped. */
   scoreThreshold?: number;
+  /**
+   * The collection's distance (Cosine by default), for stores that compute it per search. With Euclid the score is
+   * the distance: lower is closer.
+   */
+  distance?: "Cosine" | "Dot" | "Euclid";
 }
 
 /**
@@ -68,6 +69,8 @@ export interface VectorDBAdapter {
     name: string,
     vectorSize: number,
     distance?: "Cosine" | "Dot" | "Euclid",
+    /** Payload fields that searches filter by, for stores that index them. */
+    indexed?: readonly string[],
   ): Promise<void>;
   /** Inserts or replaces points by id. */
   upsert(collection: string, points: VectorPoint[]): Promise<void>;
@@ -89,154 +92,185 @@ export interface VectorDBAdapter {
   get(collection: string, id: string): Promise<VectorPoint | null>;
   /** Lists the collection names. */
   listCollections(): Promise<string[]>;
+  /** Deletes every point that passes `filter` (the erasure of a customer). */
+  deleteByFilter?(collection: string, filter: Record<string, any>): Promise<void>;
+  /** How many points pass `filter`. */
+  count?(collection: string, filter?: Record<string, any>): Promise<number>;
   /** Deletes a whole collection. */
   dropCollection(collection: string): Promise<void>;
 }
 
-/**
- * Convierte el formato de filter Zenith al formato de filter Qdrant.
- * Zenith usa un objeto plano key:value → Qdrant usa { must: [{ key, match: { value } }] }
- */
-function buildQdrantFilter(filter?: Record<string, any>): any {
-  if (!filter || Object.keys(filter).length === 0) return undefined;
+/** The filter in Qdrant's terms. `match` takes no fractional numbers, so an equality with one is a range. */
+function qdrantFilter(filter?: Record<string, any>) {
+  const must = vectorConditions(filter).map((c) => {
+    if ("range" in c) return { key: c.field, range: c.range };
+    const fractional = c.any.some((v) => typeof v === "number" && !Number.isInteger(v));
+    // `match.any` takes strings or integers, all of one kind; anything else goes as alternatives.
+    const oneKind = !fractional && new Set(c.any.map((v) => typeof v)).size <= 1 &&
+      typeof c.any[0] !== "boolean";
+    if (oneKind) return { key: c.field, match: { any: c.any } };
+    return {
+      should: c.any.map((v) =>
+        typeof v === "number" && !Number.isInteger(v)
+          ? { key: c.field, range: { gte: v, lte: v } }
+          : { key: c.field, match: { value: v } }
+      ),
+    };
+  });
+  return must.length ? { must } : undefined;
+}
 
-  const must: any[] = [];
-  for (const [key, value] of Object.entries(filter)) {
-    if (Array.isArray(value)) {
-      must.push({ key, match: { any: value } });
-    } else if (value && typeof value === "object") {
-      // Soporte para rangos: { $gte: 0, $lte: 100 }
-      const range: any = {};
-      if (value.$gte !== undefined) range.gte = value.$gte;
-      if (value.$lte !== undefined) range.lte = value.$lte;
-      if (value.$gt !== undefined) range.gt = value.$gt;
-      if (value.$lt !== undefined) range.lt = value.$lt;
-      if (Object.keys(range).length > 0) {
-        must.push({ key, range });
-      }
-    } else {
-      must.push({ key, match: { value } });
-    }
-  }
+/** The payload field that keeps an id Qdrant does not take as it is. */
+const ID_FIELD = "_zenith_id";
+const QDRANT_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
-  return must.length > 0 ? { must } : undefined;
+/** Qdrant ids are UUIDs or integers: any other id becomes a UUID derived from it, and is kept in the payload. */
+const pointId = async (id: string) => QDRANT_ID.test(id) ? id : await uuidOf(id);
+
+/** A Qdrant point with the id and payload it was stored with. */
+function restored(r: { id: unknown; payload?: Record<string, any> | null }) {
+  const { [ID_FIELD]: own, ...payload } = r.payload ?? {};
+  return { id: String(own ?? r.id), payload };
 }
 
 /**
- * Creates a Qdrant vector database adapter implementing the VectorDBAdapter interface.
- * Communicates with Qdrant over its HTTP REST API (no SDK required) for collection management,
- * vector upsert, similarity search, filtering, and full lifecycle operations.
+ * Creates a Qdrant adapter over its REST API. Writes wait until they are applied, so a search that follows sees
+ * them. A failure throws with the status Qdrant answered, never with its body.
  *
- * @param config - QdrantConfig with server URL and optional API key
- * @returns VectorDBAdapter — full vector database CRUD and search interface
+ * @param config Server URL and optional API key.
+ * @param fetchFn The `fetch` to use (for tests).
  */
-export function createQdrantAdapter(config: QdrantConfig): VectorDBAdapter {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-  };
-  if (config.apiKey) headers["api-key"] = config.apiKey;
+export function createQdrantAdapter(
+  config: QdrantConfig,
+  fetchFn: typeof fetch = fetch,
+): VectorDBAdapter {
+  if (!/^https?:\/\//.test(config.url ?? "")) throw new Error("qdrant: url must be http(s)://");
+  const base = config.url.replace(/\/+$/, "");
 
-  const req = async (method: string, path: string, body?: any): Promise<any> => {
-    const res = await fetch(`${config.url}${path}`, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      throw new Error(`[Qdrant] ${method} ${path} → HTTP ${res.status}: ${errBody}`);
+  /** The `result` of a call, or null when it answers 404 and `missing` allows it. */
+  const req = async (
+    method: string,
+    path: string,
+    body?: unknown,
+    missing = false,
+  ): Promise<any> => {
+    let res: Response;
+    try {
+      res = await fetchFn(`${base}${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          ...(config.apiKey ? { "api-key": config.apiKey } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
+      });
+    } catch (e) {
+      console.error(`[Qdrant] ${method} ${path}: ${(e as Error).message}`);
+      throw new ZenithError(ZenithErrorCode.CONNECTION_FAILED, "Qdrant does not answer.", 502);
     }
-
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      if (missing && res.status === 404) return null;
+      console.error(`[Qdrant] ${method} ${path}: HTTP ${res.status} ${detail.slice(0, 300)}`);
+      throw new ZenithError(
+        ZenithErrorCode.CONNECTION_FAILED,
+        `Qdrant answered HTTP ${res.status}.`,
+        502,
+      );
+    }
+    return (await res.json())?.result;
   };
+  const at = (collection: string, rest = "") =>
+    `/collections/${encodeURIComponent(collection)}${rest}`;
 
   return {
-    async ensureCollection(name, vectorSize, distance = "Cosine") {
-      try {
-        await req("GET", `/collections/${name}`);
-        // Colección ya existe — no hacer nada
-      } catch {
-        // Crear la colección
-        await req("PUT", `/collections/${name}`, {
-          vectors: {
-            size: vectorSize,
-            distance,
-          },
-          optimizers_config: {
-            default_segment_number: 2,
-          },
-          replication_factor: 1,
+    async ensureCollection(name, vectorSize, distance = "Cosine", indexed = []) {
+      if (!await req("GET", at(name), undefined, true)) {
+        const created = await req("PUT", at(name), { vectors: { size: vectorSize, distance } })
+          .catch(async (e) => {
+            // Another replica created it meanwhile.
+            if (await req("GET", at(name), undefined, true)) return true;
+            throw e;
+          });
+        if (!created) throw new Error(`qdrant: collection ${name} was not created`);
+      }
+      for (const field of indexed) {
+        await req("PUT", at(name, "/index?wait=true"), {
+          field_name: field,
+          field_schema: "keyword",
         });
-        console.log(
-          `[Qdrant] ✅ Collection '${name}' created (dim=${vectorSize}, dist=${distance})`,
-        );
       }
     },
 
     async upsert(collection, points) {
-      const qdrantPoints = points.map((p) => ({
-        id: p.id,
-        vector: p.vector,
-        payload: p.payload ?? {},
-      }));
-
-      await req("PUT", `/collections/${collection}/points`, {
-        points: qdrantPoints,
+      if (!points.length) return;
+      await req("PUT", at(collection, "/points?wait=true"), {
+        points: await Promise.all(points.map(async (p) => ({
+          id: await pointId(p.id),
+          vector: p.vector,
+          payload: { ...p.payload, ...(QDRANT_ID.test(p.id) ? {} : { [ID_FIELD]: p.id }) },
+        }))),
       });
     },
 
     async search(collection, vector, options = {}) {
-      const body: any = {
-        vector,
+      const filter = qdrantFilter(options.filter);
+      const result = await req("POST", at(collection, "/points/query"), {
+        query: vector,
         limit: options.topK ?? 10,
         with_payload: options.withPayload ?? true,
         with_vector: options.withVector ?? false,
-      };
-
-      if (options.filter) body.filter = buildQdrantFilter(options.filter);
-      if (options.scoreThreshold !== undefined) body.score_threshold = options.scoreThreshold;
-
-      const result = await req("POST", `/collections/${collection}/points/search`, body);
-      return (result?.result ?? []).map((r: any) => ({
-        id: String(r.id),
+        ...(filter ? { filter } : {}),
+        ...(options.scoreThreshold !== undefined
+          ? { score_threshold: options.scoreThreshold }
+          : {}),
+      });
+      return (result?.points ?? []).map((r: any) => ({
+        ...restored(r),
         score: r.score,
-        payload: r.payload,
-        vector: r.vector,
-      })) as VectorSearchResult[];
+        ...(options.withVector ? { vector: r.vector } : {}),
+      }));
     },
 
-    async searchByText(collection, embedding, options = {}) {
+    searchByText(collection, embedding, options = {}) {
       return this.search(collection, embedding, options);
     },
 
     async delete(collection, ids) {
-      await req("POST", `/collections/${collection}/points/delete`, {
-        points: ids,
+      await req("POST", at(collection, "/points/delete?wait=true"), {
+        points: await Promise.all(ids.map(pointId)),
       });
     },
 
+    async deleteByFilter(collection, filter) {
+      await req("POST", at(collection, "/points/delete?wait=true"), {
+        filter: qdrantFilter(filter) ?? { must: [] },
+      });
+    },
+
+    async count(collection, filter) {
+      const f = qdrantFilter(filter);
+      const r = await req("POST", at(collection, "/points/count"), {
+        exact: true,
+        ...(f ? { filter: f } : {}),
+      });
+      return r?.count ?? 0;
+    },
+
     async get(collection, id) {
-      try {
-        const result = await req("GET", `/collections/${collection}/points/${id}`);
-        const r = result?.result;
-        if (!r) return null;
-        return { id: String(r.id), vector: r.vector ?? [], payload: r.payload };
-      } catch {
-        return null;
-      }
+      const r = await req("GET", at(collection, `/points/${await pointId(id)}`), undefined, true);
+      return r ? { ...restored(r), vector: r.vector ?? [] } : null;
     },
 
     async listCollections() {
       const result = await req("GET", "/collections");
-      return (result?.result?.collections ?? []).map((c: any) => c.name);
+      return (result?.collections ?? []).map((c: any) => c.name);
     },
 
     async dropCollection(collection) {
-      await req("DELETE", `/collections/${collection}`);
-      console.log(`[Qdrant] 🗑️ Collection '${collection}' dropped.`);
+      await req("DELETE", at(collection));
     },
   };
 }
