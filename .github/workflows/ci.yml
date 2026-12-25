@@ -243,7 +243,7 @@ jobs:
           keys: {zenith-ci: $secret}
           webhook: {api_key: zenith-ci, urls: ['http://127.0.0.1:17899/']}" \
             livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:17880 && break; sleep 1; done
+          until curl -sf http://127.0.0.1:17880; do sleep 1; done
           {
             echo "ZENITH_TEST_LIVEKIT=ws://127.0.0.1:17880"
             echo "ZENITH_TEST_LIVEKIT_KEY=zenith-ci"
