@@ -103,12 +103,14 @@ const EXCEPT = ["/account/users/**"];
 
 /**
  * Classes where Zenith keeps its own state: the schema, the app's signing key and the rows of each relation. Nobody
- * reads or writes them as rows; the schema has its own route.
+ * reads or writes them as rows; the schema has its own route. It follows the engine's list (`crud.guard.ts`), which
+ * `access.test.ts` reads: a name may be here before the engine has it, never after.
  */
 const RESERVED = [
   "_SCHEMA",
   "_GlobalConfig",
   "_TenantKey",
+  "_TenantKeyShred",
   "_AuditKey",
   "_SessionHandoff",
   "_DeviceAuthorization",
@@ -120,6 +122,11 @@ const RESERVED = [
   "_IdempotencyRequest",
   "_RateLimit",
   "_AuthPurgeSync",
+  "_AgentDefinition",
+  "_SearchIndex",
+  "_SearchDoc",
+  "_FileUpload",
+  "_FileVariant",
 ];
 /** Where the API keys are; an ordinary word, so only the name of a class counts. */
 const API_KEYS = "api_keys";
