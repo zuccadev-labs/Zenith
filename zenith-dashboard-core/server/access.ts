@@ -64,7 +64,6 @@ const READ_ONLY = [
   "/tenants",
   "/tenants/**",
   "/version",
-  "/zen/api-keys",
   "/zen/automation/**",
   "/zen/cells",
   "/zen/cells/*",

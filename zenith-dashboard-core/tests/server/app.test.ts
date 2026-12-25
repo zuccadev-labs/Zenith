@@ -316,7 +316,17 @@ Deno.test("app: a Zenith that does not limit read-only access gives a read-only 
 Deno.test("app: read-only access has no files, logs, views nor the admin panel", () =>
   withServer(async ({ call, signIn, seen }) => {
     const { cookie } = await signIn("viewer");
-    for (const path of ["/files/a.png", "/zen/logs", "/zen/logs/stream", "/zen/views", "/zen/views/x", "/admin/me"]) {
+    for (
+      const path of [
+        "/files/a.png",
+        "/zen/api-keys",
+        "/zen/logs",
+        "/zen/logs/stream",
+        "/zen/views",
+        "/zen/views/x",
+        "/admin/me",
+      ]
+    ) {
       assertEquals((await call(`/api/apps/shop/z${path}`, { headers: { cookie } })).status, 403, path);
     }
     assertEquals(seen.length, 0);
