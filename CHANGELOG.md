@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+## [0.9.1] — 2026-12-25
+
 ### Fixed
 
 - **An embedded engine accepts the master key from localhost.** With `Deno.serve({ port }, handler)`, as the package's
