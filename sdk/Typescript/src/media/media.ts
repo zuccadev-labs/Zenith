@@ -11,7 +11,7 @@ export type MediaRoomOptions = {
   onSignalData?: (data: any) => void;
   /** STUN and TURN servers. By default, the ones the server gives (its `media` setting), or a public STUN server. */
   iceServers?: RTCIceServer[];
-  /** The customer whose room it is, in a server with a media server. By default, `Zenith.tenantId`. */
+  /** The customer whose room it is, in a server with customers. By default, `Zenith.tenantId`. */
   tenantId?: string;
 };
 

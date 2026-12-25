@@ -19,14 +19,11 @@ Para mandar los correos de cuenta (verificación, contraseña) no hace falta nad
 
 ## Poner un adaptador
 
-Un adaptador son dos funciones, y se registra en el `engine` que devuelve `createZenithApp`. Este habla por HTTP con un
-servicio de correo:
+Un adaptador de correo son dos funciones, y se registra al cargar Cloud Code. Va igual con `zen dev` y en el binario de
+`zen compile`. Este habla por HTTP con un servicio de correo:
 
-```ts title="main.ts"
-import { createZenithApp } from "@zuccadev-labs/zenith";
-import config from "./zen.config.ts";
-
-const { engine, handler } = await createZenithApp(config);
+```ts title="cloud/main.ts"
+import { Zen } from "@zuccadev-labs/zenith";
 
 const correo = async (ruta: string, token: string, init: RequestInit = {}) => {
   const res = await fetch(Deno.env.get("CORREO_URL") + ruta, {
@@ -37,15 +34,11 @@ const correo = async (ruta: string, token: string, init: RequestInit = {}) => {
   return await res.json();
 };
 
-// deno-lint-ignore no-explicit-any
-(engine as any).emailSync.registerAdapter({
+Zen.Email.registerAdapter({
   provider: "custom",
   // Los mensajes que llegaron después de `since`.
-  // deno-lint-ignore no-explicit-any
-  fetchMessages: async (channel: any, since: Date) =>
-    await correo(`/mensajes?desde=${since.toISOString()}`, channel.credentials.token),
-  // deno-lint-ignore no-explicit-any
-  sendMessage: async (channel: any, to: string[], subject: string, body: string, html?: string) => {
+  fetchMessages: (channel, since) => correo(`/mensajes?desde=${since.toISOString()}`, channel.credentials.token),
+  sendMessage: async (channel, to, subject, body, html) => {
     const { id } = await correo("/mensajes", channel.credentials.token, {
       method: "POST",
       body: JSON.stringify({ from: channel.email, to, subject, body, html }),
@@ -54,7 +47,13 @@ const correo = async (ruta: string, token: string, init: RequestInit = {}) => {
   },
 });
 
-Deno.serve({ port: 1409 }, handler!);
+// Nadie sincroniza solo: cada cinco minutos, los buzones activos.
+Zen.Cloud.job("leerCorreo", async () => {
+  for (const { objectId } of await Zen.DB.find("EmailChannel", { where: { status: "active" } })) {
+    await Zen.Email.sync(objectId).catch((e) => console.warn(`buzón ${objectId}: ${e.message}`));
+  }
+});
+Zen.Cloud.schedule("leerCorreo", { every: "5m", job: "leerCorreo" });
 ```
 
 - Cada mensaje de `fetchMessages` lleva `from`, `to`, `subject`, `bodyText`, `messageId` y `sentAt`. Sin `from` o sin `subject` no
@@ -63,13 +62,6 @@ Deno.serve({ port: 1409 }, handler!);
 - `provider` es uno de `imap`, `gmail`, `outlook`, `sendgrid`, `ses`, `mailgun` o `custom`.
 - Los servidores que escribe un usuario (`imapHost`, `smtpHost`) tienen que ser públicos. Zenith los resuelve antes de cada
   conexión y te da las direcciones en `channel.resolvedHosts`: conecta con una de esas, no con el nombre.
-
-:::note
-
-Con `zen dev` y `zen compile` no hay forma de registrar un adaptador: arrancan ellos el motor y no te dan el `engine`. Hace
-falta un `main.ts` propio como este.
-
-:::
 
 ## Un buzón
 
@@ -114,8 +106,7 @@ llamar a tu adaptador. Si un error del adaptador las repite, en `errorMsg` y en 
 - **Guarda la clave aparte de las copias de la base.** Si la pierdes o la cambias, los canales responden 503 hasta que sus
   dueños vuelvan a escribir las `credentials`.
 
-Nadie sincroniza solo: `syncInterval` es un dato para ti. Llama a `sync` desde un
-[job programado](./07-cloud-code.md#jobs-programados) o desde el `main.ts`.
+`syncInterval` es un dato para ti: lo que sincroniza es tu job, como el del ejemplo.
 
 ## Un calendario con citas
 
@@ -143,7 +134,7 @@ zen GET /zen/calendar/ics/channel/$CAL
 - Un evento que choca con otro **se crea igual**, con `conflictsDetected: true`. Pregunta antes con `conflicts`.
 - Reservar pide la master key: la página de reservas es pública, así que ponla detrás de una función tuya con
   [CAPTCHA](./51-captcha.md). Zenith no avisa al invitado.
-- Con un adaptador (`calendarSync.registerAdapter`, con `fetchEvents`, `createEvent`, `updateEvent` y `deleteEvent`), cada cambio va
+- Con un adaptador (`Zen.Calendar.registerAdapter`, con `fetchEvents`, `createEvent`, `updateEvent` y `deleteEvent`), cada cambio va
   primero al proveedor. Si no lo acepta, 502 y aquí tampoco cambia.
 - El feed iCal pide sesión, y las apps de calendario no mandan cabeceras: para suscribirse hace falta una ruta tuya que lo
   sirva.

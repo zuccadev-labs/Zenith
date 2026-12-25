@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import { iceServersFrom } from "../../src/traits/media/ice-servers.ts";
 import { createMediaRoomServer, type MediaRoomDeps } from "../../src/traits/media/media-room.ts";
+import { tenantDoor } from "../../src/traits/media/tenant-door.ts";
 import type { SocketCaller } from "../../src/core/ws.ts";
 import { Zen } from "../../src/core/cloud.ts";
 import { serve, wsClient } from "./_ws.ts";
@@ -29,6 +30,7 @@ function rig(extra: Partial<MediaRoomDeps> = {}) {
   });
   return {
     rooms,
+    url: (room: string) => srv.url(`/media/${room}?appId=app`),
     async join(room: string, token?: string, username?: string, inUrl = false) {
       const c = await wsClient(
         srv.url(`/media/${room}?appId=app${inUrl && token ? `&sessionToken=${token}` : ""}`),
@@ -334,6 +336,92 @@ Deno.test("media room: what Zen.Cloud.beforePublish leaves in request.sdp is wha
     assertEquals((await bob.nextOf("standard_signal")).payload.sdp.sdp, "v=0 limited");
   } finally {
     Zen.Cloud.beforePublish(() => {});
+    await r.stop();
+  }
+});
+
+const MEMBERS = new Set(["acme:ana", "acme:bob", "globex:ana", "globex:eve", "frozen:ana"]);
+const STATUS: Record<string, string> = {
+  acme: "active",
+  globex: "active",
+  frozen: "suspended",
+};
+const CUSTOMERS = {
+  getTenant: async (t: string) => STATUS[t] ? { status: STATUS[t] } : null,
+  memberRole: async (t: string, u: string) => MEMBERS.has(`${t}:${u}`) ? "member" : null,
+};
+
+Deno.test("media room: each customer has its own room, for its members while it is active", async () => {
+  const hooks: any[] = [];
+  const r = rig({
+    tenants: tenantDoor(() => CUSTOMERS),
+    runTrigger: async (kind, _class, request) => {
+      const { event, roomId, tenantId } = request as any;
+      hooks.push([event ?? kind, roomId, tenantId]);
+      return { ran: true } as any;
+    },
+  });
+  const enter = async (token: string, tenantId?: unknown) => {
+    const c = await wsClient(r.url("lobby"));
+    c.send({ type: "join", sessionToken: token, tenantId });
+    return c;
+  };
+  try {
+    const ana = await enter("t-ana", "acme");
+    assertEquals((await ana.nextOf("joined")).participants, []);
+    const eve = await enter("t-eve", "globex");
+    assertEquals((await eve.nextOf("joined")).participants, []);
+    const alone = await enter("t-eve");
+    assertEquals((await alone.nextOf("joined")).participants, [], "the room without a customer");
+    const bob = await enter("t-bob", "acme");
+    assertEquals((await bob.nextOf("joined")).participants.map((p: any) => p.participantId), [
+      "ana",
+    ]);
+    assertEquals((await ana.nextOf("peer_joined")).participantId, "bob");
+    assert(await eve.silent(), "the other customer hears nothing");
+
+    ana.send({ type: "offer", target: "eve", sdp: {} });
+    assertEquals((await ana.nextOf("error")).code, 101, "nobody of another customer is a target");
+    ana.send({ type: "offer", target: "bob", sdp: {} });
+    await bob.nextOf("standard_signal");
+    assertEquals(hooks.filter((h) => h[2] === undefined).length, 2, "beforeWatch and join of one");
+    for (const kind of ["beforeWatch", "join", "beforePublish", "publish"]) {
+      assert(hooks.some((h) => `${h}` === `${kind},lobby,acme`), kind);
+    }
+
+    const before = hooks.length;
+    for (const [token, tenant] of [["t-eve", "acme"], ["t-ana", "frozen"], ["t-ana", "none"]]) {
+      const no = await enter(token, tenant);
+      assertEquals((await no.nextOf("error")).code, 119, tenant);
+      assertEquals((await no.closed).code, 4003);
+    }
+    for (const bad of ["../acme", 7, ""]) {
+      const no = await enter("t-ana", bad);
+      assertEquals((await no.nextOf("error")).code, 142, `${bad}`);
+    }
+    assertEquals(hooks.length, before, "a refused customer does not reach Cloud Code");
+  } finally {
+    await r.stop();
+  }
+});
+
+Deno.test("media room: without the multiTenant piece, the tenantId of the SDK changes nothing", async () => {
+  const seen: any[] = [];
+  const r = rig({
+    tenants: tenantDoor(() => undefined),
+    runTrigger: async (_k, _c, request) => {
+      seen.push((request as any).tenantId);
+      return { ran: true } as any;
+    },
+  });
+  try {
+    const ana = await r.join("lobby", "t-ana");
+    await ana.nextOf("joined");
+    const bob = await wsClient(ana.ws.url);
+    bob.send({ type: "join", sessionToken: "t-bob", tenantId: "acme" });
+    assertEquals((await bob.nextOf("joined")).participants.length, 1);
+    assertEquals(new Set(seen), new Set([undefined]));
+  } finally {
     await r.stop();
   }
 });

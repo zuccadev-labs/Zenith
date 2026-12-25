@@ -1306,6 +1306,19 @@ del usuario que escuchan `GET /zen/notifications/stream` (SSE) y, con
   conectadas a la réplica que lo manda, y las demás lo ven en
   `GET /zen/notifications`.
 
+## Trabajos, correo y calendario: `Zen.Queue`, `Zen.Email` y `Zen.Calendar`
+
+Se registran al cargar el archivo, con `zen dev` y en el binario de `zen compile`:
+
+| Llamada                                              | Qué hace                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------- |
+| `Zen.Queue.registerWorker(tipo, worker)`             | Quién hace los trabajos de ese tipo, como el servidor                |
+| `Zen.Queue.enqueue(tipo, datos, opciones)`           | Encola un trabajo; `Zen.Queue.get(jobId)` dice cómo va               |
+| `Zen.Email.registerAdapter` y `Zen.Email.sync`       | El adaptador de un proveedor de correo, y leer un buzón desde un job |
+| `Zen.Calendar.registerAdapter` y `Zen.Calendar.sync` | Lo mismo con un calendario                                           |
+
+Con ejemplos, en [Cola y caché](./70-cola-y-cache.md) y [Correo y calendario](./68-correo-y-calendario.md).
+
 ## Relacionado
 
 - [Webhooks y hooks](./09-webhooks-y-hooks.md): que una URL externa resuelva una

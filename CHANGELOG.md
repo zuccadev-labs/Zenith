@@ -21,6 +21,25 @@
   `by` (only those breakdowns) and its CSV, `tenantId`.
 - **Billing adapters** may list prices and cancel a subscription (`listPrices`, `cancelSubscription`); the mirror keeps
   `cancelAtPeriodEnd`.
+
+### Changed
+
+- **Deleting a customer revokes its licences**, and a customer needs a name of 1 to 200 characters (400 otherwise).
+- **`GET /admin/users` takes `q`**, a text looked for in the name and the email, and an order by one of its four fields.
+  A `where`, `include` or `keys` is now a 400.
+
+### Security
+
+- **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
+  the master key, so a filter told whether a hidden field, or a record of another class, matched.
+
+## [0.11.0] — 2026-12-25
+
+### Added
+
+- **`Zen.Queue`, `Zen.Email` and `Zen.Calendar`** in Cloud Code: register the workers of the queue and the adapters of mail
+  and calendar, enqueue a job and read a channel from a scheduled one, with `zen dev` and in the binary of `zen compile`. A
+  worker also gets `{ jobId, attempt }`.
 - **Business dashboard: content.** Entries with drafts, languages, versions, dates and a link to share a draft; a library
   of files; and the types, made without seeing a name of the code. By the `cms:*` permissions, for the project's own
   content. The panel of the engine (`/zen/cms/panel`) stays, for the editors of a customer.
@@ -134,6 +153,10 @@
 
 ### Changed
 
+- **The peer-to-peer rooms of `/media/:roomId` are of each customer.** With the `multiTenant` piece on, a `join` with
+  `tenantId` (the client SDK sends the active one) needs a member of that customer, and it active; the same room id of
+  two customers is two rooms. `beforeWatch`, `beforePublish` and `onStreamEvent` get the `tenantId`. Without it, or
+  without the piece, nothing changes.
 - **`/zen/cells`: `code` is Parse's number** and the word it carried (`not_found`, `remote`…) goes in `reason`. Neither `zen` nor
   the SDK read it. `CellError.code`, in the code, is still the word.
 - **Cells on workerd:** generate the project again. RPC now carries dates, bytes, `Map`, `Set` and `bigint`, and the code
@@ -152,14 +175,9 @@
   server's reason; it used to resolve when the socket opened. A socket closed because the session ended, the person was
   taken out or joined from another tab no longer reconnects by itself.
 - **`GET /metering/usage.csv` has a last column, `units`.**
-- **Deleting a customer revokes its licences**, and a customer needs a name of 1 to 200 characters (400 otherwise).
-- **`GET /admin/users` takes `q`**, a text looked for in the name and the email, and an order by one of its four fields.
-  A `where`, `include` or `keys` is now a 400.
 
 ### Security
 
-- **`users:read` could ask about what it does not show.** The `where` of `GET /admin/users` ran with the authority of
-  the master key, so a filter told whether a hidden field, or a record of another class, matched.
 - **Credentials of mailboxes and calendars, encrypted at rest** with `ZENITH_CHANNEL_SECRETS_KEY` (32 characters or more, the
   same in every replica). Those already stored are encrypted when the engine starts with the key, or when the channel is
   used. Without the key, production refuses to store them (503). An adapter's error is kept and logged without them.
@@ -169,6 +187,10 @@
 
 ### Fixed
 
+- **Live notifications with several replicas** reach the user connected to another one, with the same fan-out as LiveQuery
+  (`liveQuery.fanout: "mongo"`).
+- **`Zen.Agents.registerAgent` and `registerTool` at load** stopped a binary of `zen compile` from starting: Cloud Code runs
+  there before the engine.
 - **`wonAt` and `lostAt` of a deal** are written when it enters `won` or `lost`, and removed when it goes back. Nobody wrote them.
 - **Errors without a code:** the 404 of `/cache/:key` is a 101, and a script that fails in `/runner/execute`, a 141.
   `/cache/:key` decodes the key: one with `/`, `:` or spaces could not be read or deleted.
